@@ -14,7 +14,6 @@ import {
   Pin,
   Play,
   Save,
-  Sparkles,
   Trash2,
   Wand2,
 } from 'lucide-react';
@@ -483,7 +482,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               disabled={!refinePrompt.trim() || refining}
               className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--i2-gray-900)] px-3.5 text-[12.5px] font-medium text-white disabled:opacity-40 cursor-pointer"
             >
-              {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+              {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Code2 className="h-3.5 w-3.5" />}
               <span>
                 {refining
                   ? isZh

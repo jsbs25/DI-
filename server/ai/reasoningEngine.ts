@@ -13,7 +13,7 @@
 * 原生不支持的免费模型可输出文本协议 [[TOOL:{...}]]，本引擎解析兜底。
 * 定版不动：ONE AI 自称、免费额度（路由层付费硬过滤）、自问自答防护均不触碰。
 */
-import { oneAiRouter, type RouteAttemptEvent} from '../oneAi/router.ts';
+import { oneAiRouter} from '../oneAi/router.ts';
 import type { UnifiedMessage, UnifiedToolSpec, UserTier} from '../oneAi/types.ts';
 import type { AIConversationMessage} from '../aiConversation.ts';
 import {
@@ -29,7 +29,6 @@ import { isLibraryIntelEnabled} from '../libraryIntel/db.ts';
 import { LIBRARY_INTEL_TOOL_NAMES} from '../libraryIntel/tools.ts';
 import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
 import { LANGUAGE_INTEL_TOOL_NAMES } from '../languageIntel/tools.ts';
-import { LIVE_MEDIA_TOOL_NAMES, isLiveMediaEnabled } from './liveMedia.ts';
 import {
   markerActionToAgentToolCall,
   parseActionMarkers,
@@ -190,8 +189,6 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 ...LIBRARY_INTEL_TOOL_NAMES,
 // ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制，listTextAgentTools 按开关过滤）
 ...LANGUAGE_INTEL_TOOL_NAMES,
-// Quiet live media playback stays internal to the AI Center conversation.
-...LIVE_MEDIA_TOOL_NAMES,
 // 客户端动作（下发前端执行）
 'navigate_to_space',
 'open_book_action',
@@ -217,7 +214,6 @@ const toolboxOn = isToolboxEnabled();
 const libraryIntelOn = isLibraryIntelEnabled();
 // ONE LANGUAGE INTELLIGENCE：语言工具随 ONE_LANGUAGE_INTEL 开关出现（关时清单与改动前一致）
 const languageIntelOn = isLanguageIntelEnabled();
-const liveMediaOn = isLiveMediaEnabled();
 // VPS 远程容器工具：随 ONE_AGENT_WORKSPACE 开关出现（默认开）
 const vpsOn = isOneAiSwitchOn('ONE_AGENT_WORKSPACE');
 // 开源技能接入：随 ONE_AI_OSS_TOOLS 开关出现（默认开）
@@ -237,7 +233,6 @@ return TEXT_AGENT_TOOL_NAMES.map((n) => getToolDef(n))
 .filter((d) => toolboxOn || !TOOLBOX_TOOL_NAMES.includes(d.name))
 .filter((d) => libraryIntelOn || !(LIBRARY_INTEL_TOOL_NAMES as readonly string[]).includes(d.name))
 .filter((d) => languageIntelOn || !(LANGUAGE_INTEL_TOOL_NAMES as readonly string[]).includes(d.name))
-.filter((d) => liveMediaOn || !(LIVE_MEDIA_TOOL_NAMES as readonly string[]).includes(d.name))
 .filter((d) => vpsOn || !VPS_TOOL_NAMES.includes(d.name))
 .filter((d) => ossOn || !OSS_TOOL_NAMES.includes(d.name))
 .filter((d) => siteToolsOn || !SITE_TOOL_NAMES.includes(d.name))
@@ -626,7 +621,7 @@ const AGENT_DECISION_INSTRUCTIONS = [
 '你现在是 ONE AI 的自主执行引擎，可以多步调用工具把事情真正做完，而不是只聊天。',
 FACT_GATE_PROMPT,
 '规则：需要查资料、搜剧、建文件、操作页面时就调用对应工具，不要说做不到；一次只推进一小步，拿到工具结果后再决定下一步；事情做完后用自然语言给最终答复，并引用真实来源/文件名等证据，没查到的就如实说没查到，绝不编造。工具结果已经能回答用户问题时，必须直接给最终答复，禁止换个说法重复搜索同一个问题；同一个问题最多查两次，查不到就如实说明并用已有信息回答。',
-'铁律（没真执行不许说已完成）：记住偏好、查资料、建文件这类事，必须先真正调用对应工具并拿到成功结果，才能说"已记住/已查到"；没有调用工具、或工具返回失败/为空时，绝不能声称已完成，只能如实说还没做或没成功，并说明原因。音乐已下线，用户要求放歌时如实说没有。生图已恢复（免费通道，游客普通会员可用），画图真调用生图工具。看视频已恢复（2026-12-18）：用户想看视频/搜剧时调用 open_live_media 在对话小框播正规源（B站/YouTube官方嵌入、Archive公版），游客普通会员都可用；做视频（生成）仍没有。工具没成功不许说已在播。客户端动作（打开页面等）工具返回"已下发"只代表已启动，措辞用"已为你启动/已下发"，不要夸大。用户要求分步做多件事时，每一步都要真的调用工具执行，做完一步再做下一步，最后按真实执行结果逐项汇报，哪步没做就明说没做。',
+'铁律（没真执行不许说已完成）：记住偏好、查资料、建文件这类事，必须先真正调用对应工具并拿到成功结果，才能说"已记住/已查到"；没有调用工具、或工具返回失败/为空时，绝不能声称已完成，只能如实说还没做或没成功，并说明原因。生图、音乐与视频功能已下线（2026-12-11）：本站没有生成图片功能，也没有音乐、放歌功能，也没有视频功能（看视频、找视频、做视频、搜剧、视频播控都不行），用户要求画图、放歌、看视频、做视频时直接如实说没有，不要调用相关工具、不要假装已生成/已在放/已在播。客户端动作（打开页面等）工具返回"已下发"只代表已启动，措辞用"已为你启动/已下发"，不要夸大。用户要求分步做多件事时，每一步都要真的调用工具执行，做完一步再做下一步，最后按真实执行结果逐项汇报，哪步没做就明说没做。',
 '云端电脑（VPS 容器）：用户让你在云端电脑/你的电脑/容器/终端里运行命令（如 date、uname、ls、cat、node、git 只读命令），或问云端电脑的系统信息、时间、文件，必须调用 vps_run_command 工具真的运行，并把工具返回的真实输出（stdout/stderr/退出码）原样告诉用户；绝不许自己编造日期、时间戳、系统信息或命令输出，也不要用查资料工具代替运行命令。工具返回"云端电脑没连上"或"命令不在允许清单"时，就如实告诉用户没连上/不允许，并说明原因，不要换个说法蒙混。',
 '云端真浏览器（VPS 上的 Chromium）：用户让你用真浏览器/云端浏览器/你的浏览器打开、访问、查看某个网页，或让你打开网页把页面内容/IP/标题原样发给他，必须调用 vps_browser_act 工具真的打开（需要读页面文字时用 extractText 动作），并把工具返回的真实页面标题/提取文本原样告诉用户；绝不许用 web_research、lookup_live_knowledge、open_browser 代替真浏览器（那些不是云端真浏览器，出口和页面都不是一回事），更不许自己编造页面内容、页面标题、IP 地址或任何数字。工具返回失败（没连上/容器失败/超时）时，就如实告诉用户真浏览器没打开成功并说明原因，绝不能编一个像样的 IP 或标题蒙混。',
 'GitHub 写代码：用户让你改仓库代码/提交/开 PR 时，必须先用 github_read 读现有文件再改，然后调用 github_write 真的建分支、提交、开 PR，并把工具返回的 PR 链接和改动清单如实告诉用户；系统会在执行前先请用户确认文件清单和提交说明。铁律：只能建新分支+提交+开 PR，绝不能声称已合并、已上线（合并永远等 Boss 在 GitHub 上手动决定）；工具返回失败（没令牌/没权限/被拒绝）就如实说没成功并说明原因，绝不编造 PR 链接或假装提交成功。',
@@ -659,7 +654,6 @@ excludeProviders?: string[];
  * 返回值（text/toolCalls）与改动前一致。
  */
 onTextDelta?: (delta: string) => void;
-onRouteEvent?: (event: RouteAttemptEvent) => void;
 }
 
 /**
@@ -726,7 +720,6 @@ onDelta: (piece: string) => {
   } catch {}
 },
 signal: params.signal,
-onRouteEvent: params.onRouteEvent,
 // AI 中心定版（2026-12-02）：云端电脑/真浏览器任务轮的决策与汇报模型轮次
 // 同样优先走谷歌 Gemini，其他免费端点只在谷歌失败/超时时兜底。
 // 2026-12-03 放宽（Boss「打字回得很慢」）：仅第一轮决策（stepSummaries 为空、

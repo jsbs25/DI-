@@ -157,7 +157,6 @@ export class AIMemoryDatabase {
   }
 
   private initPragmas() {
-    this.db.exec('PRAGMA busy_timeout = 5000;');
     this.db.exec('PRAGMA journal_mode = WAL;');
     this.db.exec('PRAGMA synchronous = NORMAL;');
     this.db.exec('PRAGMA foreign_keys = ON;');
@@ -942,22 +941,6 @@ export class AIMemoryDatabase {
     this.syncMemoryFts(updated);
     this.syncMemoryToMem0(updated);
     return updated;
-  }
-
-  /** Move a migrated/corrected fact out of the active legacy recall set. */
-  public supersedeMemory(userId: string, memoryId: string, supersededBy: string): boolean {
-    const uid = (userId || 'guest').trim() || 'guest';
-    if (this.isGuestBlocked(uid)) return false;
-    const now = Date.now();
-    const result = this.db.prepare(
-      `UPDATE ai_memories
-       SET status = 'superseded', superseded_by = ?, updated_at = ?
-       WHERE id = ? AND user_id = ? AND status = 'active'`
-    ).run(String(supersededBy || '').slice(0, 96), now, memoryId, uid);
-    if (Number(result.changes || 0) <= 0) return false;
-    this.db.prepare('DELETE FROM ai_memories_fts WHERE memory_id = ? AND user_id = ?').run(memoryId, uid);
-    this.deleteMemoryFromMem0(uid, memoryId);
-    return true;
   }
 
   public deleteMemory(userId: string, memoryId: string): boolean {

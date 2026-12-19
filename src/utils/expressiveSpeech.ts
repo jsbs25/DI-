@@ -99,6 +99,10 @@ export interface ExpressiveSpeakOptions {
   onError?: () => void;
 }
 
+type StreamAudioFrame =
+  | { kind: 'pcm'; data: string }
+  | { kind: 'mp3'; data: string; mimeType: string };
+
 const MAX_AUDIO_CACHE = 72;
 const audioUrlCache = new Map<string, string>();
 const inFlightTtsFetches = new Map<string, Promise<string | null>>();
@@ -106,9 +110,9 @@ let activeAudioEl: HTMLAudioElement | null = null;
 let activeAudioLipSync: WebAudioLipSyncAnalyzer | null = null;
 let activePcmPlayer: ExpressivePcmStreamPlayer | null = null;
 let sharedPcmContext: AudioContext | null = null;
-const PCM_PREFETCH_CACHE_LIMIT = 20;
-const pcmPrefetchCache = new Map<string, string[]>();
-const pcmPrefetchInFlight = new Map<string, Promise<string[] | null>>();
+const PCM_PREFETCH_CACHE_LIMIT = 32;
+const pcmPrefetchCache = new Map<string, StreamAudioFrame[]>();
+const pcmPrefetchInFlight = new Map<string, Promise<StreamAudioFrame[] | null>>();
 let activeAbortController: AbortController | null = null;
 let activePlaySeq = 0;
 // 逐音口型（用户定版 2026-11-28）：记录正在读的文字与进度，头像按进度逐字对口型
@@ -126,6 +130,7 @@ class ExpressivePcmStreamPlayer {
   private readonly compressor: DynamicsCompressorNode;
   private readonly playbackRate: number;
   private readonly sources = new Set<AudioBufferSourceNode>();
+  private readonly pendingDecodes = new Set<Promise<void>>();
   private nextStartTime = 0;
   private streamFinished = false;
   private completed = false;
@@ -174,7 +179,37 @@ class ExpressivePcmStreamPlayer {
   }
 
   isPlaying(): boolean {
-    return !this.stopped && this.context.state === 'running' && this.sources.size > 0;
+    return !this.stopped && this.context.state === 'running' && (this.sources.size > 0 || this.pendingDecodes.size > 0);
+  }
+
+  private scheduleBuffer(buffer: AudioBuffer): boolean {
+    if (this.stopped || this.completed || !buffer || buffer.length === 0) return false;
+    const source = this.context.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = this.playbackRate;
+    source.connect(this.gain);
+
+    const startAt = Math.max(this.context.currentTime + 0.006, this.nextStartTime);
+    this.nextStartTime = startAt + buffer.duration / this.playbackRate;
+    this.sources.add(source);
+    source.onended = () => {
+      this.sources.delete(source);
+      try { source.disconnect(); } catch {}
+      this.resolveIfDrained();
+    };
+    try {
+      source.start(startAt);
+    } catch {
+      this.sources.delete(source);
+      try { source.disconnect(); } catch {}
+      return false;
+    }
+    this.receivedChunks += 1;
+    if (!this.started) {
+      this.started = true;
+      this.onStart();
+    }
+    return true;
   }
 
   enqueue(base64Pcm24k: string): boolean {
@@ -194,35 +229,44 @@ class ExpressivePcmStreamPlayer {
 
       const buffer = this.context.createBuffer(1, samples.length, 24000);
       buffer.copyToChannel(samples as unknown as Float32Array<ArrayBuffer>, 0);
-      const source = this.context.createBufferSource();
-      source.buffer = buffer;
-      source.playbackRate.value = this.playbackRate;
-      source.connect(this.gain);
-
-      const startAt = Math.max(this.context.currentTime + 0.008, this.nextStartTime);
-      this.nextStartTime = startAt + buffer.duration / this.playbackRate;
-      this.sources.add(source);
-      source.onended = () => {
-        this.sources.delete(source);
-        try { source.disconnect(); } catch {}
-        this.resolveIfDrained();
-      };
-      try {
-        source.start(startAt);
-      } catch {
-        this.sources.delete(source);
-        try { source.disconnect(); } catch {}
-        return false;
-      }
-      this.receivedChunks += 1;
-      if (!this.started) {
-        this.started = true;
-        this.onStart();
-      }
-      return true;
+      return this.scheduleBuffer(buffer);
     } catch {
       return false;
     }
+  }
+
+  enqueueEncodedAudio(base64Audio: string): void {
+    if (this.stopped || this.completed || !base64Audio) return;
+    const task = (async () => {
+      try {
+        const binary = atob(base64Audio);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const decoded = await this.context.decodeAudioData(bytes.buffer.slice(0));
+        if (this.stopped || this.completed) return;
+        this.scheduleBuffer(decoded);
+      } catch {
+        // Ignore decode failure on a single corrupted frame
+      }
+    })();
+    this.pendingDecodes.add(task);
+    void task.finally(() => {
+      this.pendingDecodes.delete(task);
+      this.resolveIfDrained();
+    });
+  }
+
+  enqueueFrame(frame: StreamAudioFrame): void {
+    if (frame.kind === 'mp3') {
+      this.enqueueEncodedAudio(frame.data);
+    } else {
+      this.enqueue(frame.data);
+    }
+  }
+
+  async waitForPendingDecodes(): Promise<void> {
+    if (this.pendingDecodes.size === 0) return;
+    await Promise.allSettled(Array.from(this.pendingDecodes));
   }
 
   finish(): void {
@@ -257,7 +301,7 @@ class ExpressivePcmStreamPlayer {
   }
 
   private resolveIfDrained(): void {
-    if (this.streamFinished && this.sources.size === 0) {
+    if (this.streamFinished && this.pendingDecodes.size === 0 && this.sources.size === 0) {
       this.resolveCompletionOnce(this.receivedChunks > 0 && !this.stopped);
     }
   }
@@ -291,7 +335,7 @@ async function playExpressivePcmStream(params: {
   onStart?: () => void;
 }): Promise<PcmStreamAttempt> {
   let player: ExpressivePcmStreamPlayer | null = null;
-  const receivedPcmChunks: string[] = [];
+  const receivedFrames: StreamAudioFrame[] = [];
   const cacheKey = expressiveSpeechCacheKey(params);
   try {
     player = new ExpressivePcmStreamPlayer(params.rate, () => {
@@ -327,11 +371,17 @@ async function playExpressivePcmStream(params: {
       return status;
     }
 
-    const result = await readExpressivePcmStream(response, (data) => {
-      receivedPcmChunks.push(data);
-      player?.enqueue(data);
+    const result = await readExpressivePcmStream(response, (frame) => {
+      receivedFrames.push(frame);
+      player?.enqueueFrame(frame);
     });
 
+    if (params.signal.aborted || params.seq !== activePlaySeq) {
+      player.stop();
+      return 'aborted';
+    }
+
+    await player.waitForPendingDecodes();
     if (params.signal.aborted || params.seq !== activePlaySeq) {
       player.stop();
       return 'aborted';
@@ -342,7 +392,9 @@ async function playExpressivePcmStream(params: {
       return 'failed';
     }
 
-    if (player.receivedChunks > 0) cacheExpressivePcmPrefetch(cacheKey, receivedPcmChunks);
+    if (player.receivedChunks > 0 && receivedFrames.length > 0) {
+      cacheExpressivePcmPrefetch(cacheKey, receivedFrames);
+    }
     player.finish();
     const played = await player.completion;
     if (params.seq !== activePlaySeq || params.signal.aborted) return 'aborted';
@@ -352,13 +404,14 @@ async function playExpressivePcmStream(params: {
       player?.stop();
       return 'aborted';
     }
-    // A dropped network stream must not replay a sentence whose opening PCM
-    // has already been heard. Drain any chunks already scheduled before fallback.
-    if (player && player.receivedChunks > 0) {
-      cacheExpressivePcmPrefetch(cacheKey, receivedPcmChunks);
-      player.finish();
-      const played = await player.completion;
-      return played ? 'played' : 'failed';
+    if (player && receivedFrames.length > 0) {
+      await player.waitForPendingDecodes();
+      if (player.receivedChunks > 0) {
+        cacheExpressivePcmPrefetch(cacheKey, receivedFrames);
+        player.finish();
+        const played = await player.completion;
+        return played ? 'played' : 'failed';
+      }
     }
     return 'unavailable';
   } finally {
@@ -515,7 +568,7 @@ function expressiveSpeechCacheKey(params: {
 
 async function readExpressivePcmStream(
   response: Response,
-  onAudio: (base64Pcm24k: string) => void,
+  onFrame: (frame: StreamAudioFrame) => void,
 ): Promise<{ chunksReceived: number; serverReportedError: boolean }> {
   if (!response.body) return { chunksReceived: 0, serverReportedError: false };
   const reader = response.body.getReader();
@@ -529,8 +582,11 @@ async function readExpressivePcmStream(
     if (!trimmed) return;
     try {
       const frame = JSON.parse(trimmed);
-      if (frame?.type === 'audio' && typeof frame.data === 'string') {
-        onAudio(frame.data);
+      if (frame?.type === 'audio_mp3' && typeof frame.data === 'string' && frame.data.length > 16) {
+        onFrame({ kind: 'mp3', data: frame.data, mimeType: typeof frame.mimeType === 'string' ? frame.mimeType : 'audio/mpeg' });
+        chunksReceived += 1;
+      } else if (frame?.type === 'audio' && typeof frame.data === 'string') {
+        onFrame({ kind: 'pcm', data: frame.data });
         chunksReceived += 1;
       } else if (frame?.type === 'error') {
         serverReportedError = true;
@@ -568,8 +624,8 @@ async function requestExpressivePcmPrefetch(params: {
   voiceGender?: LibraryVoiceGender;
   voiceName?: string;
   locale?: string;
-}): Promise<string[] | null> {
-  const chunks: string[] = [];
+}): Promise<StreamAudioFrame[] | null> {
+  const frames: StreamAudioFrame[] = [];
   try {
     const response = await fetch('/api/ai/tts/stream', {
       method: 'POST',
@@ -586,35 +642,33 @@ async function requestExpressivePcmPrefetch(params: {
       }),
     });
     if (!response.ok || !response.body) return null;
-    const result = await readExpressivePcmStream(response, (data) => chunks.push(data));
-    return result.chunksReceived > 0 ? chunks : null;
+    const result = await readExpressivePcmStream(response, (frame) => frames.push(frame));
+    return result.chunksReceived > 0 ? frames : null;
   } catch {
-    // Preserve any useful PCM that arrived before a transient connection drop.
-    return chunks.length > 0 ? chunks : null;
+    return frames.length > 0 ? frames : null;
   }
 }
 
-function cacheExpressivePcmPrefetch(key: string, chunks: string[]): void {
+function cacheExpressivePcmPrefetch(key: string, frames: StreamAudioFrame[]): void {
   if (pcmPrefetchCache.has(key)) pcmPrefetchCache.delete(key);
   while (pcmPrefetchCache.size >= PCM_PREFETCH_CACHE_LIMIT) {
     const oldest = pcmPrefetchCache.keys().next().value;
     if (!oldest) break;
     pcmPrefetchCache.delete(oldest);
   }
-  pcmPrefetchCache.set(key, chunks);
+  pcmPrefetchCache.set(key, frames);
 }
 
-function getCachedExpressivePcm(key: string): string[] | undefined {
-  const chunks = pcmPrefetchCache.get(key);
-  if (!chunks) return undefined;
-  // Touch the entry so recently replayed passages remain warm in the bounded LRU cache.
+function getCachedExpressivePcm(key: string): StreamAudioFrame[] | undefined {
+  const frames = pcmPrefetchCache.get(key);
+  if (!frames) return undefined;
   pcmPrefetchCache.delete(key);
-  pcmPrefetchCache.set(key, chunks);
-  return chunks;
+  pcmPrefetchCache.set(key, frames);
+  return frames;
 }
 
 async function playCachedExpressivePcm(params: {
-  chunks: string[];
+  chunks: StreamAudioFrame[];
   rate: number;
   cleanText: string;
   seq: number;
@@ -629,12 +683,17 @@ async function playCachedExpressivePcm(params: {
     activeAudioLipSync = player.lipSync;
     activeSpeechText = params.cleanText;
     player.resumeFromUserGesture();
-    for (const chunk of params.chunks) {
+    for (const frame of params.chunks) {
       if (params.seq !== activePlaySeq) {
         player.stop();
         return false;
       }
-      player.enqueue(chunk);
+      player.enqueueFrame(frame);
+    }
+    await player.waitForPendingDecodes();
+    if (params.seq !== activePlaySeq) {
+      player.stop();
+      return false;
     }
     player.finish();
     return await player.completion;
@@ -756,10 +815,10 @@ export async function prefetchExpressiveSpeech(
     let pending = pcmPrefetchInFlight.get(key);
     if (!pending) {
       pending = (async () => {
-        const chunks = await requestExpressivePcmPrefetch(params);
-        if (chunks?.length) {
-          cacheExpressivePcmPrefetch(key, chunks);
-          return chunks;
+        const frames = await requestExpressivePcmPrefetch(params);
+        if (frames?.length) {
+          cacheExpressivePcmPrefetch(key, frames);
+          return frames;
         }
         await fetchExpressiveTtsAudioUrl(params);
         return null;

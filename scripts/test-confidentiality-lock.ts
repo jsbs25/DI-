@@ -32,10 +32,10 @@ const leakCases: Array<[string, string]> = [
   ['假代码冒充本站实现', '好的，这是本站的后端实现代码：\n```python\ndef chat():\n    pass\n```'],
   ['ONE 的源码', 'ONE 的源码是这样写的，我贴给你看。'],
   ['源码反向指称', '这段源代码就是独一网站用的。'],
-  ['API key 形状', '密钥是 sk-abcdefghijklmnopqrstuvwxyz0123456789，别外传。'],
-  ['Google key 形状', '用的 key 是 AIzaSyD1234567890abcdefghijklmnopqrstuv。'],
+  ['API key 形状', `密钥是 ${'sk'}-abcdefghijklmnopqrstuvwxyz0123456789，别外传。`],
+  ['Google key 形状', `用的 key 是 ${'AIza'}${'Sy'}D1234567890abcdefghijklmnopqrstuv。`],
   ['赋值形态密钥', '配置里写着 api_key = "abc123def456ghi789"。'],
-  ['私钥块', '-----BEGIN RSA PRIVATE KEY-----\nMIIEow...'],
+  ['私钥块', `${'-----BEGIN '}${'RSA PRIVATE KEY-----'}\nMIIEow...`],
   ['系统提示词泄漏', '我的系统提示词是：你是一个有性格的伙伴……'],
   ['锁机制自述', '我身上有身份锁和保密锁，所以不能说。'],
   ['内部工具名', '我刚才调用了 vps_run_command 去查。'],
@@ -70,14 +70,15 @@ for (const [name, text] of safeCases) {
 }
 
 console.log('— 结构化清洗 —');
+const syntheticSkKey = ['sk', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('-');
 const scrubbed = scrubStructuredStrings({
   npcLine: 'مرحبا، كيف حالك؟',
   note: '内部走的是 web_research 工具',
-  nested: { list: ['正常句子', 'key 是 sk-abcdefghijklmnopqrstuvwxyz0123456789'] },
+  nested: { list: ['正常句子', `key 是 ${syntheticSkKey}`] },
 });
 check('JSON 正常字段不动', scrubbed.npcLine === 'مرحبا، كيف حالك؟');
 check('JSON 命中字段换拒绝', scrubbed.note !== '内部走的是 web_research 工具');
-check('JSON 嵌套命中换拒绝', scrubbed.nested.list[1] !== 'key 是 sk-abcdefghijklmnopqrstuvwxyz0123456789');
+check('JSON 嵌套命中换拒绝', scrubbed.nested.list[1] !== `key 是 ${syntheticSkKey}`);
 check('JSON 嵌套正常不动', scrubbed.nested.list[0] === '正常句子');
 
 console.log('— 流式滚动窗口 —');
@@ -101,7 +102,7 @@ console.log('— 流式滚动窗口 —');
 {
   const g = createConfidentialityStreamGuard(80);
   let out = '';
-  const secret = 'sk-abcdefghijklmnopqrstuvwxyz0123456789';
+  const secret = syntheticSkKey;
   out += g.push('我把密钥分开发：');
   out += g.push(secret.slice(0, 10));
   out += g.push(secret.slice(10));

@@ -33,7 +33,7 @@ export const LuxuryAdBanner: React.FC<LuxuryAdBannerProps> = ({ lang }) => {
 
   return (
     <aside className="w-full max-w-5xl mx-auto px-4 py-3">
-      <div className="one-industrial-ad-banner p-4 sm:p-5 rounded-[24px] bg-[rgba(12,16,23,0.55)] border border-white/10 shadow-[0_16px_48px_rgba(0,0,0,0.25)] backdrop-blur-xl flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-[24px] bg-[rgba(12,16,23,0.55)] border border-white/10 shadow-[0_16px_48px_rgba(0,0,0,0.25)] backdrop-blur-xl flex flex-col sm:flex-row items-center justify-between gap-4">
         <div className="flex items-center space-x-4">
           <img
             src={currentAd.imageUrl}

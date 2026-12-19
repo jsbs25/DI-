@@ -8,7 +8,6 @@
  *   知识记忆与学习缺口是个人档案，仍须登录。写操作走 verifyMutationOrigin。
  */
 import type { Express, Request, Response } from 'express';
-import { guestTempUserId } from '../guestTemp.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 import { checkUserQuota } from '../oneAi/quotaAndSecurity.ts';
 import type { LibResult } from '../libraryIntel/readingAi.ts';
@@ -37,12 +36,13 @@ export function registerReadingEngineRoutes(app: Express, deps: ReadingEngineRou
     return true;
   };
 
-  const requireUser = (req: Request, _res: Response): { id: string } | null => {
-    // 2026-12-18 功能全开放：游客用临时科目隔离个人档案，不再要求登录；
-    // 无合法游客 ID 时用 IP 科目兜底（只影响本人临时数据，不串正式账号）。
+  const requireUser = (req: Request, res: Response): { id: string } | null => {
     const user = deps.getSessionUser(req);
-    if (user) return user;
-    return { id: guestTempUserId(req) || `guest:${req.ip || 'unknown'}` };
+    if (!user) {
+      res.status(401).json({ success: false, error: '请先登录。' });
+      return null;
+    }
+    return user;
   };
 
   // 游客或登录用户：AI 生成类接口免登录，游客走每日 1000 次桶防刷。

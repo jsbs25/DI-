@@ -266,23 +266,6 @@ export function deleteAgentMemory(id: string) {
   });
 }
 
-export function listAgentPlaybooks() {
-  return agentFetch('/api/agent-playbooks');
-}
-
-export function setAgentPlaybookEnabled(id: string, enabled: boolean) {
-  return agentFetch(`/api/agent-playbooks/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    body: JSON.stringify({ enabled }),
-  });
-}
-
-export function deleteAgentPlaybook(id: string) {
-  return agentFetch(`/api/agent-playbooks/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-  });
-}
-
 export function dedupAgentMemories(dryRun = true) {
   return agentFetch('/api/agent-memory/dedup', {
     method: 'POST',

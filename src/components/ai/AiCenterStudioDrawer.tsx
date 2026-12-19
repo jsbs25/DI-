@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  Download,
   Cpu,
   Globe,
   Layers,
@@ -20,7 +19,6 @@ import {
   X,
 } from 'lucide-react';
 import { apiUrl } from '../../apiBase.ts';
-import { AiOverlay } from './AiOverlay.tsx';
 
 export type AiStudioTab = 'tools' | 'traces' | 'health';
 
@@ -150,7 +148,6 @@ interface RuntimeHealthPayload {
 }
 
 interface AiCenterStudioDrawerProps {
-  open: boolean;
   isZh: boolean;
   initialTab?: AiStudioTab;
   isAdmin?: boolean;
@@ -280,7 +277,6 @@ function buildStarterPromptForTool(tool: UnifiedToolDescriptor, isZh: boolean): 
 }
 
 export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
-  open,
   isZh,
   initialTab = 'tools',
   isAdmin = false,
@@ -307,7 +303,6 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
   const [selectedTraceDetail, setSelectedTraceDetail] = useState<ExecutionTraceRecord | null>(null);
   const [traceDetailLoading, setTraceDetailLoading] = useState<boolean>(false);
-  const [exportingTraceId, setExportingTraceId] = useState<string | null>(null);
 
   // Runtime Health state
   const [health, setHealth] = useState<RuntimeHealthPayload | null>(null);
@@ -315,6 +310,17 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const loadTabData = useCallback(async (tab: AiStudioTab) => {
     setLoading(true);
@@ -362,9 +368,8 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
   }, [isZh, selectedTraceId]);
 
   useEffect(() => {
-    if (!open) return;
     void loadTabData(activeTab);
-  }, [open, activeTab, loadTabData]);
+  }, [activeTab, loadTabData]);
 
   const handleSelectTrace = useCallback(async (trace: ExecutionTraceRecord) => {
     setSelectedTraceId(trace.traceId);
@@ -378,28 +383,6 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
     }
     setTraceDetailLoading(false);
   }, []);
-
-  const handleExportTraceCase = useCallback(async () => {
-    if (!selectedTraceId || exportingTraceId) return;
-    setExportingTraceId(selectedTraceId);
-    const res = await studioFetch<{ success: boolean; evaluationCase: Record<string, unknown> }>(
-      `/api/one-ai/traces/${encodeURIComponent(selectedTraceId)}/eval-case`
-    );
-    if (res.ok && res.data?.evaluationCase) {
-      const blob = new Blob([JSON.stringify(res.data.evaluationCase, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `one-ai-eval-${selectedTraceId}.json`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } else {
-      setErrorMsg(res.error || (isZh ? '评测用例导出失败' : 'Failed to export eval case'));
-    }
-    setExportingTraceId(null);
-  }, [selectedTraceId, exportingTraceId, isZh]);
 
   const filteredTools = useMemo(() => {
     const q = toolSearch.trim().toLowerCase();
@@ -444,15 +427,16 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
   }, [health]);
 
   return (
-    <AiOverlay
-      open={open}
-      onClose={onClose}
-      ariaLabel={isZh ? 'ONE AI 中心 2.0 控制台' : 'ONE AI Center 2.0 Studio'}
-      side="right"
-      zIndex={95}
-      panelClassName="h-full w-full max-w-[960px]"
+    <div
+      className="fixed inset-0 z-[95] flex items-stretch justify-end bg-black/35 backdrop-blur-[3px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label={isZh ? 'ONE AI 中心 2.0 控制台' : 'ONE AI Center 2.0 Studio'}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="flex h-full w-full flex-col border-l border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text)]">
+      <div className="flex h-full w-full max-w-[960px] flex-col border-l border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text)] shadow-2xl">
         {/* Top Bar Contract: Breadcrumb/Title on left, Refresh & Close on right */}
         <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[var(--i2-border)] px-5 py-4 sm:px-6">
           <div className="min-w-0">
@@ -908,18 +892,6 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
                           </div>
                         </div>
 
-                        <div className="mt-3 flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() => void handleExportTraceCase()}
-                            disabled={exportingTraceId === selectedTraceDetail.traceId}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--i2-border)] px-3 text-[11.5px] font-medium text-[var(--i2-text-secondary)] transition-colors hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] disabled:opacity-50 cursor-pointer"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            <span>{exportingTraceId === selectedTraceDetail.traceId ? (isZh ? '正在脱敏导出…' : 'Exporting…') : (isZh ? '脱敏导出评测用例' : 'Export redacted eval case')}</span>
-                          </button>
-                        </div>
-
                         {selectedTraceDetail.verificationGaps.length > 0 && (
                           <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-2 text-[12px] text-[var(--i2-text-secondary)]">
                             <span className="font-medium text-[#d97706] dark:text-amber-400">
@@ -1159,6 +1131,6 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
           )}
         </div>
       </div>
-    </AiOverlay>
+    </div>
   );
 };

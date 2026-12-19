@@ -354,7 +354,6 @@ interface LecSyncFoldersTabProps {
   activeSessionId: string | null;
   activeAudioUrl: string | null;
   documents: InterpreterDocument[];
-  latestPdfUrl: string | null;
   pdfLayout: PdfLayoutType;
   onChangePdfLayout: (l: PdfLayoutType) => void;
   generatingPdf: boolean;
@@ -378,7 +377,6 @@ export const LecSyncFoldersTab: React.FC<LecSyncFoldersTabProps> = ({
   activeSessionId,
   activeAudioUrl,
   documents,
-  latestPdfUrl,
   pdfLayout,
   onChangePdfLayout,
   generatingPdf,
@@ -542,16 +540,7 @@ export const LecSyncFoldersTab: React.FC<LecSyncFoldersTabProps> = ({
                   {generatingPdf ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
                   <span>{generatingPdf ? '导出中…' : '导出 PDF'}</span>
                 </button>
-                {latestPdfUrl ? (
-                  <a
-                    href={latestPdfUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs font-semibold text-[#FF4F00] hover:underline"
-                  >
-                    下载最新 PDF
-                  </a>
-                ) : documents[0] ? (
+                {documents[0] && (
                   <a
                     href={`/api/interpreter/documents/${encodeURIComponent(documents[0].id)}/download`}
                     target="_blank"
@@ -560,7 +549,7 @@ export const LecSyncFoldersTab: React.FC<LecSyncFoldersTabProps> = ({
                   >
                     下载最近一份
                   </a>
-                ) : null}
+                )}
               </div>
             </div>
           </section>

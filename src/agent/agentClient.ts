@@ -622,6 +622,8 @@ export async function generateFreePoolImage(
     isLoading: true,
     loadingLabel: '正在为你极速绘制画面...',
   });
+  // 2026-12-11 生图下线：本站没有生图功能，不请求生图接口。
+  throw new Error('本站已没有生图功能。');
   const res = await fetch('/api/ai/generate-image', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

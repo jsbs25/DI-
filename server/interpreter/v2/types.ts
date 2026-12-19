@@ -5,7 +5,7 @@
  * database history, and production defaults remain 100% untouched.
  */
 
-export type PipelineVersion = 'legacy' | 'v2' | 'v3';
+export type PipelineVersion = 'legacy' | 'v2';
 
 export type SegmentProcessingState =
   | 'listening'

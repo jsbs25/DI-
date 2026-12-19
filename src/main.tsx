@@ -11,15 +11,11 @@ import { ErrorBoundary } from 'react-error-boundary';
 import App from './App.tsx';
 import ErrorFallback from './components/ErrorFallback.tsx';
 import './index.css';
-// ONE SWISS visual shell. Presentation only; protected modules retain their own implementation.
-import './design-system/one-swiss/shell.css';
-import './design-system/one-swiss/industrial-site-skin.css';
-import './design-system/one-swiss/industrial-workspaces.css';
 import { getApiBase } from './apiBase.ts';
 import { initNativeRuntime, isNativeApp } from './utils/nativeRuntime.ts';
 
 if (!isNativeApp() && import.meta.env.VITE_PLATFORM !== 'android') {
-  const registerPwa = () => import('virtual:pwa-register');
+  const registerPwa = () => import(/* @vite-ignore */ 'virtual:pwa-register');
   void registerPwa()
     .then((mod: any) => {
       // Auto-reload once when a newly deployed Service Worker takes control so users always see fresh builds

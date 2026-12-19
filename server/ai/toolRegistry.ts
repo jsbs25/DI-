@@ -16,7 +16,6 @@ import { VOICE_TOOL_SCHEMAS } from './voiceToolSchemas.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 import { LIBRARY_INTEL_TOOL_DEFS, LIBRARY_INTEL_TOOL_NAMES } from '../libraryIntel/tools.ts';
 import { LANGUAGE_INTEL_TOOL_DEFS, LANGUAGE_INTEL_TOOL_NAMES } from '../languageIntel/tools.ts';
-import { LIVE_MEDIA_TOOL_DEFS } from './liveMedia.ts';
 import { isLibraryIntelEnabled } from '../libraryIntel/db.ts';
 import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
 import { getToolMetrics, type ToolMetricsSnapshot } from './toolMetrics.ts';
@@ -371,7 +370,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
   {
     name: 'generate_image_file',
     description:
-      '在服务器上真生成一张高清图片并存成工作区图片文件，返回链接直接在对话里展示并支持下载。走免费多节点生图引擎（Cloudflare / 智谱 / HuggingFace / Pollinations 免密钥直连）。生成失败会如实报错，不会拿占位图冒充。',
+      '在服务器上真生成一张图片并存成用户工作区里的图片文件，给出下载链接。走免费节点：Cloudflare（Boss 后台配了才启用）→ Pollinations 免密钥直连（约数十秒一张）。生成失败会如实报错，不会拿占位图冒充。想在页面上直接看图用 generate_image；想把图存成文件/做素材/多步任务里用，用这个。',
     paramsSchema: {
       type: 'object',
       properties: {
@@ -386,7 +385,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     sideEffect: 'write',
     timeoutMs: 60000,
     quotaCost: 2,
-    enabled: true,
+    enabled: false, // 2026-12-11 生图与音乐下线：停用，代码保留
     source: 'agent-orchestrator',
   },
   {
@@ -1490,8 +1489,6 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
   ...LIBRARY_INTEL_TOOL_DEFS,
   // ---- ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制是否出现在文字侧清单）----
   ...LANGUAGE_INTEL_TOOL_DEFS,
-  // Quiet media playback: internal-only tool, no user-facing tool menu.
-  ...LIVE_MEDIA_TOOL_DEFS,
   // ---- ONE AI CENTER 2.0 统一运行时工具（真浏览器池、隔离工作区代码与命令、后台任务队列、工具目录自省）----
   {
     name: 'browser_session',
@@ -1700,7 +1697,7 @@ export function isServerVoiceTool(name: string): boolean {
 }
 
 const VOICE_TEACHER_DISTILL_TOOLS = new Set(['github_read', 'workspace_files', 'memory_search']);
-const VOICE_TOOLBOX_TOOLS = new Set(['generate_image_file', 'set_reminder', 'download_file']);
+const VOICE_TOOLBOX_TOOLS = new Set(['set_reminder', 'download_file']); // 2026-12-11 生图下线：generate_image_file / set_companion_avatar 已移出
 const VOICE_VPS_TOOLS = new Set(['vps_net_diag', 'vps_browser_act', 'vps_run_command']);
 const VOICE_OSS_TOOLS = new Set(['recent_trends', 'fetch_page_text', 'read_workspace_document']);
 const VOICE_SITE_TOOLS = new Set([
@@ -1774,10 +1771,16 @@ let cachedVoiceChannelTools: ToolDef[] | null = null;
 // set_companion_avatar（换形象也要生图）、search_music、control_music_player、play_music、show_generated_image、
 // watch_cinema_video、search_movies、control_youtube、make_video（视频：看视频/搜剧/播控/做视频）。
 export const DISABLED_TOOL_NAMES = new Set([
-
+  'generate_image',
+  'generate_image_file',
+  'set_companion_avatar',
   'search_music',
   'control_music_player',
   'play_music',
+  'show_generated_image',
+  'watch_cinema_video',
+  'search_movies',
+  'control_youtube',
   'make_video',
 ]);
 

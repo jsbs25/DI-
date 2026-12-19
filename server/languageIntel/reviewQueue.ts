@@ -27,7 +27,6 @@ import {
   type FsrsCardState,
   type FsrsPreview,
 } from './fsrs.ts';
-import { recordFsrsShadowDiff } from './fsrsShadow.ts';
 import { invalidInput, type AiFail } from './aiJson.ts';
 
 export interface ErrorReviewItem {
@@ -167,12 +166,10 @@ export async function reviewErrorItem(
 
   const nowDate = new Date();
   let resolvedNow = Number(row.resolved) === 1;
-  const fsrsBefore = parseFsrsState(row.fsrs_json) ?? newFsrsState(nowDate);
-  const fsrsAuthoritative = isFsrsEnabled();
 
-  if (fsrsAuthoritative) {
+  if (isFsrsEnabled()) {
     try {
-      const current = fsrsBefore;
+      const current = parseFsrsState(row.fsrs_json) ?? newFsrsState(nowDate);
       const r = scheduleFsrs(current, q, nowDate);
       if (r.intervalDays >= ERROR_MASTERED_INTERVAL_DAYS) resolvedNow = true;
       db.prepare('UPDATE lang_error_log SET fsrs_json = ?, due_at = ?, resolved = ? WHERE id = ? AND user_id = ?').run(
@@ -187,17 +184,6 @@ export async function reviewErrorItem(
       return { ok: false, reason: 'srs_unavailable', messageZh: '复习调度暂时不可用，本次复习没有保存，请稍后再试。' };
     }
   }
-
-  // FSRS 影子调度：错题旧基线为「未解决即到期」（间隔 0）。FSRS 关时
-  // 影子只算不写 fsrs_json/due_at；开时只记与旧基线的差异。零排期变化。
-  recordFsrsShadowDiff({
-    kind: 'error',
-    authoritative: fsrsAuthoritative ? 'fsrs' : 'legacy',
-    sm2: null,
-    fsrs: fsrsBefore,
-    quality: q,
-    now: nowDate,
-  });
 
   const updated = db.prepare('SELECT * FROM lang_error_log WHERE id = ? AND user_id = ?').get(String(row.id), userId) as any;
   const item = rowToErrorItem(updated, nowDate);

@@ -6,11 +6,10 @@
  * 保持旧链路行为）、计时与 ai_tool_audit 审计写入（只写，失败不影响执行）。
  * 客户端工具仍由 aiLiveWs 下发 tool_call 事件，本执行器不接管。
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { aiMemoryStore } from './memoryStore.ts';
-import { memoryService } from '../agentMemory/memoryService.ts';
 import { store, isBossUser } from '../store.ts';
 import { guardToolExecution, isSentinelEnabled } from '../agentSecurity/sentinel.ts';
 import {
@@ -107,14 +106,6 @@ import {
 } from '../urlSafety.ts';
 import { oneAiDb } from '../oneAi/db.ts';
 import {
-  completeOrCancelUnifiedTask,
-  createOrReuseUnifiedTask,
-  listUnifiedTasksForUser,
-  recordUnifiedTaskCheckpoint,
-  resumeUnifiedTask,
-  type UnifiedTaskChannel,
-} from '../agentRuntime/unifiedTaskStore.ts';
-import {
   getToolDef,
   listUnifiedToolCatalog,
   validateToolArgs,
@@ -155,7 +146,6 @@ import { recordAudit } from '../agentSecurity/audit.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 import { isLibraryIntelEnabled } from '../libraryIntel/db.ts';
 import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
-import { executeLiveMediaTool } from './liveMedia.ts';
 // 开源技能接入（2026-12-01）：read_workspace_document 复用书库导入的文档解析器（PDF/DOCX/TXT/MD/HTML/EPUB）
 import {
   detectFormat,
@@ -169,7 +159,6 @@ import {
 // markitdown 兜底（2026-12-01 Boss 批准）：read_workspace_document 遇到原生解析器
 // 覆盖不了的格式时调 VPS one-markitdown 转 Markdown，失败回落原报错。
 import { convertWithMarkitdown } from '../libraryIntel/markitdownClient.ts';
-import { fetchWithLightpanda, fetchWithLightpandaService } from './lightpandaFetch.ts';
 
 export interface VoiceToolContext {
   memberNumber?: string;
@@ -180,8 +169,6 @@ export interface VoiceToolContext {
   sessionId?: string;
   /** 里程碑③：自主执行任务 id（审计按任务核对用；语音链路不传，行为不变） */
   taskId?: string;
-  /** Set false when a parent MCP/runtime envelope already records this execution. */
-  unifiedTaskTracking?: boolean;
   /** 里程碑③：当前步序号（审计 step_index） */
   stepIndex?: number;
   /** 人格状态机（第二阶段）：伙伴名字/id（set_companion_emotion 对齐状态机用；不传则按编号解析） */
@@ -274,10 +261,12 @@ function libraryIntelHandler(name: string): VoiceToolHandler {
     if (!isLibraryIntelEnabled()) {
       return { ok: false, error: '图书馆智能功能还没开启（ONE_LIBRARY_INTEL 开关未打开）。' };
     }
+    if (!ctx.authUserId) {
+      return { ok: false, error: '需要先登录才能用图书馆工具。' };
+    }
     const tools = await getLibraryIntelTools();
     const r = await tools.executeLibraryIntelTool(name, args, {
-      // 2026-12-18 功能全开放：游客用临时科目隔离，不再要求登录。
-      userId: ctx.authUserId || ctx.uid,
+      userId: ctx.authUserId,
       lang: ctx.lang,
     });
     return r ?? { ok: false, error: '图书馆工具不存在。' };
@@ -309,9 +298,12 @@ function languageIntelHandler(name: string): VoiceToolHandler {
     if (!isLanguageIntelEnabled()) {
       return { ok: false, error: '语言智能功能还没开启（ONE_LANGUAGE_INTEL 开关未打开）。' };
     }
+    if (!ctx.authUserId) {
+      return { ok: false, error: '需要先登录才能用语言学习工具。' };
+    }
     const tools = await getLanguageIntelTools();
     const r = await tools.executeLanguageIntelTool(name, args, {
-      userId: ctx.authUserId || ctx.uid,
+      userId: ctx.authUserId,
       lang: ctx.lang,
     });
     return r ?? { ok: false, error: '语言工具不存在。' };
@@ -327,8 +319,6 @@ const handlers: Record<string, VoiceToolHandler> = {
   make_study_cards: libraryIntelHandler('make_study_cards'),
   start_research: libraryIntelHandler('start_research'),
   library_progress: libraryIntelHandler('library_progress'),
-  // Internal media action: returns a curated official broadcaster embed for inline playback.
-  open_live_media: async (args) => executeLiveMediaTool(args),
   // ONE LANGUAGE INTELLIGENCE 语言工具（7 个，统一转发 languageIntel/tools.ts；
   // ctx.userId 取 ctx.authUserId，无登录用户一律拒绝，不走 guest 共享）
   language_learning_status: languageIntelHandler('language_learning_status'),
@@ -344,19 +334,19 @@ const handlers: Record<string, VoiceToolHandler> = {
   translate_text: async (args) => translateTextTool(args),
   search_open_catalog: async (args) => searchOpenCatalogTool(args),
   import_book_to_shelf: async (args, ctx) =>
-    importBookToShelfTool(args, { authUserId: ctx.authUserId || ctx.uid, lang: ctx.lang, signal: ctx.signal }),
+    importBookToShelfTool(args, { authUserId: ctx.authUserId, lang: ctx.lang, signal: ctx.signal }),
   save_word_to_vocab: async (args, ctx) =>
-    saveWordToVocabTool(args, { authUserId: ctx.authUserId || ctx.uid, lang: ctx.lang, signal: ctx.signal }),
+    saveWordToVocabTool(args, { authUserId: ctx.authUserId, lang: ctx.lang, signal: ctx.signal }),
   search_music: async (args) => searchMusicTool(args),
   // ONE LEARNING LOOP 跨模块学习闭环工具（图书馆 ↔ 语言中心 ↔ AI 中心）
   get_learning_loop_status: async (args, ctx) =>
-    getLearningLoopStatusTool(args, { authUserId: ctx.authUserId || ctx.uid, lang: ctx.lang }),
+    getLearningLoopStatusTool(args, { authUserId: ctx.authUserId, lang: ctx.lang }),
   generate_review_papers: async (args, ctx) =>
-    generateReviewPapersTool(args, { authUserId: ctx.authUserId || ctx.uid, lang: ctx.lang }),
+    generateReviewPapersTool(args, { authUserId: ctx.authUserId, lang: ctx.lang }),
   send_library_word_to_language: async (args, ctx) =>
-    sendLibraryWordToLanguageTool(args, { authUserId: ctx.authUserId || ctx.uid, lang: ctx.lang }),
+    sendLibraryWordToLanguageTool(args, { authUserId: ctx.authUserId, lang: ctx.lang }),
   configure_review_schedule: async (args, ctx) =>
-    configureReviewScheduleTool(args, { authUserId: ctx.authUserId || ctx.uid, lang: ctx.lang }),
+    configureReviewScheduleTool(args, { authUserId: ctx.authUserId, lang: ctx.lang }),
   // 天气（2026-11-28 Boss 验收未过修复）：复用站内免费天气服务 Open-Meteo，
   // 问天气先调本工具拿真实数据，不再走通用抓网页（weather.com.cn 抓取不稳）。
   get_weather: async (args, ctx) => {
@@ -477,27 +467,6 @@ const handlers: Record<string, VoiceToolHandler> = {
             : kindRaw === 'project'
               ? 'project'
               : 'fact';
-      if (memoryService.isEnabled()) {
-        const saved = await memoryService.remember({
-          userId: ctx.uid,
-          category,
-          canonicalKey: `${category}:voice_${Date.now().toString(36)}`,
-          content: queryOrContent,
-          keywords: queryOrContent,
-          confidence: 0.96,
-          importance: 9,
-          source: 'voice_tool',
-          sessionId: ctx.sessionId || '',
-          replacesConflictingKey: true,
-        });
-        if (!saved.ok) return { ok: false, saved: false, error: saved.error || 'memory_save_failed' };
-        ctx.sendToClient({
-          type: 'memory_saved',
-          count: 1,
-          items: [{ action: saved.action || 'inserted', summary: saved.memory?.content || queryOrContent }],
-        });
-        return { ok: true, saved: true, content: saved.memory?.content || queryOrContent, backend: 'memory-service-v2' };
-      }
       const res = aiMemoryStore.upsertMemory({
         userId: ctx.uid,
         category,
@@ -521,12 +490,10 @@ const handlers: Record<string, VoiceToolHandler> = {
     }
     // mem0 语义车道（2026-12-01）：异步工具链走真向量+词面合并召回，
     // mem0 关/不可达时与原词面召回一致。
-    const memories = memoryService.isEnabled()
-      ? (await memoryService.search(ctx.uid, queryOrContent, 8)).memories
-      : (await aiMemoryStore.recallMemoriesWithMem0(ctx.uid, queryOrContent, {
-          limit: 8,
-          includeCorePreferences: true,
-        })).map((memory) => ({ category: memory.category, content: memory.summary, summary: memory.summary }));
+    const memories = await aiMemoryStore.recallMemoriesWithMem0(ctx.uid, queryOrContent, {
+      limit: 8,
+      includeCorePreferences: true,
+    });
     // recentActivity：工具说明承诺「问记不记得/刚才先查 recentActivity」，
     // 此前重构后 handler 只回 memories、承诺落空（test-voice-memory 断言失败）。
     // 恢复：取本用户最近会话消息（工具动作行 intent=voice_tool → tool_action），
@@ -550,7 +517,7 @@ const handlers: Record<string, VoiceToolHandler> = {
     }
     return {
       ok: true,
-      memories: memories.map((m) => ({ category: m.category, summary: m.content || m.summary })),
+      memories: memories.map((m) => ({ category: m.category, summary: m.summary })),
       recentActivity,
     };
   },
@@ -987,21 +954,6 @@ const handlers: Record<string, VoiceToolHandler> = {
     const modeRaw = String(args.mode || 'keyword').trim().toLowerCase();
     // 语义记忆（第二阶段）：mode=semantic 且开关开时走语义混合召回；开关关时回退关键词并注明
     const wantSemantic = modeRaw === 'semantic';
-    if (memoryService.isEnabled()) {
-      const result = await memoryService.search(ctx.uid, query, limit);
-      const memories = result.memories;
-      return {
-        ok: true,
-        memories: memories.map((m) => ({ id: m.id, category: m.category, summary: m.content, score: m.score })),
-        count: memories.length,
-        backend: result.backend,
-        degraded: result.degraded,
-        ...(result.degraded ? { note: result.reason || '统一记忆服务正在降级回退。' } : {}),
-        summary: memories.length
-          ? memories.map((m) => `${m.category}: ${m.content}`).join('\n')
-          : '长期记忆里没有匹配的内容。',
-      };
-    }
     const memories = await aiMemoryStore.recallMemoriesWithMem0(ctx.uid, query, {
       limit,
       includeCorePreferences: true,
@@ -1423,22 +1375,6 @@ const handlers: Record<string, VoiceToolHandler> = {
     try {
       const safeUrl = (await assertSafePublicUrl(rawUrl)).toString();
       ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: safeUrl, title: safeUrl });
-      // Lightpanda 后台快速通道（2026-12-17 接入，远程 VPS 服务优先、本地二进制次之）：只作后台预读/查证加速，
-      // 不替代用户可见真浏览器；失败/未装/开关关自动回落下方现有链路。
-      const fast = (await fetchWithLightpandaService(safeUrl, { maxChars }))
-        ?? (await fetchWithLightpanda(safeUrl, { maxChars }));
-      if (fast) {
-        ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: fast.title });
-        return {
-          ok: true,
-          title: fast.title,
-          finalUrl: fast.sourceUrl,
-          sourceUrl: fast.sourceUrl,
-          pageText: fast.markdown.slice(0, maxChars),
-          truncated: fast.markdown.length > maxChars,
-          note: '这是刚抓下来的真实页面文本，引用时必须原样引用并注明来源网址，不要凭记忆改写或补全。',
-        };
-      }
       const doc = await Promise.race([
         fetchAndExtract(safeUrl),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000)),
@@ -1451,7 +1387,6 @@ const handlers: Record<string, VoiceToolHandler> = {
         ok: true,
         title: doc.title || '',
         finalUrl: doc.url || safeUrl,
-        sourceUrl: doc.url || safeUrl,
         pageText: text.slice(0, maxChars),
         truncated: text.length > maxChars,
         note: '这是刚抓下来的真实页面文本，引用时必须原样引用，不要凭记忆改写或补全。',
@@ -2236,8 +2171,7 @@ const handlers: Record<string, VoiceToolHandler> = {
     const valid = new Set(['browser', 'container', 'research', 'file', 'system', 'app']);
     const category = valid.has(normCat) ? (normCat as ToolCategory) : undefined;
     const onlyAvailable = args.onlyAvailable === true;
-    // Internal media player is an implicit conversation capability, never a user-facing catalog entry.
-    const catalog = listUnifiedToolCatalog({ category, onlyAvailable }).filter((tool) => tool.name !== 'open_live_media');
+    const catalog = listUnifiedToolCatalog({ category, onlyAvailable });
     const availableCount = catalog.filter((t) => t.availability.available).length;
     return {
       ok: true,
@@ -2308,7 +2242,7 @@ function writeAudit(entry: {
  * 执行一个语音服务端工具。返回 null 表示该工具不是服务端工具（调用方走客户端下发）。
  * 参数校验只记录（写入审计 error_code 前缀 invalid_args:），不拦截，保持旧链路行为。
  */
-async function executeVoiceServerToolCore(
+export async function executeVoiceServerTool(
   name: string,
   args: Record<string, unknown>,
   ctx: VoiceToolContext
@@ -2316,13 +2250,11 @@ async function executeVoiceServerToolCore(
   const handler = handlers[name];
   if (!handler) return null;
   // 2026-12-11 生图、音乐与视频下线：相关工具停用，代码保留；调用一律如实拒绝，不执行。
-  if (['search_music', 'control_music_player', 'play_music'].includes(name)) {
-    return { ok: false, error: '本站已没有音乐功能。' };
+  if (['generate_image', 'generate_image_file', 'set_companion_avatar', 'search_music', 'control_music_player', 'play_music'].includes(name)) {
+    return { ok: false, error: /generate_image|set_companion_avatar/.test(name) ? '本站已没有生图功能。' : '本站已没有音乐功能。' };
   }
-  // 2026-12-18 定版：AI 中心看视频/搜剧/播控恢复上架（只正规源、游客可用）；
-  // 做视频（生成）仍下线。
-  if (name === 'make_video') {
-    return { ok: false, error: '本站已没有做视频功能。' };
+  if (['watch_cinema_video', 'search_movies', 'control_youtube', 'make_video'].includes(name)) {
+    return { ok: false, error: '本站已没有视频功能。' };
   }
   const startedAt = Date.now();
   const validation = validateToolArgs(getToolDef(name), args);
@@ -2409,140 +2341,4 @@ async function executeVoiceServerToolCore(
     ctx,
   });
   return response;
-}
-
-
-/**
- * Voice tool calls outside AgentExecutor share the durable ONE task ledger.
- * AgentExecutor already owns a parent task; MCP supplies its own envelope.
- * Only authenticated requests are persisted, and duplicate retries never
- * invoke a handler twice within the same session/tool/args window.
- */
-export async function executeVoiceServerTool(
-  name: string,
-  args: Record<string, unknown>,
-  ctx: VoiceToolContext
-): Promise<Record<string, unknown> | null> {
-  if (
-    ctx.unifiedTaskTracking === false ||
-    ctx.taskId ||
-    !ctx.authUserId ||
-    !handlers[name]
-  ) {
-    return executeVoiceServerToolCore(name, args, ctx);
-  }
-
-  const userId = String(ctx.authUserId);
-  const stable = (value: unknown): string => {
-    if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? String(value);
-    if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']';
-    const record = value as Record<string, unknown>;
-    return '{' + Object.keys(record).sort().map(key => JSON.stringify(key) + ':' + stable(record[key])).join(',') + '}';
-  };
-  const argsHash = createHash('sha256').update(stable(args || {})).digest('hex').slice(0, 20);
-  const timeBucket = Math.floor(Date.now() / 30_000);
-  const sessionKey = String(ctx.sessionId || 'voice').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
-  const idempotencyKey = `voice:${sessionKey}:${name}:${argsHash}:${timeBucket}:${ctx.confirmed ? 'confirmed' : 'pending'}`;
-
-  let taskId = '';
-  try {
-    const envelope = createOrReuseUnifiedTask({
-      userId,
-      goal: 'Voice tool: ' + name,
-      title: 'Voice · ' + name,
-      channel: 'voice' as UnifiedTaskChannel,
-      idempotencyKey,
-      maxSteps: 2,
-    });
-    taskId = envelope.task.id;
-    if (envelope.deduplicated) {
-      return {
-        ok: false,
-        error: envelope.task.status === 'running'
-          ? 'duplicate_voice_tool_call_in_progress'
-          : 'duplicate_voice_tool_call_blocked',
-        unifiedTaskId: taskId,
-        taskStatus: envelope.task.status,
-        deduplicated: true,
-      };
-    }
-    resumeUnifiedTask({ userId, taskId });
-    recordUnifiedTaskCheckpoint({
-      userId,
-      taskId,
-      phase: 'voice:tool_start',
-      notes: '语音工具调用已进入 ONE 执行器。',
-      data: { tool: name.slice(0, 80) },
-      nextStatus: 'running',
-      incrementStep: false,
-    });
-  } catch {
-    // Ledger availability is secondary; preserve the existing voice tool path.
-    return executeVoiceServerToolCore(name, args, ctx);
-  }
-
-  try {
-    const result = await executeVoiceServerToolCore(name, args, { ...ctx, taskId });
-    if (result === null) {
-      completeOrCancelUnifiedTask({ userId, taskId, status: 'failed', error: 'voice_tool_executor_missing' });
-      return null;
-    }
-    if (result.needsConfirm === true || result.sentinelCode === 'needs_confirm') {
-      recordUnifiedTaskCheckpoint({
-        userId,
-        taskId,
-        phase: 'voice:waiting_confirm',
-        notes: '语音工具需要明确确认；当前未执行该动作。',
-        data: { tool: name.slice(0, 80), sentinelCode: String(result.sentinelCode || '') },
-        nextStatus: 'waiting_confirm',
-        pendingConfirm: {
-          action: name.slice(0, 80),
-          reason: String(result.error || '需要用户确认').slice(0, 180),
-          riskLevel: 'high',
-          requestedAt: Date.now(),
-        },
-        incrementStep: false,
-      });
-    } else if (result.ok === true) {
-      completeOrCancelUnifiedTask({
-        userId,
-        taskId,
-        status: 'completed',
-        result: { tool: name, ok: true, summary: String(result.summary || result.title || '').slice(0, 180) },
-      });
-      if (ctx.confirmed) {
-        const pendingPrefix = `voice:${sessionKey}:${name}:${argsHash}:`;
-        const pendingTask = listUnifiedTasksForUser(userId, 100).find(item =>
-          Boolean(item.idempotencyKey?.startsWith(pendingPrefix) && item.idempotencyKey.endsWith(':pending')) &&
-          item.status === 'waiting_confirm'
-        );
-        if (pendingTask) {
-          completeOrCancelUnifiedTask({
-            userId,
-            taskId: pendingTask.id,
-            status: 'completed',
-            result: { tool: name, ok: true, confirmedByFollowupTaskId: taskId },
-          });
-        }
-      }
-    } else {
-      completeOrCancelUnifiedTask({
-        userId,
-        taskId,
-        status: 'failed',
-        error: String(result.error || 'voice_tool_failed').slice(0, 300),
-      });
-    }
-    return { ...result, unifiedTaskId: taskId };
-  } catch (error) {
-    try {
-      completeOrCancelUnifiedTask({
-        userId,
-        taskId,
-        status: 'failed',
-        error: error instanceof Error ? error.message.slice(0, 300) : 'voice_tool_failed',
-      });
-    } catch {}
-    throw error;
-  }
 }

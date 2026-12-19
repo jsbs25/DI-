@@ -54,12 +54,7 @@ import {
 } from './perfMonitor.ts';
 import { SemanticSegmentManager, type SegmentEvent } from './segmentManager.ts';
 import { SubtitleTimeline } from './subtitleManager.ts';
-import {
-  OneTranslationEngine,
-  type LiveTranslationGlossaryEntry,
-  type LiveTranslationTone,
-  type TranslationResult,
-} from './translationEngine.ts';
+import { OneTranslationEngine, type TranslationResult } from './translationEngine.ts';
 import {
   TtsPlaybackQueue,
   resolveProviderKind,
@@ -147,8 +142,6 @@ export interface LiveChannelPipelineOptions {
   /** 具体源语言（调用方已把 auto 解析成会话语言对的一侧）。 */
   sourceLanguage: string;
   targetLanguage: string;
-  tone?: LiveTranslationTone;
-  glossary?: LiveTranslationGlossaryEntry[];
   voiceName?: string;
   /** sessionOrigin 的 epoch ms，用于 startMs/endMs 换算。 */
   sessionOriginMs: number;
@@ -329,12 +322,7 @@ export class LiveChannelPipeline {
     // 主路 Router 超时压到 3 秒：默认 15 秒在 shadow 核验里把首定稿
     // 拖到 20.7 秒（旧路免费竞速实测 0.3–1.2 秒）；超时后走免费兜底。
     this.translation =
-      deps.translationEngine ?? new OneTranslationEngine({
-        userTier: 'guest',
-        routerTimeoutMs: 3000,
-        tone: opts.tone,
-        glossary: opts.glossary,
-      });
+      deps.translationEngine ?? new OneTranslationEngine({ userTier: 'guest', routerTimeoutMs: 3000 });
     this.ttsQueue =
       deps.ttsQueue ??
       new TtsPlaybackQueue({

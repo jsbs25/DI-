@@ -98,7 +98,6 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertPublicHttpUrl } from './ssrf-guard.mjs';
 
 const SECRET = String(process.env.ONE_VPS_AGENT_SECRET || '').trim();
 const PORT = Number(process.env.ONE_VPS_AGENT_PORT || 8791) || 8791;
@@ -120,7 +119,7 @@ const WARM_PING_FRESH_MS = 120_000;
 /** 常驻 exec 容器（7.5）：空闲回收与内存 */
 const EXEC_IDLE_MS = Math.max(60_000, Number(process.env.ONE_VPS_EXEC_IDLE_MS || 1_800_000) || 1_800_000);
 const EXEC_STANDING_MEMORY_MB = 512; // 上限非占用（sleep+命令实际约 15MB）；须 ≥ 请求默认 512 否则常驻永不启用
-const AGENT_VERSION = '7.8'; // 7.8: popup/new-tab adoption (Bing result links target=_blank; screenshot stayed on old page so taps looked dead) + mobile UA for small viewport + post-click navigation settle; 7.7: universal-browser lightweight actions (clickAt/scroll/typeText/back/forward/reload + keepPage persistent page + mobile viewport + jpeg screenshot); // 7.6: SSRF public DNS/IP guard on all browser requests + cross-user warm/exec slot serialization; 7.5: 暖机回环直连HTTP+页复用+探活节流+内存压力重启+常驻exec容器+/warm预热+detectDocker缓存；7.4: 暖机预拉起 Chromium + 启动接管旧暖机容器 + 空闲回收放宽到 60 分钟 + 主动重启后立即重暖；7.3: exec 允许 uname/ls/cat；7.2: 停用坏掉的自定义 seccomp；7.1: /one-shot 目录 chown 10001 + exec 允许 date
+const AGENT_VERSION = '7.5'; // 7.5: 暖机回环直连HTTP+页复用+探活节流+内存压力重启+常驻exec容器+/warm预热+detectDocker缓存；7.4: 暖机预拉起 Chromium + 启动接管旧暖机容器 + 空闲回收放宽到 60 分钟 + 主动重启后立即重暖；7.3: exec 允许 uname/ls/cat；7.2: 停用坏掉的自定义 seccomp；7.1: /one-shot 目录 chown 10001 + exec 允许 date
 
 /** 最近一次真浏览器操作结果（/health 带回，网站侧据此判断 Chromium 是否真能启动） */
 let lastBrowserAct = null;
@@ -142,7 +141,6 @@ const TRUNCATION_NOTE = '\n[ONE AI 提示：输出过长，已截断]';
 const MAX_HTML_BYTES = 5_000_000;
 const MAX_EXEC_CONCURRENT = 2;
 const BROWSER_QUEUE_WAIT_MS = 20_000;
-const EXEC_QUEUE_WAIT_MS = 20_000;
 const EXEC_MEMORY_CAP_MB = 768; // VPS 只有 1GB，钳制防 OOM
 const BROWSER_MEMORY_MB = 768; // 容器内存限额统一真值（compose 同步 768m，勿再写 1536m）
 
@@ -214,8 +212,6 @@ function findHeadlessShell() {
  * 注意：此片段会被拼进模板字符串，内部禁止出现反引号与 ${}。
  */
 const RESOURCE_BLOCK_SNIPPET = `
-import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
 const TEXT_BLOCK_TYPES = new Set(['image', 'font', 'media']);
 const VISUAL_BLOCK_TYPES = new Set(['media']);
 const AD_BLOCK_DOMAINS = [
@@ -235,46 +231,13 @@ function isAdDomain(url) {
     return AD_BLOCK_DOMAINS.some((d) => h === d || h.endsWith('.' + d));
   } catch { return false; }
 }
-function isPublicBrowserIp(address) {
-  const ip = String(address || '').replace(/^\\[|\\]$/g, '').toLowerCase();
-  const version = isIP(ip);
-  if (version === 4) {
-    const n = ip.split('.').reduce((v, part) => ((v << 8) | Number(part)) >>> 0, 0);
-    const blocked = [
-      [0x00000000, 8], [0x0a000000, 8], [0x64400000, 10], [0x7f000000, 8],
-      [0xa9fe0000, 16], [0xac100000, 12], [0xc0000000, 24], [0xc0000200, 24],
-      [0xc0586300, 24], [0xc0a80000, 16], [0xc6120000, 15], [0xc6336400, 24],
-      [0xcb007100, 24], [0xe0000000, 4], [0xf0000000, 4],
-    ];
-    return !blocked.some(([net, bits]) => {
-      const mask = (0xffffffff << (32 - bits)) >>> 0;
-      return (n & mask) === (net & mask);
-    });
-  }
-  if (version !== 6 || ip.startsWith('::ffff:') || !/^2[0-9a-f]{3}:/.test(ip)) return false;
-  return !['2001:db8:', '2001:0db8:', '2001:0000:', '2001::', '2001:0002:', '2001:2:', '2001:0010:', '2001:10:', '2001:0020:', '2001:20:', '2002:', '3fff:'].some((p) => ip.startsWith(p));
-}
-async function isPublicBrowserRequest(rawUrl) {
-  try {
-    const u = new URL(rawUrl);
-    if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) return false;
-    const host = u.hostname.replace(/^\\[|\\]$/g, '').toLowerCase();
-    if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
-        host.endsWith('.internal') || host.endsWith('.test') || host.endsWith('.invalid') ||
-        host.endsWith('.example')) return false;
-    const records = isIP(host) ? [{ address: host }] : await lookup(host, { all: true, verbatim: true });
-    return Array.isArray(records) && records.length > 0 && records.every((r) => isPublicBrowserIp(r.address));
-  } catch { return false; }
-}
 async function applyResourceBlocking(page, mode) {
-  await page.route('**/*', async (route) => {
+  await page.route('**/*', (route) => {
     const req = route.request();
-    const requestUrl = req.url();
-    if (!(await isPublicBrowserRequest(requestUrl))) return route.abort('blockedbyclient');
     const t = req.resourceType();
     if (mode === 'text') {
-      if (TEXT_BLOCK_TYPES.has(t) || isAdDomain(requestUrl)) return route.abort();
-    } else if (VISUAL_BLOCK_TYPES.has(t) || isAdDomain(requestUrl)) {
+      if (TEXT_BLOCK_TYPES.has(t) || isAdDomain(req.url())) return route.abort();
+    } else if (VISUAL_BLOCK_TYPES.has(t) || isAdDomain(req.url())) {
       return route.abort();
     }
     return route.continue();
@@ -682,7 +645,7 @@ await new Promise((resolve) => {
 if (targetUrl) {
   const t = Date.now();
   try {
-    const r = await fetch(targetUrl, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    const r = await fetch(targetUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
     const buf = await r.arrayBuffer().catch(() => null);
     out.http = { status: r.status, ms: Date.now() - t, finalUrl: r.url, bytes: buf ? buf.byteLength : 0 };
   } catch (e) { out.httpError = String(e && e.cause && e.cause.code || e && e.message || e); }
@@ -816,13 +779,7 @@ try {
   for (const a of spec.actions) {
     const t0 = Date.now();
     try {
-      if (a.type === 'clickAt') { await page.mouse.click(Number(a.x), Number(a.y)); await page.waitForTimeout(600); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'scroll') { await page.mouse.wheel(0, Number(a.dy) || 600); await page.waitForTimeout(400); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'typeText') { await page.keyboard.type(String(a.text || '')); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'back') { await page.goBack({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'forward') { await page.goForward({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'reload') { await page.reload({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'click') { await page.click(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      if (a.type === 'click') { await page.click(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'fill') { await page.fill(a.selector, a.value, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'type') { await page.type(a.selector, a.text, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'press') { await page.keyboard.press(a.key); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
@@ -857,7 +814,7 @@ try {
 }
 `;
 
-const ACT_TYPES = new Set(['click', 'fill', 'type', 'press', 'waitFor', 'waitMs', 'extractText', 'screenshot', 'download', 'clickAt', 'scroll', 'typeText', 'back', 'forward', 'reload']);
+const ACT_TYPES = new Set(['click', 'fill', 'type', 'press', 'waitFor', 'waitMs', 'extractText', 'screenshot', 'download']);
 
 function validateActions(actions) {
   if (!Array.isArray(actions) || actions.length === 0 || actions.length > 20) return '动作清单不合法（1–20 个动作）。';
@@ -868,9 +825,6 @@ function validateActions(actions) {
     }
     if (['click', 'fill', 'type', 'waitFor', 'download'].includes(a.type) && !String(a.selector || '').trim()) return `${a.type} 动作缺少 selector。`;
     if (a.type === 'press' && !String(a.key || '').trim()) return 'press 动作缺少 key。';
-    if (a.type === 'clickAt' && (!Number.isFinite(a.x) || !Number.isFinite(a.y) || a.x < 0 || a.y < 0 || a.x > 4000 || a.y > 4000)) return 'clickAt 坐标不合法。';
-    if (a.type === 'scroll' && a.dy !== undefined && (!Number.isFinite(a.dy) || Math.abs(a.dy) > 20000)) return 'scroll 距离不合法。';
-    if (a.type === 'typeText' && (typeof a.text !== 'string' || a.text.length > 2000)) return 'typeText 文本不合法。';
   }
   return null;
 }
@@ -960,10 +914,14 @@ const WARM_TOKEN = String(process.env.ONE_WARM_TOKEN || '');
 let warmPage = null;
 let currentBlockMode = 'text';
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
-async function attachWarmRoute(page) {
-  if (page.__oneRouteAttached) return;
-  page.__oneRouteAttached = true;
-  await page.route('**/*', (route) => {
+async function getWarmPage() {
+  const context = await ensureContext();
+  if (warmPage && !warmPage.isClosed()) return warmPage;
+  warmPage = await Promise.race([
+    context.newPage(),
+    sleepMs(10000).then(() => { throw new Error('newPage timeout'); }),
+  ]);
+  await warmPage.route('**/*', (route) => {
     const req = route.request();
     const t = req.resourceType();
     if (currentBlockMode === 'text') {
@@ -972,47 +930,9 @@ async function attachWarmRoute(page) {
       return route.abort();
     }
     return route.continue();
-  }).catch(() => {});
-  page.on('close', () => { if (warmPage === page) warmPage = null; });
-}
-async function getWarmPage() {
-  const context = await ensureContext();
-  if (warmPage && !warmPage.isClosed()) return warmPage;
-  const existing = context.pages().filter((pg) => !pg.isClosed());
-  warmPage = existing.length ? existing[existing.length - 1] : await Promise.race([
-    context.newPage(),
-    sleepMs(10000).then(() => { throw new Error('newPage timeout'); }),
-  ]);
-  await attachWarmRoute(warmPage);
+  });
+  warmPage.on('close', () => { warmPage = null; });
   return warmPage;
-}
-// 7.8: result links often open a new tab (Bing target=_blank). Without adopting
-// the new page the screenshot stays on the old page and taps look dead.
-async function adoptPopupPage() {
-  if (!ctx) return warmPage;
-  const pages = ctx.pages().filter((pg) => !pg.isClosed());
-  if (!pages.length) return warmPage;
-  const newest = pages[pages.length - 1];
-  if (newest === warmPage && pages.length === 1) return warmPage;
-  for (const pg of pages) {
-    if (pg !== newest) await pg.close().catch(() => {});
-  }
-  warmPage = newest;
-  await attachWarmRoute(warmPage);
-  await warmPage.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => {});
-  return warmPage;
-}
-const MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
-const DESKTOP_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-async function applyViewportAndUa(page, spec) {
-  const w = spec.viewport && Number.isFinite(spec.viewport.width) ? Math.min(1600, Math.max(320, Math.floor(spec.viewport.width))) : 1280;
-  const h = spec.viewport && Number.isFinite(spec.viewport.height) ? Math.min(1600, Math.max(480, Math.floor(spec.viewport.height))) : 900;
-  await page.setViewportSize({ width: w, height: h }).catch(() => {});
-  try {
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Emulation.setUserAgentOverride', { userAgent: w <= 480 ? MOBILE_UA : DESKTOP_UA });
-    await cdp.detach().catch(() => {});
-  } catch {}
 }
 async function resetWarmPage() {
   if (!warmPage || warmPage.isClosed()) { warmPage = null; return; }
@@ -1064,8 +984,7 @@ async function ensureContext() {
 
 async function runAct(spec) {
   const timeoutMs = Number(spec.timeoutMs || 60000);
-  let page = await getWarmPage();
-  page = await adoptPopupPage() || page;
+  const page = await getWarmPage();
   const results = [];
   let imageBase64;
   let gotoMs = 0;
@@ -1078,34 +997,22 @@ async function runAct(spec) {
     // 7.5：复用页的 route 只注册一次，模式靠 currentBlockMode 变量切换。
     const blockMode = spec.actions.some((a) => a.type === 'screenshot' || a.type === 'download') ? 'visual' : 'text';
     currentBlockMode = blockMode;
-    await applyViewportAndUa(page, spec);
     const gotoT0 = Date.now();
-    const keepPage = spec.keepPage === true;
-    const currentUrl = page.url();
-    const skipGoto = keepPage && spec.noGoto === true && currentUrl && currentUrl !== 'about:blank';
-    if (!skipGoto) {
-      try {
-        await page.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: navTimeout });
-      } catch (navErr) {
-        const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
-        if (!hasBody) throw navErr;
-      }
+    try {
+      await page.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: navTimeout });
+    } catch (navErr) {
+      const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
+      if (!hasBody) throw navErr;
     }
     gotoMs = Date.now() - gotoT0;
     // domcontentloaded 已到；不再无条件等 networkidle，后续动作靠 Playwright 自动等待元素就绪
     for (const a of spec.actions) {
       const t0 = Date.now();
       try {
-        if (a.type === 'clickAt') { await page.mouse.click(Number(a.x), Number(a.y)); await page.waitForTimeout(700); page = await adoptPopupPage() || page; await page.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => {}); await page.waitForTimeout(1600); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'scroll') { await page.mouse.wheel(0, Number(a.dy) || 600); await page.waitForTimeout(400); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'typeText') { await page.keyboard.type(String(a.text || '')); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'back') { await page.goBack({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'forward') { await page.goForward({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'reload') { await page.reload({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-        else if (a.type === 'click') { await page.click(a.selector, { timeout: actionTimeout }); await page.waitForTimeout(500); page = await adoptPopupPage() || page; results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        if (a.type === 'click') { await page.click(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'fill') { await page.fill(a.selector, a.value, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'type') { await page.type(a.selector, a.text, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-        else if (a.type === 'press') { await page.keyboard.press(a.key); if (a.key === 'Enter') { await page.waitForTimeout(700); page = await adoptPopupPage() || page; await page.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => {}); } results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        else if (a.type === 'press') { await page.keyboard.press(a.key); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'waitFor') { await page.waitForSelector(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'waitMs') { await page.waitForTimeout(Math.min(Number(a.ms) || 1000, 10000)); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'extractText') {
@@ -1115,9 +1022,7 @@ async function runAct(spec) {
           results.push({ type: a.type, ok: true, ms: Date.now() - t0, text: String(text || '').trim().slice(0, 8000) });
         }
         else if (a.type === 'screenshot') {
-          const buf = spec.screenshotType === 'jpeg'
-            ? await page.screenshot({ timeout: 12000, type: 'jpeg', quality: 72 })
-            : await page.screenshot({ timeout: 12000 });
+          const buf = await page.screenshot({ timeout: 12000 });
           if (buf.length <= 4 * 1024 * 1024) imageBase64 = buf.toString('base64');
           results.push({ type: a.type, ok: true, ms: Date.now() - t0, screenshot: true, ...(imageBase64 ? {} : { screenshotNote: '截图过大，未回传。' }) });
         }
@@ -1138,8 +1043,7 @@ async function runAct(spec) {
     return { title: await page.title().catch(() => ''), finalUrl: page.url(), results, blockMode, gotoMs, ...(browserVariant ? { browserVariant } : {}), ...(imageBase64 ? { imageBase64 } : {}) };
   } finally {
     // 7.5：页复用——回 about:blank 释放页面内存，页对象保留给下一次 act
-    // 7.7：keepPage（通用浏览器会话）保留当前页，下一次 act 可 noGoto 继续操作同一页
-    if (spec.keepPage !== true) await resetWarmPage();
+    await resetWarmPage();
   }
 }
 
@@ -1155,7 +1059,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (req.method === 'GET' && req.url === '/health') {
-    send(200, { ok: true, scriptVer: '7.7.0', browserLaunched: Boolean(ctx), browserAlive: Boolean(ctx), browserVariant, lastActAt });
+    send(200, { ok: true, scriptVer: '7.5.1', browserLaunched: Boolean(ctx), browserAlive: Boolean(ctx), browserVariant, lastActAt });
     return;
   }
   if (req.method === 'GET' && req.url === '/ping') {
@@ -1515,18 +1419,12 @@ async function ensureWarm(userId) {
 }
 
 /** ensureWarm 并发去重（7.5）：/warm 预热与 act 可能并发，只建一次 */
-let warmEnsureInFlight = null; // { userId, promise }
+let warmEnsureInFlight = null;
 function ensureWarmShared(userId) {
-  if (warmEnsureInFlight) {
-    if (warmEnsureInFlight.userId === userId) return warmEnsureInFlight.promise;
-    // 单槽跨用户时必须先等前一用户完成，再为当前用户重建；绝不能把 A 的 profile/volume 借给 B。
-    return warmEnsureInFlight.promise.catch(() => undefined).then(() => ensureWarmShared(userId));
+  if (!warmEnsureInFlight) {
+    warmEnsureInFlight = ensureWarm(userId).finally(() => { warmEnsureInFlight = null; });
   }
-  const promise = ensureWarm(userId).finally(() => {
-    if (warmEnsureInFlight?.promise === promise) warmEnsureInFlight = null;
-  });
-  warmEnsureInFlight = { userId, promise };
-  return promise;
+  return warmEnsureInFlight;
 }
 
 // 空闲回收 + 主动重启（P2）：空闲超过 WARM_IDLE_MS 自动停省内存；
@@ -1576,14 +1474,14 @@ function warmActResult(parsed, url) {
   };
 }
 
-async function runBrowserActWarm(userId, url, actions, timeoutMs, opts = {}) {
+async function runBrowserActWarm(userId, url, actions, timeoutMs) {
   const slot = await ensureWarmShared(userId);
   // 7.5 直连优先：fetch 宿主回环端口，省 docker exec 起 Node 客户端的整段开销；
   // 只有传输层失败（连不上/令牌不对）才回退旧 exec 客户端，act 本身失败不重复执行。
   try {
     const { status, json } = await warmFetch('/act', {
       method: 'POST',
-      body: { url, actions, timeoutMs, keepPage: opts.keepPage === true, noGoto: opts.noGoto === true, viewport: opts.viewport, screenshotType: opts.screenshotType },
+      body: { url, actions, timeoutMs },
       timeoutMs: timeoutMs + 10_000,
       token: slot.token,
     });
@@ -1607,7 +1505,7 @@ async function runBrowserActWarm(userId, url, actions, timeoutMs, opts = {}) {
   const ioDir = path.join(slot.dir, 'io');
   const resultPath = path.join(ioDir, 'result.json');
   try { fs.rmSync(resultPath, { force: true }); } catch { /* ignore */ }
-  fs.writeFileSync(path.join(ioDir, 'actions.json'), JSON.stringify({ url, actions, timeoutMs, keepPage: opts.keepPage === true, noGoto: opts.noGoto === true, viewport: opts.viewport, screenshotType: opts.screenshotType }), 'utf8');
+  fs.writeFileSync(path.join(ioDir, 'actions.json'), JSON.stringify({ url, actions, timeoutMs }), 'utf8');
   const outcome = await runDockerExec(slot.containerName, ['node', '/browser-server/client.mjs'], timeoutMs + 15_000);
   slot.lastUsed = Date.now();
   slot.opCount += 1; // 按量主动重启计数（P2）：每次真操作都算一次
@@ -1627,9 +1525,9 @@ async function runBrowserActWarm(userId, url, actions, timeoutMs, opts = {}) {
   return warmActResult(parsed, url);
 }
 
-async function runBrowserAct(userId, url, actions, timeoutMs, opts = {}) {
+async function runBrowserAct(userId, url, actions, timeoutMs) {
   try {
-    return await runBrowserActWarm(userId, url, actions, timeoutMs, opts);
+    return await runBrowserActWarm(userId, url, actions, timeoutMs);
   } catch (warmErr) {
     // 暖机起不来：如实回退一次性路径，不假装暖机成功
     const msg = warmErr instanceof Error ? warmErr.message : String(warmErr);
@@ -1700,27 +1598,6 @@ function ensureExec(userId) {
   execSlot = { userId, containerName, lastUsed: Date.now(), startedAt: Date.now() };
   log('standing exec up', containerName);
   return execSlot;
-}
-
-let execChain = Promise.resolve();
-async function withExecSlot(fn) {
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const prev = execChain;
-  execChain = prev.then(() => gate);
-  const gotSlot = await Promise.race([
-    prev.then(() => true),
-    sleep(EXEC_QUEUE_WAIT_MS).then(() => false),
-  ]);
-  if (!gotSlot) {
-    release();
-    return { busy: true };
-  }
-  try {
-    return { value: await fn() };
-  } finally {
-    release();
-  }
 }
 
 async function runExecStanding(userId, argv, timeoutMs) {
@@ -1852,13 +1729,7 @@ const server = http.createServer(async (req, res) => {
         let outcome = null;
         if (memoryMb <= EXEC_STANDING_MEMORY_MB) {
           try {
-            const standing = await withExecSlot(() => runExecStanding(userId, argv, timeoutMs));
-            if (standing.busy) {
-              sendJson(res, 429, { ok: false, error: '云端工作区执行槽正在处理另一项任务，排队超过 20 秒；请稍后重试。', errorKind: 'busy' });
-              done(429);
-              return;
-            }
-            outcome = standing.value;
+            outcome = await runExecStanding(userId, argv, timeoutMs);
           } catch (e) {
             log('standing exec unavailable, fallback to one-shot:', String(e?.message || e).slice(0, 150));
             outcome = null;
@@ -1936,14 +1807,6 @@ const server = http.createServer(async (req, res) => {
       if (diagUrl && !/^https?:\/\//i.test(diagUrl)) {
         sendJson(res, 400, { ok: false, error: '网址不合法，只接受 http/https。' }); done(400); return;
       }
-      try {
-        await assertPublicHttpUrl(`https://${host}`);
-        if (diagUrl) await assertPublicHttpUrl(diagUrl);
-      } catch (err) {
-        sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : '网络诊断目标未通过公网安全校验。', securityCode: 'ssrf_blocked' });
-        done(403);
-        return;
-      }
       const d = detectDocker();
       if (!d.docker || !d.image) {
         sendJson(res, 503, { ok: false, error: d.docker ? '工作空间镜像未构建，诊断不可用。' : 'VPS 上 Docker 不可用。' });
@@ -1974,13 +1837,6 @@ const server = http.createServer(async (req, res) => {
       if (!/^https?:\/\//i.test(targetUrl)) {
         sendJson(res, 400, { ok: false, error: '网址不合法，只接受 http/https。' }); done(400); return;
       }
-      try {
-        await assertPublicHttpUrl(targetUrl);
-      } catch (err) {
-        sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : '目标地址未通过公网安全校验。', securityCode: 'ssrf_blocked' });
-        done(403);
-        return;
-      }
       const actErr = validateActions(body.actions);
       if (actErr) { sendJson(res, 400, { ok: false, error: actErr }); done(400); return; }
       const d = detectDocker();
@@ -1990,7 +1846,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const timeoutMs = clampInt(body.timeoutMs, 60_000, 10_000, 90_000);
-      const slot = await withBrowserSlot(() => runBrowserAct(userId, targetUrl, body.actions, timeoutMs, { keepPage: body.keepPage === true, noGoto: body.noGoto === true, viewport: body.viewport, screenshotType: body.screenshotType }));
+      const slot = await withBrowserSlot(() => runBrowserAct(userId, targetUrl, body.actions, timeoutMs));
       if (slot.busy) {
         sendJson(res, 429, { ok: false, error: '真浏览器正忙（排队超时），稍后再试。' }); done(429); return;
       }
@@ -2047,7 +1903,7 @@ server.listen(PORT, () => {
       if (hasPort && adoptedToken) {
         try {
           const hj = await warmFetch('/health', { timeoutMs: 2_000, token: adoptedToken });
-          scriptCurrent = hj.status === 200 && hj.json.scriptVer === '7.7.0';
+          scriptCurrent = hj.status === 200 && hj.json.scriptVer === '7.5.1';
         } catch { scriptCurrent = false; }
       }
       if (dir && fs.existsSync(dir) && hasPort && adoptedToken && scriptCurrent && (await warmHealthy(containerName, adoptedToken))) {

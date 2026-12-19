@@ -179,6 +179,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
                 aria-hidden="true"
                 className="absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center"
               >
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--i2-brand)] opacity-70" />
                 <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[var(--i2-brand)] ring-2 ring-[var(--i2-bg-secondary)]" />
               </span>
             )}

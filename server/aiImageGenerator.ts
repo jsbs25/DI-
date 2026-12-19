@@ -936,7 +936,7 @@ export async function generateAiImage(params: {
 export interface DirectImageResult {
   buffer: Buffer;
   mimeType: string;
-  engine: 'cloudflare' | 'zhipu' | 'huggingface' | 'pollinations';
+  engine: 'cloudflare' | 'pollinations';
   engineLabelZh: string;
   latencyMs: number;
 }
@@ -1012,71 +1012,31 @@ export async function generateImageDirect(params: {
       : '1:1';
   const creds = readImageCreds();
   const errors: string[] = [];
-  const blueprint = await generateSceneBlueprintFast({ rawPrompt: clean, mode: 'standalone' }).catch(() => null);
-  const detailed = ensureDetailedPrompt(blueprint?.enhancedPrompt || clean, clean);
+  // 工具调用方给的可能是中文原句：补主体英文与质量词再送模型，避免跑偏
+  const detailed = ensureDetailedPrompt(clean, clean);
 
-  // 1) Cloudflare Workers AI
+  // Cloudflare Workers AI：只有 Boss 后台表单/环境变量/oneAiDb 任一配了凭据才启用；未配置直接跳过（不假装接通）
   if (creds.cfToken && creds.cfAccount) {
     const started = Date.now();
+    let cf: { dataUrl: string; mimeType: string } | null = null;
     try {
-      const cf = await tryWorkersAiImage(detailed, creds, aspectRatio);
-      const buf = cf ? dataUrlToBuffer(cf.dataUrl) : null;
-      if (cf && buf) {
-        return {
-          buffer: buf,
-          mimeType: cf.mimeType,
-          engine: 'cloudflare',
-          engineLabelZh: 'ONE 高速渲染节点 A',
-          latencyMs: Date.now() - started,
-        };
-      }
-      errors.push('Cloudflare 节点没能出图');
+      cf = await tryWorkersAiImage(detailed, creds, aspectRatio);
     } catch (err: any) {
       errors.push(String(err?.message || 'Cloudflare 节点没能出图'));
     }
-  }
-
-  // 2) Zhipu CogView-3-Flash
-  if (creds.zhipuKey) {
-    const started = Date.now();
-    try {
-      const zp = await tryZhipuCogView(detailed, creds.zhipuKey, aspectRatio);
-      const buf = zp ? dataUrlToBuffer(zp.dataUrl) : null;
-      if (zp && buf) {
-        return {
-          buffer: buf,
-          mimeType: zp.mimeType,
-          engine: 'zhipu',
-          engineLabelZh: 'ONE 高速渲染节点 B',
-          latencyMs: Date.now() - started,
-        };
-      }
-    } catch (err: any) {
-      errors.push(String(err?.message || '智谱生图节点失败'));
+    const buf = cf ? dataUrlToBuffer(cf.dataUrl) : null;
+    if (cf && buf) {
+      return {
+        buffer: buf,
+        mimeType: cf.mimeType,
+        engine: 'cloudflare',
+        engineLabelZh: 'ONE 高速渲染节点 A',
+        latencyMs: Date.now() - started,
+      };
     }
+    if (!errors.length) errors.push('Cloudflare 节点没能出图');
   }
 
-  // 3) Hugging Face FLUX
-  if (creds.hfToken) {
-    const started = Date.now();
-    try {
-      const hf = await tryHuggingFaceImage(detailed, creds.hfToken);
-      const buf = hf ? dataUrlToBuffer(hf.dataUrl) : null;
-      if (hf && buf) {
-        return {
-          buffer: buf,
-          mimeType: hf.mimeType,
-          engine: 'huggingface',
-          engineLabelZh: 'ONE 高速渲染节点 C',
-          latencyMs: Date.now() - started,
-        };
-      }
-    } catch (err: any) {
-      errors.push(String(err?.message || 'Hugging Face 节点失败'));
-    }
-  }
-
-  // 4) Pollinations 免密钥 FLUX 兜底
   try {
     return await generateImageViaPollinations(detailed, aspectRatio, params.timeoutMs ?? 50_000);
   } catch (err: any) {

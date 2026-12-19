@@ -88,7 +88,6 @@ export async function defaultRuntimeExecutor(task: RuntimeTask, ctx: ExecutorCon
     prompt: task.prompt,
     systemPrompt: typeof payload.systemPrompt === 'string' && payload.systemPrompt ? payload.systemPrompt : runtimeSystemPromptWithClock(),
     history: [],
-    executionChannel: 'background',
     signal: ctx.signal,
     onEvent: (event) => {
       try {

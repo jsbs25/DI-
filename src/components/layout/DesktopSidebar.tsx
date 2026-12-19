@@ -97,7 +97,7 @@ export const DesktopSidebar: React.FC<Props> = ({
         aria-label={label}
         aria-current={active ? 'page' : undefined}
         onClick={() => onSelectTab(item.tab)}
-        className={`group relative flex min-h-[44px] w-full items-center ${collapsed ? 'justify-center' : 'gap-3'} rounded-xl px-3 py-2.5 text-[13px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
+        className={`group relative flex w-full items-center ${collapsed ? 'justify-center' : 'gap-3'} rounded-xl px-3 py-2.5 text-[13px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
           active
             ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-text)] border border-[var(--i2-border)]'
             : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] border border-transparent'

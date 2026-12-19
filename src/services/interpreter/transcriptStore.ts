@@ -17,8 +17,20 @@ import type {
   LivePartialState,
   ReconciledTranscriptSegment,
   SegmentProcessingState,
+  SubtitleLifecycleState,
 } from './types';
 import { advanceLocalAgreement } from './localAgreement.ts';
+
+function inferSubtitleLifecycle(
+  partial: LivePartialState,
+  stableSourcePrefix: string,
+  isFinal: boolean,
+): SubtitleLifecycleState {
+  if (partial.subtitleState) return partial.subtitleState;
+  if (isFinal) return 'FINAL';
+  if (stableSourcePrefix && stableSourcePrefix.trim().length >= 3) return 'STABLE';
+  return 'PROVISIONAL';
+}
 
 export interface TranscriptStoreState {
   byId: Record<string, ReconciledTranscriptSegment>;
@@ -77,6 +89,7 @@ export function hydrateFromHistorySegments(
       targetLanguage: seg.targetLanguage,
       sourceText: seg.sourceText,
       translatedText: seg.translatedText,
+      subtitleState: 'FINAL',
       state: 'finalized',
       startMs: seg.startMs,
       endMs: seg.endMs,
@@ -134,7 +147,18 @@ export function applyPartialUpdate(
     };
   }
 
-  // HARD INVARIANT 2: Reject out-of-order / stale versions for the same segmentId
+  // HARD INVARIANT 2: Reject out-of-order / stale sessionEpoch or stale versions for the same segmentId
+  if (
+    existing &&
+    typeof partial.sessionEpoch === 'number' &&
+    typeof existing.sessionEpoch === 'number' &&
+    partial.sessionEpoch < existing.sessionEpoch
+  ) {
+    return {
+      ...state,
+      staleUpdatesBlocked: state.staleUpdatesBlocked + 1,
+    };
+  }
   if (
     existing &&
     typeof partial.version === 'number' &&
@@ -161,7 +185,6 @@ export function applyPartialUpdate(
 
   const nextById = { ...state.byId };
   let nextLocalSeq = state.nextLocalSeq;
-  let orderMutated = !existing;
 
   // When a brand-new live segment starts streaming, settle any older stale unfinalized partials
   // so two bubbles can never remain stuck in "Translating..." simultaneously.
@@ -173,7 +196,6 @@ export function applyPartialUpdate(
       if (!Number.isFinite(oUpdated) || nowMs - oUpdated >= 1500) {
         if (!oseg.sourceText.trim() && !oseg.translatedText.trim()) {
           delete nextById[oid];
-          orderMutated = true;
         } else {
           nextById[oid] = {
             ...oseg,
@@ -189,14 +211,8 @@ export function applyPartialUpdate(
 
   // When an authoritative non-speculative segment arrives, cleanly drop any legacy spec_live placeholder
   if (!isSpeculative) {
-    if (nextById['spec_live']) {
-      delete nextById['spec_live'];
-      orderMutated = true;
-    }
-    if (nextById['speculative_live']) {
-      delete nextById['speculative_live'];
-      orderMutated = true;
-    }
+    delete nextById['spec_live'];
+    delete nextById['speculative_live'];
   }
 
   const assignedSeq =
@@ -231,15 +247,20 @@ export function applyPartialUpdate(
     incomingIsFinal,
   );
 
-  const nextStartMs = typeof partial.startMs === 'number' ? partial.startMs : existing?.startMs ?? 0;
-  const orderKeyChanged =
-    orderMutated ||
-    !existing ||
-    existing.sequenceNumber !== assignedSeq ||
-    existing.startMs !== nextStartMs;
+  const resolvedStableSrc =
+    typeof partial.stableSourcePrefix === 'string' && partial.stableSourcePrefix.length > 0
+      ? partial.stableSourcePrefix
+      : stabilizedSrc.stable;
+  const resolvedStableTr =
+    typeof partial.stableTranslatedPrefix === 'string' && partial.stableTranslatedPrefix.length > 0
+      ? partial.stableTranslatedPrefix
+      : stabilizedTr.stable;
+  const resolvedSubtitleState = inferSubtitleLifecycle(partial, resolvedStableSrc, incomingIsFinal);
 
   nextById[segId] = {
     segmentId: segId,
+    sessionEpoch:
+      typeof partial.sessionEpoch === 'number' ? partial.sessionEpoch : existing?.sessionEpoch,
     sequenceNumber: assignedSeq,
     version: nextVersion,
     channel: partial.channel === 'B' ? 'B' : 'A',
@@ -250,10 +271,13 @@ export function applyPartialUpdate(
     targetLanguage: partial.targetLanguage || existing?.targetLanguage || 'zh',
     sourceText: nextSourceText,
     translatedText: nextTranslatedText,
-    stableSourcePrefix: stabilizedSrc.stable,
-    stableTranslatedPrefix: stabilizedTr.stable,
+    stableSourcePrefix: resolvedStableSrc,
+    stableTranslatedPrefix: resolvedStableTr,
+    subtitleState: resolvedSubtitleState,
+    detectedDialect: partial.detectedDialect || existing?.detectedDialect,
+    glossaryHits: Array.isArray(partial.glossaryHits) ? partial.glossaryHits : existing?.glossaryHits,
     state: incomingState,
-    startMs: nextStartMs,
+    startMs: typeof partial.startMs === 'number' ? partial.startMs : existing?.startMs ?? 0,
     endMs: typeof partial.endMs === 'number' ? partial.endMs : existing?.endMs ?? 0,
     isFinalized: incomingIsFinal,
     isRevision: incomingIsRevision || Boolean(existing?.isRevision && incomingIsFinal),
@@ -267,7 +291,7 @@ export function applyPartialUpdate(
 
   return {
     byId: nextById,
-    orderedIds: orderKeyChanged ? sortIds(nextById) : state.orderedIds,
+    orderedIds: sortIds(nextById),
     nextLocalSeq,
     duplicatesBlocked: state.duplicatesBlocked,
     staleUpdatesBlocked: state.staleUpdatesBlocked,
@@ -336,15 +360,8 @@ export function applyFinalizedSegment(
   }
 
   const nextById = { ...state.byId };
-  let removedSpec = false;
-  if (nextById['spec_live']) {
-    delete nextById['spec_live'];
-    removedSpec = true;
-  }
-  if (nextById['speculative_live']) {
-    delete nextById['speculative_live'];
-    removedSpec = true;
-  }
+  delete nextById['spec_live'];
+  delete nextById['speculative_live'];
 
   let nextLocalSeq = state.nextLocalSeq;
   const metaSeq = typeof meta?.sequenceNumber === 'number' && meta.sequenceNumber > 0 ? meta.sequenceNumber : undefined;
@@ -359,12 +376,6 @@ export function applyFinalizedSegment(
     typeof meta?.version === 'number'
       ? Math.max(meta.version, (existing?.version ?? 0) + 1)
       : (existing?.version ?? 0) + 1;
-
-  const orderKeyChanged =
-    removedSpec ||
-    !existing ||
-    existing.sequenceNumber !== seq ||
-    existing.startMs !== seg.startMs;
 
   nextById[segId] = {
     segmentId: segId,
@@ -394,7 +405,7 @@ export function applyFinalizedSegment(
 
   return {
     byId: nextById,
-    orderedIds: orderKeyChanged ? sortIds(nextById) : state.orderedIds,
+    orderedIds: sortIds(nextById),
     nextLocalSeq,
     duplicatesBlocked: state.duplicatesBlocked,
     staleUpdatesBlocked: state.staleUpdatesBlocked,
@@ -647,8 +658,6 @@ function computeBubbleSplit(
   return { full, stable: '', draft: full };
 }
 
-export const CONVERSATION_BUBBLE_MERGE_WINDOW_MS = 4_000;
-
 export function groupConversationBubbles(
   segments: ReconciledTranscriptSegment[],
   myLanguage: string,
@@ -677,31 +686,25 @@ export function groupConversationBubbles(
     }
 
     const prev = bubbles[bubbles.length - 1];
-    const hasReliableTurnTimes = Boolean(prev && seg.startMs > 0 && prev.endMs > 0);
-    const gapMs = hasReliableTurnTimes ? Math.max(0, seg.startMs - prev!.endMs) : Infinity;
+    const gapMs =
+      prev && seg.startMs > 0 && prev.endMs > 0 ? Math.max(0, seg.startMs - prev.endMs) : 0;
 
-    // Merge only the same participant and direction when the next finalized segment
-    // starts within four seconds. Generic IDs are equivalent only inside one channel.
+    // Merge into the same continuous chat bubble when:
+    //  - Same speaker side (right/left) AND same speakerId
+    //  - AND either currently live/streaming OR within a 28-second continuous turn window
     const isGenericSpeaker = (id?: string) =>
       !id || /^(spk_[ab]|speaker_[ab01]|me|other|user|guest|unknown)$/i.test(id);
-    const sameSpeaker = Boolean(prev) && (
-      prev!.speakerId === seg.speakerId ||
-      (prev!.channel === seg.channel &&
-        isGenericSpeaker(prev!.speakerId) &&
-        isGenericSpeaker(seg.speakerId))
-    );
-    const sameSegmentUpdate = Boolean(
-      prev?.segments.some((existing) => existing.segmentId === seg.segmentId),
-    );
+    const sameSpeaker =
+      !seg.isFinalized ||
+      prev?.speakerId === seg.speakerId ||
+      isGenericSpeaker(prev?.speakerId) ||
+      isGenericSpeaker(seg.speakerId);
 
     const shouldMerge =
       Boolean(prev) &&
-      prev!.side === side &&
-      prev!.channel === seg.channel &&
-      (sameSegmentUpdate ||
-        (sameSpeaker &&
-          hasReliableTurnTimes &&
-          gapMs <= CONVERSATION_BUBBLE_MERGE_WINDOW_MS));
+      prev.side === side &&
+      sameSpeaker &&
+      (!seg.isFinalized || gapMs <= 28_000);
 
     if (shouldMerge && prev) {
       prev.segments.push(seg);
@@ -713,23 +716,20 @@ export function groupConversationBubbles(
       prev.translatedText = trSplit.full;
       prev.stableTranslatedText = trSplit.stable;
       prev.draftTranslatedText = trSplit.draft;
-      const activeSegment = [...prev.segments].reverse().find((item) => !item.isFinalized);
-      prev.isLive = Boolean(activeSegment);
-      prev.liveState = activeSegment?.state || 'finalized';
+      prev.isLive = prev.isLive || !seg.isFinalized;
+      prev.liveState = !seg.isFinalized ? seg.state : prev.isLive ? prev.liveState : 'finalized';
       prev.isRefined = prev.isRefined || seg.isRevision;
       if (seg.endMs > prev.endMs) prev.endMs = seg.endMs;
       if (seg.sourceLanguage && seg.sourceLanguage !== 'auto') prev.sourceLanguage = seg.sourceLanguage;
       if (seg.targetLanguage && seg.targetLanguage !== 'auto') prev.targetLanguage = seg.targetLanguage;
       prev.lastSegmentId = seg.segmentId;
-      prev.speakerLabel = seg.speakerLabel || prev.speakerLabel;
-      prev.speakerUncertain = seg.speakerUncertain;
     } else {
       const srcSplit = computeBubbleSplit([seg], 'sourceText');
       const trSplit = computeBubbleSplit([seg], 'translatedText');
       bubbles.push({
         bubbleId: `turn_${seg.segmentId}`,
         side,
-        channel: seg.channel,
+        channel: side === 'left' ? 'B' : 'A',
         speakerId: seg.speakerId,
         speakerLabel: seg.speakerLabel,
         speakerUncertain: seg.speakerUncertain,

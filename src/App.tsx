@@ -76,8 +76,7 @@ const CrawlerDashboard = lazyWithRetry(() => import('./components/crawler/Crawle
 const OneNetworkCenter = lazyWithRetry(() => import('./components/network/OneNetworkCenter.tsx').then(m => ({ default: m.OneNetworkCenter })));
 const BrandIdentitySystem = lazyWithRetry(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
 const BossAdminPortal = lazyWithRetry(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
-// 2026-12-18 用户定版：实时翻译界面恢复 AETHER 三视图原版；独一智声新功能（出版级PDF等）保留在后端与 sovereign 模块，不换功能只换界面。
-const OneInterpreter = lazyWithRetry(() => import('./components/interpreter/OneInterpreter.tsx'));
+const OneInterpreter = lazyWithRetry(() => import('./components/interpreter/sovereign/SovereignInterpreter.tsx').then(m => ({ default: m.SovereignInterpreter })));
 // ONE SEARCH（2026-12-12）：独立搜索环境，懒加载；入口先只走 /search 直达，
 // 不进底部导航/庭院，等用户批准上线后再定入口位置。后端开关默认关时页面明示未开启。
 const OneSearchPage = lazyWithRetry(() => import('./features/search/pages/OneSearchPage.tsx').then(m => ({ default: m.OneSearchPage })));
@@ -205,10 +204,10 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       // 定版：默认明亮底，深色只作手动切换。只认 v2 键（手动切换写入），旧键不再决定默认——一次性迁移回浅色。
-      const saved = localStorage.getItem('earth-one-theme-v4');
+      const saved = localStorage.getItem('earth-one-theme-v3');
       if (saved === 'light' || saved === 'dark') return saved;
-      return 'light';
-    } catch { return 'light'; }
+      return 'dark';
+    } catch { return 'dark'; }
   });
   useEffect(() => {
     const root = document.documentElement;
@@ -223,7 +222,7 @@ export default function App() {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => killTransitions.remove());
     });
-    try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v4', theme); } catch {}
+    try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v3', theme); } catch {}
   }, [theme]);
   const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   // 背景选择（默认黄河水墨，六种可选）：刷新后恢复上次选择
@@ -386,8 +385,7 @@ export default function App() {
         m.setAttribute('content', bgColor);
       });
     }
-    // Keep the system status bar opaque in installed iOS PWAs; black-translucent triggers the top scroll-edge blur.
-    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', effectiveDark ? 'black' : 'default');
+    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', effectiveDark ? 'black-translucent' : 'default');
     // Do not clear reader styles in effect cleanup: the cleanup runs on every
     // theme/progress change and briefly exposes the underlying Library surface.
     // State-driven class/style updates above already restore the Library theme
@@ -670,7 +668,6 @@ export default function App() {
         window.matchMedia?.('(display-mode: standalone)').matches ||
         window.matchMedia?.('(display-mode: fullscreen)').matches;
       root.classList.toggle('pwa-standalone', Boolean(isStandalone));
-      root.classList.toggle('pwa-ios-standalone', Boolean(isIOS && isStandalone));
 
       if (!isIOS || !isStandalone) {
         root.style.setProperty('--one-safe-top-fallback', '0px');
@@ -700,8 +697,7 @@ export default function App() {
       // 不能再加兜底偏移，否则顶栏会被重复顶下去，顶部多出一截空的毛玻璃带（看着发糊）。
       // 阈值取 10：iPad 状态栏只有 20–24px，旧阈值 30 测不到，平板浅色独立模式
       // 被误判成「没顶下去」而多加 24px 兜底（2026-12-01 平板顶部模糊修复）。
-      // 非透明状态栏模式下，视口若已被系统缩到状态栏下方，
-      // screenH - innerHeight 会识别这段缩进，避免重复添加顶部兜底。
+      // 真全屏（black-translucent 且 env 报 0 的 WebKit 异常）时高度差≈0，不受影响。
       const screenH = window.screen?.height || 0;
       const webviewAlreadyInset = measuredTop === 0 && screenH > 0 && screenH - window.innerHeight >= 10;
       const fallbackTop = measuredTop > 0 || webviewAlreadyInset ? 0 : isLandscape ? 0 : isFaceIdIphone ? 54 : 24;
@@ -820,7 +816,6 @@ export default function App() {
   }, [currentTab, currentUser]);
 
 
-  useEffect(() => { if (currentUser) void refreshConversations(); }, [currentUser?.id]);
   const refreshConversations = async () => { try { const res = await fetch('/api/conversations'); const data = await res.json(); if (data.success) setConversations(data.conversations || []); } catch {} };
   const refreshIntegrations = async () => { try { const res = await fetch('/api/integrations'); const data = await res.json(); if (data.success) setIntegrations(data.integrations || []); } catch {} };
 
@@ -859,6 +854,7 @@ export default function App() {
     fetch('/api/globe/nodes').then(r => r.json()).then(d => { if (d.success) setNodes(d.nodes); }).catch(() => {});
     fetch('/api/globe/countries').then(r => r.json()).then(d => { if (d.success) setCountries(d.countries); }).catch(() => {});
     fetch('/api/posts').then(r => r.json()).then(d => { if (d.success) setPosts(d.posts); }).catch(() => {});
+    fetch('/api/conversations').then(r => r.json()).then(d => { if (d.success) setConversations(d.conversations || []); }).catch(() => {});
     fetch('/api/integrations').then(r => r.json()).then(d => { if (d.success) setIntegrations(d.integrations || []); }).catch(() => {});
     fetch('/api/articles').then(r => r.json()).then(d => { if (d.success) setArticles(d.articles); }).catch(() => {});
     fetch('/api/communities').then(r => r.json()).then(d => { if (d.success) setCommunities(d.communities); }).catch(() => {});
@@ -1088,18 +1084,6 @@ export default function App() {
     }
   }, [agentSnap.commDrawerOpen]);
 
-  // Cross-module navigation bridge (OneHome / Interpreter / AI Center / Language Center)
-  useEffect(() => {
-    const onRequestNavigate = (e: Event) => {
-      const detail = (e as CustomEvent<{ tab?: string }>).detail;
-      if (detail?.tab) {
-        navigateToTab(detail.tab as Parameters<typeof navigateToTab>[0]);
-      }
-    };
-    window.addEventListener('one-request-navigate', onRequestNavigate);
-    return () => window.removeEventListener('one-request-navigate', onRequestNavigate);
-  }, [navigateToTab]);
-
   // Handle interactive quick action buttons inside the Butterfly's ambient speech bubble
   useEffect(() => {
     const onSpiritQuickAction = (e: Event) => {
@@ -1203,7 +1187,8 @@ export default function App() {
     }
   }, [currentTab, authChecked, currentUser]);
 
-  // 2026-12-18 定版：取消解锁码门禁，网站保持开放；登录只在点 logo 后的私人空间入口。
+  // 2026-12-11 全开放定版：取消钥匙码门禁，未登录也能浏览全站；登录只在点 logo 后
+  // 的私人空间入口（AuthModal 薄层）发生。brand 页例外保留。
   if (!currentUser && currentTab === 'brand') {
       return (
         <>
@@ -1253,16 +1238,17 @@ export default function App() {
     );
   }
 
-  // ONE 单入口导航：主页面集中展示所有功能；工作空间内部只保留返回主页入口。
-  // 旧桌面侧栏与底部导航组件保留在代码库，但不再挂载，不影响现有功能模块。
-  const showDesktopSidebar = true;
-  // 2026-12-17 用户定版：主界面（globe）去掉底部导航栏，其他页导航不动；
-  // 主页入口由工业主页 MODULES 2×2 与顶栏承担，功能可达。
-  const showMobileNav = false; // 2026-12-17 用户定版：底部导航全站去掉
+  // 平板/电脑端左侧导航所有页常驻（2026-12-15 用户定版：实时翻译/AI 中心也不许消失）；
+  // 仅 Boss 会话、沉浸模式、阅读器沉浸阅读时隐藏。
+  const showDesktopSidebar = !isBossSession && !immersive && !libraryReaderActive;
+  // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
+  // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
+  // chat（通话/通讯中心）Boss 2026-12-03 点名恢复底部导航：内容区 pb 已留导航高度（见下方 workspaceClassName），不挡输入框。
+  const showMobileNav = !isBossSession && !immersive; // 底导航全页常驻含 AI 中心/同传（2026-12-15 定版）
 
   return (
     <PlayerProvider>
-    <div className="one-swiss-shell min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
+    <div className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
       {welcomeToast && currentTab !== 'interpreter' && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
 
       <Suspense fallback={null}>
@@ -1289,7 +1275,6 @@ export default function App() {
           currentTab={currentTab}
           immersive={immersive}
           desktopSidebarVisible={showDesktopSidebar}
-          minimalWorkspace={currentTab !== 'globe'}
           onSelectTab={navigateToTab}
           lang={lang}
           onSelectLang={setLang}
@@ -1318,7 +1303,7 @@ export default function App() {
           {incomingBanners.map((b) => (
             <div
               key={b.id}
-              className="one-industrial-alert pointer-events-auto flex items-start gap-2.5 rounded-2xl border border-sky-300/35 bg-[#081529]/90 px-3 py-2.5 text-slate-100 shadow-[0_14px_38px_rgba(2,10,24,0.58)] backdrop-blur-2xl transition-transform duration-200"
+              className="pointer-events-auto flex items-start gap-2.5 rounded-2xl border border-sky-300/35 bg-[#081529]/90 px-3 py-2.5 text-slate-100 shadow-[0_14px_38px_rgba(2,10,24,0.58)] backdrop-blur-2xl transition-transform duration-200"
             >
               <button
                 type="button"
@@ -1467,7 +1452,7 @@ export default function App() {
           onUnreadSummaryChange={setUnreadSummary}
         />)}
         {hasOpenedAiHub && (
-          <div className={currentTab === 'aihub' ? `one-aihub-wrap h-full w-full max-w-full bg-[#FFFFFF] dark:bg-[#0D0E10] text-[#111827] dark:text-[#F3F4F6] pb-[var(--one-safe-bottom)] lg:pb-0 box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
+          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full pb-[calc(5.5rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
             <AIHub lang={lang} theme={theme} onToggleTheme={toggleTheme} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} currentUser={currentUser} onOpenProfile={() => currentUser && setProfileModalUser(currentUser)} />
           </div>
         )}
@@ -1536,7 +1521,7 @@ export default function App() {
         )}
         {false && currentTab === 'moon' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonSpaceObservatory lang={lang} onBack={goBack} /></div>}
         {currentTab === 'arabic-learning' && (
-          <div className={`one-industrial-language w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
+          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
             <ArabicLearningHub
               lang={lang}
               onOpenLibrary={() => navigateToTab('library')}
@@ -1586,7 +1571,7 @@ export default function App() {
         {false && currentTab === 'community' && <div className="pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CommunityList communities={communities} onToggleJoin={handleToggleJoinCommunity} lang={lang} /></div>}
         {false && currentTab === 'academy' && <div className="min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonAcademy lang={lang} currentUser={currentUser} onBack={goBack} /></div>}
         {currentTab === 'settings' && (
-          <div className={`one-industrial-account-page min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
+          <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
             <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'账户、安全、隐私与绑定等设置已在「账户与安全」中统一管理。':'Account, security, privacy, and linking controls are managed in Account & Security.'}</p>
@@ -1598,7 +1583,7 @@ export default function App() {
           </div>
         )}
         {currentTab === 'profile' && (
-          <div className={`one-industrial-account-page min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
+          <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
             <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'个人主页':'Profile'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你的个人资料与位置坐标通过资料面板管理。':'Manage your profile and location from your profile sheet.'}</p>
@@ -1611,7 +1596,7 @@ export default function App() {
           </div>
         )}
         {currentTab === 'call' && (
-          <div className={`one-industrial-account-page min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
+          <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
             <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'通话':'Calls'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你可以在通讯中心或右下角悬浮通信入口发起高清语音与视频通话，通话过程中不退出当前阅读或浏览页面。':'Start HD voice or video calls from Communications or the floating communication dock without leaving your current page.'}</p>
@@ -1662,7 +1647,16 @@ export default function App() {
 
       {currentTab !== 'interpreter' && <OfflineIndicator lang={lang} />}
       </div>
-      {/* 普通工作空间的返回主页入口由 Navbar 的 Swiss 极简模式统一提供；AI 与同传保留各自内置返回操作。 */}
+      {!libraryReaderActive && currentTab !== 'globe' && currentTab !== 'aihub' && currentTab !== 'interpreter' && !isBossSession && (
+        <button
+          type="button"
+          onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}
+          aria-label={lang === 'zh' ? '返回主页' : 'Back to home'}
+          className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/85 text-white shadow-lg backdrop-blur transition active:scale-[0.96]"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+      )}
       {/* 阶段 3：手机底部悬浮导航常驻（正中间活 AI）。002 粉色只在主页，专属叫法全站一致；功能页恢复原色 */}
       {showMobileNav && !libraryReaderActive && (
         <HomeBottomNav

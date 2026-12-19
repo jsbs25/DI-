@@ -21,6 +21,7 @@ import type {
   InterpreterLanguageSpec,
   InterpreterMode,
   InterpreterSegment,
+  SubtitleLifecycleState,
   SyncAiIntent,
   SyncAiMessage,
 } from '../../services/interpreter/types';
@@ -66,6 +67,10 @@ interface LecSyncLiveStreamViewProps {
     translatedText: string;
     sourceLanguage?: string;
     targetLanguage?: string;
+    subtitleState?: SubtitleLifecycleState;
+    stableSourcePrefix?: string;
+    stableTranslatedPrefix?: string;
+    detectedDialect?: string;
   } | null;
   langByCode: Map<string, InterpreterLanguageSpec>;
   onBackToOrb: () => void;
@@ -479,7 +484,11 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                 <div className={`mt-2 border-t-2 border-[#FF4F00] pt-4 pb-6`}>
                   <div className="flex items-center justify-between gap-3 font-mono text-[11.5px] tabular-nums">
                     <span className="text-[#FF4F00] font-medium">
-                      {isRecording ? '正在收音 · 自然连译' : '实时译文'}
+                      {livePartial?.subtitleState === 'STABLE'
+                        ? '稳定锁定 · 持续连译'
+                        : isRecording
+                          ? '正在收音 · 自然连译'
+                          : '实时译文'}
                     </span>
                     <div className="flex items-center gap-3">
                       {isRecording && acousticTelemetry && (
@@ -506,7 +515,17 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                       dir={isTextRtl(livePartial.translatedText, livePartial.targetLanguage, langByCode) ? 'rtl' : 'ltr'}
                       className={`mt-3 text-[18px] sm:text-[19px] font-medium leading-[1.6] break-words ${inkCls}`}
                     >
-                      {livePartial.translatedText}
+                      {livePartial.stableTranslatedPrefix &&
+                      livePartial.translatedText.startsWith(livePartial.stableTranslatedPrefix) ? (
+                        <>
+                          <span>{livePartial.stableTranslatedPrefix}</span>
+                          <span className="opacity-60">
+                            {livePartial.translatedText.slice(livePartial.stableTranslatedPrefix.length)}
+                          </span>
+                        </>
+                      ) : (
+                        livePartial.translatedText
+                      )}
                     </p>
                   ) : (
                     <p className={`mt-3 text-[14px] ${mutedCls}`}>
@@ -519,7 +538,17 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                       dir={isTextRtl(livePartial.sourceText, livePartial.sourceLanguage, langByCode) ? 'rtl' : 'ltr'}
                       className={`mt-1.5 text-[13.5px] leading-[1.5] break-words ${mutedCls}`}
                     >
-                      {livePartial.sourceText}
+                      {livePartial.stableSourcePrefix &&
+                      livePartial.sourceText.startsWith(livePartial.stableSourcePrefix) ? (
+                        <>
+                          <span className={inkCls}>{livePartial.stableSourcePrefix}</span>
+                          <span className="opacity-65">
+                            {livePartial.sourceText.slice(livePartial.stableSourcePrefix.length)}
+                          </span>
+                        </>
+                      ) : (
+                        livePartial.sourceText
+                      )}
                     </p>
                   )}
                 </div>

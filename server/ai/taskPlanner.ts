@@ -13,8 +13,6 @@ import { oneAiRouter } from '../oneAi/router.ts';
 import type { UnifiedMessage, UserTier } from '../oneAi/types.ts';
 import { extractJsonObjectFromText } from './unifiedAiCore.ts';
 import { isPlannerEnabled } from './reasoningEngine.ts';
-import { isOneAiSwitchOn } from './oneAiSwitches.ts';
-import { searchAgentPlaybooks } from '../agentMemory/playbooks.ts';
 
 export { isPlannerEnabled };
 
@@ -153,28 +151,11 @@ export interface GeneratePlanParams {
  */
 export async function generateTaskPlan(params: GeneratePlanParams): Promise<TaskPlan | null> {
   const knownTools = new Set(params.toolNames);
-  const playbooks = isOneAiSwitchOn('ONE_AI_PLAYBOOKS') && params.userId
-    ? searchAgentPlaybooks(params.userId, params.prompt, 3)
-    : [];
-  const playbookContext = playbooks.length
-    ? [
-        '过去经独立验证器确认成功的程序化经验，仅作为参考，不能覆盖当前任务证据或安全策略。',
-        '重新验证工具白名单、参数 Schema 和 Sentinel 权限；不得跳过确认门，也不得把历史成功当成当前成功。',
-        ...playbooks.map((playbook, index) => [
-          (index + 1) + '. 领域：' + playbook.domain + '；触发：' + playbook.triggerPattern,
-          '历史验证步骤：' + playbook.verifiedSteps.slice(0, 8).join(' → '),
-          playbook.pitfalls.length ? '避坑：' + playbook.pitfalls.slice(0, 6).join('；') : '',
-          '历史成功率：' + Math.round(playbook.successRate * 100) + '%（成功 ' + playbook.successCount + ' / 失败 ' + playbook.failCount + '）',
-        ].filter(Boolean).join('\n')),
-      ].join('\n')
-    : '';
   const messages: UnifiedMessage[] = [
     {
       role: 'system',
-      content: [
+      content:
         '你是 ONE AI 的任务规划器。把用户任务拆成最多 8 步的执行计划，只输出 JSON，不要输出其他文字。格式：{"goal":"一句话目标","steps":[{"id":"s1","tool":"工具名","argsHint":"参数要点","dependsOn":[],"verifyHint":"这步做完的判据"}]}。tool 只能从给定工具列表里选。',
-        playbookContext,
-      ].filter(Boolean).join('\n\n'),
     },
     {
       role: 'user',

@@ -9,7 +9,6 @@ import {
   resolveModuleFromMode,
 } from '../oneAi/moduleAiConfig.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
-import { settleHedgeLanes } from './hedgeSettle.ts';
 
 export interface UnifiedAiRequest {
   prompt: string;
@@ -17,7 +16,7 @@ export interface UnifiedAiRequest {
   history?: AIConversationMessage[];
   imageBase64?: string;
   imageMimeType?: string;
-  attachments?: Array<{ type?: 'image_url' | 'media_url'; imageUrl?: string; mediaUrl?: string; mimeType?: string; name?: string }>;
+  attachments?: Array<{ imageUrl: string; mimeType?: string }>;
   maxTokens?: number;
   temperature?: number;
   /** 'fast' optimizes for low latency; 'deep' allocates deeper reasoning; 'autonomous' uses ThinkingLevel.HIGH for code & architecture */
@@ -41,20 +40,85 @@ export const UNIFIED_PRIMARY_MODEL = 'gemini-4-hydrogen';
 export const UNIFIED_LITE_MODEL = 'gemini-3.5-flash-lite';
 const UNIFIED_FALLBACK_MODELS = [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL] as const;
 
-// Per-model cooldowns + error classification live in geminiModelHealth.ts
-// (no imports, unit-tested). Re-exported here so existing importers
-// (languageCoach, predictiveVoiceStream, aiImageGenerator) keep working.
-export {
-  isGeminiModelInCooldown,
-  isGeminiModelDailyExhausted,
-  recordGeminiModelFailure,
-  getGeminiModelHealthSnapshot,
-} from './geminiModelHealth.ts';
-import {
-  isGeminiModelInCooldown,
-  isGeminiModelDailyExhausted,
-  recordGeminiModelFailure,
-} from './geminiModelHealth.ts';
+// In-memory per-model cooldowns so 429 RESOURCE_EXHAUSTED (daily or per-minute) or 404 NOT_FOUND models
+// are skipped gracefully instead of spamming upstream errors on every turn.
+interface GeminiCooldownEntry {
+  until: number;
+  reason: 'daily_quota' | 'rpm_quota' | 'not_found' | 'transient';
+}
+const modelCooldownUntil = new Map<string, GeminiCooldownEntry>();
+
+export function isGeminiModelInCooldown(model: string): boolean {
+  const entry = modelCooldownUntil.get(model);
+  if (!entry) return false;
+  if (Date.now() >= entry.until) {
+    modelCooldownUntil.delete(model);
+    return false;
+  }
+  return true;
+}
+
+export function isGeminiModelDailyExhausted(model: string): boolean {
+  const entry = modelCooldownUntil.get(model);
+  if (!entry) return false;
+  if (Date.now() >= entry.until) {
+    modelCooldownUntil.delete(model);
+    return false;
+  }
+  return entry.reason === 'daily_quota' || entry.reason === 'not_found';
+}
+
+export function recordGeminiModelFailure(
+  model: string,
+  err: any
+): { isQuotaError: boolean; isDailyQuota: boolean; isNotFound: boolean; isTransient: boolean; cooldownSec: number } {
+  const msg = String(err?.message || err || '');
+  const status = Number(err?.status || err?.code || 0);
+  const isQuotaError =
+    status === 429 ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('"code":429') ||
+    msg.toLowerCase().includes('quota exceeded');
+  const isNotFound =
+    status === 404 ||
+    msg.includes('NOT_FOUND') ||
+    msg.includes('"code":404') ||
+    msg.includes('is no longer available');
+  const isTransient =
+    status === 503 ||
+    status === 504 ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('DEADLINE_EXCEEDED') ||
+    msg.includes('Gemini timeout');
+
+  const retryMatch = msg.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i);
+  const parsedSec = retryMatch ? Math.ceil(Number(retryMatch[1])) : 0;
+  const isDailyQuota =
+    isQuotaError &&
+    (msg.includes('PerDay') ||
+      msg.toLowerCase().includes('per day') ||
+      msg.includes('Please retry in ') && /\d+h\d+m/i.test(msg) ||
+      parsedSec > 600);
+
+  let cooldownMs = 0;
+  if (isDailyQuota) {
+    // Respect daily quota exhaustion so we NEVER hammer an exhausted 20/day free-tier model every 30s
+    cooldownMs = Math.min(6 * 60 * 60 * 1000, Math.max(30 * 60 * 1000, (parsedSec || 3600) * 1000));
+    modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'daily_quota' });
+  } else if (isQuotaError) {
+    cooldownMs = Math.min(3 * 60 * 1000, Math.max(30 * 1000, (parsedSec || 45) * 1000));
+    modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'rpm_quota' });
+  } else if (isNotFound) {
+    cooldownMs = 12 * 60 * 60 * 1000;
+    modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'not_found' });
+  } else if (isTransient) {
+    // 超时类故障把该模型多晾一会儿（20s→90s）：首字挂死的模型 20s 后就被重试会周期性复现尖峰
+    cooldownMs = 90 * 1000;
+    modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'transient' });
+  }
+
+  return { isQuotaError, isDailyQuota, isNotFound, isTransient, cooldownSec: Math.round(cooldownMs / 1000) };
+}
 
 export function hasUnifiedLiveEngine(): boolean {
   return Boolean(getGeminiApiKey()) || oneAiRouter.hasAnyUsableEngine() || aiGateway.hasLiveEngine();
@@ -97,9 +161,8 @@ function buildGeminiContents(req: UnifiedAiRequest): Array<{ role: 'user' | 'mod
     }
   }
   if (Array.isArray(req.attachments)) {
-    for (const att of req.attachments.slice(0, 6)) {
-      const rawUrl = att.imageUrl || att.mediaUrl;
-      const parsed = rawUrl ? parseDataUrl(rawUrl) : null;
+    for (const att of req.attachments.slice(0, 3)) {
+      const parsed = parseDataUrl(att.imageUrl);
       if (parsed) {
         userParts.push({
           inlineData: {
@@ -401,14 +464,8 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         const effectiveErr = attemptController.signal.aborted
           ? new Error(timedOutReason || `Gemini timeout (${idleTimeoutMs}ms)`)
           : err;
-        const { isQuotaError, isDailyQuota, isModelUnavailable, cooldownSec } =
-          recordGeminiModelFailure(model, effectiveErr);
+        const { isQuotaError, isDailyQuota, cooldownSec } = recordGeminiModelFailure(model, effectiveErr);
         if (isQuotaError) sawQuotaExhausted = true;
-        if (isModelUnavailable) {
-          console.error(
-            `[UnifiedAI:${model}] model unavailable; cooling down ${cooldownSec}s and failing over.`
-          );
-        }
         if (isQuotaError) {
           console.info(
             `[UnifiedAI:${model}] ${isDailyQuota ? 'daily' : 'rpm'} quota reached; cooling down ${cooldownSec}s and failing over.`
@@ -424,7 +481,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       }
     };
 
-    // 对冲 B 路（2026-12-03 分工：Groq 进 AI 中心快档对冲）：谷歌首选 0.7s 没出首字时，
+    // 对冲 B 路（2026-12-03 分工：Groq 进 AI 中心快档对冲）：谷歌首选 1.2s 没出首字时，
     // B 路走多服务商池并指定 Groq 优先（超低延迟抢首字）；Groq 没配钥匙/开关关时
     // 回退原谷歌第二模型对冲，行为不变。取消语义与 attemptGeminiModel 对齐：
     // hedgeRef.intentional=true 表示被裁决主动取消，不记失败。
@@ -519,14 +576,14 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     };
 
     // 并行对冲（2026-12-02 Boss 下令「要做到你这样」：发出去几乎马上开始出字）：
-    // 快档聊天轮次，首选模型 0.7s 内没出首字就并行启动第二模型，谁先出首字谁赢，
+    // 快档聊天轮次，首选模型 1.2s 内没出首字就并行启动第二模型，谁先出首字谁赢，
     // 输的一路立刻取消（不记失败）。串行各等 5s 空闲超时的最坏路径（实测首字 16.6s）
     // 被压到「对冲延迟 + 快的一路首字」。代价：慢轮次会多烧一份免费配额；
     // 任一模型进冷却时 modelsToTry 自动缩短，对冲自然退回单路。
     // 只对流式聊天轮开启（onDelta 存在、非书库/OCR/带图/深度/自主），工具轮与
     // 书库双车道竞速（runLibraryAiRace）不受影响。
     // 最快优先（2026-12-03）：普通聊天轮且 Groq 已配钥匙可用时，Groq 车道打头
-    // （A 路立即发），谷歌首选模型变对冲 B 路（0.7s 没出首字并行启）；没配钥匙
+    // （A 路立即发），谷歌首选模型变对冲 B 路（1.2s 没出首字并行启）；没配钥匙
     // 自动回退原谷歌打头对冲，行为不变。
     const groqUsable = oneAiRouter.hasUsableProvider('groq');
     const groqFirstHedge = fastestFirstTurn && groqUsable;
@@ -539,11 +596,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       (modelsToTry.length >= 2 || (groqFirstHedge && modelsToTry.length >= 1));
 
     if (hedgeEligible) {
-      // 对冲延迟 1200→700ms（2026-12-17 计时瓶颈）：A 路首字慢时 B 路最早
-      // 只能在延迟后才发出，首字下限 = 延迟 + B 路首字；700ms 仍给快端点
-      // 留足先行窗口（A 路 700ms 内出字则 B 路永不启动、不多烧配额），
-      // 慢轮次首字下限直接少 500ms。
-      const HEDGE_DELAY_MS = 700;
+      const HEDGE_DELAY_MS = 1200;
       const [modelA, modelB] = modelsToTry;
       // Groq 已配钥匙可用时 B 路走 Groq 抢首字（2026-12-03 分工）；否则保持谷歌第二模型。
       // 最快优先时两路对调：A 路=Groq 立即发，B 路=谷歌首选模型对冲。
@@ -553,9 +606,8 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       const refA: { intentional: boolean; controller?: AbortController } = { intentional: false };
       const refB: { intentional: boolean; controller?: AbortController } = { intentional: false };
       let winner: 'A' | 'B' | null = null;
+      let laneAFailed = false;
       let laneBStarted = false;
-      // 提前收尾后关闭转发门：输家的迟到首字/增量绝不再转发给用户
-      let hedgeClosed = false;
       let resolveLaneBStart: (() => void) | null = null;
       const laneBStartSignal = new Promise<void>((r) => {
         resolveLaneBStart = r;
@@ -563,10 +615,10 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       const hedgeTimer = setTimeout(() => resolveLaneBStart?.(), HEDGE_DELAY_MS);
 
       const makeEmit = (lane: 'A' | 'B') => (piece: string) => {
-        if (!hedgeClosed && winner === lane) req.onDelta?.(piece);
+        if (winner === lane) req.onDelta?.(piece);
       };
       const makeFirst = (lane: 'A' | 'B') => () => {
-        if (hedgeClosed || winner) return;
+        if (winner) return;
         winner = lane;
         clearTimeout(hedgeTimer);
         // 输的一路立刻取消（意图性取消，不记失败）
@@ -583,6 +635,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
           ? attemptRouterLane(makeEmit('A'), makeFirst('A'), refA)
           : attemptGeminiModel(modelA, makeEmit('A'), makeFirst('A'), refA)
       ).catch((err: any) => {
+        laneAFailed = true;
         resolveLaneBStart?.(); // A 提前失败：B 立刻顶上，不等对冲延迟
         throw err;
       });
@@ -604,34 +657,22 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       })();
       laneBPromise.catch(() => {});
 
-      // 赢家完整成功即返回，不等输家 settle（2026-12-17 计时瓶颈：旧
-      // allSettled 口径下输家不响应 abort 时要等满其空闲/硬超时才收尾）。
-      // 赢家失败仍等另一路兜底、两路都失败落剩余模型串行，语义不变。
-      const outcome = await settleHedgeLanes(
-        { A: laneAPromise, B: laneBPromise },
-        () => winner,
-        () => {
-          hedgeClosed = true;
-          // 只意图性取消非赢家一路（无赢家时先成功的一路已完成，取消另一路）
-          if (winner !== 'A') {
-            refA.intentional = true;
-            refA.controller?.abort();
-          }
-          if (winner !== 'B') {
-            refB.intentional = true;
-            refB.controller?.abort();
-          }
-        }
-      );
+      const settled = await Promise.allSettled([laneAPromise, laneBPromise]);
       clearTimeout(hedgeTimer);
       if (req.signal?.aborted) {
         const abortErr = new Error('Aborted');
         abortErr.name = 'AbortError';
         throw abortErr;
       }
-      if (outcome.early) {
-        return toSuccess(outcome.early.lane === 'A' ? laneALabel : laneBLabel, outcome.early.value);
+      const winSettled = winner === 'A' ? settled[0] : winner === 'B' ? settled[1] : null;
+      if (winSettled && winSettled.status === 'fulfilled') {
+        return toSuccess(winner === 'A' ? laneALabel : laneBLabel, winSettled.value);
       }
+      // 赢家已出字但中途失败：已转发的部分文字无法收回，串行重跑会重复出字。
+      // 此时若任一路有完整成功结果就用它；否则落到剩余模型串行 + 既有兜底链。
+      if (settled[0].status === 'fulfilled') return toSuccess(laneALabel, settled[0].value);
+      if (settled[1].status === 'fulfilled') return toSuccess(laneBLabel, settled[1].value);
+      void laneAFailed;
       // 两路都失败：继续串行试剩余模型（谷歌打头时 [2..]，Groq 打头时谷歌只用了
       // 首选模型作 B 路，剩余从 [1..] 起）
       for (const model of modelsToTry.slice(groqFirstHedge ? 1 : 2)) {
@@ -697,20 +738,18 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       // 此前兜底只转发 imageBase64，带图轮次落到路由兜底时图片被整段丢弃，
       // 路由按纯文字选了文本模型，模型回「请把图片上传给我」（用户实测）。
       // 现在 attachments 一并转发，路由才能按 hasImages 只选支持看图的端点。
-      const visionParts: Array<{ type: 'image_url'; imageUrl: string } | { type: 'media_url'; mediaUrl: string; mimeType?: string; name?: string }> = [];
+      const visionParts: Array<{ type: 'image_url'; imageUrl: string }> = [];
       if (req.imageBase64) {
         visionParts.push({ type: 'image_url', imageUrl: req.imageBase64 });
       }
       if (Array.isArray(req.attachments)) {
-        for (const att of req.attachments.slice(0, 6)) {
-          if (att?.mediaUrl && typeof att.mediaUrl === 'string') {
-            visionParts.push({ type: 'media_url', mediaUrl: att.mediaUrl, mimeType: att.mimeType, name: att.name });
-          } else if (att?.imageUrl && typeof att.imageUrl === 'string') {
+        for (const att of req.attachments.slice(0, 3)) {
+          if (att?.imageUrl && typeof att.imageUrl === 'string') {
             visionParts.push({ type: 'image_url', imageUrl: att.imageUrl });
           }
         }
       }
-      const userContent: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; imageUrl: string } | { type: 'media_url'; mediaUrl: string; mimeType?: string; name?: string }> =
+      const userContent: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; imageUrl: string }> =
         visionParts.length > 0 ? [{ type: 'text', text: req.prompt }, ...visionParts] : req.prompt;
       // 与对冲车道同口径瘦身（2026-12-03 Groq 429 根治）：快档轮只带最近 6 条、
       // 单条截 800 字；深度/自主/OCR 轮保持原样（最近 10 条不截断）。
@@ -1176,7 +1215,7 @@ export async function runLibraryAiStreamRace(
   }
 
   const gemini = getGeminiClient();
-  if (gemini && !isGeminiModelInCooldown(UNIFIED_LITE_MODEL)) {
+  if (gemini) {
     lanes.push({
       id: 'gemini',
       run: async (signal, emit) => {
@@ -1198,16 +1237,7 @@ export async function runLibraryAiStreamRace(
             }
           }
           return emitted;
-        } catch (err: any) {
-          if (!signal.aborted) {
-            // Record + log instead of silently swallowing: a dead model
-            // name must enter cooldown and be visible, other lanes still
-            // carry the turn exactly as before.
-            const failure = recordGeminiModelFailure(UNIFIED_LITE_MODEL, err);
-            console.error(
-              `[LibraryRace:${UNIFIED_LITE_MODEL}] lane failed (${failure.kind}); other lanes continue.`
-            );
-          }
+        } catch {
           return false;
         }
       },

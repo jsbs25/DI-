@@ -47,6 +47,10 @@ import {
 import type { Language } from '../../types/index.ts';
 import type {
   AudioControlState,
+  CompanionRoomMode,
+  EngineRolloutMode,
+  InterpreterBookmark,
+  InterpreterBookmarkKind,
   InterpreterCapabilitiesResponse,
   InterpreterDocument,
   InterpreterGlossaryEntry,
@@ -69,7 +73,6 @@ import {
   createInitialTranscriptStore,
   finalizeStalePartials,
   groupConversationBubbles,
-  type ConversationBubble,
   hydrateFromHistorySegments,
   toInterpreterSegment,
   updateSegmentSpeaker,
@@ -78,26 +81,29 @@ import {
 import { ChunkedRecordingUploader, InterpreterAudioEngine, supportsSystemAudioCapture } from '../../services/interpreter/audioEngine';
 import type { InterpreterAudioSource, SyncAiIntent, SyncAiMessage } from '../../services/interpreter/types';
 import type { LiveStreamCardItem } from './LecSyncLiveStreamView';
-import type { LivePartialState } from '../../services/interpreter/types';
 import { InterpreterSettingsDrawer } from './InterpreterSettingsDrawer';
-import { AetherInterpreterStage, type InterpreterViewMode } from './AetherInterpreterStage';
 import {
   ArchiveWorkspaceView,
   CompanionNotesView,
-  LiveTranslatorCanvas,
 } from './InterpreterWorkspaceViews';
+import {
+  ObsidianInterpreterStage,
+  type InterpreterViewMode,
+} from './ObsidianInterpreterStage';
+import { getObsidianCssVars } from '../shared/ObsidianAmbientCanvases';
 import { LiveKitInterpreterSidecar, type LiveKitParticipantTrackState } from '../../services/interpreter/livekitBridge';
 import { oneToast } from '../ui/interactions.tsx';
 import { LanguageSelectorModal } from './LanguageSelectorModal';
 import { CompanionViewer } from './CompanionViewer.tsx';
 import { QrCodeSvg } from './QrCodeSvg.tsx';
-import { type InterpreterScenePreset } from '../../services/interpreter/scenePresets.ts';
-import { type LiveIntelligenceHandle } from '../live/LiveIntelligence.tsx';
+import { INTERPRETER_SCENE_PRESETS, type InterpreterScenePreset } from '../../services/interpreter/scenePresets.ts';
 import {
-  carryPhraseToAi,
-  publishInterpreterContinuity,
-  saveBridgePhraseToSrsAndRecord,
-} from '../../services/oneStudyBridge.ts';
+  buildMarkdownTranscript,
+  buildPlainTextTranscript,
+  buildSrtSubtitles,
+  triggerTextDownload,
+} from '../../services/interpreter/exportFormats';
+import { type LiveIntelligenceHandle } from '../live/LiveIntelligence.tsx';
 
 export interface OneInterpreterProps {
   lang?: Language;
@@ -620,11 +626,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [currentFolder, setCurrentFolder] = useState<string>('未分类');
   const [selectedArchiveFolder, setSelectedArchiveFolder] = useState<string>('all');
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
-  const acousticTelemetryRef = useRef<AcousticTelemetry | null>(null);
+  const [acousticTelemetry, setAcousticTelemetry] = useState<AcousticTelemetry | null>(null);
   const [syncAiMessages, setSyncAiMessages] = useState<SyncAiMessage[]>([]);
   const [syncAiLoading, setSyncAiLoading] = useState<boolean>(false);
   const [myLanguage, setMyLanguage] = useState<string>('zh');
-  const [otherLanguage, setOtherLanguage] = useState<string>('ar'); // 默认中文↔阿拉伯语（2026-12-16 用户定版），全部语言仍可选
+  const [otherLanguage, setOtherLanguage] = useState<string>('en');
   const [bidirectional] = useState<boolean>(true);
   const [activeSpeakerDir, setActiveSpeakerDir] = useState<'AUTO' | 'A' | 'B'>('AUTO');
   const [preferProvider, setPreferProvider] = useState<'auto' | 'openai' | 'gemini' | 'fallback'>('auto');
@@ -640,79 +646,13 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [textOnlyMode, setTextOnlyMode] = useState(false);
   // F6：游客付费路熔断降级原因（常驻明示，不静默降级）。
   const [degradedNotice, setDegradedNotice] = useState<string | null>(null);
-  const audioLevelRef = useRef<number>(0);
-  const audioLevelListenersRef = useRef<Set<(lvl: number) => void>>(new Set());
-  const subscribeAudioLevel = useCallback((cb: (lvl: number) => void) => {
-    audioLevelListenersRef.current.add(cb);
-    cb(audioLevelRef.current);
-    return () => {
-      audioLevelListenersRef.current.delete(cb);
-    };
-  }, []);
-  const publishAudioLevel = useCallback((lvl: number) => {
-    audioLevelRef.current = lvl;
-    audioLevelListenersRef.current.forEach((cb) => cb(lvl));
-  }, []);
-
+  const [audioLevel, setAudioLevel] = useState<number>(0);
   const [captureStatus, setCaptureStatus] = useState<{
     state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
     detail?: string;
     sampleRate?: number;
   } | null>(null);
-
-  const elapsedSecRef = useRef<number>(0);
-  const elapsedSecListenersRef = useRef<Set<(sec: number) => void>>(new Set());
-  const subscribeElapsedSec = useCallback((cb: (sec: number) => void) => {
-    elapsedSecListenersRef.current.add(cb);
-    cb(elapsedSecRef.current);
-    return () => {
-      elapsedSecListenersRef.current.delete(cb);
-    };
-  }, []);
-  const setElapsedSec = useCallback((next: number | ((prev: number) => number)) => {
-    const val = typeof next === 'function' ? next(elapsedSecRef.current) : next;
-    elapsedSecRef.current = val;
-    elapsedSecListenersRef.current.forEach((cb) => cb(val));
-  }, []);
-
-  const pendingPartialsRef = useRef<Map<string, LivePartialState>>(new Map());
-  const pendingPartialTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scrollRafRef = useRef<number | null>(null);
-
-  const scheduleScrollToBottom = useCallback((smooth = false) => {
-    if (!isNearBottomRef.current || scrollRafRef.current !== null) return;
-    scrollRafRef.current = requestAnimationFrame(() => {
-      scrollRafRef.current = null;
-      streamEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'end' });
-    });
-  }, []);
-
-  const flushPendingPartials = useCallback(() => {
-    if (pendingPartialTimerRef.current) {
-      clearTimeout(pendingPartialTimerRef.current);
-      pendingPartialTimerRef.current = null;
-    }
-    if (pendingPartialsRef.current.size === 0) return;
-    const batch = Array.from(pendingPartialsRef.current.values());
-    pendingPartialsRef.current.clear();
-    setTranscriptStore((prev) => {
-      let next = prev;
-      for (const p of batch) {
-        next = applyPartialUpdate(next, p);
-      }
-      return next;
-    });
-  }, []);
-
-  const enqueueCoalescedPartial = useCallback((partial: LivePartialState) => {
-    const key = partial.segmentId || partial.channel;
-    pendingPartialsRef.current.set(key, partial);
-    if (pendingPartialTimerRef.current) return;
-    pendingPartialTimerRef.current = setTimeout(() => {
-      flushPendingPartials();
-      scheduleScrollToBottom(false);
-    }, 55);
-  }, [flushPendingPartials, scheduleScrollToBottom]);
+  const [elapsedSec, setElapsedSec] = useState<number>(0);
 
   // Unified segment-identity transcript store (prevents livePartials vs segments duplication/desync)
   const [transcriptStore, setTranscriptStore] = useState<TranscriptStoreState>(() => createInitialTranscriptStore());
@@ -723,73 +663,18 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         .filter((s): s is NonNullable<typeof s> => Boolean(s && (s.sourceText.trim() || s.translatedText.trim()))),
     [transcriptStore],
   );
-  type ReconciledSegmentRecord = (typeof reconciledSegments)[number];
-  const finalizedSegmentCacheRef = useRef(new Map<string, {
-    source: ReconciledSegmentRecord;
-    sessionId: string;
-    segment: InterpreterSegment;
-  }>());
-  const segments = useMemo(() => {
-    const sessionId = activeSession?.id || '';
-    const nextCache = new Map<string, {
-      source: ReconciledSegmentRecord;
-      sessionId: string;
-      segment: InterpreterSegment;
-    }>();
-    const result: InterpreterSegment[] = [];
-    for (const source of reconciledSegments) {
-      if (!source.isFinalized) continue;
-      const cached = finalizedSegmentCacheRef.current.get(source.segmentId);
-      const segment = cached?.source === source && cached.sessionId === sessionId
-        ? cached.segment
-        : toInterpreterSegment(source, sessionId);
-      result.push(segment);
-      nextCache.set(source.segmentId, { source, sessionId, segment });
-    }
-    finalizedSegmentCacheRef.current = nextCache;
-    return result;
-  }, [reconciledSegments, activeSession?.id]);
+  const segments = useMemo(
+    () => reconciledSegments.filter((s) => s.isFinalized).map((s) => toInterpreterSegment(s, activeSession?.id || '')),
+    [reconciledSegments, activeSession?.id],
+  );
   const activeProvisionalCount = useMemo(
     () => reconciledSegments.filter((s) => !s.isFinalized).length,
     [reconciledSegments],
   );
-  const previousConversationBubblesRef = useRef<ConversationBubble[]>([]);
-  const conversationBubbles = useMemo(() => {
-    const grouped = groupConversationBubbles(reconciledSegments, myLanguage, otherLanguage);
-    const previousById = new Map(
-      previousConversationBubblesRef.current.map((bubble) => [bubble.bubbleId, bubble] as const),
-    );
-    const stable = grouped.map((bubble) => {
-      const previous = previousById.get(bubble.bubbleId);
-      if (!previous) return bubble;
-      const sameSegments =
-        previous.segments.length === bubble.segments.length &&
-        previous.segments.every((segment, index) => segment === bubble.segments[index]);
-      const unchanged = sameSegments &&
-        previous.side === bubble.side &&
-        previous.channel === bubble.channel &&
-        previous.speakerId === bubble.speakerId &&
-        previous.speakerLabel === bubble.speakerLabel &&
-        previous.speakerUncertain === bubble.speakerUncertain &&
-        previous.sourceLanguage === bubble.sourceLanguage &&
-        previous.targetLanguage === bubble.targetLanguage &&
-        previous.sourceText === bubble.sourceText &&
-        previous.translatedText === bubble.translatedText &&
-        previous.stableSourceText === bubble.stableSourceText &&
-        previous.draftSourceText === bubble.draftSourceText &&
-        previous.stableTranslatedText === bubble.stableTranslatedText &&
-        previous.draftTranslatedText === bubble.draftTranslatedText &&
-        previous.isLive === bubble.isLive &&
-        previous.liveState === bubble.liveState &&
-        previous.isRefined === bubble.isRefined &&
-        previous.startMs === bubble.startMs &&
-        previous.endMs === bubble.endMs &&
-        previous.lastSegmentId === bubble.lastSegmentId;
-      return unchanged ? previous : bubble;
-    });
-    previousConversationBubblesRef.current = stable;
-    return stable;
-  }, [reconciledSegments, myLanguage, otherLanguage]);
+  const conversationBubbles = useMemo(
+    () => groupConversationBubbles(reconciledSegments, myLanguage, otherLanguage),
+    [reconciledSegments, myLanguage, otherLanguage],
+  );
   const [showQuickInput, setShowQuickInput] = useState<boolean>(false);
   const [copiedBubbleId, setCopiedBubbleId] = useState<string | null>(null);
   const [refinedSegments, setRefinedSegments] = useState<InterpreterRefinedSegment[]>([]);
@@ -907,8 +792,41 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [editingSegId, setEditingSegId] = useState<string | null>(null);
   const [editingSourceText, setEditingSourceText] = useState<string>('');
   const [retranslatingBubbleId, setRetranslatingBubbleId] = useState<string | null>(null);
-  const [qrShareModal, setQrShareModal] = useState<{ url: string; expiresAt: number; copied: boolean } | null>(null);
+  const [qrShareModal, setQrShareModal] = useState<{
+    url: string;
+    expiresAt: number;
+    copied: boolean;
+    roomMode: CompanionRoomMode;
+    sessionId: string;
+  } | null>(null);
   const [creatingQrShare, setCreatingQrShare] = useState<boolean>(false);
+  const [companionRoomMode, setCompanionRoomMode] = useState<CompanionRoomMode>('pair_bidirectional');
+  const [companionPresence, setCompanionPresence] = useState<{ roomMode: CompanionRoomMode; guestCount: number }>({
+    roomMode: 'pair_bidirectional',
+    guestCount: 0,
+  });
+  const [bookmarks, setBookmarks] = useState<InterpreterBookmark[]>([]);
+  const [contextSummary, setContextSummary] = useState<string>(() => {
+    try { return localStorage.getItem('one_interpreter_context_v1') || ''; } catch { return ''; }
+  });
+  const [classroomTopic, setClassroomTopic] = useState<string>(() => {
+    try { return localStorage.getItem('one_interpreter_topic_v1') || ''; } catch { return ''; }
+  });
+  const [engineMode, setEngineMode] = useState<EngineRolloutMode>(() => {
+    try {
+      const saved = localStorage.getItem('one_interpreter_engine_mode_v1');
+      if (saved === 'legacy' || saved === 'shadow' || saved === 'v3') return saved;
+    } catch {}
+    return 'shadow';
+  });
+  const [extractingGlossary, setExtractingGlossary] = useState<boolean>(false);
+  const [earbudMode, setEarbudMode] = useState<boolean>(() => {
+    try { return localStorage.getItem('one_interpreter_earbud_v1') === 'true'; } catch { return false; }
+  });
+  const [autoCategorizingId, setAutoCategorizingId] = useState<string | null>(null);
+  const [selectedSynthIds, setSelectedSynthIds] = useState<string[]>([]);
+  const [synthesizing, setSynthesizing] = useState<boolean>(false);
+  const [synthesisResult, setSynthesisResult] = useState<string | null>(null);
   const [audioOutputMode, setAudioOutputMode] = useState<'speaker' | 'headphones'>('speaker');
   const [audioGateState, setAudioGateState] = useState<'LISTENING' | 'SPEAKING_TTS' | 'COOLDOWN' | 'FULL_DUPLEX'>('LISTENING');
   const isNearBottomRef = useRef<boolean>(true);
@@ -929,7 +847,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         if (Array.isArray(parsed)) {
           return parsed
             .filter((x) => x && typeof x.source === 'string' && typeof x.target === 'string')
-            .slice(0, 24);
+            .slice(0, 48);
         }
       }
     } catch {}
@@ -938,19 +856,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [glossarySourceInput, setGlossarySourceInput] = useState<string>('');
   const [glossaryTargetInput, setGlossaryTargetInput] = useState<string>('');
   const [splitView, setSplitView] = useState<boolean>(false);
-  // AETHER 三模式舞台：对照 / 面对面 / 沉浸同传（呈现层，引擎与功能不变）
-  const [viewMode, setViewMode] = useState<InterpreterViewMode>(() => {
-    try {
-      const saved = localStorage.getItem('one_interpreter_view_mode_v1');
-      if (saved === 'compare' || saved === 'face' || saved === 'immersive') return saved;
-    } catch {}
-    return 'immersive';
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem('one_interpreter_view_mode_v1', viewMode);
-    } catch {}
-  }, [viewMode]);
   const [attentionCard, setAttentionCard] = useState<{
     sourceText: string;
     translatedText: string;
@@ -978,8 +883,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [activeAudioUrl, setActiveAudioUrl] = useState<string | null>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
-  // Workspace tab
+  // Workspace tab & Obsidian 3-mode stage (对照 / 面对面 / 沉浸同传)
   const [activeTab, setActiveTab] = useState<'stream' | 'refined' | 'pdf' | 'livekit'>('stream');
+  const [obsidianViewMode, setObsidianViewMode] = useState<InterpreterViewMode>('compare');
 
   // PDF Export controls
   const [pdfLayout, setPdfLayout] = useState<PdfLayoutType>('parallel');
@@ -988,6 +894,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [pdfIncludeVocab, setPdfIncludeVocab] = useState<boolean>(true);
   const [pdfIncludeGlossary, setPdfIncludeGlossary] = useState<boolean>(true);
   const [pdfIncludeNotes, setPdfIncludeNotes] = useState<boolean>(true);
+  const [pdfIncludeBookmarks, setPdfIncludeBookmarks] = useState<boolean>(true);
   const [generatingPdf, setGeneratingPdf] = useState<boolean>(false);
   const [documents, setDocuments] = useState<InterpreterDocument[]>([]);
   const [latestPdfUrl, setLatestPdfUrl] = useState<string | null>(null);
@@ -1097,8 +1004,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   useEffect(() => {
     return () => {
-      if (pendingPartialTimerRef.current) clearTimeout(pendingPartialTimerRef.current);
-      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
       engineRef.current?.stop();
       lkSidecarRef.current?.disconnect();
       if (replayAudioRef.current) {
@@ -1127,12 +1032,18 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     try {
       localStorage.setItem('one_interpreter_tone_v1', translationTone);
       localStorage.setItem('one_interpreter_glossary_v1', JSON.stringify(customGlossary));
+      localStorage.setItem('one_interpreter_context_v1', contextSummary);
+      localStorage.setItem('one_interpreter_topic_v1', classroomTopic);
+      localStorage.setItem('one_interpreter_engine_mode_v1', engineMode);
     } catch {}
     engineRef.current?.updateTranslationPreferences({
       tone: translationTone,
       glossary: customGlossary,
+      contextSummary,
+      classroomTopic,
+      engineMode,
     });
-  }, [translationTone, customGlossary]);
+  }, [translationTone, customGlossary, contextSummary, classroomTopic, engineMode]);
 
   useEffect(() => {
     if (!attentionCard) return;
@@ -1226,6 +1137,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     setRefinementBundle(null);
     setRecordings([]);
     setDocuments([]);
+    setBookmarks([]);
+    setCompanionPresence({ roomMode: companionRoomMode, guestCount: 0 });
     setLatestPdfUrl(null);
     setActiveAudioUrl(null);
     setElapsedSec(0);
@@ -1315,7 +1228,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           onOutputModeChange: (m) => setAudioOutputMode(m),
           onAudioStateChange: (s) => setAudioGateState(s),
           onSegmentCancelled: (segmentId) => {
-            pendingPartialsRef.current.delete(segmentId);
             setTranscriptStore((prev) => cancelPartialSegment(prev, segmentId));
           },
           onPartial: (partial) => {
@@ -1328,10 +1240,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               speakerLabel: partial.speakerLabel,
               targetLanguage: partial.targetLanguage,
             });
-            enqueueCoalescedPartial(partial);
+            setTranscriptStore((prev) => applyPartialUpdate(prev, partial));
           },
           onSegmentFinalized: (seg, meta) => {
-            flushPendingPartials();
             feedLiveIntelligence({
               segmentId: seg.id,
               sourceText: seg.sourceText || '',
@@ -1342,12 +1253,12 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               targetLanguage: seg.targetLanguage,
             });
             setTranscriptStore((prev) => applyFinalizedSegment(prev, seg, meta));
-            scheduleScrollToBottom(true);
+            if (isNearBottomRef.current) {
+              setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
+            }
           },
-          onAudioLevel: (lvl) => publishAudioLevel(lvl),
-          onAcousticTelemetry: (t) => {
-            acousticTelemetryRef.current = t;
-          },
+          onAudioLevel: (lvl) => setAudioLevel(lvl),
+        onAcousticTelemetry: (t) => setAcousticTelemetry(t),
           onCaptureStatus: (status) => {
             setCaptureStatus(status);
             if (status.state === 'capturing' && navigator.mediaDevices?.enumerateDevices) {
@@ -1401,6 +1312,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               lkSidecarRef.current?.setDuckingActive(active);
             }
           },
+          onCompanionPresence: (info) => {
+            setCompanionPresence(info);
+            setCompanionRoomMode(info.roomMode);
+            setQrShareModal((cur) => (cur ? { ...cur, roomMode: info.roomMode } : null));
+          },
         },
         audioControls,
       );
@@ -1420,7 +1336,13 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         return;
       }
 
-      engine.updateTranslationPreferences({ tone: translationTone, glossary: customGlossary });
+      engine.updateTranslationPreferences({
+        tone: translationTone,
+        glossary: customGlossary,
+        contextSummary,
+        classroomTopic,
+        engineMode,
+      });
       engineRef.current = engine;
       engine.setActiveChannel(bidirectional ? activeSpeakerDir : 'A');
 
@@ -1441,6 +1363,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         bidirectional,
         preferProvider,
         pipelineVersion,
+        engineMode,
+        classroomTopic,
         audioSource,
         onAudioSourceNotice: (notice, actualSource) => {
           setAudioSource(actualSource);
@@ -1475,9 +1399,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     // 1. First pause the audio engine while keeping micStream tracks alive
     //    so MediaRecorder can cleanly flush and finalize its last audio chunk!
     engineRef.current?.setPaused(true);
-    flushPendingPartials();
     setSilenceStandby(false);
-    publishAudioLevel(0);
+    setAudioLevel(0);
 
     // 2. Finalize chunked recording BEFORE tearing down MediaStream tracks
     if (recorderRef.current) {
@@ -1517,7 +1440,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
     if (activeSession) {
       const endedId = activeSession.id;
-      const endedDur = elapsedSecRef.current;
+      const endedDur = elapsedSec;
       setActiveSession((prev) => (prev && prev.id === endedId ? { ...prev, status: 'ended', durationSec: endedDur } : prev));
       await fetch(`/api/interpreter/sessions/${encodeURIComponent(endedId)}`, {
         method: 'PATCH',
@@ -1612,9 +1535,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     setReplayingSegId((cur) => (cur === seg.id ? null : cur));
   };
 
-  const handleSendQuickText = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = quickText.trim();
+  const handleSendQuickText = async (e?: React.FormEvent, overrideText?: string) => {
+    e?.preventDefault();
+    const text = (overrideText ?? quickText).trim();
     if (!text) return;
 
     const session = await ensureSession();
@@ -1640,8 +1563,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           sourceLanguage: sourceLang,
           targetLanguage: targetLang,
           text,
-          startMs: elapsedSecRef.current * 1000,
-          endMs: elapsedSecRef.current * 1000 + 2000,
+          tone: translationTone,
+          startMs: elapsedSec * 1000,
+          endMs: elapsedSec * 1000 + 2000,
         }),
       });
       const data = await res.json();
@@ -1652,7 +1576,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       if (data.segment) {
         setTranscriptStore((prev) => applyFinalizedSegment(prev, data.segment));
         setFirstTokenMs(Date.now() - quickStart);
-        scheduleScrollToBottom(true);
+        setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
         if (audioControls.autoPlay && !audioControls.muted) {
           void handleReplaySegment(data.segment);
         }
@@ -1747,6 +1671,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           includeVocabulary: pdfIncludeVocab,
           includeGlossary: pdfIncludeGlossary,
           includeLearningNotes: pdfIncludeNotes,
+          includeBookmarks: pdfIncludeBookmarks,
         }),
       });
       const data = await res.json();
@@ -1765,14 +1690,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   };
 
   const handleSaveToLanguageCenter = async (term: string, translation: string, language: string, context?: string) => {
-    saveBridgePhraseToSrsAndRecord({
-      sourceText: term,
-      translatedText: translation || term,
-      sourceLanguage: language || otherLanguage,
-      targetLanguage: myLanguage,
-      example: context,
-      mode,
-    });
     try {
       const res = await fetch('/api/interpreter/save-vocab', {
         method: 'POST',
@@ -1821,6 +1738,17 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     setElapsedSec(Math.round(data.session.durationSec || 0));
     setLatestPdfUrl(null);
     setShowArchive(false);
+    setBookmarks([]);
+
+    // Fetch session bookmarks cleanly
+    void fetch(`/api/interpreter/sessions/${encodeURIComponent(sessionId)}/bookmarks`, {
+      credentials: 'include',
+    })
+      .then((r) => r.json())
+      .then((bmData) => {
+        if (Array.isArray(bmData?.bookmarks)) setBookmarks(bmData.bookmarks);
+      })
+      .catch(() => {});
 
     if (data.recordings?.[0]) {
       const urlRes = await fetch(`/api/interpreter/recordings/${encodeURIComponent(data.recordings[0].id)}/signed-url`, {
@@ -1857,6 +1785,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     });
     if (res.ok) {
       setArchiveSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      setSelectedSynthIds((prev) => prev.filter((id) => id !== sessionId));
       if (activeSession?.id === sessionId) {
         setActiveSession(null);
         setTranscriptStore(createInitialTranscriptStore());
@@ -1864,6 +1793,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         setRefinementBundle(null);
         setRecordings([]);
         setDocuments([]);
+        setBookmarks([]);
         setActiveAudioUrl(null);
       }
       showToast(t.toastDeleted);
@@ -1986,8 +1916,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         const merged = new Map<string, InterpreterGlossaryEntry>();
         for (const item of preset.glossary) merged.set(item.source, item);
         for (const item of prev) merged.set(item.source, item);
-        return [...merged.values()].slice(0, 24);
+        return [...merged.values()].slice(0, 48);
       });
+    }
+    if (preset.id === 'jordan_university_arabic' && !classroomTopic.trim()) {
+      setClassroomTopic('约旦大学阿拉伯语课堂（MSA / 约旦与黎凡特口语）');
     }
     showToast(isZh ? `已切换到「${preset.zh}」场景预设` : `Applied preset: ${preset.en}`);
   };
@@ -2002,22 +1935,241 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({}),
+        body: JSON.stringify({ roomMode: companionRoomMode }),
       });
       const data = await res.json();
       if (!res.ok || !data?.sharePath) {
         showToast(data?.error || (isZh ? '生成同传二维码失败' : 'Failed to create companion link'));
         return;
       }
+      const modeRes: CompanionRoomMode =
+        data.roomMode === 'broadcast_multilingual' ? 'broadcast_multilingual' : 'pair_bidirectional';
+      setCompanionRoomMode(modeRes);
+      setCompanionPresence({ roomMode: modeRes, guestCount: Number(data.guestCount || 0) });
       setQrShareModal({
         url: `${window.location.origin}${data.sharePath}`,
         expiresAt: Number(data.expiresAt || 0),
         copied: false,
+        roomMode: modeRes,
+        sessionId: sess.id,
       });
     } catch {
       showToast(isZh ? '网络异常，生成二维码失败' : 'Network error generating QR code');
     } finally {
       setCreatingQrShare(false);
+    }
+  };
+
+  const handleSwitchCompanionRoomMode = async (nextMode: CompanionRoomMode) => {
+    setCompanionRoomMode(nextMode);
+    setCompanionPresence((prev) => ({ ...prev, roomMode: nextMode }));
+    setQrShareModal((cur) => (cur ? { ...cur, roomMode: nextMode } : null));
+    const sid = qrShareModal?.sessionId || activeSession?.id;
+    if (!sid) return;
+    try {
+      const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(sid)}/companion-mode`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ roomMode: nextMode }),
+      });
+      if (res.ok) {
+        showToast(
+          nextMode === 'pair_bidirectional'
+            ? '已切换为「双人面对面双向互译」模式'
+            : '已切换为「多人多语同传广播」模式',
+        );
+      }
+    } catch {}
+  };
+
+  const handleToggleEarbudMode = (next?: boolean) => {
+    const target = typeof next === 'boolean' ? next : !earbudMode;
+    setEarbudMode(target);
+    try { localStorage.setItem('one_interpreter_earbud_v1', String(target)); } catch {}
+    if (target) {
+      setAudioControls((prev) => ({ ...prev, autoPlay: true, muted: false }));
+      showToast('已开启 AI 同传耳机模式：大字聚焦译文并随播入耳');
+    } else {
+      showToast('已恢复标准双栏对照视图');
+    }
+  };
+
+  const handleAddBookmark = async (opts: {
+    segmentId?: string | null;
+    timestampMs: number;
+    kind: InterpreterBookmarkKind;
+    note?: string;
+  }) => {
+    const sess = activeSession || (await ensureSession());
+    if (!sess) return;
+    try {
+      const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(sess.id)}/bookmarks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          segmentId: opts.segmentId || null,
+          timestampMs: opts.timestampMs,
+          kind: opts.kind,
+          note: opts.note || '',
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.bookmark) {
+        setBookmarks((prev) => [...prev, data.bookmark]);
+        const label = opts.kind === 'action' ? '待办' : opts.kind === 'question' ? '疑问' : '重点';
+        showToast(`已标记「${label}」书签`);
+      }
+    } catch {
+      showToast('标记书签失败，请稍后重试');
+    }
+  };
+
+  const handleDeleteBookmark = async (bookmarkId: string) => {
+    if (!activeSession) return;
+    setBookmarks((prev) => prev.filter((b) => b.id !== bookmarkId));
+    try {
+      await fetch(
+        `/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}/bookmarks/${encodeURIComponent(bookmarkId)}`,
+        { method: 'DELETE', credentials: 'include' },
+      );
+    } catch {}
+  };
+
+  const handleExtractGlossaryFromMaterial = async (text: string, filename?: string) => {
+    if (!text.trim() || extractingGlossary) return;
+    setExtractingGlossary(true);
+    try {
+      const res = await fetch('/api/interpreter/extract-glossary', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          text,
+          filename,
+          sourceLanguage: otherLanguage,
+          targetLanguage: myLanguage,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || '提取课件术语失败，请稍后重试');
+        return;
+      }
+      if (data.contextSummary) {
+        setContextSummary(String(data.contextSummary));
+      }
+      if (data.recommendedTone === 'formal' || data.recommendedTone === 'casual' || data.recommendedTone === 'natural') {
+        setTranslationTone(data.recommendedTone);
+      }
+      if (Array.isArray(data.glossary) && data.glossary.length > 0) {
+        setCustomGlossary((prev) => {
+          const merged = new Map<string, InterpreterGlossaryEntry>();
+          for (const g of prev) merged.set(g.source.toLowerCase(), g);
+          for (const g of data.glossary) {
+            if (g?.source && g?.target) {
+              merged.set(String(g.source).toLowerCase(), { source: String(g.source), target: String(g.target) });
+            }
+          }
+          return [...merged.values()].slice(0, 48);
+        });
+      }
+      showToast(`已注入领域语境，并提取 ${Array.isArray(data.glossary) ? data.glossary.length : 0} 组专业术语`);
+    } catch {
+      showToast('网络异常，提取术语失败');
+    } finally {
+      setExtractingGlossary(false);
+    }
+  };
+
+  const handleAutoCategorize = async (sessionId: string) => {
+    if (autoCategorizingId) return;
+    setAutoCategorizingId(sessionId);
+    try {
+      const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(sessionId)}/auto-categorize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ existingFolders: folders }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'AI 自动归类失败');
+        return;
+      }
+      const nextFolder = String(data.folderName || '未分类');
+      setFolders((prev) => (prev.includes(nextFolder) ? prev : [...prev, nextFolder]));
+      if (data.session) {
+        setArchiveSessions((prev) =>
+          prev.map((s) => (s.id === sessionId ? { ...s, folderName: nextFolder, title: data.session.title || s.title } : s)),
+        );
+        if (activeSession?.id === sessionId) {
+          setCurrentFolder(nextFolder);
+          setActiveSession((prev) => (prev ? { ...prev, folderName: nextFolder, title: data.session.title || prev.title } : prev));
+        }
+      }
+      showToast(`已自动归类到「${nextFolder}」`);
+    } catch {
+      showToast('网络异常，自动归类失败');
+    } finally {
+      setAutoCategorizingId(null);
+    }
+  };
+
+  const handleToggleSynthSelect = (sessionId: string) => {
+    setSelectedSynthIds((prev) =>
+      prev.includes(sessionId) ? prev.filter((id) => id !== sessionId) : [...prev, sessionId].slice(0, 12),
+    );
+  };
+
+  const handleRunCrossSynthesis = async (goal: 'review' | 'exam' | 'project') => {
+    if (selectedSynthIds.length === 0 || synthesizing) return;
+    setSynthesizing(true);
+    try {
+      const res = await fetch('/api/interpreter/sessions/synthesize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ sessionIds: selectedSynthIds, goal }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.markdown) {
+        showToast(data?.error || '跨场汇总失败，请稍后重试');
+        return;
+      }
+      setSynthesisResult(String(data.markdown));
+      showToast(`已完成 ${data.sessionCount || selectedSynthIds.length} 场跨场汇总`);
+    } catch {
+      showToast('网络异常，跨场汇总失败');
+    } finally {
+      setSynthesizing(false);
+    }
+  };
+
+  const handleExportFormat = (fmt: 'md' | 'srt' | 'txt') => {
+    if (!activeSession || segments.length === 0) {
+      showToast('当前场次暂无可导出的字幕内容');
+      return;
+    }
+    const baseName = (activeSession.title || 'one-interpreter').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60);
+    if (fmt === 'md') {
+      const md = buildMarkdownTranscript({
+        session: activeSession,
+        segments,
+        refinementBundle,
+        bookmarks,
+      });
+      triggerTextDownload(`${baseName}.md`, md, 'text/markdown;charset=utf-8');
+      showToast('已导出 Markdown 双语笔记 (.md)');
+    } else if (fmt === 'srt') {
+      const srt = buildSrtSubtitles(segments);
+      triggerTextDownload(`${baseName}.srt`, srt, 'application/x-subrip;charset=utf-8');
+      showToast('已导出双语字幕文件 (.srt)');
+    } else {
+      const txt = buildPlainTextTranscript({ session: activeSession, segments });
+      triggerTextDownload(`${baseName}.txt`, txt, 'text/plain;charset=utf-8');
+      showToast('已导出纯文本实录 (.txt)');
     }
   };
 
@@ -2114,63 +2266,20 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         : 'recording'
       : 'idle';
 
-  const finalizedCardsCacheRef = useRef(new Map<string, {
-    segment: InterpreterSegment;
-    myLanguage: string;
-    otherLanguage: string;
-    card: LiveStreamCardItem;
-  }>());
-  const finalizedLiveCardsRef = useRef<LiveStreamCardItem[]>([]);
-  const finalizedLiveCards: LiveStreamCardItem[] = useMemo(() => {
-    const nextCache = new Map<string, {
-      segment: InterpreterSegment;
-      myLanguage: string;
-      otherLanguage: string;
-      card: LiveStreamCardItem;
-    }>();
-    const nextCards = segments.map((seg) => {
-      const cached = finalizedCardsCacheRef.current.get(seg.id);
-      const card = cached?.segment === seg &&
-        cached.myLanguage === myLanguage &&
-        cached.otherLanguage === otherLanguage
-        ? cached.card
-        : {
-            id: seg.id,
-            speakerId: seg.speakerId || (seg.direction === 'A' ? 'spk_a' : 'spk_b'),
-            speakerLabel: seg.speakerLabel || (seg.direction === 'A' ? '发言人 1' : '发言人 2'),
-            sourceLanguage: seg.sourceLanguage || myLanguage,
-            targetLanguage: seg.targetLanguage || otherLanguage,
-            sourceText: seg.sourceText || '',
-            translatedText: seg.translatedText || '',
-            segment: seg,
-          };
-      nextCache.set(seg.id, { segment: seg, myLanguage, otherLanguage, card });
-      return card;
-    });
-    const previousCards = finalizedLiveCardsRef.current;
-    const unchanged = previousCards.length === nextCards.length &&
-      nextCards.every((card, index) => card === previousCards[index]);
-    finalizedCardsCacheRef.current = nextCache;
-    if (unchanged) return previousCards;
-    finalizedLiveCardsRef.current = nextCards;
-    return nextCards;
-  }, [segments, myLanguage, otherLanguage]);
-
-  useEffect(() => {
-    const latest = finalizedLiveCards[finalizedLiveCards.length - 1];
-    if (!latest && !activeSession) return;
-    publishInterpreterContinuity({
-      sessionId: activeSession?.id,
-      sessionTitle: activeSession?.title || (lang === 'zh' ? '实时同传会话' : 'Live Session'),
-      lastSource: latest?.sourceText || '',
-      lastTranslated: latest?.translatedText || '',
-      myLanguage,
-      otherLanguage,
-      mode,
-      segmentsCount: finalizedLiveCards.length,
-      updatedAt: Date.now(),
-    });
-  }, [finalizedLiveCards, activeSession?.id, activeSession?.title, myLanguage, otherLanguage, mode, lang]);
+  const finalizedLiveCards: LiveStreamCardItem[] = useMemo(
+    () =>
+      segments.map((seg) => ({
+        id: seg.id,
+        speakerId: seg.speakerId || (seg.direction === 'A' ? 'spk_a' : 'spk_b'),
+        speakerLabel: seg.speakerLabel || (seg.direction === 'A' ? '发言人 1' : '发言人 2'),
+        sourceLanguage: seg.sourceLanguage || myLanguage,
+        targetLanguage: seg.targetLanguage || otherLanguage,
+        sourceText: seg.sourceText || '',
+        translatedText: seg.translatedText || '',
+        segment: seg,
+      })),
+    [segments, myLanguage, otherLanguage],
+  );
 
   const activeLivePartial = useMemo(() => {
     const partials = reconciledSegments.filter((s) => !s.isFinalized);
@@ -2181,6 +2290,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       translatedText: latest.translatedText || '',
       sourceLanguage: latest.sourceLanguage,
       targetLanguage: latest.targetLanguage,
+      subtitleState: latest.subtitleState,
+      stableSourcePrefix: latest.stableSourcePrefix,
+      stableTranslatedPrefix: latest.stableTranslatedPrefix,
+      detectedDialect: latest.detectedDialect,
+      glossaryHits: latest.glossaryHits,
     };
   }, [reconciledSegments]);
 
@@ -2281,8 +2395,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   const handleInlineRenameSpeaker = async (segId: string, nextName: string) => {
     if (!activeSession || !nextName.trim()) return;
-    const targetSegment = reconciledSegments.find((segment) => segment.segmentId === segId);
-    if (!targetSegment) return;
     try {
       const res = await fetch(
         `/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}/segments/${encodeURIComponent(segId)}/speaker`,
@@ -2290,24 +2402,12 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({
-            // Keep the diarized identity stable; changing only its display label must
-            // never turn this participant into the server's default "spk_custom".
-            speakerId: targetSegment.speakerId || 'spk_custom',
-            speakerLabel: nextName.trim(),
-          }),
+          body: JSON.stringify({ speakerLabel: nextName.trim() }),
         },
       );
       const data = await res.json();
       if (res.ok && data.segment) {
-        setTranscriptStore((prev) =>
-          updateSegmentSpeaker(
-            prev,
-            segId,
-            data.segment.speakerLabel || nextName.trim(),
-            Boolean(data.segment.speakerUncertain),
-          ),
-        );
+        setTranscriptStore((prev) => updateSegmentSpeaker(prev, segId, data.segment));
         showToast('发言人名称已更新');
       }
     } catch {}
@@ -2392,466 +2492,122 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     <div
       className="relative flex h-[var(--one-vvh,100dvh)] w-full flex-col overflow-hidden font-sans"
       style={{
-        fontFamily: isAr
-          ? undefined
-          : "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif",
         paddingTop: 'var(--one-safe-top, 0px)',
         paddingLeft: 'var(--one-safe-left, 0px)',
         paddingRight: 'var(--one-safe-right, 0px)',
+        ...getObsidianCssVars(theme === 'dark'),
         ...(theme === 'dark'
           ? {
-              backgroundColor: '#0D0E11',
-              color: '#F3F4F6',
-              '--i2-bg': '#0D0E11',
-              '--i2-surface': '#141519',
-              '--i2-surface-raised': '#1A1C22',
-              '--i2-surface-sunken': '#0A0B0E',
-              '--i2-fill-secondary': '#1E2028',
-              '--i2-border': '#23262F',
-              '--i2-separator': '#23262F',
-              '--i2-text': '#F3F4F6',
-              '--i2-text-secondary': '#9CA3AF',
-              '--i2-text-tertiary': '#6B7280',
+              backgroundColor: '#08080A',
+              color: '#F5F3EE',
+              '--i2-bg': '#08080A',
+              '--i2-surface': '#111216',
+              '--i2-surface-raised': '#17181E',
+              '--i2-surface-sunken': '#060608',
+              '--i2-fill-secondary': '#1B1D23',
+              '--i2-border': 'rgba(255,255,255,0.09)',
+              '--i2-separator': 'rgba(255,255,255,0.08)',
+              '--i2-text': '#F5F3EE',
+              '--i2-text-secondary': 'rgba(245,243,238,0.68)',
+              '--i2-text-tertiary': 'rgba(245,243,238,0.44)',
             }
           : {
-              backgroundColor: '#FFFFFF',
-              color: '#111827',
-              '--i2-bg': '#FFFFFF',
-              '--i2-surface': '#F8F9FA',
+              backgroundColor: '#F7F6F2',
+              color: '#141417',
+              '--i2-bg': '#F7F6F2',
+              '--i2-surface': '#FFFFFF',
               '--i2-surface-raised': '#FFFFFF',
-              '--i2-surface-sunken': '#F3F4F6',
-              '--i2-fill-secondary': '#ECEEF2',
-              '--i2-border': '#E5E7EB',
-              '--i2-separator': '#E5E7EB',
-              '--i2-text': '#111827',
-              '--i2-text-secondary': '#4B5563',
-              '--i2-text-tertiary': '#9CA3AF',
+              '--i2-surface-sunken': '#EFEDE7',
+              '--i2-fill-secondary': '#ECEAE3',
+              '--i2-border': 'rgba(20,20,24,0.09)',
+              '--i2-separator': 'rgba(20,20,24,0.08)',
+              '--i2-text': '#141417',
+              '--i2-text-secondary': 'rgba(20,20,24,0.66)',
+              '--i2-text-tertiary': 'rgba(20,20,24,0.44)',
             }),
-        ...(theme === 'dark'
-          ? ({
-              backgroundColor: '#060607',
-              '--ae-bg': '#060607',
-              '--ae-panel': '#101013',
-              '--ae-surface': '#17171B',
-              '--ae-chip': 'rgba(255,255,255,0.08)',
-              '--ae-chip-active': 'rgba(255,255,255,0.14)',
-              '--ae-border': 'rgba(255,255,255,0.10)',
-              '--ae-accent': '#C9A86A',
-              '--ae-accent-hover': '#DCC18A',
-              '--ae-accent-soft': 'rgba(201,168,106,0.13)',
-              '--ae-text': '#F5F2EA',
-              '--ae-muted': 'rgba(245,242,234,0.62)',
-              '--ae-faint': 'rgba(245,242,234,0.40)',
-              '--ae-gold-text': '#E8D9B8',
-              '--i2-bg': '#060607',
-              '--i2-surface': '#101013',
-              '--i2-surface-raised': '#17171B',
-              '--i2-surface-sunken': '#0A0A0C',
-              '--i2-fill-secondary': '#1C1C21',
-              '--i2-border': 'rgba(255,255,255,0.10)',
-              '--i2-separator': 'rgba(255,255,255,0.10)',
-              '--i2-text': '#F5F2EA',
-              '--i2-text-secondary': 'rgba(245,242,234,0.62)',
-              '--i2-text-tertiary': 'rgba(245,242,234,0.40)',
-              '--i2-brand': '#C9A86A',
-              '--i2-brand-soft': 'rgba(201,168,106,0.13)',
-              '--i2-brand-hover': '#DCC18A',
-            } as React.CSSProperties)
-          : ({
-              backgroundColor: '#F4F1EA',
-              '--ae-bg': '#F4F1EA',
-              '--ae-panel': '#FBF9F4',
-              '--ae-surface': '#FFFFFF',
-              '--ae-chip': 'rgba(25,23,19,0.06)',
-              '--ae-chip-active': 'rgba(25,23,19,0.12)',
-              '--ae-border': 'rgba(25,23,19,0.12)',
-              '--ae-accent': '#8A6D3B',
-              '--ae-accent-hover': '#765B31',
-              '--ae-accent-soft': 'rgba(138,109,59,0.10)',
-              '--ae-text': '#191713',
-              '--ae-muted': 'rgba(25,23,19,0.58)',
-              '--ae-faint': 'rgba(25,23,19,0.38)',
-              '--ae-gold-text': '#8A6D3B',
-              '--i2-bg': '#F4F1EA',
-              '--i2-surface': '#FBF9F4',
-              '--i2-surface-raised': '#FFFFFF',
-              '--i2-surface-sunken': '#ECE7DC',
-              '--i2-fill-secondary': '#E7E1D3',
-              '--i2-border': 'rgba(25,23,19,0.12)',
-              '--i2-separator': 'rgba(25,23,19,0.12)',
-              '--i2-text': '#191713',
-              '--i2-text-secondary': 'rgba(25,23,19,0.62)',
-              '--i2-text-tertiary': 'rgba(25,23,19,0.42)',
-              '--i2-brand': '#8A6D3B',
-              '--i2-brand-soft': 'rgba(138,109,59,0.10)',
-              '--i2-brand-hover': '#765B31',
-            } as React.CSSProperties)),
       } as React.CSSProperties}
       dir={isAr ? 'rtl' : 'ltr'}
     >
-      {splitView ? (
-        (() => {
-          const latestBubble = conversationBubbles[conversationBubbles.length - 1] || null;
-          const latestForOther = [...conversationBubbles].reverse().find((b) => b.side === 'right') || latestBubble;
-          const latestForMe = [...conversationBubbles].reverse().find((b) => b.side === 'left') || latestBubble;
-          const otherPanelText = latestForOther
-            ? latestForOther.side === 'right'
-              ? latestForOther.translatedText || latestForOther.sourceText
-              : latestForOther.sourceText
-            : '';
-          const mePanelText = latestForMe
-            ? latestForMe.side === 'left'
-              ? latestForMe.translatedText || latestForMe.sourceText
-              : latestForMe.sourceText
-            : '';
-          const otherIsRtl = Boolean(langByCode.get(otherLanguage)?.rtl);
-          const meIsRtl = Boolean(langByCode.get(myLanguage)?.rtl);
-          const triggerHalfMic = (dir: 'A' | 'B') => {
-            if (isLive && activeSpeakerDir === dir) {
-              void handleStopInterpreter();
-              return;
-            }
+      <ObsidianInterpreterStage
+        isDark={theme === 'dark'}
+        isZh={isZh}
+        isAr={isAr}
+        viewMode={splitView ? 'face_to_face' : obsidianViewMode}
+        onChangeViewMode={(nextMode) => {
+          setObsidianViewMode(nextMode);
+          setSplitView(nextMode === 'face_to_face');
+          if (nextMode === 'face_to_face') {
+            setMode('face_to_face');
+          } else if (mode === 'face_to_face') {
+            setMode('classroom');
+          }
+        }}
+        translationTone={translationTone}
+        onChangeTone={setTranslationTone}
+        lifecycle={lecLifecycle}
+        audioLevel={audioLevel}
+        myLanguageLabel={displayLangName(myLanguage)}
+        otherLanguageLabel={displayLangName(otherLanguage)}
+        myIsRtl={Boolean(langByCode.get(myLanguage)?.rtl)}
+        otherIsRtl={Boolean(langByCode.get(otherLanguage)?.rtl)}
+        activeSpeakerDir={activeSpeakerDir}
+        onOpenMyLangModal={() => setLangModalTarget('my')}
+        onOpenOtherLangModal={() => setLangModalTarget('other')}
+        onSwapLanguages={handleSwapLanguages}
+        onToggleListen={(dir) => {
+          if (dir && dir !== activeSpeakerDir) {
             handleSwitchDirection(dir);
-            if (!isLive && !isBusy) void handleStartInterpreter();
-          };
-          return (
-            <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
-              <div className="flex min-h-0 flex-1 rotate-180 flex-col justify-between rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[var(--i2-text)]">{displayLangName(otherLanguage)}</span>
-                  <button
-                    type="button"
-                    onClick={() => triggerHalfMic('B')}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-medium text-white cursor-pointer"
-                    style={{ background: isLive && activeSpeakerDir === 'B' ? '#DC2626' : 'var(--ae-accent)' }}
-                  >
-                    <span>{isLive && activeSpeakerDir === 'B' ? '停止' : '对方说话'}</span>
-                  </button>
-                </div>
-                <div className="my-auto overflow-y-auto py-3">
-                  <p dir={otherIsRtl ? 'rtl' : 'ltr'} className="text-2xl sm:text-3xl font-semibold leading-snug text-[var(--i2-text)] break-words">
-                    {otherPanelText || '等待译文显示…'}
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center justify-between px-2 text-xs text-[var(--i2-text-tertiary)]">
-                <span>{displayLangName(otherLanguage)} ⇅ {displayLangName(myLanguage)}</span>
-                <button
-                  type="button"
-                  onClick={() => setSplitView(false)}
-                  className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1.5 text-xs font-medium text-[var(--i2-text)] cursor-pointer"
-                >
-                  退出面对面分屏
-                </button>
-              </div>
-              <div className="flex min-h-0 flex-1 flex-col justify-between rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
-                <div className="my-auto overflow-y-auto py-3">
-                  <p dir={meIsRtl ? 'rtl' : 'ltr'} className="text-2xl sm:text-3xl font-semibold leading-snug text-[var(--i2-text)] break-words">
-                    {mePanelText || '点击下方按钮开始说话…'}
-                  </p>
-                </div>
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[var(--i2-text)]">{displayLangName(myLanguage)}</span>
-                  <button
-                    type="button"
-                    onClick={() => triggerHalfMic('A')}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-medium text-white cursor-pointer"
-                    style={{ background: isLive && activeSpeakerDir === 'A' ? '#DC2626' : 'var(--ae-accent)' }}
-                  >
-                    <span>{isLive && activeSpeakerDir === 'A' ? '停止' : '我方说话'}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })()
-      ) : (
-        <>
-          {/* Ultra-Clean Single 52px Top Hairline Header (DeepL x Linear) */}
-          <header className="shrink-0 border-b border-[var(--i2-border)] bg-[var(--i2-bg)]">
-            <div className="flex h-[52px] items-center justify-between gap-2 px-3 sm:px-5">
-              {/* Left: Back + Clean Language Pair Bar (+ 1-tap return when viewing archive/notes) */}
-              <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-                {onNavigateHome && (
-                  <button
-                    type="button"
-                    onClick={onNavigateHome}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
-                    aria-label={isZh ? '返回首页' : 'Home'}
-                  >
-                    {isAr ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
-                  </button>
-                )}
+            if (!isLive && !isBusy) {
+              void handleStartInterpreter();
+            }
+            return;
+          }
+          if (isLive) {
+            void handleStopInterpreter();
+          } else {
+            void handleTapOrb();
+          }
+        }}
+        onStopAndSave={() => void handleEndAndSaveSession()}
+        quickText={quickText}
+        onChangeQuickText={setQuickText}
+        onSubmitQuickText={(overrideText) => void handleSendQuickText(undefined, overrideText)}
+        sendingQuickText={sendingQuickText}
+        finalizedCards={finalizedLiveCards}
+        livePartial={activeLivePartial}
+        onClearDisplay={() => {
+          setQuickText('');
+        }}
+        onReplaySegment={(seg) => void handleReplaySegment(seg)}
+        replayingSegId={replayingSegId}
+        onCopyText={(id, src, tgt) => void handleCopyBubble(id, src, tgt)}
+        copiedId={copiedBubbleId}
+        onSavePhrase={(seg) =>
+          void handleSaveToLanguageCenter(
+            seg.sourceText,
+            seg.translatedText,
+            seg.sourceLanguage || otherLanguage,
+            activeSession?.title,
+          )
+        }
+        onNavigateHome={onNavigateHome}
+        onOpenArchive={() => {
+          setWorkspaceTab('archive');
+          void fetchArchive();
+        }}
+        onOpenNotes={() => setWorkspaceTab('notes')}
+        onOpenSettings={() => setSettingsDrawerOpen(true)}
+        onOpenQrShare={() => void handleOpenQrShare()}
+        onToggleEarbudMode={() => handleToggleEarbudMode()}
+        earbudMode={earbudMode}
+        companionGuestCount={companionPresence.guestCount}
+        onToggleTheme={onToggleTheme}
+        workspaceTab={workspaceTab}
+        onBackToLive={() => setWorkspaceTab('live')}
+      />
 
-                <div className="flex min-w-0 items-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-0.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setLangModalTarget('my')}
-                    className="max-w-[92px] sm:max-w-[130px] truncate rounded-md px-2 py-1 font-medium text-[var(--i2-text)] transition hover:bg-[var(--i2-bg)] cursor-pointer"
-                  >
-                    {displayLangName(myLanguage)}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSwapLanguages}
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--i2-text-tertiary)] transition hover:bg-[var(--i2-bg)] hover:text-[var(--i2-text)] cursor-pointer"
-                    title={t.swapLang}
-                    aria-label={t.swapLang}
-                  >
-                    <ArrowLeftRight className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLangModalTarget('other')}
-                    className="max-w-[92px] sm:max-w-[130px] truncate rounded-md px-2 py-1 font-medium text-[var(--i2-text)] transition hover:bg-[var(--i2-bg)] cursor-pointer"
-                  >
-                    {displayLangName(otherLanguage)}
-                  </button>
-                </div>
-
-                {workspaceTab !== 'live' && (
-                  <button
-                    type="button"
-                    onClick={() => setWorkspaceTab('live')}
-                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2 text-xs font-medium text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] cursor-pointer"
-                  >
-                    <ArrowLeft className="h-3 w-3" />
-                    <span>实时同传</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Right: Single Consolidated Workspace & Settings Trigger + Primary Action */}
-              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-                <div className="relative" ref={workspaceMenuRef}>
-                  <button
-                    type="button"
-                    onClick={() => setWorkspaceMenuOpen((prev) => !prev)}
-                    aria-expanded={workspaceMenuOpen}
-                    aria-label="工作区与设置"
-                    title="工作区与设置"
-                    className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition cursor-pointer ${
-                      workspaceMenuOpen || workspaceTab !== 'live'
-                        ? 'border-[var(--ae-accent)]/40 bg-[var(--ae-accent)]/5 text-[var(--ae-accent)]'
-                        : 'border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:border-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)]'
-                    }`}
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                    <span className="hidden sm:inline">
-                      {workspaceTab === 'archive' ? '历史与手记' : workspaceTab === 'notes' ? '伴听整理' : '更多'}
-                    </span>
-                  </button>
-
-                  {workspaceMenuOpen && (
-                    <div className="absolute right-0 top-10 z-50 w-52 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] p-1.5 shadow-[0_12px_32px_rgba(15,23,42,0.12)]">
-                      <div className="px-2 py-1 text-[10.5px] font-medium text-[var(--i2-text-tertiary)]">
-                        工作区视图
-                      </div>
-                      {(
-                        [
-                          { id: 'live', label: '实时同传', icon: Mic },
-                          { id: 'archive', label: '历史与手记', icon: History },
-                          { id: 'notes', label: '伴听整理', icon: FileText },
-                        ] as const
-                      ).map((item) => {
-                        const Icon = item.icon;
-                        const active = workspaceTab === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => {
-                              setWorkspaceTab(item.id);
-                              if (item.id === 'archive') void fetchArchive();
-                              setWorkspaceMenuOpen(false);
-                            }}
-                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition cursor-pointer ${
-                              active
-                                ? 'bg-[var(--ae-accent)]/8 font-medium text-[var(--ae-accent)]'
-                                : 'text-[var(--i2-text)] hover:bg-[var(--i2-surface)]'
-                            }`}
-                          >
-                            <span className="flex items-center gap-2">
-                              <Icon className="h-3.5 w-3.5 opacity-80" />
-                              <span>{item.label}</span>
-                            </span>
-                            {active && <Check className="h-3.5 w-3.5" />}
-                          </button>
-                        );
-                      })}
-
-                      <div className="my-1.5 h-px bg-[var(--i2-border)]" />
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setWorkspaceMenuOpen(false);
-                          setMode('face_to_face');
-                          setWorkspaceTab('live');
-                          setViewMode('face');
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-surface)] cursor-pointer"
-                      >
-                        <FlipVertical2 className="h-3.5 w-3.5 text-[var(--i2-text-secondary)]" />
-                        <span>面对面双屏模式</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setWorkspaceMenuOpen(false);
-                          setSettingsDrawerOpen(true);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-surface)] cursor-pointer"
-                      >
-                        <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--i2-text-secondary)]" />
-                        <span>高级设置与术语表</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {lecLifecycle === 'idle' && (
-                  <button
-                    type="button"
-                    onClick={() => void handleTapOrb()}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ae-accent)] px-3 text-xs font-medium text-white transition hover:bg-[var(--ae-accent-hover)] cursor-pointer"
-                  >
-                    <Mic className="h-3.5 w-3.5" />
-                    <span>开始同传</span>
-                  </button>
-                )}
-
-                {lecLifecycle === 'connecting' && (
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ae-accent)]/80 px-3 text-xs font-medium text-white"
-                  >
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>连接中…</span>
-                  </button>
-                )}
-
-                {(lecLifecycle === 'recording' || lecLifecycle === 'paused') && (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={lecLifecycle === 'paused' ? handleResumeInterpreter : handlePauseInterpreter}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs font-medium text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
-                    >
-                      {lecLifecycle === 'paused' ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-                      <span className="hidden sm:inline">{lecLifecycle === 'paused' ? '继续' : '暂停'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleEndAndSaveSession()}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#DC2626] px-2.5 sm:px-3 text-xs font-medium text-white transition hover:bg-[#B91C1C] cursor-pointer"
-                    >
-                      <Square className="h-3 w-3 fill-current" />
-                      <span>结束</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </header>
-
-          {/* Main Workspace Canvas */}
-          {workspaceTab === 'live' && (
-            <AetherInterpreterStage
-              theme={theme}
-              viewMode={viewMode}
-              onChangeViewMode={setViewMode}
-              lifecycle={lecLifecycle}
-              tone={translationTone}
-              onChangeTone={setTranslationTone}
-              myLanguageLabel={displayLangName(myLanguage)}
-              otherLanguageLabel={displayLangName(otherLanguage)}
-              myRtl={Boolean(langByCode.get(myLanguage)?.rtl)}
-              otherRtl={Boolean(langByCode.get(otherLanguage)?.rtl)}
-              latestSource={activeLivePartial?.sourceText || finalizedLiveCards[finalizedLiveCards.length - 1]?.sourceText || ''}
-              latestTranslated={activeLivePartial?.translatedText || finalizedLiveCards[finalizedLiveCards.length - 1]?.translatedText || ''}
-              latestSourceRtl={Boolean(langByCode.get(activeLivePartial?.sourceLanguage || finalizedLiveCards[finalizedLiveCards.length - 1]?.sourceLanguage || otherLanguage)?.rtl)}
-              latestTranslatedRtl={Boolean(langByCode.get(activeLivePartial?.targetLanguage || finalizedLiveCards[finalizedLiveCards.length - 1]?.targetLanguage || myLanguage)?.rtl)}
-              previousTranslated={finalizedLiveCards.length > 1 ? finalizedLiveCards[finalizedLiveCards.length - 2]?.translatedText || '' : ''}
-              faceOtherText={(() => { const b = [...conversationBubbles].reverse().find((x) => x.side === 'right') || conversationBubbles[conversationBubbles.length - 1]; return b ? (b.side === 'right' ? b.translatedText || b.sourceText : b.sourceText) : ''; })()}
-              faceMeText={(() => { const b = [...conversationBubbles].reverse().find((x) => x.side === 'left') || conversationBubbles[conversationBubbles.length - 1]; return b ? (b.side === 'left' ? b.translatedText || b.sourceText : b.sourceText) : ''; })()}
-              activeSpeakerDir={activeSpeakerDir}
-              isLive={isLive}
-              onTriggerHalfMic={(dir) => {
-                if (isLive && activeSpeakerDir === dir) { void handleStopInterpreter(); return; }
-                handleSwitchDirection(dir);
-                if (!isLive && !isBusy) void handleStartInterpreter();
-              }}
-              onSwapLanguages={handleSwapLanguages}
-              onStartLive={() => void handleTapOrb()}
-              onStopLive={() => void handleStopInterpreter()}
-              onReplayLatest={finalizedLiveCards.length ? () => void handleReplaySegment(finalizedLiveCards[finalizedLiveCards.length - 1].segment) : undefined}
-              subscribeAudioLevel={subscribeAudioLevel}
-            >
-            <LiveTranslatorCanvas
-              lifecycle={lecLifecycle}
-              silenceStandby={silenceStandby}
-              recState={recState}
-              recordEnabled={recordEnabled}
-              subscribeElapsedSec={subscribeElapsedSec}
-              subscribeAudioLevel={subscribeAudioLevel}
-              degradedNotice={degradedNotice}
-              savedBanner={savedBanner}
-              onDismissSavedBanner={() => setSavedBanner(null)}
-              finalizedCards={finalizedLiveCards}
-              conversationBubbles={conversationBubbles}
-              livePartial={activeLivePartial}
-              langByCode={langByCode}
-              myLanguageLabel={displayLangName(myLanguage)}
-              otherLanguageLabel={displayLangName(otherLanguage)}
-              onStartLive={() => void handleTapOrb()}
-              onReplaySegment={(seg) => void handleReplaySegment(seg)}
-              replayingSegId={replayingSegId}
-              onCopyText={(id, src, tgt) => void handleCopyBubble(id, src, tgt)}
-              copiedId={copiedBubbleId}
-              onExpandAttention={(card) =>
-                setAttentionCard({
-                  sourceText: card.sourceText,
-                  translatedText: card.translatedText,
-                  sourceLanguage: card.sourceLanguage,
-                  targetLanguage: card.targetLanguage,
-                  segment: card.segment,
-                })
-              }
-              onRenameSpeaker={(segId, nextName) => void handleInlineRenameSpeaker(segId, nextName)}
-              onSavePhrase={(seg) =>
-                void handleSaveToLanguageCenter(
-                  seg.sourceText,
-                  seg.translatedText,
-                  seg.sourceLanguage || otherLanguage,
-                  activeSession?.title,
-                )
-              }
-              onAskAi={(seg) =>
-                carryPhraseToAi({
-                  origin: 'interpreter',
-                  sourceText: seg.sourceText,
-                  translatedText: seg.translatedText,
-                  sourceLanguage: seg.sourceLanguage || otherLanguage,
-                  targetLanguage: seg.targetLanguage || myLanguage,
-                  isZh: lang === 'zh',
-                })
-              }
-              activeAudioUrl={activeAudioUrl}
-              audioPlayerRef={audioPlayerRef}
-              showQuickText={showQuickInput || textOnlyMode}
-              quickText={quickText}
-              onChangeQuickText={setQuickText}
-              onSubmitQuickText={(e) => void handleSendQuickText(e)}
-              sendingQuickText={sendingQuickText}
-              streamEndRef={streamEndRef}
-            />
-            </AetherInterpreterStage>
-          )}
-
-          {workspaceTab === 'archive' && (
+      {workspaceTab === 'archive' && (
+        <div className="relative z-20 flex min-h-0 flex-1 flex-col overflow-hidden border-t border-[var(--i2-border)] bg-[var(--i2-bg)]">
             <ArchiveWorkspaceView
               folders={folders}
               selectedFolder={selectedArchiveFolder}
@@ -2876,69 +2632,104 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               onDeleteSession={(sid) => void handleDeleteSession(sid)}
               onGeneratePdf={() => void handleGeneratePdf()}
               onJumpToLive={() => setWorkspaceTab('live')}
+              bookmarks={bookmarks}
+              onAutoCategorize={(sid) => void handleAutoCategorize(sid)}
+              autoCategorizingId={autoCategorizingId}
+              selectedSynthIds={selectedSynthIds}
+              onToggleSynthSelect={handleToggleSynthSelect}
+              onRunCrossSynthesis={(goal) => void handleRunCrossSynthesis(goal)}
+              synthesizing={synthesizing}
+              synthesisResult={synthesisResult}
+              onClearSynthesis={() => setSynthesisResult(null)}
+              pdfIncludeRefined={pdfUseRefined}
+              onTogglePdfRefined={setPdfUseRefined}
+              pdfIncludeSummary={pdfIncludeSummary}
+              onTogglePdfSummary={setPdfIncludeSummary}
+              pdfIncludeVocab={pdfIncludeVocab}
+              onTogglePdfVocab={setPdfIncludeVocab}
+              pdfIncludeGlossary={pdfIncludeGlossary}
+              onTogglePdfGlossary={setPdfIncludeGlossary}
+              pdfIncludeBookmarks={pdfIncludeBookmarks}
+              onTogglePdfBookmarks={setPdfIncludeBookmarks}
+              onExportFormat={handleExportFormat}
             />
-          )}
+          </div>
+        )}
 
-          {workspaceTab === 'notes' && (
-            <CompanionNotesView
-              mode={mode}
-              sessionTitle={activeSession?.title || ''}
-              segmentCount={finalizedLiveCards.length}
-              aiMessages={syncAiMessages}
-              aiLoading={syncAiLoading}
-              refinementBundle={refinementBundle}
-              refining={refining}
-              onAskSyncAi={(opts) => void handleAskSyncAi(opts)}
-              onTriggerRefine={() => void handleOptimizeTranscript({ silent: true })}
-              onClearMessages={() => setSyncAiMessages([])}
-              onAddVocabToLangCenter={(term, translation) =>
-                void handleSaveToLanguageCenter(term, translation, otherLanguage, activeSession?.title)
-              }
-            />
-          )}
-
-          <InterpreterSettingsDrawer
-            open={settingsDrawerOpen}
-            onClose={() => setSettingsDrawerOpen(false)}
-            theme={theme}
-            onToggleTheme={onToggleTheme}
+      {workspaceTab === 'notes' && (
+        <div className="relative z-20 flex min-h-0 flex-1 flex-col overflow-hidden border-t border-[var(--i2-border)] bg-[var(--i2-bg)]">
+          <CompanionNotesView
             mode={mode}
-            onSelectMode={setMode}
-            audioSource={audioSource}
-            onSelectAudioSource={handleSelectAudioSource}
-            activeSpeakerDir={activeSpeakerDir}
-            onSwitchDirection={handleSwitchDirection}
-            myLanguageLabel={displayLangName(myLanguage)}
-            otherLanguageLabel={displayLangName(otherLanguage)}
-            audioControls={audioControls}
-            onUpdateAudioControls={(patch) => setAudioControls((prev) => ({ ...prev, ...patch }))}
-            inputDevices={inputDevices}
-            recordEnabled={recordEnabled}
-            onToggleRecordEnabled={setRecordEnabled}
-            showQuickInput={showQuickInput}
-            onToggleQuickInput={setShowQuickInput}
-            translationTone={translationTone}
-            onChangeTone={setTranslationTone}
-            customGlossary={customGlossary}
-            onAddGlossary={(source, target) =>
-              setCustomGlossary((prev) => [...prev, { source, target }])
+            sessionTitle={activeSession?.title || ''}
+            segmentCount={finalizedLiveCards.length}
+            aiMessages={syncAiMessages}
+            aiLoading={syncAiLoading}
+            refinementBundle={refinementBundle}
+            refining={refining}
+            onAskSyncAi={(opts) => void handleAskSyncAi(opts)}
+            onTriggerRefine={() => void handleOptimizeTranscript({ silent: true })}
+            onClearMessages={() => setSyncAiMessages([])}
+            onAddVocabToLangCenter={(term, translation) =>
+              void handleSaveToLanguageCenter(term, translation, otherLanguage, activeSession?.title)
             }
-            onRemoveGlossary={(idx) =>
-              setCustomGlossary((prev) => prev.filter((_, i) => i !== idx))
-            }
-            onOpenQrShare={() => {
-              setSettingsDrawerOpen(false);
-              void handleOpenQrShare();
-            }}
-            creatingQrShare={creatingQrShare}
-            onOpenSplitView={() => {
-              setSettingsDrawerOpen(false);
-              setWorkspaceTab('live');
-              setViewMode('face');
-            }}
           />
-        </>
+        </div>
       )}
+
+      <InterpreterSettingsDrawer
+        open={settingsDrawerOpen}
+        onClose={() => setSettingsDrawerOpen(false)}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+        mode={mode}
+        onSelectMode={setMode}
+        audioSource={audioSource}
+        onSelectAudioSource={handleSelectAudioSource}
+        activeSpeakerDir={activeSpeakerDir}
+        onSwitchDirection={handleSwitchDirection}
+        myLanguageLabel={displayLangName(myLanguage)}
+        otherLanguageLabel={displayLangName(otherLanguage)}
+        audioControls={audioControls}
+        onUpdateAudioControls={(patch) => setAudioControls((prev) => ({ ...prev, ...patch }))}
+        inputDevices={inputDevices}
+        recordEnabled={recordEnabled}
+        onToggleRecordEnabled={setRecordEnabled}
+        showQuickInput={showQuickInput}
+        onToggleQuickInput={setShowQuickInput}
+        translationTone={translationTone}
+        onChangeTone={setTranslationTone}
+        customGlossary={customGlossary}
+        onAddGlossary={(source, target) =>
+          setCustomGlossary((prev) => [...prev, { source, target }].slice(0, 48))
+        }
+        onRemoveGlossary={(idx) =>
+          setCustomGlossary((prev) => prev.filter((_, i) => i !== idx))
+        }
+        onOpenQrShare={() => {
+          setSettingsDrawerOpen(false);
+          void handleOpenQrShare();
+        }}
+        creatingQrShare={creatingQrShare}
+        onOpenSplitView={() => {
+          setSettingsDrawerOpen(false);
+          setObsidianViewMode('face_to_face');
+          setSplitView(true);
+          setWorkspaceTab('live');
+        }}
+        contextSummary={contextSummary}
+        onChangeContextSummary={setContextSummary}
+        onExtractGlossaryFromMaterial={handleExtractGlossaryFromMaterial}
+        extractingGlossary={extractingGlossary}
+        scenePresets={INTERPRETER_SCENE_PRESETS}
+        activeScenePresetId={activeScenePresetId}
+        onApplyScenePreset={handleApplyScenePreset}
+        earbudMode={earbudMode}
+        onToggleEarbudMode={(v) => handleToggleEarbudMode(v)}
+        classroomTopic={classroomTopic}
+        onChangeClassroomTopic={setClassroomTopic}
+        engineMode={engineMode}
+        onChangeEngineMode={setEngineMode}
+      />
 
       {/* Apple Translate Attention Mode — Fullscreen High-Contrast Card */}
       {attentionCard && (
@@ -3012,15 +2803,18 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           onClick={() => setQrShareModal(null)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5 shadow-xl"
+            className="w-full max-w-md rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--i2-separator)]">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--i2-separator)] pb-3">
               <div className="flex items-center gap-2">
                 <QrCode className="h-4 w-4" style={{ color: accent }} />
                 <h3 className="text-sm font-semibold text-[var(--i2-text)]">
-                  {isZh ? '跨设备扫码同传' : isAr ? 'مشاركة الترجمة عبر رمز QR' : 'QR Companion Live Share'}
+                  跨设备扫码同传房间
                 </h3>
+                <span className="rounded border border-[var(--i2-border)] bg-[var(--i2-bg)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--i2-text-secondary)]">
+                  在线 {companionPresence.guestCount} 人
+                </span>
               </div>
               <button
                 type="button"
@@ -3030,14 +2824,41 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {/* Live Room Mode Switcher: Pair Bi-Directional vs 1-to-N Multi-Language Broadcast */}
+            <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] p-1">
+              <button
+                type="button"
+                onClick={() => void handleSwitchCompanionRoomMode('pair_bidirectional')}
+                className={`rounded-md px-2 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  qrShareModal.roomMode === 'pair_bidirectional'
+                    ? 'bg-[#2563EB] text-white'
+                    : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
+                }`}
+              >
+                双人面对面双向互译
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSwitchCompanionRoomMode('broadcast_multilingual')}
+                className={`rounded-md px-2 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  qrShareModal.roomMode === 'broadcast_multilingual'
+                    ? 'bg-[#2563EB] text-white'
+                    : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
+                }`}
+              >
+                多人多语同传广播
+              </button>
+            </div>
+
             <div className="my-4 flex flex-col items-center">
               <div className="rounded-xl border border-[var(--i2-border)] bg-white p-3">
                 <QrCodeSvg value={qrShareModal.url} size={208} />
               </div>
               <p className="mt-3 text-center text-xs leading-relaxed" style={{ color: mutedText }}>
-                {isZh
-                  ? '对方用手机扫码即可免登录同步观看双语实时字幕，可选开启语音播报。链接 2 小时内有效。'
-                  : 'Scan with another phone to view live synchronized subtitles with no sign-in required. Valid for 2 hours.'}
+                {qrShareModal.roomMode === 'pair_bidirectional'
+                  ? '对方扫码免登录加入，可用语音或文字直接回复，译文实时同步回传到你的主屏幕。链接 2 小时内有效。'
+                  : '多位听众扫码免登录加入，每人可在自己手机上自由切换 15 种母语实时收看双语字幕与语音播报。链接 2 小时内有效。'}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -3059,7 +2880,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 style={{ background: accent }}
               >
                 {qrShareModal.copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{qrShareModal.copied ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制链接' : 'Copy')}</span>
+                <span>{qrShareModal.copied ? '已复制' : '复制链接'}</span>
               </button>
             </div>
           </div>

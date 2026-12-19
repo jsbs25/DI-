@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Eye, Globe, Loader2, Play, ShieldAlert, Square, X } from 'lucide-react';
-import { AiOverlay } from './AiOverlay.tsx';
 
 export interface ComputerUseStepTraceView {
   stepIndex: number;
@@ -105,6 +104,7 @@ export const ComputerUseViewportDrawer: React.FC<ComputerUseViewportDrawerProps>
     return () => es.close();
   }, [open, activeRun?.runId, activeRun?.status]);
 
+  if (!open) return null;
 
   const handleStart = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -170,16 +170,15 @@ export const ComputerUseViewportDrawer: React.FC<ComputerUseViewportDrawerProps>
   const latestShot = activeRun?.steps.slice().reverse().find((s) => s.screenshotBase64)?.screenshotBase64;
 
   return (
-    <AiOverlay
-      open={open}
-      onClose={onClose}
-      ariaLabel="ONE 浏览器实时执行视窗"
-      side="right"
-      zIndex={50}
-      panelClassName="h-full w-full max-w-[460px]"
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/40"
+      role="dialog"
+      aria-modal="true"
+      aria-label="ONE 浏览器实时执行视窗"
     >
+      <div className="flex-1" onClick={onClose} />
       <aside
-        className={`flex h-full w-full flex-col border-l ${borderCls} ${bgCls}`}
+        className={`flex h-full w-full max-w-[460px] flex-col border-l ${borderCls} ${bgCls}`}
       >
         {/* Top Hairline Header */}
         <header className={`flex h-14 shrink-0 items-center justify-between border-b px-4 ${borderCls}`}>
@@ -360,6 +359,6 @@ export const ComputerUseViewportDrawer: React.FC<ComputerUseViewportDrawerProps>
           )}
         </div>
       </aside>
-    </AiOverlay>
+    </div>
   );
 };

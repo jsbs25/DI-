@@ -292,8 +292,6 @@ function splitArchiveNovelIntoChapters(rawText: string, bookTitle: string): Chap
 }
 
 async function harvestEntry(entry: HarvestNovelEntry): Promise<Book | null> {
-  // 2026-12-14 定版：维基文库/Internet Archive 已撤，不再回填抓取；已有书目保留。
-  if (true as boolean) return null;
   if (entry.kind === 'wikisource') {
     const fullText = await fetchWikisourceFullText(entry.pageTitle);
     if (!fullText) return null;

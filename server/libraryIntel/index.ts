@@ -210,17 +210,24 @@ export async function mountLibraryIntel(
     deps.ingest === null ? undefined : deps.ingest ?? (await defaultIngest(services.db));
   const search = deps.search ?? (await defaultSearch(services.db));
 
-  // 启动预热（2026-11-30 提速轮）：嵌入模型 + pdfjs 在后台先加载，
-  // 避免首次搜索/首次导入 PDF 时付数秒冷启动。失败静默（各路自有降级）。
-  void (async () => {
-    try {
-      const embed = await import('./embed.ts');
-      await embed.ensureEmbedder();
-    } catch {}
-    try {
-      await import('pdfjs-dist/legacy/build/pdf.mjs');
-    } catch {}
-  })();
+  // 启动预热（仅生产环境延迟 45s 后台预热，开发环境按首次搜索/入库懒加载，避免启动期 ONNX 抢占 CPU 阻塞 3000 端口就绪）。
+  const shouldEagerWarmup =
+    process.env.ONE_LIBRARY_EAGER_WARMUP === 'true' ||
+    (process.env.NODE_ENV === 'production' && process.env.ONE_LIBRARY_EAGER_WARMUP !== 'false');
+  if (shouldEagerWarmup) {
+    const warmupTimer = setTimeout(() => {
+      void (async () => {
+        try {
+          const embed = await import('./embed.ts');
+          await embed.ensureEmbedder();
+        } catch {}
+        try {
+          await import('pdfjs-dist/legacy/build/pdf.mjs');
+        } catch {}
+      })();
+    }, 45_000);
+    warmupTimer.unref?.();
+  }
 
   registerLibraryIntelRoutes(app, {
     getSessionUser: deps.getSessionUser,

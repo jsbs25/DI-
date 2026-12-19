@@ -19,7 +19,6 @@
  * ingest 未接线（deps.ingest 缺省）时 POST /documents 返回 501，不建孤儿行。
  */
 import fs from 'node:fs';
-import { guestTempUserId } from '../guestTemp.ts';
 import type { Express, Request, Response } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import {
@@ -106,12 +105,13 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
     return true;
   };
 
-  const requireUser = (req: Request, _res: Response): { id: string } | null => {
-    // 2026-12-18 功能全开放：游客用临时科目隔离个人档案，不再要求登录；
-    // 无合法游客 ID 时用 IP 科目兜底（只影响本人临时数据，不串正式账号）。
+  const requireUser = (req: Request, res: Response): { id: string } | null => {
     const user = deps.getSessionUser(req);
-    if (user) return user;
-    return { id: guestTempUserId(req) || `guest:${req.ip || 'unknown'}` };
+    if (!user) {
+      res.status(401).json({ success: false, error: '请先登录。' });
+      return null;
+    }
+    return user;
   };
 
   // 游客或登录用户：AI 生成/公开只读接口免登录，游客走每日 1000 次桶防刷。

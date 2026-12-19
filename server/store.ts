@@ -5170,7 +5170,6 @@ class DataStore {
       pageIndex?: number;
       readerLocation?: BookReadingPosition;
       quoteContext?: BookAnnotation['quoteContext'];
-      inkStroke?: BookAnnotation['inkStroke'];
     }
   ): BookAnnotation {
     const ann: BookAnnotation = {
@@ -5185,7 +5184,6 @@ class DataStore {
       ...(typeof extra?.pageIndex === 'number' ? { pageIndex: extra.pageIndex } : {}),
       ...(extra?.readerLocation ? { readerLocation: extra.readerLocation } : {}),
       ...(extra?.quoteContext ? { quoteContext: extra.quoteContext } : {}),
-      ...(extra?.inkStroke ? { inkStroke: extra.inkStroke } : {}),
       ...(userId ? { userId } : {}),
       createdAt: new Date().toISOString()
     };

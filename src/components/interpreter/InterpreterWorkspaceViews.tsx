@@ -1,25 +1,31 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bookmark,
   Check,
   Copy,
   Download,
   FileText,
+  FlipVertical2,
   Folder,
   FolderPlus,
+  Headphones,
+  Layers,
   Loader2,
   Maximize2,
   Mic,
-  Pause,
-  Play,
   Plus,
   Printer,
+  QrCode,
   Search,
   Send,
   Sparkles,
   Trash2,
   Volume2,
+  X,
 } from 'lucide-react';
 import type {
+  InterpreterBookmark,
+  InterpreterBookmarkKind,
   InterpreterDocument,
   InterpreterLanguageSpec,
   InterpreterMode,
@@ -27,11 +33,12 @@ import type {
   InterpreterSegment,
   InterpreterSession,
   PdfLayoutType,
+  SubtitleLifecycleState,
   SyncAiIntent,
   SyncAiMessage,
 } from '../../services/interpreter/types';
+import { advanceLocalAgreement } from '../../services/interpreter/localAgreement';
 import type { LiveStreamCardItem } from './LecSyncLiveStreamView';
-import type { ConversationBubble } from '../../services/interpreter/transcriptStore.ts';
 
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -45,271 +52,39 @@ function formatMs(ms?: number): string {
   return formatClock(ms / 1000);
 }
 
+const BOOKMARK_KIND_META: Record<InterpreterBookmarkKind, { label: string; badgeClass: string }> = {
+  highlight: { label: '重点', badgeClass: 'border-amber-500/35 bg-amber-500/10 text-amber-600 dark:text-amber-400' },
+  action: { label: '待办', badgeClass: 'border-blue-500/35 bg-blue-500/10 text-[#2563EB]' },
+  question: { label: '疑问', badgeClass: 'border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-400' },
+};
+
+const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
+
 /* ============================================================================
  * 1. LIVE BILINGUAL TRANSCRIPT WORKSPACE (DeepL × Linear Professional Tool)
  * ========================================================================== */
-
-const LiveAudioMeterBar: React.FC<{
-  silenceStandby: boolean;
-  audioLevel?: number;
-  subscribeAudioLevel?: (cb: (lvl: number) => void) => () => void;
-}> = React.memo(({ silenceStandby, audioLevel = 0, subscribeAudioLevel }) => {
-  const barRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const apply = (lvl: number) => {
-      if (barRef.current) {
-        const pct = Math.min(100, Math.round((silenceStandby ? 0.04 : lvl) * 100));
-        barRef.current.style.width = `${pct}%`;
-      }
-    };
-    if (subscribeAudioLevel) {
-      return subscribeAudioLevel(apply);
-    }
-    apply(audioLevel);
-    return undefined;
-  }, [subscribeAudioLevel, silenceStandby, audioLevel]);
-
-  return (
-    <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-[var(--i2-fill-secondary)] sm:block">
-      <div
-        ref={barRef}
-        className="h-full rounded-full bg-[var(--ae-accent)] transition-[width] duration-75"
-        style={{ width: `${Math.min(100, Math.round((silenceStandby ? 0.04 : audioLevel) * 100))}%` }}
-      />
-    </div>
-  );
-});
-
-const LiveElapsedClock: React.FC<{
-  elapsedSec?: number;
-  subscribeElapsedSec?: (cb: (sec: number) => void) => () => void;
-}> = React.memo(({ elapsedSec = 0, subscribeElapsedSec }) => {
-  const [sec, setSec] = useState<number>(elapsedSec);
-  useEffect(() => {
-    if (subscribeElapsedSec) {
-      return subscribeElapsedSec(setSec);
-    }
-    setSec(elapsedSec);
-    return undefined;
-  }, [subscribeElapsedSec, elapsedSec]);
-
-  return (
-    <span className="font-mono text-xs tabular-nums text-[var(--i2-text-tertiary)]">
-      {formatClock(sec)}
-    </span>
-  );
-});
-
-interface LiveConversationBubbleRowProps {
-  bubble: ConversationBubble;
-  card: LiveStreamCardItem | null;
-  renameSegmentId: string;
-  srcRtl: boolean;
-  tgtRtl: boolean;
-  isEditingSpeaker: boolean;
-  speakerDraft: string;
-  onStartEditSpeaker: (id: string, currentLabel: string) => void;
-  onChangeSpeakerDraft: (value: string) => void;
-  onCommitSpeaker: (id: string, nextName: string) => void;
-  onCancelEditSpeaker: () => void;
-  activeAudioUrl: string | null;
-  onSeekAudio: (startMs?: number) => void;
-  onReplaySegment: (segment: InterpreterSegment) => void;
-  replaying: boolean;
-  onCopyText: (id: string, source: string, translated: string) => void;
-  copied: boolean;
-  onExpandAttention: (card: LiveStreamCardItem) => void;
-  onSavePhrase?: (segment: InterpreterSegment) => void;
-  onAskAi?: (segment: InterpreterSegment) => void;
-}
-
-const LiveConversationBubbleRow: React.FC<LiveConversationBubbleRowProps> = React.memo(({
-  bubble,
-  card,
-  renameSegmentId,
-  srcRtl,
-  tgtRtl,
-  isEditingSpeaker,
-  speakerDraft,
-  onStartEditSpeaker,
-  onChangeSpeakerDraft,
-  onCommitSpeaker,
-  onCancelEditSpeaker,
-  activeAudioUrl,
-  onSeekAudio,
-  onReplaySegment,
-  replaying,
-  onCopyText,
-  copied,
-  onExpandAttention,
-  onSavePhrase,
-  onAskAi,
-}) => {
-  const isRight = bubble.side === 'right';
-  const hasTranslation = Boolean(bubble.translatedText.trim());
-
-  return (
-    <div className={`flex w-full ${isRight ? 'justify-end' : 'justify-start'}`}>
-      <article
-        className={`group my-2 max-w-[min(90%,760px)] rounded-[22px] border px-4 py-3.5 shadow-sm sm:px-5 ${ 
-          isRight
-            ? 'rounded-br-md border-[var(--ae-accent)]/30 bg-[var(--ae-accent-soft)]'
-            : 'rounded-bl-md border-[var(--ae-border)] bg-[var(--ae-panel)]'
-        }`}
-        style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 104px' }}
-      >
-        <header className="mb-2 flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            {isEditingSpeaker ? (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (speakerDraft.trim()) onCommitSpeaker(renameSegmentId, speakerDraft.trim());
-                  onCancelEditSpeaker();
-                }}
-                className="flex items-center gap-1.5"
-              >
-                <input
-                  autoFocus
-                  value={speakerDraft}
-                  onChange={(event) => onChangeSpeakerDraft(event.target.value)}
-                  onBlur={onCancelEditSpeaker}
-                  className="h-7 w-28 rounded-lg border border-[var(--ae-accent)] bg-[var(--ae-surface)] px-2 text-xs text-[var(--ae-text)] outline-none"
-                />
-              </form>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onStartEditSpeaker(bubble.bubbleId, bubble.speakerLabel)}
-                title="修改发言人名称"
-                className="truncate text-xs font-semibold text-[var(--ae-muted)] transition hover:text-[var(--ae-text)]"
-              >
-                {bubble.speakerLabel || (isRight ? '我' : '对方')}
-              </button>
-            )}
-            <span className="text-[10px] text-[var(--ae-faint)]">·</span>
-            <button
-              type="button"
-              onClick={() => onSeekAudio(bubble.startMs)}
-              disabled={!activeAudioUrl}
-              className="font-mono text-[10px] tabular-nums text-[var(--ae-faint)] transition hover:text-[var(--ae-accent)] disabled:cursor-default"
-            >
-              {formatMs(bubble.startMs)}
-            </button>
-          </div>
-          {bubble.isLive ? (
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] font-medium text-[var(--ae-accent)]">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--ae-accent)]" />
-              实时翻译中
-            </span>
-          ) : bubble.isRefined ? (
-            <span className="shrink-0 text-[10px] text-[var(--ae-muted)]">已精校</span>
-          ) : null}
-        </header>
-
-        <div className="space-y-2">
-          {hasTranslation ? (
-            <p
-              dir={tgtRtl ? 'rtl' : 'ltr'}
-              className="whitespace-pre-wrap break-words text-[16px] font-medium leading-[1.75] text-[var(--ae-text)] sm:text-[17px]"
-            >
-              {bubble.translatedText}
-            </p>
-          ) : (
-            <p
-              dir={srcRtl ? 'rtl' : 'ltr'}
-              className="whitespace-pre-wrap break-words text-[15px] leading-[1.75] text-[var(--ae-text)]"
-            >
-              {bubble.sourceText || '正在识别…'}
-            </p>
-          )}
-          {hasTranslation && bubble.sourceText && (
-            <p
-              dir={srcRtl ? 'rtl' : 'ltr'}
-              className="whitespace-pre-wrap break-words border-t border-[var(--ae-border)]/70 pt-2 text-[12px] leading-[1.75] text-[var(--ae-muted)] sm:text-[13px]"
-            >
-              {bubble.sourceText}
-            </p>
-          )}
-        </div>
-
-        {card && (
-          <footer className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-[var(--ae-border)]/70 pt-2">
-            <button
-              type="button"
-              onClick={() => onReplaySegment(card.segment)}
-              className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] text-[var(--ae-muted)] transition hover:bg-[var(--ae-chip)] hover:text-[var(--ae-text)]"
-              title="朗读本轮译文"
-            >
-              {replaying ? <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--ae-accent)]" /> : <Volume2 className="h-3.5 w-3.5" />}
-              <span>朗读</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onCopyText(bubble.bubbleId, bubble.sourceText, bubble.translatedText)}
-              className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] text-[var(--ae-muted)] transition hover:bg-[var(--ae-chip)] hover:text-[var(--ae-text)]"
-              title="复制本轮双语"
-            >
-              {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copied ? '已复制' : '复制'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onExpandAttention(card)}
-              className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] text-[var(--ae-muted)] transition hover:bg-[var(--ae-chip)] hover:text-[var(--ae-text)]"
-              title="全屏大字展示"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-              <span>大字</span>
-            </button>
-            {onSavePhrase && (
-              <button
-                type="button"
-                onClick={() => onSavePhrase(card.segment)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] text-[var(--ae-muted)] transition hover:bg-[var(--ae-chip)] hover:text-[var(--ae-text)]"
-                title="将本轮内容存入语言中心"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>存入语言中心</span>
-              </button>
-            )}
-            {onAskAi && (
-              <button
-                type="button"
-                onClick={() => onAskAi(card.segment)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] text-[var(--ae-muted)] transition hover:bg-[var(--ae-chip)] hover:text-[var(--ae-text)]"
-                title="请 ONE AI 精讲本轮内容"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>AI 精讲</span>
-              </button>
-            )}
-          </footer>
-        )}
-      </article>
-    </div>
-  );
-});
 
 interface LiveTranslatorCanvasProps {
   lifecycle: 'idle' | 'connecting' | 'recording' | 'paused';
   silenceStandby: boolean;
   recState: 'idle' | 'recording' | 'paused' | 'finalizing' | 'saved' | 'error';
   recordEnabled: boolean;
-  elapsedSec?: number;
-  audioLevel?: number;
-  subscribeElapsedSec?: (cb: (sec: number) => void) => () => void;
-  subscribeAudioLevel?: (cb: (lvl: number) => void) => () => void;
+  elapsedSec: number;
+  audioLevel: number;
   degradedNotice: string | null;
   savedBanner: string | null;
   onDismissSavedBanner: () => void;
   finalizedCards: LiveStreamCardItem[];
-  conversationBubbles: ConversationBubble[];
   livePartial: {
     sourceText: string;
     translatedText: string;
     sourceLanguage: string;
     targetLanguage: string;
+    subtitleState?: SubtitleLifecycleState;
+    stableSourcePrefix?: string;
+    stableTranslatedPrefix?: string;
+    detectedDialect?: string;
+    glossaryHits?: Array<{ source: string; target: string }>;
   } | null;
   langByCode: Map<string, InterpreterLanguageSpec>;
   myLanguageLabel: string;
@@ -322,7 +97,6 @@ interface LiveTranslatorCanvasProps {
   onExpandAttention: (card: LiveStreamCardItem) => void;
   onRenameSpeaker: (segId: string, nextName: string) => void;
   onSavePhrase?: (seg: InterpreterSegment) => void;
-  onAskAi?: (seg: InterpreterSegment) => void;
   activeAudioUrl: string | null;
   audioPlayerRef: React.RefObject<HTMLAudioElement | null>;
   showQuickText: boolean;
@@ -331,6 +105,21 @@ interface LiveTranslatorCanvasProps {
   onSubmitQuickText: (e: React.FormEvent) => void;
   sendingQuickText: boolean;
   streamEndRef: React.RefObject<HTMLDivElement | null>;
+  bookmarks?: InterpreterBookmark[];
+  onAddBookmark?: (opts: {
+    segmentId?: string | null;
+    timestampMs: number;
+    kind: InterpreterBookmarkKind;
+    note?: string;
+  }) => void;
+  onDeleteBookmark?: (id: string) => void;
+  earbudMode?: boolean;
+  onToggleEarbudMode?: () => void;
+  onOpenSplitView?: () => void;
+  onOpenQrShare?: () => void;
+  companionGuestCount?: number;
+  contextSummary?: string;
+  classroomTopic?: string;
 }
 
 export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
@@ -338,15 +127,12 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
   silenceStandby,
   recState,
   recordEnabled,
-  elapsedSec = 0,
-  audioLevel = 0,
-  subscribeElapsedSec,
-  subscribeAudioLevel,
+  elapsedSec,
+  audioLevel,
   degradedNotice,
   savedBanner,
   onDismissSavedBanner,
   finalizedCards,
-  conversationBubbles,
   livePartial,
   langByCode,
   myLanguageLabel,
@@ -359,7 +145,6 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
   onExpandAttention,
   onRenameSpeaker,
   onSavePhrase,
-  onAskAi,
   activeAudioUrl,
   audioPlayerRef,
   showQuickText,
@@ -368,98 +153,67 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
   onSubmitQuickText,
   sendingQuickText,
   streamEndRef,
+  bookmarks = [],
+  onAddBookmark,
+  onDeleteBookmark,
+  earbudMode = false,
+  onToggleEarbudMode,
+  onOpenSplitView,
+  onOpenQrShare,
+  companionGuestCount = 0,
+  contextSummary = '',
+  classroomTopic = '',
 }) => {
   const [editingSpeakerId, setEditingSpeakerId] = useState<string | null>(null);
   const [speakerDraft, setSpeakerDraft] = useState('');
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
+  const [activePlaybackMs, setActivePlaybackMs] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const laStateRef = useRef<{ prevText: string; stablePrefix: string }>({ prevText: '', stablePrefix: '' });
 
-  const rafScrollRef = useRef<number | null>(null);
-  const cardsBySegmentId = useMemo(
-    () => new Map<string, LiveStreamCardItem>(finalizedCards.map((card) => [card.id, card] as const)),
-    [finalizedCards],
-  );
-  type BubbleRow = {
-    bubble: ConversationBubble;
-    card: LiveStreamCardItem | null;
-    renameSegmentId: string;
-  };
-  const bubbleRowCacheRef = useRef(new Map<string, {
-    bubble: ConversationBubble;
-    latestCard: LiveStreamCardItem | null;
-    row: BubbleRow;
-  }>());
-  const bubbleRows = useMemo(() => {
-    const nextCache = new Map<string, {
-      bubble: ConversationBubble;
-      latestCard: LiveStreamCardItem | null;
-      row: BubbleRow;
-    }>();
-    const rows = conversationBubbles.map((bubble) => {
-      const latestCard = [...bubble.segments]
-        .reverse()
-        .map((segment) => cardsBySegmentId.get(segment.segmentId))
-        .find((card): card is LiveStreamCardItem => Boolean(card)) || null;
-      const cached = bubbleRowCacheRef.current.get(bubble.bubbleId);
-      if (cached && cached.bubble === bubble && cached.latestCard === latestCard) {
-        nextCache.set(bubble.bubbleId, cached);
-        return cached.row;
-      }
-      let row: BubbleRow;
-      if (!latestCard) {
-        row = { bubble, card: null, renameSegmentId: bubble.lastSegmentId };
-      } else {
-        const mergedSegment = {
-          ...latestCard.segment,
-          id: bubble.bubbleId,
-          speakerId: bubble.speakerId,
-          speakerLabel: bubble.speakerLabel,
-          sourceLanguage: bubble.sourceLanguage,
-          targetLanguage: bubble.targetLanguage,
-          sourceText: bubble.sourceText,
-          translatedText: bubble.translatedText,
-          startMs: bubble.startMs,
-          endMs: bubble.endMs,
-        };
-        row = {
-          bubble,
-          card: {
-            ...latestCard,
-            id: bubble.bubbleId,
-            speakerId: bubble.speakerId,
-            speakerLabel: bubble.speakerLabel,
-            sourceLanguage: bubble.sourceLanguage,
-            targetLanguage: bubble.targetLanguage,
-            sourceText: bubble.sourceText,
-            translatedText: bubble.translatedText,
-            segment: mergedSegment,
-          },
-          renameSegmentId: latestCard.segment.id,
-        };
-      }
-      nextCache.set(bubble.bubbleId, { bubble, latestCard, row });
-      return row;
-    });
-    bubbleRowCacheRef.current = nextCache;
-    return rows;
-  }, [conversationBubbles, cardsBySegmentId]);
+  // Local Agreement-2 (LA-2) anti-flicker stabilization — prefers V3 server-locked stableTranslatedPrefix when present
+  const stabilizedPartialTgt = useMemo(() => {
+    const nextText = livePartial?.translatedText || '';
+    if (!nextText) {
+      laStateRef.current = { prevText: '', stablePrefix: '' };
+      return { stable: '', draft: '', full: '' };
+    }
+    const serverStable = livePartial?.stableTranslatedPrefix;
+    if (typeof serverStable === 'string' && serverStable.length > 0 && nextText.startsWith(serverStable)) {
+      laStateRef.current = { prevText: nextText, stablePrefix: serverStable };
+      return {
+        stable: serverStable,
+        draft: nextText.slice(serverStable.length),
+        full: nextText,
+      };
+    }
+    const result = advanceLocalAgreement(
+      laStateRef.current.prevText,
+      laStateRef.current.stablePrefix,
+      nextText,
+      false,
+    );
+    laStateRef.current = { prevText: nextText, stablePrefix: result.stable };
+    return result;
+  }, [livePartial?.translatedText, livePartial?.stableTranslatedPrefix]);
+
+  const partialDialectLabel = useMemo(() => {
+    const d = livePartial?.detectedDialect;
+    if (d === 'ar-JO') return '约旦阿语';
+    if (d === 'ar-LEV') return '黎凡特阿语';
+    if (d === 'ar-MSA') return '现代标准阿语';
+    if (d === 'ar-MIXED') return '标准语/口语混合';
+    return '';
+  }, [livePartial?.detectedDialect]);
 
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (distance < 180 && rafScrollRef.current === null) {
-      rafScrollRef.current = requestAnimationFrame(() => {
-        rafScrollRef.current = null;
-        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-      });
+    if (distance < 180) {
+      el.scrollTop = el.scrollHeight;
     }
-    return () => {
-      if (rafScrollRef.current !== null) {
-        cancelAnimationFrame(rafScrollRef.current);
-        rafScrollRef.current = null;
-      }
-    };
-  }, [conversationBubbles, livePartial?.sourceText, livePartial?.translatedText]);
+  }, [finalizedCards.length, livePartial?.sourceText, livePartial?.translatedText]);
 
   const isLive = lifecycle === 'recording';
   const isPaused = lifecycle === 'paused';
@@ -473,108 +227,268 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
     return null;
   }, [isConnecting, isLive, isPaused, silenceStandby]);
 
-  const seekAudio = useCallback((startMs?: number) => {
+  const bookmarksBySegId = useMemo(() => {
+    const map = new Map<string, InterpreterBookmark[]>();
+    for (const bm of bookmarks) {
+      if (!bm.segmentId) continue;
+      const arr = map.get(bm.segmentId) || [];
+      arr.push(bm);
+      map.set(bm.segmentId, arr);
+    }
+    return map;
+  }, [bookmarks]);
+
+  const seekAudio = (startMs?: number) => {
     if (!activeAudioUrl || !audioPlayerRef.current || typeof startMs !== 'number') return;
     try {
       audioPlayerRef.current.currentTime = Math.max(0, startMs / 1000);
+      audioPlayerRef.current.playbackRate = playbackSpeed;
       void audioPlayerRef.current.play().catch(() => {});
     } catch {}
-  }, [activeAudioUrl, audioPlayerRef]);
-
-  const handleStartEditSpeaker = useCallback((id: string, label: string) => {
-    setEditingSpeakerId(id);
-    setSpeakerDraft(label);
-  }, []);
-
-  const handleCancelEditSpeaker = useCallback(() => {
-    setEditingSpeakerId(null);
-  }, []);
-
-  const actionRefs = useRef({
-    onSeekAudio: seekAudio,
-    onReplaySegment,
-    onCopyText,
-    onExpandAttention,
-    onRenameSpeaker,
-    onSavePhrase,
-    onAskAi,
-  });
-  actionRefs.current = {
-    onSeekAudio: seekAudio,
-    onReplaySegment,
-    onCopyText,
-    onExpandAttention,
-    onRenameSpeaker,
-    onSavePhrase,
-    onAskAi,
   };
-  const stableOnSeekAudio = useCallback((startMs?: number) => actionRefs.current.onSeekAudio(startMs), []);
-  const stableOnReplaySegment = useCallback((segment: InterpreterSegment) => actionRefs.current.onReplaySegment(segment), []);
-  const stableOnCopyText = useCallback((id: string, source: string, translated: string) => actionRefs.current.onCopyText(id, source, translated), []);
-  const stableOnExpandAttention = useCallback((card: LiveStreamCardItem) => actionRefs.current.onExpandAttention(card), []);
-  const stableOnRenameSpeaker = useCallback((id: string, name: string) => actionRefs.current.onRenameSpeaker(id, name), []);
-  const stableOnSavePhrase = useCallback((segment: InterpreterSegment) => actionRefs.current.onSavePhrase?.(segment), []);
-  const stableOnAskAi = useCallback((segment: InterpreterSegment) => actionRefs.current.onAskAi?.(segment), []);
+
+  const applyPlaybackSpeed = (rate: number) => {
+    setPlaybackSpeed(rate);
+    if (audioPlayerRef.current) {
+      try {
+        audioPlayerRef.current.playbackRate = rate;
+      } catch {}
+    }
+  };
+
+  const triggerLiveBookmark = (kind: InterpreterBookmarkKind) => {
+    if (!onAddBookmark) return;
+    const latestCard = finalizedCards[finalizedCards.length - 1];
+    const tsMs = isLive ? elapsedSec * 1000 : latestCard?.segment.startMs ?? elapsedSec * 1000;
+    onAddBookmark({
+      segmentId: latestCard?.id || null,
+      timestampMs: tsMs,
+      kind,
+      note: latestCard?.translatedText?.slice(0, 80) || livePartial?.translatedText?.slice(0, 80) || '',
+    });
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[var(--i2-bg)]">
-      {/* Subtle Hairline Live Status & Audio Activity Strip (only when active or notice present) */}
-      {(statusMeta || degradedNotice || savedBanner) && (
-        <div className="shrink-0 border-b border-[var(--i2-border)] bg-[var(--i2-surface)]/65">
-          {statusMeta && (
-            <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-2 text-xs sm:px-6">
-              <div className="flex items-center gap-2 text-[var(--i2-text-secondary)]">
-                {statusMeta.state === 'connecting' ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" />
-                ) : (
-                  <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dot}`} />
-                )}
-                <span className="font-medium text-[var(--i2-text)]">{statusMeta.text}</span>
-                {recordEnabled && (recState === 'recording' || recState === 'finalizing') && (
-                  <span className="ml-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-red-500">
-                    <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
-                    {recState === 'finalizing' ? '正在保存录音' : '同步录音中'}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-3">
-                {isLive && (
-                  <LiveAudioMeterBar
-                    silenceStandby={silenceStandby}
-                    audioLevel={audioLevel}
-                    subscribeAudioLevel={subscribeAudioLevel}
+      {/* Subtle Hairline Live Status, Quick Modes & Bookmarks Strip */}
+      <div className="shrink-0 border-b border-[var(--i2-border)] bg-[var(--i2-surface)]/65">
+        {statusMeta && (
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-2 text-xs sm:px-6">
+            <div className="flex items-center gap-2 text-[var(--i2-text-secondary)]">
+              {statusMeta.state === 'connecting' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" />
+              ) : (
+                <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dot}`} />
+              )}
+              <span className="font-medium text-[var(--i2-text)]">{statusMeta.text}</span>
+              {recordEnabled && (recState === 'recording' || recState === 'finalizing') && (
+                <span className="ml-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-red-500">
+                  <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+                  {recState === 'finalizing' ? '正在保存录音' : '同步录音中'}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              {isLive && (
+                <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-[var(--i2-fill-secondary)] sm:block">
+                  <div
+                    className="h-full rounded-full bg-[#2563EB] transition-[width] duration-100"
+                    style={{ width: `${Math.min(100, Math.round((silenceStandby ? 0.04 : audioLevel) * 100))}%` }}
                   />
-                )}
-                <LiveElapsedClock elapsedSec={elapsedSec} subscribeElapsedSec={subscribeElapsedSec} />
-              </div>
+                </div>
+              )}
+              <span className="font-mono text-xs tabular-nums text-[var(--i2-text-tertiary)]">
+                {formatClock(elapsedSec)}
+              </span>
             </div>
-          )}
-          {degradedNotice && (
-            <div className="mx-auto max-w-4xl border-t border-[var(--i2-border)] px-4 py-2 text-xs text-amber-600 dark:text-amber-400 sm:px-6">
-              {degradedNotice}
-            </div>
-          )}
-          {savedBanner && !isLive && (
-            <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 border-t border-[var(--i2-border)] px-4 py-2 text-xs text-[var(--i2-text-secondary)] sm:px-6">
-              <span>{savedBanner}</span>
+          </div>
+        )}
+
+        {/* Quiet Quick-Action Strip: Earbud / 180° Split / QR Room / Instant Bookmarks */}
+        <div
+          className={`mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-1.5 text-[11px] sm:px-6 ${
+            statusMeta ? 'border-t border-[var(--i2-border)]' : ''
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onToggleEarbudMode && (
               <button
                 type="button"
-                onClick={onDismissSavedBanner}
-                className="text-[11px] text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)] cursor-pointer"
+                onClick={onToggleEarbudMode}
+                className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 font-medium transition cursor-pointer ${
+                  earbudMode
+                    ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
+                    : 'border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
+                }`}
+                title="AI 同传耳机模式：大字聚焦译文，全双工持续聆听不打断"
               >
-                知道了
+                <Headphones className="h-3 w-3" />
+                <span>同传耳机</span>
               </button>
+            )}
+            {onOpenSplitView && (
+              <button
+                type="button"
+                onClick={onOpenSplitView}
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 font-medium text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] cursor-pointer"
+                title="面对面 180° 双人分屏"
+              >
+                <FlipVertical2 className="h-3 w-3" />
+                <span>面对面 180°</span>
+              </button>
+            )}
+            {onOpenQrShare && (
+              <button
+                type="button"
+                onClick={onOpenQrShare}
+                className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 font-medium transition cursor-pointer ${
+                  companionGuestCount > 0
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                    : 'border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
+                }`}
+                title="跨设备扫码双人互译 / 多语同传广播"
+              >
+                <QrCode className="h-3 w-3" />
+                <span>扫码互译</span>
+                {companionGuestCount > 0 && (
+                  <span className="ml-0.5 font-mono tabular-nums">({companionGuestCount})</span>
+                )}
+              </button>
+            )}
+          </div>
+
+          {onAddBookmark && (isLive || finalizedCards.length > 0) && (
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { kind: 'highlight', label: '标重点' },
+                  { kind: 'action', label: '标待办' },
+                  { kind: 'question', label: '标疑问' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.kind}
+                  type="button"
+                  onClick={() => triggerLiveBookmark(item.kind)}
+                  className="inline-flex h-6 items-center gap-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 text-[11px] text-[var(--i2-text-secondary)] transition hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
+                >
+                  <Bookmark className="h-2.5 w-2.5" />
+                  <span>{item.label}</span>
+                </button>
+              ))}
             </div>
           )}
         </div>
-      )}
 
-      {/* Playback bar if current session has saved recording */}
+        {(classroomTopic || contextSummary) && (
+          <div className="mx-auto max-w-4xl truncate border-t border-[var(--i2-border)] px-4 py-1.5 text-[11px] text-[var(--i2-text-secondary)] sm:px-6">
+            {classroomTopic && (
+              <>
+                <span className="font-medium text-[var(--i2-text)]">课堂主题：</span>
+                <span>{classroomTopic}</span>
+                {contextSummary && <span className="mx-1.5 text-[var(--i2-text-tertiary)]">·</span>}
+              </>
+            )}
+            {contextSummary && (
+              <>
+                <span className="font-medium text-[#2563EB]">领域语境：</span>
+                <span>{contextSummary}</span>
+              </>
+            )}
+          </div>
+        )}
+
+        {degradedNotice && (
+          <div className="mx-auto max-w-4xl border-t border-[var(--i2-border)] px-4 py-2 text-xs text-amber-600 dark:text-amber-400 sm:px-6">
+            {degradedNotice}
+          </div>
+        )}
+        {savedBanner && !isLive && (
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 border-t border-[var(--i2-border)] px-4 py-2 text-xs text-[var(--i2-text-secondary)] sm:px-6">
+            <span>{savedBanner}</span>
+            <button
+              type="button"
+              onClick={onDismissSavedBanner}
+              className="text-[11px] text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              知道了
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Linked Audio Playback Bar (Speed + Active Segment Tracking + Bookmark Jumps + Download) */}
       {activeAudioUrl && !isLive && (
         <div className="shrink-0 border-b border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-2 sm:px-6">
-          <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-3">
-            <span className="text-xs font-medium text-[var(--i2-text-secondary)]">录音回放</span>
-            <audio ref={audioPlayerRef} controls src={activeAudioUrl} className="h-8 flex-1 min-w-[200px]" />
+          <div className="mx-auto max-w-4xl space-y-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-xs font-medium text-[var(--i2-text-secondary)]">录音回放</span>
+              <audio
+                ref={audioPlayerRef}
+                controls
+                src={activeAudioUrl}
+                onTimeUpdate={(e) => setActivePlaybackMs(Math.round(e.currentTarget.currentTime * 1000))}
+                onEnded={() => setActivePlaybackMs(null)}
+                className="h-8 min-w-[200px] flex-1"
+              />
+              <div className="flex items-center gap-1">
+                {PLAYBACK_SPEEDS.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => applyPlaybackSpeed(r)}
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[11px] tabular-nums transition cursor-pointer ${
+                      playbackSpeed === r
+                        ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
+                        : 'border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text-secondary)]'
+                    }`}
+                  >
+                    {r}x
+                  </button>
+                ))}
+              </div>
+              <a
+                href={activeAudioUrl}
+                download="one-interpreter-recording.webm"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 text-[11px] font-medium text-[var(--i2-text)] hover:border-[#2563EB] hover:text-[#2563EB]"
+              >
+                <Download className="h-3 w-3" />
+                <span>下载录音</span>
+              </a>
+            </div>
+            {bookmarks.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-[var(--i2-text-tertiary)]">书签跳转：</span>
+                {bookmarks.map((bm) => {
+                  const meta = BOOKMARK_KIND_META[bm.kind] || BOOKMARK_KIND_META.highlight;
+                  return (
+                    <span
+                      key={bm.id}
+                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 ${meta.badgeClass}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => seekAudio(bm.timestampMs)}
+                        className="inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <span className="font-mono tabular-nums">{formatMs(bm.timestampMs)}</span>
+                        <span>{meta.label}</span>
+                      </button>
+                      {onDeleteBookmark && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteBookmark(bm.id)}
+                          className="opacity-65 hover:opacity-100 cursor-pointer"
+                          aria-label="删除书签"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -582,7 +496,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
       {/* Main Bilingual Transcript Canvas */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6">
         <div className="mx-auto max-w-4xl">
-          {conversationBubbles.length === 0 && !livePartial ? (
+          {finalizedCards.length === 0 && !livePartial ? (
             <div className="flex min-h-[52vh] flex-col items-center justify-center text-center">
               <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)]">
                 <Mic className="h-5 w-5" />
@@ -591,13 +505,13 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
                 {myLanguageLabel} ⇄ {otherLanguageLabel} 实时同传就绪
               </h2>
               <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--i2-text-secondary)]">
-                支持自动双向识别、智能静默保活防幻听、同步分段录音，全链路统一规范简体中文。
+                端到端极速首字与上下文语境精修双核驱动，支持持续拾音不打断、同步录音、扫码互译与矢量 PDF 归档。
               </p>
               {lifecycle === 'idle' && (
                 <button
                   type="button"
                   onClick={onStartLive}
-                  className="mt-5 inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--ae-accent)] px-4 text-xs font-medium text-white shadow-xs transition hover:bg-[var(--ae-accent-hover)] cursor-pointer"
+                  className="mt-5 inline-flex h-9 items-center gap-2 rounded-lg bg-[#2563EB] px-4 text-xs font-medium text-white shadow-xs transition hover:bg-[#1D4ED8] cursor-pointer"
                 >
                   <Mic className="h-3.5 w-3.5" />
                   <span>开始实时同传</span>
@@ -605,46 +519,277 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
               )}
             </div>
           ) : (
-            <div className="space-y-1 py-1">
-              {bubbleRows.map(({ bubble, card, renameSegmentId }) => (
-                <LiveConversationBubbleRow
-                  key={bubble.bubbleId}
-                  bubble={bubble}
-                  card={card}
-                  renameSegmentId={renameSegmentId}
-                  srcRtl={Boolean(langByCode.get(bubble.sourceLanguage)?.rtl)}
-                  tgtRtl={Boolean(langByCode.get(bubble.targetLanguage)?.rtl)}
-                  isEditingSpeaker={editingSpeakerId === bubble.bubbleId}
-                  speakerDraft={editingSpeakerId === bubble.bubbleId ? speakerDraft : ''}
-                  onStartEditSpeaker={handleStartEditSpeaker}
-                  onChangeSpeakerDraft={setSpeakerDraft}
-                  onCommitSpeaker={stableOnRenameSpeaker}
-                  onCancelEditSpeaker={handleCancelEditSpeaker}
-                  activeAudioUrl={activeAudioUrl}
-                  onSeekAudio={stableOnSeekAudio}
-                  onReplaySegment={stableOnReplaySegment}
-                  replaying={replayingSegId === bubble.bubbleId}
-                  onCopyText={stableOnCopyText}
-                  copied={copiedId === bubble.bubbleId}
-                  onExpandAttention={stableOnExpandAttention}
-                  onSavePhrase={onSavePhrase ? stableOnSavePhrase : undefined}
-                  onAskAi={onAskAi ? stableOnAskAi : undefined}
-                />
-              ))}
-              {conversationBubbles.length === 0 && livePartial && (livePartial.sourceText || livePartial.translatedText) && (
-                <article className="mx-auto my-4 max-w-[90%] rounded-[22px] border border-[var(--ae-accent)]/30 bg-[var(--ae-accent-soft)] px-4 py-3.5">
-                  <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-[var(--ae-accent)]">
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    <span>实时识别与翻译中</span>
+            <div className="divide-y divide-[var(--i2-border)]">
+              {finalizedCards.map((card, cardIdx) => {
+                const srcRtl = Boolean(langByCode.get(card.sourceLanguage)?.rtl);
+                const tgtRtl = Boolean(langByCode.get(card.targetLanguage)?.rtl);
+                const isEditingSpeaker = editingSpeakerId === card.id;
+                const timeLabel = formatMs(card.segment.startMs);
+                const cardBookmarks = bookmarksBySegId.get(card.id) || [];
+                const nextStartMs = finalizedCards[cardIdx + 1]?.segment.startMs;
+                const isPlayingCard =
+                  activePlaybackMs !== null &&
+                  typeof card.segment.startMs === 'number' &&
+                  activePlaybackMs >= card.segment.startMs &&
+                  (typeof nextStartMs === 'number'
+                    ? activePlaybackMs < nextStartMs
+                    : activePlaybackMs <= (card.segment.endMs || card.segment.startMs + 8000));
+
+                return (
+                  <article
+                    key={card.id}
+                    className={`group py-5 first:pt-1 transition-colors ${
+                      isPlayingCard ? '-mx-3 rounded-xl bg-[#2563EB]/[0.05] px-3' : ''
+                    }`}
+                  >
+                    {/* Quiet Metadata & Hover Actions */}
+                    <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        {isEditingSpeaker ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (speakerDraft.trim()) onRenameSpeaker(card.id, speakerDraft.trim());
+                              setEditingSpeakerId(null);
+                            }}
+                            className="flex items-center gap-1"
+                          >
+                            <input
+                              type="text"
+                              autoFocus
+                              value={speakerDraft}
+                              onChange={(e) => setSpeakerDraft(e.target.value)}
+                              onBlur={() => setEditingSpeakerId(null)}
+                              className="h-6 w-28 rounded border border-[#2563EB] bg-[var(--i2-bg)] px-1.5 text-xs text-[var(--i2-text)] focus:outline-none"
+                            />
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingSpeakerId(card.id);
+                              setSpeakerDraft(card.speakerLabel);
+                            }}
+                            title="点击修改发言人名称"
+                            className="font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                          >
+                            {card.speakerLabel}
+                          </button>
+                        )}
+                        {timeLabel && (
+                          <>
+                            <span className="text-[var(--i2-border)]" aria-hidden="true">·</span>
+                            <button
+                              type="button"
+                              onClick={() => seekAudio(card.segment.startMs)}
+                              disabled={!activeAudioUrl}
+                              className={`font-mono text-[11px] tabular-nums ${
+                                isPlayingCard
+                                  ? 'font-semibold text-[#2563EB]'
+                                  : 'text-[var(--i2-text-tertiary)]'
+                              } ${activeAudioUrl ? 'hover:text-[#2563EB] cursor-pointer' : 'cursor-default'}`}
+                            >
+                              {timeLabel}
+                            </button>
+                          </>
+                        )}
+                        {cardBookmarks.map((bm) => {
+                          const meta = BOOKMARK_KIND_META[bm.kind] || BOOKMARK_KIND_META.highlight;
+                          return (
+                            <span
+                              key={bm.id}
+                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${meta.badgeClass}`}
+                            >
+                              {meta.label}
+                              {onDeleteBookmark && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteBookmark(bm.id)}
+                                  className="opacity-65 hover:opacity-100 cursor-pointer"
+                                  aria-label="取消书签"
+                                >
+                                  <X className="h-2.5 w-2.5" />
+                                </button>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
+
+                      {/* Restrained hover actions */}
+                      <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                        {onAddBookmark && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAddBookmark({
+                                segmentId: card.id,
+                                timestampMs: card.segment.startMs || 0,
+                                kind: 'highlight',
+                                note: card.translatedText?.slice(0, 80) || card.sourceText?.slice(0, 80) || '',
+                              })
+                            }
+                            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-amber-600 cursor-pointer"
+                            title="标记为重点书签"
+                          >
+                            <Bookmark className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">重点</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onReplaySegment(card.segment)}
+                          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
+                          title="朗读译文"
+                        >
+                          {replayingSegId === card.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563EB]" />
+                          ) : (
+                            <Volume2 className="h-3.5 w-3.5" />
+                          )}
+                          <span className="hidden sm:inline">朗读</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onCopyText(card.id, card.sourceText, card.translatedText)}
+                          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
+                          title="复制双语"
+                        >
+                          {copiedId === card.id ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          <span className="hidden sm:inline">{copiedId === card.id ? '已复制' : '复制'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onExpandAttention(card)}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
+                          title="全屏大字展示"
+                        >
+                          <Maximize2 className="h-3.5 w-3.5" />
+                        </button>
+                        {onSavePhrase && (
+                          <button
+                            type="button"
+                            onClick={() => onSavePhrase(card.segment)}
+                            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
+                            title="存入语言中心词库"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">存词</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Clean DeepL-style Bilingual Pair (Earbud Focus OR Side-by-side) */}
+                    {earbudMode ? (
+                      <div className="space-y-1.5">
+                        <p
+                          dir={tgtRtl ? 'rtl' : 'ltr'}
+                          className="text-[19px] sm:text-[21px] font-semibold leading-[1.58] tracking-[-0.01em] text-[var(--i2-text)] whitespace-pre-wrap break-words"
+                          style={tgtRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
+                        >
+                          {card.translatedText || card.sourceText}
+                        </p>
+                        <p
+                          dir={srcRtl ? 'rtl' : 'ltr'}
+                          className="text-[13px] leading-[1.68] text-[var(--i2-text-tertiary)] whitespace-pre-wrap break-words"
+                          style={srcRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
+                        >
+                          {card.sourceText || '—'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-8">
+                        <p
+                          dir={srcRtl ? 'rtl' : 'ltr'}
+                          className="text-[13.5px] leading-[1.72] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
+                          style={srcRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
+                        >
+                          {card.sourceText || '—'}
+                        </p>
+                        <p
+                          dir={tgtRtl ? 'rtl' : 'ltr'}
+                          className="text-[16px] sm:text-[17px] font-medium leading-[1.68] tracking-[-0.005em] text-[var(--i2-text)] whitespace-pre-wrap break-words"
+                          style={tgtRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
+                        >
+                          {card.translatedText || card.sourceText}
+                        </p>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+
+              {/* Active Streaming Turn — 3-State PROVISIONAL -> STABLE -> FINAL Prefix Lock */}
+              {livePartial && (livePartial.sourceText || livePartial.translatedText) && (
+                <article className="my-3 rounded-xl border border-[#2563EB]/25 bg-[#2563EB]/[0.03] px-4 py-4">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-1.5 font-medium text-[#2563EB]">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <span>
+                        {livePartial.subtitleState === 'STABLE'
+                          ? '稳定前缀已锁定 · 持续补充'
+                          : '草稿识别中 · 实时流式译文'}
+                      </span>
+                      {partialDialectLabel && (
+                        <>
+                          <span className="text-[var(--i2-text-tertiary)]" aria-hidden="true">·</span>
+                          <span className="text-[var(--i2-text-secondary)]">{partialDialectLabel}</span>
+                        </>
+                      )}
+                    </div>
+                    {livePartial.glossaryHits && livePartial.glossaryHits.length > 0 && (
+                      <span className="truncate font-mono text-[10.5px] text-[var(--i2-text-tertiary)]">
+                        术语：{livePartial.glossaryHits.slice(0, 2).map((g) => `${g.source}→${g.target}`).join(' / ')}
+                      </span>
+                    )}
                   </div>
-                  <p dir={Boolean(langByCode.get(livePartial.targetLanguage)?.rtl) ? 'rtl' : 'ltr'} className="text-base font-medium leading-relaxed text-[var(--ae-text)]">
-                    {livePartial.translatedText || livePartial.sourceText}
-                  </p>
-                  {livePartial.sourceText && livePartial.translatedText && (
-                    <p dir={Boolean(langByCode.get(livePartial.sourceLanguage)?.rtl) ? 'rtl' : 'ltr'} className="mt-2 border-t border-[var(--ae-border)] pt-2 text-xs leading-relaxed text-[var(--ae-muted)]">
-                      {livePartial.sourceText}
+                  <div className={earbudMode ? 'space-y-1.5' : 'grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-8'}>
+                    {!earbudMode && (
+                      <p
+                        dir={Boolean(langByCode.get(livePartial.sourceLanguage)?.rtl) ? 'rtl' : 'ltr'}
+                        className="text-[13.5px] leading-[1.72] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
+                        style={Boolean(langByCode.get(livePartial.sourceLanguage)?.rtl) ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
+                      >
+                        {livePartial.stableSourcePrefix && livePartial.sourceText.startsWith(livePartial.stableSourcePrefix) ? (
+                          <>
+                            <span className="text-[var(--i2-text)]">{livePartial.stableSourcePrefix}</span>
+                            <span className="opacity-65">{livePartial.sourceText.slice(livePartial.stableSourcePrefix.length)}</span>
+                          </>
+                        ) : (
+                          livePartial.sourceText || '…'
+                        )}
+                      </p>
+                    )}
+                    <p
+                      dir={Boolean(langByCode.get(livePartial.targetLanguage)?.rtl) ? 'rtl' : 'ltr'}
+                      className={`${
+                        earbudMode ? 'text-[19px] sm:text-[21px] font-semibold' : 'text-[16px] sm:text-[17px] font-medium'
+                      } leading-[1.68] tracking-[-0.005em] whitespace-pre-wrap break-words`}
+                      style={Boolean(langByCode.get(livePartial.targetLanguage)?.rtl) ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
+                    >
+                      {stabilizedPartialTgt.full ? (
+                        <>
+                          <span className="text-[var(--i2-text)]">{stabilizedPartialTgt.stable}</span>
+                          <span className="text-[var(--i2-text-secondary)] opacity-75">{stabilizedPartialTgt.draft}</span>
+                        </>
+                      ) : (
+                        <span className="text-[var(--i2-text-tertiary)]">正在生成译文…</span>
+                      )}
                     </p>
-                  )}
+                    {earbudMode && livePartial.sourceText && (
+                      <p
+                        dir={Boolean(langByCode.get(livePartial.sourceLanguage)?.rtl) ? 'rtl' : 'ltr'}
+                        className="text-[13px] leading-[1.68] text-[var(--i2-text-tertiary)] whitespace-pre-wrap break-words"
+                      >
+                        {livePartial.sourceText}
+                      </p>
+                    )}
+                  </div>
                 </article>
               )}
             </div>
@@ -653,7 +798,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
         </div>
       </div>
 
-      {/* Quiet Docked Quick Text Input Bar (shown when enabled or in text-only fallback) */}
+      {/* Quiet Docked Quick Text Input Bar */}
       {showQuickText && (
         <div className="shrink-0 border-t border-[var(--i2-border)] bg-[var(--i2-bg)] px-4 py-3 sm:px-6">
           <form onSubmit={onSubmitQuickText} className="mx-auto flex max-w-4xl items-center gap-2">
@@ -662,12 +807,12 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
               value={quickText}
               onChange={(e) => onChangeQuickText(e.target.value)}
               placeholder="输入任意文字，即时双语翻译并朗读…"
-              className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:border-[var(--ae-accent)] focus:outline-none"
+              className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:border-[#2563EB] focus:outline-none"
             />
             <button
               type="submit"
               disabled={!quickText.trim() || sendingQuickText}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--ae-accent)] px-3.5 text-xs font-medium text-white transition hover:bg-[var(--ae-accent-hover)] disabled:opacity-45 cursor-pointer"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 text-xs font-medium text-white transition hover:bg-[#1D4ED8] disabled:opacity-45 cursor-pointer"
             >
               {sendingQuickText ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
               <span>翻译</span>
@@ -680,7 +825,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
 };
 
 /* ============================================================================
- * 2. ARCHIVE & RECORDINGS VIEW (History, Folders, Audio Replay, Bilingual PDF)
+ * 2. ARCHIVE & RECORDINGS VIEW (History, Folders, Synthesis, 6-Template PDF)
  * ========================================================================== */
 
 interface ArchiveWorkspaceViewProps {
@@ -702,6 +847,26 @@ interface ArchiveWorkspaceViewProps {
   onDeleteSession: (sid: string) => void;
   onGeneratePdf: () => void;
   onJumpToLive: () => void;
+  bookmarks?: InterpreterBookmark[];
+  onAutoCategorize?: (sessionId: string) => void;
+  autoCategorizingId?: string | null;
+  selectedSynthIds?: string[];
+  onToggleSynthSelect?: (sessionId: string) => void;
+  onRunCrossSynthesis?: (goal: 'review' | 'exam' | 'project') => void;
+  synthesizing?: boolean;
+  synthesisResult?: string | null;
+  onClearSynthesis?: () => void;
+  pdfIncludeRefined?: boolean;
+  onTogglePdfRefined?: (v: boolean) => void;
+  pdfIncludeSummary?: boolean;
+  onTogglePdfSummary?: (v: boolean) => void;
+  pdfIncludeVocab?: boolean;
+  onTogglePdfVocab?: (v: boolean) => void;
+  pdfIncludeGlossary?: boolean;
+  onTogglePdfGlossary?: (v: boolean) => void;
+  pdfIncludeBookmarks?: boolean;
+  onTogglePdfBookmarks?: (v: boolean) => void;
+  onExportFormat?: (fmt: 'md' | 'srt' | 'txt') => void;
 }
 
 export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
@@ -723,9 +888,32 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
   onDeleteSession,
   onGeneratePdf,
   onJumpToLive,
+  bookmarks = [],
+  onAutoCategorize,
+  autoCategorizingId = null,
+  selectedSynthIds = [],
+  onToggleSynthSelect,
+  onRunCrossSynthesis,
+  synthesizing = false,
+  synthesisResult = null,
+  onClearSynthesis,
+  pdfIncludeRefined = false,
+  onTogglePdfRefined,
+  pdfIncludeSummary = true,
+  onTogglePdfSummary,
+  pdfIncludeVocab = true,
+  onTogglePdfVocab,
+  pdfIncludeGlossary = true,
+  onTogglePdfGlossary,
+  pdfIncludeBookmarks = true,
+  onTogglePdfBookmarks,
+  onExportFormat,
 }) => {
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [archiveSpeed, setArchiveSpeed] = useState<number>(1);
+  const [copiedSynth, setCopiedSynth] = useState(false);
+  const archiveAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const visibleSessions = useMemo(() => {
     if (selectedFolder === 'all') return sessions;
@@ -737,9 +925,18 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
     [sessions, activeSessionId],
   );
 
+  const setArchivePlaybackSpeed = (rate: number) => {
+    setArchiveSpeed(rate);
+    if (archiveAudioRef.current) {
+      try {
+        archiveAudioRef.current.playbackRate = rate;
+      } catch {}
+    }
+  };
+
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row bg-[var(--i2-bg)]">
-      {/* Left: Search + Folder Filter + Session List */}
+      {/* Left: Search + Folder Filter + Multi-Session Synthesis + Session List */}
       <aside className="flex min-h-0 w-full flex-col border-b border-[var(--i2-border)] lg:w-80 lg:shrink-0 lg:border-b-0 lg:border-r">
         <div className="space-y-2.5 border-b border-[var(--i2-border)] p-3.5">
           <div className="flex items-center gap-2 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1.5">
@@ -759,7 +956,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
               onClick={() => onSelectFolder('all')}
               className={`rounded-md px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
                 selectedFolder === 'all'
-                  ? 'bg-[var(--ae-accent)]/10 text-[var(--ae-accent)]'
+                  ? 'bg-[#2563EB]/10 text-[#2563EB]'
                   : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)]'
               }`}
             >
@@ -772,7 +969,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                 onClick={() => onSelectFolder(f)}
                 className={`rounded-md px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
                   selectedFolder === f
-                    ? 'bg-[var(--ae-accent)]/10 text-[var(--ae-accent)]'
+                    ? 'bg-[#2563EB]/10 text-[#2563EB]'
                     : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)]'
                 }`}
               >
@@ -806,15 +1003,47 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
                 placeholder="输入新文件夹名称…"
-                className="h-7 min-w-0 flex-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 text-xs text-[var(--i2-text)] focus:border-[var(--ae-accent)] focus:outline-none"
+                className="h-7 min-w-0 flex-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 text-xs text-[var(--i2-text)] focus:border-[#2563EB] focus:outline-none"
               />
               <button
                 type="submit"
-                className="h-7 rounded-md bg-[var(--ae-accent)] px-2.5 text-xs font-medium text-white cursor-pointer"
+                className="h-7 rounded-md bg-[#2563EB] px-2.5 text-xs font-medium text-white cursor-pointer"
               >
                 添加
               </button>
             </form>
+          )}
+
+          {/* Cross-Session Synthesis Bar */}
+          {selectedSynthIds.length > 0 && onRunCrossSynthesis && (
+            <div className="rounded-lg border border-[#2563EB]/25 bg-[#2563EB]/[0.04] p-2 text-[11px]">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1 font-medium text-[#2563EB]">
+                  <Layers className="h-3 w-3" />
+                  已选 {selectedSynthIds.length} 场跨场汇总
+                </span>
+                {synthesizing && <Loader2 className="h-3 w-3 animate-spin text-[#2563EB]" />}
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { goal: 'review', label: '复习整合' },
+                    { goal: 'exam', label: '考前串讲' },
+                    { goal: 'project', label: '项目梳理' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.goal}
+                    type="button"
+                    disabled={synthesizing}
+                    onClick={() => onRunCrossSynthesis(item.goal)}
+                    className="rounded border border-[#2563EB]/30 bg-[var(--i2-bg)] py-1 font-medium text-[#2563EB] hover:bg-[#2563EB] hover:text-white disabled:opacity-45 cursor-pointer"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
         </div>
 
@@ -826,14 +1055,25 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
           ) : (
             visibleSessions.map((sess) => {
               const isSelected = sess.id === activeSessionId;
+              const isChecked = selectedSynthIds.includes(sess.id);
               return (
                 <div
                   key={sess.id}
                   onClick={() => onOpenSession(sess.id)}
                   className={`group flex cursor-pointer items-start justify-between gap-2 px-3.5 py-3 transition ${
-                    isSelected ? 'bg-[var(--ae-accent)]/[0.07]' : 'hover:bg-[var(--i2-surface)]'
+                    isSelected ? 'bg-[#2563EB]/[0.07]' : 'hover:bg-[var(--i2-surface)]'
                   }`}
                 >
+                  {onToggleSynthSelect && (
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => onToggleSynthSelect(sess.id)}
+                      aria-label={`选择 ${sess.title || '场次'} 参与跨场汇总`}
+                      className="mt-1 h-3.5 w-3.5 shrink-0 accent-[#2563EB] cursor-pointer"
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[13px] font-medium text-[var(--i2-text)]">
                       {sess.title || '未命名同传记录'}
@@ -845,7 +1085,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                       {sess.hasRecording && (
                         <>
                           <span>·</span>
-                          <span className="text-[var(--ae-accent)]">含录音</span>
+                          <span className="text-[#2563EB]">含录音</span>
                         </>
                       )}
                     </div>
@@ -868,14 +1108,53 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
         </div>
       </aside>
 
-      {/* Right: Selected Session Tools (Audio Replay + Folder + Bilingual PDF Export) */}
+      {/* Right: Cross-Session Synthesis + Selected Session Tools */}
       <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-8">
+        {synthesisResult && (
+          <div className="mx-auto mb-6 max-w-2xl rounded-xl border border-[#2563EB]/30 bg-[var(--i2-surface)] p-4">
+            <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--i2-border)] pb-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2563EB]">
+                <Layers className="h-3.5 w-3.5" />
+                跨场智能汇总报告
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(synthesisResult).then(() => {
+                      setCopiedSynth(true);
+                      setTimeout(() => setCopiedSynth(false), 1600);
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                >
+                  {copiedSynth ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                  <span>{copiedSynth ? '已复制' : '复制'}</span>
+                </button>
+                {onClearSynthesis && (
+                  <button
+                    type="button"
+                    onClick={onClearSynthesis}
+                    className="text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)] cursor-pointer"
+                    aria-label="关闭汇总"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--i2-text)]">
+              {synthesisResult}
+            </div>
+          </div>
+        )}
+
         {!activeSession ? (
           <div className="flex h-full min-h-[280px] flex-col items-center justify-center text-center">
             <Folder className="mb-3 h-7 w-7 text-[var(--i2-text-tertiary)]" />
             <p className="text-sm font-medium text-[var(--i2-text)]">选择左侧任意场次查看录音与文档</p>
             <p className="mt-1 text-xs text-[var(--i2-text-tertiary)]">
-              支持同步音频回放、目录归档及高清双语 PDF 导出
+              支持同步音频回放、AI 自动归类、跨场汇总及 6 套专业双语 PDF 导出
             </p>
           </div>
         ) : (
@@ -889,7 +1168,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                   <span>{activeSession.segmentCount ?? 0} 条双语字幕</span>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={activeSession.folderName || '未分类'}
                   onChange={(e) => onMoveSessionFolder(activeSession.id, e.target.value)}
@@ -901,6 +1180,22 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                     </option>
                   ))}
                 </select>
+                {onAutoCategorize && (
+                  <button
+                    type="button"
+                    disabled={autoCategorizingId === activeSession.id}
+                    onClick={() => onAutoCategorize(activeSession.id)}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs font-medium text-[var(--i2-text)] hover:border-[#2563EB] hover:text-[#2563EB] disabled:opacity-50 cursor-pointer"
+                    title="由 Sync AI 根据本场内容自动识别分类文件夹与规范标题"
+                  >
+                    {autoCategorizingId === activeSession.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    <span>AI 自动归类</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onJumpToLive}
@@ -911,43 +1206,119 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
               </div>
             </div>
 
-            {/* Audio Player */}
-            <section className="space-y-2">
-              <h3 className="text-xs font-semibold text-[var(--i2-text-secondary)]">场次录音</h3>
+            {/* Audio Player with Speed & Download */}
+            <section className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-[var(--i2-text-secondary)]">场次录音</h3>
+                {activeAudioUrl && (
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1">
+                      {PLAYBACK_SPEEDS.map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setArchivePlaybackSpeed(r)}
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[11px] tabular-nums transition cursor-pointer ${
+                            archiveSpeed === r
+                              ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
+                              : 'border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)]'
+                          }`}
+                        >
+                          {r}x
+                        </button>
+                      ))}
+                    </div>
+                    <a
+                      href={activeAudioUrl}
+                      download={`${(activeSession.title || 'recording').replace(/[\\/:*?"<>|]+/g, '_')}.webm`}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2 py-1 text-[11px] font-medium text-[var(--i2-text)] hover:border-[#2563EB] hover:text-[#2563EB]"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>下载录音</span>
+                    </a>
+                  </div>
+                )}
+              </div>
               {activeAudioUrl ? (
-                <audio controls src={activeAudioUrl} className="w-full" />
+                <audio ref={archiveAudioRef} controls src={activeAudioUrl} className="w-full" />
               ) : (
                 <p className="text-xs text-[var(--i2-text-tertiary)]">该场次未包含录音文件。</p>
               )}
             </section>
 
-            {/* Bilingual PDF Export */}
+            {/* Bookmarks Index */}
+            {bookmarks.length > 0 && (
+              <section className="space-y-2 border-t border-[var(--i2-border)] pt-5">
+                <h3 className="text-xs font-semibold text-[var(--i2-text-secondary)]">
+                  重点书签索引（{bookmarks.length}）
+                </h3>
+                <div className="space-y-1.5">
+                  {bookmarks.map((bm) => {
+                    const meta = BOOKMARK_KIND_META[bm.kind] || BOOKMARK_KIND_META.highlight;
+                    return (
+                      <div
+                        key={bm.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-2 text-xs"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium ${meta.badgeClass}`}>
+                            {meta.label}
+                          </span>
+                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--i2-text-tertiary)]">
+                            {formatMs(bm.timestampMs)}
+                          </span>
+                          <span className="truncate text-[var(--i2-text)]">{bm.note || '已标记时间戳'}</span>
+                        </div>
+                        {activeAudioUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!archiveAudioRef.current) return;
+                              archiveAudioRef.current.currentTime = Math.max(0, bm.timestampMs / 1000);
+                              archiveAudioRef.current.playbackRate = archiveSpeed;
+                              void archiveAudioRef.current.play().catch(() => {});
+                            }}
+                            className="shrink-0 text-[11px] text-[#2563EB] hover:underline cursor-pointer"
+                          >
+                            定位播放
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* Publication-Grade 6-Template Bilingual PDF & Multi-Format Export */}
             <section className="space-y-3 border-t border-[var(--i2-border)] pt-5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-semibold text-[var(--i2-text)]">导出高清双语 PDF</h3>
+                  <h3 className="text-sm font-semibold text-[var(--i2-text)]">导出高清双语 PDF 与多格式文档</h3>
                   <p className="mt-0.5 text-xs text-[var(--i2-text-tertiary)]">
-                    支持简体中文与多语种清晰矢量排版，可直接下载或打印
+                    内置 6 套矢量排版模板，支持简体中文、英文与阿拉伯语 RTL，可一键下载或网页打印
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={generatingPdf}
                   onClick={onGeneratePdf}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--ae-accent)] px-3 text-xs font-medium text-white hover:bg-[var(--ae-accent-hover)] disabled:opacity-50 cursor-pointer"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-xs font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer"
                 >
                   {generatingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
                   <span>{generatingPdf ? '生成中…' : '生成 PDF'}</span>
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                 {(
                   [
                     { id: 'parallel', label: '左右对照' },
                     { id: 'vertical', label: '上下双语' },
                     { id: 'reverse_vertical', label: '译文优先' },
                     { id: 'multilingual', label: '多语归档' },
+                    { id: 'executive_minutes', label: '会议/课堂纪要' },
+                    { id: 'clean_transcript', label: '极简打印版' },
                   ] as const
                 ).map((item) => (
                   <button
@@ -956,13 +1327,113 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                     onClick={() => onChangePdfLayout(item.id)}
                     className={`rounded-lg border py-1.5 text-xs font-medium transition cursor-pointer ${
                       pdfLayout === item.id
-                        ? 'border-[var(--ae-accent)] bg-[var(--ae-accent)]/10 text-[var(--ae-accent)]'
+                        ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
                         : 'border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)]'
                     }`}
                   >
                     {item.label}
                   </button>
                 ))}
+              </div>
+
+              {/* Modular PDF Section Toggles */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5 text-xs text-[var(--i2-text-secondary)]">
+                {onTogglePdfRefined && (
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pdfIncludeRefined}
+                      onChange={(e) => onTogglePdfRefined(e.target.checked)}
+                      className="accent-[#2563EB]"
+                    />
+                    <span>优先使用 AI 精校稿</span>
+                  </label>
+                )}
+                {onTogglePdfSummary && (
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pdfIncludeSummary}
+                      onChange={(e) => onTogglePdfSummary(e.target.checked)}
+                      className="accent-[#2563EB]"
+                    />
+                    <span>摘要与纪要</span>
+                  </label>
+                )}
+                {onTogglePdfVocab && (
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pdfIncludeVocab}
+                      onChange={(e) => onTogglePdfVocab(e.target.checked)}
+                      className="accent-[#2563EB]"
+                    />
+                    <span>重点词汇</span>
+                  </label>
+                )}
+                {onTogglePdfGlossary && (
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pdfIncludeGlossary}
+                      onChange={(e) => onTogglePdfGlossary(e.target.checked)}
+                      className="accent-[#2563EB]"
+                    />
+                    <span>专业术语表</span>
+                  </label>
+                )}
+                {onTogglePdfBookmarks && (
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pdfIncludeBookmarks}
+                      onChange={(e) => onTogglePdfBookmarks(e.target.checked)}
+                      className="accent-[#2563EB]"
+                    />
+                    <span>重点书签</span>
+                  </label>
+                )}
+              </div>
+
+              {/* Print Preview & One-Click Multi-Format Export (.md / .srt / .txt) */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <a
+                  href={`/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}/export/html?layout=${encodeURIComponent(pdfLayout)}&includeBookmarks=${pdfIncludeBookmarks ? '1' : '0'}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-[11px] font-medium text-[var(--i2-text)] hover:border-[#2563EB] hover:text-[#2563EB]"
+                >
+                  <Printer className="h-3 w-3" />
+                  <span>网页打印预览</span>
+                </a>
+                {onExportFormat && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onExportFormat('md')}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-[11px] font-medium text-[var(--i2-text-secondary)] hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>Markdown (.md)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onExportFormat('srt')}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-[11px] font-medium text-[var(--i2-text-secondary)] hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>双语字幕 (.srt)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onExportFormat('txt')}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-[11px] font-medium text-[var(--i2-text-secondary)] hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>纯文本 (.txt)</span>
+                    </button>
+                  </>
+                )}
               </div>
 
               {documents.length > 0 && (
@@ -980,7 +1451,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                           href={`/api/interpreter/documents/${encodeURIComponent(doc.id)}/download`}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[var(--ae-accent)] hover:underline"
+                          className="inline-flex items-center gap-1 text-[#2563EB] hover:underline"
                         >
                           <Download className="h-3.5 w-3.5" />
                           <span>下载</span>
@@ -1055,7 +1526,7 @@ export const CompanionNotesView: React.FC<CompanionNotesViewProps> = ({
               type="button"
               disabled={refining || segmentCount === 0}
               onClick={onTriggerRefine}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ae-accent)] px-3 text-xs font-medium text-white hover:bg-[var(--ae-accent-hover)] disabled:opacity-45 cursor-pointer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-xs font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-45 cursor-pointer"
             >
               {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
               <span>{refining ? '正在生成精校…' : '生成精校笔记'}</span>
@@ -1076,7 +1547,7 @@ export const CompanionNotesView: React.FC<CompanionNotesViewProps> = ({
                 type="button"
                 disabled={aiLoading}
                 onClick={() => onAskSyncAi({ intent: btn.intent })}
-                className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1.5 text-xs font-medium text-[var(--i2-text)] transition hover:border-[var(--ae-accent)] hover:text-[var(--ae-accent)] disabled:opacity-45 cursor-pointer"
+                className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1.5 text-xs font-medium text-[var(--i2-text)] transition hover:border-[#2563EB] hover:text-[#2563EB] disabled:opacity-45 cursor-pointer"
               >
                 {btn.label}
               </button>
@@ -1128,7 +1599,7 @@ export const CompanionNotesView: React.FC<CompanionNotesViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onAddVocabToLangCenter(v.term, v.translation)}
-                              className="shrink-0 rounded border border-[var(--i2-border)] px-1.5 py-0.5 text-[11px] text-[var(--i2-text-secondary)] hover:border-[var(--ae-accent)] hover:text-[var(--ae-accent)] cursor-pointer"
+                              className="shrink-0 rounded border border-[var(--i2-border)] px-1.5 py-0.5 text-[11px] text-[var(--i2-text-secondary)] hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
                             >
                               加入词库
                             </button>
@@ -1159,7 +1630,7 @@ export const CompanionNotesView: React.FC<CompanionNotesViewProps> = ({
                   key={msg.id}
                   className={`rounded-xl px-4 py-3 text-sm leading-relaxed ${
                     msg.role === 'user'
-                      ? 'ml-auto max-w-[85%] bg-[var(--ae-accent)] text-white'
+                      ? 'ml-auto max-w-[85%] bg-[#2563EB] text-white'
                       : 'border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text)] whitespace-pre-wrap'
                   }`}
                 >
@@ -1185,12 +1656,12 @@ export const CompanionNotesView: React.FC<CompanionNotesViewProps> = ({
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="针对刚才听译的内容提问…"
-            className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:border-[var(--ae-accent)] focus:outline-none"
+            className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:border-[#2563EB] focus:outline-none"
           />
           <button
             type="submit"
             disabled={!question.trim() || aiLoading}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--ae-accent)] px-3.5 text-xs font-medium text-white hover:bg-[var(--ae-accent-hover)] disabled:opacity-45 cursor-pointer"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 text-xs font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-45 cursor-pointer"
           >
             <Send className="h-3.5 w-3.5" />
             <span>提问</span>

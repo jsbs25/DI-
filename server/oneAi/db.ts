@@ -73,7 +73,6 @@ export class OneAiDatabase {
   }
 
   private initPragmas() {
-    this.db.exec('PRAGMA busy_timeout = 5000;');
     this.db.exec('PRAGMA journal_mode = WAL;');
     this.db.exec('PRAGMA synchronous = NORMAL;');
     this.db.exec('PRAGMA foreign_keys = ON;');
@@ -3027,24 +3026,6 @@ export class OneAiDatabase {
       .run(status, confirmToken);
   }
 
-  /** Atomically claim a one-time confirmation decision for an authenticated owner/session. */
-  public claimPendingConfirmation(
-    confirmToken: string,
-    userId: string,
-    sessionId: string,
-    status: 'confirmed' | 'cancelled' | 'expired',
-  ): boolean {
-    const now = new Date().toISOString();
-    const expiryPredicate = status === 'expired' ? 'expires_at <= ?' : 'expires_at > ?';
-    const result = this.db.prepare(
-      `UPDATE agent_pending_confirmations
-       SET status = ?
-       WHERE confirm_token = ? AND user_id = ? AND session_id = ?
-         AND status = 'pending' AND ${expiryPredicate}`
-    ).run(status, confirmToken, userId, sessionId, now);
-    return Number(result.changes || 0) === 1;
-  }
-
   /** 里程碑③：按任务查最新一条确认请求（续跑时判断已确认/已拒绝/仍待确认） */
   public getPendingConfirmationForSession(sessionId: string) {
     const r = this.db
@@ -3070,16 +3051,6 @@ export class OneAiDatabase {
     return this.db
       .prepare('SELECT * FROM ai_tool_audit WHERE task_id = ? ORDER BY created_at ASC LIMIT ?')
       .all(taskId, Math.max(1, Math.min(500, limit))) as Array<Record<string, unknown>>;
-  }
-
-  /** Close a dedicated database instance (used by isolated tests and orderly shutdown). */
-  /** Internal accessor for transactional ONE AI Factory modules (credits ledger, pool metadata, traces). */
-  public getRawDb(): DatabaseSync {
-    return this.db;
-  }
-
-  public close(): void {
-    this.db.close();
   }
 }
 

@@ -1582,35 +1582,6 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
 
   const searchPageCount = Math.max(1, Math.ceil(searchResults.length / 10));
   const visibleSearchResults = searchResults.slice((searchPage - 1) * 10, searchPage * 10);
-  const handleNavigateBridgeRef = useRef(handleNavigate);
-  handleNavigateBridgeRef.current = handleNavigate;
-
-  useEffect(() => {
-    const onProxyBridgeMessage = (event: MessageEvent) => {
-      if (!event.data || typeof event.data !== 'object') return;
-      if (event.data.type === 'one-browser-nav' && typeof event.data.url === 'string') {
-        const nextUrl = event.data.url.trim();
-        if (/^https?:\/\//i.test(nextUrl)) {
-          void handleNavigateBridgeRef.current(nextUrl);
-        }
-      } else if (event.data.type === 'one-browser-loaded' && typeof event.data.url === 'string') {
-        const nextTitle = typeof event.data.title === 'string' ? event.data.title.trim() : '';
-        if (nextTitle) {
-          setTabs(prev =>
-            prev.map(t =>
-              t.id === activeTabIdRef.current
-                ? { ...t, title: nextTitle }
-                : t
-            )
-          );
-          updateRecentVisitTitle(activeTabIdRef.current, event.data.url, nextTitle);
-        }
-      }
-    };
-    window.addEventListener('message', onProxyBridgeMessage);
-    return () => window.removeEventListener('message', onProxyBridgeMessage);
-  }, [updateRecentVisitTitle]);
-
   const navigateSearchPage = (page: number) => {
     const route = activeTab ? parseJupiterSearchRoute(activeTab.url) : null;
     if (!route || page < 1 || page > searchPageCount) return;

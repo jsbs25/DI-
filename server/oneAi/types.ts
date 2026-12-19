@@ -174,19 +174,12 @@ export interface UnifiedImagePart {
   mimeType?: string;
 }
 
-export interface UnifiedMediaPart {
-  type: 'media_url';
-  mediaUrl: string; // data:(video|application)/...;base64,...
-  mimeType?: string;
-  name?: string;
-}
-
 export interface UnifiedTextPart {
   type: 'text';
   text: string;
 }
 
-export type UnifiedContentPart = UnifiedTextPart | UnifiedImagePart | UnifiedMediaPart;
+export type UnifiedContentPart = UnifiedTextPart | UnifiedImagePart;
 
 export interface UnifiedMessage {
   role: 'system' | 'user' | 'assistant';
@@ -290,9 +283,6 @@ export interface UsageLedgerRecord {
   failoverCount: number;
   inputTokens: number;
   outputTokens: number;
-  cachedTokens?: number;
-  creditsCharged?: number;
-  creditTransactionId?: string | null;
   estimatedCostUsd: number;
   ttftMs: number;
   totalMs: number;

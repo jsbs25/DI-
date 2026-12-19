@@ -653,7 +653,7 @@ export async function searchGoogleImages(
 export type JupiterExternalSearchCategory = Exclude<NonNullable<SearchResult['category']>, 'images'>;
 
 const AUDIO_RESULT_PATH = /\.(?:aac|flac|m4a|mp3|oga|ogg|opus|wav)$/i;
-const BOOK_HOSTS = ['books.google.com']; // 2026-12-14 定版：openlibrary/gutenberg/archive 已撤
+const BOOK_HOSTS = ['books.google.com', 'openlibrary.org', 'gutenberg.org', 'archive.org'];
 
 export function parseGoogleCategoryResults(
   payload: unknown,
@@ -727,7 +727,7 @@ export async function searchGoogleCategory(
         : 'search';
   const providerQuery = category === 'pdf' ? `${q} filetype:pdf`
     : category === 'audio' ? `${q} (filetype:mp3 OR filetype:m4a OR filetype:ogg OR filetype:wav)`
-      : category === 'books' ? `${q} (site:books.google.com)`
+      : category === 'books' ? `${q} (site:books.google.com OR site:openlibrary.org OR site:gutenberg.org OR site:archive.org)`
         : q;
 
   const controller = new AbortController();
@@ -1092,7 +1092,6 @@ const GUTENDEX_USER_AGENT =
  * JSON API). Returns metadata + the plain-text URL used to fetch full content.
  */
 export async function searchBooks(query: string, limit = 12): Promise<BookSearchResult[]> {
-  if (true as boolean) return []; // 2026-12-14 定版：Gutenberg 已撤
   const q = query.trim();
   if (!q) return [];
 
@@ -1146,7 +1145,6 @@ export async function searchBooks(query: string, limit = 12): Promise<BookSearch
  * Returns metadata + the page title used to fetch full wikitext content.
  */
 export async function searchWikisource(query: string, limit = 10): Promise<BookSearchResult[]> {
-  if (true as boolean) return []; // 2026-12-14 定版：维基文库已撤
   const q = query.trim();
   if (!q) return [];
   const hasCjk = /[\u4e00-\u9fff\u3400-\u4dbf]/.test(q);
@@ -1197,10 +1195,8 @@ export async function searchWikisource(query: string, limit = 10): Promise<BookS
  */
 export async function fetchWikisourceFullText(
   pageTitle: string,
-  langHint?: string,
-  maxSubChapters = 20
+  langHint?: string
 ): Promise<{ title: string; author: string; chapters: { title: string; content: string }[] }> {
-  if (true as boolean) throw new Error('Source removed by library policy (2026-12-14).');
   const isEn =
     langHint?.toLowerCase().startsWith('en') ||
     (!/[\u4e00-\u9fff]/.test(pageTitle) && /[a-zA-Z]{2,}/.test(pageTitle));
@@ -1208,12 +1204,9 @@ export async function fetchWikisourceFullText(
   const host = `${langCode}.wikisource.org`;
   const url = `https://${host}/w/api.php?action=parse&page=${encodeURIComponent(
     pageTitle
-  )}&prop=wikitext|links&format=json&formatversion=2`;
+  )}&prop=wikitext&format=json&formatversion=2`;
   const data = JSON.parse(await fetchText(url, 15000));
   const wikitext: string = data?.parse?.wikitext || '';
-  const parsedLinks: Array<{ ns: number; title: string; exists?: boolean }> = Array.isArray(data?.parse?.links)
-    ? data.parse.links
-    : [];
 
   const title = pageTitle.replace(/\([^)]*\)/g, '').trim();
   const author = isEn ? 'Wikisource · Public Domain' : '维基文库 · 公版文献';
@@ -1221,68 +1214,17 @@ export async function fetchWikisourceFullText(
   const cleanChunk = (chunk: string): string => {
     const pre = chunk
       .replace(/\{\{[^}]*\}\}/g, ' ')
-      .replace(/\[\[File:[^\]]*\]\]/gi, ' ')
+      .replace(/\[\[File:[^\]]*\]\]/g, ' ')
       .replace(/\[\[(?:[^|\]]*\|)?([^\]]+)\]\]/g, '$1')
       .replace(/\[https?:[^\]\s]+\s([^\]]+)\]/g, '$1')
-      .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, ' ')
+      .replace(/<ref[^>]*>[\s\S]*?<\/ref>/g, ' ')
       .replace(/<[^>]+>/g, ' ')
       .replace(/['*#\[\]{}|]/g, ' ');
     return sanitizeImportedBookText(pre, { preserveBlankLines: true });
   };
 
-  // Discover chapter/story links when page is a book TOC/index (e.g. 紅樓夢, 三國演義, 吶喊, 朝花夕拾)
-  const cleanPageBase = pageTitle.replace(/\s*\([^)]*\)\s*/g, '').trim();
-  const subpagePrefix = `${pageTitle}/`;
-  const altPrefix = `${cleanPageBase}/`;
-  const candidateTargets: string[] = [];
-
-  for (const l of parsedLinks) {
-    if (l?.ns !== 0 || !l?.title || l.exists === false) continue;
-    if (l.title.startsWith(subpagePrefix) || l.title.startsWith(altPrefix)) {
-      if (!candidateTargets.includes(l.title)) candidateTargets.push(l.title);
-    }
-  }
-
-  if (candidateTargets.length < 3) {
-    const bulletLinks = [...wikitext.matchAll(/^[#*]+\s*[^[\n]*\[\[([^\]|#\n]+?)(?:\|[^\]]*)?\]\]/gm)];
-    for (const m of bulletLinks) {
-      const target = m[1].trim();
-      if (
-        !target ||
-        /^(?:Author|作者|Category|分類|Portal|File|Image|Template|Help|Special|維基文庫):/i.test(target) ||
-        target === pageTitle
-      ) {
-        continue;
-      }
-      if (!candidateTargets.includes(target)) candidateTargets.push(target);
-    }
-  }
-
-  const chapters: { title: string; content: string }[] = [];
-
-  if (candidateTargets.length >= 2) {
-    for (const subTitle of candidateTargets.slice(0, maxSubChapters)) {
-      try {
-        await new Promise(r => setTimeout(r, 120));
-        const subUrl = `https://${host}/w/api.php?action=parse&page=${encodeURIComponent(
-          subTitle
-        )}&prop=wikitext&format=json&formatversion=2`;
-        const subData = JSON.parse(await fetchText(subUrl, 10000));
-        const subText = cleanChunk(String(subData?.parse?.wikitext || ''));
-        if (subText.length > 30) {
-          const shortTitle = subTitle.includes('/') ? subTitle.split('/').slice(1).join(' / ') : subTitle;
-          chapters.push({ title: shortTitle || subTitle, content: subText });
-        }
-      } catch {
-        // skip transient individual chapter failure
-      }
-    }
-    if (chapters.length > 0) {
-      return { title, author, chapters };
-    }
-  }
-
   const sections = wikitext.split(/\n\s*(?=={2,6}[^=])/);
+  const chapters: { title: string; content: string }[] = [];
   let preamble = '';
 
   for (const section of sections) {
@@ -1317,6 +1259,7 @@ export async function fetchWikisourceFullText(
   }
 
   const totalTextLen = chapters.reduce((sum, ch) => sum + ch.content.length, 0);
+  // Transcluded / template-backed Wikisource pages look empty in wikitext — parse rendered HTML
   if (totalTextLen < 200) {
     try {
       const htmlUrl = `https://${host}/w/api.php?action=parse&page=${encodeURIComponent(
@@ -1373,7 +1316,6 @@ export async function fetchWikisourceFullText(
  * classical Islamic & Arabic public-domain texts (Quran, Hadith, Tafsir, etc.).
  */
 export async function searchArabicWikisource(query: string, limit = 8): Promise<BookSearchResult[]> {
-  if (true as boolean) return []; // 2026-12-14 定版：阿语维基文库已撤
   const q = query.trim();
   if (!q) return [];
 
@@ -1416,7 +1358,6 @@ export async function searchArabicWikisource(query: string, limit = 8): Promise<
 export async function fetchArabicWikisourceFullText(
   pageTitle: string
 ): Promise<{ title: string; author: string; chapters: { title: string; content: string }[] }> {
-  if (true as boolean) throw new Error('Source removed by library policy (2026-12-14).');
   const url = `https://ar.wikisource.org/w/api.php?action=parse&page=${encodeURIComponent(
     pageTitle
   )}&prop=text&format=json&formatversion=2`;
@@ -1476,37 +1417,6 @@ export async function fetchArabicWikisourceFullText(
       const chunk = paragraphs.slice(i, i + chunkSize);
       chapters.push({ title: `قسم ${chapters.length + 1}`, content: chunk.join('\n\n') });
     }
-  }
-
-  const totalArLen = chapters.reduce((sum, c) => sum + c.content.length, 0);
-  if (totalArLen < 1200) {
-    try {
-      const linksUrl = `https://ar.wikisource.org/w/api.php?action=parse&page=${encodeURIComponent(pageTitle)}&prop=links&format=json&formatversion=2`;
-      const lData = JSON.parse(await fetchText(linksUrl, 10000));
-      const links: Array<{ ns: number; title: string; exists?: boolean }> = Array.isArray(lData?.parse?.links) ? lData.parse.links : [];
-      const prefix = `${pageTitle}/`;
-      const subTargets = links.filter(l => l?.ns === 0 && l.exists !== false && l.title?.startsWith(prefix)).map(l => l.title).slice(0, 18);
-      if (subTargets.length >= 2) {
-        const subChapters: { title: string; content: string }[] = [];
-        for (const subTitle of subTargets) {
-          try {
-            await new Promise(r => setTimeout(r, 120));
-            const subUrl = `https://ar.wikisource.org/w/api.php?action=parse&page=${encodeURIComponent(subTitle)}&prop=text&format=json&formatversion=2`;
-            const sData = JSON.parse(await fetchText(subUrl, 10000));
-            const sHtml = String(sData?.parse?.text || '').replace(/<style[\s\S]*?<\/style>/gi, ' ');
-            const subText = toText(sHtml);
-            if (subText.length > 40) {
-              const chTitle = sanitizeImportedChapterTitle(subTitle.slice(prefix.length), `القسم ${subChapters.length + 1}`);
-              subChapters.push({ title: chTitle, content: subText });
-            }
-          } catch {}
-        }
-        if (subChapters.length > 0) {
-          const title = sanitizeImportedChapterTitle(pageTitle.replace(/\/.*$/, '').trim(), 'كتاب عربي');
-          return { title, author: 'Arabic Wikisource · الملك العام', chapters: subChapters };
-        }
-      }
-    } catch {}
   }
 
   const title = sanitizeImportedChapterTitle(pageTitle.replace(/\/.*$/, '').trim(), 'كتاب عربي');
@@ -1574,7 +1484,6 @@ export async function searchInternetArchive(query: string, limit = 8): Promise<B
 export async function fetchInternetArchiveFullText(
   identifier: string
 ): Promise<{ title: string; author: string; chapters: { title: string; content: string }[] }> {
-  if (true as boolean) throw new Error('Source removed by library policy (2026-12-14).');
   // Resolve the actual OCR text filename
   let textFilename: string | undefined;
   try {

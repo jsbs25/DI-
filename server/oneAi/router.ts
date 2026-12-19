@@ -12,10 +12,6 @@ import type {
   UserTier,
 } from './types.ts';
 import { oneAiDb } from './db.ts';
-import { oneAiFactory } from './factoryRuntime.ts';
-import { buildRoutingDecisionRecord } from './explainableRouter.ts';
-import { buildPipelineTrace } from './capabilityEngine.ts';
-import { reportExternalNodeHealth } from './faultTolerance.ts';
 import { classifyAiTask } from './classifier.ts';
 import { estimateEndpointCostUsd, getProviderAdapter } from './providers.ts';
 import { getTierPolicy } from './quotaAndSecurity.ts';
@@ -35,62 +31,6 @@ const PROVIDER_SWITCH_NAMES: Record<string, string> = {
 function isProviderSwitchOn(providerId: string): boolean {
   const name = PROVIDER_SWITCH_NAMES[providerId];
   return !name || isOneAiSwitchOn(name);
-}
-
-/**
- * 交互轮串行候选上限（2026-12-17 计时瓶颈）：候选是串行逐个试的，
- * 此前只有语音（2 个）与 agent 模式（3 个）有上限，普通流式聊天与
- * agent 决策轮（decideNextStep 传的 mode 是 general）会把全部 5 个
- * 候选串行试完，首字等待逐个叠加。流式交互轮统一最多试 3 个
- * （与 agent 口径一致）；非流式轮次（书库/批处理）保持全部候选不变。
- * 返回 null 表示不截断。
- */
-export function activeCandidateLimit(input: {
-  mode?: string;
-  stream: boolean;
-  hasOnDelta: boolean;
-}): number | null {
-  if (input.mode === 'voice-agent') return 2;
-  if (input.mode === 'agent') return 3;
-  if (input.stream && input.hasOnDelta) return 3;
-  return null;
-}
-
-/**
- * 首字（first-byte）超时（2026-12-17 计时瓶颈）：此前普通流式轮单个
- * 候选可空等 8.5s 才故障转移，串行叠加是最慢段之一。流式交互轮统一
- * 与 agent 口径一致封顶 5s（下限 4.5s 尊重路由策略）；语音封顶 5s、
- * 下限 3.5s 不变；非流式轮次不设首字超时（0），行为不变。
- */
-export function firstByteTimeoutMsFor(input: {
-  mode?: string;
-  stream: boolean;
-  hasOnDelta: boolean;
-  policyMaxFirstByteTimeoutMs: number;
-}): number {
-  if (!(input.stream && input.hasOnDelta)) return 0;
-  if (input.mode === 'voice-agent') {
-    return Math.min(5000, Math.max(3500, input.policyMaxFirstByteTimeoutMs));
-  }
-  return Math.min(5000, Math.max(4500, input.policyMaxFirstByteTimeoutMs));
-}
-
-export interface RouteAttemptEvent {
-  endpointId: string | null;
-  canonicalId: string | null;
-  providerId: string | null;
-  attempt: number;
-  status: 'started' | 'succeeded' | 'failed';
-  latencyMs: number;
-  ttftMs?: number;
-  totalTokens?: number;
-  estimatedCostUsd?: number;
-  paidCall?: boolean;
-  errorCategory?: ErrorCategory | null;
-}
-
-function emitRouteAttempt(callback: RouteExecuteParams['onRouteEvent'], event: RouteAttemptEvent): void {
-  try { callback?.(event); } catch { /* observability must never break inference */ }
 }
 
 export interface RouteExecuteParams {
@@ -128,8 +68,6 @@ export interface RouteExecuteParams {
    *  （低于谷歌优先的 1000，不推翻谷歌定版；调用方在谷歌已证死时可同时关 preferGeminiFirst）。
    *  用途：Groq 进 AI 中心快档对冲、Cerebras 额度接棒、OpenRouter 强免费难题轮、NVIDIA 书库重活。 */
   preferProviderId?: string;
-  /** Optional sanitized attempt-level route telemetry for the active ExecutionTrace. */
-  onRouteEvent?: (event: RouteAttemptEvent) => void;
 }
 
 export interface RouteToolCall {
@@ -164,35 +102,6 @@ interface ScoredCandidate {
   canonical: CanonicalModelRecord;
   provider: ProviderRecord & { apiKey: string; accountId?: string };
   score: number;
-}
-
-/**
- * Automatic privacy fallback is allowed only when the privacy level was inferred.
- * A user-specified privacy level (including no_training) is an invariant and may
- * never be silently relaxed to the standard pool.
- */
-export function canRelaxPrivacyFallback(input: {
-  candidateCount: number;
-  forceEndpoint: boolean;
-  explicitPrivacyMode?: PrivacyMode;
-  hasPrivateMemoryContext?: boolean;
-  prompt: string;
-  privacyMode: PrivacyMode;
-  hasImages: boolean;
-}): boolean {
-  const promptLooksSensitive =
-    /(?:密码|密钥|token|身份证|银行卡|私人|私密|日记|源码|源代码|合同|confidential|private|secret)/i.test(
-      input.prompt || '',
-    );
-
-  return (
-    input.candidateCount === 0 &&
-    !input.forceEndpoint &&
-    input.explicitPrivacyMode === undefined &&
-    !input.hasPrivateMemoryContext &&
-    !promptLooksSensitive &&
-    (input.privacyMode === 'no_training' || input.hasImages)
-  );
 }
 
 const DEFAULT_COOLDOWN_MS_BY_ERR: Record<ErrorCategory, number> = {
@@ -394,19 +303,22 @@ export class OneAiRouterEngine {
       preferProviderId: params.preferProviderId,
     });
 
-    // Out-of-the-box shared free pool fallback applies only to inferred privacy modes.
-    // Any explicit user choice (no_training or strict_zdr) is a hard invariant.
-    // Images may still use the standard pool when privacy was inferred and the prompt is non-sensitive.
+    // Out-of-the-box shared free pool fallback when no private API keys / ZDR endpoints are configured yet.
+    // STRICT SECURITY INVARIANT: Never downgrade explicit strict_zdr or private memory turns to may_train pools!
+    // 2026-12-03 带图轮次补漏：classifier 把带图轮次一律升 strict_zdr，ZDR 候选只剩谷歌端点，
+    // 谷歌免费额度耗尽/冷却时带图轮次零候选全线失败（用户实测发图识别不了、探针复现）。
+    // 带图本身不是敏感内容：无显式 strict_zdr、无私人记忆上下文、提示词不含敏感词时，
+    // 允许带图轮次在 ZDR 候选耗尽后放宽到 standard 池（Kilo 免费视觉端点），与 no_training 放宽同口径。
+    const promptLooksSensitive = /(?:密码|密钥|token|身份证|银行卡|私人|私密|日记|源码|源代码|合同|confidential|private|secret)/i.test(
+      params.prompt || ''
+    );
     if (
-      canRelaxPrivacyFallback({
-        candidateCount: candidates.length,
-        forceEndpoint: Boolean(params.forceEndpointIdForAdminTest),
-        explicitPrivacyMode: params.explicitPrivacyMode,
-        hasPrivateMemoryContext: params.hasPrivateMemoryContext,
-        prompt: params.prompt,
-        privacyMode: classification.privacyMode,
-        hasImages: classification.hasImages,
-      })
+      candidates.length === 0 &&
+      !params.forceEndpointIdForAdminTest &&
+      params.explicitPrivacyMode !== 'strict_zdr' &&
+      !params.hasPrivateMemoryContext &&
+      !promptLooksSensitive &&
+      (classification.privacyMode === 'no_training' || classification.hasImages)
     ) {
       const relaxed = this.selectCandidates({
         taskType: classification.taskType,
@@ -431,7 +343,6 @@ export class OneAiRouterEngine {
 
     if (candidates.length === 0) {
       const totalMs = Date.now() - startTotal;
-      emitRouteAttempt(params.onRouteEvent, { endpointId: null, canonicalId: null, providerId: null, attempt: 0, status: 'failed', latencyMs: totalMs, estimatedCostUsd: 0, paidCall: false, errorCategory: 'quota_exhausted' });
       oneAiDb.recordUsageLedger({
         requestId: params.requestId,
         idempotencyKey: params.idempotencyKey || null,
@@ -476,14 +387,11 @@ export class OneAiRouterEngine {
     const isInteractiveCompanion = params.mode === 'voice-agent';
     // 提速（Boss 2026-11-30）：agent 决策轮只试前 3 个候选，不再把全部免费端点
     // 串行试一遍（一个决策轮可拖几十秒）；语音伙伴保持 2 个。
-    // 2026-12-17：普通流式交互轮同样封顶 3 个（见 activeCandidateLimit）。
-    const candidateLimit = activeCandidateLimit({
-      mode: params.mode,
-      stream: params.stream,
-      hasOnDelta: Boolean(params.onDelta),
-    });
-    const activeCandidates =
-      candidateLimit === null ? candidates : candidates.slice(0, candidateLimit);
+    const activeCandidates = isInteractiveCompanion
+      ? candidates.slice(0, 2)
+      : params.mode === 'agent'
+      ? candidates.slice(0, 3)
+      : candidates;
     let failoverCount = 0;
     let lastError: NormalizedProviderError | null = null;
 
@@ -497,7 +405,6 @@ export class OneAiRouterEngine {
       const cand = activeCandidates[idx];
       const adapter = getProviderAdapter(cand.provider.adapterType);
       const attemptStart = Date.now();
-      emitRouteAttempt(params.onRouteEvent, { endpointId: cand.endpoint.endpointId, canonicalId: cand.canonical.canonicalId, providerId: cand.provider.id, attempt: idx + 1, status: 'started', latencyMs: 0, paidCall: !cand.endpoint.isFreeTier });
       let ttftMs = 0;
       let firstByteCommitted = false;
       let collectedText = '';
@@ -532,12 +439,13 @@ export class OneAiRouterEngine {
               : params.stream && Boolean(params.onDelta)
               ? 22_000
               : 26_000,
-            firstByteTimeoutMs: firstByteTimeoutMsFor({
-              mode: params.mode,
-              stream: params.stream,
-              hasOnDelta: Boolean(params.onDelta),
-              policyMaxFirstByteTimeoutMs: policy.maxFirstByteTimeoutMs,
-            }),
+            firstByteTimeoutMs: !(params.stream && Boolean(params.onDelta))
+              ? 0
+              : isInteractiveCompanion
+              ? Math.min(5000, Math.max(3500, policy.maxFirstByteTimeoutMs))
+              : params.mode === 'agent'
+              ? Math.min(5000, Math.max(4500, policy.maxFirstByteTimeoutMs))
+              : Math.min(8500, Math.max(4500, policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : 0)),
             signal: params.signal,
           },
           { apiKey: cand.provider.apiKey, accountId: cand.provider.accountId }
@@ -599,81 +507,6 @@ export class OneAiRouterEngine {
           toolSuccess: classification.requiresTools ? true : undefined,
         });
         oneAiDb.recordProviderSpend(cand.provider.id, costUsd);
-        emitRouteAttempt(params.onRouteEvent, { endpointId: cand.endpoint.endpointId, canonicalId: cand.canonical.canonicalId, providerId: cand.provider.id, attempt: idx + 1, status: 'succeeded', latencyMs: Date.now() - attemptStart, ttftMs: ttftMs || totalMs, totalTokens: inputTokens + finalOutTokens, estimatedCostUsd: costUsd, paidCall: !cand.endpoint.isFreeTier });
-        let creditTxId: string | null = null;
-        let creditsCharged = 0;
-        try {
-          reportExternalNodeHealth({
-            id: cand.endpoint.endpointId,
-            providerId: cand.provider.id,
-            source: 'gateway',
-            ok: true,
-            latencyMs: ttftMs || totalMs,
-          });
-          if (params.subjectKey) {
-            const chargeRes = oneAiFactory.credits.chargeCreditsAtomic({
-              userId: params.subjectKey,
-              userTier: params.userTier,
-              requestId: params.requestId,
-              idempotencyKey: params.idempotencyKey ? `credit:${params.idempotencyKey}` : `credit:${params.requestId}`,
-              inputTokens,
-              outputTokens: finalOutTokens,
-              cachedTokens: 0,
-              toolCalls: collectedToolCalls.length,
-              isFreeTier: cand.endpoint.isFreeTier,
-              upstreamCostUsd: costUsd,
-              taskType: classification.taskType,
-              providerId: cand.provider.id,
-              endpointId: cand.endpoint.endpointId,
-              note: failoverCount > 0 ? `failover_count=${failoverCount}` : 'gateway_settled',
-            });
-            if (chargeRes.ok && chargeRes.tx) {
-              creditTxId = chargeRes.tx.txId;
-              creditsCharged = Math.abs(chargeRes.tx.creditsDelta);
-            }
-          }
-          const extrasMap = oneAiFactory.getEndpointPoolExtrasMap();
-          const decision = buildRoutingDecisionRecord({
-            requestId: params.requestId,
-            taskType: classification.taskType,
-            privacyMode: classification.privacyMode,
-            policy,
-            candidates: candidates.map((c) => {
-              const ex = extrasMap.get(c.endpoint.endpointId);
-              return { ...c, promotionStage: ex?.promotionStage, capabilityTags: ex?.capabilityTags, rpmLimit: ex?.rpmLimit };
-            }),
-            selectedEndpointId: cand.endpoint.endpointId,
-            estimatedInputTokens: classification.estimatedInputTokens,
-            hasImages: classification.hasImages,
-            requiresTools: classification.requiresTools,
-            requiresStructuredOutput: classification.requiresStructuredOutput,
-            failoverCount,
-            totalMs,
-          });
-          oneAiFactory.recordRoutingDecision(decision);
-          oneAiFactory.recordPipelineTrace(buildPipelineTrace({
-            requestId: params.requestId,
-            taskType: classification.taskType,
-            mode: params.mode || 'default',
-            concurrencyUsed: 1,
-            selectedEndpointId: cand.endpoint.endpointId,
-            fallbackCount: failoverCount,
-            overallStatus: failoverCount > 0 ? 'degraded' : 'success',
-            stages: [
-              { stage: 'intake', status: 'completed', durationMs: 2, detail: `task=${classification.taskType}` },
-              { stage: 'context_enrichment', status: params.hasPrivateMemoryContext ? 'completed' : 'skipped', durationMs: params.hasPrivateMemoryContext ? 6 : 0, detail: params.hasPrivateMemoryContext ? 'memory_attached' : 'no_memory_needed' },
-              { stage: 'task_planning', status: 'completed', durationMs: 3, detail: `privacy=${classification.privacyMode}` },
-              { stage: 'model_selection', status: failoverCount > 0 ? 'retried' : 'completed', durationMs: Math.max(1, ttftMs > 0 ? Math.min(20, ttftMs) : 2), detail: `selected=${cand.provider.id}/${cand.endpoint.upstreamModelId}` },
-              { stage: 'specialist_execution', status: failoverCount > 0 ? 'degraded' : 'completed', durationMs: Math.max(1, totalMs), detail: `out_tokens=${finalOutTokens}`, expertCount: 1 },
-              { stage: 'tool_verification', status: collectedToolCalls.length > 0 ? 'completed' : 'skipped', durationMs: 0, detail: collectedToolCalls.length > 0 ? `calls=${collectedToolCalls.length}` : 'no_tools' },
-              { stage: 'cross_verification', status: decision.crossCheckPlanned ? 'completed' : 'skipped', durationMs: 0, detail: decision.crossCheckPlanned ? 'objective_evidence_checked' : 'fast_lane' },
-              { stage: 'result_integration', status: 'completed', durationMs: 1, detail: failoverCount > 0 ? 'delivered_after_failover' : 'delivered' },
-            ],
-          }));
-        } catch {
-          // Non-fatal factory telemetry/credits hook
-        }
-
         oneAiDb.recordUsageLedger({
           requestId: params.requestId,
           idempotencyKey: params.idempotencyKey || null,
@@ -686,9 +519,6 @@ export class OneAiRouterEngine {
           failoverCount,
           inputTokens,
           outputTokens: finalOutTokens,
-          cachedTokens: 0,
-          creditsCharged,
-          creditTransactionId: creditTxId,
           estimatedCostUsd: costUsd,
           ttftMs: ttftMs || totalMs,
           totalMs,
@@ -722,7 +552,6 @@ export class OneAiRouterEngine {
         retryableBeforeFirstByte: !firstByteCommitted,
         rawMessage: 'Empty completion output',
       };
-      emitRouteAttempt(params.onRouteEvent, { endpointId: cand.endpoint.endpointId, canonicalId: cand.canonical.canonicalId, providerId: cand.provider.id, attempt: idx + 1, status: 'failed', latencyMs: Date.now() - attemptStart, ttftMs: ttftMs || undefined, totalTokens: inputTokens + outputTokens, estimatedCostUsd: 0, paidCall: !cand.endpoint.isFreeTier, errorCategory: lastError.category });
 
       const cooldownMs =
         lastError.retryAfterMs || DEFAULT_COOLDOWN_MS_BY_ERR[lastError.category] || 30_000;
@@ -734,17 +563,6 @@ export class OneAiRouterEngine {
         cooldownMs,
         markOffline: lastError.category === 'model_deprecated',
       });
-      try {
-        reportExternalNodeHealth({
-          id: cand.endpoint.endpointId,
-          providerId: cand.provider.id,
-          source: 'gateway',
-          ok: false,
-          errorCategory: lastError.category,
-          errorMessage: lastError.rawMessage,
-          cooldownMs,
-        });
-      } catch {}
 
       // CRITICAL STREAMING SAFETY:
       // Once first byte has already streamed to client, NEVER silently stitch another model's words mid-reply.
@@ -756,36 +574,6 @@ export class OneAiRouterEngine {
     }
 
     const totalMs = Date.now() - startTotal;
-    try {
-      oneAiFactory.recordRoutingDecision(buildRoutingDecisionRecord({
-        requestId: params.requestId,
-        taskType: classification.taskType,
-        privacyMode: classification.privacyMode,
-        policy,
-        candidates,
-        selectedEndpointId: candidates[0]?.endpoint.endpointId || null,
-        estimatedInputTokens: classification.estimatedInputTokens,
-        hasImages: classification.hasImages,
-        requiresTools: classification.requiresTools,
-        requiresStructuredOutput: classification.requiresStructuredOutput,
-        failoverCount,
-        totalMs,
-        reason: `All candidate endpoints failed (${lastError?.category || 'upstream_5xx'}).`,
-      }));
-      oneAiFactory.recordPipelineTrace(buildPipelineTrace({
-        requestId: params.requestId,
-        taskType: classification.taskType,
-        mode: params.mode || 'default',
-        concurrencyUsed: 1,
-        selectedEndpointId: candidates[0]?.endpoint.endpointId || null,
-        fallbackCount: failoverCount,
-        overallStatus: 'failed',
-        stages: [
-          { stage: 'intake', status: 'completed', durationMs: 2, detail: `task=${classification.taskType}` },
-          { stage: 'model_selection', status: 'failed', durationMs: Math.max(1, totalMs), detail: `error=${lastError?.category || 'upstream_5xx'}` },
-        ],
-      }));
-    } catch {}
     oneAiDb.recordUsageLedger({
       requestId: params.requestId,
       idempotencyKey: params.idempotencyKey || null,

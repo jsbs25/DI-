@@ -10,8 +10,6 @@ import { searchLibrary, type ExternalLibraryRecord } from "./integrations/librar
 import { generatedCoverUrl } from "./coverEngine.ts";
 import { isCatalogJunkBook, normalizeBookTitleKey } from "./library/formalBookFilter.ts";
 
-import { isBookCompliant, isQueryCompliant } from "./integrations/libraries/complianceAndGallery.ts";
-
 export interface ResourceBook {
   id: string;
   source: string;
@@ -737,8 +735,8 @@ function addBooks(incoming: ResourceBook[]): number {
   let added = 0;
   for (const book of incoming) {
     if (!book.title || book.title.trim().length < 2) continue;
-    if (["wikisource","ar_wikisource","archive","gutenberg","gutendex","openlibrary","standardebooks","openalex","crossref","arxiv","europepmc","pubmed","pmc","semanticscholar","core","doaj","unpaywall"].includes(book.source)) continue;
-    if (!isBookCompliant(book) || isJunkBook(book.title, book.author, book.source, book.description)) continue;
+    if (book.source === "wikisource" || book.source === "ar_wikisource" || book.source === "archive") continue;
+    if (isJunkBook(book.title, book.author, book.source, book.description)) continue;
     const existing = byId.get(book.id);
     if (existing) {
       let mutated = false;
@@ -1181,8 +1179,11 @@ export async function crawlResourceBatch(): Promise<{ added: number; counts: Rec
     ["islamhouse-zh", () => crawlIslamHouse("zh")],
     ["waqfeya", crawlWaqfeya],
     ["aco", crawlAco],
-    // 2026-12-14 定版：Gutendex/Gutenberg、Standard Ebooks、Open Library 封面补全已撤，不再爬。
+    ["gutendex-zh", () => crawlGutendex("zh")],
+    ["gutendex-en", () => crawlGutendex("en")],
+    ["standardebooks", () => crawlViaSearch("standardebooks", ["literature", "history", "philosophy", "poetry", "fiction"], "en")],
     ["hindawi", () => crawlViaSearch("hindawi", ["الأدب", "التاريخ", "الفلسفة", "الرواية"], "ar")],
+    ["openlibrary-covers", () => enrichRealCoversViaOpenLibrary(4)],
   ];
   try {
     const settled = await Promise.allSettled(jobs.map(([, fn]) => fn()));
@@ -1211,11 +1212,11 @@ export function startResourceCrawler(): void {
 export function searchResourceLibrary(query: string, limit = 24): ResourceBook[] {
   loadResourceLibrary();
   const q = query.trim().toLowerCase();
-  if (!q || !isQueryCompliant(q)) return [];
+  if (!q) return [];
   const qNorm = normalizeBookTitleKey(q);
   const scored: { book: ResourceBook; score: number }[] = [];
   for (const book of state.books) {
-    if (!isBookCompliant(book) || isJunkBook(book.title, book.author, book.source, book.description)) continue;
+    if (isJunkBook(book.title, book.author, book.source, book.description)) continue;
     const title = book.title.toLowerCase();
     const author = book.author.toLowerCase();
     const normTitle = normalizeBookTitleKey(book.title);
@@ -1240,7 +1241,7 @@ export function searchResourceLibrary(query: string, limit = 24): ResourceBook[]
 export function isInSiteReadable(b: ResourceBook): boolean {
   return (
     b.canImport ||
-    ["qurangallery", "shamela", "turath", "islamhouse", "waqfeya", "aco", "one", "gutenberg", "standardebooks", "planetebook", "kanripo", "ctext", "shuge", "hindawi"].includes(b.source) ||
+    ["qurangallery", "shamela", "turath", "islamhouse", "waqfeya", "aco", "one", "gutenberg", "standardebooks", "hindawi"].includes(b.source) ||
     Boolean(b.pdfUrl || b.textUrl || b.epubUrl)
   );
 }
@@ -1262,7 +1263,6 @@ export function curatedHomeShelves(slot: number): CuratedHomeShelf[] {
           predicate(b) &&
           isInSiteReadable(b) &&
           isCompleteFullBook(b) &&
-          isBookCompliant(b) &&
           isHomeHumanitiesBook(b) &&
           !isJunkBook(b.title, b.author, b.source, b.description) &&
           b.title.length <= 72
@@ -1405,7 +1405,7 @@ export function rotatingResourceGroup(slot: number): ResourceBook[] {
 export function browseResourceLibrary(category: string, lang: string, slot: number, limit = 24): ResourceBook[] {
   loadResourceLibrary();
   let list = state.books.filter(
-    (b) => isBookCompliant(b) && isInSiteReadable(b) && isCompleteFullBook(b) && isHomeHumanitiesBook(b) && !isJunkBook(b.title, b.author, b.source, b.description)
+    (b) => isInSiteReadable(b) && isCompleteFullBook(b) && isHomeHumanitiesBook(b) && !isJunkBook(b.title, b.author, b.source, b.description)
   );
   if (category && category !== "全部") list = list.filter((b) => b.category === category);
   if (lang && lang !== "all") list = list.filter((b) => b.language === lang);

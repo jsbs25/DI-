@@ -441,8 +441,6 @@ export class Paginator extends HTMLElement {
     #touchState
     #touchScrolled
     #lastVisibleRange
-    #preloadedSrc = new Map()
-    #preloadTimer = null
     constructor() {
         super()
         this.#root.innerHTML = `<style>
@@ -500,7 +498,6 @@ export class Paginator extends HTMLElement {
         #container {
             grid-column: 2 / 5;
             grid-row: 2;
-            position: relative;
             overflow: hidden;
         }
         :host([flow="scrolled"]) #container {
@@ -659,46 +656,17 @@ export class Paginator extends HTMLElement {
                     `break-${x}: ${y ?? ''}column`))
         })
     }
-    #createDetachedView() {
-        const view = new View({
+    #createView() {
+        if (this.#view) {
+            this.#view.destroy()
+            this.#container.removeChild(this.#view.element)
+        }
+        this.#view = new View({
             container: this,
-            onExpand: () => {
-                if (this.#view === view) this.#scrollToAnchor(this.#anchor)
-            },
+            onExpand: () => this.#scrollToAnchor(this.#anchor),
         })
-        view.element.style.position = 'absolute'
-        view.element.style.inset = '0'
-        view.element.style.opacity = '0'
-        view.element.style.pointerEvents = 'none'
-        this.#container.append(view.element)
-        return view
-    }
-    #schedulePreload() {
-        if (this.#preloadTimer) clearTimeout(this.#preloadTimer)
-        this.#preloadTimer = setTimeout(() => {
-            this.#preloadTimer = null
-            const candidates = [this.#adjacentIndex(1), this.#adjacentIndex(-1)].filter(
-                i => i != null && this.#canGoToIndex(i) && !this.#preloadedSrc.has(i)
-            )
-            for (const idx of candidates) {
-                if (this.#preloadedSrc.size >= 4) break
-                const section = this.sections?.[idx]
-                if (!section?.load) continue
-                Promise.resolve(section.load())
-                    .then(src => {
-                        if (src && Math.abs(idx - this.#index) <= 2) {
-                            this.#preloadedSrc.set(idx, src)
-                        }
-                    })
-                    .catch(() => {})
-            }
-            for (const key of Array.from(this.#preloadedSrc.keys())) {
-                if (Math.abs(key - this.#index) > 2) {
-                    this.#preloadedSrc.delete(key)
-                    if (key !== this.#index) this.sections?.[key]?.unload?.()
-                }
-            }
-        }, 65)
+        this.#container.append(this.#view.element)
+        return this.#view
     }
     #replaceBackground(background, columnCount) {
         const doc = this.#view?.document
@@ -1038,10 +1006,9 @@ export class Paginator extends HTMLElement {
     async #display(promise) {
         const { index, src, anchor, onLoad, select } = await promise
         this.#index = index
-        const oldView = this.#view
-        const hasFocus = oldView?.document?.hasFocus()
+        const hasFocus = this.#view?.document?.hasFocus()
         if (src) {
-            const nextView = this.#createDetachedView()
+            const view = this.#createView()
             const afterLoad = doc => {
                 if (doc.head) {
                     const $styleBefore = doc.createElement('style')
@@ -1052,36 +1019,19 @@ export class Paginator extends HTMLElement {
                 }
                 onLoad?.({ doc, index })
             }
-            const beforeRender = params => {
-                // Temporarily compute layout on incoming buffer without clearing active background prematurely
-                return this.#beforeRender(params)
-            }
-            await nextView.load(src, afterLoad, beforeRender)
+            const beforeRender = this.#beforeRender.bind(this)
+            await view.load(src, afterLoad, beforeRender)
             this.dispatchEvent(new CustomEvent('create-overlayer', {
                 detail: {
-                    doc: nextView.document, index,
-                    attach: overlayer => nextView.overlayer = overlayer,
+                    doc: view.document, index,
+                    attach: overlayer => view.overlayer = overlayer,
                 },
             }))
-            // Swap active pointer before scrolling so scrollToAnchor targets nextView seamlessly
-            this.#view = nextView
-            await this.scrollToAnchor((typeof anchor === 'function'
-                ? anchor(nextView.document) : anchor) ?? 0, select)
-            // Atomic visual swap: reveal incoming buffer then tear down outgoing buffer
-            nextView.element.style.position = ''
-            nextView.element.style.inset = ''
-            nextView.element.style.opacity = '1'
-            nextView.element.style.pointerEvents = ''
-            if (oldView && oldView !== nextView) {
-                try { oldView.destroy() } catch {}
-                try { this.#container.removeChild(oldView.element) } catch {}
-            }
-        } else {
-            await this.scrollToAnchor((typeof anchor === 'function'
-                ? anchor(this.#view.document) : anchor) ?? 0, select)
+            this.#view = view
         }
+        await this.scrollToAnchor((typeof anchor === 'function'
+            ? anchor(this.#view.document) : anchor) ?? 0, select)
         if (hasFocus) this.focusView()
-        this.#schedulePreload()
     }
     #canGoToIndex(index) {
         return index >= 0 && index <= this.sections.length - 1
@@ -1091,21 +1041,11 @@ export class Paginator extends HTMLElement {
         else {
             const oldIndex = this.#index
             const onLoad = detail => {
-                if (Math.abs(oldIndex - index) > 2) {
-                    this.#preloadedSrc.delete(oldIndex)
-                    this.sections[oldIndex]?.unload?.()
-                }
+                this.sections[oldIndex]?.unload?.()
                 this.setStyles(this.#styles)
                 this.dispatchEvent(new CustomEvent('load', { detail }))
             }
-            const prewarmed = this.#preloadedSrc.get(index)
-            const loadPromise = prewarmed
-                ? Promise.resolve(prewarmed)
-                : Promise.resolve(this.sections[index].load()).then(src => {
-                    if (src) this.#preloadedSrc.set(index, src)
-                    return src
-                })
-            await this.#display(loadPromise
+            await this.#display(Promise.resolve(this.sections[index].load())
                 .then(src => ({ index, src, anchor, onLoad, select }))
                 .catch(e => {
                     console.warn(e)
@@ -1161,7 +1101,7 @@ export class Paginator extends HTMLElement {
             index: this.#adjacentIndex(dir),
             anchor: prev ? () => 1 : () => 0,
         })
-        if (shouldGo || !this.hasAttribute('animated')) await wait(16)
+        if (shouldGo || !this.hasAttribute('animated')) await wait(100)
         this.#locked = false
     }
     async prev(distance) {
@@ -1215,15 +1155,10 @@ export class Paginator extends HTMLElement {
         this.#view.document.defaultView.focus()
     }
     destroy() {
-        if (this.#preloadTimer) {
-            clearTimeout(this.#preloadTimer)
-            this.#preloadTimer = null
-        }
-        this.#preloadedSrc.clear()
         this.#observer.unobserve(this)
-        this.#view?.destroy?.()
+        this.#view.destroy()
         this.#view = null
-        this.sections?.[this.#index]?.unload?.()
+        this.sections[this.#index]?.unload?.()
         this.#mediaQuery.removeEventListener('change', this.#mediaQueryListener)
     }
 }

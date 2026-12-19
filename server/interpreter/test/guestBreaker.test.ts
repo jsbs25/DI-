@@ -1,5 +1,5 @@
 /**
- * F6 游客熔断（2026-12-16 起默认不限次）+ C9 保留期 + C10 批量删除自测。
+ * F6 游客熔断 + C9 保留期 + C10 批量删除自测。
  * 运行：npx tsx server/interpreter/test/guestBreaker.test.ts
  * 纯本地：db 部分在临时目录建库，不碰真实 server_data、不联网、不调模型。
  */
@@ -25,20 +25,15 @@ async function main() {
   let now = Date.parse('2026-12-12T10:00:00Z');
   const clock = () => now;
 
-  // 2026-12-16 定版：默认不限次（总额/单会话/单 IP 均不限）
+  // 默认值 $2/天、单会话 10 分钟、单 IP 30 分钟/天
   const def = new GuestBreaker({ now: clock });
-  check('默认总额不限（null）', def.snapshot().capUsd === null);
-  check('默认单会话不限（0）', def.snapshot().sessionMinutesLimit === 0);
-  check('默认单 IP 不限（0）', def.snapshot().ipDailyMinutesLimit === 0);
+  check('默认上限 $2/天', def.snapshot().capUsd === 2);
+  check('默认单会话 10 分钟', def.snapshot().sessionMinutesLimit === 10);
+  check('默认单 IP 30 分钟/天', def.snapshot().ipDailyMinutesLimit === 30);
   check('初始未熔断', def.checkGuest('1.2.3.4').allowed === true);
-  for (let i = 0; i < 20; i++) {
-    def.recordPaidUsage({ ip: '1.2.3.4', sessionId: 'long', minutes: 60, rateUsdPerMin: 0.034 });
-  }
-  check('不限次：同 IP 长会话大额用量仍放行', def.checkGuest('1.2.3.4').allowed === true);
-  check('不限次快照 remaining 为 null', def.snapshot().remainingUsd === null);
 
   // 每日总额触发：$2 / $0.012 ≈ 166.7 分钟，分多 IP 多会话灌
-  const b1 = new GuestBreaker({ now: clock, capUsd: 2, sessionMinutes: 10, ipDailyMinutes: 30 });
+  const b1 = new GuestBreaker({ now: clock });
   for (let i = 0; i < 17; i++) {
     b1.recordPaidUsage({ ip: `10.0.0.${i}`, sessionId: `s${i}`, minutes: 10, rateUsdPerMin: 0.012 });
   }
@@ -63,7 +58,7 @@ async function main() {
   check('改上限 $5 即时生效', b1.snapshot().capUsd === 5 && b1.checkGuest('9.9.9.9').allowed);
 
   // 单会话 10 分钟
-  const b2 = new GuestBreaker({ now: clock, capUsd: 2, sessionMinutes: 10, ipDailyMinutes: 30 });
+  const b2 = new GuestBreaker({ now: clock });
   b2.recordPaidUsage({ ip: '5.5.5.5', sessionId: 'sessA', minutes: 6, rateUsdPerMin: 0.012 });
   check('单会话 6 分钟未触发', b2.checkGuest('5.5.5.5').allowed === true);
   b2.recordPaidUsage({ ip: '5.5.5.5', sessionId: 'sessA', minutes: 4, rateUsdPerMin: 0.012 });
@@ -75,7 +70,7 @@ async function main() {
   now -= 91_000;
 
   // 单 IP 30 分钟/天（多会话累计）
-  const b3 = new GuestBreaker({ now: clock, capUsd: 2, sessionMinutes: 10, ipDailyMinutes: 30 });
+  const b3 = new GuestBreaker({ now: clock });
   for (let i = 0; i < 3; i++) {
     b3.recordPaidUsage({ ip: '7.7.7.7', sessionId: `ipS${i}`, minutes: 10, rateUsdPerMin: 0.012 });
     now += 91_000; // 避开单会话新鲜窗口

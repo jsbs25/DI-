@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion } from 'motion/react';
 import {
   Activity,
   BookOpen,
@@ -232,20 +231,16 @@ export const AiSlashCommandMenu: React.FC<{
   if (items.length === 0) return null;
 
   return (
-    <motion.div
+    <div
       role="listbox"
       aria-label={isZh ? '快捷指令菜单' : 'Slash commands'}
-      initial={{ opacity: 0, y: 7, scale: 0.99 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 4, scale: 0.995 }}
-      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-      className="one-ai-command-menu i2-glass-strong mb-2 max-h-64 overflow-y-auto rounded-2xl border border-[var(--i2-border)] p-1.5 shadow-[var(--i2-shadow-md)]"
+      className="mb-2 max-h-64 overflow-y-auto border border-[#111111] bg-[#FFFFFF]"
     >
-      <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-[var(--i2-text-tertiary)]">
+      <div className="flex items-center justify-between border-b border-[#E4E4E0] bg-[#F7F7F5] px-3 py-1.5 text-[10.5px] uppercase tracking-[0.14em] text-[#6B6B68]">
         <span>{isZh ? '快捷能力指令' : 'Commands'}</span>
-        <span className="font-mono text-[10.5px]">↑↓ · Enter · Esc</span>
+        <span className="font-mono text-[10px] tracking-normal tabular-nums">↑↓ · Enter · Esc</span>
       </div>
-      <div className="space-y-0.5">
+      <div className="divide-y divide-[#E4E4E0]">
         {items.map((item, idx) => {
           const Icon = item.icon;
           const active = idx === selectedIndex;
@@ -260,23 +255,31 @@ export const AiSlashCommandMenu: React.FC<{
                 e.preventDefault();
                 onSelect(item);
               }}
-              className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer ${
+              className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors cursor-pointer ${
                 active
-                  ? 'bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]'
-                  : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]/60'
+                  ? 'bg-[#F7F7F5] text-[#111111]'
+                  : 'bg-[#FFFFFF] text-[#6B6B68] hover:bg-[#F7F7F5]'
               }`}
             >
-              <Icon className="h-4 w-4 shrink-0 text-[var(--i2-text-secondary)]" />
+              <Icon
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  active ? 'text-[#FF4F00]' : 'text-[#6B6B68]'
+                }`}
+              />
               <div className="min-w-0 flex-1">
-                <div className="flex items-baseline gap-2">
-                  <span className="font-mono text-[12.5px] font-semibold text-[var(--i2-text)]">
+                <div className="flex items-baseline gap-2.5">
+                  <span
+                    className={`font-mono text-[12px] font-semibold ${
+                      active ? 'text-[#FF4F00]' : 'text-[#111111]'
+                    }`}
+                  >
                     {item.command}
                   </span>
-                  <span className="truncate text-[12.5px] font-medium text-[var(--i2-text)]">
+                  <span className="truncate text-[12.5px] font-medium text-[#111111]">
                     {isZh ? item.zhLabel : item.enLabel}
                   </span>
                 </div>
-                <p className="truncate text-[11.5px] text-[var(--i2-text-tertiary)]">
+                <p className="truncate text-[11.5px] text-[#6B6B68]">
                   {isZh ? item.zhDesc : item.enDesc}
                 </p>
               </div>
@@ -284,6 +287,6 @@ export const AiSlashCommandMenu: React.FC<{
           );
         })}
       </div>
-    </motion.div>
+    </div>
   );
 };

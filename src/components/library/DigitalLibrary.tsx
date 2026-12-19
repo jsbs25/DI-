@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import './industrial-library.css';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -239,14 +238,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     books: ExternalRecord[];
   }>>([]);
   const [rotatingBooks, setRotatingBooks] = useState<ExternalRecord[]>([]);
-  const [curatedCollections, setCuratedCollections] = useState<Array<{
-    id: string;
-    title: string;
-    subtitle: string;
-    description: string;
-    items: ExternalRecord[];
-  }>>([]);
-  const [activeCuratedTab, setActiveCuratedTab] = useState<string>('all');
   const [resourceCategory, setResourceCategory] = useState('全部');
   const [categoryBooks, setCategoryBooks] = useState<ExternalRecord[]>([]);
   const [openingExternalId, setOpeningExternalId] = useState<string | null>(null);
@@ -266,8 +257,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   }, [resourceCategory]);
 
   useEffect(() => {
-    // 2026-12-16：主页是个人书架，不再用策展/轮换/随机书填充。
-    if (true) return;
     let alive = true;
     const load = () => {
       fetch('/api/library/home-curated', { credentials: 'include' })
@@ -282,14 +271,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         .catch(() => {});
     };
     load();
-    fetch('/api/library/curated-gallery', { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (alive && Array.isArray(d?.collections)) {
-          setCuratedCollections(d.collections);
-        }
-      })
-      .catch(() => {});
     const timer = window.setInterval(load, 5 * 60 * 1000);
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
@@ -1238,9 +1219,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         return getProgress(b) > 0 || getLastUpdatedTs(b) > 0;
       }
       if (navSection === 'home') {
-        // 只有主动加入书架、或本人上传的书，才出现在图书馆主页。
-        const ownUpload = !!currentUser?.id && (b as any).ownerId === currentUser.id;
-        return shelfByBookId.has(b.id) || ownUpload;
+        return true;
       }
       // My Library filters
       if (shelfFilter === 'favorites') return isFavoriteBook(b.id);
@@ -1296,7 +1275,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     shelfByBookId,
     shelfFilter,
     sortBy,
-    currentUser?.id,
   ]);
 
   // Shelf view: same filtered books, mapped to cloth spines (ONE palettes).
@@ -1406,7 +1384,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           }}
           className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] transition-colors ${
             navSection === 'home'
-              ? 'bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517] font-medium'
+              ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
               : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
           }`}
         >
@@ -1440,7 +1418,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               }}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] transition-colors ${
                 active
-                  ? 'bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517] font-medium'
+                  ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
                   : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
               }`}
             >
@@ -1461,7 +1439,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           }}
           className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] transition-colors ${
             navSection === 'notes'
-              ? 'bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517] font-medium'
+              ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
               : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
           }`}
         >
@@ -1691,9 +1669,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             <button
               type="button"
               onClick={() => setNavSection('search')}
-              className="ind-search flex-1 min-w-0 min-h-[44px] px-3.5 flex items-center gap-2.5 text-[15px] text-[var(--i2-text-tertiary)] bg-[#F5F5F2] dark:bg-[var(--i2-fill-secondary)] text-start"
+              className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-2xl flex items-center gap-2.5 text-[15px] text-[var(--i2-text-tertiary)] bg-[#EFECE7] dark:bg-[var(--i2-fill-secondary)] text-start"
             >
-              <Search className="w-[17px] h-[17px] text-[#8A8F98] shrink-0" />
+              <Search className="w-[17px] h-[17px] text-[#868179] shrink-0" />
               <span className="truncate">{searchQuery || t.searchPlaceholder}</span>
             </button>
             <button
@@ -1701,8 +1679,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               onClick={() => setImportModalOpen(true)}
               aria-label={locale === 'en' ? 'Import PDF or EPUB file' : locale === 'ar' ? 'استيراد ملف PDF أو EPUB' : '外部导入 PDF / EPUB 文件'}
               title={locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入'}
-              style={{ color: '#FF4D1C' }}
-              className="ind-upload shrink-0 w-11 h-11 flex items-center justify-center bg-[#FF4D1C] text-white shadow-sm hover:opacity-95 active:scale-95 transition-all"
+              className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white shadow-sm hover:opacity-95 active:scale-95 transition-all"
             >
               <Upload className="w-[18px] h-[18px]" />
             </button>
@@ -1894,7 +1871,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                               </button>
                               <div dir={primaryRtl ? 'rtl' : 'ltr'} className="relative z-10 flex-1 min-w-0 flex flex-col justify-between text-center sm:text-start">
                                 <div>
-                                  <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#FF4D1C]">
+                                  <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9B5B2E]">
                                     {locale === 'en' ? 'Reading Now' : locale === 'ar' ? 'تقرأ الآن' : '正在阅读'}
                                   </div>
                                   <h2
@@ -1927,7 +1904,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                     </div>
                                     <div className="h-[3px] w-full rounded-full bg-black/[0.07] dark:bg-white/[0.10] overflow-hidden">
                                       <div
-                                        className="h-full rounded-full bg-[#FF4D1C] transition-[width] duration-300"
+                                        className="h-full rounded-full bg-[#9B5B2E] transition-[width] duration-300"
                                         style={{ width: `${Math.max(primaryPct > 0 ? 3 : 0, primaryPct)}%` }}
                                       />
                                     </div>
@@ -1936,7 +1913,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => openReader(primaryBook)}
-                                      className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-full text-[13px] font-medium bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517] hover:opacity-90 transition-opacity shadow-sm"
+                                      className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-full text-[13px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90 transition-opacity shadow-sm"
                                     >
                                       <BookOpen className="w-3.5 h-3.5" />
                                       {primaryPct > 0 ? t.continueBtn : t.startReading}
@@ -1968,7 +1945,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                     cy="18"
                                     r="14"
                                     fill="none"
-                                    stroke="#FF4D1C"
+                                    stroke="#9B5B2E"
                                     strokeWidth="3.2"
                                     strokeLinecap="round"
                                     strokeDasharray={2 * Math.PI * 14}
@@ -2039,7 +2016,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                       }}
                                       className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium transition-colors ${
                                         dailyGoal.goalMinutes === m
-                                          ? 'bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517]'
+                                          ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715]'
                                           : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                                       }`}
                                     >
@@ -2058,7 +2035,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                       cy="70"
                                       r="56"
                                       fill="none"
-                                      stroke="#FF4D1C"
+                                      stroke="#9B5B2E"
                                       strokeWidth="7.5"
                                       strokeLinecap="round"
                                       strokeDasharray={2 * Math.PI * 56}
@@ -2079,7 +2056,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                 <div className="space-y-2.5 text-start min-w-[96px]">
                                   <div>
                                     <div className="inline-flex items-center gap-1 text-[11px] text-[var(--i2-text-tertiary)]">
-                                      <Flame className="w-3 h-3 text-[#FF4D1C]" />
+                                      <Flame className="w-3 h-3 text-[#C26A3A]" />
                                       {locale === 'en' ? 'Streak' : locale === 'ar' ? 'السلسلة' : '连续阅读'}
                                     </div>
                                     <div className="text-[16px] font-semibold tabular-nums text-[var(--i2-text)]">
@@ -2104,7 +2081,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setNavSection('notes')}
-                                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#FF4D1C] hover:underline"
+                                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#9B5B2E] hover:underline"
                                   >
                                     <Highlighter className="w-3 h-3" />
                                     {hydratedNotes.length} {locale === 'en' ? 'notes' : locale === 'ar' ? 'ملاحظة' : '条笔记'}
@@ -2245,7 +2222,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         onClick={() => setShelfFilter(f.id)}
                         className={`px-3.5 py-1.5 rounded-full text-[12.5px] whitespace-nowrap transition-colors min-h-[34px] ${
                           shelfFilter === f.id
-                            ? 'bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517] font-medium'
+                            ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
                             : 'text-[var(--i2-text-secondary)] bg-[var(--i2-fill-secondary)]/70'
                         }`}
                       >
@@ -2320,7 +2297,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       <button
                         type="button"
                         onClick={() => setCreatingBooklist((v) => !v)}
-                        className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12.5px] font-medium bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517] hover:opacity-90"
+                        className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12.5px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>{locale === 'en' ? 'New Booklist' : locale === 'ar' ? 'قائمة جديدة' : '新建书单'}</span>
@@ -2365,7 +2342,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         className="w-full rounded-lg border border-[var(--i2-border)] bg-transparent px-3 py-1.5 text-[12.5px] outline-none"
                       />
                       <div className="flex items-center gap-2">
-                        <button type="submit" className="rounded-lg px-3 py-1 text-[12.5px] font-medium bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517]">
+                        <button type="submit" className="rounded-lg px-3 py-1 text-[12.5px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715]">
                           {locale === 'en' ? 'Create' : '创建'}
                         </button>
                         <button type="button" onClick={() => setCreatingBooklist(false)} className="rounded-lg px-3 py-1 text-[12.5px] text-[var(--i2-text-secondary)]">
@@ -2482,7 +2459,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </div>
                 ))}
               </div>
-            ) : filteredBooks.length === 0 && !(navSection === 'home' && !searchQuery.trim() && (categoryBooks.length > 0 || homeShelves.length > 0 || curatedCollections.length > 0 || rotatingBooks.length > 0)) ? (
+            ) : filteredBooks.length === 0 && !(navSection === 'home' && !searchQuery.trim() && (categoryBooks.length > 0 || homeShelves.length > 0 || rotatingBooks.length > 0)) ? (
               <div className="py-16 text-center max-w-sm mx-auto space-y-3">
                 <BookOpen className="w-8 h-8 mx-auto text-[var(--i2-text-quaternary)] dark:text-[var(--i2-text-secondary)]" />
                 <h3 className="text-[16px] font-medium">
@@ -2490,14 +2467,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     ? t.emptyHistoryTitle
                     : searchQuery.trim()
                       ? t.emptySearchTitle
-                      : navSection === 'home' ? '探索阿拉伯文藏书' : t.emptyShelfTitle}
+                      : t.emptyShelfTitle}
                 </h3>
                 <p className="text-[13px] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] leading-relaxed">
                   {navSection === 'history'
                     ? t.emptyHistoryDesc
                     : searchQuery.trim()
                       ? t.emptySearchDesc
-                      : navSection === 'home' ? '搜索并发现你的下一本书，加入书架后会出现在这里。' : t.emptyShelfDesc}
+                      : t.emptyShelfDesc}
                 </p>
               </div>
             ) : viewMode === 'shelf' && navSection !== 'history' ? (
@@ -2697,94 +2674,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       {locale === 'en' ? 'Loading complete books for this category…' : '该分类完整厚书正在同步中，可切换精选大厅或直接搜索。'}
                     </div>
                   )
-                ) : (homeShelves.length > 0 || curatedCollections.length > 0) ? (
-                  <div className="space-y-12">
-                    {curatedCollections.length > 0 && (
-                      <section className="space-y-7">
-                        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-black/[0.08] dark:border-white/[0.08] pb-3.5">
-                          <div>
-                            <p className="text-[11px] font-semibold tracking-[0.14em] uppercase text-[#7A756D] dark:text-[#9A948B]">
-                              {locale === 'en' ? 'CURATED REAL-COVER PURE LITERATURE' : locale === 'ar' ? 'مختارات الأدب العالمي بأغلفة حقيقية' : '严选高清实封纯文学典藏馆'}
-                            </p>
-                            <h2 className="text-[20px] font-bold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8] mt-1">
-                              {locale === 'en' ? 'Chinese · Arabic · Western Fine Editions' : locale === 'ar' ? 'الروائع الصينية والعربية والغربية' : '中 · 阿 · 欧美名家精装典藏'}
-                            </h2>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {[
-                              { id: 'all', label: locale === 'en' ? 'All' : locale === 'ar' ? 'الكل' : '全部精品' },
-                              { id: 'zh_literature', label: locale === 'en' ? 'Chinese Classics' : locale === 'ar' ? 'الأدب الصيني' : '中文经典' },
-                              { id: 'ar_literature', label: locale === 'en' ? 'Arabic Literature' : locale === 'ar' ? 'الأدب العربي' : '阿拉伯文学' },
-                              { id: 'western_classics', label: locale === 'en' ? 'Western Fine Editions' : locale === 'ar' ? 'الكلاسيكيات الغربية' : '欧美名著精装' },
-                            ].map((tab) => (
-                              <button
-                                key={tab.id}
-                                type="button"
-                                onClick={() => setActiveCuratedTab(tab.id)}
-                                className={`px-3 py-1 rounded-md text-[12px] font-medium border transition-colors ${
-                                  activeCuratedTab === tab.id
-                                    ? 'bg-[#1C1B19] text-white border-[#1C1B19] dark:bg-[#F2EFE8] dark:text-[#1C1B19] dark:border-[#F2EFE8]'
-                                    : 'bg-transparent text-[#6E6A63] border-black/[0.09] hover:text-[#1C1B19] dark:text-[#9A948B] dark:border-white/[0.10] dark:hover:text-[#F2EFE8]'
-                                }`}
-                              >
-                                {tab.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="space-y-10">
-                          {curatedCollections
-                            .filter((col) => activeCuratedTab === 'all' || col.id === activeCuratedTab)
-                            .map((col) => (
-                              <div key={col.id} className="space-y-4">
-                                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                  <h3 className="text-[16.5px] font-semibold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8]">
-                                    {col.title}
-                                  </h3>
-                                  <span className="text-[11.5px] tracking-wider uppercase text-[#8A8F98] dark:text-[#8E887E]">
-                                    {col.subtitle}
-                                  </span>
-                                </div>
-                                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-7 sm:gap-x-7 sm:gap-y-10">
-                                  {col.items.map((record) => (
-                                    <AppleGalleryBookCard
-                                      key={record.id}
-                                      title={record.title}
-                                      author={record.author}
-                                      coverImage={record.coverImage}
-                                      language={record.language}
-                                      pageCount={record.pageCount}
-                                      format={record.format}
-                                      sourceName={record.sourceName}
-                                      isOpening={openingExternalId === record.id}
-                                      isDownloading={cloudDownloadingIds.has(record.id)}
-                                      isInShelf={isRecordInShelf(record)}
-                                      locale={locale}
-                                      onOpen={() => {
-                                        void openExternalInReader(record).catch((err: any) => {
-                                          setExternalOpenNotice({
-                                            title: record.title,
-                                            message: err?.message || (locale === 'en' ? 'This book is temporarily unavailable. Please try again.' : '该图书暂时无法打开，请稍后再试。'),
-                                            officialUrl: record.officialUrl || record.sourceUrl,
-                                          });
-                                        });
-                                      }}
-                                      onCloudDownload={(e) => {
-                                        e.stopPropagation();
-                                        void handleCloudDownloadExternal(record);
-                                      }}
-                                      onInspect={(e) => {
-                                        e.stopPropagation();
-                                        handleInspectExternalRecord(record);
-                                      }}
-                                    />
-                                  ))}
-                                </div>
-                              </div>
-                            ))}
-                        </div>
-                      </section>
-                    )}
+                ) : homeShelves.length > 0 ? (
+                  <div className="space-y-11">
                     {homeShelves.map((shelf) => (
                       <section key={shelf.id} className="space-y-5">
                         <div className="flex items-end justify-between gap-4 border-b border-black/[0.07] dark:border-white/[0.08] pb-2.5">
@@ -2950,8 +2841,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* Drag-and-drop PDF / EPUB overlay across the library */}
       {libraryDropActive && (
         <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center bg-black/35 backdrop-blur-sm p-6">
-          <div className="rounded-3xl border-2 border-dashed border-[#FF4D1C] bg-[var(--i2-surface-elevated)]/95 px-10 py-8 text-center shadow-2xl">
-            <Upload className="w-8 h-8 mx-auto text-[#FF4D1C]" />
+          <div className="rounded-3xl border-2 border-dashed border-[#9B5B2E] bg-[var(--i2-surface-elevated)]/95 px-10 py-8 text-center shadow-2xl">
+            <Upload className="w-8 h-8 mx-auto text-[#9B5B2E]" />
             <p className="mt-3 text-[16px] font-semibold text-[var(--i2-text)]">
               {locale === 'en'
                 ? 'Drop PDF or EPUB files to add to your library'

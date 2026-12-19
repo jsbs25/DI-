@@ -172,8 +172,10 @@ pubmed: 'PubMed/PMC 是发现信息；开放获取全文走 Europe PMC 的官方
 };
 
 const KNOWN_SOURCES: LibrarySource[] = [
-'googlebooks', 'europeana', 'shamela', 'loc', 'hindawi', 'turath', 'islamhouse',
-]; // 2026-12-14 定版：不正规/论文类源已撤，AI 导入也打不开
+'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource',
+'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc', 'doaj',
+'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse',
+];
 
 // SSRF 安全下载：与 server.ts downloadOfficialPdfBuffer 逐字同口径（复制而非引用，
 // 避免改动 server.ts 既有函数；两处口径如需调整请同步）。

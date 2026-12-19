@@ -426,7 +426,6 @@ function selectBestPdfFilename(files: any[]): string | null {
 }
 
 export async function resolveBestArchivePdfFile(identifier: string): Promise<string | null> {
-  if (true as boolean) return null; // 2026-12-14 定版：Internet Archive 已撤
   const id = String(identifier || '').trim();
   if (!/^[A-Za-z0-9._-]+$/.test(id)) return null;
   if (resolvedIaPdfFileCache.has(id)) {
@@ -466,7 +465,6 @@ async function fetchArchivePdfCandidates(
   forcedLang?: 'ar' | 'zh' | 'en',
   dailyThemeTag?: string
 ): Promise<DailyCuratedBookItem[]> {
-  if (true as boolean) return []; // 2026-12-14 定版：Internet Archive 已撤，策展只用馆内已有书目
   try {
     const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(fullQuery)}&fl[]=identifier,title,creator,year,language,description,subject,collection&sort[]=${encodeURIComponent(sortMode)}&rows=${Math.min(80, rows)}&page=${Math.max(1, page)}&output=json`;
     const res = await fetch(url, {
@@ -1090,7 +1088,6 @@ const CLASSICAL_COVER_QUERY_ALIASES: Array<[RegExp, string]> = [
 ];
 
 export async function resolveRealBookCoverUrl(title: string, author?: string): Promise<string> {
-  if (true as boolean) return ''; // 2026-12-14 定版：封面补全不再查 Internet Archive / Open Library
   const cleanTitle = String(title || '')
     .replace(/[《》「」『』]/g, '')
     .split(/[·|｜]/)[0]

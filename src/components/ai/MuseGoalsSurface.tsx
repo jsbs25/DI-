@@ -14,7 +14,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Sparkles,
   Square,
   Target,
   Trash2,
@@ -633,7 +632,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
                   disabled={!orchGoal.trim() || runningOrch}
                   className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--i2-gray-900)] px-4 text-[12.5px] font-medium text-white disabled:opacity-40 cursor-pointer"
                 >
-                  {runningOrch ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  {runningOrch ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Activity className="h-3.5 w-3.5" />}
                   <span>{runningOrch ? (isZh ? '多智能体协同中…' : 'Orchestrating…') : isZh ? '启动多智能体协作' : 'Run Multi-Agent'}</span>
                 </button>
               </div>

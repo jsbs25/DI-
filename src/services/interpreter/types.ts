@@ -9,7 +9,27 @@ export type InterpreterMode =
   | 'live_call'
   | 'language_learning';
 
-export type PdfLayoutType = 'vertical' | 'reverse_vertical' | 'parallel' | 'multilingual';
+export type PdfLayoutType =
+  | 'vertical'
+  | 'reverse_vertical'
+  | 'parallel'
+  | 'multilingual'
+  | 'executive_minutes'
+  | 'clean_transcript';
+
+export type CompanionRoomMode = 'pair_bidirectional' | 'broadcast_multilingual';
+
+export type InterpreterBookmarkKind = 'highlight' | 'action' | 'question';
+
+export interface InterpreterBookmark {
+  id: string;
+  sessionId: string;
+  segmentId: string | null;
+  timestampMs: number;
+  kind: InterpreterBookmarkKind;
+  note: string;
+  createdAt: string;
+}
 
 export type AudioPlaybackMode = 'translated_only' | 'ducking';
 export type InterpreterTone = 'natural' | 'formal' | 'casual';
@@ -76,9 +96,8 @@ export interface InterpreterCapabilitiesResponse {
     tripped: boolean;
     reason: string | null;
     message: string | null;
-    /** null = 不限次。 */
-    capUsd: number | null;
-    remainingUsd: number | null;
+    capUsd: number;
+    remainingUsd: number;
     sessionMinutesLimit: number;
     ipDailyMinutesLimit: number;
   };
@@ -211,11 +230,14 @@ export interface AudioControlState {
 }
 
 export type PipelineVersion = 'legacy' | 'v2' | 'v3';
+export type EngineRolloutMode = 'legacy' | 'shadow' | 'v3';
+export type SubtitleLifecycleState = 'PROVISIONAL' | 'STABLE' | 'FINAL';
 
 export type SegmentProcessingState = 'listening' | 'recognizing' | 'translating' | 'finalized';
 
 export interface LivePartialState {
   segmentId: string;
+  sessionEpoch?: number;
   sequenceNumber?: number;
   version?: number;
   channel: 'A' | 'B';
@@ -224,7 +246,12 @@ export interface LivePartialState {
   sourceLanguage?: string;
   sourceText: string;
   translatedText: string;
+  stableSourcePrefix?: string;
+  stableTranslatedPrefix?: string;
   targetLanguage: string;
+  subtitleState?: SubtitleLifecycleState;
+  detectedDialect?: string;
+  glossaryHits?: InterpreterGlossaryEntry[];
   state?: SegmentProcessingState;
   isFinalized?: boolean;
   isRevision?: boolean;
@@ -236,6 +263,7 @@ export interface LivePartialState {
 
 export interface ReconciledTranscriptSegment {
   segmentId: string;
+  sessionEpoch?: number;
   sequenceNumber: number;
   version: number;
   channel: 'A' | 'B';
@@ -248,6 +276,9 @@ export interface ReconciledTranscriptSegment {
   translatedText: string;
   stableSourcePrefix?: string;
   stableTranslatedPrefix?: string;
+  subtitleState?: SubtitleLifecycleState;
+  detectedDialect?: string;
+  glossaryHits?: InterpreterGlossaryEntry[];
   state: SegmentProcessingState;
   startMs: number;
   endMs: number;

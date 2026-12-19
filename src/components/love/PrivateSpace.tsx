@@ -47,7 +47,7 @@ export const PrivateSpace: React.FC<PrivateSpaceProps> = ({
   );
 
   return (
-    <div className="one-industrial-private-space fixed inset-0 z-[85] overflow-y-auto bg-[var(--color-one-bg)]" role="dialog" aria-label={isZh ? '私人空间' : 'Private Space'}>
+    <div className="fixed inset-0 z-[85] overflow-y-auto bg-[var(--color-one-bg)]" role="dialog" aria-label={isZh ? '私人空间' : 'Private Space'}>
       <div className="mx-auto w-full max-w-lg px-4 pt-[calc(var(--one-safe-top)+1rem)] pb-[calc(2rem+var(--one-safe-bottom))]">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">

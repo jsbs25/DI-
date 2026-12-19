@@ -219,17 +219,6 @@ export async function openPdfDocInWorker(params: {
   );
 }
 
-export interface WorkerRenderTileResult {
-  bitmap: ImageBitmap;
-  clipX: number;
-  clipY: number;
-  w: number;
-  h: number;
-  dpr: number;
-  pageW: number;
-  pageH: number;
-}
-
 export async function renderPdfPageInWorker(params: {
   docId: string;
   pageNumber: number;
@@ -237,19 +226,6 @@ export async function renderPdfPageInWorker(params: {
   dpr: number;
 }): Promise<WorkerRenderPageResult> {
   return callWorker<WorkerRenderPageResult>('renderPage', params, { timeoutMs: 30000 });
-}
-
-export async function renderPdfTileInWorker(params: {
-  docId: string;
-  pageNumber: number;
-  scale: number;
-  dpr: number;
-  clipX: number;
-  clipY: number;
-  clipW: number;
-  clipH: number;
-}): Promise<WorkerRenderTileResult> {
-  return callWorker<WorkerRenderTileResult>('renderTile', params, { timeoutMs: 30000 });
 }
 
 export async function renderPdfPageJpegInWorker(params: {

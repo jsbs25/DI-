@@ -5,11 +5,10 @@
  * OpenAI Realtime $0.034/分钟、兜底转写 $0.006/分钟，此前游客用量
  * 不记账、Boss 成本数字对游客消费完全失明，一天可烧的上限是无限。
  *
- * 本模块只管「付费音频路」的成本敞口。2026-12-16 用户定版游客不限次：
- *  - 每日游客付费总额默认不限（INTERPRETER_GUEST_DAILY_CAP_USD 可显式设上限）
- *  - 单会话游客付费分钟默认不限（0=不限，INTERPRETER_GUEST_SESSION_MINUTES）
- *  - 单 IP 每日游客付费分钟默认不限（0=不限，INTERPRETER_GUEST_IP_DAILY_MINUTES）
- * Boss 手动熔断与改上限功能保留；旧的 DB 上限覆盖由 db.ts 一次性清除。
+ * 本模块只管「付费音频路」的成本敞口：
+ *  - 每日游客付费总额上限默认 $2/天（INTERPRETER_GUEST_DAILY_CAP_USD）
+ *  - 单会话游客付费分钟上限默认 10 分钟（INTERPRETER_GUEST_SESSION_MINUTES）
+ *  - 单 IP 每日游客付费分钟上限默认 30 分钟（INTERPRETER_GUEST_IP_DAILY_MINUTES）
  * 超限只降级到免费文字翻译（gtx + dict-chrome-ex 竞速路，不限次），
  * 不切断打字翻译、不给游客建档案：IP 与会话计数只放进程内存、当日清零，
  * 落盘的只有当日聚合（日期/分钟/美元，无用户 id、无 IP、无会话 id）。
@@ -54,13 +53,12 @@ export interface GuestBreakerCheck {
 
 export interface GuestBreakerSnapshot {
   date: string;
-  /** null = 不限次（2026-12-16 定版默认）。 */
-  capUsd: number | null;
+  capUsd: number;
   bonusUsd: number;
-  effectiveCapUsd: number | null;
+  effectiveCapUsd: number;
   todayMinutes: number;
   todayCostUsd: number;
-  remainingUsd: number | null;
+  remainingUsd: number;
   tripped: boolean;
   tripReason: GuestBreakerReason | null;
   manualTripped: boolean;
@@ -110,11 +108,11 @@ export class GuestBreaker {
     now?: () => number;
   }) {
     this.now = opts?.now ?? (() => Date.now());
-    this.envCapUsd = opts?.capUsd ?? envNumber('INTERPRETER_GUEST_DAILY_CAP_USD', Number.POSITIVE_INFINITY);
+    this.envCapUsd = opts?.capUsd ?? envNumber('INTERPRETER_GUEST_DAILY_CAP_USD', 2);
     this.sessionMinutesLimit =
-      opts?.sessionMinutes ?? envNumber('INTERPRETER_GUEST_SESSION_MINUTES', 0);
+      opts?.sessionMinutes ?? envNumber('INTERPRETER_GUEST_SESSION_MINUTES', 10);
     this.ipDailyMinutesLimit =
-      opts?.ipDailyMinutes ?? envNumber('INTERPRETER_GUEST_IP_DAILY_MINUTES', 0);
+      opts?.ipDailyMinutes ?? envNumber('INTERPRETER_GUEST_IP_DAILY_MINUTES', 30);
     this.date = utcDateKey(this.now());
   }
 
@@ -263,14 +261,12 @@ export class GuestBreaker {
     const globalCheck = this.checkGuest();
     return {
       date: this.date,
-      capUsd: Number.isFinite(this.capUsd) ? this.capUsd : null,
+      capUsd: this.capUsd,
       bonusUsd: Number(this.bonusUsd.toFixed(6)),
-      effectiveCapUsd: Number.isFinite(this.effectiveCapUsd())
-        ? Number(this.effectiveCapUsd().toFixed(6))
-        : null,
+      effectiveCapUsd: Number(this.effectiveCapUsd().toFixed(6)),
       todayMinutes: Number(this.todayMinutes.toFixed(4)),
       todayCostUsd: Number(this.todayCostUsd.toFixed(6)),
-      remainingUsd: Number.isFinite(this.remainingUsd()) ? this.remainingUsd() : null,
+      remainingUsd: this.remainingUsd(),
       tripped: !globalCheck.allowed,
       tripReason: globalCheck.reason ?? null,
       manualTripped: this.manualTripped,

@@ -21,7 +21,25 @@ export type InterpreterMode =
 
 export type InterpreterSessionStatus = 'created' | 'active' | 'paused' | 'ended' | 'error';
 
-export type PdfLayoutType = 'vertical' | 'reverse_vertical' | 'parallel' | 'multilingual';
+export type PdfLayoutType =
+  | 'vertical'
+  | 'reverse_vertical'
+  | 'parallel'
+  | 'multilingual'
+  | 'executive_minutes'
+  | 'clean_transcript';
+
+export type InterpreterBookmarkKind = 'highlight' | 'action' | 'question';
+
+export interface InterpreterBookmarkRow {
+  id: string;
+  sessionId: string;
+  segmentId: string | null;
+  timestampMs: number;
+  kind: InterpreterBookmarkKind;
+  note: string;
+  createdAt: string;
+}
 
 export interface InterpreterSessionRow {
   id: string;
@@ -129,18 +147,6 @@ export interface InterpreterDocumentRow {
   byteSize: number;
   pageCount: number;
   storageRelPath: string;
-  createdAt: string;
-}
-
-export type InterpreterBookmarkKind = 'highlight' | 'question' | 'action';
-
-export interface InterpreterBookmarkRow {
-  id: string;
-  sessionId: string;
-  segmentId: string | null;
-  kind: InterpreterBookmarkKind;
-  timestampMs: number;
-  note: string;
   createdAt: string;
 }
 
@@ -397,16 +403,7 @@ class InterpreterDatabase {
   /** F6：重启恢复当日游客聚合 + Boss 上限覆盖（聚合表无 IP/会话明细）。 */
   private loadGuestBreakerState(): void {
     try {
-      // 2026-12-16 用户定版游客不限次：一次性清除旧的 Boss 上限覆盖，
-      // 之后 Boss 再设上限照常生效（标记保证只清一次）。
-      let capRaw = this.getAdminSetting('guest_breaker_cap_usd');
-      if (this.getAdminSetting('guest_breaker_unlimited_20261216') !== '1') {
-        this.setAdminSetting('guest_breaker_unlimited_20261216', '1');
-        this.setAdminSetting('guest_breaker_cap_usd', '');
-        capRaw = null;
-      } else if (capRaw === '') {
-        capRaw = null;
-      }
+      const capRaw = this.getAdminSetting('guest_breaker_cap_usd');
       const today = new Date().toISOString().slice(0, 10);
       const row = this.db
         .prepare(`SELECT * FROM interpreter_guest_daily_cost WHERE date = ?`)
@@ -743,6 +740,17 @@ class InterpreterDatabase {
       );
       CREATE INDEX IF NOT EXISTS idx_interp_docs_session ON interpreter_documents(session_id, created_at DESC);
 
+      CREATE TABLE IF NOT EXISTS interpreter_bookmarks (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES interpreter_sessions(id) ON DELETE CASCADE,
+        segment_id TEXT,
+        timestamp_ms INTEGER NOT NULL DEFAULT 0,
+        kind TEXT NOT NULL DEFAULT 'highlight',
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_interp_bookmarks_session ON interpreter_bookmarks(session_id, timestamp_ms ASC);
+
       CREATE TABLE IF NOT EXISTS interpreter_usage (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
@@ -787,17 +795,6 @@ class InterpreterDatabase {
         value TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
-
-      CREATE TABLE IF NOT EXISTS interpreter_bookmarks (
-        id TEXT PRIMARY KEY,
-        session_id TEXT NOT NULL REFERENCES interpreter_sessions(id) ON DELETE CASCADE,
-        segment_id TEXT,
-        kind TEXT NOT NULL DEFAULT 'highlight',
-        timestamp_ms INTEGER NOT NULL DEFAULT 0,
-        note TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_interp_bookmarks_session ON interpreter_bookmarks(session_id, timestamp_ms ASC);
 
       CREATE TABLE IF NOT EXISTS interpreter_quality_reports (
         id TEXT PRIMARY KEY,
@@ -1419,60 +1416,6 @@ class InterpreterDatabase {
       provider: r.provider,
       confidence: r.confidence !== null && r.confidence !== undefined ? Number(r.confidence) : null,
       recordingId: r.recording_id || null,
-      createdAt: r.created_at,
-    }));
-  }
-
-  public addBookmark(input: {
-    sessionId: string;
-    segmentId?: string | null;
-    kind?: string;
-    timestampMs?: number;
-    note?: string;
-  }): InterpreterBookmarkRow {
-    const cleanSession = assertSafeId(input.sessionId, 'sessionId');
-    const kind: InterpreterBookmarkKind =
-      input.kind === 'question' || input.kind === 'action' ? input.kind : 'highlight';
-    const row: InterpreterBookmarkRow = {
-      id: `bm_${crypto.randomBytes(9).toString('hex')}`,
-      sessionId: cleanSession,
-      segmentId: input.segmentId ? String(input.segmentId).slice(0, 80) : null,
-      kind,
-      timestampMs: Math.max(0, Math.round(Number(input.timestampMs || 0))),
-      note: String(input.note || '').slice(0, 500),
-      createdAt: new Date().toISOString(),
-    };
-    // 游客书签只放内存，与游客会话/片段同口径。
-    if (this.guestSessions.has(cleanSession)) {
-      const list = this.guestBookmarks.get(cleanSession) || [];
-      list.push(row);
-      this.guestBookmarks.set(cleanSession, list.slice(-500));
-      return { ...row };
-    }
-    this.db
-      .prepare(
-        `INSERT INTO interpreter_bookmarks (id, session_id, segment_id, kind, timestamp_ms, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(row.id, row.sessionId, row.segmentId, row.kind, row.timestampMs, row.note, row.createdAt);
-    return { ...row };
-  }
-
-  public listBookmarks(sessionId: string): InterpreterBookmarkRow[] {
-    const clean = assertSafeId(sessionId, 'sessionId');
-    const mem = this.guestBookmarks.get(clean);
-    if (mem) return mem.map((b) => ({ ...b }));
-    if (this.guestSessions.has(clean)) return [];
-    const rows = this.db
-      .prepare(`SELECT * FROM interpreter_bookmarks WHERE session_id = ? ORDER BY timestamp_ms ASC, created_at ASC`)
-      .all(clean) as any[];
-    return rows.map((r) => ({
-      id: r.id,
-      sessionId: r.session_id,
-      segmentId: r.segment_id || null,
-      kind: r.kind === 'question' || r.kind === 'action' ? r.kind : 'highlight',
-      timestampMs: Number(r.timestamp_ms || 0),
-      note: String(r.note || ''),
       createdAt: r.created_at,
     }));
   }
@@ -2391,6 +2334,77 @@ class InterpreterDatabase {
       latencyBreakdown: byMetric,
       dailyTrend,
     };
+  }
+
+  public addBookmark(input: {
+    sessionId: string;
+    segmentId?: string | null;
+    timestampMs?: number;
+    kind?: InterpreterBookmarkKind;
+    note?: string;
+  }): InterpreterBookmarkRow {
+    const cleanSessionId = assertSafeId(input.sessionId, 'sessionId');
+    const kind: InterpreterBookmarkKind =
+      input.kind === 'action' || input.kind === 'question' ? input.kind : 'highlight';
+    const row: InterpreterBookmarkRow = {
+      id: `bm_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
+      sessionId: cleanSessionId,
+      segmentId: input.segmentId ? String(input.segmentId).slice(0, 80) : null,
+      timestampMs: Math.max(0, Math.round(Number(input.timestampMs || 0))),
+      kind,
+      note: String(input.note || '').trim().slice(0, 240),
+      createdAt: new Date().toISOString(),
+    };
+    if (this.guestSessions.has(cleanSessionId)) {
+      const list = this.guestBookmarks.get(cleanSessionId) || [];
+      list.push(row);
+      this.guestBookmarks.set(cleanSessionId, list);
+      return row;
+    }
+    this.db
+      .prepare(
+        `INSERT INTO interpreter_bookmarks (id, session_id, segment_id, timestamp_ms, kind, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(row.id, row.sessionId, row.segmentId, row.timestampMs, row.kind, row.note, row.createdAt);
+    return row;
+  }
+
+  public listBookmarks(sessionId: string): InterpreterBookmarkRow[] {
+    const cleanSessionId = assertSafeId(sessionId, 'sessionId');
+    if (this.guestSessions.has(cleanSessionId)) {
+      return [...(this.guestBookmarks.get(cleanSessionId) || [])].sort((a, b) => a.timestampMs - b.timestampMs);
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT id, session_id, segment_id, timestamp_ms, kind, note, created_at
+         FROM interpreter_bookmarks WHERE session_id = ? ORDER BY timestamp_ms ASC, created_at ASC`,
+      )
+      .all(cleanSessionId) as any[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      sessionId: String(r.session_id),
+      segmentId: r.segment_id ? String(r.segment_id) : null,
+      timestampMs: Number(r.timestamp_ms || 0),
+      kind: r.kind === 'action' || r.kind === 'question' ? r.kind : 'highlight',
+      note: String(r.note || ''),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  public deleteBookmark(sessionId: string, bookmarkId: string): boolean {
+    const cleanSessionId = assertSafeId(sessionId, 'sessionId');
+    const cleanId = assertSafeId(bookmarkId, 'bookmarkId');
+    if (this.guestSessions.has(cleanSessionId)) {
+      const list = this.guestBookmarks.get(cleanSessionId) || [];
+      const next = list.filter((b) => b.id !== cleanId);
+      this.guestBookmarks.set(cleanSessionId, next);
+      return next.length !== list.length;
+    }
+    const info = this.db
+      .prepare(`DELETE FROM interpreter_bookmarks WHERE id = ? AND session_id = ?`)
+      .run(cleanId, cleanSessionId);
+    return Number(info.changes || 0) > 0;
   }
 }
 

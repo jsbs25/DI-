@@ -42,11 +42,11 @@ interface AdminInterpreterMetrics {
 interface GuestBreakerAdminState {
   guestBreaker: {
     date: string;
-    capUsd: number | null;
-    effectiveCapUsd: number | null;
+    capUsd: number;
+    effectiveCapUsd: number;
     todayMinutes: number;
     todayCostUsd: number;
-    remainingUsd: number | null;
+    remainingUsd: number;
     tripped: boolean;
     tripReason: string | null;
     manualTripped: boolean;
@@ -90,7 +90,7 @@ export const BossInterpreterObservabilityPanel: React.FC<Props> = ({ isZh, isLig
       const bJson = await bRes.json().catch(() => null);
       if (bRes.ok && bJson?.guestBreaker) {
         setBreaker(bJson);
-        setCapInput(bJson.guestBreaker.capUsd === null ? '' : String(bJson.guestBreaker.capUsd));
+        setCapInput(String(bJson.guestBreaker.capUsd));
       }
     } catch (err: any) {
       setError(String(err?.message || 'Failed to load interpreter telemetry.'));
@@ -116,7 +116,7 @@ export const BossInterpreterObservabilityPanel: React.FC<Props> = ({ isZh, isLig
         const json = await res.json().catch(() => null);
         if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
         setBreaker(json);
-        setCapInput(json.guestBreaker.capUsd === null ? '' : String(json.guestBreaker.capUsd));
+        setCapInput(String(json.guestBreaker.capUsd));
       } catch (err: any) {
         setError(String(err?.message || '操作失败'));
       } finally {
@@ -278,14 +278,14 @@ export const BossInterpreterObservabilityPanel: React.FC<Props> = ({ isZh, isLig
                   <div className={`mt-0.5 text-base font-semibold ${headingClass}`}>
                     ${breaker.guestBreaker.todayCostUsd.toFixed(4)}
                     <span className={`ml-1 text-xs font-normal ${mutedClass}`}>
-                      / {breaker.guestBreaker.effectiveCapUsd === null ? '不限' : `$${breaker.guestBreaker.effectiveCapUsd.toFixed(2)}`} · {breaker.guestBreaker.todayMinutes.toFixed(1)} 分钟
+                      / ${breaker.guestBreaker.effectiveCapUsd.toFixed(2)} · {breaker.guestBreaker.todayMinutes.toFixed(1)} 分钟
                     </span>
                   </div>
                 </div>
                 <div>
                   <div className={mutedClass}>剩余额度</div>
                   <div className={`mt-0.5 text-base font-semibold ${headingClass}`}>
-                    {breaker.guestBreaker.remainingUsd === null ? '不限次' : `$${breaker.guestBreaker.remainingUsd.toFixed(4)}`}
+                    ${breaker.guestBreaker.remainingUsd.toFixed(4)}
                   </div>
                 </div>
                 <div>
@@ -304,8 +304,8 @@ export const BossInterpreterObservabilityPanel: React.FC<Props> = ({ isZh, isLig
                 </div>
               </div>
               <p className={`mt-2 text-[11px] ${mutedClass}`}>
-                单会话上限 {breaker.guestBreaker.sessionMinutesLimit || '不限'} 分钟 · 单 IP 上限{' '}
-                {breaker.guestBreaker.ipDailyMinutesLimit || '不限'} 分钟/天 · 游客默认不限次，手动熔断后只降级免费文字翻译。
+                单会话上限 {breaker.guestBreaker.sessionMinutesLimit} 分钟 · 单 IP 上限{' '}
+                {breaker.guestBreaker.ipDailyMinutesLimit} 分钟/天 · 超限只降级免费文字翻译，不限次。
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                 <label className={mutedClass}>每日上限 $</label>

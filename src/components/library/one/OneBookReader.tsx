@@ -33,7 +33,7 @@ import {
 
 const READER_UI_SANS_FONT =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
-const TTS_RATE_OPTIONS = [0.85, 1.0, 1.15, 1.25, 1.5] as const;
+const TTS_RATE_OPTIONS = [0.8, 1.0, 1.25, 1.5, 2.0] as const;
 const TTS_SLEEP_OPTIONS = [0, 15, 30, 60] as const;
 import type {
   Book,
@@ -45,16 +45,12 @@ import type {
   Language,
 } from '../../../types/index.ts';
 import {
-  getLibraryVoiceGender,
   prefetchExpressiveSpeech,
   primeExpressiveAudio,
-  setLibraryVoiceGender,
   speakExpressively,
   splitTextForExpressiveSpeech,
   stopExpressiveSpeech,
   stripFigureTokensForSpeech,
-  subscribeLibraryVoiceGender,
-  type LibraryVoiceGender,
 } from '../../../utils/expressiveSpeech.ts';
 import { containsArabic, normalizeArabicProse } from '../../../utils/arabicTextNormalize.ts';
 import { extractEpubUrlToChapters } from '../../../utils/epubTextExtractor.ts';
@@ -391,27 +387,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const [lightboxFigure, setLightboxFigure] = useState<EpubFigurePayload | null>(null);
   const [ttsSleepMinutes, setTtsSleepMinutes] = useState<number>(0);
   const [ttsSleepRemainingSec, setTtsSleepRemainingSec] = useState<number>(0);
-  const [ttsVoiceGender, setTtsVoiceGender] = useState<LibraryVoiceGender>(() => getLibraryVoiceGender());
-  const [ttsTapParagraphMode, setTtsTapParagraphMode] = useState<boolean>(true);
   const ttsActiveRef = useRef<boolean>(false);
   const ttsAutoContinueRef = useRef<boolean>(false);
   const ttsChunksRef = useRef<Array<{ text: string; segIndex: number }>>([]);
   const ttsRateRef = useRef<number>(ttsRate);
-  const ttsVoiceGenderRef = useRef<LibraryVoiceGender>(ttsVoiceGender);
-  const pendingChapterAutoReadRef = useRef<number | null>(null);
   useEffect(() => {
     ttsRateRef.current = ttsRate;
     try { window.localStorage.setItem('one_reader_tts_rate', String(ttsRate)); } catch {}
   }, [ttsRate]);
-  useEffect(() => {
-    ttsVoiceGenderRef.current = ttsVoiceGender;
-  }, [ttsVoiceGender]);
-  useEffect(() => {
-    return subscribeLibraryVoiceGender((next) => {
-      setTtsVoiceGender(next);
-      ttsVoiceGenderRef.current = next;
-    });
-  }, []);
 
   const activeReaderLocationRef = useRef<BookReadingPosition | null>(initialLocator || null);
   const activeReaderAdapterRef = useRef<ReaderAdapterInstance | null>(null);
@@ -1236,8 +1219,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       for (const blk of blocks) {
         const clean = stripFigureTokensForSpeech(blk.text);
         if (!clean) continue;
-        // Shorter opening slice guarantees near-instant first audio playback
-        const maxLen = result.length === 0 ? 44 : 115;
+        const maxLen = result.length === 0 ? 96 : 135;
         const parts = splitTextForExpressiveSpeech(clean, maxLen);
         for (const p of parts) {
           if (p.trim()) result.push({ text: p.trim(), segIndex: blk.segIndex });
@@ -1248,25 +1230,16 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     []
   );
 
-  const getActiveTtsBlocks = useCallback(
-    (startSegIndex?: number): Array<{ segIndex: number; text: string }> => {
-      if (layoutMode === 'paged' && activePage) {
-        return activePage.blocks.map((b) => ({ segIndex: b.segIndex, text: b.text }));
-      }
-      const list = currentChapterSegments.map((s) => ({ segIndex: s.index, text: s.text }));
-      if (typeof startSegIndex === 'number') {
-        const idx = list.findIndex((s) => s.segIndex === startSegIndex);
-        if (idx >= 0) return list.slice(idx);
-      }
-      return list;
-    },
-    [activePage, currentChapterSegments, layoutMode]
-  );
+  const getActiveTtsBlocks = useCallback((): Array<{ segIndex: number; text: string }> => {
+    if (layoutMode === 'paged' && activePage) {
+      return activePage.blocks.map((b) => ({ segIndex: b.segIndex, text: b.text }));
+    }
+    return currentChapterSegments.slice(0, 24).map((s) => ({ segIndex: s.index, text: s.text }));
+  }, [activePage, currentChapterSegments, layoutMode]);
 
   const stopReadAloud = useCallback((closeBar = false) => {
     ttsActiveRef.current = false;
     ttsAutoContinueRef.current = false;
-    pendingChapterAutoReadRef.current = null;
     stopExpressiveSpeech();
     setTtsLoading(false);
     setTtsPlaying(false);
@@ -1281,6 +1254,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
   const nextPagePrefetchRef = useRef<() => void>(() => {});
   const autoAdvancePageRef = useRef<() => boolean>(() => false);
+
   useEffect(() => {
     nextPagePrefetchRef.current = () => {
       if (layoutMode !== 'paged') return;
@@ -1294,8 +1268,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           text: upcomingChunks[0].text,
           lang: book.language || locale,
           module: 'library',
-          emotion: 'gentle',
-          voiceGender: ttsVoiceGenderRef.current,
+          emotion: 'storyteller',
         });
       }
     };
@@ -1311,7 +1284,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   }, [book.language, buildPageTtsChunks, chapterPages, currentChapterIndex, layoutMode, locale, outline.length, safePageIndex, turnNext]);
 
   const speakChunkAt = useCallback(
-    (chunks: Array<{ text: string; segIndex: number }>, startIdx: number, genderOverride?: LibraryVoiceGender) => {
+    (chunks: Array<{ text: string; segIndex: number }>, startIdx: number) => {
       if (!chunks.length || startIdx < 0 || startIdx >= chunks.length) {
         stopReadAloud(false);
         return;
@@ -1325,7 +1298,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       setTtsPlaying(false);
       setTtsBarOpen(true);
 
-      const runIdx = (idx: number, activeGender: LibraryVoiceGender) => {
+      const runIdx = (idx: number) => {
         if (!ttsActiveRef.current) return;
         if (idx >= chunks.length) {
           if (autoAdvancePageRef.current()) {
@@ -1351,25 +1324,20 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           text: entry.text,
           lang: book.language || locale,
           module: 'library',
-          emotion: 'gentle',
-          voiceGender: activeGender,
+          emotion: 'storyteller',
           rate: ttsRateRef.current,
           onStart: () => {
             if (!ttsActiveRef.current) return;
             setTtsLoading(false);
             setTtsPlaying(true);
-            // Warm the next 2 sentences in parallel for gapless human narration
-            for (const lookahead of [idx + 1, idx + 2]) {
-              const upcoming = chunks[lookahead];
-              if (upcoming) {
-                void prefetchExpressiveSpeech({
-                  text: upcoming.text,
-                  lang: book.language || locale,
-                  module: 'library',
-                  emotion: 'gentle',
-                  voiceGender: ttsVoiceGenderRef.current,
-                });
-              }
+            const nextChunk = chunks[idx + 1];
+            if (nextChunk) {
+              void prefetchExpressiveSpeech({
+                text: nextChunk.text,
+                lang: book.language || locale,
+                module: 'library',
+                emotion: 'storyteller',
+              });
             }
             if (idx >= chunks.length - 2) {
               nextPagePrefetchRef.current();
@@ -1378,7 +1346,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           onEnd: () => {
             if (ttsActiveRef.current) {
               setTtsPlaying(false);
-              runIdx(idx + 1, ttsVoiceGenderRef.current);
+              runIdx(idx + 1);
             }
           },
           onError: () => {
@@ -1390,7 +1358,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           },
         });
       };
-      runIdx(startIdx, genderOverride || ttsVoiceGenderRef.current);
+      runIdx(startIdx);
     },
     [book.language, locale, stopReadAloud]
   );
@@ -1402,7 +1370,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     const chunks = buildPageTtsChunks(blocks);
     const first = chunks[0]?.text;
     if (!first) return;
-    const key = `${book.id}:${currentChapterIndex}:${safePageIndex}:${ttsVoiceGender}:${first.slice(0, 32)}`;
+    const key = `${book.id}:${currentChapterIndex}:${safePageIndex}:${first.slice(0, 32)}`;
     if (prewarmKeyRef.current === key) return;
     const timer = window.setTimeout(() => {
       prewarmKeyRef.current = key;
@@ -1410,32 +1378,11 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         text: first,
         lang: book.language || locale,
         module: 'library',
-        emotion: 'gentle',
-        voiceGender: ttsVoiceGender,
+        emotion: 'storyteller',
       });
-      if (chunks[1]?.text) {
-        void prefetchExpressiveSpeech({
-          text: chunks[1].text,
-          lang: book.language || locale,
-          module: 'library',
-          emotion: 'gentle',
-          voiceGender: ttsVoiceGender,
-        });
-      }
-    }, 80);
+    }, 260);
     return () => window.clearTimeout(timer);
-  }, [book.id, book.language, buildPageTtsChunks, currentChapterIndex, getActiveTtsBlocks, loadingContent, locale, safePageIndex, ttsLoading, ttsPlaying, ttsVoiceGender]);
-
-  // Handle direct "Read from this chapter" launched from TOC drawer
-  useEffect(() => {
-    if (loadingContent || pendingChapterAutoReadRef.current === null) return;
-    if (pendingChapterAutoReadRef.current !== currentChapterIndex) return;
-    const blocks = getActiveTtsBlocks();
-    const chunks = buildPageTtsChunks(blocks);
-    if (chunks.length === 0) return;
-    pendingChapterAutoReadRef.current = null;
-    speakChunkAt(chunks, 0);
-  }, [buildPageTtsChunks, currentChapterIndex, getActiveTtsBlocks, loadingContent, speakChunkAt]);
+  }, [book.id, book.language, buildPageTtsChunks, currentChapterIndex, getActiveTtsBlocks, loadingContent, locale, safePageIndex, ttsLoading, ttsPlaying]);
 
   const lastAutoPageKeyRef = useRef<string>('');
   useEffect(() => {
@@ -1461,7 +1408,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       if (ttsActiveRef.current) {
         speakChunkAt(chunks, 0);
       }
-    }, 120);
+    }, 240);
     return () => window.clearTimeout(timer);
   }, [activePage, buildPageTtsChunks, currentChapterIndex, getActiveTtsBlocks, loadingContent, safePageIndex, speakChunkAt, stopReadAloud]);
 
@@ -1479,83 +1426,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     const resumeIdx = samePageChunks && ttsChunkIndex < chunks.length ? ttsChunkIndex : 0;
     speakChunkAt(chunks, resumeIdx);
   }, [buildPageTtsChunks, getActiveTtsBlocks, speakChunkAt, stopReadAloud, ttsChunkIndex, ttsLoading, ttsPlaying]);
-
-  const startReadFromSegment = useCallback(
-    (segIndex: number, snippetHint?: string) => {
-      primeExpressiveAudio();
-      const blocks = getActiveTtsBlocks(layoutMode === 'scroll' ? segIndex : undefined);
-      const chunks = buildPageTtsChunks(blocks);
-      if (chunks.length === 0) return;
-      let targetIdx = chunks.findIndex((c) => c.segIndex === segIndex);
-      if (targetIdx < 0) targetIdx = 0;
-      if (snippetHint && snippetHint.trim().length >= 3) {
-        const probe = snippetHint.trim().slice(0, 18);
-        const exactSub = chunks.findIndex(
-          (c) => (targetIdx >= 0 ? c.segIndex === segIndex : true) && c.text.includes(probe)
-        );
-        if (exactSub >= 0) targetIdx = exactSub;
-      }
-      speakChunkAt(chunks, targetIdx);
-    },
-    [buildPageTtsChunks, getActiveTtsBlocks, layoutMode, speakChunkAt]
-  );
-
-  const startReadFromContext = useCallback(
-    (contextText: string) => {
-      primeExpressiveAudio();
-      const cleanProbe = String(contextText || '').trim();
-      const needle = cleanProbe.slice(0, Math.min(28, cleanProbe.length));
-      const blocks = getActiveTtsBlocks();
-      const chunks = buildPageTtsChunks(blocks);
-      if (chunks.length === 0) return;
-      if (needle.length >= 2) {
-        const exactChunk = chunks.findIndex((c) => c.text.includes(needle));
-        if (exactChunk >= 0) {
-          speakChunkAt(chunks, exactChunk);
-          return;
-        }
-        const matchedBlock = blocks.find((b) => b.text.includes(needle));
-        if (matchedBlock) {
-          const blkIdx = chunks.findIndex((c) => c.segIndex === matchedBlock.segIndex);
-          if (blkIdx >= 0) {
-            speakChunkAt(chunks, blkIdx);
-            return;
-          }
-        }
-      }
-      speakChunkAt(chunks, 0);
-    },
-    [buildPageTtsChunks, getActiveTtsBlocks, speakChunkAt]
-  );
-
-  const handleSwitchTtsGender = useCallback(
-    (nextGender: LibraryVoiceGender) => {
-      setTtsVoiceGender(nextGender);
-      ttsVoiceGenderRef.current = nextGender;
-      setLibraryVoiceGender(nextGender);
-      prewarmKeyRef.current = '';
-      if (ttsPlaying || ttsLoading || ttsActiveRef.current) {
-        const activeChunks =
-          ttsChunksRef.current.length > 0 ? ttsChunksRef.current : buildPageTtsChunks(getActiveTtsBlocks());
-        if (activeChunks.length > 0) {
-          const idx = Math.max(0, Math.min(activeChunks.length - 1, ttsChunkIndex));
-          speakChunkAt(activeChunks, idx, nextGender);
-        }
-      } else {
-        const first = buildPageTtsChunks(getActiveTtsBlocks())[0];
-        if (first) {
-          void prefetchExpressiveSpeech({
-            text: first.text,
-            lang: book.language || locale,
-            module: 'library',
-            emotion: 'gentle',
-            voiceGender: nextGender,
-          });
-        }
-      }
-    },
-    [book.language, buildPageTtsChunks, getActiveTtsBlocks, locale, speakChunkAt, ttsChunkIndex, ttsLoading, ttsPlaying]
-  );
 
   const stepReadAloud = useCallback(
     (delta: number) => {
@@ -1607,9 +1477,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       note: string;
       aiExplanation?: string;
       color?: BookAnnotation['color'];
-      kind: 'highlight' | 'bookmark' | 'note' | 'ink';
+      kind: 'highlight' | 'bookmark' | 'note';
       pageIndex?: number;
-      inkStroke?: BookAnnotation['inkStroke'];
       readerLocation?: BookReadingPosition;
       quoteContext?: BookAnnotation['quoteContext'];
     }) => {
@@ -1631,17 +1500,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         color: payload.color,
         kind: payload.kind,
         pageIndex: payload.pageIndex,
-        inkStroke: payload.inkStroke,
         readerLocation: anchoredPayload.readerLocation,
         quoteContext: anchoredPayload.quoteContext,
         createdAt: new Date().toISOString(),
       };
-      // Paint the stroke immediately so the ink layer never disappears while the API request is in flight.
-      setAnnotations((prev) => {
-        const next = [optimistic, ...prev.filter((a) => a.id !== optimistic.id)];
-        onAnnotationsChange?.(next);
-        return next;
-      });
       try {
         const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`, {
           method: 'POST',
@@ -1651,21 +1513,19 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         });
         const data = await res.json().catch(() => null);
         const saved: BookAnnotation = res.ok && data?.annotation ? data.annotation : optimistic;
-        if (saved.id !== optimistic.id) {
-          deleteLocalAnnotation(book.id, optimistic.id, book.ownerId || 'shared');
-          saveLocalAnnotation(book.id, saved, book.ownerId || 'shared');
-        } else {
-          saveLocalAnnotation(book.id, optimistic, book.ownerId || 'shared');
-        }
+        saveLocalAnnotation(book.id, saved, book.ownerId || 'shared');
         setAnnotations((prev) => {
-          const next = [saved, ...prev.filter((a) => a.id !== saved.id && a.id !== optimistic.id)];
+          const next = [saved, ...prev.filter((a) => a.id !== saved.id)];
           onAnnotationsChange?.(next);
           return next;
         });
-        return saved;
       } catch {
         saveLocalAnnotation(book.id, optimistic, book.ownerId || 'shared');
-        return optimistic;
+        setAnnotations((prev) => {
+          const next = [optimistic, ...prev];
+          onAnnotationsChange?.(next);
+          return next;
+        });
       }
     },
     [activePage, book.id, onAnnotationsChange]
@@ -1836,14 +1696,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             }
           }}
           annotations={annotations}
-          onSaveInkStroke={async (stroke, page) => persistAnnotation({
-            chapterId: 'page_' + page,
-            selectedText: '',
-            note: '',
-            kind: 'ink',
-            pageIndex: page,
-            inkStroke: stroke,
-          })}
           onSaveHighlight={(text, page) => {
             void persistAnnotation({
               chapterId: `page_${page}`,
@@ -1854,7 +1706,9 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               pageIndex: page,
             });
           }}
-          onDeleteAnnotation={(annId) => removeAnnotation(annId)}
+          onDeleteAnnotation={(annId) => {
+            void removeAnnotation(annId);
+          }}
           onTogglePageBookmark={(page, excerpt) => {
             const existing = annotations.find((a) => a.kind === 'bookmark' && a.pageIndex === page);
             if (existing) {
@@ -2411,55 +2265,21 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             <div className="flex-1 overflow-y-auto p-3 space-y-1">
               {drawerTab === 'toc' &&
                 outline.map((ch) => (
-                  <div
+                  <button
                     key={ch.id}
-                    className={`flex items-center gap-1 rounded-lg transition-colors ${
-                      ch.index === currentChapterIndex ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5'
+                    type="button"
+                    dir={bookRtl ? 'rtl' : 'ltr'}
+                    onClick={() => {
+                      if (ch.index !== currentChapterIndex) pushJumpHistory();
+                      void goToChapter(ch.index, 0);
+                      if (window.innerWidth < 1024) setDrawerTab(null);
+                    }}
+                    className={`w-full text-start px-3 py-2.5 rounded-lg text-[13px] transition-colors truncate ${
+                      ch.index === currentChapterIndex ? 'bg-[#9B5B2E]/15 text-[#9B5B2E] font-medium' : 'hover:bg-black/5'
                     }`}
                   >
-                    <button
-                      type="button"
-                      dir={bookRtl ? 'rtl' : 'ltr'}
-                      onClick={() => {
-                        if (ch.index !== currentChapterIndex) pushJumpHistory();
-                        void goToChapter(ch.index, 0);
-                        if (window.innerWidth < 1024) setDrawerTab(null);
-                      }}
-                      className={`flex-1 min-w-0 text-start ps-3 py-2.5 text-[13px] truncate ${
-                        ch.index === currentChapterIndex ? 'font-medium' : ''
-                      }`}
-                    >
-                      {ch.title}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        primeExpressiveAudio();
-                        if (ch.index !== currentChapterIndex) pushJumpHistory();
-                        setTtsBarOpen(true);
-                        if (ch.index === currentChapterIndex && !loadingContent) {
-                          const chunks = buildPageTtsChunks(getActiveTtsBlocks());
-                          if (chunks.length > 0) speakChunkAt(chunks, 0);
-                        } else {
-                          pendingChapterAutoReadRef.current = ch.index;
-                          void goToChapter(ch.index, 0);
-                        }
-                        if (window.innerWidth < 1024) setDrawerTab(null);
-                      }}
-                      aria-label={
-                        locale === 'en'
-                          ? `Read from ${ch.title}`
-                          : locale === 'ar'
-                            ? `اقرأ من ${ch.title}`
-                            : `从「${ch.title}」开始朗读`
-                      }
-                      title={locale === 'en' ? 'Read from this chapter' : locale === 'ar' ? 'ابدأ القراءة من هذا الفصل' : '从这一章开始读'}
-                      className="w-10 h-10 shrink-0 rounded-lg flex items-center justify-center opacity-70 hover:opacity-100 hover:text-[#9B5B2E] transition-colors cursor-pointer"
-                    >
-                      <Play className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                    {ch.title}
+                  </button>
                 ))}
 
               {drawerTab === 'bookmarks' &&
@@ -2780,18 +2600,9 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               else turnNext(relY);
               return;
             }
-            // Tap paragraph: when Read-Aloud bar + tap-paragraph mode are active, jump straight to reading that paragraph!
+            // Tap any word inside prose -> instant dictionary + translation + deep-dive card!
             const targetEl = e.target as HTMLElement | null;
-            const paragraphEl = targetEl?.closest('article p[data-seg-index]') as HTMLElement | null;
-            if (paragraphEl) {
-              if (ttsBarOpen && ttsTapParagraphMode) {
-                const segAttr = Number(paragraphEl.getAttribute('data-seg-index'));
-                if (Number.isFinite(segAttr)) {
-                  setTappedWord(null);
-                  startReadFromSegment(segAttr);
-                  return;
-                }
-              }
+            if (targetEl && targetEl.closest('article p')) {
               const hit = extractWordAtPoint(e.clientX, e.clientY);
               if (hit && hit.word) {
                 setSelectionState(null);
@@ -2901,7 +2712,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                     return (
                       <p
                         key={`${blk.segIndex}_${i}`}
-                        data-seg-index={blk.segIndex}
                         dir={createTypographyProfile({ text: blk.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight }).direction}
                         lang={book.language || undefined}
                         style={(() => {
@@ -2924,31 +2734,11 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                               : {}),
                           };
                         })()}
-                        className={`group/para relative text-pretty rounded-xl transition-all duration-300 ${
-                          ttsBarOpen && ttsTapParagraphMode ? 'cursor-pointer' : ''
-                        } ${
+                        className={`text-pretty rounded-xl transition-all duration-500 ${
                           spokenMatch ? 'px-3 py-1.5 -mx-3' : ''
                         }`}
                       >
                         {renderProseWithHighlights(blk.text)}
-                        {ttsBarOpen && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              startReadFromSegment(blk.segIndex);
-                            }}
-                            aria-label={locale === 'en' ? 'Read from this paragraph' : '从这段开始读'}
-                            title={locale === 'en' ? 'Read from this paragraph' : '从这段开始读'}
-                            className={`ms-1.5 inline-flex align-middle items-center justify-center w-5 h-5 rounded-full border transition-opacity cursor-pointer ${
-                              spokenMatch
-                                ? 'opacity-100 bg-[#9B5B2E] text-white border-[#9B5B2E]'
-                                : 'opacity-35 group-hover/para:opacity-95 border-current/20 hover:border-[#9B5B2E] hover:text-[#9B5B2E]'
-                            }`}
-                          >
-                            <Play className="w-2.5 h-2.5 ms-0.5" />
-                          </button>
-                        )}
                       </p>
                     );
                   })}
@@ -3018,10 +2808,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                     return (
                       <p
                         key={seg.id}
-                        data-seg-index={seg.index}
-                        className={`group/para relative text-pretty rounded-xl transition-all duration-300 ${
-                          ttsBarOpen && ttsTapParagraphMode ? 'cursor-pointer' : ''
-                        } ${spokenMatch ? 'px-3 py-1.5 -mx-3' : ''}`}
+                        className={`text-pretty rounded-xl transition-all duration-500 ${spokenMatch ? 'px-3 py-1.5 -mx-3' : ''}`}
                         dir={createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight }).direction}
                         lang={book.language || undefined}
                         style={(() => {
@@ -3046,24 +2833,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                         })()}
                       >
                         {renderProseWithHighlights(seg.text)}
-                        {ttsBarOpen && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              startReadFromSegment(seg.index);
-                            }}
-                            aria-label={locale === 'en' ? 'Read from this paragraph' : '从这段开始读'}
-                            title={locale === 'en' ? 'Read from this paragraph' : '从这段开始读'}
-                            className={`ms-1.5 inline-flex align-middle items-center justify-center w-5 h-5 rounded-full border transition-opacity cursor-pointer ${
-                              spokenMatch
-                                ? 'opacity-100 bg-[#9B5B2E] text-white border-[#9B5B2E]'
-                                : 'opacity-35 group-hover/para:opacity-95 border-current/20 hover:border-[#9B5B2E] hover:text-[#9B5B2E]'
-                            }`}
-                          >
-                            <Play className="w-2.5 h-2.5 ms-0.5" />
-                          </button>
-                        )}
                       </p>
                     );
                   })}
@@ -3145,18 +2914,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const sel = selectionState.text;
-                  setSelectionState(null);
-                  startReadFromContext(sel);
-                }}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] hover:bg-white/10 whitespace-nowrap"
-              >
-                <Volume2 className="w-3.5 h-3.5 text-[#E5B883]" />
-                {locale === 'en' ? 'Read from here' : locale === 'ar' ? 'اقرأ من هنا' : '从这读'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
                   setAiPayload((prev) => ({
                     text: selectionState.text,
                     chapterId: selectionState.chapterId,
@@ -3215,10 +2972,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               locale={locale}
               dark={tStyle.isDark}
               onClose={() => setTappedWord(null)}
-              onReadFromHere={(ctx) => {
-                setTappedWord(null);
-                startReadFromContext(ctx);
-              }}
               onDeepDive={(action, w, ctx) => {
                 setAiPayload((prev) => ({
                   text: action === 'translate' ? ctx || w : w,
@@ -3238,14 +2991,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         </main>
       </div>
 
-      {/* Immersive Floating Read-Aloud Controller Bar (Play/Pause, Voice Gender, Tap-Paragraph, Speed, Sleep Timer) */}
+      {/* Immersive Floating Read-Aloud Controller Bar (Play/Pause, Prev/Next, Speed, Sleep Timer) */}
       {ttsBarOpen && (
         <div
           onClick={(e) => e.stopPropagation()}
           className="fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.75rem)] inset-x-0 z-40 flex justify-center px-3 pointer-events-none"
         >
           <div
-            className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 rounded-full backdrop-blur-2xl border shadow-[0_14px_38px_rgba(0,0,0,0.20)] max-w-full overflow-x-auto no-scrollbar"
+            className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-full backdrop-blur-2xl border shadow-[0_14px_38px_rgba(0,0,0,0.20)] max-w-full"
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
             <button
@@ -3253,7 +3006,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               onClick={() => stepReadAloud(-1)}
               disabled={ttsChunkIndex <= 0}
               aria-label={locale === 'en' ? 'Previous sentence' : '上一句'}
-              className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35"
+              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35"
             >
               <SkipBack className="w-3.5 h-3.5" />
             </button>
@@ -3261,7 +3014,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               type="button"
               onClick={toggleReadAloud}
               aria-label={ttsLoading ? 'Preparing audio' : ttsPlaying ? 'Pause' : 'Play'}
-              className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white shadow-sm active:scale-95 transition-transform cursor-pointer"
+              className="w-9 h-9 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white shadow-sm active:scale-95 transition-transform"
             >
               {ttsLoading
                 ? <Loader2 className="w-4 h-4 animate-spin" />
@@ -3274,69 +3027,20 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               onClick={() => stepReadAloud(1)}
               disabled={ttsTotalChunks === 0 || ttsChunkIndex >= ttsTotalChunks - 1}
               aria-label={locale === 'en' ? 'Next sentence' : '下一句'}
-              className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35"
+              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35"
             >
               <SkipForward className="w-3.5 h-3.5" />
             </button>
-
             {ttsTotalChunks > 0 && (
-              <span className="px-1 text-[11px] opacity-70 tabular-nums whitespace-nowrap shrink-0">
+              <span className="px-1.5 text-[11.5px] opacity-70 tabular-nums">
                 {ttsChunkIndex + 1}/{ttsTotalChunks}
               </span>
             )}
-
-            {/* Gentle Voice Gender Switcher (Auto / Female / Male) */}
-            <div
-              className="inline-flex items-center rounded-full border p-0.5 shrink-0"
-              style={{ borderColor: glassBorder }}
-              role="group"
-              aria-label={locale === 'en' ? 'Gentle voice selector' : '温柔人声选择'}
-            >
-              {(
-                [
-                  { id: 'auto' as const, zh: '自动', en: 'Auto', ar: 'تلقائي' },
-                  { id: 'female' as const, zh: '女生', en: 'Female', ar: 'أنثى' },
-                  { id: 'male' as const, zh: '男生', en: 'Male', ar: 'ذكر' },
-                ]
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => handleSwitchTtsGender(opt.id)}
-                  className={`px-2.5 h-7 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    ttsVoiceGender === opt.id
-                      ? 'bg-[#9B5B2E] text-white'
-                      : 'opacity-75 hover:opacity-100'
-                  }`}
-                >
-                  {opt[locale]}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setTtsTapParagraphMode((v) => !v)}
-              title={
-                locale === 'en'
-                  ? 'Tap any paragraph to start reading there'
-                  : '开启后轻触任意段落即从该段开读'
-              }
-              className={`px-2.5 h-8 rounded-full text-[11px] font-medium border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                ttsTapParagraphMode
-                  ? 'bg-[#9B5B2E]/15 text-[#9B5B2E] border-[#9B5B2E]/40'
-                  : 'opacity-70 hover:opacity-100'
-              }`}
-              style={ttsTapParagraphMode ? undefined : { borderColor: glassBorder }}
-            >
-              {locale === 'en' ? 'Tap Para' : locale === 'ar' ? 'نقر فقرة' : '点段读'}
-            </button>
-
             <button
               type="button"
               onClick={cycleTtsRate}
               title={locale === 'en' ? 'Playback speed' : '朗读倍速'}
-              className="px-2.5 h-8 rounded-full text-[11px] font-medium tabular-nums border whitespace-nowrap shrink-0 hover:bg-black/5 dark:hover:bg-white/10"
+              className="px-2.5 h-7 rounded-full text-[11.5px] font-medium tabular-nums border hover:bg-black/5 dark:hover:bg-white/10"
               style={{ borderColor: glassBorder }}
             >
               {ttsRate.toFixed(ttsRate % 1 === 0 ? 1 : 2).replace(/0$/, '')}x
@@ -3345,7 +3049,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               type="button"
               onClick={cycleTtsSleepTimer}
               title={locale === 'en' ? 'Sleep timer' : '定时关闭'}
-              className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-full text-[11px] tabular-nums border whitespace-nowrap shrink-0 hover:bg-black/5 dark:hover:bg-white/10 ${
+              className={`inline-flex items-center gap-1 px-2.5 h-7 rounded-full text-[11.5px] tabular-nums border hover:bg-black/5 dark:hover:bg-white/10 ${
                 ttsSleepRemainingSec > 0 ? 'text-[#9B5B2E] font-medium' : 'opacity-80'
               }`}
               style={{ borderColor: glassBorder }}
@@ -3361,7 +3065,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               type="button"
               onClick={() => stopReadAloud(true)}
               aria-label="Close Read Aloud"
-              className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center opacity-65 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10"
+              className="w-7 h-7 rounded-full flex items-center justify-center opacity-65 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10"
             >
               <X className="w-3.5 h-3.5" />
             </button>

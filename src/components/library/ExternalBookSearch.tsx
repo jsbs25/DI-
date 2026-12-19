@@ -12,12 +12,7 @@ export interface ExternalRecord {
   sourceUrl: string;
   officialUrl: string;
   title: string;
-  subtitle?: string;
   author: string;
-  tradition?: string;
-  traditionLabel?: string;
-  era?: string;
-  editionNote?: string;
   language: string;
   year?: string;
   publisher?: string;
@@ -219,7 +214,7 @@ export async function importExternalRecord(
 /**
  * One external-catalog result card with its own import state.
  * Shared by the External Sources page and the unified main-search results.
- * Shows real source name, rights/PDF badges (2026-12-16 规格：显示真实来源).
+ * Shows rights/PDF badges only — never lists source names to readers.
  */
 export function ExternalRecordCard({
   record,
@@ -289,11 +284,6 @@ export function ExternalRecordCard({
           {record.year ? ` · ${record.year}` : ''}
         </p>
         <div className="mt-1.5 flex flex-wrap gap-1">
-          {(record as any).sourceName && (
-            <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[var(--i2-bg-secondary)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]">
-              {(record as any).sourceName}
-            </span>
-          )}
           {record.language && (
             <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[var(--i2-bg-secondary)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]">
               {record.language}

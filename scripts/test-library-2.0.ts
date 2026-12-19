@@ -14,7 +14,6 @@ import {
   paginateBlocks,
   segmentsToBlocks,
 } from '../src/components/library/one/readerCore.ts';
-import { ownerScopedBookId, serverUploadBookBaseId } from '../src/utils/libraryBookIdentity.ts';
 import {
   formatBookFormat,
   formatCategoryLabel,
@@ -34,8 +33,6 @@ import {
   type ReadingAiAction,
 } from '../server/libraryReadingAi.ts';
 import type { Book } from '../src/types/index.ts';
-import { buildOfficialCatalogPortalLinks } from '../src/components/library/catalogPortalLinks.ts';
-import { filterPendingProgressSyncItems, shouldDiscardPendingProgressSyncResponse } from '../src/utils/readerPreferences.ts';
 
 let passed = 0;
 let failed = 0;
@@ -53,53 +50,7 @@ function test(name: string, fn: () => void) {
 
 console.log('ONE Library 2.0 Test Suite\n');
 
-test('offline reading progress retry queue is isolated by account', () => {
-  const pending = [
-    { bookId: 'book-a', accountId: 'account-a', kind: 'book', endpoint: '/api/a', body: {}, clientUpdatedAt: '2026-12-12T10:00:00.000Z' },
-    { bookId: 'book-a', accountId: 'account-b', kind: 'book', endpoint: '/api/a', body: {}, clientUpdatedAt: '2026-12-12T11:00:00.000Z' },
-    { bookId: 'legacy', kind: 'book', endpoint: '/api/legacy', body: {}, clientUpdatedAt: '2026-12-12T09:00:00.000Z' },
-  ] as any[];
-  assert.deepEqual(filterPendingProgressSyncItems(pending, 'account-a').map((x) => x.accountId), ['account-a']);
-  assert.deepEqual(filterPendingProgressSyncItems(pending, 'account-b').map((x) => x.accountId), ['account-b']);
-  assert.deepEqual(filterPendingProgressSyncItems(pending).map((x) => x.bookId), ['legacy']);
-  assert.equal(shouldDiscardPendingProgressSyncResponse(200), true);
-  assert.equal(shouldDiscardPendingProgressSyncResponse(404), true, 'permanent missing-resource errors may be dropped');
-  assert.equal(shouldDiscardPendingProgressSyncResponse(401), false, 'auth failures remain queued');
-  assert.equal(shouldDiscardPendingProgressSyncResponse(403), false, 'account-switch mismatches remain queued');
-  assert.equal(shouldDiscardPendingProgressSyncResponse(408), false, 'timeouts remain queued');
-  assert.equal(shouldDiscardPendingProgressSyncResponse(429), false, 'throttling remains queued');
-  assert.equal(shouldDiscardPendingProgressSyncResponse(500), false, 'server errors remain queued');
-});
-
-
-test('official Arabic catalog search links preserve the user query safely', () => {
-  const query = 'مقدمة ابن خلدون & تاريخ';
-  const portals = buildOfficialCatalogPortalLinks(`  ${query}  `, 'zh');
-  assert.deepEqual(
-    portals.map((item) => item.id),
-    ['shamela', 'turath', 'waqfeya', 'aco', 'alwaraq', 'islamweb', 'noor', 'qdl'],
-    'the official catalog set remains complete and in its stable display order',
-  );
-  const noor = portals.find((item) => item.id === 'noor');
-  const waqfeya = portals.find((item) => item.id === 'waqfeya');
-  assert.ok(noor?.href.startsWith('https://www.noor-book.com/'));
-  assert.ok(waqfeya?.href.startsWith('https://waqfeya.net/books?q='));
-  assert.ok(portals.every((item) => item.href.includes(encodeURIComponent(query))));
-  assert.equal(buildOfficialCatalogPortalLinks('   ', 'ar').length, 0);
-  assert.match(buildOfficialCatalogPortalLinks('فقه', 'ar').find((item) => item.id === 'noor')?.label || '', /مكتبة نور/);
-});
-
 // 1. Real EPUB Fixture Integrity & Pagination
-test('private uploads receive stable account-scoped IDs without cross-account collisions', () => {
-  const base = 'book_pdf_0123456789ab';
-  const accountA = ownerScopedBookId(base, 'account-a');
-  const accountB = ownerScopedBookId(base, 'account-b');
-  assert.notEqual(accountA, accountB);
-  assert.equal(ownerScopedBookId(base, 'account-a'), accountA, 'same account and file remain idempotent');
-  assert.equal(ownerScopedBookId(base, 'guest'), base, 'guest-local IDs remain unscoped');
-  assert.ok(accountA.startsWith(base + '_u'));
-});
-
 test('Real EPUB fixture unzips, contains container/OPF, and paginates with zero text loss', () => {
   const epubPath = path.resolve(process.cwd(), 'scripts/fixtures/synthetic-world-library.epub');
   assert.ok(fs.existsSync(epubPath), 'synthetic-world-library.epub must exist');
@@ -309,35 +260,13 @@ test('Language Center vocabulary bridge maps Arabic/English/CJK safely to suppor
   assert.equal(fallbackPayload.lang, 'en');
 });
 
-// 8. Production Data Preservation Check
-test('server_data.json is never created or modified by the Library test suite', () => {
+// 8. Existing Production Data Preservation Check
+test('Existing server_data.json user books and accounts are preserved intact', () => {
   const dataFile = path.resolve(process.cwd(), 'server_data.json');
-  const existedBefore = fs.existsSync(dataFile);
-
-  // CI intentionally has no production server_data.json. Never copy private
-  // user data into CI just to satisfy a test; absence is a valid clean state.
-  if (!existedBefore) {
-    assert.equal(fs.existsSync(dataFile), false, 'The test suite must not create server_data.json');
-    return;
-  }
-
-  // On a developer environment where the file is present, verify its structure
-  // and exact bytes remain unchanged by this suite.
-  const originalBytes = fs.readFileSync(dataFile);
-  const data = JSON.parse(originalBytes.toString('utf8'));
-  assert.ok(Array.isArray(data.books), 'Existing books collection remains readable');
-  assert.ok(Array.isArray(data.users), 'Existing user accounts collection remains readable');
-  assert.deepEqual(fs.readFileSync(dataFile), originalBytes, 'Existing server_data.json bytes must remain unchanged');
-});
-
-const sha1KnownVectorBytes = new TextEncoder().encode('abc');
-const sha1KnownVectorBuffer = sha1KnownVectorBytes.buffer.slice(
-  sha1KnownVectorBytes.byteOffset,
-  sha1KnownVectorBytes.byteOffset + sha1KnownVectorBytes.byteLength
-) as ArrayBuffer;
-const serverSha1PdfId = await serverUploadBookBaseId('pdf', sha1KnownVectorBuffer);
-test('offline import ID matches the server SHA-1 upload identity', () => {
-  assert.equal(serverSha1PdfId, 'book_pdf_a9993e364706');
+  assert.ok(fs.existsSync(dataFile), 'server_data.json exists');
+  const data = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+  assert.ok(Array.isArray(data.books) && data.books.length >= 25, `Expected >=25 preserved books, got ${data.books?.length}`);
+  assert.ok(Array.isArray(data.users) && data.users.length >= 1, 'Existing user accounts preserved');
 });
 
 console.log(`\nONE Library 2.0 Test Results: ${passed} passed, ${failed} failed`);

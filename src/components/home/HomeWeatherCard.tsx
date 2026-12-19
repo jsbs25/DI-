@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Cloud, CloudMoon, CloudRain, CloudSnow, CloudSun, MoonStar, Sun, Zap } from 'lucide-react';
+import { ChevronDown, Cloud, CloudMoon, CloudRain, CloudSnow, CloudSun, MoonStar, Sun, Zap } from 'lucide-react';
 
 // 主页天气动态宽卡（2026-12-15 定版）：放在原名言名句位置，谚语在天气框里出来。
 // 苹果式克制真实：晴夜星空薄云 / 微雨细雨丝水珠 / 雷暴乌云雨丝、闪电只照亮云层 /
@@ -20,6 +20,15 @@ function skyOf(code: number, isDay: boolean): Sky {
   if (code === 3) return 'cloudy';
   return isDay ? 'clear-day' : 'clear-night';
 }
+const SKY_BG: Record<Sky, string> = {
+  'clear-night': 'linear-gradient(170deg,#232a47,#1b2138 55%,#2a3352)',
+  'clear-day': 'linear-gradient(170deg,#3a7bd5,#5b9bd5 55%,#8fc1e9)',
+  cloudy: 'linear-gradient(170deg,#4a5568,#39424f 55%,#525d6b)',
+  rain: 'linear-gradient(175deg,#2b3242,#1e2431 55%,#2a3140)',
+  thunder: 'linear-gradient(175deg,#232838,#171c29 45%,#1d2434)',
+  snow: 'linear-gradient(170deg,#5b6b82,#46536a 55%,#66788f)',
+  fog: 'linear-gradient(170deg,#565e66,#434a51 55%,#5d656d)',
+};
 function Icon({ code, isDay, size = 18 }: { code: number; isDay: boolean; size?: number }) {
   const s = skyOf(code, isDay);
   const P = { width: size, height: size, strokeWidth: 1.8 } as const;
@@ -36,6 +45,7 @@ export const HomeWeatherCard: React.FC<{
 }> = ({ data, lang, proverbAr, proverbSub, proverbFading }) => {
   const isZh = lang !== 'en' && lang !== 'ar';
   const sky = skyOf(data.weatherCode, data.isDay);
+  const [open, setOpen] = useState(false);
   const [flash, setFlash] = useState(0);
   const reduced = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, []);
 
@@ -61,12 +71,15 @@ export const HomeWeatherCard: React.FC<{
     left: (i * 31.7 + 3) % 100, s: 2 + (i % 4), dur: 5 + (i % 6), delay: -(i % 10) * 0.8,
   })), []);
   const today = data.daily[0];
+  const weekMin = Math.min(...data.daily.map((d) => d.tempMinC));
+  const weekMax = Math.max(...data.daily.map((d) => d.tempMaxC));
+  const span = Math.max(weekMax - weekMin, 1);
 
   return (
-    <div className="one-weather-card" data-one-weather-card="1">
+    <div className="one-weather-card" data-one-weather-card="1" style={{ background: SKY_BG[sky] }}>
       <style>{`
-        .one-weather-card{position:relative;overflow:hidden;border-top:1px solid var(--one-swiss-line,rgba(17,17,19,.14));border-bottom:1px solid var(--one-swiss-line,rgba(17,17,19,.14));border-radius:0;color:var(--i2-text);padding:14px 2px 12px;box-shadow:none;isolation:isolate;background:transparent}
-        .owc-star{position:absolute;background:var(--i2-text-secondary);opacity:.35;border-radius:50%;animation:owcTw 2.8s ease-in-out infinite;z-index:0}
+        .one-weather-card{position:relative;overflow:hidden;border-radius:28px;color:#fff;padding:18px 20px 16px;box-shadow:0 18px 40px rgba(10,16,32,.35);isolation:isolate}
+        .owc-star{position:absolute;background:#fff;border-radius:50%;animation:owcTw 2.8s ease-in-out infinite;z-index:0}
         @keyframes owcTw{0%,100%{opacity:.2}50%{opacity:.95}}
         .owc-cloud{position:absolute;width:240px;height:46px;border-radius:50%;background:radial-gradient(ellipse,rgba(255,255,255,.13),transparent 70%);filter:blur(7px);animation:owcDrift 28s linear infinite;z-index:0}
         .owc-cloudbank{position:absolute;left:-10%;right:-10%;top:-36px;height:100px;filter:blur(10px);z-index:0;animation:owcDrift2 24s ease-in-out infinite alternate;
@@ -75,7 +88,7 @@ export const HomeWeatherCard: React.FC<{
         @keyframes owcDrift2{from{transform:translateX(-14px)}to{transform:translateX(14px)}}
         .owc-drop{position:absolute;top:-24px;width:1px;border-radius:2px;background:linear-gradient(rgba(190,212,255,0),rgba(190,212,255,.8));animation:owcFall linear infinite;z-index:0}
         @keyframes owcFall{from{transform:translate3d(0,-30px,0) rotate(10deg)}to{transform:translate3d(-38px,300px,0) rotate(10deg)}}
-        .owc-flake{position:absolute;top:-8px;background:var(--i2-text-secondary);border-radius:50%;opacity:.85;animation:owcSnow linear infinite;z-index:0}
+        .owc-flake{position:absolute;top:-8px;background:#fff;border-radius:50%;opacity:.85;animation:owcSnow linear infinite;z-index:0}
         @keyframes owcSnow{from{transform:translate3d(0,-10px,0)}to{transform:translate3d(-26px,300px,0)}}
         .owc-sun{position:absolute;right:-34px;top:-44px;width:150px;height:150px;border-radius:50%;z-index:0;
           background:radial-gradient(circle,rgba(255,236,170,.95),rgba(255,214,110,.35) 45%,transparent 70%);animation:owcBreathe 6s ease-in-out infinite}
@@ -103,7 +116,7 @@ export const HomeWeatherCard: React.FC<{
       <div className="owc-z flex items-start justify-between gap-3">
         <div>
           <div style={{ fontSize: 16, fontWeight: 600 }}>{data.city} ↗</div>
-          <div style={{ fontSize: 31, fontWeight: 300, lineHeight: 1.08, fontVariantNumeric: 'tabular-nums' }}>{Math.round(data.tempC)}°</div>
+          <div style={{ fontSize: 40, fontWeight: 300, lineHeight: 1.08, fontVariantNumeric: 'tabular-nums' }}>{Math.round(data.tempC)}°</div>
         </div>
         <div style={{ textAlign: 'right' }}>
           <div className="flex justify-end"><Icon code={data.weatherCode} isDay={data.isDay} size={20} /></div>
@@ -117,20 +130,45 @@ export const HomeWeatherCard: React.FC<{
 
       {/* 名言名句在天气框里出来 */}
       <div className="owc-z" style={{ marginTop: 6, opacity: proverbFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
-        <p dir="rtl" lang="ar" style={{ fontFamily: 'var(--i2-font-arabic)', fontSize: '1.05rem', lineHeight: 1.7, textAlign: 'right' }}>{proverbAr}</p>
-        {proverbSub && <p style={{ fontSize: 12.5, color: 'var(--i2-text-secondary)', textAlign: 'right', marginTop: 1 }}>{proverbSub}</p>}
+        <p dir="rtl" lang="ar" style={{ fontFamily: 'var(--i2-font-arabic)', fontSize: '1.05rem', lineHeight: 1.7, textAlign: 'right', textShadow: '0 1px 10px rgba(0,0,0,.35)' }}>{proverbAr}</p>
+        {proverbSub && <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,.82)', textAlign: 'right', marginTop: 1 }}>{proverbSub}</p>}
       </div>
 
-      {data.daily.length > 0 && (
-        <div className="owc-z flex justify-between" style={{ marginTop: 10, paddingTop: 9, borderTop: '1px solid var(--one-swiss-line,rgba(17,17,19,.12))', textAlign: 'center' }}>
-          {data.daily.slice(0, 7).map((d, i) => {
+      {data.hourly.length > 0 && (
+        <div className="owc-z flex justify-between" style={{ marginTop: 8, textAlign: 'center' }}>
+          {data.hourly.slice(0, 7).map((h, i) => (
+            <div key={h.time} style={{ fontSize: 12.5, minWidth: 34 }}>
+              <div style={{ color: 'rgba(255,255,255,.85)' }}>{i === 0 ? (isZh ? '现在' : 'Now') : `${Number(h.time.slice(11, 13))}${isZh ? '时' : ''}`}</div>
+              <div className="flex justify-center" style={{ margin: '4px 0' }}><Icon code={h.weatherCode} isDay={h.isDay} /></div>
+              <div style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(h.tempC)}°</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
+        className="owc-z flex w-full items-center justify-center gap-1"
+        style={{ marginTop: 6, fontSize: 12, color: 'rgba(255,255,255,.85)', cursor: 'pointer', background: 'none', border: 'none' }}>
+        {isZh ? '未来一周' : '7-day forecast'}
+        <ChevronDown size={15} style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 260ms cubic-bezier(.2,0,0,1)' }} />
+      </button>
+      {open && (
+        <div className="owc-z" style={{ marginTop: 6 }}>
+          {data.daily.map((d, i) => {
             const dt = new Date(`${d.date}T12:00:00`);
             const wd = isZh ? ['周日','周一','周二','周三','周四','周五','周六'][dt.getDay()] : ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dt.getDay()];
+            const left = ((d.tempMinC - weekMin) / span) * 100;
+            const width = Math.max(((d.tempMaxC - d.tempMinC) / span) * 100, 6);
             return (
-              <div key={d.date} style={{ fontSize: 12, minWidth: 34 }}>
-                <div style={{ color: 'var(--i2-text-secondary)' }}>{i === 0 ? (isZh ? '今天' : 'Today') : wd}</div>
-                <div className="flex justify-center" style={{ margin: '4px 0' }}><Icon code={d.weatherCode} isDay size={17} /></div>
-                <div style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{Math.round(d.tempMinC)}°/{Math.round(d.tempMaxC)}°</div>
+              <div key={d.date} className="flex items-center gap-2.5" style={{ padding: '6px 0', borderTop: i ? '1px solid rgba(255,255,255,.14)' : 'none', fontSize: 13.5 }}>
+                <span style={{ width: 38 }}>{i === 0 ? (isZh ? '今天' : 'Today') : wd}</span>
+                <Icon code={d.weatherCode} isDay size={16} />
+                <span style={{ width: 30, textAlign: 'right', color: 'rgba(255,255,255,.75)', fontVariantNumeric: 'tabular-nums' }}>{Math.round(d.tempMinC)}°</span>
+                <span style={{ flex: 1, height: 5, borderRadius: 99, background: 'rgba(255,255,255,.18)', position: 'relative' }}>
+                  <span style={{ position: 'absolute', left: `${left}%`, width: `${width}%`, top: 0, bottom: 0, borderRadius: 99, background: '#5ac8d8' }} />
+                </span>
+                <span style={{ width: 30, fontVariantNumeric: 'tabular-nums' }}>{Math.round(d.tempMaxC)}°</span>
+                <span style={{ width: 38, textAlign: 'right', color: '#8fd8ff', fontSize: 12 }}>{d.precipProbMaxPct ? `${d.precipProbMaxPct}%` : ''}</span>
               </div>
             );
           })}

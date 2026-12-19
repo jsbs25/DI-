@@ -14,7 +14,6 @@ import {
 } from './evalSuite.ts';
 import { oneAiRouter } from './router.ts';
 import { createSelfDevRouter } from './selfDevRoutes.ts';
-import { createFactoryAdminRouter } from './factoryAdminRoutes.ts';
 import { distillFromEvalResult, isTeacherDistillEnabled } from '../ai/teacherDistill.ts';
 import { aiMemoryStore } from '../ai/memoryStore.ts';
 import { isSemanticMemoryEnabled } from '../ai/semanticMemory.ts';
@@ -627,8 +626,6 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
   });
 
   router.use('/self-dev', createSelfDevRouter());
-
-  router.use('/factory', createFactoryAdminRouter());
 
   return router;
 }

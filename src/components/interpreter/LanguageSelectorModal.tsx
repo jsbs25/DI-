@@ -188,7 +188,7 @@ export const LanguageSelectorModal: React.FC<LanguageSelectorModalProps> = ({
                       onClick={() => handlePick(l.code)}
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                         active
-                          ? 'border-[var(--ae-accent)] bg-[var(--ae-accent)]/10 text-[var(--ae-accent)]'
+                          ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
                           : 'border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text)] hover:border-[var(--i2-text-tertiary)]'
                       }`}
                     >
@@ -228,14 +228,14 @@ export const LanguageSelectorModal: React.FC<LanguageSelectorModalProps> = ({
                       }}
                       className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition cursor-pointer ${
                         active
-                          ? 'bg-[var(--ae-accent)]/10 text-[var(--ae-accent)]'
+                          ? 'bg-[#2563EB]/10 text-[#2563EB]'
                           : 'text-[var(--i2-text)] hover:bg-[var(--i2-surface)]'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 truncate text-[13px] font-medium">
                           <span className="truncate">{displayName(l)}</span>
-                          {active && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ae-accent)]" />}
+                          {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />}
                         </div>
                         <div className="truncate text-[11px] text-[var(--i2-text-tertiary)]">
                           {l.nameNative} · <span className="font-mono uppercase">{l.code}</span>

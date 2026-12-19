@@ -22,6 +22,7 @@ import {
 } from '../audio/adaptiveSpeechFrontEnd.ts';
 import type {
   AudioControlState,
+  EngineRolloutMode,
   InterpreterGlossaryEntry,
   InterpreterRecording,
   InterpreterTone,
@@ -40,12 +41,6 @@ import {
 } from './liveTranslationLatency.ts';
 import { buildInterpreterMicrophoneConstraints, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
 import { normalizeChineseText } from '../../utils/simplifiedChinese.ts';
-import {
-  CLIENT_UPLINK_MAX_BUFFERED_AMOUNT_BYTES,
-  CLIENT_UPLINK_MAX_QUEUE_FRAMES,
-  isFreshUplinkFrame,
-  type QueuedUplinkFrame,
-} from './audioQueuePolicy.ts';
 
 export interface InterpreterCaptureStatus {
   state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
@@ -401,6 +396,12 @@ export interface InterpreterEngineCallbacks {
   onUplinkDropped?: (totalDropped: number) => void;
   /** 智能静默保活状态变更：true = 静默待机防幻听，false = 正常拾音中 */
   onStandbyStateChange?: (standby: boolean) => void;
+  /** 跨设备扫码同传室在线人数与模式变更 */
+  onCompanionPresence?: (info: {
+    roomMode: 'pair_bidirectional' | 'broadcast_multilingual';
+    guestCount: number;
+    languages?: string[];
+  }) => void;
 }
 
 export class InterpreterAudioEngine {
@@ -422,10 +423,7 @@ export class InterpreterAudioEngine {
   private playbackCtx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
   private nextStartTime = 0;
-  private playbackCushionSec = 0.042;
-  private playbackMidStreamUnderruns = 0;
   private activePlaybackSources = new Set<AudioBufferSourceNode>();
-  private zeroPcmFrameCache: Uint8Array | null = null;
   private activeEncodedAudio: { el: HTMLAudioElement; url: string } | null = null;
   private encodedAudioQueue: Array<{ b64: string; mimeType: string; segmentId?: string; channel?: 'A' | 'B' }> = [];
   private isDrainingEncodedQueue = false;
@@ -450,8 +448,8 @@ export class InterpreterAudioEngine {
   private lastStandbyKeepaliveFrameAt = 0;
   private silencePreRollFrames: Array<{ pcm: Uint8Array; rms: number }> = [];
 
-  // Client-side 400ms pre-roll ring buffer (20 frames * 20ms) while WS connects/reconnects
-  private preRollQueue: Uint8Array<ArrayBuffer>[] = [];
+  // Dual-bounded client-side pre-roll ring buffer (size <= 25 frames AND TTL <= 1200ms; purged <= 350ms on reconnect)
+  private preRollQueue: Array<{ frame: Uint8Array<ArrayBuffer>; capturedAtMs: number }> = [];
 
   // WebSocket transport (/ws/interpreter)
   private ws: WebSocket | null = null;
@@ -476,9 +474,11 @@ export class InterpreterAudioEngine {
   };
   private preferProvider: 'auto' | 'openai' | 'gemini' | 'fallback' = 'auto';
   private pipelineVersion: PipelineVersion = 'v2';
+  private engineMode: EngineRolloutMode = 'shadow';
   private translationTone: InterpreterTone = 'natural';
   private translationGlossary: InterpreterGlossaryEntry[] = [];
   private translationContextSummary = '';
+  private classroomTopic = '';
   private uplinkSeq = 0;
   private sessionStartMs = 0;
   private isBidirectional = true;
@@ -495,8 +495,8 @@ export class InterpreterAudioEngine {
   // F2：已降级为纯文本模式的通道（服务端无语音 Key）——这些通道不再上行音频。
   private textOnlyChannels = new Set<'A' | 'B'>();
 
-  // Real-time back-pressure queue: keep only fresh frames and never replay stale speech.
-  private uplinkQueue: QueuedUplinkFrame[] = [];
+  // Dual-bounded uplink queue (max 30 frames AND max 1200ms age) so stale audio is never replayed after congestion
+  private uplinkQueue: Array<{ frame: Uint8Array<ArrayBuffer>; capturedAtMs: number }> = [];
   private uplinkDroppedTotal = 0;
   private lastUplinkDropNotifyAt = 0;
 
@@ -509,12 +509,14 @@ export class InterpreterAudioEngine {
     tone?: InterpreterTone;
     glossary?: InterpreterGlossaryEntry[];
     contextSummary?: string;
+    classroomTopic?: string;
+    engineMode?: EngineRolloutMode;
   }) {
     if (prefs.tone) this.translationTone = prefs.tone;
     if (Array.isArray(prefs.glossary)) this.translationGlossary = prefs.glossary;
-    if (typeof prefs.contextSummary === 'string') {
-      this.translationContextSummary = prefs.contextSummary.slice(0, 800);
-    }
+    if (typeof prefs.contextSummary === 'string') this.translationContextSummary = prefs.contextSummary.slice(0, 500);
+    if (typeof prefs.classroomTopic === 'string') this.classroomTopic = prefs.classroomTopic.slice(0, 200);
+    if (prefs.engineMode) this.engineMode = prefs.engineMode;
     if (this.ws && this.ws.readyState === WebSocket.OPEN && this.sessionId) {
       try {
         this.ws.send(
@@ -525,6 +527,8 @@ export class InterpreterAudioEngine {
             tone: this.translationTone,
             glossary: this.translationGlossary,
             contextSummary: this.translationContextSummary,
+            classroomTopic: this.classroomTopic,
+            engineMode: this.engineMode,
           }),
         );
       } catch {}
@@ -770,21 +774,15 @@ export class InterpreterAudioEngine {
     for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768;
 
     const now = this.playbackCtx.currentTime;
-    // Adaptive jitter cushion: starts crisp (42ms) and auto-widens up to 84ms if mid-stream network jitter caused an underrun
+    // Steady 65ms jitter cushion eliminates mobile/Wi-Fi micro-stutters and clicks;
+    // NEVER reset nextStartTime back onto 'now' when queue grows — smoothly pace rate instead!
     const isFreshBurst = this.nextStartTime < now + 0.005;
     if (isFreshBurst) {
-      if (this.isPlayingTranslated) {
-        this.playbackMidStreamUnderruns = Math.min(6, this.playbackMidStreamUnderruns + 1);
-        this.playbackCushionSec = Math.min(0.084, 0.042 + this.playbackMidStreamUnderruns * 0.012);
-      } else if (this.playbackMidStreamUnderruns > 0) {
-        this.playbackMidStreamUnderruns = Math.max(0, this.playbackMidStreamUnderruns - 1);
-        this.playbackCushionSec = Math.max(0.042, 0.042 + this.playbackMidStreamUnderruns * 0.012);
-      }
-      const fadeInSamples = Math.min(Math.round(sampleRate * 0.005), Math.floor(float32.length / 4));
+      const fadeInSamples = Math.min(Math.round(sampleRate * 0.006), Math.floor(float32.length / 4));
       for (let i = 0; i < fadeInSamples; i++) {
         float32[i] *= i / Math.max(1, fadeInSamples);
       }
-      this.nextStartTime = now + this.playbackCushionSec;
+      this.nextStartTime = now + 0.065;
     }
 
     const queuedSec = Math.max(0, this.nextStartTime - now);
@@ -1047,7 +1045,7 @@ export class InterpreterAudioEngine {
     bidirectional: boolean;
     preferProvider?: 'auto' | 'openai' | 'gemini' | 'fallback';
     pipelineVersion?: PipelineVersion;
-    engineMode?: string;
+    engineMode?: EngineRolloutMode;
     classroomTopic?: string;
     audioSource?: 'mic' | 'system';
     onAudioSourceNotice?: (notice: string, actualSource: 'mic' | 'system') => void;
@@ -1064,19 +1062,13 @@ export class InterpreterAudioEngine {
     if (opts.channelB) this.channelTargets.B = { ...opts.channelB };
     this.preferProvider = opts.preferProvider || 'auto';
     this.pipelineVersion = opts.pipelineVersion || 'v2';
-    if (opts.classroomTopic) {
-      this.translationContextSummary = [opts.classroomTopic, this.translationContextSummary]
-        .filter(Boolean)
-        .join(' | ')
-        .slice(0, 800);
-    }
+    if (opts.engineMode) this.engineMode = opts.engineMode;
+    if (typeof opts.classroomTopic === 'string') this.classroomTopic = opts.classroomTopic.slice(0, 200);
     this.uplinkSeq = 0;
     this.clientLiveLatency = createClientLiveLatencyTracker();
     this.isBidirectional = opts.bidirectional;
     this.preRollQueue = [];
     this.uplinkQueue = [];
-    this.uplinkDroppedTotal = 0;
-    this.lastUplinkDropNotifyAt = 0;
     this.textOnlyChannels.clear();
     this.noiseFloorRms = 0.006;
     this.noiseGate.reset();
@@ -1357,9 +1349,11 @@ export class InterpreterAudioEngine {
             speakerLabel: chA.speakerLabel,
             preferProvider: this.preferProvider,
             pipelineVersion: this.pipelineVersion,
+            engineMode: this.engineMode,
+            classroomTopic: this.classroomTopic,
+            contextSummary: this.translationContextSummary,
             tone: this.translationTone,
             glossary: this.translationGlossary,
-            contextSummary: this.translationContextSummary,
             binaryAudio: true,
           }),
         );
@@ -1376,22 +1370,35 @@ export class InterpreterAudioEngine {
               speakerLabel: chB.speakerLabel,
               preferProvider: this.preferProvider,
               pipelineVersion: this.pipelineVersion,
-            tone: this.translationTone,
-            glossary: this.translationGlossary,
-            contextSummary: this.translationContextSummary,
-            binaryAudio: true,
+              engineMode: this.engineMode,
+              classroomTopic: this.classroomTopic,
+              contextSummary: this.translationContextSummary,
+              tone: this.translationTone,
+              glossary: this.translationGlossary,
+              binaryAudio: true,
             }),
           );
         }
 
-        // Immediately flush any opening speech captured in the 400ms pre-roll buffer!
+        // Flush ONLY fresh pre-roll frames (<= 350ms old) on connect/reconnect; discard stale audio!
         if (this.preRollQueue.length > 0) {
+          const flushNow = Date.now();
           const buffered = this.preRollQueue.splice(0, this.preRollQueue.length);
-          for (const frame of buffered) {
+          for (const item of buffered) {
+            if (flushNow - item.capturedAtMs > 350) {
+              this.uplinkDroppedTotal += 1;
+              continue;
+            }
             try {
-              ws.send(frame);
+              ws.send(item.frame);
             } catch {}
           }
+        }
+        // Also purge any stale queued uplink frames from before disconnect
+        const reconnectNow = Date.now();
+        while (this.uplinkQueue.length > 0 && reconnectNow - this.uplinkQueue[0].capturedAtMs > 350) {
+          this.uplinkQueue.shift();
+          this.uplinkDroppedTotal += 1;
         }
 
         // 20s keepalive heartbeat so reverse proxies / Cloudflare / mobile NAT never idle-drop the stream
@@ -1485,6 +1492,7 @@ export class InterpreterAudioEngine {
           this.reportClientFirstVisibleTranslation(chDir, msg.segmentId, normTgt);
           this.callbacks.onPartial({
             segmentId: String(msg.segmentId),
+            sessionEpoch: typeof msg.sessionEpoch === 'number' ? msg.sessionEpoch : undefined,
             sequenceNumber: typeof msg.sequenceNumber === 'number' ? msg.sequenceNumber : undefined,
             version: typeof msg.version === 'number' ? msg.version : undefined,
             channel: chDir,
@@ -1493,7 +1501,12 @@ export class InterpreterAudioEngine {
             sourceLanguage: srcLang,
             sourceText: normSrc,
             translatedText: normTgt,
+            stableSourcePrefix: typeof msg.stableSourcePrefix === 'string' ? msg.stableSourcePrefix : undefined,
+            stableTranslatedPrefix: typeof msg.stableTranslatedPrefix === 'string' ? msg.stableTranslatedPrefix : undefined,
             targetLanguage: tgtLang,
+            subtitleState: msg.subtitleState,
+            detectedDialect: typeof msg.detectedDialect === 'string' ? msg.detectedDialect : undefined,
+            glossaryHits: Array.isArray(msg.glossaryHits) ? msg.glossaryHits : undefined,
             state: msg.state,
             isFinalized: Boolean(msg.isFinalized),
             isRevision: Boolean(msg.isRevision),
@@ -1607,11 +1620,6 @@ export class InterpreterAudioEngine {
           });
         } else if (msg.type === 'session.metrics' && typeof msg.latencyMs === 'number') {
           this.callbacks.onLatencyMetric(msg.metric, msg.latencyMs);
-        } else if (msg.type === 'session.updated' && msg.guidancePendingUntilReconnect) {
-          this.callbacks.onStatusChange(
-            'live',
-            '新语气/术语设置已保存；为避免打断当前语句，将在下一次连接时生效。',
-          );
         } else if (msg.type === 'session.interrupted') {
           // Continuous natural flow: let the in-flight translated phrase finish smoothly instead of cutting mid-word
         } else if (msg.type === 'session.pipeline') {
@@ -1635,6 +1643,12 @@ export class InterpreterAudioEngine {
           });
         } else if (msg.type === 'session.learning_card' && msg.card) {
           this.callbacks.onLearningCard?.(msg.card);
+        } else if (msg.type === 'companion.presence') {
+          this.callbacks.onCompanionPresence?.({
+            roomMode: msg.roomMode === 'broadcast_multilingual' ? 'broadcast_multilingual' : 'pair_bidirectional',
+            guestCount: typeof msg.guestCount === 'number' ? msg.guestCount : 0,
+            languages: Array.isArray(msg.languages) ? msg.languages : undefined,
+          });
         } else if (msg.type === 'session.output_audio.system_tts') {
           this.playSystemTts(msg);
         } else if (msg.type === 'session.playback') {
@@ -1682,10 +1696,12 @@ export class InterpreterAudioEngine {
                     speakerLabel: cfg.speakerLabel,
                     preferProvider: this.preferProvider,
                     pipelineVersion: this.pipelineVersion,
-            tone: this.translationTone,
-            glossary: this.translationGlossary,
-            contextSummary: this.translationContextSummary,
-            binaryAudio: true,
+                    engineMode: this.engineMode,
+                    classroomTopic: this.classroomTopic,
+                    contextSummary: this.translationContextSummary,
+                    tone: this.translationTone,
+                    glossary: this.translationGlossary,
+                    binaryAudio: true,
                   }),
                 );
               }
@@ -1777,7 +1793,7 @@ export class InterpreterAudioEngine {
     now: number,
   ) {
     let frame: Uint8Array<ArrayBuffer>;
-    if (this.pipelineVersion !== 'legacy') {
+    if (this.pipelineVersion === 'v2') {
       const v2Ch =
         channelByte === BIN_UP_AUTO ? BIN_V2_UP_AUTO : channelByte === BIN_UP_B ? BIN_V2_UP_B : BIN_V2_UP_A;
       const seq = (++this.uplinkSeq) >>> 0;
@@ -1805,49 +1821,47 @@ export class InterpreterAudioEngine {
     }
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      const ws = this.ws;
-      const noteDropped = (count: number) => {
-        if (count <= 0) return;
-        this.uplinkDroppedTotal += count;
-        if (now - this.lastUplinkDropNotifyAt > 1000) {
-          this.lastUplinkDropNotifyAt = now;
-          this.callbacks.onUplinkDropped?.(this.uplinkDroppedTotal);
-        }
-      };
-
-      // Drain only recent speech. Sending an old backlog is worse than dropping
-      // it: it makes the interpreter translate audio several seconds late.
-      while (this.uplinkQueue.length > 0 && ws.bufferedAmount < CLIENT_UPLINK_MAX_BUFFERED_AMOUNT_BYTES) {
+      // Evict any frames exceeding 1200ms TTL before draining
+      while (this.uplinkQueue.length > 0 && now - this.uplinkQueue[0].capturedAtMs > 1200) {
+        this.uplinkQueue.shift();
+        this.uplinkDroppedTotal += 1;
+      }
+      while (this.uplinkQueue.length > 0 && this.ws.bufferedAmount < 128 * 1024) {
         const queued = this.uplinkQueue.shift()!;
-        if (!isFreshUplinkFrame(queued.queuedAtMs, now)) {
-          noteDropped(1);
+        if (now - queued.capturedAtMs > 1200) {
+          this.uplinkDroppedTotal += 1;
           continue;
         }
         try {
-          ws.send(queued.frame);
-        } catch {
-          this.uplinkQueue.unshift(queued);
-          break;
-        }
+          this.ws.send(queued.frame);
+        } catch {}
       }
-
-      if (ws.bufferedAmount < CLIENT_UPLINK_MAX_BUFFERED_AMOUNT_BYTES && this.uplinkQueue.length === 0) {
+      if (this.ws.bufferedAmount < 128 * 1024 && this.uplinkQueue.length === 0) {
         try {
-          ws.send(frame);
-        } catch {
-          this.uplinkQueue.push({ frame, queuedAtMs: now });
-        }
+          this.ws.send(frame);
+        } catch {}
       } else {
-        this.uplinkQueue.push({ frame, queuedAtMs: now });
-      }
-
-      if (this.uplinkQueue.length > CLIENT_UPLINK_MAX_QUEUE_FRAMES) {
-        this.uplinkQueue.shift();
-        noteDropped(1);
+        this.uplinkQueue.push({ frame, capturedAtMs: now });
+        while (
+          this.uplinkQueue.length > 30 ||
+          (this.uplinkQueue.length > 0 && now - this.uplinkQueue[0].capturedAtMs > 1200)
+        ) {
+          this.uplinkQueue.shift();
+          this.uplinkDroppedTotal += 1;
+          if (now - this.lastUplinkDropNotifyAt > 1000) {
+            this.lastUplinkDropNotifyAt = now;
+            this.callbacks.onUplinkDropped?.(this.uplinkDroppedTotal);
+          }
+        }
       }
     } else {
-      this.preRollQueue.push(frame);
-      if (this.preRollQueue.length > 30) this.preRollQueue.shift();
+      this.preRollQueue.push({ frame, capturedAtMs: now });
+      while (
+        this.preRollQueue.length > 25 ||
+        (this.preRollQueue.length > 0 && now - this.preRollQueue[0].capturedAtMs > 1200)
+      ) {
+        this.preRollQueue.shift();
+      }
     }
   }
 
@@ -1896,10 +1910,7 @@ export class InterpreterAudioEngine {
         this.lastAudioLevelReportAt = now;
         this.callbacks.onAudioLevel(0);
       }
-      if (!this.zeroPcmFrameCache || this.zeroPcmFrameCache.byteLength !== pcmBytes.byteLength) {
-        this.zeroPcmFrameCache = new Uint8Array(pcmBytes.byteLength);
-      }
-      this.sendSinglePcmFrameOverWs(this.zeroPcmFrameCache, 0, channelByte, now);
+      this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
       return;
     }
     const adapted = this.quietSpeechController.stepFromPostGainRms(rawRms, now);
@@ -1967,10 +1978,7 @@ export class InterpreterAudioEngine {
       // Send clean digital zero-PCM keepalive every 450ms (zero room hiss -> zero hallucinations, warm upstream)
       if (now - this.lastStandbyKeepaliveFrameAt >= 450) {
         this.lastStandbyKeepaliveFrameAt = now;
-        if (!this.zeroPcmFrameCache || this.zeroPcmFrameCache.byteLength !== pcmBytes.byteLength) {
-          this.zeroPcmFrameCache = new Uint8Array(pcmBytes.byteLength);
-        }
-        this.sendSinglePcmFrameOverWs(this.zeroPcmFrameCache, 0, channelByte, now);
+        this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
       }
       return;
     }
@@ -2144,7 +2152,6 @@ export class InterpreterAudioEngine {
       this.micStream = null;
     }
     this.preRollQueue = [];
-    this.uplinkQueue = [];
   }
 
   /**
@@ -2314,7 +2321,6 @@ export class InterpreterAudioEngine {
       waiter.reject(new Error('麦克风采集已停止。'));
     }
     this.preRollQueue = [];
-    this.uplinkQueue = [];
     this.silencePreRollFrames = [];
     this.lastSpeechEnergyAt = 0;
     this.captureStartedAt = 0;

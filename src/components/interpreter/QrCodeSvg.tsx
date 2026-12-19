@@ -183,13 +183,7 @@ export function encodeQrMatrix(text: string): { size: number; modules: boolean[]
 
   for (const cr of spec.align) {
     for (const cc of spec.align) {
-      // Only the three finder-pattern overlaps are skipped. Alignment patterns
-      // that cross timing row/column 6 are still required (especially v7+).
-      const overlapsFinder =
-        (cr === 6 && cc === 6) ||
-        (cr === 6 && cc === size - 7) ||
-        (cr === size - 7 && cc === 6);
-      if (overlapsFinder) continue;
+      if (isFunc[cr][cc]) continue;
       for (let dr = -2; dr <= 2; dr++) {
         for (let dc = -2; dc <= 2; dc++) {
           setFunc(cr + dr, cc + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);

@@ -186,8 +186,7 @@ const voiceCtx = {
 store.updateFromUserText('user-001', 'chengcheng', '你太厉害了，答得真好');
 const emoOn = await toolExec.executeVoiceServerTool('set_companion_emotion', { emotion: 'calm', intensity: 0.3, reason: 'test' }, voiceCtx);
 check('开关开：情绪以状态机为准（得意→excited）', emoOn?.emotion === 'excited' && emoOn?.source === 'persona_state', JSON.stringify(emoOn));
-const emotionPayload = sent.filter((payload) => payload.type === 'emotion').at(-1);
-check('开关开：下发 emotion payload 带 personaState', emotionPayload?.personaState === 'proud' && emotionPayload?.emotion === 'excited');
+check('开关开：下发 payload 带 personaState', sent[sent.length - 1]?.personaState === 'proud' && sent[sent.length - 1]?.emotion === 'excited');
 // 默认已开，关形态须显式 env=0（审查第 6 批④刷新，原 delete 已不等于关）
 process.env.ONE_AI_PERSONA_STATE = '0';
 const emoOff = await toolExec.executeVoiceServerTool('set_companion_emotion', { emotion: 'curious', intensity: 0.5, reason: 'test' }, voiceCtx);

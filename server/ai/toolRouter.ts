@@ -26,11 +26,6 @@ export interface ToolGroup {
 /** 工具分组：名字以 toolRegistry 登记为准；分组外工具只在全量时出现。 */
 export const TOOL_GROUPS: ToolGroup[] = [
   {
-    name: 'image_generation',
-    tools: ['generate_image_file'],
-    pattern: /(画一只|画一幅|画一张|画个|帮我画|给我画|绘制一张|画出来|生成图片|生成一张图|生成海报|生成壁纸|画一幅画|ai\s*绘画|ai\s*画图|文生图|draw\s+(?:a|an|me|the)|paint\s+(?:a|an|the)|generate\s+(?:an?\s+)?image|create\s+(?:an?\s+)?illustration|make\s+(?:an?\s+)?(?:image|poster|wallpaper|artwork))/i,
-  },
-  {
     name: 'weather',
     tools: ['get_weather', 'lookup_live_knowledge', 'web_research'],
     pattern: /(天气|气温|温度|下雨|下雪|刮风|天气预报|冷不冷|热不热|weather|temperature|forecast|rain|snow)/i,
@@ -239,11 +234,6 @@ export const TOOL_GROUPS: ToolGroup[] = [
     name: 'fire',
     tools: ['fire_hotspots'],
     pattern: /(火灾|火点|野火|山火|fire\s*hotspot|wildfire)/i,
-  },
-  {
-    name: 'live_media',
-    tools: ['open_live_media'],
-    pattern: /(我想看.{1,40}|我要看.{1,40}|想看.{1,40}|播放.{1,32}|看电视|打开电视|看直播|我要看直播|4k|4\s*k|ultra[-\s]?hd|超高清|4k专区|阿拉伯语新闻|阿语新闻|阿拉伯新闻|直播新闻|arabic(?:[-\s]+language)?\s+news|live\s+arabic\s+news|watch\s+(?:live\s+)?tv|turn\s+on\s+(?:the\s+)?tv|television|bbc earth|bbc arabic|bbc news arabic|dw arabic|dw عربية|france ?24 arabic|france24_ar|فرانس 24 عربي|دويتشه فيله عربية|بي بي سي عربي)/i,
   },
   {
     name: 'cinema',

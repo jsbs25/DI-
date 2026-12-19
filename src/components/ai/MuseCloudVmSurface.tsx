@@ -19,7 +19,6 @@ import {
   Search,
   Shield,
   ShieldCheck,
-  Sparkles,
   Terminal,
   Trash2,
 } from 'lucide-react';
@@ -1091,7 +1090,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
                   onClick={() => void handleDedupMemories()}
                   className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 text-[12px] font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Cpu className="h-3.5 w-3.5" />
                   <span>{isZh ? '智能去重' : 'Dedup'}</span>
                 </button>
                 <button

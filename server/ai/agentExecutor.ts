@@ -23,13 +23,6 @@ import { randomBytes } from 'node:crypto';
 import type { AIConversationMessage } from '../aiConversation.ts';
 import type { UserTier } from '../oneAi/types.ts';
 import { oneAiDb } from '../oneAi/db.ts';
-import {
-  createOrReuseUnifiedTask,
-  recordUnifiedTaskCheckpoint,
-  resumeUnifiedTask,
-  completeOrCancelUnifiedTask,
-  type UnifiedTaskChannel,
-} from '../agentRuntime/unifiedTaskStore.ts';
 import { getTierPolicy } from '../oneAi/quotaAndSecurity.ts';
 import {
   getToolDef,
@@ -40,12 +33,6 @@ import {
 import { executeVoiceServerTool, type VoiceToolContext } from './toolExecutor.ts';
 import { isFixedMember } from '../partnerPresence.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
-import { sanitizeTracePayload } from '../agentSecurity/sentinel.ts';
-import { recordPlaybookFailure, recordVerifiedPlaybook } from '../agentMemory/playbooks.ts';
-import { detectExplicitMediaRequest } from './liveMedia.ts';
-import { isSafeFourSourceVodUrl } from './vodMedia.ts';
-import { parseSafePublicUrlSync } from '../urlSafety.ts';
-import { normalizeOfficialVideoEmbedUrl } from '../../src/utils/officialVideoEmbed.ts';
 import {
   buildStepSummary,
   decideNextStep,
@@ -67,7 +54,6 @@ import {
   shouldUseExplicitPlan,
   summarizePlanForPrompt,
   type TaskPlan,
-  type GeneratePlanParams,
 } from './taskPlanner.ts';
 import {
   claimIdempotencyKey,
@@ -126,12 +112,6 @@ import {
   isPersonaStateEnabled,
 } from './personaState.ts';
 import { isToolRouterEnabled, routeToolsForPrompt } from './toolRouter.ts';
-import {
-  createToolReceipt,
-  guardClaimsWithReceipts,
-  receiptGuardMode,
-  type ToolReceipt,
-} from './toolReceipts.ts';
 
 export interface AgentStepEvent {
   type: 'agent_step';
@@ -177,18 +157,6 @@ export interface AgentRunResult {
   clientToolCalls: AgentClientToolCall[];
   researchSources: Array<{ title: string; url: string }>;
   movieResults: Array<Record<string, unknown>>;
-  mediaPlayer?: {
-    id: string;
-    title: string;
-    embedUrl?: string;
-    streamUrl?: string;
-    posterUrl?: string;
-    category: '4k' | 'arabic_news' | 'vod' | 'site_video';
-    language: 'en' | 'ar' | 'zh';
-    quality?: '4K';
-    episodes?: Array<{ label: string; streamUrl: string; episodeNumber?: number }>;
-    selectedEpisode?: string;
-  };
   createdFile?: { name: string; downloadUrl: string };
   /** 生图工具产出的图片（前端在聊天里直接显示；旧客户端忽略） */
   generatedImages?: Array<{ url: string; fileName?: string }>;
@@ -208,13 +176,7 @@ export interface AgentRunResult {
   };
   /** ONE AI CENTER 2.0：统一执行追踪 ID 与并行只读批次数 */
   traceId?: string;
-  /** Cross-channel durable task envelope shared with Runtime/MCP/Computer Use. */
-  unifiedTaskId?: string;
   parallelBatches?: number;
-  /** 工具回执账本：本轮每次真实执行的回执（旧客户端忽略） */
-  toolReceipts?: ToolReceipt[];
-  /** 声称对账差距（shadow 模式只记录；enforce 已改写） */
-  claimGaps?: string[];
 }
 
 export type ExtraServerToolHandler = (
@@ -255,8 +217,6 @@ export interface AgentRunInput {
   deadlineMs?: number;
   /** 里程碑③：客户端带回的任务 id；存在则查状态续跑，不存在则以此 id 建任务 */
   taskId?: string;
-  /** Unified Runtime channel; defaults to chat for ordinary AI Center turns. */
-  executionChannel?: UnifiedTaskChannel;
   /** 人格状态机（第二阶段）：伙伴 id（开关 ONE_AI_PERSONA_STATE 开时罢工门用；不传则不查状态） */
   personaId?: string;
   /**
@@ -266,8 +226,6 @@ export interface AgentRunInput {
   allowedTools?: string[];
   /** 可选决策覆写（仅供测试套件注入确定性多步/并行决策，生产不传） */
   decideNextStepOverride?: (params: DecideNextStepParams) => Promise<DecisionResult>;
-  /** 显式计划生成注入点：仅离线集成测试使用；生产未传时仍走真实 TaskPlanner / ONE AI Router。 */
-  generateTaskPlanOverride?: (params: GeneratePlanParams) => Promise<TaskPlan | null>;
 }
 
 const TOOL_LABELS_ZH: Record<string, string> = {
@@ -329,7 +287,6 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   workspace_project: '搜索或编辑工作区文件',
   background_task: '管理后台任务',
   tool_catalog: '查询可用工具目录',
-  open_live_media: '准备画面',
 };
 
 /** Unified confirmation policy: local delegated work may proceed; destructive or external actions pause. */
@@ -451,39 +408,10 @@ export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult
   if (input.authUserId) warmRemoteBrowser(String(input.authUserId));
   const maxSteps = Math.max(1, Math.min(12, input.maxSteps ?? getAgentMaxSteps()));
   const deadlineMs = input.deadlineMs ?? getAgentDeadlineMs();
-  let unifiedTaskId: string | undefined;
   const emit = (e: AgentStepEvent) => {
     try {
       input.onEvent?.(e);
     } catch {}
-    if (unifiedTaskId) {
-      try {
-        const confirmRequired = e.status === 'confirm_required';
-        recordUnifiedTaskCheckpoint({
-          userId: input.userId,
-          taskId: unifiedTaskId,
-          phase: 'agent:' + e.status,
-          cursor: String(Math.max(0, Number(e.step) || 0)),
-          notes: String(e.label || '').slice(0, 180),
-          data: {
-            tool: typeof e.tool === 'string' ? e.tool.slice(0, 80) : undefined,
-            status: e.status,
-          },
-          nextStatus: confirmRequired ? 'waiting_confirm' : 'running',
-          pendingConfirm: confirmRequired
-            ? {
-                action: String(e.tool || 'agent_action').slice(0, 80),
-                reason: String(e.label || '需要用户确认').slice(0, 180),
-                riskLevel: 'high',
-                requestedAt: Date.now(),
-              }
-            : null,
-          incrementStep: e.status === 'done' || e.status === 'failed',
-        });
-      } catch {
-        // Unified runtime observability must never break the existing agent execution path.
-      }
-    }
   };
 
   // ---- 里程碑③：任务身份解析（续跑/新建/重复提交短路）----
@@ -552,32 +480,9 @@ export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult
     });
   }
 
-  // All AgentExecutor entry points share one durable owner-scoped envelope.
-  // The idempotency key binds the existing task state machine to the unified store.
-  try {
-    const envelope = createOrReuseUnifiedTask({
-      userId: input.userId,
-      goal: input.prompt,
-      title: input.prompt.trim().slice(0, 120),
-      channel: input.executionChannel || 'chat',
-      idempotencyKey: 'agent-exec:' + taskId,
-      // Reserve headroom for retries, confirmation edges and recovery events; the
-      // unified ledger must not pause a valid AgentExecutor run at its normal step cap.
-      maxSteps: Math.min(30, Math.max(20, maxSteps + 4)),
-    });
-    unifiedTaskId = envelope.task.id;
-    if (!envelope.deduplicated || envelope.task.status === 'queued' || envelope.task.status === 'paused' || envelope.task.status === 'failed') {
-      if (envelope.task.status === 'queued' || envelope.task.status === 'paused' || envelope.task.status === 'failed') {
-        resumeUnifiedTask({ userId: input.userId, taskId: unifiedTaskId });
-      }
-    }
-  } catch {
-    // The legacy task state remains authoritative if the additive unified ledger is unavailable.
-  }
-
   inFlightTasks.add(taskId);
   try {
-    const result = await runAgentTaskInner(input, {
+    return await runAgentTaskInner(input, {
       taskId,
       existingTask,
       resumed,
@@ -586,76 +491,6 @@ export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult
       deadlineMs,
       emit,
     });
-    if (unifiedTaskId) {
-      try {
-        if (result.stoppedReason === 'confirm_required' || result.taskStatus === 'waiting_confirm') {
-          recordUnifiedTaskCheckpoint({
-            userId: input.userId,
-            taskId: unifiedTaskId,
-            phase: 'waiting_confirm',
-            notes: '该任务需要用户确认后继续。',
-            nextStatus: 'waiting_confirm',
-            pendingConfirm: {
-              action: String(result.confirmRequest?.tool || 'agent_action').slice(0, 80),
-              reason: String(result.confirmRequest?.summary || '需要用户确认').slice(0, 180),
-              riskLevel: 'high',
-              requestedAt: Date.now(),
-            },
-            incrementStep: false,
-          });
-        } else if (result.taskStatus === 'completed') {
-          completeOrCancelUnifiedTask({
-            userId: input.userId,
-            taskId: unifiedTaskId,
-            status: 'completed',
-            result: {
-              traceId: result.traceId || null,
-              stoppedReason: result.stoppedReason,
-              stepCount: result.steps.length,
-              verified: result.verification?.verified ?? null,
-            },
-          });
-        } else if (result.taskStatus === 'failed') {
-          completeOrCancelUnifiedTask({
-            userId: input.userId,
-            taskId: unifiedTaskId,
-            status: 'failed',
-            error: result.stoppedReason || 'agent_execution_failed',
-          });
-        } else if (result.taskStatus === 'cancelled' || result.stoppedReason === 'cancelled') {
-          completeOrCancelUnifiedTask({
-            userId: input.userId,
-            taskId: unifiedTaskId,
-            status: 'cancelled',
-            error: 'cancelled',
-          });
-        } else {
-          recordUnifiedTaskCheckpoint({
-            userId: input.userId,
-            taskId: unifiedTaskId,
-            phase: 'paused',
-            notes: '执行暂停；保留任务检查点供安全续跑。',
-            nextStatus: 'paused',
-            incrementStep: false,
-          });
-        }
-      } catch {
-        // Cross-store synchronization is best-effort; never convert a successful task into failure.
-      }
-    }
-    return { ...result, unifiedTaskId };
-  } catch (error) {
-    if (unifiedTaskId) {
-      try {
-        completeOrCancelUnifiedTask({
-          userId: input.userId,
-          taskId: unifiedTaskId,
-          status: 'failed',
-          error: error instanceof Error ? error.message.slice(0, 500) : 'agent_execution_failed',
-        });
-      } catch {}
-    }
-    throw error;
   } finally {
     inFlightTasks.delete(taskId);
   }
@@ -734,14 +569,11 @@ async function runAgentTaskInner(
     mode: input.mode || 'agent',
     availableTools: toolDefs.map((d) => d.name),
   });
-  trace.setMemorySnapshot({ hasPrivateMemoryContext: Boolean(input.hasPrivateMemoryContext), source: 'conversation-context' });
   let parallelBatchCount = 0;
   const steps: ExecutedStepRecord[] = existingTask ? restoreStepRecords(existingTask) : [];
-  const toolReceipts: ToolReceipt[] = [];
   const clientToolCalls: AgentClientToolCall[] = [];
   const researchSources: Array<{ title: string; url: string }> = [];
   const movieResults: Array<Record<string, unknown>> = [];
-  let mediaPlayer: AgentRunResult['mediaPlayer'];
   let createdFile: { name: string; downloadUrl: string } | undefined;
   const generatedImages: Array<{ url: string; fileName?: string }> = [];
   let totalTokens = 0;
@@ -925,84 +757,6 @@ async function runAgentTaskInner(
     if (toolName === 'search_movies' && Array.isArray(result.movies)) {
       for (const m of result.movies as Array<Record<string, unknown>>) movieResults.push(m);
     }
-    if (toolName === 'open_live_media' && ok && result.mediaPlayer && typeof result.mediaPlayer === 'object') {
-      const candidate = result.mediaPlayer as Record<string, unknown>;
-      const category = candidate.category;
-      if (category === 'vod') {
-        const streamUrl = typeof candidate.streamUrl === 'string' ? candidate.streamUrl : '';
-        const episodes = Array.isArray(candidate.episodes)
-          ? candidate.episodes
-              .filter((episode): episode is Record<string, unknown> => Boolean(episode) && typeof episode === 'object')
-              .map((episode) => ({
-                label: String(episode.label || '播放'),
-                streamUrl: String(episode.streamUrl || ''),
-                ...(Number(episode.episodeNumber) > 0 ? { episodeNumber: Number(episode.episodeNumber) } : {}),
-              }))
-              .filter((episode) => isSafeFourSourceVodUrl(episode.streamUrl))
-              .slice(0, 80)
-          : [];
-        if (isSafeFourSourceVodUrl(streamUrl)) {
-          const posterUrl = typeof candidate.posterUrl === 'string'
-            ? parseSafePublicUrlSync(candidate.posterUrl, { allowHttp: false })?.toString()
-            : undefined;
-          mediaPlayer = {
-            id: String(candidate.id || 'vod').slice(0, 64),
-            title: String(candidate.title || '影视播放').slice(0, 120),
-            streamUrl,
-            ...(posterUrl ? { posterUrl } : {}),
-            category: 'vod',
-            language: 'zh',
-            episodes,
-            selectedEpisode: String(candidate.selectedEpisode || episodes[0]?.label || '播放').slice(0, 80),
-          };
-        }
-      } else if (category === 'site_video') {
-        const embedUrl = normalizeOfficialVideoEmbedUrl(candidate.embedUrl);
-        if (embedUrl) {
-          const posterUrl = typeof candidate.posterUrl === 'string'
-            ? parseSafePublicUrlSync(candidate.posterUrl, { allowHttp: false })?.toString()
-            : undefined;
-          mediaPlayer = {
-            id: String(candidate.id || 'site-video').slice(0, 64),
-            title: String(candidate.title || '影视播放').slice(0, 120),
-            embedUrl,
-            ...(posterUrl ? { posterUrl } : {}),
-            category: 'site_video',
-            language: 'zh',
-            ...(typeof candidate.selectedEpisode === 'string'
-              ? { selectedEpisode: candidate.selectedEpisode.slice(0, 80) }
-              : {}),
-          };
-        }
-      } else {
-        const embedUrl = typeof candidate.embedUrl === 'string' ? candidate.embedUrl : '';
-        const safeChannelIds = new Set([
-          'UCelk6aHijZq-GJBBB9YpReA',
-          'UC30ditU5JI16o5NbFsHde_Q',
-          'UCdTyuXgmJkG_O8_75eqej-w',
-        ]);
-        try {
-          const url = new URL(embedUrl);
-          const isAllowed4k = url.hostname === 'www.youtube-nocookie.com' &&
-            url.protocol === 'https:' && url.pathname === '/embed/yMMTtY_L-y0';
-          const isAllowedNews = url.hostname === 'www.youtube-nocookie.com' &&
-            url.protocol === 'https:' && url.pathname === '/embed/live_stream' &&
-            safeChannelIds.has(url.searchParams.get('channel') || '');
-          if (isAllowed4k || isAllowedNews) {
-            mediaPlayer = {
-              id: String(candidate.id || ''),
-              title: String(candidate.title || 'LIVE'),
-              embedUrl,
-              category: candidate.category === '4k' ? '4k' : 'arabic_news',
-              language: candidate.language === 'ar' ? 'ar' : 'en',
-              ...(candidate.quality === '4K' ? { quality: '4K' as const } : {}),
-            };
-          }
-        } catch {
-          // Malformed or arbitrary URLs never reach the browser.
-        }
-      }
-    }
     if (toolName === 'create_file' && ok && typeof result.downloadUrl === 'string') {
       createdFile = { name: String(result.fileName || 'ONE-AI.txt'), downloadUrl: result.downloadUrl };
     }
@@ -1056,7 +810,6 @@ async function runAgentTaskInner(
       toolId: def.id,
       toolName: call.name,
       category: def.category || inferToolCategory(def),
-      schema: def.paramsSchema,
       args: call.args,
       parallelBatchId: opts?.parallelBatchId,
     });
@@ -1069,7 +822,6 @@ async function runAgentTaskInner(
         : '这一步上次已经执行过了，为避免重复执行已跳过（上次结果未留存）。';
       const reusedOk = cached ? cached.ok : true;
       if (cached?.result) collectArtifacts(call.name, cached.result, reusedOk);
-      toolReceipts.push(createToolReceipt({ step: stepNo, tool: call.name, args: call.args, startedMs: Date.now(), ok: reusedOk, errorCode: reusedOk ? null : cached?.errorCode || 'tool_failed', result: cached?.result, reused: true }));
       steps.push({
         step: stepNo,
         tool: call.name,
@@ -1306,11 +1058,6 @@ async function runAgentTaskInner(
       const attempt = await runOnce(activeName, activeArgs);
       result = attempt.result;
       const attemptOk = result.ok === true;
-      toolReceipts.push(createToolReceipt({
-        step: stepNo, tool: activeName, args: activeArgs, startedMs: attempt.startedMs,
-        ok: attemptOk, errorCode: attemptOk ? null : String((result as any).errorCode || 'tool_failed'),
-        result, dispatched: (result as any).dispatched === true,
-      }));
       if (!attempt.auditedByExecutor) {
         writeStepAudit(activeName, activeArgs, attemptOk, stepNo, attempt.startedMs);
       }
@@ -1377,14 +1124,7 @@ async function runAgentTaskInner(
     collectArtifacts(activeName, result, result.ok === true);
     checks.push({ step: stepNo, tool: call.name, pass: finalCheck.pass && !finalFailure, evidence: finalCheck.evidence });
 
-    const modelSafeResult =
-      activeName === 'open_live_media' && result.mediaPlayer && typeof result.mediaPlayer === 'object'
-        ? {
-            ok: result.ok === true,
-            summary: 'The live player is now open inline in the current conversation.',
-          }
-        : result;
-    const baseSummary = summarizeToolResultForModel(activeName, modelSafeResult);
+    const baseSummary = summarizeToolResultForModel(activeName, result);
     const resultSummary = recoveryNote ? `${baseSummary}\n${recoveryNote}` : baseSummary;
     const stepErrorCode = ok ? undefined : recoveryOn ? finalFailure || 'tool_failed' : 'tool_failed';
     steps.push({
@@ -1418,7 +1158,6 @@ async function runAgentTaskInner(
       errorCode: stepErrorCode ?? null,
       errorMessage: !ok && typeof result.error === 'string' ? result.error : null,
       resultSummary: resultSummary.slice(0, 400),
-      resultPreview: result,
       backend: typeof result.backend === 'string' ? result.backend : undefined,
     });
     emit({
@@ -1460,7 +1199,6 @@ async function runAgentTaskInner(
         clientToolCalls,
         researchSources,
         movieResults,
-        mediaPlayer,
         createdFile,
         generatedImages: generatedImages.length ? [...generatedImages] : undefined,
         stoppedReason: 'confirm_required',
@@ -1486,7 +1224,6 @@ async function runAgentTaskInner(
         clientToolCalls,
         researchSources,
         movieResults,
-        mediaPlayer,
         createdFile,
         generatedImages: generatedImages.length ? [...generatedImages] : undefined,
         stoppedReason: 'cancelled',
@@ -1554,7 +1291,6 @@ async function runAgentTaskInner(
             clientToolCalls,
             researchSources,
             movieResults,
-            mediaPlayer,
             createdFile,
             generatedImages: generatedImages.length ? [...generatedImages] : undefined,
             stoppedReason: 'persona_strike',
@@ -1582,7 +1318,7 @@ async function runAgentTaskInner(
   ) {
     emit({ type: 'agent_step', step: 0, status: 'planning', label: '正在拆解任务步骤…' });
     try {
-      plan = await (input.generateTaskPlanOverride || generateTaskPlan)({
+      plan = await generateTaskPlan({
         prompt: input.prompt,
         toolNames: toolDefs.map((d) => d.name),
         subjectKey: input.subjectKey,
@@ -1618,7 +1354,6 @@ async function runAgentTaskInner(
           clientToolCalls,
           researchSources,
           movieResults,
-          mediaPlayer,
           createdFile,
           generatedImages: generatedImages.length ? [...generatedImages] : undefined,
           stoppedReason: 'aborted',
@@ -1753,39 +1488,7 @@ async function runAgentTaskInner(
     };
   };
 
-  // Deterministic media preflight: explicit watch requests must open the player,
-  // not depend on the model remembering to call an optional tool.
-  let mediaPreflightHandled = false;
-  const explicitMediaRequest = detectExplicitMediaRequest(input.prompt);
-  if (
-    !existingTask &&
-    explicitMediaRequest &&
-    toolDefs.some((def) => def.name === 'open_live_media')
-  ) {
-    mediaPreflightHandled = true;
-    const outcome = await executeToolCall(
-      { name: 'open_live_media', args: { intent: explicitMediaRequest.intent, query: explicitMediaRequest.query } },
-      startStepNo,
-    );
-    if (outcome.kind === 'executed' && outcome.ok && mediaPlayer) {
-      if (mediaPlayer.category === 'vod' || mediaPlayer.category === 'site_video') {
-        const episode = mediaPlayer.selectedEpisode ? ` · ${mediaPlayer.selectedEpisode}` : '';
-        finalText = `已在当前对话中打开《${mediaPlayer.title}》${episode}，点击播放器即可观看。`;
-      } else {
-        finalText = mediaPlayer.category === '4k'
-          ? '4K 画面已在当前对话中打开。'
-          : '直播画面已在当前对话中打开。';
-      }
-    } else if (outcome.kind === 'executed') {
-      finalText = explicitMediaRequest.intent === 'movie'
-        ? '我暂时没有找到可直接播放的安全片源。可能该片暂不可用，或来源目前没有提供可验证的直连视频流。'
-        : '当前直播暂时无法播放，请稍后再试。';
-    } else {
-      finalText = '播放器暂时无法启动，请稍后再试。';
-    }
-  }
-
-  for (let stepNo = startStepNo; !mediaPreflightHandled && stepNo < startStepNo + maxSteps; stepNo += 1) {
+  for (let stepNo = startStepNo; stepNo < startStepNo + maxSteps; stepNo += 1) {
     if (taskSignal.aborted) {
       stoppedReason = input.signal?.aborted ? 'aborted' : 'deadline';
       break;
@@ -1833,7 +1536,6 @@ async function runAgentTaskInner(
         hasPrivateMemoryContext: input.hasPrivateMemoryContext,
         signal: taskSignal,
         onTextDelta: (piece: string) => roundGate.push(piece),
-        onRouteEvent: (event) => { if (isOneAiSwitchOn('ONE_AI_TRACE_ROUTE_DECISIONS')) trace.recordRouteDecision(event); },
       });
     } catch (err: any) {
       if (input.signal?.aborted) {
@@ -1873,7 +1575,6 @@ async function runAgentTaskInner(
           clientToolCalls,
           researchSources,
           movieResults,
-          mediaPlayer,
           createdFile,
           generatedImages: generatedImages.length ? [...generatedImages] : undefined,
           stoppedReason,
@@ -1975,7 +1676,6 @@ async function runAgentTaskInner(
           clientToolCalls,
           researchSources,
           movieResults,
-          mediaPlayer,
           createdFile,
           generatedImages: generatedImages.length ? [...generatedImages] : undefined,
           stoppedReason: 'model_error',
@@ -2203,7 +1903,6 @@ async function runAgentTaskInner(
             maxTokens: input.maxTokens,
             hasPrivateMemoryContext: input.hasPrivateMemoryContext,
             signal: taskSignal,
-            onRouteEvent: (event) => { if (isOneAiSwitchOn('ONE_AI_TRACE_ROUTE_DECISIONS')) trace.recordRouteDecision(event); },
           });
           totalTokens += reworkDecision.totalTokens;
           if (reworkDecision.success) {
@@ -2334,28 +2033,15 @@ async function runAgentTaskInner(
     if (/((放|播放|来一首|听).{0,8}(歌|音乐))/.test(p)) {
       // 2026-12-11 音乐下线：本站没有音乐、放歌功能，如实告知，不下发任何播放工具。
       finalText = '本站现在没有音乐、放歌功能了，播不了歌。';
-    } else if (
-      /(画.{0,12}(图|画|海报|壁纸|插画)|画一只|画一幅|画一张|画个|帮我画|给我画|生成.{0,8}(图|图片|海报|壁纸)|draw\s+(?:a|an|me|the)|paint\s+|generate\s+(?:an?\s+)?image)/i.test(p) &&
-      !/(mermaid|流程图|架构图|思维导图|uml)/i.test(p)
-    ) {
-      const outcome = await executeToolCall({ name: 'generate_image_file', args: { prompt: p } }, fallbackStepNo);
-      if (outcome.kind === 'executed' && outcome.ok && outcome.result) {
-        finalText = String(outcome.result.summary || '已为你画好了，图片就在上面。');
-      } else {
-        const errMsg = outcome.kind === 'executed' && outcome.result?.error ? String(outcome.result.error) : '生图节点暂时繁忙，请稍后再试。';
-        finalText = `图片没生成出来：${errMsg}`;
-      }
-    } else if (/(生成|做).{0,6}(视频|短视频)/.test(p)) {
-      finalText = '做视频（生成）本站还没有；看视频可以，告诉我片名我就在小框里打开。';
-    } else if (/(看|找|搜|放|播|打开|刷).{0,8}(视频|电影|电视剧|剧集|纪录片|短视频|YouTube|油管|B站|哔哩哔哩|bilibili)|搜剧|找片|看片/.test(p)) {
-      // 2026-12-18 看视频恢复：兜底真调用 open_live_media（只正规源，游客可用）。
-      const query = p.replace(/^(?:我想|我要|想要|想|请|给我|帮我)?\s*(?:看|找|搜|放|播|打开|刷)\s*/,'').replace(/(?:视频|电影|电视剧|剧集|纪录片|短视频)?[。！!？?]*$/,'').trim() || p;
-      const outcome = await executeToolCall({ name: 'open_live_media', args: { intent: 'movie', query } }, fallbackStepNo);
-      finalText = outcome.kind === 'executed' && outcome.ok
-        ? '已在当前对话小框里打开，点击播放器即可观看。'
-        : '我暂时没有找到可直接播放的正规片源，换个片名我再找。';
-    } else if (/(倍速|正常速度|原速)|(\d+(?:\.\d+)?)\s*倍|两倍速|(跳到|快进|退回|倒退)|(换一个视频|换个视频|下一个视频|换别的视频|换一集)|(2160|1440|1080|720|480|360|240|144)\s*p|画质|清晰度|全屏|(暂停|继续播|接着播)/.test(p)) {
-      finalText = '播放器就在小框里，倍速、暂停、全屏点播放器上的按钮就能调；换一集告诉我集数。';
+    } else if (/(画.{0,10}(图|画))|(生成.{0,6}(图|图片))/.test(p)) {
+      // 2026-12-11 生图下线：本站没有生图功能，如实告知，不下发任何生图工具。
+      finalText = '本站现在没有生图功能了，画不了图。';
+    } else if (/(看|找|搜|放|播|打开|刷).{0,8}(视频|电影|电视剧|剧集|纪录片|短视频|YouTube|油管|B站|哔哩哔哩|bilibili|抖音|快手)|(生成|做).{0,6}(视频|短视频)|搜剧|找片|看片/.test(p)) {
+      // 2026-12-11 视频下线：本站没有视频功能，如实告知，不下发任何视频工具。
+      finalText = '本站现在没有视频功能了，看不了视频，也做不了视频。';
+    } else if (/(倍速|正常速度|原速)|(\d+(?:\.\d+)?)\s*倍|两倍速|(跳到|快进|退回|倒退)|(换一个视频|换个视频|下一个视频|换别的视频|换一集)|(2160|1440|1080|720|480|360|240|144)\s*p|画质|清晰度|4k|全屏|(暂停|继续播|接着播)/.test(p)) {
+      // 2026-12-11 视频下线：视频播控（倍速/跳转/换视频/画质/全屏/暂停）已随视频功能下线，如实告知。
+      finalText = '本站现在没有视频功能了，视频播控也用不了。';
     } else if (/(后退|上一页|前进|下一页|刷新|回主页)/.test(p) && /(浏览器|页面|网页|上一页|下一页|刷新|主页)/.test(p)) {
       const act = /刷新/.test(p) ? 'refresh' : /主页/.test(p) ? 'home' : /(前进|下一页)/.test(p) ? 'forward' : 'back';
       clientToolCalls.push({ name: 'control_browser', args: { action: act } });
@@ -2410,22 +2096,6 @@ async function runAgentTaskInner(
     const confidentialityFiltered = filterConfidentialityLeak(rawReply);
     if (confidentialityFiltered.filtered) rawReply = confidentialityFiltered.text;
   }
-  // 工具回执账本声称对账（2026-12-17）：默认 shadow 只记录差距不改回答；
-  // ONE_AI_RECEIPT_GUARD=enforce 时无回执声称改写为如实说法，off 关闭。
-  let claimGaps: string[] = [];
-  if (stoppedReason !== 'confirm_required') {
-    const receiptCheck = guardClaimsWithReceipts(rawReply, toolReceipts, receiptGuardMode());
-    claimGaps = receiptCheck.gaps;
-    if (receiptCheck.rewritten) rawReply = receiptCheck.text;
-    if (claimGaps.length > 0) {
-      verification = {
-        ...verification,
-        verified: false,
-        checks: [...verification.checks, { step: 0, tool: '(receipt-claim)', pass: false, evidence: claimGaps.join('；') }],
-        gaps: [...verification.gaps, ...claimGaps],
-      };
-    }
-  }
   // 里程碑④：声称核对（没调工具就声称存好了/发了也算假完成）+ 无证据宣称降级为"未确认"
   if (stoppedReason !== 'confirm_required') {
     verification = applyClaimCheck(verification, rawReply);
@@ -2443,55 +2113,6 @@ async function runAgentTaskInner(
         : stoppedReason === 'completed'
           ? 'completed'
           : 'paused';
-
-  // Procedural memory: only store executable steps after the final verifier confirms the whole task.
-  // Failed attempts may add sanitized pitfalls, never verified steps.
-  if (isOneAiSwitchOn('ONE_AI_PLAYBOOKS')) {
-    try {
-      const verifiedSteps = steps
-        .filter((step) => step.ok)
-        .map((step) => (sanitizeTracePayload((step.tool + ': ' + step.resultSummary).slice(0, 280)) as string))
-        .filter((value) => typeof value === 'string' && value.length > 0)
-        .slice(0, 12);
-      const toolPattern = Array.from(new Set(steps.filter((step) => step.ok).map((step) => step.tool))).slice(0, 5);
-      const triggerPattern = [
-        String(input.mode || 'general'),
-        String(input.intentKind || 'task'),
-        'verified workflow',
-        ...toolPattern,
-      ].join(' ');
-      if (
-        finalStatus === 'completed' &&
-        verification.verified === true &&
-        verifiedSteps.length > 0
-      ) {
-        recordVerifiedPlaybook({
-          userId: input.userId,
-          triggerPattern,
-          domain: String(input.mode || 'general').slice(0, 64),
-          verifiedSteps,
-          pitfalls: steps.filter((step) => !step.ok).map((step) =>
-            String(sanitizeTracePayload((step.tool + ': ' + (step.errorCode || 'step_failed')).slice(0, 240)))
-          ),
-        });
-      } else if (verification.verified !== true) {
-        const pitfalls = [
-          ...verification.gaps,
-          ...steps.filter((step) => !step.ok).map((step) => step.tool + ': ' + (step.errorCode || 'step_failed')),
-        ].map((item) => String(sanitizeTracePayload(String(item).slice(0, 240)))).slice(0, 12);
-        if (pitfalls.length > 0) {
-          recordPlaybookFailure({
-            userId: input.userId,
-            triggerPattern,
-            domain: String(input.mode || 'general').slice(0, 64),
-            pitfalls,
-          });
-        }
-      }
-    } catch {
-      // Playbook persistence is ancillary and cannot change the verified task result.
-    }
-  }
 
   // ---- 里程碑⑤ 层3 知识沉淀（开关关/未过入选门时 distillKnowledgeEntry 内部直接跳过）----
   // 1) 裁判选优且验证通过的深度答题；2) 有失败步但最终验证通过的纠错成功轨迹。
@@ -2541,8 +2162,6 @@ async function runAgentTaskInner(
     trace.setBrowserState(getBrowserPoolMetrics() as unknown as Record<string, unknown>);
     trace.setContainerState(getCommandRunnerMetrics() as unknown as Record<string, unknown>);
   } catch {}
-  trace.setFinalReply(reply);
-  trace.setUsage({ totalTokens, paidCalls: trace.record.routeEvents?.filter((event) => event.paidCall).length || 0, estimatedCostUsd: (trace.record.routeEvents || []).reduce((sum, event) => sum + (event.estimatedCostUsd || 0), 0) });
   trace.finalize({
     status: finalStatus as ExecutionTraceRecorder['record']['status'],
     stoppedReason,
@@ -2585,7 +2204,6 @@ async function runAgentTaskInner(
     clientToolCalls,
     researchSources,
     movieResults,
-    mediaPlayer,
     createdFile,
     generatedImages: generatedImages.length ? [...generatedImages] : undefined,
     stoppedReason,
@@ -2595,8 +2213,6 @@ async function runAgentTaskInner(
     verification,
     traceId,
     parallelBatches: parallelBatchCount,
-    toolReceipts,
-    claimGaps,
     ...(dualMeta
       ? {
           dualAnswer: {

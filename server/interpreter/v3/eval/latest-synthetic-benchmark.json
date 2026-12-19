@@ -1,0 +1,362 @@
+{
+  "report": {
+    "reportId": "eval_syn_f1c9efec",
+    "generatedAtIso": "2026-12-17T10:16:54.540Z",
+    "datasetKind": "synthetic_simulation",
+    "realAudioVerified": false,
+    "honestDisclosure": "本报告为确定性自动化模拟评测（datasetKind=synthetic_simulation），用于验证三态字幕机、防闪烁、防重复、断线重连清过期音频、有界上下文与路由成本控制。在导入并评测真实约旦/黎凡特阿拉伯语课堂录音前，不得宣称真实声学识别准确率已提升。",
+    "engineVersion": "ONE-Interpreter-V3.0",
+    "scenarioCount": 9,
+    "passedCount": 9,
+    "directionsCovered": [
+      "ar-JO->zh",
+      "ar-LEV->zh",
+      "ar-MSA->zh",
+      "ar->zh",
+      "zh->ar",
+      "en->zh",
+      "en->ar",
+      "mixed"
+    ],
+    "categoriesCovered": [
+      "normal_classroom",
+      "fast_speech",
+      "domain_terminology",
+      "long_sentence",
+      "slow_speech",
+      "background_noise",
+      "continuous_monologue",
+      "network_jitter",
+      "long_soak"
+    ],
+    "latencies": {
+      "firstSourceMs": {
+        "p50": 160,
+        "p90": 180,
+        "p95": 200,
+        "mean": 165,
+        "samples": 70
+      },
+      "firstTranslationMs": {
+        "p50": 740,
+        "p90": 780,
+        "p95": 1120,
+        "mean": 776,
+        "samples": 70
+      },
+      "stableSubtitleMs": {
+        "p50": 480,
+        "p90": 480,
+        "p95": 500,
+        "mean": 478,
+        "samples": 70
+      },
+      "finalResultMs": {
+        "p50": 740,
+        "p90": 780,
+        "p95": 1120,
+        "mean": 776,
+        "samples": 70
+      }
+    },
+    "quality": {
+      "avgWer": 0,
+      "avgCer": 0,
+      "avgTranslationAccuracy": 1,
+      "avgOmissionRate": 0,
+      "avgDuplicateSubtitleRate": 0,
+      "avgTerminologyAccuracy": 1,
+      "avgNetworkRecoverySuccessRate": 1
+    },
+    "resources": {
+      "heapUsedMb": 25.63,
+      "rssMb": 151.72,
+      "cpuUserMs": 70,
+      "cpuSystemMs": 0,
+      "estimatedCostPerClassroomHourUsd": 1.2782
+    },
+    "shadowDeltaVsLegacy": {
+      "legacyDuplicateRate": 0.1143,
+      "v3DuplicateRate": 0,
+      "legacyFlickerEvents": 11,
+      "v3FlickerEvents": 0,
+      "legacyTerminologyAccuracy": 0.7576,
+      "v3TerminologyAccuracy": 1
+    },
+    "scenarios": [
+      {
+        "id": "scn_ar_jo_normal_classroom",
+        "title": "约旦口语课堂常规讲解（ar-JO → zh）",
+        "direction": "ar-JO->zh",
+        "category": "normal_classroom",
+        "passed": true,
+        "firstSourceLatencyMs": 185,
+        "firstTranslationLatencyMs": 1130,
+        "stableSubtitleLatencyMs": 440,
+        "finalLatencyMs": 1130,
+        "wer": 0,
+        "cer": 0,
+        "translationAccuracy": 1,
+        "omissionRate": 0,
+        "duplicateSubtitleRate": 0,
+        "terminologyAccuracy": 1,
+        "networkRecoverySuccessRate": 1,
+        "flickerCount": 0,
+        "estimatedCostPerHourUsd": 0.162,
+        "notes": [
+          "wireEvents=9",
+          "blockedDup=1",
+          "blockedStaleEpoch=0",
+          "blockedLate=0",
+          "ctxChars=177/1800"
+        ]
+      },
+      {
+        "id": "scn_ar_lev_fast_speech",
+        "title": "黎凡特口语快速连讲（ar-LEV → zh）",
+        "direction": "ar-LEV->zh",
+        "category": "fast_speech",
+        "passed": true,
+        "firstSourceLatencyMs": 140,
+        "firstTranslationLatencyMs": 780,
+        "stableSubtitleLatencyMs": 310,
+        "finalLatencyMs": 780,
+        "wer": 0,
+        "cer": 0,
+        "translationAccuracy": 1,
+        "omissionRate": 0,
+        "duplicateSubtitleRate": 0,
+        "terminologyAccuracy": 1,
+        "networkRecoverySuccessRate": 1,
+        "flickerCount": 0,
+        "estimatedCostPerHourUsd": 0.162,
+        "notes": [
+          "wireEvents=4",
+          "blockedDup=0",
+          "blockedStaleEpoch=0",
+          "blockedLate=1",
+          "ctxChars=88/1800"
+        ]
+      },
+      {
+        "id": "scn_ar_msa_domain_terminology",
+        "title": "现代标准阿语专业术语与变音符号（ar-MSA → zh）",
+        "direction": "ar-MSA->zh",
+        "category": "domain_terminology",
+        "passed": true,
+        "firstSourceLatencyMs": 210,
+        "firstTranslationLatencyMs": 1120,
+        "stableSubtitleLatencyMs": 500,
+        "finalLatencyMs": 1120,
+        "wer": 0,
+        "cer": 0,
+        "translationAccuracy": 1,
+        "omissionRate": 0,
+        "duplicateSubtitleRate": 0,
+        "terminologyAccuracy": 1,
+        "networkRecoverySuccessRate": 1,
+        "flickerCount": 0,
+        "estimatedCostPerHourUsd": 0.162,
+        "notes": [
+          "wireEvents=4",
+          "blockedDup=0",
+          "blockedStaleEpoch=0",
+          "blockedLate=0",
+          "ctxChars=101/1800"
+        ]
+      },
+      {
+        "id": "scn_ar_zh_long_sentence",
+        "title": "阿拉伯语长难句连续讲解（ar → zh）",
+        "direction": "ar->zh",
+        "category": "long_sentence",
+        "passed": true,
+        "firstSourceLatencyMs": 200,
+        "firstTranslationLatencyMs": 1340,
+        "stableSubtitleLatencyMs": 450,
+        "finalLatencyMs": 1340,
+        "wer": 0,
+        "cer": 0,
+        "translationAccuracy": 1,
+        "omissionRate": 0,
+        "duplicateSubtitleRate": 0,
+        "terminologyAccuracy": 1,
+        "networkRecoverySuccessRate": 1,
+        "flickerCount": 0,
+        "estimatedCostPerHourUsd": 0.162,
+        "notes": [
+          "wireEvents=5",
+          "blockedDup=0",
+          "blockedStaleEpoch=0",
+          "blockedLate=0",
+          "ctxChars=158/1800"
+        ]
+      },
+      {
+        "id": "scn_zh_ar_slow_speech",
+        "title": "中文提问慢速翻译为阿语（zh → ar）",
+        "direction": "zh->ar",
+        "category": "slow_speech",
+        "passed": true,
+        "firstSourceLatencyMs": 240,
+        "firstTranslationLatencyMs": 680,
+        "stableSubtitleLatencyMs": 560,
+        "finalLatencyMs": 680,
+        "wer": 0,
+        "cer": 0,
+        "translationAccuracy": 1,
+        "omissionRate": 0,
+        "duplicateSubtitleRate": 0,
+        "terminologyAccuracy": 1,
+        "networkRecoverySuccessRate": 1,
+        "flickerCount": 0,
+        "estimatedCostPerHourUsd": 0.036,
+        "notes": [
+          "wireEvents=3",
+          "blockedDup=0",
+          "blockedStaleEpoch=0",
+          "blockedLate=0",
+          "ctxChars=112/1800"
+        ]
+      },
+      {
+        "id": "scn_en_zh_background_noise",
+        "title": "英语学术讲座伴随教室噪声（en → zh）",
+        "direction": "en->zh",
+        "category": "background_noise",
+        "passed": true,
+        "firstSourceLatencyMs": 220,
+        "firstTranslationLatencyMs": 1140,
+        "stableSubtitleLatencyMs": 520,
+        "finalLatencyMs": 1140,
+        "wer": 0,
+        "cer": 0,
+        "translationAccuracy": 1,
+        "omissionRate": 0,
+        "duplicateSubtitleRate": 0,
+        "terminologyAccuracy": 1,
+        "networkRecoverySuccessRate": 1,
+        "flickerCount": 0,
+        "estimatedCostPerHourUsd": 0.162,
+        "notes": [
+          "wireEvents=4",
+          "blockedDup=0",
+          "blockedStaleEpoch=0",
+          "blockedLate=0",
+          "ctxChars=113/1800"
+        ]
+      },
+      {
+        "id": "scn_en_ar_continuous_monologue",
+        "title": "英语连续独白翻阿语（en → ar）",
+        "direction": "en->ar",
+        "category": "continuous_monologue",
+        "passed": true,
+        "firstSourceLatencyMs": 175,
+        "firstTranslationLatencyMs": 770,
+        "stableSubtitleLatencyMs": 475,
+        "finalLatencyMs": 770,
+        "wer": 0,
+        "cer": 0,
+        "translationAccuracy": 1,
+        "omissionRate": 0,
+        "duplicateSubtitleRate": 0,
+        "terminologyAccuracy": 1,
+        "networkRecoverySuccessRate": 1,
+        "flickerCount": 0,
+        "estimatedCostPerHourUsd": 0.036,
+        "notes": [
+          "wireEvents=7",
+          "blockedDup=0",
+          "blockedStaleEpoch=0",
+          "blockedLate=0",
+          "ctxChars=338/1800"
+        ]
+      },
+      {
+        "id": "scn_mixed_network_jitter",
+        "title": "阿英中混合代码转换 + 网络抖动断线恢复（mixed）",
+        "direction": "mixed",
+        "category": "network_jitter",
+        "passed": true,
+        "firstSourceLatencyMs": 190,
+        "firstTranslationLatencyMs": 1070,
+        "stableSubtitleLatencyMs": 470,
+        "finalLatencyMs": 1070,
+        "wer": 0,
+        "cer": 0,
+        "translationAccuracy": 1,
+        "omissionRate": 0,
+        "duplicateSubtitleRate": 0,
+        "terminologyAccuracy": 1,
+        "networkRecoverySuccessRate": 1,
+        "flickerCount": 0,
+        "estimatedCostPerHourUsd": 0.162,
+        "notes": [
+          "wireEvents=4",
+          "blockedDup=0",
+          "blockedStaleEpoch=1",
+          "blockedLate=0",
+          "ctxChars=102/1800"
+        ]
+      },
+      {
+        "id": "scn_ar_jo_long_soak_60_turns",
+        "title": "长课连续 60 轮压力浸泡测试（ar-JO → zh）",
+        "direction": "ar-JO->zh",
+        "category": "long_soak",
+        "passed": true,
+        "firstSourceLatencyMs": 160,
+        "firstTranslationLatencyMs": 740,
+        "stableSubtitleLatencyMs": 480,
+        "finalLatencyMs": 740,
+        "wer": 0,
+        "cer": 0,
+        "translationAccuracy": 1,
+        "omissionRate": 0,
+        "duplicateSubtitleRate": 0,
+        "terminologyAccuracy": 1,
+        "networkRecoverySuccessRate": 1,
+        "flickerCount": 0,
+        "estimatedCostPerHourUsd": 0.162,
+        "notes": [
+          "wireEvents=180",
+          "blockedDup=6",
+          "blockedStaleEpoch=0",
+          "blockedLate=0",
+          "ctxChars=582/1800"
+        ]
+      }
+    ]
+  },
+  "audioFrameComparison": [
+    {
+      "chunkMs": 20,
+      "packetsPerSec": 50,
+      "bytesPerPacket": 640,
+      "addedBufferLatencyMs": 0,
+      "recommendedFor": "Healthy Wi-Fi / LAN classroom (minimum latency, Gemini Live native ideal)"
+    },
+    {
+      "chunkMs": 40,
+      "packetsPerSec": 25,
+      "bytesPerPacket": 1280,
+      "addedBufferLatencyMs": 20,
+      "recommendedFor": "Mobile 4G/5G / iPhone Safari PWA (50% fewer WS frames, only +20ms)"
+    },
+    {
+      "chunkMs": 60,
+      "packetsPerSec": 16.67,
+      "bytesPerPacket": 1920,
+      "addedBufferLatencyMs": 40,
+      "recommendedFor": "Congested campus Wi-Fi fallback (66% fewer WS frames, +40ms)"
+    },
+    {
+      "chunkMs": 100,
+      "packetsPerSec": 10,
+      "bytesPerPacket": 3200,
+      "addedBufferLatencyMs": 80,
+      "recommendedFor": "Severe packet loss ceiling only (never default due to +80ms buffer lag)"
+    }
+  ]
+}

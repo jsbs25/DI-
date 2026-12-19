@@ -1,7 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import { RadarSweep } from '../ui/interactions.tsx';
-import { AiOverlay } from './AiOverlay.tsx';
 import {
   Activity,
   AlertTriangle,
@@ -29,7 +27,6 @@ import {
   createRuntimeSchedule,
   createRuntimeTask,
   deleteAgentMemory,
-  deleteAgentPlaybook,
   deleteRuntimeSchedule,
   getAgentMemoryStatus,
   getBrowserCapabilities,
@@ -44,7 +41,6 @@ import {
   getWorkspaceUsage,
   isNotEnabledStatus,
   listAgentMemories,
-  listAgentPlaybooks,
   listBrowserTasks,
   listDeveloperRuns,
   listOrchestratorRoles,
@@ -58,13 +54,11 @@ import {
   pickArray,
   pickObject,
   runtimeTaskAction,
-  setAgentPlaybookEnabled,
   setEmergencyStop,
   type AgentApiResult,
 } from './agentWorkspaceApi.ts';
 
 interface AgentWorkspacePanelProps {
-  open: boolean;
   isZh: boolean;
   /** 仅负责人（Boss）可见急停按钮。 */
   isBoss?: boolean;
@@ -236,7 +230,7 @@ const primaryBtnCls =
 const ghostBtnCls =
   'inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-medium text-[#374151] ring-1 ring-black/[0.06] hover:bg-[#f4f4f6] disabled:opacity-50 cursor-pointer';
 
-export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ open, isZh, isBoss = false, onClose }) => {
+export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ isZh, isBoss = false, onClose }) => {
   const [tab, setTab] = useState<WorkspaceTabId>('tasks');
   const [banner, setBanner] = useState<string | null>(null);
   const bannerTimer = useRef<number | null>(null);
@@ -285,11 +279,10 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ open, 
   }, []);
 
   useEffect(() => {
-    if (!open) return;
     void loadTopStatus();
     const t = window.setInterval(() => void loadTopStatus(), 20000);
     return () => window.clearInterval(t);
-  }, [open, loadTopStatus]);
+  }, [loadTopStatus]);
 
   const handleMarkRead = async (id: string) => {
     const res = await markNotificationRead(id);
@@ -313,24 +306,8 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ open, 
           : isZh ? '状态异常' : 'Unavailable';
 
   return (
-    <AiOverlay
-      open={open}
-      onClose={() => onClose?.()}
-      ariaLabel={isZh ? 'ONE AI 自主智能体工作台' : 'ONE AI Agent Workspace'}
-      side="center"
-      zIndex={110}
-      panelClassName="h-[min(92dvh,900px)] w-[min(calc(100vw-24px),1024px)] rounded-2xl bg-white shadow-2xl"
-    >
-      <AnimatePresence initial={false}>
-        {open ? (
-          <motion.div
-            key="one-agent-workspace"
-            initial={{ opacity: 0, y: 5 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 3 }}
-            transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-            className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-white text-[#111827]"
-          >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-3" role="dialog" aria-modal="true">
+      <div className="flex h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white text-[#111827] shadow-2xl ring-1 ring-black/[0.06]">
         {/* 顶部栏 */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] px-5 py-4">
           <div className="flex items-center gap-3">
@@ -492,11 +469,9 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ open, 
           )}
           {tab === 'tools' && <ToolsTab isZh={isZh} />}
           {tab === 'developer' && <DeveloperTab isZh={isZh} />}
-          </div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    </AiOverlay>
+        </div>
+      </div>
+    </div>
   );
 };
 
@@ -754,18 +729,9 @@ const TasksTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ is
       )}
 
       {/* 任务详情抽屉 */}
-      <AiOverlay
-        open={Boolean(detail || detailLoading)}
-        onClose={() => {
-          setDetail(null);
-          setDetailLoading(false);
-        }}
-        ariaLabel={isZh ? '任务详情' : 'Task details'}
-        side="center"
-        zIndex={160}
-        panelClassName="max-h-[88vh] w-full max-w-2xl rounded-2xl bg-white shadow-2xl"
-      >
-        <div className="flex max-h-[88vh] w-full flex-col overflow-hidden">
+      {(detail || detailLoading) && (
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/30 sm:items-center sm:p-4" role="dialog" aria-modal="true">
+          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
             <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-3.5">
               <p className="min-w-0 flex-1 truncate text-sm font-semibold text-[#111827]">
                 {detail ? firstText(detail, ['title', 'name']) || (isZh ? '任务详情' : 'Task details') : isZh ? '任务详情' : 'Task details'}
@@ -828,8 +794,9 @@ const TasksTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ is
                 </div>
               ) : null}
             </div>
+          </div>
         </div>
-    </AiOverlay>
+      )}
     </div>
   );
 };
@@ -1483,14 +1450,12 @@ const MemoryTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ i
   const [listState, setListState] = useState<'loading' | 'ok' | 'notEnabled' | 'error'>('loading');
   const [statusInfo, setStatusInfo] = useState<any>({});
   const [memories, setMemories] = useState<any[]>([]);
-  const [playbooks, setPlaybooks] = useState<any[]>([]);
-  const [playbookState, setPlaybookState] = useState<'loading' | 'ok' | 'disabled' | 'error'>('loading');
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setStatusState('loading');
     setListState('loading');
-    const [s, l, p] = await Promise.all([getAgentMemoryStatus(), listAgentMemories(), listAgentPlaybooks()]);
+    const [s, l] = await Promise.all([getAgentMemoryStatus(), listAgentMemories()]);
     setStatusState(resultState(s));
     if (s.ok) {
       const obj = pickObject(s.data, ['status']);
@@ -1500,15 +1465,6 @@ const MemoryTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ i
     }
     setListState(resultState(l));
     if (l.ok) setMemories(pickArray(l.data, ['memories', 'items', 'list']));
-    if (p.ok) {
-      setPlaybooks(pickArray(p.data, ['playbooks', 'items', 'list']));
-      setPlaybookState('ok');
-    } else if (p.status === 404) {
-      setPlaybooks([]);
-      setPlaybookState('disabled');
-    } else {
-      setPlaybookState('error');
-    }
   }, []);
 
   useEffect(() => {
@@ -1526,30 +1482,6 @@ const MemoryTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ i
       notify(isZh ? '记忆功能未启用' : 'Memory is not enabled');
     } else {
       notify(res.error || (isZh ? '删除失败，请重试' : 'Failed to delete'));
-    }
-  };
-
-  const handlePlaybookToggle = async (id: string, enabled: boolean) => {
-    setBusyId(id);
-    const res = await setAgentPlaybookEnabled(id, enabled);
-    setBusyId(null);
-    if (res.ok) {
-      notify(enabled ? (isZh ? '经验已启用' : 'Playbook enabled') : (isZh ? '经验已停用' : 'Playbook disabled'));
-      void load();
-    } else {
-      notify(res.error || (isZh ? '更新经验状态失败' : 'Failed to update playbook'));
-    }
-  };
-
-  const handlePlaybookDelete = async (id: string) => {
-    setBusyId(id);
-    const res = await deleteAgentPlaybook(id);
-    setBusyId(null);
-    if (res.ok) {
-      notify(isZh ? '经验已删除' : 'Playbook deleted');
-      void load();
-    } else {
-      notify(res.error || (isZh ? '删除经验失败' : 'Failed to delete playbook'));
     }
   };
 
@@ -1616,70 +1548,6 @@ const MemoryTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ i
                     <Trash2 className="h-3 w-3" />
                     {isZh ? '删除' : 'Delete'}
                   </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      <div>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-[#111827]">
-            {isZh ? `程序化经验（${playbooks.length} 条）` : `Playbooks (${playbooks.length})`}
-          </p>
-          <span className="text-[10px] text-[#9ca3af]">
-            {isZh ? '仅收录独立验证通过的步骤' : 'Only independently verified steps'}
-          </span>
-        </div>
-        {playbookState === 'loading' ? (
-          <LoadingState isZh={isZh} />
-        ) : playbookState === 'disabled' ? (
-          <EmptyState isZh={isZh} textZh="程序化经验尚未启用。" textEn="Procedural memory is not enabled." />
-        ) : playbookState === 'error' ? (
-          <ErrorState isZh={isZh} message={isZh ? '经验列表加载失败' : 'Failed to load playbooks'} onRetry={() => void load()} />
-        ) : playbooks.length === 0 ? (
-          <EmptyState isZh={isZh} textZh="还没有经过独立验证的经验。任务验证成功后会自动沉淀。" textEn="No independently verified playbooks yet." />
-        ) : (
-          <div className="space-y-2">
-            {playbooks.map((item: any) => {
-              const id = String(item.id || '');
-              const enabled = item.enabled === true;
-              const verifiedSteps = Array.isArray(item.verifiedSteps) ? item.verifiedSteps : [];
-              const pitfalls = Array.isArray(item.pitfalls) ? item.pitfalls : [];
-              return (
-                <div key={id} className="rounded-xl bg-[#f9fafb] px-3 py-3 ring-1 ring-black/[0.04]">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words text-xs font-semibold text-[#111827]">{firstText(item, ['triggerPattern', 'domain'])}</p>
-                      <p className="mt-1 text-[10px] text-[#6b7280]">
-                        {String(item.domain || 'general')} · {isZh ? '成功' : 'Success'} {Number(item.successCount || 0)} / {isZh ? '失败' : 'Failed'} {Number(item.failCount || 0)} · {Math.round(Number(item.successRate || 0) * 100)}%
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button type="button" disabled={!id || busyId === id} onClick={() => void handlePlaybookToggle(id, !enabled)} className={ghostBtnCls}>
-                        {enabled ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-                        {enabled ? (isZh ? '停用' : 'Disable') : (isZh ? '启用' : 'Enable')}
-                      </button>
-                      <button type="button" disabled={!id || busyId === id} onClick={() => void handlePlaybookDelete(id)} className={ghostBtnCls}>
-                        <Trash2 className="h-3 w-3" />
-                        {isZh ? '删除' : 'Delete'}
-                      </button>
-                    </div>
-                  </div>
-                  {verifiedSteps.length > 0 && (
-                    <div className="mt-2">
-                      <p className="text-[10px] font-medium text-[#6b7280]">{isZh ? '已验证步骤' : 'Verified steps'}</p>
-                      <ol className="mt-1 list-decimal space-y-0.5 pl-4 text-[11px] leading-relaxed text-[#374151]">
-                        {verifiedSteps.slice(0, 8).map((step: string, index: number) => <li key={index}>{step}</li>)}
-                      </ol>
-                    </div>
-                  )}
-                  {pitfalls.length > 0 && (
-                    <p className="mt-2 break-words text-[11px] leading-relaxed text-[#9a3412]">
-                      {isZh ? '避坑：' : 'Pitfalls: '}{pitfalls.slice(0, 5).join('；')}
-                    </p>
-                  )}
                 </div>
               );
             })}

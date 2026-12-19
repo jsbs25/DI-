@@ -32,7 +32,6 @@ import {
 } from './server/urlSafety.ts';
 import { Modality, ThinkingLevel } from '@google/genai';
 import { aiGateway } from './server/aiGateway.ts';
-import { resolveGentleVoiceProfile, streamGentleSpeechPcm, synthesizeGentleSpeechAudio } from './server/ai/neuralGentleTts.ts';
 import { DIALECT_PROFILES, normalizeRegister, translateStructured } from './server/translationEngine.ts';
 import { createOneAiAdminRouter } from './server/oneAi/adminRoutes.ts';
 import { createOneSearchRouter } from './server/search/index.ts';
@@ -43,7 +42,6 @@ import { oneAiDb } from './server/oneAi/db.ts';
 import { autoActivateReadyEndpoints, runGlobalModelDiscovery } from './server/oneAi/discovery.ts';
 import { oneAiRouter } from './server/oneAi/router.ts';
 import { sanitizeBookReadingPosition, sanitizeQuoteContext } from './server/library/readerLocation.ts';
-import { sanitizeBookInkStroke } from './server/library/ink.ts';
 import {
   ALLOWED_EXPRESSIVE_VOICES,
   buildExpressiveTtsStyle,
@@ -74,6 +72,13 @@ import type { PrivacyMode, UnifiedContentPart, UnifiedMessage } from './server/o
 import { getGeminiClient, getGeminiLiveClient, getGeminiTtsClient } from './server/geminiClient.ts';
 import { streamTtsPcmChunks } from './server/ai/predictiveVoiceStream.ts';
 import {
+  streamGentleSpeechPcm,
+  synthesizeGentleSpeechAudio,
+} from './server/ai/neuralGentleTts.ts';
+import { createAiCoreRouter } from './server/ai/coreRouter.ts';
+import { registerAiSessionResolver } from './server/ai/gateway/auth.ts';
+import { attachAiCompanionWs } from './server/ai/rtc/wsCompanion.ts';
+import {
   hasUnifiedLiveEngine,
   isGeminiModelInCooldown,
   recordGeminiModelFailure,
@@ -99,7 +104,7 @@ import {
   type ToolCategory,
 } from './server/ai/toolRegistry.ts';
 import { checkToolHealth } from './server/ai/toolHealth.ts';
-import { buildEvaluationCaseFromTrace, getExecutionTrace, listExecutionTraces } from './server/ai/executionTrace.ts';
+import { getExecutionTrace, listExecutionTraces } from './server/ai/executionTrace.ts';
 import { getAllToolMetrics } from './server/ai/toolMetrics.ts';
 import { getBrowserPoolMetrics } from './server/agentBrowser/playwright.ts';
 import { getCommandRunnerMetrics } from './server/agentWorkspace/commandRunner.ts';
@@ -143,10 +148,8 @@ import {
 import { solvePrecisionQuery } from './src/utils/precisionSolver.ts';
 import { matchPureSocialBanter, parseInstantAgentAction } from './src/utils/oneAgentController.ts';
 import { cacheJupiterSearch, getCachedJupiterSearch, getJupiterEarthContent, mergeAndRankJupiterResults, searchEarthAudio, searchEarthImages, searchEarthIndex, type JupiterResult } from './server/jupiterSearch.ts';
-import { normalizeChineseScript } from './server/interpreter/chineseScript.ts';
 import { buildReadingPrompt, resolveReadingEvidence } from './server/libraryReadingAi.ts';
-import { EpubArchiveError, fetchAllowedEpubResponse, isSyntacticallyValidEpubCfi, MAX_EPUB_PROXY_BYTES, readBoundedEpubArchive } from './server/libraryEpubSecurity.ts';
-import { sendBufferWithRange, streamLocalFileWithRange, streamRemoteWithCacheAndRange } from './server/library/rangeStreaming.ts';
+import { EpubArchiveError, fetchAllowedEpubResponse, isSyntacticallyValidEpubCfi, readBoundedEpubArchive } from './server/libraryEpubSecurity.ts';
 import { fetchAndExtract, fetchBookFullText, fetchRawHtml, searchGitHubRepositories, searchGoogleCategory, searchGoogleImages, searchWeb, searchWebProviders, searchZLibraryDiscovery, type JupiterExternalSearchCategory, type SearchResult } from './server/webFetcher.ts';
 import { classifyProxyFailure, createBrowserProxyHandler, renderProxyLoginRequiredPage } from './server/browserProxy.ts';
 import { searchYouTubeVideos } from './server/youtubeSearch.ts';
@@ -172,7 +175,7 @@ import {
   type ImageAspectRatio,
   type ImageGenMode,
 } from './server/aiImageGenerator.ts';
-import { buildLibraryFacets, getCuratedLiteraryGallery, getLibraryConnector, hasVerifiedRealCover, isBookCompliant, isLibraryConnectorEnabled, isQueryCompliant, libraryConnectors, RightsCategory, searchLibrary, type ExternalLibraryRecord, type LibrarySource } from './server/integrations/libraries/index.ts';
+import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type ExternalLibraryRecord, type LibrarySource } from './server/integrations/libraries/index.ts';
 import { runBookHarvest } from './server/bookHarvester.ts';
 import { coverSvg } from './server/coverEngine.ts';
 import { absorbExternalRecords, crawlResourceBatch, curatedHomeShelves, isJunkBook, getResourceBook, getResourceBookByToken, loadResourceLibrary, publicBookToken, readShamelaBookChapters, readShamelaPage, browseResourceLibrary, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, SOURCE_DISPLAY_LABELS, startResourceCrawler, withCover } from './server/resourceLibrary.ts';
@@ -280,6 +283,7 @@ import {
   lookupAuthoritativeDictionary,
   registerAuthoritativeDictionaryRoutes,
 } from './server/dictionaryService.ts';
+import { normalizeChineseScript } from './server/interpreter/chineseScript.ts';
 import { registerLanguageExamRoutes } from './server/languageExam.ts';
 // ONE AUTONOMOUS INTELLIGENCE（2026-11-28 批次）：新模块全部开关默认关，关时零行为变化
 import {
@@ -307,17 +311,16 @@ import { mountLibraryIntel } from './server/libraryIntel/index.ts';
 import { mountReadingEngine } from './server/readingEngine/index.ts';
 // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次）：语言智能，开关 ONE_LANGUAGE_INTEL 控制
 import { mountLanguageIntel } from './server/languageIntel/index.ts';
-import { registerLanguageFlagshipRoutes } from './server/languageIntel/flagshipRoutes.ts';
-import { proxyFetchWebPage, rewriteHtmlForProxy } from './server/browserProxyEngine.ts';
-import { handleAIHubStream } from './server/ai/hubOrchestrator.ts';
-import { mountTokenRefineryRoutes } from './server/ai/refineryRoutes.ts';
-import { resolveSafeGeneratedImagePath } from './server/ai/imageEngine.ts';
 import { mountLearningLoop } from './server/learningLoop/index.ts';
 import { recordReadingEvent } from './server/learningLoop/db.ts';
 import { mountMuseState } from './server/museState/index.ts';
 // ONE INTERPRETER：实时多语言同声传译系统（WebRTC OpenAI Realtime + Gemini 4 Live Translate + 录音归档 + 双语 PDF）
 import { mountInterpreterRoutes } from './server/interpreter/routes.ts';
+import { handleAIHubStream } from './server/ai/hubOrchestrator.ts';
+import { resolveSafeGeneratedImagePath } from './server/ai/imageEngine.ts';
+import { mountTokenRefineryRoutes } from './server/ai/refineryRoutes.ts';
 import { attachInterpreterWs } from './server/interpreter/wsBridge.ts';
+import { companionRoomHub } from './server/interpreter/companionRoomHub.ts';
 import { interpreterDb } from './server/interpreter/db.ts';
 import { purgeExpiredGuestVocab } from './server/languageIntel/vocabulary.ts';
 import {
@@ -466,7 +469,7 @@ app.use((req, res, next) => {
 });
 
 app.use((req, res, next) => {
-  if (req.path === '/api/messenger/upload/stream') return next();
+  if (req.path === '/api/messenger/upload/stream' || req.path === '/api/ai/media/webhook') return next();
   if (
     req.path === '/api/library/islamic/upload-pdf' ||
     req.path === '/api/library/upload-pdf' ||
@@ -474,7 +477,7 @@ app.use((req, res, next) => {
   ) {
     return express.json({ limit: '65mb' })(req, res, next);
   }
-  return express.json({ limit: '35mb' })(req, res, next);
+  return express.json({ limit: '20mb' })(req, res, next);
 });
 
 // 请求体超限（大图原样发）等 body 解析错误：回中文 JSON，别让默认 HTML 错误页/连接重置
@@ -1200,8 +1203,8 @@ app.get('/api/key-applications/prices', (req, res) => {
 });
 
 app.post('/api/key-applications', async (req, res) => {
-  // 2026-12-18 定版：解锁码收费取消，网站保持开放，不再发售钥匙码。
-  return res.status(410).json({ success: false, error: '网站现已开放浏览，无需解锁码；私人空间请点 logo 登录。' });
+  // 2026-12-11 全开放定版：钥匙码停止新售。已提交的申请仍走 claim / Boss 审批领钥匙。
+  return res.status(410).json({ success: false, error: '钥匙码已停止发售，网站现已开放浏览；私人空间请点 logo 登录。' });
 });
 
 
@@ -2478,7 +2481,7 @@ app.get('/api/auth/status', (_req, res) => {
   });
 });
 
-app.get(['/api/health', '/api/system/health'], (_req, res) => {
+app.get('/api/system/health', (_req, res) => {
   const st = getAuthRuntimeStatus();
   const mail = mailStatus();
   const health = getSystemHealthSnapshot({
@@ -5403,22 +5406,9 @@ app.post('/api/articles/:id/tip', (req, res) => {
   res.json({ success: true, tipsTotal: article.tipsTotal });
 });
 
-app.get('/api/videos', async (req, res) => {
-  // 2026-12-18 看视频恢复上架：只正规源目录（Internet Archive 公版/CC 官方嵌入），
-  // 游客与普通会员都可用，不接采集站。
-  const regionCtx = resolveRegionFromRequest(req);
-  try {
-    const films = await getArchiveOrgClassics(18);
-    const videos = films.map((f) => ({
-      ...archiveFilmToVideo(f, regionCtx.region),
-      sourceLabel: `Internet Archive · ${f.licenseLabel}`,
-      archiveYear: f.year,
-      archiveLicense: f.licenseLabel,
-    }));
-    return res.json({ success: true, videos });
-  } catch (err: any) {
-    return res.json({ success: true, videos: [], error: err?.message || 'videos failed' });
-  }
+app.get('/api/videos', (req, res) => {
+  // 2026-12-11 视频下线：视频中心已停用，代码保留。
+  res.status(410).json({ success: false, error: '本站已没有视频功能。' });
 });
 
 // -------------------------------------------------------------
@@ -5444,6 +5434,15 @@ app.get('/api/games/rooms', (req, res) => {
 // 7. EARTH ONE UNIFIED AI GATEWAY & MULTI-MODEL DISPATCH
 // -------------------------------------------------------------
 app.use('/api/admin/ai', createOneAiAdminRouter(getSessionUser));
+registerAiSessionResolver((req) => {
+  const user = getSessionUser(req) as any;
+  if (!user?.id) return null;
+  return { id: String(user.id), email: String(user.email || ''), role: String(user.role || 'user') };
+});
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, status: 'ready' });
+});
+app.use('/api/ai', createAiCoreRouter());
 app.use(createOneSearchRouter({ getSessionUser, isBossUser }));
 app.get('/api/environment/weather', handleEnvironmentWeatherRoute);
 app.get('/api/fonts/reader.css', handleReaderFontsCssRoute);
@@ -5601,7 +5600,7 @@ app.get(['/api/ai/tools/catalog', '/api/one-ai/tools/catalog'], (req, res) => {
   const catalog = listUnifiedToolCatalog({
     category,
     onlyAvailable,
-  }).filter((tool) => tool.name !== 'open_live_media');
+  });
   return res.json({
     success: true,
     total: catalog.length,
@@ -5682,25 +5681,6 @@ app.get(['/api/ai/traces/:traceId', '/api/one-ai/traces/:traceId'], (req, res) =
     return res.status(403).json({ success: false, error: 'Forbidden' });
   }
   return res.json({ success: true, trace });
-});
-
-app.get(['/api/ai/traces/:traceId/eval-case', '/api/one-ai/traces/:traceId/eval-case'], (req, res) => {
-  const sessionUser = getSessionUser(req);
-  if (!sessionUser) {
-    return res.status(401).json({ success: false, error: 'Authentication required' });
-  }
-  if (!isOneAiSwitchOn('ONE_AI_EVAL_TRACE_EXPORT')) {
-    return res.status(404).json({ success: false, error: 'Trace case export is disabled' });
-  }
-  const trace = getExecutionTrace(String(req.params.traceId || ''));
-  if (!trace) {
-    return res.status(404).json({ success: false, error: 'Trace not found' });
-  }
-  const isAdmin = isOneAiAdmin(sessionUser);
-  if (!isAdmin && trace.userId !== String(sessionUser.id)) {
-    return res.status(403).json({ success: false, error: 'Forbidden' });
-  }
-  return res.json({ success: true, evaluationCase: buildEvaluationCaseFromTrace(trace) });
 });
 
 app.get(['/api/ai/runtime/health', '/api/one-ai/runtime/health'], (req, res) => {
@@ -6068,7 +6048,7 @@ app.post('/api/ai/hub-stream', async (req, res) => {
   const subjectKey = resolveAiMemoryOwnerId(
     authUser?.id,
     typeof req.body?.profileKey === 'string' ? req.body.profileKey : undefined,
-    extractMemoryToken(req)
+    extractMemoryToken(req),
   );
   return handleAIHubStream(req, res, store, { subjectKey });
 });
@@ -6082,7 +6062,6 @@ app.get('/api/ai/generated-images/:fileName', (req, res) => {
   return res.sendFile(safePath);
 });
 
-// Self-Evolving Token Refinery & Model Foundry routes (/api/ai/refinery/*)
 mountTokenRefineryRoutes(app, { verifyMutationOrigin });
 
 app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
@@ -6119,37 +6098,16 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
 
   const cleanAttachments = Array.isArray(attachments)
     ? attachments
-        .slice(0, 6)
-        .filter((a: any) => {
-          if (!a) return false;
-          if (
+        .slice(0, 4)
+        .filter(
+          (a: any) =>
+            a &&
             a.type === 'image_url' &&
             typeof a.imageUrl === 'string' &&
             /^(data:image\/(png|jpeg|jpg|webp|gif);base64,|https:\/\/)/i.test(a.imageUrl.trim()) &&
-            a.imageUrl.length <= 14_000_000
-          ) {
-            return true;
-          }
-          if (
-            a.type === 'media_url' &&
-            typeof a.mediaUrl === 'string' &&
-            /^data:(video\/[a-z0-9.+-]+|application\/pdf);base64,/i.test(a.mediaUrl.trim()) &&
-            a.mediaUrl.length <= 28_000_000
-          ) {
-            return true;
-          }
-          return false;
-        })
-        .map((a: any) =>
-          a.type === 'media_url'
-            ? {
-                type: 'media_url' as const,
-                mediaUrl: a.mediaUrl.trim(),
-                mimeType: typeof a.mimeType === 'string' ? a.mimeType : undefined,
-                name: typeof a.name === 'string' ? a.name : undefined,
-              }
-            : { type: 'image_url' as const, imageUrl: a.imageUrl.trim() }
+            a.imageUrl.length <= 6_000_000
         )
+        .map((a: any) => ({ type: 'image_url' as const, imageUrl: a.imageUrl.trim() }))
     : [];
 
   // 用户发了图但全被过滤掉（太大/格式不对）：不能静默当没发图，更不能让 AI 说「你没发图片」
@@ -6235,18 +6193,9 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   });
   try {
 
-  // AI Hub TTFT diagnostics: timings only; never record prompts, replies, identity, or credentials.
+  // 速度修复（2026-11-29）：服务端计时（进 done 载荷 + 日志）
   const chatStartedAt = Date.now();
   let chatFirstDeltaAt = 0;
-  // 可见首字时刻（2026-12-17）：firstDeltaMs 记的是模型原始首 token，
-  // 用户真正看见字还要过标记剥离+保密锁滚动窗口（扣 80 字尾巴）；
-  // 两者差值就是流式守卫的可见延迟，只记毫秒、不记内容。
-  let chatVisibleFirstDeltaAt = 0;
-  const markVisibleDelta = () => {
-    if (!chatVisibleFirstDeltaAt) chatVisibleFirstDeltaAt = Date.now();
-  };
-  let chatResearchMs = 0;
-  let chatContextReadyAt = 0;
   let chatPath = 'unknown';
 
   const resolvedPrivacy: PrivacyMode | undefined =
@@ -6343,12 +6292,10 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   // 正则预取与搜剧直查降级为兜底不再预跑；开关关时与改动前完全一致。
   const agentTextEnabled = isTextToolsEnabled();
 
-  const researchStartedAt = Date.now();
   const { context: researchContext, sources: researchSources } =
     cleanAttachments.length === 0 && !agentTextEnabled
       ? await buildTextResearchContext(userPrompt, mode === 'research', emitProgress)
       : { context: '', sources: [] as Array<{ title: string; url: string }> };
-  chatResearchMs = Date.now() - researchStartedAt;
 
   // 搜剧意图：服务端先真搜一遍，把结果卡片随回复下发，并让模型基于真实结果回答
   const movieInstantAction =
@@ -6400,7 +6347,6 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId,
     taskStateSummary,
   });
-  chatContextReadyAt = Date.now();
 
   const shouldStream = stream === true;
   const preserveCodeBlocks = channel === 'hub' || mode === 'code';
@@ -6580,11 +6526,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       if (cleanAttachments.length > 0) {
         const parts: UnifiedContentPart[] = [{ type: 'text', text: userPrompt }];
         for (const att of cleanAttachments) {
-          if (att.type === 'media_url') {
-            parts.push({ type: 'media_url', mediaUrl: att.mediaUrl, mimeType: att.mimeType, name: att.name });
-          } else {
-            parts.push({ type: 'image_url', imageUrl: att.imageUrl });
-          }
+          parts.push({ type: 'image_url', imageUrl: att.imageUrl });
         }
         unifiedMessages.push({ role: 'user', content: parts });
       } else {
@@ -6758,7 +6700,6 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         ? (piece: string) => {
             if (!piece || res.writableEnded) return;
             if (!chatFirstDeltaAt) chatFirstDeltaAt = Date.now();
-            markVisibleDelta();
             agentStreamedAny = true;
             writeDeltaLine(piece);
           }
@@ -6840,7 +6781,6 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         recalledMemories: ctx.recalledMemories.map((m) => ({ id: m.id, category: m.category, summary: m.summary })),
         researchSources: agentResult.researchSources,
         movieResults: agentResult.movieResults,
-        ...(agentResult.mediaPlayer ? { mediaPlayer: agentResult.mediaPlayer } : {}),
         workspaceAction: agentWorkspaceAction,
         savedMemories,
         agentSteps: agentResult.steps.map((s) => ({ step: s.step, tool: s.tool, ok: s.ok })),
@@ -6858,15 +6798,11 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         ...(agentResult.dualAnswer ? { dualAnswer: agentResult.dualAnswer } : {}),
         serverTiming: {
           path: 'agent',
-          requestClass: mode === 'research' || mode === 'reasoning' || mode === 'deep' || mode === 'code' ? 'complex' : 'ordinary',
-          researchMs: chatResearchMs,
-          contextReadyMs: chatContextReadyAt ? chatContextReadyAt - chatStartedAt : null,
           firstDeltaMs: chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null,
-          visibleFirstDeltaMs: chatVisibleFirstDeltaAt ? chatVisibleFirstDeltaAt - chatStartedAt : null,
           totalMs: Date.now() - chatStartedAt,
         },
       };
-      console.info(`[ai-chat] path=agent firstDeltaMs=${agentPayload.serverTiming.firstDeltaMs} visibleFirstDeltaMs=${agentPayload.serverTiming.visibleFirstDeltaMs} totalMs=${Date.now() - chatStartedAt}`);
+      console.info(`[ai-chat] path=agent firstDeltaMs=${agentPayload.serverTiming.firstDeltaMs} totalMs=${Date.now() - chatStartedAt}`);
       if (shouldStream) {
         openNdjsonStream();
         if (!res.writableEnded) {
@@ -6902,19 +6838,13 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         streamedText += token;
         if (!bufferImageDeltas) {
           const guarded = streamConfGuard.push(streamMarkerStripper.push(token));
-          if (guarded) {
-            markVisibleDelta();
-            writeDeltaLine(guarded);
-          }
+          if (guarded) writeDeltaLine(guarded);
         }
       });
       if (!bufferImageDeltas && !streamConfGuard.tripped) {
         const tail = streamConfGuard.push(streamMarkerStripper.flush()) + streamConfGuard.flush();
         // flush 尾巴同样过全量保密判定，命中就不发（终稿 done 载荷会带拒绝语替换）
-        if (tail && !hasConfidentialityLeak(tail)) {
-          markVisibleDelta();
-          writeDeltaLine(tail);
-        }
+        if (tail && !hasConfidentialityLeak(tail)) writeDeltaLine(tail);
       }
 
       if (result.success) {
@@ -6947,9 +6877,8 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         });
         if (!res.writableEnded) {
           chatPath = plainChatFastLane ? 'fastlane' : 'stream';
-          if (bufferImageDeltas) markVisibleDelta();
           console.info(
-            `[ai-chat] path=${chatPath} firstDeltaMs=${chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null} visibleFirstDeltaMs=${chatVisibleFirstDeltaAt ? chatVisibleFirstDeltaAt - chatStartedAt : null} totalMs=${Date.now() - chatStartedAt}`
+            `[ai-chat] path=${chatPath} firstDeltaMs=${chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null} totalMs=${Date.now() - chatStartedAt}`
           );
           if (bufferImageDeltas) {
             res.write(`${JSON.stringify({ delta: finalContent })}\n`);
@@ -6975,11 +6904,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
               savedMemories,
               serverTiming: {
                 path: chatPath,
-                requestClass: mode === 'research' || mode === 'reasoning' || mode === 'deep' || mode === 'code' ? 'complex' : 'ordinary',
-                researchMs: chatResearchMs,
-                contextReadyMs: chatContextReadyAt ? chatContextReadyAt - chatStartedAt : null,
                 firstDeltaMs: chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null,
-                visibleFirstDeltaMs: chatVisibleFirstDeltaAt ? chatVisibleFirstDeltaAt - chatStartedAt : null,
                 totalMs: Date.now() - chatStartedAt,
               },
             })}\n`
@@ -9240,35 +9165,38 @@ app.post('/api/ai/voice-turn', async (req, res) => {
   }
 });
 
-// ONE Reader low-latency TTS: stream raw PCM chunks as soon as Gemini/Piper produces them.
+// ONE Reader low-latency TTS: Neural-First direct MP3 / PCM stream for sub-300ms reaction speed.
 app.post('/api/ai/tts/stream', async (req, res) => {
-  const { text, voiceName, voiceGender, emotion, module: speechModule = 'library', lang = 'zh', locale } = req.body || {};
+  const {
+    text,
+    voiceName,
+    voiceGender,
+    emotion,
+    module: speechModule = 'library',
+    lang = 'zh',
+    locale,
+  } = req.body || {};
   const TTS_LOCALE_ALLOWLIST = new Set(['ar-SA', 'en-US', 'en-GB', 'fr-FR', 'fr-CA', 'es-ES', 'es-MX', 'ja-JP', 'ko-KR', 'ru-RU', 'de-DE', 'de-AT', 'it-IT', 'zh-CN', 'zh-TW']);
   const safeLocale = typeof locale === 'string' && TTS_LOCALE_ALLOWLIST.has(locale) ? locale : '';
   const cleanText = typeof text === 'string' ? stripAiControlTags(text).reply.trim().slice(0, 600) : '';
   if (!cleanText) return res.status(400).json({ success: false, error: 'text is required' });
 
+  const normalizedMod = typeof speechModule === 'string' ? speechModule : 'library';
+  const normalizedLang = typeof lang === 'string' ? lang : 'zh';
+  const normalizedGender =
+    voiceGender === 'male' || voiceGender === 'female' || voiceGender === 'auto'
+      ? voiceGender
+      : 'auto';
+
   const expressiveSpec = buildExpressiveTtsStyle({
-    module: typeof speechModule === 'string' ? speechModule : 'library',
+    module: normalizedMod,
     emotion: typeof emotion === 'string' ? emotion : undefined,
-    lang: typeof lang === 'string' ? lang : 'zh',
+    lang: normalizedLang,
     locale: safeLocale || undefined,
   });
-  const gentleProfile = resolveGentleVoiceProfile({
-    text: cleanText,
-    lang: typeof lang === 'string' ? lang : 'zh',
-    locale: safeLocale || undefined,
-    voiceGender: typeof voiceGender === 'string' ? voiceGender : undefined,
-    voiceName: typeof voiceName === 'string' ? voiceName : undefined,
-    module: typeof speechModule === 'string' ? speechModule : 'library',
-    emotion: typeof emotion === 'string' ? emotion : undefined,
-  });
-  const safeVoice: ExpressiveVoiceName =
-    typeof voiceGender === 'string' && (voiceGender === 'female' || voiceGender === 'male')
-      ? gentleProfile.geminiVoice
-      : ALLOWED_EXPRESSIVE_VOICES.has(String(voiceName || '') as ExpressiveVoiceName)
-        ? (String(voiceName) as ExpressiveVoiceName)
-        : expressiveSpec.voiceName;
+  const safeVoice: ExpressiveVoiceName = ALLOWED_EXPRESSIVE_VOICES.has(String(voiceName || '') as ExpressiveVoiceName)
+    ? (String(voiceName) as ExpressiveVoiceName)
+    : expressiveSpec.voiceName;
 
   const controller = new AbortController();
   const abortOnDisconnect = () => {
@@ -9303,16 +9231,47 @@ app.post('/api/ai/tts/stream', async (req, res) => {
   const startedAt = Date.now();
   let chunksSent = 0;
   let model = 'unavailable';
-  let provider = 'Gemini 3.8 Expressive TTS';
+  let provider = 'Neural Gentle Voice';
   let voice: string = safeVoice;
 
   try {
-    // Preserve the exact provider precedence of /api/ai/tts: when the existing
-    // open-source voice switch is enabled, stream Piper first and fall back to Gemini.
-    if (isOneAiSwitchOn('ONE_OPENSOURCE_TTS') && opensourceTtsLocaleOk(safeLocale)) {
-      const osLang = detectOpensourceTtsLang(cleanText, lang);
-      if (osLang) {
-        const vpsCfg = store.vpsAgentConfig();
+    // 1. Library read-aloud fast lane: Neural-First direct MP3 stream (~260ms cold, <3ms cached, zero ffmpeg stall)
+    if (normalizedMod === 'library' && !controller.signal.aborted) {
+      const gentleResult = await streamGentleSpeechPcm({
+        text: cleanText,
+        lang: normalizedLang,
+        locale: safeLocale || undefined,
+        voiceGender: normalizedGender,
+        voiceName: typeof voiceName === 'string' ? voiceName : undefined,
+        signal: controller.signal,
+        onMp3: async (data, mimeType) => {
+          chunksSent += 1;
+          await writeFrame({ type: 'audio_mp3', data, mimeType });
+        },
+        onChunk: async (data) => {
+          chunksSent += 1;
+          await writeFrame({ type: 'audio', data });
+        },
+      });
+      if (gentleResult.chunksSent > 0) {
+        provider = gentleResult.provider;
+        model = gentleResult.model;
+        voice = gentleResult.voice;
+        recordBossModuleAiEvent('voice', {
+          provider,
+          model,
+          voice,
+          latencyMs: Date.now() - startedAt,
+          status: 'ok',
+        });
+      }
+    }
+
+    // 2. Open-source Piper TTS (only when VPS URL is configured)
+    if (chunksSent === 0 && !controller.signal.aborted && isOneAiSwitchOn('ONE_OPENSOURCE_TTS') && opensourceTtsLocaleOk(safeLocale)) {
+      const osLang = detectOpensourceTtsLang(cleanText, normalizedLang);
+      const vpsCfg = store.vpsAgentConfig();
+      if (osLang && vpsCfg.url) {
         let pendingWrites = Promise.resolve();
         const osResult = await streamOpensourceTtsPcm({
           text: cleanText,
@@ -9342,10 +9301,11 @@ app.post('/api/ai/tts/stream', async (req, res) => {
       }
     }
 
+    // 3. Gemini streaming fallback for non-library modules or if Neural-First had no chunks
     if (chunksSent === 0 && !controller.signal.aborted) {
       const geminiResult = await streamTtsPcmChunks({
         text: cleanText,
-        lang: typeof lang === 'string' ? lang : 'zh',
+        lang: normalizedLang,
         voiceName: safeVoice,
         accentLocale: safeLocale || undefined,
         styleInstruction: expressiveSpec.styleInstruction,
@@ -9358,6 +9318,7 @@ app.post('/api/ai/tts/stream', async (req, res) => {
       });
       model = geminiResult.model;
       if (geminiResult.chunksSent > 0) {
+        provider = 'Gemini 3.8 Expressive TTS';
         recordBossModuleAiEvent('voice', {
           provider,
           model,
@@ -9367,32 +9328,29 @@ app.post('/api/ai/tts/stream', async (req, res) => {
         });
       }
     }
-    if (chunksSent === 0 && !controller.signal.aborted) {
-      const neuralRes = await streamGentleSpeechPcm({
+
+    // 4. Final gentle neural rescue if non-library Gemini failed
+    if (chunksSent === 0 && normalizedMod !== 'library' && !controller.signal.aborted) {
+      const gentleRescue = await streamGentleSpeechPcm({
         text: cleanText,
-        lang: typeof lang === 'string' ? lang : 'zh',
+        lang: normalizedLang,
         locale: safeLocale || undefined,
-        voiceGender: typeof voiceGender === 'string' ? voiceGender : undefined,
-        voiceName: safeVoice,
-        module: typeof speechModule === 'string' ? speechModule : 'library',
-        emotion: typeof emotion === 'string' ? emotion : undefined,
+        voiceGender: normalizedGender,
+        voiceName: typeof voiceName === 'string' ? voiceName : undefined,
         signal: controller.signal,
+        onMp3: async (data, mimeType) => {
+          chunksSent += 1;
+          await writeFrame({ type: 'audio_mp3', data, mimeType });
+        },
         onChunk: async (data) => {
           chunksSent += 1;
           await writeFrame({ type: 'audio', data });
         },
       });
-      if (neuralRes.chunksSent > 0) {
-        provider = 'Neural Gentle TTS';
-        model = neuralRes.model;
-        voice = neuralRes.voice;
-        recordBossModuleAiEvent('voice', {
-          provider,
-          model,
-          voice,
-          latencyMs: Date.now() - startedAt,
-          status: 'ok',
-        });
+      if (gentleRescue.chunksSent > 0) {
+        provider = gentleRescue.provider;
+        model = gentleRescue.model;
+        voice = gentleRescue.voice;
       }
     }
 
@@ -9424,6 +9382,10 @@ app.post('/api/ai/tts', async (req, res) => {
   if (!cleanText) {
     return res.status(400).json({ success: false, error: 'text is required' });
   }
+  const normalizedGender =
+    voiceGender === 'male' || voiceGender === 'female' || voiceGender === 'auto'
+      ? voiceGender
+      : 'auto';
   // TTS 磁盘缓存（2026-12-04 免费提速②）：只缓存短文本（词表/字母/例句），
   // 长对话回复不落盘；内存缓存行为不变，磁盘层在内存未命中时兜底、合成成功后回写。
   const ttsDiskCacheable = cleanText.length <= TTS_DISK_CACHE_MAX_TEXT_LEN;
@@ -9482,6 +9444,41 @@ app.post('/api/ai/tts', async (req, res) => {
       // Fish 失败则继续走 Gemini
     }
   }
+  // Library fast path: Neural-First gentle voices (~260ms cold, <3ms cached)
+  if (String(speechModule || '') === 'library' && !hasExplicitLanguageVoice) {
+    const gentleStartedAt = Date.now();
+    try {
+      const gentle = await synthesizeGentleSpeechAudio({
+        text: cleanText,
+        lang: typeof lang === 'string' ? lang : 'zh',
+        locale: safeLocale || undefined,
+        voiceGender: normalizedGender,
+        voiceName: typeof voiceName === 'string' ? voiceName : undefined,
+      });
+      if (gentle) {
+        recordBossModuleAiEvent('voice', {
+          provider: gentle.provider,
+          model: gentle.model,
+          voice: gentle.voiceName,
+          latencyMs: Date.now() - gentleStartedAt,
+          status: 'ok',
+        });
+        return res.json({
+          success: true,
+          mimeType: gentle.mimeType,
+          model: gentle.model,
+          voiceName: gentle.voiceName,
+          resolvedGender: gentle.resolvedGender,
+          audioBase64: gentle.audioBase64,
+          cached: gentle.cached,
+          ...timingsFor(undefined),
+        });
+      }
+    } catch {
+      // Fall through to Piper / Gemini below
+    }
+  }
+
   // 开源像真人声音（Piper，2026-12-01 Boss 拍板「接入吧，要像真人」，阿语用他点名的
   // Piper kareem；「全站只用谷歌声音」规矩已由 Boss 本人于 2026-12-01 撤掉）：
   // 阿/中/英优先走 VPS Piper 小服务（one-piper-tts :8792），失败/超时自动回落下面
@@ -9557,32 +9554,8 @@ app.post('/api/ai/tts', async (req, res) => {
     }
   }
   const ai = getGeminiTtsClient();
-  if (!ai || (String(speechModule) === 'library' && typeof voiceGender === 'string' && (voiceGender === 'female' || voiceGender === 'male'))) {
-    const gentleRes = await synthesizeGentleSpeechAudio({
-      text: cleanText,
-      lang: typeof lang === 'string' ? lang : 'zh',
-      locale: safeLocale || undefined,
-      voiceGender: typeof voiceGender === 'string' ? voiceGender : undefined,
-      voiceName: typeof voiceName === 'string' ? voiceName : undefined,
-      module: typeof speechModule === 'string' ? speechModule : 'library',
-      emotion: typeof emotion === 'string' ? emotion : undefined,
-    });
-    if (gentleRes) {
-      const buf = Buffer.from(gentleRes.audioBase64, 'base64');
-      return res.json({
-        success: true,
-        mimeType: gentleRes.mimeType,
-        model: gentleRes.model,
-        voiceName: gentleRes.voiceName,
-        voiceGender: gentleRes.resolvedGender,
-        audioBase64: gentleRes.audioBase64,
-        cached: gentleRes.cached,
-        ...timingsFor(buf),
-      });
-    }
-    if (!ai) {
-      return res.status(503).json({ success: false, error: 'TTS service unavailable' });
-    }
+  if (!ai) {
+    return res.status(503).json({ success: false, error: 'GEMINI_API_KEY not configured' });
   }
 
   const ttsStartedAt = Date.now();
@@ -9730,6 +9703,36 @@ app.post('/api/ai/tts', async (req, res) => {
     }
   }
 
+  // Final ultra-fast gentle fallback if Gemini TTS is slow/unavailable
+  try {
+    const gentleFallback = await synthesizeGentleSpeechAudio({
+      text: cleanText,
+      lang: typeof lang === 'string' ? lang : 'zh',
+      locale: safeLocale || undefined,
+      voiceGender: normalizedGender,
+      voiceName: typeof voiceName === 'string' ? voiceName : undefined,
+    });
+    if (gentleFallback) {
+      recordBossModuleAiEvent('voice', {
+        provider: gentleFallback.provider,
+        model: gentleFallback.model,
+        voice: gentleFallback.voiceName,
+        latencyMs: Date.now() - ttsStartedAt,
+        status: 'fallback',
+      });
+      return res.json({
+        success: true,
+        mimeType: gentleFallback.mimeType,
+        model: gentleFallback.model,
+        voiceName: gentleFallback.voiceName,
+        resolvedGender: gentleFallback.resolvedGender,
+        audioBase64: gentleFallback.audioBase64,
+        cached: gentleFallback.cached,
+        ...timingsFor(undefined),
+      });
+    }
+  } catch {}
+
   recordBossModuleAiEvent('voice', {
     provider: 'Gemini 3.8 Expressive TTS',
     model: expressiveSpec.ttsModels[0],
@@ -9738,28 +9741,6 @@ app.post('/api/ai/tts', async (req, res) => {
     status: 'error',
     error: lastErr?.message || 'TTS generation failed',
   });
-  const gentleFallback = await synthesizeGentleSpeechAudio({
-    text: cleanText,
-    lang: typeof lang === 'string' ? lang : 'zh',
-    locale: safeLocale || undefined,
-    voiceGender: typeof voiceGender === 'string' ? voiceGender : undefined,
-    voiceName: typeof voiceName === 'string' ? voiceName : undefined,
-    module: typeof speechModule === 'string' ? speechModule : 'library',
-    emotion: typeof emotion === 'string' ? emotion : undefined,
-  });
-  if (gentleFallback) {
-    const buf = Buffer.from(gentleFallback.audioBase64, 'base64');
-    return res.json({
-      success: true,
-      mimeType: gentleFallback.mimeType,
-      model: gentleFallback.model,
-      voiceName: gentleFallback.voiceName,
-      voiceGender: gentleFallback.resolvedGender,
-      audioBase64: gentleFallback.audioBase64,
-      cached: gentleFallback.cached,
-      ...timingsFor(buf),
-    });
-  }
   return res.status(502).json({ success: false, error: lastErr?.message || 'TTS generation failed' });
 });
 
@@ -10309,15 +10290,7 @@ app.get('/api/ai/files/:name', (req, res) => {
 
 app.get('/api/ai/tts', async (req, res) => {
   const rawText = typeof req.query.text === 'string' ? req.query.text.trim() : '';
-  const langParam = typeof req.query.lang === 'string' && req.query.lang.trim() ? req.query.lang.trim() : 'zh';
-  const voiceGenderParam = typeof req.query.voiceGender === 'string' ? req.query.voiceGender.trim() : 'auto';
-  const gentleAudio = rawText ? await synthesizeGentleSpeechAudio({ text: rawText.slice(0, 220), lang: langParam, voiceGender: voiceGenderParam, module: 'library', emotion: 'gentle' }) : null;
-  if (gentleAudio) {
-    const gBuf = Buffer.from(gentleAudio.audioBase64, 'base64');
-    res.setHeader('Content-Type', gentleAudio.mimeType || 'audio/mpeg');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    return res.send(gBuf);
-  }
+  const langParam = req.query.lang === 'en' ? 'en' : 'zh';
   const spdNum = Math.max(3, Math.min(6, Number(req.query.spd) || 5));
   if (!rawText) return res.status(400).json({ success: false, error: 'text required' });
 
@@ -10827,7 +10800,6 @@ app.get('/api/music/youtube-search', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!q) return res.status(400).json({ success: false, error: 'Search query required' });
   if (q.length > 200) return res.status(400).json({ success: false, error: 'Search query must be 200 characters or fewer' });
-  if (!isQueryCompliant(q)) return res.json({ success: true, query: q, results: [], sources: [] });
   const limit = Math.max(1, Math.min(24, Number(req.query.limit) || 12));
   const regionCtx = resolveRegionFromRequest(req);
   try {
@@ -10912,16 +10884,16 @@ function publicBookRecord(r: any): any {
     ? `/api/library/cover-proxy?u=${encodeURIComponent(r.coverImage)}` : r.coverImage;
   const inSiteReadable = Boolean(
     r.canImport ||
-    ['qurangallery', 'shamela', 'turath', 'islamhouse', 'waqfeya', 'aco', 'one', 'gutenberg', 'standardebooks', 'planetebook', 'kanripo', 'hindawi', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'].includes(String(r.source || '')) ||
+    ['qurangallery', 'shamela', 'turath', 'islamhouse', 'waqfeya', 'aco', 'one', 'gutenberg', 'standardebooks', 'hindawi', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'].includes(String(r.source || '')) ||
     r.pdfUrl || r.textUrl || r.epubUrl
   );
   const safeOfficial = typeof r.sourceUrl === 'string' && r.sourceUrl.startsWith('https://') ? r.sourceUrl : '';
   return {
     id: token, externalId: token, source: String(r.source || 'one'),
-    sourceName: String(r.sourceName || r.source || ''), // 2026-12-16 规格：显示真实来源
+    sourceName: '',
     sourceUrl: safeOfficial, officialUrl: safeOfficial,
-    title: r.title, subtitle: r.subtitle, author: r.author || '', language: r.language || '', year: r.year || r.era, publisher: r.publisher,
-    description: r.description || '', coverImage: cover, category: r.category, tradition: r.tradition, traditionLabel: r.traditionLabel, era: r.era, editionNote: r.editionNote,
+    title: r.title, author: r.author || '', language: r.language || '', year: r.year, publisher: r.publisher,
+    description: r.description || '', coverImage: cover, category: r.category,
     pdfUrl: typeof r.pdfUrl === 'string' && r.pdfUrl.startsWith('/') ? r.pdfUrl : undefined,
     pageCount: typeof r.pageCount === 'number' && r.pageCount > 0 ? r.pageCount : undefined,
     isCompleteBook: Boolean(r.isCompleteBook || (typeof r.pageCount === 'number' && r.pageCount >= 150)),
@@ -10930,37 +10902,14 @@ function publicBookRecord(r: any): any {
   };
 }
 app.get('/api/library/cover-proxy', async (req, res) => {
-  const raw = typeof req.query.u === 'string' ? req.query.u : typeof req.query.url === 'string' ? req.query.url : '';
-  const allowed = ['gutenberg.org','openlibrary.org','covers.openlibrary.org','hindawi.org','standardebooks.org','planetebook.com','planetebook.wpengine.com','wikimedia.org','upload.wikimedia.org','wikisource.org','googleusercontent.com','books.google.com','nyu.edu','shamela.ws','qurangallery.com','turath.io','islamhouse.com','waqfeya.net','archive.org','alwaraq.net','islamweb.net','noor-book.com','qdl.qa','ctext.org','shuge.org','new.shuge.org','doabooks.org','oapen.org'];
-  const isAllowedUrl = (u: URL) => {
-    const h = u.hostname.toLowerCase();
-    return u.protocol === 'https:' && !u.username && !u.password && allowed.some(d => h === d || h.endsWith(`.${d}`));
-  };
+  const raw = typeof req.query.u === 'string' ? req.query.u : '';
   let url: URL;
   try { url = new URL(raw); } catch { return res.status(400).end(); }
-  if (!isAllowedUrl(url)) return res.status(403).end();
+  const host = url.hostname.toLowerCase();
+  const allowed = ['gutenberg.org','openlibrary.org','hindawi.org','standardebooks.org','wikimedia.org','wikisource.org','googleusercontent.com','books.google.com','nyu.edu','shamela.ws','qurangallery.com','turath.io','islamhouse.com','waqfeya.net','archive.org','alwaraq.net','islamweb.net','noor-book.com','qdl.qa','ctext.org','shuge.org','doabooks.org','oapen.org'];
+  if (url.protocol !== 'https:' || !allowed.some(d => host === d || host.endsWith(`.${d}`))) return res.status(403).end();
   try {
-    let current = url;
-    let upstream: Response | null = null;
-    for (let hop = 0; hop <= 3; hop += 1) {
-      const r = await fetch(current, {
-        redirect: 'manual',
-        signal: AbortSignal.timeout(12000),
-        headers: { 'User-Agent': 'Mozilla/5.0 EARTH-ONE-Library/1.0', Accept: 'image/avif,image/webp,image/png,image/jpeg,*/*' }
-      });
-      if ([301, 302, 303, 307, 308].includes(r.status)) {
-        const loc = r.headers.get('location');
-        try { await r.body?.cancel(); } catch {}
-        if (!loc || hop === 3) return res.status(502).end();
-        const nextUrl = new URL(loc, current);
-        if (!isAllowedUrl(nextUrl)) return res.status(403).end();
-        current = nextUrl;
-        continue;
-      }
-      upstream = r;
-      break;
-    }
-    if (!upstream) return res.status(502).end();
+    const upstream = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'EARTH-ONE-Library/1.0' } });
     const type = upstream.headers.get('content-type') || '';
     if (!upstream.ok || !type.startsWith('image/')) return res.status(502).end();
     res.setHeader('Content-Type', type);
@@ -11046,10 +10995,7 @@ app.get('/api/library/search', async (req, res) => {
   }
   if (q.trim().length > 200) return res.status(400).json({ success: false, error: 'Search query must be 200 characters or fewer' });
   try {
-    if (!isQueryCompliant(q.trim())) {
-      return res.json({ success: true, query: q.trim(), results: [], facets: buildLibraryFacets([]) });
-    }
-    const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall', 'openiti', 'asfar', 'ishamela'];
+    const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'];
     let selectedSources: LibrarySource[] | undefined;
     const sourceParam = req.query.sources ?? req.query.source;
     if (typeof sourceParam === 'string' && sourceParam.trim()) {
@@ -11061,23 +11007,11 @@ app.get('/api/library/search', async (req, res) => {
     }
     const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 8;
     const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(10, Math.floor(rawLimit))) : 8;
-    const coverOnly = req.query.coverOnly === 'true' || req.query.coverOnly === '1';
-    // 2026-12-16 阿拉伯数字图书馆：默认只查阿拉伯文书源，中文/英文源不混入
-    // （基础设施保留，显式 ?sources= 仍可查）。八源 + 已接阿语源并行。
-    const defaultSearchSources: LibrarySource[] = ['shamela','noorbook','waqfeya','aco','hindawi','openiti','asfar','ishamela','qurangallery','turath','islamhouse'];
-    const effectiveSources = (selectedSources || defaultSearchSources) as LibrarySource[]; // 被撤源在连接器层硬关，显式 ?sources= 也打不开
-    const allowExplicitWiki = false;
-    const result = await searchLibrary(q.trim(), { sources: effectiveSources, limit, coverOnly, timeoutMs: 7000 });
-    const cleanResults = result.results.filter(r =>
-      r.source !== 'archive' &&
-      (allowExplicitWiki || (r.source !== 'wikisource' && r.source !== 'ar_wikisource')) &&
-      isBookCompliant(r) &&
-      (!coverOnly || hasVerifiedRealCover(r.coverImage)) &&
-      !isJunkBook(r.title, r.author, r.source, r.description) &&
-      (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','planetebook','kanripo'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl)
-    );
-    // 2026-12-16：搜索/打开/阅读不自动入库、不自动上书架；只有用户主动加入书架才保存。
-    res.json({ success: true, query: q.trim(), results: cleanResults.map(publicBookRecord), facets: buildLibraryFacets(cleanResults), sources: result.sources });
+    const defaultSearchSources: LibrarySource[] = ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','gutenberg','standardebooks','hindawi','openlibrary','ctext','shuge','doab','gutendex', ...(process.env.QAF_AI_API_KEY?.trim() ? ['qaf' as LibrarySource] : [])];
+    const result = await searchLibrary(q.trim(), { sources: (selectedSources || defaultSearchSources).filter(s => s !== 'archive' && s !== 'wikisource' && s !== 'ar_wikisource') as LibrarySource[], limit, timeoutMs: 7000 });
+    const cleanResults = result.results.filter(r => r.source !== 'archive' && r.source !== 'wikisource' && r.source !== 'ar_wikisource' && !isJunkBook(r.title, r.author, r.source, r.description) && (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','gutendex','unpaywall'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl));
+    try { absorbExternalRecords(cleanResults); } catch { /* 入库失败不挡搜索 */ }
+    res.json({ success: true, query: q.trim(), results: cleanResults.map(publicBookRecord), facets: buildLibraryFacets(cleanResults) });
   } catch (err: any) {
     console.error('Library connector search failed:', err);
     res.status(502).json({ success: false, error: 'Library search failed; retry later.' });
@@ -11099,13 +11033,12 @@ async function refreshRotatingPool(): Promise<void> {
         .slice(0, 60);
     };
     const [zh1, zh2, ar1, ar2, en1, en2] = await Promise.all([
-      // 2026-12-14 定版：轮换池不再查维基文库/Open Library/Gutenberg/Standard Ebooks
-      searchLibrary('文学', { sources: ['ctext', 'shuge'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('历史', { sources: ['ctext', 'kanripo'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('الأدب', { sources: ['hindawi', 'turath'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('文学', { sources: ['wikisource', 'openlibrary'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('历史', { sources: ['wikisource'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('الأدب', { sources: ['hindawi', 'ar_wikisource'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
       searchLibrary('التاريخ', { sources: ['hindawi', 'turath'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('classic literature', { sources: ['doab', 'loc'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('philosophy', { sources: ['doab', 'loc'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('classic literature', { sources: ['gutenberg', 'standardebooks'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('philosophy', { sources: ['gutenberg', 'standardebooks', 'openlibrary'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
     ]);
     const next = {
       at: Date.now(),
@@ -11173,17 +11106,8 @@ app.get('/api/library/resource-status', (_req, res) => {
 app.get('/api/library/resource-search', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!q) return res.status(400).json({ success: false, error: 'Search query required' });
-  if (!isQueryCompliant(q)) return res.json({ success: true, query: q, results: [], counts: resourceCounts() });
   const results = searchResourceLibrary(q, 24).map(withCover).map(publicBookRecord);
   res.json({ success: true, query: q, results, counts: resourceCounts() });
-});
-
-app.get('/api/library/curated-gallery', (_req, res) => {
-  const collections = getCuratedLiteraryGallery().map((col) => ({
-    ...col,
-    items: col.items.map((item) => publicBookRecord(item)),
-  }));
-  res.json({ success: true, collections });
 });
 
 app.get('/api/library/home-curated', (_req, res) => {
@@ -11232,7 +11156,7 @@ app.get('/api/library/resource-read', async (req, res) => {
     return res.json({ success: true, title: book.title, text: '', pdfUrl: `/api/library/pdf-proxy?token=${encodeURIComponent(id)}` });
   }
   if (book.pdfUrl?.startsWith('/')) return res.json({ success: true, title: book.title, text: '', pdfUrl: book.pdfUrl });
-  if (['hindawi','turath','islamhouse','ctext'].includes(book.source)) {
+  if (['wikisource','ar_wikisource','gutenberg','standardebooks','hindawi','turath','islamhouse','ctext'].includes(book.source)) {
     try {
       const connector = getLibraryConnector(book.source);
       const full = connector ? await connector.getFullText({ id: book.externalId, pageTitle: book.pageTitle || book.externalId, language: book.language }) : null;
@@ -11246,31 +11170,14 @@ app.get('/api/library/resource-read', async (req, res) => {
 app.get('/api/library/pdf-proxy', async (req, res) => {
   const token = typeof req.query.token === 'string' ? req.query.token : '';
   const book: any = liveBookTokens.get(token) || getResourceBookByToken(token);
-  if (!book?.pdfUrl || ['archive','gutenberg','gutendex','openlibrary','wikisource','ar_wikisource','standardebooks'].includes(book.source)) {
-    return res.status(404).json({ success: false, error: '这本书暂时读不到。' });
-  }
+  if (!book?.pdfUrl || book.source === 'archive') return res.status(404).json({ success: false, error: '这本书暂时读不到。' });
   try {
-    await streamRemoteWithCacheAndRange(req, res, {
-      cacheKey: `di-pdf-proxy:${book.pdfUrl}`,
-      cacheSubdir: 'pdf',
-      maxBytes: 120 * 1024 * 1024,
-      magicPrefix: Buffer.from([0x25, 0x50, 0x44, 0x46]),
-      contentType: 'application/pdf',
-      disposition: 'inline',
-      fetchUpstream: async (rangeHeader) => {
-        const { response } = await safePublicFetch(book.pdfUrl, {
-          timeoutMs: 60000,
-          headers: {
-            'User-Agent': 'EARTH-ONE-Library/1.0',
-            ...(rangeHeader ? { Range: rangeHeader } : {}),
-          },
-        });
-        return response;
-      },
-    });
-  } catch {
-    if (!res.headersSent) return res.status(502).json({ success: false, error: '这本书暂时读不到。' });
-  }
+    const upstream = await fetch(book.pdfUrl, { signal: AbortSignal.timeout(60000), headers: { 'User-Agent': 'EARTH-ONE-Library/1.0' } });
+    if (!upstream.ok) return res.status(502).json({ success: false, error: '这本书暂时读不到。' });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'inline');
+    res.send(Buffer.from(await upstream.arrayBuffer()));
+  } catch { return res.status(502).json({ success: false, error: '这本书暂时读不到。' }); }
 });
 app.post('/api/library/resource-crawl', async (req, res) => {
   const sessionUser = requireSessionUser(req, res);
@@ -11434,10 +11341,7 @@ app.post('/api/library/ingest', async (req, res) => {
   }
   const mergedBody = tokenRecord ? { ...req.body, source: tokenRecord.source, externalId: tokenRecord.externalId, identifier: tokenRecord.identifier || tokenRecord.externalId, pageTitle: tokenRecord.pageTitle, doi: tokenRecord.doi, language: tokenRecord.language, textUrl: tokenRecord.textUrl, epubUrl: tokenRecord.epubUrl, title: tokenRecord.title, author: tokenRecord.author, coverImage: tokenRecord.coverImage, description: tokenRecord.description } : req.body;
   const { textUrl, pageTitle, epubUrl, source: rawSource, title, author, coverImage, description, language, identifier, externalId } = mergedBody;
-  if (!isBookCompliant({ title: typeof title === 'string' ? title : undefined, author: typeof author === 'string' ? author : undefined, description: typeof description === 'string' ? description : undefined, sourceUrl: typeof tokenRecord?.sourceUrl === 'string' ? tokenRecord.sourceUrl : undefined, externalId: typeof externalId === 'string' ? externalId : undefined, identifier: typeof identifier === 'string' ? identifier : undefined, pageTitle: typeof pageTitle === 'string' ? pageTitle : undefined })) {
-    return res.status(403).json({ success: false, error: '该书目未通过内容合规审查，无法导入。' });
-  }
-  const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall', 'openiti', 'asfar', 'ishamela'];
+  const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'];
   if (typeof rawSource !== 'string' || !knownSources.includes(rawSource as LibrarySource)) {
     return res.status(400).json({ success: false, error: '这本书暂时导入不了，重新搜索再试。' });
   }
@@ -11582,9 +11486,6 @@ app.post('/api/library/ingest', async (req, res) => {
       return res.status(status).json({ success: false, error: providerRecord.reason || 'Could not verify the provider record' });
     }
     const record = providerRecord.data;
-    if (!isBookCompliant(record)) {
-      return res.status(403).json({ success: false, error: '该书目未通过内容合规审查，禁止入库。' });
-    }
     if (!record.canImport) {
       const fallbackEmbedUrl =
         false && record.identifier
@@ -11603,13 +11504,13 @@ app.post('/api/library/ingest', async (req, res) => {
     // Official open-access PDF import: sources whose full text is the
     // provider's own PDF (academic OA, Hindawi, Google Books public domain)
     // download into the local vault and land on the reader's shelf.
-    const pdfOnlySource = !record.textUrl && !record.epubUrl && source !== 'wikisource' && source !== 'ar_wikisource' && source !== 'gutenberg' && source !== 'planetebook';
+    const pdfOnlySource = !record.textUrl && source !== 'wikisource' && source !== 'ar_wikisource' && source !== 'gutenberg';
     if (record.pdfUrl && pdfOnlySource) {
       return await ingestOfficialPdf(res, sessionUser, source, record, { title, author, coverImage, description, language });
     }
 
     let fullText: { title: string; author: string; chapters: { title: string; content: string }[] };
-    const hasText = source !== 'planetebook' && source !== 'standardebooks' && (!!record.textUrl || source === 'turath' || source === 'ctext' || source === 'kanripo' || source === 'wikisource' || source === 'ar_wikisource');
+    const hasText = !!record.textUrl || source === 'turath' || source === 'ctext' || source === 'wikisource' || source === 'ar_wikisource';
     if (hasText) {
       const textResult = await connector.getFullText(locator);
       if (textResult.status !== 'ok' || !textResult.data) {
@@ -11630,7 +11531,7 @@ app.post('/api/library/ingest', async (req, res) => {
         });
       }
       fullText = textResult.data;
-    } else if ((source === 'gutenberg' || source === 'standardebooks' || source === 'planetebook' || source === 'gutendex') && record.epubUrl) {
+    } else if ((source === 'gutenberg' || source === 'standardebooks' || source === 'gutendex') && record.epubUrl) {
       fullText = { title: record.title, author: record.author, chapters: [] };
     } else {
       return res.status(403).json({ success: false, error: '这本书暂时读不到，换一本试试。' });
@@ -11675,7 +11576,6 @@ app.post('/api/library/ingest', async (req, res) => {
       formatType: record.epubUrl && fullText.chapters.length === 0 ? 'epub' : 'text',
       copyrightStatus: record.rights === RightsCategory.PUBLIC_DOMAIN ? 'public_domain' : record.rights === RightsCategory.OPEN_LICENSE ? 'licensed' : 'copyrighted'
     };
-    if (record.pdfUrl) (book as any).pdfUrl = record.pdfUrl;
     const saved = store.addBook(book);
     store.addToBookShelf(sessionUser.id, saved.id, 'reading');
     res.json({ success: true, book: attachUnifiedEpubMeta({ ...saved, externalReadUrl: saved.externalReadUrl && saved.externalReadUrl.startsWith('/') ? saved.externalReadUrl : undefined, rightsNote: '' }) });
@@ -11693,11 +11593,10 @@ app.get('/api/library/local-pdfs/:filename', (req, res) => {
   const filePath = path.resolve(vaultDir, filename);
   if (!filePath.startsWith(vaultDir + path.sep) || !fs.existsSync(filePath)) return res.status(404).end();
   const wantDownload = req.query.download === '1' || req.query.download === 'true';
-  return streamLocalFileWithRange(req, res, filePath, {
-    contentType: 'application/pdf',
-    disposition: `${wantDownload ? 'attachment' : 'inline'}; filename="${filename}"`,
-    cacheControl: 'public, max-age=86400, immutable',
-  });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', `${wantDownload ? 'attachment' : 'inline'}; filename="${filename}"`);
+  return res.sendFile(filePath);
 });
 
 app.get('/api/library/epub-proxy', async (req, res) => {
@@ -11732,10 +11631,11 @@ app.get('/api/library/epub-proxy', async (req, res) => {
       if (!localPath.startsWith(vaultDir + path.sep) || !fs.existsSync(localPath)) {
         return res.status(404).json({ success: false, error: 'Local EPUB not found' });
       }
-      return streamLocalFileWithRange(req, res, localPath, {
-        contentType: 'application/epub+zip',
-        cacheControl: 'public, max-age=86400, immutable',
-      });
+      const buf = fs.readFileSync(localPath);
+      res.setHeader('Content-Type', 'application/epub+zip');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Length', String(buf.byteLength));
+      return res.send(buf);
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Failed to read local EPUB' });
     }
@@ -11748,21 +11648,16 @@ app.get('/api/library/epub-proxy', async (req, res) => {
     return res.status(403).json({ success: false, error: 'Only credential-free HTTPS EPUB sources are allowed' });
   }
   try {
-    await streamRemoteWithCacheAndRange(req, res, {
-      cacheKey: `di-epub-proxy:${bookId}:${parsedUrl.href}`,
-      cacheSubdir: 'epub',
-      maxBytes: MAX_EPUB_PROXY_BYTES,
-      magicPrefix: Buffer.from([0x50, 0x4b, 0x03, 0x04]),
-      contentType: 'application/epub+zip',
-      fetchUpstream: (rangeHeader) =>
-        fetchAllowedEpubResponse(
-          parsedUrl,
-          fetch,
-          5,
-          undefined,
-          rangeHeader ? { Range: rangeHeader } : undefined
-        ),
-    });
+    const upstream = await fetchAllowedEpubResponse(parsedUrl);
+    if (!upstream.ok || !upstream.body) {
+      return res.status(502).json({ success: false, error: `Upstream ${upstream.status}` });
+    }
+    const archive = await readBoundedEpubArchive(upstream.body, upstream.headers.get('content-length'));
+    res.setHeader('Content-Type', 'application/epub+zip');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Content-Length', String(archive.byteLength));
+    res.send(archive);
   } catch (err: any) {
     if (err instanceof EpubArchiveError) {
       const status = err.code === 'EPUB_TOO_LARGE' ? 413 :
@@ -12026,7 +11921,7 @@ app.get('/api/library/books', (req, res) => {
   let books = store.books.filter(b => {
     if (!isBookVisibleToViewer(b, viewer)) return false;
     const isUserOwned = (b as any).origin === 'user_upload' || Boolean((b as any).uploadedByUserId) || String(b.id || '').startsWith('local_') || (typeof (b as any).pdfUrl === 'string' && (b as any).pdfUrl.startsWith('/books/'));
-    return isUserOwned || (isBookCompliant(b) && !isJunkBook(b.title, b.author, (b as any).connectorId || b.source, b.description));
+    return isUserOwned || !isJunkBook(b.title, b.author, (b as any).connectorId || b.source, b.description);
   });
   if (category && category !== 'all') {
     books = books.filter(b => b.category === category);
@@ -12417,13 +12312,17 @@ app.get('/api/library/books/:id/epub', async (req, res) => {
 
   const wantDownload = req.query.download === '1' || req.query.download === 'true';
   const safeBaseName = String(book.title || 'book').replace(/[\\/:*?"<>|\r\n]+/g, '_').slice(0, 80) || 'book';
-  const epubDisposition = `${wantDownload ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(safeBaseName + '.epub')}`;
-  const sendEpubBuffer = (buf: Buffer) =>
-    sendBufferWithRange(req, res, buf, {
-      contentType: 'application/epub+zip',
-      disposition: epubDisposition,
-      cacheControl: 'private, max-age=600',
-    });
+  const sendEpubBuffer = (buf: Buffer) => {
+    res.setHeader('Content-Type', 'application/epub+zip');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=600');
+    res.setHeader(
+      'Content-Disposition',
+      `${wantDownload ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(safeBaseName + '.epub')}`
+    );
+    res.setHeader('Content-Length', String(buf.byteLength));
+    return res.send(buf);
+  };
 
   try {
     // 1. 优先命中本地上传原生 EPUB 文件
@@ -12433,11 +12332,7 @@ app.get('/api/library/books/:id/epub', async (req, res) => {
       const vaultDir = path.resolve(process.cwd(), 'data', 'epubs');
       const localPath = path.resolve(vaultDir, localEpubMatch[1]);
       if (localPath.startsWith(vaultDir + path.sep) && fs.existsSync(localPath)) {
-        return streamLocalFileWithRange(req, res, localPath, {
-          contentType: 'application/epub+zip',
-          disposition: epubDisposition,
-          cacheControl: 'public, max-age=86400, immutable',
-        });
+        return sendEpubBuffer(fs.readFileSync(localPath));
       }
     }
 
@@ -12822,34 +12717,26 @@ app.post('/api/library/books/:id/annotations', (req, res) => {
   const user = requireSessionUser(req, res);
   if (!user) return;
   if (!requireVisibleBook(req, res, req.params.id)) return;
-  const { chapterId, selectedText, note, aiExplanation, color, kind, pageIndex, readerLocation, quoteContext, inkStroke: rawInkStroke } = req.body || {};
-  const isInk = kind === 'ink';
-  const inkStroke = isInk ? sanitizeBookInkStroke(rawInkStroke) : null;
-  if (isInk && (!inkStroke || !Number.isInteger(pageIndex) || Number(pageIndex) < 1)) {
-    return res.status(400).json({ success: false, error: 'Invalid ink stroke or PDF page.' });
-  }
-  if (!isInk && (!selectedText || typeof selectedText !== 'string')) {
+  const { chapterId, selectedText, note, aiExplanation, color, kind, pageIndex, readerLocation, quoteContext } = req.body || {};
+  if (!selectedText || typeof selectedText !== 'string') {
     return res.status(400).json({ success: false, error: 'Selected text required' });
   }
-  const safeSelectedText = typeof selectedText === 'string' ? selectedText.slice(0, 2000) : '';
   const ann = store.addAnnotation(
     req.params.id,
-    String(chapterId || (isInk ? `page_${pageIndex}` : 'ch1')),
-    safeSelectedText,
+    String(chapterId || 'ch1'),
+    selectedText.slice(0, 2000),
     typeof note === 'string' ? note.slice(0, 4000) : '',
     typeof aiExplanation === 'string' ? aiExplanation.slice(0, 8000) : undefined,
     user?.id,
     {
       color: ['yellow', 'green', 'blue', 'pink', 'purple'].includes(color) ? color : undefined,
-      kind: isInk ? 'ink' : ['highlight', 'bookmark', 'note'].includes(kind) ? kind : undefined,
+      kind: ['highlight', 'bookmark', 'note'].includes(kind) ? kind : undefined,
       pageIndex: typeof pageIndex === 'number' && Number.isFinite(pageIndex) ? pageIndex : undefined,
       readerLocation: sanitizeBookReadingPosition(readerLocation) || undefined,
       quoteContext: sanitizeQuoteContext(quoteContext),
-      inkStroke: inkStroke || undefined,
     }
   );
   try {
-    if (isInk) return res.json({ success: true, annotation: ann });
     const book = store.books.find((b) => b.id === req.params.id);
     const ch = book?.chapters?.find((c) => c.id === String(chapterId || 'ch1'));
     if (!isGuestTempUserId(user.id)) recordReadingEvent({
@@ -12923,7 +12810,6 @@ registerAgentSecurityRoutes(app, { getSessionUser });
 registerAgentMemoryRoutes(app, {
   getSessionUser,
   isBoss: agentIsBoss,
-  verifyMutationOrigin,
   resolveMemoryUserId: (req: express.Request) => {
     const profileKeyRaw =
       (typeof (req as any).query?.profileKey === 'string' ? (req as any).query.profileKey : '') ||
@@ -13091,20 +12977,20 @@ app.get('/api/browser/raw-html', async (req, res) => {
   } catch {
     return res.status(400).type('text/plain; charset=utf-8').send('网址不对，需要 http 或 https 开头的完整网址');
   }
+
   try {
-    const proxied = await proxyFetchWebPage(safeUrl.toString());
-    if (proxied.ok && proxied.html !== undefined) {
-      res.removeHeader('X-Frame-Options');
-      res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      return res.type('text/html; charset=utf-8').send(proxied.html);
-    }
     const html = await fetchRawHtml(safeUrl.toString());
-    const rewritten = rewriteHtmlForProxy(html, safeUrl);
+    const baseHref = escapeHtml(`${safeUrl.protocol}//${safeUrl.host}${safeUrl.pathname.substring(0, safeUrl.pathname.lastIndexOf('/') + 1)}`);
+    const withBase = /<head([^>]*)>/i.test(html)
+      ? html.replace(/<head([^>]*)>/i, `<head$1><base href="${baseHref}">`)
+      : `<base href="${baseHref}">${html}`;
+    const cleaned = withBase
+      .replace(/<meta[^>]+http-equiv=["']?X-Frame-Options["']?[^>]*>/gi, '')
+      .replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '');
     res.removeHeader('X-Frame-Options');
     res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    return res.type('text/html; charset=utf-8').send(rewritten);
+    res.type('text/html; charset=utf-8').send(cleaned);
   } catch (err: any) {
     res.status(502).type('text/plain; charset=utf-8').send(err?.message || 'Unable to fetch this URL');
   }
@@ -13767,8 +13653,9 @@ const parseWorldLiveHistory = (raw: unknown): Array<{ role: 'user' | 'assistant'
 const parsePreviousSuggestions = (raw: unknown): string[] =>
   Array.isArray(raw)
     ? raw
-        // 取最近 60 条（每轮最多 3 条），与前端20轮去重窗口一致。
-        .slice(-60)
+        // 取最近 12 条（2026-12-03 修复：旧写法 slice(0,6) 只留最旧 6 条，
+        // 近期展示过的建议句不在去重名单里，导致同一句隔轮重复上屏）
+        .slice(-12)
         .map((s: any) => String(s || '').trim().slice(0, 200))
         .filter(Boolean)
     : [];
@@ -13979,17 +13866,13 @@ app.post('/api/learning/basics/unit', async (req, res) => {
 // 8b3. FREE-QUOTA RECOMPOSED AI IMAGE & DIALOGUE ILLUSTRATION POOL
 // -------------------------------------------------------------
 app.get('/api/ai/image-pool/status', (_req, res) => {
-  // 2026-12-18 生图恢复上架：免费通道对游客与普通会员开放。
-  res.json({
-    success: true,
-    nodes: [
-      { id: 'free-pool', labelZh: 'ONE 免费生图池', configured: true, quotaNote: '免费通道', status: 'ready', cooldownRemainingSec: 0, successCount: 0 },
-    ],
-  });
+  // 2026-12-11 生图下线：图片池已停用，代码保留。
+  res.status(410).json({ success: false, error: '本站已没有生图功能。' });
 });
 
 app.post('/api/ai/generate-image', async (req, res) => {
-  // 2026-12-18 生图恢复：免费通道，游客与普通会员都可用（不要求登录）。
+  // 2026-12-11 生图下线：不再生成图片，代码保留。
+  return res.status(410).json({ success: false, error: '本站已没有生图功能。' });
   try {
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 600) : '';
     if (!prompt) {
@@ -14221,7 +14104,6 @@ async function startServer() {
   // ONE LANGUAGE INTELLIGENCE：语言智能挂载（ONE_LANGUAGE_INTEL 开关控制；
   // 关时直接 return 不挂载任何路由零行为变化；必须在 vite 中间件/SPA fallback 之前）。
   try {
-    registerLanguageFlagshipRoutes(app, (req) => getSessionUser(req) ?? null);
     await mountLanguageIntel(app, { getSessionUser, verifyMutationOrigin });
   } catch (err) {
     console.warn('[ONE Language Intelligence] 挂载失败（不影响主服务）:', err);
@@ -14285,6 +14167,10 @@ async function startServer() {
     } catch {}
     return { id: `guest:${ip}`, name: 'Guest', isBoss: false, guestIp: ip };
   });
+  const interpreterCompanionWss = new WebSocketServer({ noServer: true });
+  companionRoomHub.attachCompanionWs(interpreterCompanionWss as any);
+  const aiCompanionWss = new WebSocketServer({ noServer: true });
+  attachAiCompanionWs(aiCompanionWss as any);
 
   httpServer.on('upgrade', (request, socket, head) => {
     const reqPath = (request.url || '').split('?')[0];
@@ -14299,6 +14185,14 @@ async function startServer() {
     } else if (reqPath === '/ws/interpreter') {
       interpreterWss.handleUpgrade(request, socket, head, (ws) => {
         interpreterWss.emit('connection', ws, request);
+      });
+    } else if (reqPath === '/ws/interpreter-companion') {
+      interpreterCompanionWss.handleUpgrade(request, socket, head, (ws) => {
+        interpreterCompanionWss.emit('connection', ws, request);
+      });
+    } else if (reqPath === '/ws/ai-companion') {
+      aiCompanionWss.handleUpgrade(request, socket, head, (ws) => {
+        aiCompanionWss.emit('connection', ws, request);
       });
     }
   });
@@ -14472,7 +14366,7 @@ export class ErrorOverlay extends BaseHTMLElement {}
       } catch (err) {
         console.warn('[Discovery] scheduler failed (non-fatal):', err);
       }
-    }, 4_000);
+    }, 15_000);
     postBootTimer.unref?.();
   });
 

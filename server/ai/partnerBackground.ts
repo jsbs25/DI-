@@ -180,7 +180,6 @@ export async function runPartnerAgentTask(
     result = await runAgentTask({
       ...input,
       taskId,
-      executionChannel: 'background',
       // 关键：任务只听用户主动取消，不听请求断开——断开后继续在后台跑完
       signal: cancelController.signal,
     });

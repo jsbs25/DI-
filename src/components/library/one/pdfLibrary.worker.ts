@@ -13,8 +13,8 @@ if (typeof Response === 'function' && typeof (Response.prototype as any).bytes !
     return this.arrayBuffer().then((buf: ArrayBuffer) => new Uint8Array(buf));
   };
 }
-import { getDocument, type PDFDocumentProxy } from 'pdfjs-dist/build/pdf.mjs';
-import * as pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs';
+import { getDocument, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import * as pdfjsWorker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs';
 
 // Run pdf.js worker message handler directly inside this dedicated Web Worker thread.
 // This keeps 100% of PDF parsing, WASM decoding, text extraction, and OffscreenCanvas
@@ -256,7 +256,7 @@ async function handleInspectPdf(id: string, payload: {
     const pdfDescription =
       typeof info.Subject === 'string' && info.Subject.trim().length > 1 ? info.Subject.trim() : '';
 
-    const pagesWithText = sampleTexts.filter((s: string) => s.length >= 40).length;
+    const pagesWithText = sampleTexts.filter((s) => s.length >= 40).length;
     const sampleText = sampleTexts.join(' ');
     const isScannedPdf = pagesWithText === 0;
     const language = detectScriptLang(`${pdfTitle} ${sampleText.slice(0, 800)}`);
@@ -409,83 +409,6 @@ async function handleRenderPage(
   );
 }
 
-/**
- * Multi-Resolution Tile Pyramid Renderer:
- * Renders ONLY a bounded viewport tile [clipX, clipY, clipW, clipH] at high DPI,
- * preventing full-page GPU memory spikes when zooming 2x-4x on 100MB scanned manuscripts.
- */
-async function handleRenderTile(
-  id: string,
-  payload: {
-    docId: string;
-    pageNumber: number;
-    scale: number;
-    dpr: number;
-    clipX: number;
-    clipY: number;
-    clipW: number;
-    clipH: number;
-  }
-) {
-  if (typeof OffscreenCanvas === 'undefined') {
-    throw new Error('OffscreenCanvas unavailable in worker');
-  }
-  const entry = openDocs.get(payload.docId);
-  if (!entry) throw new Error('PDF document not open in worker');
-
-  const page = await entry.doc.getPage(payload.pageNumber);
-  const fullVp = page.getViewport({ scale: payload.scale });
-  const tileCssW = Math.max(1, Math.min(Math.round(payload.clipW), Math.ceil(fullVp.width - payload.clipX)));
-  const tileCssH = Math.max(1, Math.min(Math.round(payload.clipH), Math.ceil(fullVp.height - payload.clipY)));
-  const pixelW = Math.max(1, Math.floor(tileCssW * payload.dpr));
-  const pixelH = Math.max(1, Math.floor(tileCssH * payload.dpr));
-
-  const tileVp = page.getViewport({
-    scale: payload.scale,
-    offsetX: -payload.clipX,
-    offsetY: -payload.clipY,
-  });
-
-  const offscreen = new OffscreenCanvas(pixelW, pixelH);
-  const ctx = offscreen.getContext('2d', { alpha: false });
-  if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable');
-
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, pixelW, pixelH);
-  ctx.restore();
-
-  const transform = payload.dpr !== 1 ? [payload.dpr, 0, 0, payload.dpr, 0, 0] : undefined;
-  await page.render({
-    canvasContext: ctx as any,
-    canvas: offscreen as any,
-    viewport: tileVp,
-    transform,
-  }).promise;
-
-  const bitmap = offscreen.transferToImageBitmap();
-  self.postMessage(
-    {
-      type: 'result',
-      id,
-      result: {
-        bitmap,
-        clipX: payload.clipX,
-        clipY: payload.clipY,
-        w: tileCssW,
-        h: tileCssH,
-        dpr: payload.dpr,
-        pageW: Math.max(1, Math.round(fullVp.width)),
-        pageH: Math.max(1, Math.round(fullVp.height)),
-      },
-    },
-    [bitmap]
-  );
-}
-
 async function handleRenderPageJpeg(
   id: string,
   payload: { docId: string; pageNumber: number; maxEdge?: number; quality?: number }
@@ -617,8 +540,8 @@ async function handleProbeAndOutline(id: string, payload: { docId: string }) {
   let textChars = 0;
   const probeCount = Math.min(2, doc.numPages);
   for (let p = 1; p <= probeCount; p += 1) {
-    let txt: string = textCache.get(p) ?? '';
-    if (!textCache.has(p)) {
+    let txt = textCache.get(p);
+    if (txt === undefined) {
       try {
         const pg = await doc.getPage(p);
         const tc = await pg.getTextContent();
@@ -661,30 +584,22 @@ async function handleProbeAndOutline(id: string, payload: { docId: string }) {
   });
 }
 
-function normalizePdfSearchText(raw: string): string {
-  return String(raw || '')
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .toLowerCase();
-}
-
 async function handleSearchDoc(id: string, payload: { docId: string; query: string; maxPages?: number }) {
   const entry = openDocs.get(payload.docId);
   if (!entry) throw new Error('PDF document not open in worker');
   const { doc, textCache } = entry;
 
-  const q = normalizePdfSearchText(payload.query).trim();
+  const q = payload.query.trim().toLowerCase();
   const hits: WorkerPdfSearchHit[] = [];
   if (!q) {
     self.postMessage({ type: 'result', id, result: { hits } });
     return;
   }
 
-  const maxScan = Math.min(doc.numPages, payload.maxPages || 240);
-  for (let p = 1; p <= maxScan && hits.length < 50; p += 1) {
-    let txt: string = textCache.get(p) ?? '';
-    if (!textCache.has(p)) {
+  const maxScan = Math.min(doc.numPages, payload.maxPages || 180);
+  for (let p = 1; p <= maxScan && hits.length < 40; p += 1) {
+    let txt = textCache.get(p);
+    if (txt === undefined) {
       try {
         const pg = await doc.getPage(p);
         const tc = await pg.getTextContent();
@@ -697,8 +612,7 @@ async function handleSearchDoc(id: string, payload: { docId: string; query: stri
         txt = '';
       }
     }
-    const normTxt = normalizePdfSearchText(txt);
-    const idx = normTxt.indexOf(q);
+    const idx = txt.toLowerCase().indexOf(q);
     if (idx >= 0) {
       const start = Math.max(0, idx - 32);
       const end = Math.min(txt.length, idx + q.length + 52);
@@ -744,9 +658,6 @@ self.onmessage = (event: MessageEvent) => {
         return;
       case 'renderPage':
         await handleRenderPage(id, payload);
-        return;
-      case 'renderTile':
-        await handleRenderTile(id, payload);
         return;
       case 'renderPageJpeg':
         await handleRenderPageJpeg(id, payload);

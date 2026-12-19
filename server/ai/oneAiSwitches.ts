@@ -73,10 +73,6 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次，Boss「全部提交上去/都开了」）：
   // 语言智能新系统默认开；env ONE_LANGUAGE_INTEL=0 关回滚（关时 languageIntel 不挂载路由）。
   ONE_LANGUAGE_INTEL: true,
-  // Official, broadcaster-owned inline live video in ONE AI Center; env=0 disables it.
-  ONE_AI_LIVE_MEDIA: true,
-  // 2026-12-18 定版：看视频只接正规源，采集站 VOD 回退默认关（代码保留）。
-  ONE_AI_VOD: false,
   // 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程入口默认开；
   // env ONE_LANGUAGE_BASICS=0 关回滚（关时 /api/learning/basics/* 返回 404）。
   ONE_LANGUAGE_BASICS: true,
@@ -91,9 +87,6 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // Round 1B（2026-11-30 后台自主研发）：FSRS 间隔重复调度（ts-fsrs）默认开；
   // env ONE_FSRS_SCHEDULER=0 回滚 SM-2（旧列同步写回，回滚不丢数据）。
   ONE_FSRS_SCHEDULER: true,
-  // FSRS 影子调度观测：每次复习同时算 SM-2/FSRS 差异并记日志+指标，
-  // 不改任何排期与顺序；env ONE_FSRS_SHADOW=0 完全停用。
-  ONE_FSRS_SHADOW: true,
   // 提速（Boss 2026-11-30）：单工具直达回答。vps_run_command/vps_browser_act
   // 这类「取回来原样报」的任务，工具成功后不再走一轮模型决策组织措辞，
   // 直接用工具原始结果组装最终回答（诚实：只转述工具输出，不添油加醋）。
@@ -239,15 +232,6 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   ONE_REALTIME_PERCEPTION: true,
   ONE_UNIFIED_RUNTIME_MCP: true,
   ONE_PERSISTENT_MEMORY_VEC: true,
-  // Phase 1 observability additions. Incremental disk writes and reply capture are opt-in.
-  ONE_AI_TRACE_INCREMENTAL: false,
-  ONE_AI_TRACE_ROUTE_DECISIONS: true,
-  ONE_AI_TRACE_CAPTURE_FINAL_REPLY: false,
-  // Phase 2: single active fact ledger facade (bridges legacy and vector stores; sessions stay legacy).
-  ONE_AI_MEMORY_SERVICE_V2: false,
-  // Phase 2: verified procedural playbooks. No plan is auto-trusted without verifier evidence.
-  ONE_AI_PLAYBOOKS: false,
-  ONE_AI_EVAL_TRACE_EXPORT: true,
   ONE_AGENT_EMERGENCY_STOP: false,
 };
 

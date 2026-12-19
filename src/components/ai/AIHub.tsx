@@ -12,6 +12,7 @@ import {
   FileText,
   Globe,
   Image as ImageIcon,
+  Layers,
   Maximize2,
   Mic,
   MicOff,
@@ -37,6 +38,7 @@ import { apiUrl } from '../../apiBase.ts';
 import { ArtifactCanvas, type ArtifactItem } from './ArtifactCanvas.tsx';
 import { LiveEmbeddedBrowser, type EmbeddedBrowserTab } from './LiveEmbeddedBrowser.tsx';
 import { TokenRefineryDrawer } from './TokenRefineryDrawer.tsx';
+import { AiCoreStudioDrawer } from './AiCoreStudioDrawer.tsx';
 
 interface AIHubProps {
   lang: Language;
@@ -212,7 +214,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   // Right Slide-Out Workspace Drawer: Live Embedded Browser + Artifacts Canvas + Token Refinery Foundry
   const [rightOpen, setRightOpen] = useState(false);
   const [rightFullscreen, setRightFullscreen] = useState(false);
-  const [rightPane, setRightPane] = useState<'browser' | 'artifact' | 'refinery'>('browser');
+  const [rightPane, setRightPane] = useState<'browser' | 'artifact' | 'refinery' | 'core'>('browser');
+  const [coreInitialTab, setCoreInitialTab] = useState<'chat' | 'media' | 'companion'>('chat');
   const [refineryTick, setRefineryTick] = useState(0);
   const [browserTabs, setBrowserTabs] = useState<EmbeddedBrowserTab[]>([]);
   const [browserActiveUrl, setBrowserActiveUrl] = useState('');
@@ -1463,6 +1466,21 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 onClick={() => {
                   setHistoryOpen(false);
                   setRightFullscreen(false);
+                  setCoreInitialTab('chat');
+                  setRightPane('core');
+                  setRightOpen(true);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#4B5563] transition-colors hover:bg-[#ECECEE] hover:text-[#111827] dark:text-[#D1D5DB] dark:hover:bg-[#1D1F24] dark:hover:text-[#F3F4F6]"
+              >
+                <Layers className="h-3.5 w-3.5 text-[#6B7280]" />
+                <span>{isZh ? '多模态内核与镜头伴读' : 'AI Core & Live Companion'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryOpen(false);
+                  setRightFullscreen(false);
                   setRightPane('refinery');
                   setRightOpen(true);
                 }}
@@ -1523,15 +1541,39 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handleNewSession}
-            aria-label={isZh ? '新对话' : 'New chat'}
-            title={isZh ? '新对话' : 'New chat'}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#9CA3AF] transition-colors hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#6B7280] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
-          >
-            <SquarePen className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (rightOpen && rightPane === 'core') {
+                  setRightOpen(false);
+                } else {
+                  setRightFullscreen(false);
+                  setCoreInitialTab('chat');
+                  setRightPane('core');
+                  setRightOpen(true);
+                }
+              }}
+              aria-label={isZh ? '多模态内核与镜头伴读' : 'AI Core Studio'}
+              title={isZh ? '多模态内核、媒体任务与镜头伴读' : 'AI Core, Media Jobs & Live Companion'}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                rightOpen && rightPane === 'core'
+                  ? 'bg-[#111827] text-white dark:bg-[#F3F4F6] dark:text-[#0D0E10]'
+                  : 'text-[#9CA3AF] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#6B7280] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]'
+              }`}
+            >
+              <Layers className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleNewSession}
+              aria-label={isZh ? '新对话' : 'New chat'}
+              title={isZh ? '新对话' : 'New chat'}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#9CA3AF] transition-colors hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#6B7280] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
+            >
+              <SquarePen className="h-4 w-4" />
+            </button>
+          </div>
         </header>
 
         {/* Empty State: Centered Greeting + Centered Capsule Composer */}
@@ -1799,13 +1841,24 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               ? 'fixed inset-0 z-50 flex flex-col bg-[#FFFFFF] dark:bg-[#0D0E10]'
               : rightPane === 'refinery'
                 ? 'fixed inset-0 z-40 flex flex-col border-l border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#0D0E10] lg:static lg:w-[440px] xl:w-[480px] lg:shrink-0'
-                : 'fixed inset-0 z-40 flex flex-col border-l border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#0D0E10] lg:static lg:w-[50%] lg:shrink-0'
+                : rightPane === 'core'
+                  ? 'fixed inset-0 z-40 flex flex-col border-l border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#0D0E10] lg:static lg:w-[480px] xl:w-[540px] lg:shrink-0'
+                  : 'fixed inset-0 z-40 flex flex-col border-l border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#0D0E10] lg:static lg:w-[50%] lg:shrink-0'
           }
         >
           {rightPane === 'refinery' ? (
             <TokenRefineryDrawer
               lang={lang}
               refreshTick={refineryTick}
+              onClose={() => {
+                setRightFullscreen(false);
+                setRightOpen(false);
+              }}
+            />
+          ) : rightPane === 'core' ? (
+            <AiCoreStudioDrawer
+              isZh={isZh}
+              initialTab={coreInitialTab}
               onClose={() => {
                 setRightFullscreen(false);
                 setRightOpen(false);

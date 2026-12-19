@@ -12,7 +12,7 @@ import { isConversationalFramingNotCommand } from '../ai/intentAnalyzer.ts';
 import { filterValidClientActions } from '../ai/toolRegistry.ts';
 import {
   persistTurnAndExtractMemories,
-  prepareDialogueContextWithPersistentMemory,
+  prepareDialogueContext,
   resolveCompanionPersona,
   stripAiControlTags,
 } from '../ai/contextOrchestrator.ts';
@@ -1689,7 +1689,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
     // 9. General AI Reasoning / Writing / Q&A / Multimodal via ONE AI Router
     // ------------------------------------------------------------------
     const memoryOwnerId = authUser?.id || 'guest';
-    const ctx = await prepareDialogueContextWithPersistentMemory({
+    const ctx = prepareDialogueContext({
       userId: memoryOwnerId,
       userDisplayName: authUser?.displayName || authUser?.username,
       sessionId,
@@ -1718,10 +1718,8 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
     }
     if (attachments.length > 0) {
       const parts: UnifiedContentPart[] = [{ type: 'text', text: cleanPrompt || '请分析附件内容' }];
-      for (const att of attachments.slice(0, 6)) {
-        if (att?.type === 'media_url' && typeof att?.mediaUrl === 'string') {
-          parts.push({ type: 'media_url', mediaUrl: att.mediaUrl, mimeType: att.mimeType, name: att.name });
-        } else if (att?.imageUrl && typeof att.imageUrl === 'string') {
+      for (const att of attachments.slice(0, 3)) {
+        if (att?.imageUrl && typeof att.imageUrl === 'string') {
           parts.push({ type: 'image_url', imageUrl: att.imageUrl });
         }
       }

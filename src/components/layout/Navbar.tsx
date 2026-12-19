@@ -36,7 +36,6 @@ import {
 
 interface NavbarProps {
   currentTab: string;
-  minimalWorkspace?: boolean;
   immersive?: boolean;
   // 桌面侧栏可见时，顶栏不再重复渲染品牌（侧栏已带 logo），避免左上角两套 logo 重叠
   desktopSidebarVisible?: boolean;
@@ -87,7 +86,6 @@ const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentTab,
-  minimalWorkspace = false,
   immersive = false,
   desktopSidebarVisible = false,
   onSelectTab,
@@ -245,33 +243,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     ? 'border-pink-300/35 bg-pink-400/18 text-pink-50 hover:bg-pink-400/28'
     : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] hover:bg-[var(--i2-fill)]';
 
-  if (minimalWorkspace && !isGardenHome) {
-    const titleInfo = SUBPAGE_TITLES[currentTab];
-    const workspaceTitle = titleInfo
-      ? lang === 'ar' ? titleInfo.ar : lang === 'en' ? titleInfo.en : titleInfo.zh
-      : currentTab;
-    return (
-      <header className="one-workspace-homebar" dir={lang === 'ar' ? 'rtl' : 'ltr'} aria-label={lang === 'zh' ? '功能页面导航' : 'Workspace navigation'}>
-        <div className="one-workspace-homebar-inner">
-          <button
-            type="button"
-            onClick={() => {
-              window.dispatchEvent(new Event('one-close-live-companion'));
-              onSelectTab('globe');
-            }}
-            className="one-workspace-homebar-back"
-            aria-label={lang === 'zh' ? '返回 ONE 主页' : lang === 'ar' ? 'العودة إلى الصفحة الرئيسية' : 'Back to ONE home'}
-          >
-            <ArrowLeft className={lang === 'ar' ? 'rotate-180' : ''} aria-hidden="true" />
-            <span>{lang === 'zh' ? 'ONE 首页' : lang === 'ar' ? 'الرئيسية' : 'ONE Home'}</span>
-          </button>
-          <div className="one-workspace-homebar-title">{workspaceTitle}</div>
-          <span className="one-workspace-homebar-mark" aria-hidden="true">ONE</span>
-        </div>
-      </header>
-    );
-  }
-
   return (
     <>
       {pushToast && (
@@ -305,6 +276,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="qh-brand hidden sm:inline whitespace-nowrap text-[13px]">
                   ONE
                 </span>
+                <span className="qh-sealmark hidden sm:inline-flex" aria-hidden="true">独一</span>
               </button>
           </div>
 

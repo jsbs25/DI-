@@ -193,15 +193,10 @@ export function formatMmSs(ms: number): string {
 
 function getGuestTempHeaders(): Record<string, string> {
   try {
-    // 必须与全站 one_guest_id 同一把：REST 建会话与 WS ?guestId= 同科目，
-    // 否则 session owner 与 WS 用户对不上报 Session access denied（2026-12-18 实测）。
-    let gid = localStorage.getItem('one_guest_id');
+    let gid = localStorage.getItem('earth-one-guest-temp-id');
     if (!gid) {
-      gid =
-        typeof crypto !== 'undefined' && 'randomUUID' in crypto
-          ? crypto.randomUUID()
-          : `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
-      localStorage.setItem('one_guest_id', gid);
+      gid = `g_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem('earth-one-guest-temp-id', gid);
     }
     return { 'X-One-Guest-Id': gid };
   } catch {

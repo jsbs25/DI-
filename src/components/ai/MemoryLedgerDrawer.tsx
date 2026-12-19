@@ -8,7 +8,6 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { X, Search, Plus, Trash2, Check, Edit3 } from 'lucide-react';
-import { AiOverlay } from './AiOverlay.tsx';
 
 export type MemoryFactCategory = 'preference' | 'profile' | 'project' | 'constraint' | 'note';
 
@@ -198,6 +197,7 @@ export const MemoryLedgerDrawer: React.FC<MemoryLedgerDrawerProps> = ({
     }
   };
 
+  if (!open) return null;
 
   const bg = isDark ? 'bg-[#0B0B0C] text-[#F4F4F2]' : 'bg-[#FFFFFF] text-[#111111]';
   const border = isDark ? 'border-[#222226]' : 'border-[#E4E4E0]';
@@ -205,16 +205,16 @@ export const MemoryLedgerDrawer: React.FC<MemoryLedgerDrawerProps> = ({
   const surface = isDark ? 'bg-[#121215]' : 'bg-[#F8F8F6]';
 
   return (
-    <AiOverlay
-      open={open}
-      onClose={onClose}
-      ariaLabel="记忆账簿"
-      side="right"
-      zIndex={120}
-      panelClassName="h-full w-full max-w-[440px]"
-    >
+    <div className="fixed inset-0 z-[120] flex justify-end bg-black/35">
+      <div
+        className="flex-1"
+        onClick={onClose}
+        aria-hidden="true"
+      />
       <aside
-        className={`relative flex h-full w-full flex-col border-l ${bg} ${border}`}
+        role="dialog"
+        aria-label="记忆账簿"
+        className={`relative flex h-full w-full max-w-[440px] flex-col border-l ${bg} ${border}`}
       >
         {/* Top Swiss Hairline Header */}
         <div className={`flex items-center justify-between border-b px-5 py-4 ${border}`}>
@@ -400,7 +400,7 @@ export const MemoryLedgerDrawer: React.FC<MemoryLedgerDrawerProps> = ({
           <span>USER-ISOLATED · HARD DELETE</span>
         </div>
       </aside>
-    </AiOverlay>
+    </div>
   );
 };
 

@@ -122,7 +122,6 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [catalogResults, setCatalogResults] = useState<ExternalRecord[]>([]);
   const [searchingCatalog, setSearchingCatalog] = useState(false);
-  const [coverOnly, setCoverOnly] = useState(false);
 
   // Category browse sub-view when idle
   const [activeBrowseCat, setActiveBrowseCat] = useState<BrowseCategoryCard | null>(null);
@@ -180,7 +179,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
           fetch(`/api/library/resource-search?q=${enc}`, { credentials: 'include', signal: ctrl.signal }).then((r) =>
             r.ok ? r.json() : null
           ),
-          fetch(`/api/library/search?q=${enc}&limit=24${coverOnly ? '&coverOnly=1' : ''}`, { credentials: 'include', signal: ctrl.signal }).then((r) =>
+          fetch(`/api/library/search?q=${enc}&limit=24`, { credentials: 'include', signal: ctrl.signal }).then((r) =>
             r.ok ? r.json() : null
           ),
         ]);
@@ -194,7 +193,6 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
           if (!Array.isArray(list)) return;
           for (const item of list as ExternalRecord[]) {
             if (!item?.id || !item?.title) continue;
-            if (coverOnly && (!item.coverImage || item.coverImage.includes('generated-cover'))) continue;
             const norm = item.title.trim().toLowerCase();
             if (!norm || seenTitleKeys.has(norm) || shelfTitleSet.has(norm)) continue;
             seenTitleKeys.add(norm);
@@ -221,7 +219,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [trimmedQuery, matchedShelfBooks, recordSearchTerm, coverOnly]);
+  }, [trimmedQuery, matchedShelfBooks, recordSearchTerm]);
 
   // Browse category loader
   useEffect(() => {
@@ -350,24 +348,11 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
               <h2 className="text-[19px] font-bold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8]">
                 {isEn ? 'Book Store & Catalog' : isAr ? 'جميع الكتب' : '全部书库'}
               </h2>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setCoverOnly((v) => !v)}
-                  className={`px-2.5 py-1 rounded-md text-[12px] font-medium border transition-colors ${
-                    coverOnly
-                      ? 'bg-[#1C1B19] text-white border-[#1C1B19] dark:bg-[#F2EFE8] dark:text-[#1C1B19] dark:border-[#F2EFE8]'
-                      : 'bg-transparent text-[#7A756D] border-black/[0.10] hover:text-[#1C1B19] dark:text-[#9A948B] dark:border-white/[0.12] dark:hover:text-[#F2EFE8]'
-                  }`}
-                >
-                  {isEn ? 'Real Covers Only' : isAr ? 'الأغلفة الحقيقية فقط' : '仅看实封'}
-                </button>
-                {!searchingCatalog && catalogResults.length > 0 && (
-                  <span className="text-[12.5px] text-[#7A756D] dark:text-[#9A948B] tabular-nums">
-                    {catalogResults.length}
-                  </span>
-                )}
-              </div>
+              {!searchingCatalog && catalogResults.length > 0 && (
+                <span className="text-[12.5px] text-[#7A756D] dark:text-[#9A948B] tabular-nums">
+                  {catalogResults.length}
+                </span>
+              )}
             </div>
 
             {searchingCatalog && catalogResults.length === 0 ? (

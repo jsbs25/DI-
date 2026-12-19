@@ -315,13 +315,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div
-      className={`one-industrial-auth-overlay fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-md ${
+      className={`fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-md ${
         coupleMember === '00002' ? 'pink-theme ' : ''
       }${
         isLight ? 'bg-slate-900/40' : 'bg-black/75'
       }`}
     >
-      <div className={`one-industrial-auth-panel relative w-full max-w-md rounded-2xl border p-6 transition-colors duration-200 ${cardSurface}`}>
+      <div className={`relative w-full max-w-md rounded-2xl border p-6 transition-colors duration-200 ${cardSurface}`}>
         <button
           type="button"
           onClick={onClose}

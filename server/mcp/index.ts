@@ -122,9 +122,6 @@ export function listMcpTools(opts?: {
     onlyAvailable: opts?.onlyAvailable,
   });
   return catalog
-    // MCP is a server execution surface. Browser/device/client-only actions must not be
-    // advertised as callable server tools; those remain available through their native client channel.
-    .filter((d) => d.executor === 'server')
     .filter((d) => opts?.includeBossOnly || !d.permissions.bossOnly)
     .map(descriptorToMcpTool);
 }
@@ -246,31 +243,6 @@ export async function handleMcpJsonRpc(
               tool: name,
               sideEffect: def.sideEffect,
             },
-          },
-        };
-      }
-
-      // Never report validation as execution. A missing runtime executor is an explicit error.
-      if (!ctx.executeTool) {
-        return {
-          jsonrpc: '2.0',
-          id,
-          error: {
-            code: -32005,
-            message: `No server-side executor is configured for MCP tool: ${name}`,
-            data: { tool: name, executionStarted: false },
-          },
-        };
-      }
-
-      if (def.executor !== 'server') {
-        return {
-          jsonrpc: '2.0',
-          id,
-          error: {
-            code: -32006,
-            message: `MCP cannot execute client-side tool: ${name}`,
-            data: { tool: name, executor: def.executor, executionStarted: false },
           },
         };
       }
