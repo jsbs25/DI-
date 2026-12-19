@@ -6,6 +6,7 @@
     "src/types/index.ts",
     "src/components/library/DigitalLibrary.tsx",
     "src/components/library/intel/LibraryIntelligenceWorkspace.tsx",
+    "src/components/library/intel/LibraryFullTextSearch.tsx",
     "src/components/library/intel/LibraryIntelHome.tsx",
     "src/components/library/intel/KnowledgePanel.tsx",
     "src/components/library/intel/StudyPanel.tsx",
