@@ -663,6 +663,31 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     }
   }, [openReader]);
 
+  // 明确由用户触发：将当前账号书架里已具备正文的书加入该账号的私有 FTS/知识索引。
+  // 后端还会二次校验 session、书籍可见性与个人书架归属；无正文的扫描件不会伪造成功。
+  const syncExistingShelfBooks = useCallback(async () => {
+    const shelfBookIds = new Set(shelfItems.map((item) => item.bookId));
+    const candidates = books.filter((book) => shelfBookIds.has(book.id));
+    let indexed = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const book of candidates) {
+      const hasExtractedText = Array.isArray(book.chapters)
+        && book.chapters.some((chapter) => String(chapter.content || '').trim().length > 0);
+      if (!hasExtractedText) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        await libraryIntelApi.syncExistingShelfBook(book.id);
+        indexed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    return { indexed, skipped, failed };
+  }, [books, shelfItems]);
+
   // 点书直接进书库、用自己的阅读器打开（Boss 2026-12-14）：先导入书架再开阅读器，不嵌页不跳外站。
   const openExternalInReader = useCallback(async (record: ExternalRecord) => {
     setExternalOpenNotice(null);
@@ -2502,6 +2527,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               <LibraryIntelligenceWorkspace
                 theme={theme}
                 onOpenDoc={(docId) => void openIntelDocument(docId)}
+                onSyncExistingShelf={syncExistingShelfBooks}
               />
             )}
 
