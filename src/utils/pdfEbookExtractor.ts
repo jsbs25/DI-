@@ -704,14 +704,14 @@ export async function convertPdfDocumentToEbook(
             ep.blocks
               .map((b) => sanitizeImportedBookText(b.text, { preserveBlankLines: true }))
               .filter(Boolean)
-              .join('\\n\\n'),
+              .join('\n\n'),
             { preserveBlankLines: true }
           );
           if (formatted) {
             pageTexts.set(pageNumber, formatted);
             cleanPages += 1;
-            arCharTotal += (formatted.match(/[\\u0600-\\u06FF]/g) || []).length;
-            zhCharTotal += (formatted.match(/[\\u4E00-\\u9FFF]/g) || []).length;
+            arCharTotal += (formatted.match(/[\u0600-\u06FF]/g) || []).length;
+            zhCharTotal += (formatted.match(/[\u4E00-\u9FFF]/g) || []).length;
             enCharTotal += (formatted.match(/[A-Za-z]/g) || []).length;
           } else {
             scannedOrGarbledPages.push(pageNumber);
