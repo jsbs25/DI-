@@ -45,7 +45,7 @@ interface ObsidianInterpreterStageProps {
   otherLanguageLabel: string;
   myIsRtl: boolean;
   otherIsRtl: boolean;
-  activeSpeakerDir: 'A' | 'B';
+  activeSpeakerDir: 'AUTO' | 'A' | 'B';
   onOpenMyLangModal: () => void;
   onOpenOtherLangModal: () => void;
   onSwapLanguages: () => void;
