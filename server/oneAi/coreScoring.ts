@@ -1,4 +1,4 @@
-import type { AiTaskType, EvaluationRunRecord } from './types.ts';
+import type { AiTaskType, CanonicalModelRecord, EvaluationRunRecord } from './types.ts';
 
 export type CoreCapabilityKey = 'reasoning' | 'coding' | 'multilingual' | 'structured' | 'general';
 
@@ -78,4 +78,49 @@ export function getCapabilityScore(
           : evaluation.jsonSchemaScore;
   if (!Number.isFinite(value)) return null;
   return Math.max(0, Math.min(100, value));
+}
+
+
+export type CoreModelCapabilityInput = Pick<
+  CanonicalModelRecord,
+  | 'supportsImages'
+  | 'supportsAudio'
+  | 'supportsVideo'
+  | 'supportsStreaming'
+  | 'supportsTools'
+  | 'supportsStructuredOutput'
+  | 'supportsCode'
+  | 'contextLength'
+  | 'supportedLanguages'
+>;
+
+export interface CoreModelCapabilities {
+  images: boolean;
+  audio: boolean;
+  video: boolean;
+  streaming: boolean;
+  tools: boolean;
+  structuredOutput: boolean;
+  code: boolean;
+  contextLength: number;
+  languages: string[];
+}
+
+/** Normalize catalog metadata; unknown capabilities remain false rather than being inferred. */
+export function getModelCapabilities(
+  model: CoreModelCapabilityInput | null | undefined
+): CoreModelCapabilities {
+  return {
+    images: model?.supportsImages === true,
+    audio: model?.supportsAudio === true,
+    video: model?.supportsVideo === true,
+    streaming: model?.supportsStreaming === true,
+    tools: model?.supportsTools === true,
+    structuredOutput: model?.supportsStructuredOutput === true,
+    code: model?.supportsCode === true,
+    contextLength: Number.isFinite(model?.contextLength) ? Math.max(0, model!.contextLength) : 0,
+    languages: Array.isArray(model?.supportedLanguages)
+      ? model!.supportedLanguages.filter((item) => typeof item === 'string' && item.trim()).slice(0, 8)
+      : [],
+  };
 }

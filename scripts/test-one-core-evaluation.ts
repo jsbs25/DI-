@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { EvaluationRunRecord } from '../server/oneAi/types.ts';
-import { getCapabilityScore, getTaskEvaluationScore } from '../server/oneAi/coreScoring.ts';
+import { getCapabilityScore, getModelCapabilities, getTaskEvaluationScore } from '../server/oneAi/coreScoring.ts';
 
 const evaluation: EvaluationRunRecord = {
   id: 'eval-fixture',
@@ -37,4 +37,37 @@ assert.equal(getCapabilityScore(undefined, 'coding'), null);
 assert.equal(getTaskEvaluationScore(undefined, 'D'), null);
 assert.equal(getTaskEvaluationScore({ ...qualifiedEvaluation, reportJson: '[]' }, 'D'), null);
 
-console.log('ONE CORE capability-score mapping: 12 assertions passed.');
+
+const capabilities = getModelCapabilities({
+  supportsImages: true,
+  supportsAudio: false,
+  supportsVideo: true,
+  supportsStreaming: true,
+  supportsTools: true,
+  supportsStructuredOutput: false,
+  supportsCode: true,
+  contextLength: 128000,
+  supportedLanguages: ['zh', 'ar', 'en'],
+});
+assert.equal(capabilities.images, true);
+assert.equal(capabilities.audio, false);
+assert.equal(capabilities.video, true);
+assert.equal(capabilities.streaming, true);
+assert.equal(capabilities.tools, true);
+assert.equal(capabilities.structuredOutput, false);
+assert.equal(capabilities.code, true);
+assert.equal(capabilities.contextLength, 128000);
+assert.deepEqual(capabilities.languages, ['zh', 'ar', 'en']);
+assert.deepEqual(getModelCapabilities(undefined), {
+  images: false,
+  audio: false,
+  video: false,
+  streaming: false,
+  tools: false,
+  structuredOutput: false,
+  code: false,
+  contextLength: 0,
+  languages: [],
+});
+
+console.log('ONE CORE capability-score and modality mapping: 22 assertions passed.');

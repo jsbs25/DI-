@@ -648,6 +648,35 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                   <div className="rounded-xl border border-slate-200 dark:border-white/10 p-4">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <div>
+                        <h3 className="text-sm font-semibold">{isZh ? '模型模态能力覆盖' : 'Model Modality Coverage'}</h3>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          {isZh ? '统计来自模型目录的明确能力声明；实际调度仍会逐项检查任务、隐私、用户等级和预算。' : 'Counts use explicit catalog metadata; actual routing still checks task, privacy, user tier and budget.'}
+                        </p>
+                      </div>
+                      <span className="text-[10px] text-slate-500">{isZh ? '目录声明 · 非实时探针' : 'Catalog declarations · not live probes'}</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                      {[
+                        { key: 'images', label: isZh ? '图像' : 'Vision' },
+                        { key: 'audio', label: isZh ? '音频' : 'Audio' },
+                        { key: 'video', label: isZh ? '视频' : 'Video' },
+                        { key: 'streaming', label: isZh ? '流式' : 'Streaming' },
+                        { key: 'tools', label: isZh ? '工具' : 'Tools' },
+                        { key: 'structuredOutput', label: isZh ? '结构化' : 'JSON' },
+                        { key: 'code', label: isZh ? '代码' : 'Code' },
+                      ].map((item) => (
+                        <div key={item.key} className="rounded-lg bg-slate-50 dark:bg-white/[0.03] px-2 py-2">
+                          <div className="text-[10px] text-slate-500">{item.label}</div>
+                          <div className="mt-1 font-mono text-lg font-semibold">{coreSnapshot.metrics?.modalityCoverage?.[item.key] ?? 0}</div>
+                          <div className="text-[9px] text-slate-400">{isZh ? '个端点' : 'endpoints'}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 dark:border-white/10 p-4">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
                         <h3 className="text-sm font-semibold">{isZh ? '专业能力排行榜' : 'Specialist Capability Boards'}</h3>
                         <p className="mt-1 text-[11px] text-slate-500">
                           {isZh ? coreSnapshot.policy?.noteZh : coreSnapshot.policy?.noteEn}
@@ -707,6 +736,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                         <thead className="bg-slate-50 dark:bg-white/[0.04] text-slate-500">
                           <tr>
                             <th className="px-3 py-2">{isZh ? '模型 / 服务商' : 'Model / Provider'}</th>
+                            <th className="px-3 py-2">{isZh ? '模态能力' : 'Capabilities'}</th>
                             <th className="px-3 py-2">{isZh ? '准入' : 'Approval'}</th>
                             <th className="px-3 py-2">{isZh ? '健康' : 'Health'}</th>
                             <th className="px-3 py-2">{isZh ? '最近总分' : 'Latest score'}</th>
@@ -720,6 +750,25 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                               <td className="px-3 py-2">
                                 <div className="font-medium">{model.modelName}</div>
                                 <div className="font-mono text-[10px] text-slate-500">{model.providerName} · {model.endpointId}</div>
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="flex max-w-[240px] flex-wrap gap-1">
+                                  {[
+                                    ['images', isZh ? '图像' : 'Vision'],
+                                    ['audio', isZh ? '音频' : 'Audio'],
+                                    ['video', isZh ? '视频' : 'Video'],
+                                    ['tools', isZh ? '工具' : 'Tools'],
+                                    ['structuredOutput', 'JSON'],
+                                    ['streaming', isZh ? '流式' : 'Stream'],
+                                    ['code', isZh ? '代码' : 'Code'],
+                                  ].filter(([key]) => model.capabilities?.[key as string]).map(([key, label]) => (
+                                    <span key={key as string} className="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-600 dark:text-sky-400">{label as string}</span>
+                                  ))}
+                                  {!Object.values(model.capabilities || {}).some((value: any) => value === true) && (
+                                    <span className="text-[10px] text-slate-400">{isZh ? '目录未标注' : 'Not declared'}</span>
+                                  )}
+                                </div>
+                                <div className="mt-1 text-[9px] text-slate-400">{model.capabilities?.contextLength ? `${(model.capabilities.contextLength / 1000).toFixed(0)}K context` : ''}</div>
                               </td>
                               <td className="px-3 py-2">{model.approvalStatus}</td>
                               <td className="px-3 py-2">{model.healthStatus}</td>
@@ -743,7 +792,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                             </tr>
                           ))}
                           {(!coreSnapshot.models || coreSnapshot.models.length === 0) && (
-                            <tr><td colSpan={6} className="px-3 py-4 text-center text-slate-500">{isZh ? '模型目录为空。' : 'No model endpoints registered.'}</td></tr>
+                            <tr><td colSpan={7} className="px-3 py-4 text-center text-slate-500">{isZh ? '模型目录为空。' : 'No model endpoints registered.'}</td></tr>
                           )}
                         </tbody>
                       </table>

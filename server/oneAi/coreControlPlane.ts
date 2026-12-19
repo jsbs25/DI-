@@ -5,7 +5,7 @@ import type {
   ProviderRecord,
 } from './types.ts';
 import { oneAiDb } from './db.ts';
-import { getCapabilityScore, getTaskEvaluationScore, hasSufficientTaskEvidence, type CoreCapabilityKey } from './coreScoring.ts';
+import { getCapabilityScore, getModelCapabilities, getTaskEvaluationScore, hasSufficientTaskEvidence, type CoreCapabilityKey } from './coreScoring.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 
 const EVALUATION_CACHE_TTL_MS = 15_000;
@@ -152,6 +152,7 @@ export function buildOneCoreSnapshot() {
       enabled: endpoint.enabled,
       isFreeTier: endpoint.isFreeTier,
       routable,
+      capabilities: getModelCapabilities(canonical),
       latestEvaluation: evaluation ? {
         suiteVersion: evaluation.suiteVersion,
         overallScore: evaluation.overallScore,
@@ -202,6 +203,15 @@ export function buildOneCoreSnapshot() {
 
   const benchmarked = models.filter((model) => model.latestEvaluation).length;
   const routable = models.filter((model) => model.routable).length;
+  const modalityCoverage = {
+    images: models.filter((model) => model.capabilities.images).length,
+    audio: models.filter((model) => model.capabilities.audio).length,
+    video: models.filter((model) => model.capabilities.video).length,
+    streaming: models.filter((model) => model.capabilities.streaming).length,
+    tools: models.filter((model) => model.capabilities.tools).length,
+    structuredOutput: models.filter((model) => model.capabilities.structuredOutput).length,
+    code: models.filter((model) => model.capabilities.code).length,
+  };
   return {
     generatedAt: new Date().toISOString(),
     evaluationSource: 'saved-endpoint-benchmarks',
@@ -221,6 +231,7 @@ export function buildOneCoreSnapshot() {
       routable,
       benchmarked,
       unbenchmarked: Math.max(0, endpoints.length - benchmarked),
+      modalityCoverage,
     },
     models: models.sort((a, b) => {
       const scoreA = a.latestEvaluation?.overallScore ?? -1;
