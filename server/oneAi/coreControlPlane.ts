@@ -6,8 +6,22 @@ import type {
 } from './types.ts';
 import { oneAiDb } from './db.ts';
 import { getCapabilityScore, getTaskEvaluationScore, type CoreCapabilityKey } from './coreScoring.ts';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 
 const EVALUATION_CACHE_TTL_MS = 15_000;
+const PROVIDER_SWITCH_NAMES: Record<string, string> = {
+  groq: 'ONE_AI_PROVIDER_GROQ',
+  cerebras: 'ONE_AI_PROVIDER_CEREBRAS',
+  openrouter: 'ONE_AI_PROVIDER_OPENROUTER',
+  nvidia: 'ONE_AI_PROVIDER_NVIDIA',
+  mistral: 'ONE_AI_PROVIDER_MISTRAL',
+  workers_ai: 'ONE_AI_PROVIDER_WORKERS_AI',
+};
+
+function providerSwitchEnabled(providerId: string): boolean {
+  const switchName = PROVIDER_SWITCH_NAMES[providerId];
+  return !switchName || isOneAiSwitchOn(switchName);
+}
 let evaluationCacheExpiresAt = 0;
 let latestEvaluationCache = new Map<string, EvaluationRunRecord>();
 
@@ -117,6 +131,8 @@ export function buildOneCoreSnapshot() {
     const routable = Boolean(
       provider &&
       provider.status === 'active' &&
+      providerSwitchEnabled(provider.id) &&
+      oneAiDb.isProviderWithinBudget(provider.id).ok &&
       credentialsReady &&
       endpoint.enabled &&
       endpoint.approvalStatus === 'approved' &&
@@ -151,6 +167,8 @@ export function buildOneCoreSnapshot() {
     };
   });
 
+  const routableEndpointIds = new Set(models.filter((model) => model.routable).map((model) => model.endpointId));
+
   const capabilityBoards = CAPABILITY_DEFINITIONS.map((definition) => {
     const ranked = endpoints.flatMap((endpoint) => {
       const evaluation = latestByEndpoint.get(endpoint.endpointId);
@@ -166,15 +184,7 @@ export function buildOneCoreSnapshot() {
         avgTtftMs: evaluation?.avgTtftMs ?? endpoint.avgTtftMs,
         evaluatedAt: evaluation?.runAt || null,
         suiteVersion: evaluation?.suiteVersion || null,
-        routable: Boolean(
-          provider &&
-          provider.status === 'active' &&
-          (provider.hasApiKey || (provider.id === 'kilo' && endpoint.isFreeTier)) &&
-          endpoint.enabled &&
-          endpoint.approvalStatus === 'approved' &&
-          endpoint.healthStatus !== 'offline' &&
-          endpoint.cooldownUntil <= now
-        ),
+        routable: routableEndpointIds.has(endpoint.endpointId),
       }];
     }).sort((a, b) => b.score - a.score || a.avgTtftMs - b.avgTtftMs);
 

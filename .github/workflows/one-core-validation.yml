@@ -1,0 +1,48 @@
+name: ONE CORE Validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "server/oneAi/**"
+      - "src/components/ai/OneAiAdminConsole.tsx"
+      - "scripts/test-one-core-evaluation.ts"
+      - ".github/workflows/one-core-validation.yml"
+  push:
+    branches: [feat/one-core-control-plane]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: one-core-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  one-core:
+    name: ONE CORE typecheck, regression and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.2"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps --include=dev --no-audit --no-fund
+
+      - name: ONE CORE capability score regression
+        run: npm run test:one-core
+
+      - name: TypeScript check
+        run: npm run lint
+
+      - name: Production build
+        run: npm run build
