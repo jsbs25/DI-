@@ -251,7 +251,15 @@ export async function extractStructuredPdfPage(
   const lines: VisualLine[] = [];
   for (const it of rawItems) {
     const tol = Math.max(4, it.fontSize * 0.55);
-    const existing = lines.find((l) => Math.abs(l.y - it.y) <= tol);
+    let existing: VisualLine | undefined;
+    // rawItems are sorted by y: inspect only nearby rows instead of scanning
+    // every prior line. Assigning all matches preserves find()'s earliest-row tie-break.
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const candidate = lines[i];
+      const delta = it.y - candidate.y;
+      if (delta > tol) break;
+      if (Math.abs(delta) <= tol) existing = candidate;
+    }
     if (existing) {
       existing.items.push(it);
       existing.y = (existing.y * (existing.items.length - 1) + it.y) / existing.items.length;
