@@ -16,6 +16,7 @@ import { classifyAiTask } from './classifier.ts';
 import { estimateEndpointCostUsd, getProviderAdapter } from './providers.ts';
 import { getTierPolicy } from './quotaAndSecurity.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
+import { getTaskSpecificEvaluationScore } from './coreControlPlane.ts';
 
 /** 免费服务商中央开关（2026-12-03）：六家各一个，默认开、env=0 可单独关；
  *  没配钥匙时下方 hasApiKey 门槛照样跳过，不报错不占位。 */
@@ -217,6 +218,12 @@ export class OneAiRouterEngine {
 
       // Multi-dimensional dynamic scoring [0..100]
       const qualityScore = Math.min(100, Math.max(10, ep.qualityScore));
+      // ONE CORE: measured specialist benchmark can refine endpoint quality for this task family.
+      // Keep the influence conservative because the current endpoint suite is intentionally small.
+      const taskEvaluationScore = getTaskSpecificEvaluationScore(ep.endpointId, input.taskType);
+      const effectiveQualityScore = taskEvaluationScore === null
+        ? qualityScore
+        : qualityScore * 0.75 + taskEvaluationScore * 0.25;
       const costPer1m = ep.isFreeTier ? 0 : ep.inputPricePer1m * 0.3 + ep.outputPricePer1m * 0.7;
       const costScore = ep.isFreeTier ? 100 : Math.max(5, 100 - Math.min(95, costPer1m * 10));
       const latencyScore = Math.max(5, 100 - Math.min(95, (ep.avgTtftMs / 3500) * 100));
@@ -257,7 +264,7 @@ export class OneAiRouterEngine {
       const fastestTpsBonus = input.preferFastest ? Math.min(60, (ep.avgTps || 0) / 10) : 0;
 
       const totalScore =
-        policy.weightQuality * qualityScore +
+        policy.weightQuality * effectiveQualityScore +
         policy.weightCost * costScore +
         policy.weightLatency * latencyScore +
         policy.weightHealth * healthScore +
