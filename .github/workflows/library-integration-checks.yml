@@ -45,6 +45,9 @@ jobs:
       - name: ONE reader pagination and location regression
         run: npx tsx scripts/test-one-reader-core.ts
 
+      - name: PDF sliding-window extraction and instant dictionary cache regression
+        run: npx tsx scripts/test-library-instant-performance.ts
+
       - name: Library Intelligence storage, indexing and owner isolation
         run: npx tsx scripts/test-library-intel-core.ts
 
