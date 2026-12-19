@@ -676,6 +676,11 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                                   <div className="text-right">
                                     <div className="font-mono text-sm font-semibold">{model.score}<span className="text-[10px] text-slate-400">/100</span></div>
                                     <div className="text-[10px] text-slate-500">{model.avgTtftMs}ms</div>
+                                    <div className={`text-[9px] ${model.routingQualified ? 'text-emerald-500' : 'text-amber-500'}`}>
+                                      {model.routingQualified
+                                        ? (isZh ? '已满足调度证据门槛' : 'Routing evidence qualified')
+                                        : (isZh ? '初测成绩 · 暂不影响调度' : 'Preliminary · routing unaffected')}
+                                    </div>
                                   </div>
                                 </div>
                               ))}
@@ -729,7 +734,9 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                                         ? (isZh ? '当前不可路由' : 'Not routable')
                                         : model.recommendation === 'review'
                                           ? (isZh ? '需要复核' : 'Review')
-                                          : (isZh ? '尚未实测' : 'Unbenchmarked')}
+                                          : model.recommendation === 'insufficient_evidence'
+                                            ? (isZh ? '初测证据不足' : 'Insufficient evidence')
+                                            : (isZh ? '尚未实测' : 'Unbenchmarked')}
                                 </span>
                               </td>
                               <td className="px-3 py-2 text-slate-500">{model.latestEvaluation?.runAt ? new Date(model.latestEvaluation.runAt).toLocaleString() : '—'}</td>

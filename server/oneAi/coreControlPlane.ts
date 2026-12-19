@@ -103,9 +103,10 @@ function recommendationFor(
   endpoint: ModelEndpointRecord,
   evaluation: EvaluationRunRecord | undefined,
   routable: boolean
-): 'unbenchmarked' | 'primary_candidate' | 'watch' | 'review' | 'not_routable' {
+): 'unbenchmarked' | 'insufficient_evidence' | 'primary_candidate' | 'watch' | 'review' | 'not_routable' {
   if (!evaluation) return 'unbenchmarked';
   if (!routable) return 'not_routable';
+  if (evaluation.totalCases < 12) return 'insufficient_evidence';
   if (evaluation.overallScore >= 80 && endpoint.healthStatus === 'healthy') return 'primary_candidate';
   if (evaluation.overallScore >= 60 && endpoint.healthStatus !== 'offline') return 'watch';
   return 'review';
