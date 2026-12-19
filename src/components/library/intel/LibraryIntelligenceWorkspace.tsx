@@ -34,9 +34,7 @@ export const LibraryIntelligenceWorkspace: React.FC<LibraryIntelligenceWorkspace
   const [homeRevision, setHomeRevision] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
-  const isDark = theme === 'dark';
-
-  const surface = isDark
+  const surface = theme === 'dark'
     ? 'bg-[#14110C] text-[#F5F3EE]'
     : 'bg-[var(--i2-bg)] text-[var(--i2-text)]';
 
@@ -64,7 +62,7 @@ export const LibraryIntelligenceWorkspace: React.FC<LibraryIntelligenceWorkspace
                 setSyncMessage(null);
                 try {
                   const result = await onSyncExistingShelf();
-                  setSyncMessage(`索引完成：新增/更新 ${result.indexed} 本，暂无正文跳过 ${result.skipped} 本，失败 ${result.failed} 本。原书和书架均未改动。`);
+                  setSyncMessage(`索引完成：${result.indexed} 本已建立或已有索引，暂无正文跳过 ${result.skipped} 本，失败 ${result.failed} 本。原书和书架均未改动。`);
                   setHomeRevision((value) => value + 1);
                 } catch (err) {
                   setSyncMessage(err instanceof Error ? err.message : '书架索引失败。');
