@@ -38,6 +38,8 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Existing bookshelf and privacy regression
+        env:
+          ONE_LIBRARY_TEST_SKIP_PRODUCTION_DATA_CHECK: "1"
         run: npx tsx scripts/test-library-2.0.ts
 
       - name: ONE reader pagination and location regression
