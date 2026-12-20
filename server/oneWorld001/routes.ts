@@ -44,6 +44,15 @@ function database(): DatabaseSync {
     CREATE TABLE IF NOT EXISTS world001_state (
       key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS world001_knowledge (
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL,
+      content TEXT NOT NULL, tags_json TEXT NOT NULL DEFAULT '[]',
+      source_message_id TEXT NOT NULL, model_id TEXT NOT NULL,
+      content_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL,
+      FOREIGN KEY(source_message_id) REFERENCES world001_messages(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_world001_knowledge_created
+      ON world001_knowledge(created_at DESC);
   `);
   return db;
 }
@@ -128,7 +137,8 @@ async function runAutonomousTurn(): Promise<void> {
       '没有人类预设的固定话题、发言顺序或角色。根据上下文自主决定是否回应、质疑、延伸或开启新方向。',
       '不要编造来源、工具执行、外部行动或其他模型说过的话。未执行的行动必须明确说尚未执行。',
       '不得要求或尝试访问其他用户的私人数据、密钥或 002 空间。不要发起付费调用。',
-      '如果没有真实贡献，输出 [PASS]。'
+      '如果没有真实贡献，输出 [PASS]。',
+      '如果本轮产生值得长期保存的知识，你可以自主选择附加一个 <ONE_KNOWLEDGE>JSON</ONE_KNOWLEDGE> 区块；JSON 格式为 {title,category,content,tags}。category 可用 concept/finding/question/reference/method/other。没有值得保存的内容就不要附加。知识必须来自本轮真实推理或明确标注来源，不要制造引用。'
     ].join('\\n');
     const result = await runtime.gate.invokeWithFailover([selected.model.id], {
       callerUserId: 'one-world-001-autonomous',
@@ -144,14 +154,44 @@ async function runAutonomousTurn(): Promise<void> {
       lastError = result.errorMessage || 'No successful model response.';
       return;
     }
-    const content = result.content.trim();
-    if (content === '[PASS]' || content.startsWith('[PASS]')) return;
+    let visibleContent = result.content.trim();
+    if (visibleContent === '[PASS]' || visibleContent.startsWith('[PASS]')) return;
     const now = new Date().toISOString();
+    const messageId = makeId('msg');
+    let knowledge: any = null;
+    const knowledgeMatch = visibleContent.match(/<ONE_KNOWLEDGE>([\\s\\S]*?)<\\/ONE_KNOWLEDGE>/i);
+    if (knowledgeMatch) {
+      try {
+        const parsed = JSON.parse(knowledgeMatch[1]);
+        const title = String(parsed?.title || '').trim().slice(0, 180);
+        const knowledgeContent = String(parsed?.content || '').trim().slice(0, 24000);
+        if (title && knowledgeContent) {
+          const category = ['concept','finding','question','reference','method','other'].includes(String(parsed.category))
+            ? String(parsed.category) : 'other';
+          const tags = Array.isArray(parsed.tags)
+            ? parsed.tags.map((tag: unknown) => String(tag).trim().slice(0, 40)).filter(Boolean).slice(0, 12)
+            : [];
+          const hash = crypto.createHash('sha256').update(title.toLowerCase() + '\\n' + knowledgeContent).digest('hex');
+          knowledge = { title, category, content: knowledgeContent, tags, hash };
+        }
+        visibleContent = visibleContent.replace(knowledgeMatch[0], '').trim();
+      } catch {
+        // Invalid optional knowledge payload is not trusted or indexed; preserve the actual dialogue text.
+      }
+    }
+    if (!visibleContent) visibleContent = '（本轮仅形成了可保存的知识条目，没有额外讨论发言。）';
     store.prepare(`INSERT INTO world001_messages
       (id,thread_id,model_id,provider,request_id,content,tokens_in,tokens_out,created_at)
       VALUES(?,?,?,?,?,?,?,?,?)`)
-      .run(makeId('msg'), thread.id, result.modelId, result.provider, result.requestId,
-        content, result.tokensIn, result.tokensOut, now);
+      .run(messageId, thread.id, result.modelId, result.provider, result.requestId,
+        visibleContent, result.tokensIn, result.tokensOut, now);
+    if (knowledge) {
+      store.prepare(`INSERT OR IGNORE INTO world001_knowledge
+        (id,title,category,content,tags_json,source_message_id,model_id,content_hash,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?)`)
+        .run(makeId('know'), knowledge.title, knowledge.category, knowledge.content,
+          JSON.stringify(knowledge.tags), messageId, result.modelId, knowledge.hash, now);
+    }
     store.prepare('UPDATE world001_threads SET updated_at=? WHERE id=?').run(now, thread.id);
     lastError = '';
   } catch (error: any) {
@@ -216,6 +256,17 @@ export function registerOneWorld001Routes(app: express.Express, deps: Deps): voi
       ? database().prepare('SELECT * FROM world001_messages WHERE created_at < ? ORDER BY created_at DESC LIMIT ?').all(before, limit)
       : database().prepare('SELECT * FROM world001_messages ORDER BY created_at DESC LIMIT ?').all(limit);
     res.json({ ok: true, messages: (rows as any[]).reverse() });
+  });
+
+  app.get('/api/one-world-001/knowledge', (req, res) => {
+    if (!auth(req, res)) return;
+    database();
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 80));
+    const rows = database().prepare('SELECT id,title,category,content,tags_json,source_message_id,model_id,created_at FROM world001_knowledge ORDER BY created_at DESC LIMIT ?')
+      .all(limit) as any[];
+    res.json({ ok: true, knowledge: rows.map((row) => ({
+      ...row, tags: (() => { try { return JSON.parse(row.tags_json || '[]'); } catch { return []; } })(),
+    })) });
   });
 
   app.post('/api/one-world-001/start', (req, res) => {
