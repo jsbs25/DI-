@@ -3330,13 +3330,13 @@ html:not(.pink-theme):not(.one-reader-active) .one-library-main { scroll-padding
 }
 
 html.dark {
-  --nh-canvas: #0f1115;
-  --nh-surface: #181b22;
-  --nh-surface-muted: #20242e;
-  --nh-surface-subtle: #282d39;
+  --nh-canvas: #000000;
+  --nh-surface: #1c1c1e;
+  --nh-surface-muted: #2c2c2e;
+  --nh-surface-subtle: #3a3a3c;
   --nh-ink: #f5f5f7;
-  --nh-ink-muted: #a1a1a6;
-  --nh-ink-subtle: #787880;
+  --nh-ink-muted: #aeaeb2;
+  --nh-ink-subtle: #8e8e93;
   --nh-border: rgba(255, 255, 255, 0.09);
   --nh-border-strong: rgba(255, 255, 255, 0.18);
   --nh-grid-line: rgba(255, 255, 255, 0.04);
@@ -3594,3 +3594,10 @@ html.dark:not(.one-library-active):not(.one-reader-active) .one-topbar {
 
 
 
+
+/* ONE home — Apple HIG pass 2026-12-21: SF stack, lock-screen clock, app-icon tiles */
+.one-home-apple{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Noto Sans SC","Noto Sans CJK SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.one-home-clock{font-family:"SF Pro Display",-apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;font-weight:200;letter-spacing:-0.055em;font-variant-numeric:tabular-nums}
+.one-app-tile{box-shadow:inset 0 1px 0 rgba(255,255,255,.38),inset 0 -1px 0 rgba(0,0,0,.14),0 8px 20px rgba(0,0,0,.16)}
+html.dark .one-app-tile{box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(0,0,0,.35),0 8px 22px rgba(0,0,0,.55)}
+@media (prefers-reduced-motion:reduce){.one-home-apple *{transition:none!important}}
