@@ -409,10 +409,10 @@ export function registerOneWorld001Routes(app: express.Express, deps: Deps): voi
       const rows = database().prepare('SELECT * FROM world001_messages WHERE created_at > ? ORDER BY created_at ASC LIMIT 50').all(lastSeen) as any[];
       if (rows.length) {
         lastSeen = rows[rows.length - 1].created_at;
-        res.write('event: messages\\n');
-        res.write('data: ' + JSON.stringify(rows) + '\\n\\n');
+        res.write('event: messages\n');
+        res.write('data: ' + JSON.stringify(rows) + '\n\n');
       } else {
-        res.write(': heartbeat\\n\\n');
+        res.write(': heartbeat\n\n');
       }
     };
     send();
