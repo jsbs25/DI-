@@ -81,6 +81,21 @@ export interface LiveOutlinePoint {
   timestampMs?: number;
 }
 
+export interface LiveStructuredSection {
+  timeLabel: string;
+  heading: string;
+  thesis: string;
+  details: string[];
+}
+
+export interface LiveStructuredNotes {
+  documentTitle: string;
+  executiveSummary: string;
+  sections: LiveStructuredSection[];
+  definitions: Array<{ term: string; definition: string }>;
+  keywords: string[];
+}
+
 export interface LiveKnowledgeRelation {
   fromHeading: string;
   toHeading: string;
