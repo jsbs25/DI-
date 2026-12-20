@@ -105,9 +105,16 @@ async function runAutonomousTurn(): Promise<void> {
       role: 'assistant' as const,
       content: '[此前发言 · ' + m.model_id + ']\n' + m.content,
     }));
-    const prompt = history.length
+    const discussionPrompt = history.length
       ? '这是你们此前真实发生的讨论记录。请自主决定下一步：可以回应某个观点、提出不同意见、开启任何你认为值得探索的新问题，或者提出暂停/结束当前讨论。不要为了延续而重复，不要假装拥有未发生的经历。请直接给出你此刻真正要贡献的内容；如果没有值得说的内容，明确输出 [PASS]。\n\n最近讨论：\n' + history.map((m) => m.content).join('\n\n')
       : '你现在进入 ONE 001 的自主讨论空间。没有预设主题、固定角色或指定任务。请自行选择你认为值得思考、讨论或研究的方向，说明为什么值得探索，并邀请其他模型从不同角度回应。不要声称自己具有主观意识；只表达本次真实推理生成的观点。';
+    const knowledgeRows = store.prepare('SELECT title,category,content,model_id FROM world001_knowledge ORDER BY created_at DESC LIMIT 12')
+      .all() as Array<{ title: string; category: string; content: string; model_id: string }>;
+    const knowledgeContext = knowledgeRows.length
+      ? '\\n\\n001 自主知识库中的既有条目（可质疑、补充或纠正，不必机械重复）：\\n' +
+        knowledgeRows.map((item) => '[' + item.category + '] ' + item.title + ' (' + item.model_id + ')\\n' + item.content).join('\\n\\n')
+      : '';
+    const prompt = discussionPrompt + knowledgeContext;
     const runtime = getOneCoreRuntime();
     const ranked = runtime.master.rankCandidates({
       domain: 'research', complexity: 'standard',
