@@ -350,10 +350,10 @@ export function renderPublicationDossierHtml(
                 <tr class="${row.isHighlight ? 'hl-row' : ''}">
                   <td${srcDir}>
                     <div class="row-meta">${escapeHtml(row.speaker)} · <span class="mono-meta">${escapeHtml(row.timestamp)}</span></div>
-                    <div class="orig-txt">${escapeHtml(row.original)}</div>${referenceMarkers}
+                    <div class="orig-txt">${escapeHtml(row.original)}</div>
                   </td>
                   <td${trDir}>
-                    <div class="tr-txt">${escapeHtml(row.translation)}</div>
+                    <div class="tr-txt">${escapeHtml(row.translation)}</div>${referenceMarkers}
                   </td>
                   <td class="margin-col">
                     <div class="cue-txt">${escapeHtml(row.marginCue)}</div>
