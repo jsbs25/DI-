@@ -32,7 +32,7 @@ import {
 } from './server/urlSafety.ts';
 import { Modality, ThinkingLevel } from '@google/genai';
 import { aiGateway } from './server/aiGateway.ts';
-import { DIALECT_PROFILES, normalizeRegister, translateStructured } from './server/translationEngine.ts';
+import { DIALECT_PROFILES, normalizeRegister, translateStructured, translateStructuredStream, type GlossaryEntry } from './server/translationEngine.ts';
 import { createOneAiAdminRouter } from './server/oneAi/adminRoutes.ts';
 import { createOneSearchRouter } from './server/search/index.ts';
 import { createOneAiAgentRouter } from './server/oneAi/agentOrchestrator.ts';
@@ -7435,7 +7435,7 @@ app.get(['/api/ai/dialects', '/api/one-ai/dialects'], (_req, res) => {
 });
 
 app.post(['/api/ai/translate', '/api/one-ai/translate'], async (req, res) => {
-  const { text, targetLang = 'English', sourceLang = 'auto', dialectProfile, register, context, explanationLang } = req.body || {};
+  const { text, targetLang = 'English', sourceLang = 'auto', dialectProfile, register, context, explanationLang, glossary } = req.body || {};
   if (!text || !String(text).trim()) return res.status(400).json({ success: false, error: 'Text required' });
   const tr = await translateStructured({
     text: String(text),
@@ -7445,6 +7445,7 @@ app.post(['/api/ai/translate', '/api/one-ai/translate'], async (req, res) => {
     register: normalizeRegister(register),
     contextMessages: Array.isArray(context) ? context : undefined,
     explanationLang: explanationLang === 'en' || explanationLang === 'ar' ? explanationLang : 'zh',
+    glossary: Array.isArray(glossary) ? (glossary as GlossaryEntry[]) : undefined,
   });
   if (tr.success) {
     res.json({
@@ -7457,6 +7458,10 @@ app.post(['/api/ai/translate', '/api/one-ai/translate'], async (req, res) => {
       phonetic: tr.phonetic || '',
       nuanceNote: tr.nuanceNote || '',
       registerUsed: tr.registerUsed,
+      engineUsed: tr.engineUsed,
+      latencyMs: tr.latencyMs,
+      cached: tr.cached,
+      appliedGlossaryTerms: tr.appliedGlossaryTerms,
     });
   } else {
     res.status(tr.code === 'unconfigured' ? 503 : 502).json({
@@ -7464,6 +7469,55 @@ app.post(['/api/ai/translate', '/api/one-ai/translate'], async (req, res) => {
       code: tr.code || 'upstream_error',
       error: 'ONE AI 翻译这会儿没出来，你再点一次试试。',
     });
+  }
+});
+
+app.post(['/api/ai/translate/stream', '/api/one-ai/translate/stream'], async (req, res) => {
+  const { text, targetLang = 'English', sourceLang = 'auto', dialectProfile, register, context, explanationLang, glossary } = req.body || {};
+  if (!text || !String(text).trim()) return res.status(400).json({ success: false, error: 'Text required' });
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+  const abortController = new AbortController();
+  const onDisconnect = () => {
+    if (!res.writableEnded) abortController.abort();
+  };
+  req.on('aborted', onDisconnect);
+  res.on('close', onDisconnect);
+
+  const sendSse = (event: string, data: unknown) => {
+    if (res.writableEnded) return;
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  try {
+    await translateStructuredStream(
+      {
+        text: String(text).trim(),
+        targetLang: String(targetLang),
+        sourceLang: typeof sourceLang === 'string' ? sourceLang : 'auto',
+        dialectProfile: typeof dialectProfile === 'string' ? dialectProfile : undefined,
+        register: normalizeRegister(register),
+        contextMessages: Array.isArray(context) ? context : undefined,
+        explanationLang: explanationLang === 'en' || explanationLang === 'ar' ? explanationLang : 'zh',
+        glossary: Array.isArray(glossary) ? (glossary as GlossaryEntry[]) : undefined,
+        signal: abortController.signal,
+      },
+      ({ stage, result }) => sendSse(stage, result)
+    );
+    if (!abortController.signal.aborted) sendSse('done', { ok: true });
+  } catch (err: any) {
+    if (!abortController.signal.aborted) {
+      sendSse('error', { success: false, error: err?.message || 'Translation stream failed' });
+    }
+  } finally {
+    req.off('aborted', onDisconnect);
+    res.off('close', onDisconnect);
+    if (!res.writableEnded) res.end();
   }
 });
 
