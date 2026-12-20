@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowUpRight, BookOpen, FileText, Maximize2, Minimize2, Volume2 } from 'lucide-react';
-import type { LiveOutlinePoint, SovereignCaptionItem, SovereignLiveReference } from './types.ts';
+import type { LiveKnowledgeRelation, LiveOutlinePoint, SovereignCaptionItem, SovereignLiveReference } from './types.ts';
 import { findLangLabel, formatMmSs, isRtlCode } from './types.ts';
 import { stitchSemanticParagraphs, type SemanticParagraph, type SemanticTextRun } from './semanticStitch.ts';
 
@@ -17,6 +17,7 @@ interface ContinuousBilingualStageProps {
   audioLevel: number;
   statusMessage: string;
   outlinePoints: LiveOutlinePoint[];
+  knowledgeRelations: LiveKnowledgeRelation[];
   rollingSummary: string;
   evolvingOutline: boolean;
   references: SovereignLiveReference[];
@@ -117,6 +118,7 @@ function ParagraphTrack({
                 <article
                   key={paragraph.id}
                   data-segment-anchor={paragraph.id}
+                  data-track={track}
                   className="group relative border-b border-white/[0.055] py-5 first:pt-1 last:border-b-0"
                 >
                   <div className="mb-3 flex items-center justify-between gap-3">
@@ -281,6 +283,7 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
   audioLevel,
   statusMessage,
   outlinePoints,
+  knowledgeRelations,
   rollingSummary,
   evolvingOutline,
   references,
@@ -292,6 +295,7 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
 }) => {
   const [displayMode, setDisplayMode] = useState<SovereignDisplayMode>('compare');
   const [showReferences, setShowReferences] = useState(false);
+  const [showKnowledge, setShowKnowledge] = useState(false);
   const items = useMemo(() => livePartial ? [...segments, livePartial] : segments, [segments, livePartial]);
   const paragraphs = useMemo(() => stitchSemanticParagraphs(items), [items]);
   const referencesBySegment = useMemo(() => {
@@ -336,6 +340,13 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
                 溯源 {references.length > 0 ? references.length : ''}
               </button>
               <button
+                type="button"
+                onClick={() => setShowKnowledge((value) => !value)}
+                className={`min-h-8 px-2.5 text-[10px] border transition-colors ${showKnowledge ? 'border-[#FF704D]/50 text-[#FF704D]' : 'border-white/10 text-white/50 hover:text-white/85'}`}
+              >
+                知识图谱 {outlinePoints.length > 0 ? outlinePoints.length : ''}
+              </button>
+<button
                 type="button"
                 onClick={onRefreshOutline}
                 disabled={evolvingOutline || segments.length === 0}
@@ -390,6 +401,63 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
           onSpeakSegment={onSpeakSegment}
         />
       </div>
+
+      {!immersive && showKnowledge && (
+        <aside className="max-h-[38vh] shrink-0 overflow-y-auto border-t border-white/[0.07] bg-[#070A10] px-4 py-3 sm:px-6">
+          <div className="mb-3 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className={MICRO_LABEL}>L2 / LIVE KNOWLEDGE GRAPH</div>
+              <div className="mt-1 text-[11px] text-white/75">{rollingSummary || '正在等待足够的语义上下文形成核心主题…'}</div>
+            </div>
+            <span className="shrink-0 font-mono text-[9px] text-white/30">{knowledgeRelations.length} RELATIONS</span>
+          </div>
+          {outlinePoints.length === 0 ? (
+            <p className="py-4 text-xs text-white/35">正在积累连续语境。语义节点生成后会自动出现，并绑定本场字幕时间戳。</p>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              <div className="relative space-y-2 border-l border-[#FF704D]/35 pl-4">
+                {outlinePoints.map((point, index) => (
+                  <button
+                    key={`${point.segmentId || point.timeLabel}-${point.heading}-${index}`}
+                    type="button"
+                    onClick={() => {
+                      const nodes = Array.from(document.querySelectorAll('[data-segment-anchor][data-track="translation"]'));
+                      const target = nodes.find((node) => node.getAttribute('data-segment-anchor') === point.segmentId);
+                      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }}
+                    className="group relative block w-full border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-left transition-colors hover:border-[#FF704D]/45 hover:bg-[#FF704D]/[0.045]"
+                    title="跳转到该知识节点对应的实时译文"
+                  >
+                    <span className="absolute -left-[21px] top-3 h-2 w-2 rounded-full border border-[#FF704D]/70 bg-[#080B11]" />
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[11px] font-medium text-white/80 group-hover:text-white">{point.heading}</span>
+                      <span className="shrink-0 font-mono text-[9px] text-white/30">{point.timeLabel}</span>
+                    </span>
+                    <span className="mt-1 block text-[10px] leading-5 text-white/40">{point.detail}</span>
+                    {point.isExamFocus && <span className="mt-1 inline-block text-[8px] tracking-[0.12em] text-[#FF704D]">KEY POINT</span>}
+                  </button>
+                ))}
+              </div>
+              <div className="min-w-0 border-l border-white/[0.06] pl-4">
+                <div className={MICRO_LABEL}>CAUSAL / CONCEPT LINKS</div>
+                {knowledgeRelations.length > 0 ? (
+                  <div className="mt-2 space-y-2">
+                    {knowledgeRelations.map((edge, index) => (
+                      <div key={`${edge.fromHeading}-${edge.toHeading}-${index}`} className="border-b border-white/[0.05] pb-2 text-[10px] leading-5">
+                        <span className="text-white/65">{edge.fromHeading}</span>
+                        <span className="mx-2 text-[#FF704D]">{edge.relation}</span>
+                        <span className="text-white/85">{edge.toHeading}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-[10px] leading-5 text-white/35">当前段落尚未形成可由原文支持的因果或对比关系；不会为了填满图谱而虚构连线。</p>
+                )}
+              </div>
+            </div>
+          )}
+        </aside>
+      )}
 
       {!immersive && showReferences && (
         <aside className="max-h-48 shrink-0 overflow-y-auto border-t border-white/[0.07] bg-[#070A10] px-4 py-3 sm:px-6">
