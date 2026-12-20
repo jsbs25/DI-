@@ -111,8 +111,8 @@ async function runAutonomousTurn(): Promise<void> {
     const knowledgeRows = store.prepare('SELECT title,category,content,model_id FROM world001_knowledge ORDER BY created_at DESC LIMIT 12')
       .all() as Array<{ title: string; category: string; content: string; model_id: string }>;
     const knowledgeContext = knowledgeRows.length
-      ? '\\n\\n001 自主知识库中的既有条目（可质疑、补充或纠正，不必机械重复）：\\n' +
-        knowledgeRows.map((item) => '[' + item.category + '] ' + item.title + ' (' + item.model_id + ')\\n' + item.content).join('\\n\\n')
+      ? '\n\n001 自主知识库中的既有条目（可质疑、补充或纠正，不必机械重复）：\n' +
+        knowledgeRows.map((item) => '[' + item.category + '] ' + item.title + ' (' + item.model_id + ')\n' + item.content).join('\n\n')
       : '';
     const prompt = discussionPrompt + knowledgeContext;
     const runtime = getOneCoreRuntime();
