@@ -1447,10 +1447,31 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         {label}
       </button>
     );
-    const artifactPreview = (artifact: typeof world001Artifacts[number]) => artifact.type === 'HTML_PREVIEW'
-      ? <iframe title={artifact.title} sandbox="allow-scripts" className="h-64 w-full border-0 bg-white"
-          srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:"><body>${artifact.content}</body>`} />
-      : <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs leading-6 text-[var(--nh-ink)]">{artifact.content}</pre>;
+    const artifactPreview = (artifact: typeof world001Artifacts[number]) => {
+      if (artifact.type === 'HTML_PREVIEW') {
+        return <iframe title={artifact.title} sandbox="allow-scripts" className="h-64 w-full border-0 bg-white"
+          srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:"><body>${artifact.content}</body>`} />;
+      }
+      if (artifact.type === 'CODE') {
+        return <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words bg-[#141416] p-4 text-xs leading-6 text-[#F5F5F7]">{artifact.content}</pre>;
+      }
+      if (artifact.type === 'POETRY') {
+        return <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words px-4 py-5 text-sm leading-8 text-[#F5F5F7]">{artifact.content}</pre>;
+      }
+      return (
+        <div className="max-h-80 overflow-auto space-y-2 px-4 py-4 text-xs leading-6 text-[#E5E5E7]">
+          {artifact.content.split('\\n').map((line, index) => {
+            if (line.startsWith('# ')) return <h3 key={index} className="pt-2 text-base font-semibold text-[#F5F5F7]">{line.slice(2)}</h3>;
+            if (line.startsWith('## ')) return <h4 key={index} className="pt-2 text-sm font-semibold text-[#F5F5F7]">{line.slice(3)}</h4>;
+            if (line.startsWith('### ')) return <h5 key={index} className="pt-1 text-xs font-semibold text-[#F5F5F7]">{line.slice(4)}</h5>;
+            if (line.startsWith('- ') || line.startsWith('* ')) return <div key={index} className="pl-3">— {line.slice(2)}</div>;
+            if (line.startsWith('> ')) return <blockquote key={index} className="border-l border-[#D93829] pl-3 text-[#C7C7CC]">{line.slice(2)}</blockquote>;
+            if (!line.trim()) return <div key={index} className="h-1" />;
+            return <p key={index}>{line}</p>;
+          })}
+        </div>
+      );
+    };
     const artifactDiff = (artifact: typeof world001Artifacts[number]) => {
       if (!artifact.versions || artifact.versions.length < 2) return null;
       const current = artifact.versions[0];
