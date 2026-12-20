@@ -192,7 +192,7 @@ function isPlainTextFile(file: File): boolean {
   return /\.(txt|md|markdown|json|csv|ts|tsx|js|jsx|py|html|htm|css|xml|yaml|yml)$/i.test(lower);
 }
 
-export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, onNavigateTab }) => {
+export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, onNavigateTab, memberNumber }) => {
   const isZh = lang === 'zh';
 
   const [sessions, setSessions] = useState<HubSession[]>(loadSessions);
@@ -203,6 +203,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [memoriesLoading, setMemoriesLoading] = useState(false);
   const [profileKey] = useState<string>(getOrCreateProfileKey);
+  const [world001Open, setWorld001Open] = useState(false);
+  const [world001Enabled, setWorld001Enabled] = useState(false);
+  const [world001Messages, setWorld001Messages] = useState<Array<{
+    id: string; model_id: string; provider: string; content: string; created_at: string;
+    tokens_in: number; tokens_out: number; request_id: string;
+  }>>([]);
+  const [world001Error, setWorld001Error] = useState<string | null>(null);
+  const [world001Loading, setWorld001Loading] = useState(false);
 
   const [promptInput, setPromptInput] = useState('');
   const [composerMedia, setComposerMedia] = useState<ComposerMediaItem[]>([]);
@@ -362,6 +370,51 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     setActiveArtifactId(artifact.id);
     setRightPane('artifact');
     setRightOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (memberNumber !== '001' || !world001Open) return;
+    let active = true;
+    const refreshWorld = async () => {
+      try {
+        const [statusRes, messagesRes] = await Promise.all([
+          fetch(apiUrl('/api/one-world-001/status'), { credentials: 'include' }),
+          fetch(apiUrl('/api/one-world-001/messages?limit=120'), { credentials: 'include' }),
+        ]);
+        const [status, messages] = await Promise.all([statusRes.json(), messagesRes.json()]);
+        if (!active) return;
+        if (statusRes.ok && status?.ok) {
+          setWorld001Enabled(Boolean(status.enabled));
+          setWorld001Error(status.lastError || null);
+        }
+        if (messagesRes.ok && messages?.ok && Array.isArray(messages.messages)) {
+          setWorld001Messages(messages.messages);
+        }
+      } catch (error: any) {
+        if (active) setWorld001Error(String(error?.message || '无法连接 001 世界服务'));
+      }
+    };
+    void refreshWorld();
+    const timer = window.setInterval(() => void refreshWorld(), 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [memberNumber, world001Open]);
+
+  const controlWorld001 = useCallback(async (action: 'start' | 'stop') => {
+    setWorld001Loading(true);
+    setWorld001Error(null);
+    try {
+      const response = await fetch(apiUrl(`/api/one-world-001/${action}`), {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      const data = await response.json();
+      if (!response.ok || !data?.ok) throw new Error(data?.error || '操作失败');
+      setWorld001Enabled(action === 'start');
+    } catch (error: any) {
+      setWorld001Error(String(error?.message || '操作失败'));
+    } finally {
+      setWorld001Loading(false);
+    }
   }, []);
 
   const fetchMemories = useCallback(async () => {
@@ -1324,8 +1377,65 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     </div>
   );
 
+  if (world001Open && memberNumber === '001') {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col bg-[var(--nh-canvas)] text-[var(--nh-ink)]">
+        <header className="flex shrink-0 items-center justify-between border-b border-[var(--nh-border)] px-4 py-3">
+          <div className="min-w-0">
+            <div className="nh-mono text-[10px] tracking-[0.18em] text-[var(--nh-ink-muted)]">ONE · WORLD 001</div>
+            <h1 className="text-lg font-semibold tracking-tight">自由讨论大厅</h1>
+            <p className="text-[11px] text-[var(--nh-ink-muted)]">真实模型调用 · 完整对话档案 · 自动更新</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className={`rounded-full px-2 py-1 text-[10px] ${world001Enabled ? 'bg-emerald-500/10 text-emerald-600' : 'bg-[var(--nh-surface-muted)] text-[var(--nh-ink-muted)]'}`}>
+              {world001Enabled ? '自主运行中' : '已暂停'}
+            </span>
+            <button type="button" onClick={() => setWorld001Open(false)} className="rounded-lg border border-[var(--nh-border)] px-3 py-2 text-xs">返回 AI 中心</button>
+          </div>
+        </header>
+        <div className="flex shrink-0 items-center gap-2 border-b border-[var(--nh-border)] px-4 py-3">
+          <button type="button" disabled={world001Loading || world001Enabled} onClick={() => void controlWorld001('start')}
+            className="rounded-lg bg-[var(--nh-signal)] px-4 py-2 text-xs font-medium text-white disabled:opacity-40">启动自主讨论</button>
+          <button type="button" disabled={world001Loading || !world001Enabled} onClick={() => void controlWorld001('stop')}
+            className="rounded-lg border border-[var(--nh-border)] px-4 py-2 text-xs disabled:opacity-40">暂停</button>
+          <span className="ml-auto text-[10px] text-[var(--nh-ink-muted)]">{world001Messages.length} 条真实发言</span>
+        </div>
+        {world001Error && <div className="border-b border-rose-500/20 px-4 py-2 text-xs text-rose-600">{world001Error}</div>}
+        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
+          {world001Messages.length === 0 ? (
+            <div className="mx-auto mt-16 max-w-md text-center">
+              <div className="mb-3 text-sm font-medium">这里不会预先填充任何对话</div>
+              <p className="text-xs leading-6 text-[var(--nh-ink-muted)]">启动后，ONE CORE 才会调用真实可用的免费模型。模型没有真实发言时，这里就保持空白。</p>
+            </div>
+          ) : (
+            <div className="mx-auto flex max-w-4xl flex-col gap-5">
+              {world001Messages.map((message) => (
+                <article key={message.id} className="border-b border-[var(--nh-border)] pb-5">
+                  <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[var(--nh-ink-muted)]">
+                    <strong className="text-xs text-[var(--nh-ink)]">{message.model_id}</strong>
+                    <span>{message.provider}</span>
+                    <time>{new Date(message.created_at).toLocaleString()}</time>
+                    <span className="ml-auto nh-mono">{message.tokens_in + message.tokens_out} tokens</span>
+                  </div>
+                  <div className="whitespace-pre-wrap break-words text-sm leading-7">{message.content}</div>
+                  <div className="mt-2 nh-mono text-[9px] text-[var(--nh-ink-muted)]">REQUEST · {message.request_id}</div>
+                </article>
+              ))}
+            </div>
+          )}
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-[var(--nh-canvas)] text-[var(--nh-ink)]">
+      {memberNumber === '001' && (
+        <button type="button" onClick={() => setWorld001Open(true)}
+          className="absolute right-3 top-3 z-20 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)] px-3 py-2 text-[11px] font-medium shadow-sm">
+          ONE · WORLD 001
+        </button>
+      )}
       {/* Slide-Over Left Session History Drawer */}
       {historyOpen && (
         <>
