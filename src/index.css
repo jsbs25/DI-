@@ -2261,23 +2261,6 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
     font-weight: 600;
     letter-spacing: 0.24em;
   }
-  .qh-sealmark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--i2-seal, #1d1d1f);
-    color: var(--i2-on-seal, #ffffff);
-    border-radius: 4px;
-    padding: 4px 3px;
-    font-family: var(--qh-font-calli);
-    font-size: 10.5px;
-    letter-spacing: 2px;
-    writing-mode: vertical-rl;
-    line-height: 1.15;
-    box-shadow: 0 4px 10px rgba(38, 41, 46, 0.28);
-    transform: rotate(-2deg);
-    flex: none;
-  }
   .qh-en-label {
     font-size: 10px;
     letter-spacing: 1.6px;

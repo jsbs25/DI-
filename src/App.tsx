@@ -334,11 +334,11 @@ export default function App() {
     }
     const effectiveDark = readerOn && readerSurface
       ? readerSurface.isDark
-      : (currentTab === 'library' ? theme === 'dark' : true);
+      : theme === 'dark';
     root.classList.toggle('dark', effectiveDark);
     const bgColor = readerOn && readerSurface
       ? readerSurface.bg
-      : effectiveDark ? '#08090C' : '#FFFFFF';
+      : effectiveDark ? '#0B0C0E' : '#ECECE8';
     root.style.colorScheme = effectiveDark ? 'dark' : 'light';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;

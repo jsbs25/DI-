@@ -21,7 +21,7 @@ export function SupportButton({ lang = 'zh' }: { lang?: string }) {
         onClick={() => setOpen(true)}
         aria-label="支持：打开赞赏码"
         title="支持"
-        className="flex h-11 min-h-[44px] shrink-0 items-center rounded-full border border-[var(--one-v-hairline-strong)] px-3.5 text-[13px] font-medium text-[var(--one-v-ink)] transition hover:border-[var(--one-v-accent)] hover:text-[var(--one-v-accent)] active:scale-[0.96] cursor-pointer"
+        className="flex h-11 min-h-[44px] shrink-0 items-center rounded-full border border-[var(--one-v-hairline-strong)] px-3.5 text-[13px] font-medium text-[var(--one-v-ink)] transition hover:border-[var(--one-v-accent)] active:scale-[0.96] cursor-pointer"
       >
         {label}
       </button>
