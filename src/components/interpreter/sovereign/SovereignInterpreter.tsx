@@ -1278,7 +1278,6 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     }
   };
 
-  const realtimeItems = livePartial ? [...segments, livePartial] : segments;
   const micScale = isRecording && !isPaused ? 1 + Math.min(0.22, audioLevel * 1.1) : 1;
 
   return (
