@@ -421,9 +421,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     lastReferenceScanCountRef.current = segments.length;
     if (batch.length === 0) return;
 
-    let active = true;
     setReferenceScanStatus('scanning');
-    sovereignInterpreterFetch<{ ok: boolean; references?: SovereignLiveReference[] }>(
+    void sovereignInterpreterFetch<{ ok: boolean; references?: SovereignLiveReference[] }>(
       `/api/interpreter/sovereign/sessions/${encodeURIComponent(sessionId)}/references/scan`,
       {
         method: 'POST',
@@ -439,21 +438,20 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
       },
     )
       .then((result) => {
-        if (!active) return;
-        if (Array.isArray(result?.references)) {
+        const currentSegmentIds = new Set(segments.map((segment) => segment.id));
+        const incoming = (result?.references || []).filter((reference) => currentSegmentIds.has(reference.segmentId));
+        if (incoming.length > 0) {
           setLiveReferences((previous) => {
             const merged = new Map(previous.map((reference) => [reference.id, reference]));
-            for (const reference of result.references || []) merged.set(reference.id, reference);
+            for (const reference of incoming) merged.set(reference.id, reference);
             return [...merged.values()].slice(-60);
           });
         }
         setReferenceScanStatus('ready');
       })
       .catch(() => {
-        if (active) setReferenceScanStatus('error');
+        setReferenceScanStatus('error');
       });
-
-    return () => { active = false; };
   }, [coreMode, segments, sessionId, isRecording]);
 
   const speakBrowserFallback = useCallback(
