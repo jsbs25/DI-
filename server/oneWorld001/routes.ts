@@ -221,7 +221,8 @@ async function runAutonomousTurn(force = false): Promise<void> {
     const invocationAt = new Date().toISOString();
     store.prepare('INSERT INTO world001_runs(id,model_id,request_id,status,created_at) VALUES(?,?,?,?,?)')
       .run(invocationId, selected.model.id, invocationId, 'started', invocationAt);
-    const result = await runtime.gate.invokeWithFailover([selected.model.id], {
+    const failoverModelIds = [selected.model.id, ...pool.filter((candidate) => candidate.model.id !== selected.model.id).map((candidate) => candidate.model.id)];
+    const result = await runtime.gate.invokeWithFailover(failoverModelIds, {
       requestId: invocationId,
       callerUserId: 'one-world-001-autonomous',
       callerRole: 'user',
@@ -415,6 +416,7 @@ export function registerOneWorld001Routes(app: express.Express, deps: Deps): voi
       ...item,
       contributors: (() => { try { return JSON.parse(item.contributors_json || '[]'); } catch { return []; } })(),
       changelog: (() => { try { return JSON.parse(item.changelog_json || '[]'); } catch { return []; } })(),
+      versions: database().prepare('SELECT version,content,author_id,note,created_at FROM world001_artifact_versions WHERE artifact_id=? ORDER BY version DESC LIMIT 8').all(item.id),
     })) });
   });
 
@@ -424,13 +426,16 @@ export function registerOneWorld001Routes(app: express.Express, deps: Deps): voi
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
-    let lastSeen = '';
+    let lastSeenAt = '';
+    let lastSeenId = '';
     const send = () => {
       if (res.writableEnded) return;
-      const rows = database().prepare('SELECT * FROM world001_messages WHERE created_at > ? ORDER BY created_at ASC LIMIT 50').all(lastSeen) as any[];
+      const rows = database().prepare('SELECT * FROM world001_messages WHERE created_at > ? OR (created_at = ? AND id > ?) ORDER BY created_at ASC,id ASC LIMIT 50').all(lastSeenAt, lastSeenAt, lastSeenId) as any[];
       if (rows.length) {
-        lastSeen = rows[rows.length - 1].created_at;
+        lastSeenAt = rows[rows.length - 1].created_at;
+        lastSeenId = rows[rows.length - 1].id;
         res.write('event: messages\n');
         res.write('data: ' + JSON.stringify(rows) + '\n\n');
       } else {
