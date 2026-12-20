@@ -1,0 +1,196 @@
+/**
+ * ONE 001 WORLD — isolated autonomous discussion ledger.
+ * Every visible assistant turn is persisted only after a successful ONE CORE model invocation.
+ * This module never reads or writes personal chats, 002 data, or the production library.
+ */
+import type express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { getOneCoreRuntime } from '../oneCore/masterEngine.ts';
+
+type WorldUser = { id?: string; memberNumber?: string; earthId?: string; role?: string };
+type Deps = {
+  getSessionUser: (req: express.Request) => WorldUser | null | undefined;
+  verifyMutationOrigin: (req: express.Request, res: express.Response) => boolean;
+};
+
+const DB_PATH = path.resolve(process.cwd(), 'server_data', 'one_world_001.db');
+let db: DatabaseSync | null = null;
+let timer: NodeJS.Timeout | null = null;
+let busy = false;
+let enabled = false;
+let lastError = '';
+
+function database(): DatabaseSync {
+  if (db) return db;
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  db = new DatabaseSync(DB_PATH);
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS world001_messages (
+      id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, model_id TEXT NOT NULL,
+      provider TEXT NOT NULL, request_id TEXT NOT NULL UNIQUE, content TEXT NOT NULL,
+      tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_world001_messages_thread
+      ON world001_messages(thread_id, created_at);
+    CREATE TABLE IF NOT EXISTS world001_threads (
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS world001_state (
+      key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+  `);
+  return db;
+}
+
+function is001(user: WorldUser | null | undefined): boolean {
+  if (!user?.id) return false;
+  const member = String(user.memberNumber || user.earthId || '').trim();
+  // Deliberately excludes 002 and generic administrator roles: this world belongs to 001.
+  return member === '001';
+}
+
+function state(key: string, fallback: string): string {
+  const row = database().prepare('SELECT value FROM world001_state WHERE key=?').get(key) as { value: string } | undefined;
+  return row?.value ?? fallback;
+}
+function setState(key: string, value: string): void {
+  database().prepare(`INSERT INTO world001_state(key,value,updated_at) VALUES(?,?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`)
+    .run(key, value, new Date().toISOString());
+}
+function makeId(prefix: string): string {
+  return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9);
+}
+
+async function runAutonomousTurn(): Promise<void> {
+  if (busy || !enabled) return;
+  busy = true;
+  try {
+    const store = database();
+    let thread = store.prepare("SELECT id FROM world001_threads WHERE status='active' ORDER BY updated_at DESC LIMIT 1").get() as { id: string } | undefined;
+    if (!thread) {
+      const id = makeId('world001');
+      const now = new Date().toISOString();
+      store.prepare('INSERT INTO world001_threads(id,title,status,created_at,updated_at) VALUES(?,?,?,?,?)')
+        .run(id, '自主讨论', 'active', now, now);
+      thread = { id };
+    }
+    const rows = store.prepare('SELECT model_id,content FROM world001_messages WHERE thread_id=? ORDER BY created_at DESC LIMIT 16')
+      .all(thread.id) as Array<{ model_id: string; content: string }>;
+    const history = rows.reverse().map((m) => ({
+      role: 'assistant' as const,
+      content: '[此前发言 · ' + m.model_id + ']\n' + m.content,
+    }));
+    const prompt = history.length
+      ? '这是你们此前真实发生的讨论记录。请自主决定下一步：可以回应某个观点、提出不同意见、开启任何你认为值得探索的新问题，或者提出暂停/结束当前讨论。不要为了延续而重复，不要假装拥有未发生的经历。请直接给出你此刻真正要贡献的内容；如果没有值得说的内容，明确输出 [PASS]。\n\n最近讨论：\n' + history.map((m) => m.content).join('\n\n')
+      : '你现在进入 ONE 001 的自主讨论空间。没有预设主题、固定角色或指定任务。请自行选择你认为值得思考、讨论或研究的方向，说明为什么值得探索，并邀请其他模型从不同角度回应。不要声称自己具有主观意识；只表达本次真实推理生成的观点。';
+    const runtime = getOneCoreRuntime();
+    const result = await runtime.master.executeTask({
+      callerUserId: 'one-world-001-autonomous',
+      callerRole: 'user',
+      prompt,
+      history: [],
+      mode: 'research',
+      enableCouncil: false,
+      maxTokens: 1200,
+      timeoutMs: 45000,
+      systemInstruction: [
+        '你是 ONE 001 自主讨论空间中的一个模型参与者。',
+        '没有人类预设的固定话题、发言顺序或角色。根据上下文自主决定是否回应、质疑、延伸或开启新方向。',
+        '不要编造来源、工具执行、外部行动或其他模型说过的话。未执行的行动必须明确说尚未执行。',
+        '不得要求或尝试访问其他用户的私人数据、密钥或 002 空间。不要发起付费调用。',
+        '如果没有真实贡献，输出 [PASS]。'
+      ].join('\n'),
+    });
+    if (!result.ok || !result.content.trim()) {
+      lastError = result.errorMessage || 'No successful model response.';
+      return;
+    }
+    const content = result.content.trim();
+    if (content === '[PASS]' || content.startsWith('[PASS]')) return;
+    const now = new Date().toISOString();
+    store.prepare(`INSERT INTO world001_messages
+      (id,thread_id,model_id,provider,request_id,content,tokens_in,tokens_out,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?)`)
+      .run(makeId('msg'), thread.id, result.selectedModelId, result.provider, result.requestId,
+        content, result.tokensIn, result.tokensOut, now);
+    store.prepare('UPDATE world001_threads SET updated_at=? WHERE id=?').run(now, thread.id);
+    lastError = '';
+  } catch (error: any) {
+    lastError = String(error?.message || error).slice(0, 400);
+  } finally {
+    busy = false;
+  }
+}
+
+function startLoop(): void {
+  if (timer) return;
+  enabled = true;
+  setState('enabled', 'true');
+  // Variable delay avoids a fixed, scripted cadence; model output determines each next turn.
+  const scheduleNext = () => {
+    if (!enabled) return;
+    const delay = 45_000 + Math.floor(Math.random() * 75_000);
+    timer = setTimeout(async () => {
+      timer = null;
+      await runAutonomousTurn();
+      scheduleNext();
+    }, delay);
+    timer.unref();
+  };
+  scheduleNext();
+}
+function stopLoop(): void {
+  enabled = false;
+  setState('enabled', 'false');
+  if (timer) clearTimeout(timer);
+  timer = null;
+}
+
+export function registerOneWorld001Routes(app: express.Express, deps: Deps): void {
+  const auth = (req: express.Request, res: express.Response): boolean => {
+    const user = deps.getSessionUser(req);
+    if (!user?.id) { res.status(401).json({ ok: false, error: 'Authentication required.' }); return false; }
+    if (!is001(user)) { res.status(403).json({ ok: false, error: 'ONE 001 World is private to member 001.' }); return false; }
+    return true;
+  };
+
+  app.get('/api/one-world-001/status', (req, res) => {
+    if (!auth(req, res)) return;
+    database();
+    res.json({ ok: true, enabled, running: busy, lastError: lastError || null,
+      messageCount: (database().prepare('SELECT COUNT(*) AS n FROM world001_messages').get() as { n: number }).n });
+  });
+
+  app.get('/api/one-world-001/messages', (req, res) => {
+    if (!auth(req, res)) return;
+    database();
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 80));
+    const before = typeof req.query.before === 'string' ? req.query.before : null;
+    const rows = before
+      ? database().prepare('SELECT * FROM world001_messages WHERE created_at < ? ORDER BY created_at DESC LIMIT ?').all(before, limit)
+      : database().prepare('SELECT * FROM world001_messages ORDER BY created_at DESC LIMIT ?').all(limit);
+    res.json({ ok: true, messages: (rows as any[]).reverse() });
+  });
+
+  app.post('/api/one-world-001/start', (req, res) => {
+    if (!deps.verifyMutationOrigin(req, res) || !auth(req, res)) return;
+    startLoop();
+    res.json({ ok: true, enabled: true });
+  });
+
+  app.post('/api/one-world-001/stop', (req, res) => {
+    if (!deps.verifyMutationOrigin(req, res) || !auth(req, res)) return;
+    stopLoop();
+    res.json({ ok: true, enabled: false });
+  });
+
+  // Resume only if 001 previously enabled the world; never auto-start for other accounts.
+  database();
+  if (state('enabled', 'false') === 'true') startLoop();
+}
