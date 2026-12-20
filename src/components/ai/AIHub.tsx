@@ -213,7 +213,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [world001Loading, setWorld001Loading] = useState(false);
   const [world001TurnsToday, setWorld001TurnsToday] = useState(0);
   const [world001Pane, setWorld001Pane] = useState<'dialogue' | 'artifacts' | 'residents' | 'knowledge'>('dialogue');
-  const [world001Artifacts, setWorld001Artifacts] = useState<Array<{ id: string; title: string; type: string; content: string; version: number; contributors: string[]; changelog: Array<{ version: number; authorName: string; note: string; createdAt: string }>; updated_at: string }>>([]);
+  const [world001Artifacts, setWorld001Artifacts] = useState<Array<{ id: string; title: string; type: string; content: string; version: number; contributors: string[]; changelog: Array<{ version: number; authorName: string; note: string; createdAt: string }>; versions: Array<{ version: number; content: string; author_id: string; note: string; created_at: string }>; updated_at: string }>>([]);
   const [world001Agents, setWorld001Agents] = useState<Array<{ id: string; name: string; codename: string; model_provider?: string | null; model_name?: string | null; autonomy_level: number; is_active: number }>>([]);
   const [world001Draft, setWorld001Draft] = useState('');
   const [world001Knowledge, setWorld001Knowledge] = useState<Array<{
@@ -1451,6 +1451,23 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       ? <iframe title={artifact.title} sandbox="allow-scripts" className="h-64 w-full border-0 bg-white"
           srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:"><body>${artifact.content}</body>`} />
       : <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs leading-6 text-[var(--nh-ink)]">{artifact.content}</pre>;
+    const artifactDiff = (artifact: typeof world001Artifacts[number]) => {
+      if (!artifact.versions || artifact.versions.length < 2) return null;
+      const current = artifact.versions[0];
+      const previous = artifact.versions[1];
+      const beforeLines = previous.content.split('\\n');
+      const afterLines = current.content.split('\\n');
+      const beforeSet = new Set(beforeLines);
+      const afterSet = new Set(afterLines);
+      const removed = beforeLines.filter((line) => !afterSet.has(line));
+      const added = afterLines.filter((line) => !beforeSet.has(line));
+      return (
+        <div className="grid grid-cols-1 gap-3 border-t border-white/10 px-4 py-3 sm:grid-cols-2">
+          <div><div className="mb-2 nh-mono text-[9px] text-[#E58B83]">− V{previous.version}</div><pre className="whitespace-pre-wrap break-words text-[10px] leading-5 text-[#C7C7CC]">{removed.join('\\n') || '无删除行'}</pre></div>
+          <div><div className="mb-2 nh-mono text-[9px] text-[#9CC6A7]">+ V{current.version}</div><pre className="whitespace-pre-wrap break-words text-[10px] leading-5 text-[#C7C7CC]">{added.join('\\n') || '无新增行'}</pre></div>
+        </div>
+      );
+    };
     return (
       <div className="flex h-full min-h-0 w-full flex-col bg-[#0B0B0C] text-[#F5F5F7]">
         <header className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
@@ -1562,9 +1579,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                       <span className="nh-mono text-[9px] text-[#8E8E93]">{new Date(artifact.updated_at || '').toLocaleDateString()}</span>
                     </div>
                     {artifactPreview(artifact)}
+                    <div className="border-t border-white/10 px-4 py-2 text-[9px] text-[#8E8E93]">
+                      CONTRIBUTORS / {artifact.contributors.map((id) => world001Agents.find((agent) => agent.id === id)?.name || id).join(' · ')}
+                    </div>
                     <details className="border-t border-white/10 px-4 py-2">
-                      <summary className="cursor-pointer text-[10px] text-[#8E8E93]">版本记录 · {artifact.changelog.length}</summary>
+                      <summary className="cursor-pointer text-[10px] text-[#8E8E93]">版本记录与差异 · {artifact.changelog.length}</summary>
                       {artifact.changelog.map((change) => <div key={change.version} className="flex gap-3 border-t border-white/5 py-2 text-[9px] text-[#8E8E93]"><span>V{change.version}</span><span>{change.authorName}</span><span>{change.note}</span></div>)}
+                      {artifactDiff(artifact)}
                     </details>
                   </article>
                 ))}
