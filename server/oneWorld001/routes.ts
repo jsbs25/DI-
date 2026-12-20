@@ -240,6 +240,8 @@ async function runAutonomousTurn(force = false): Promise<void> {
       lastError = result.errorMessage || 'No successful model response.';
       return;
     }
+    store.prepare('UPDATE world001_agents SET model_provider=?,model_name=?,updated_at=? WHERE id=?')
+      .run(result.provider, result.modelId, new Date().toISOString(), resident.id);
     let visibleContent = result.content.trim();
     if (visibleContent === '[PASS]' || visibleContent.startsWith('[PASS]')) return;
     const now = new Date().toISOString();
@@ -458,6 +460,7 @@ export function registerOneWorld001Routes(app: express.Express, deps: Deps): voi
       VALUES(?,?,?,?,?,?,?)`).run(id, thread.id, 'human', 'human', id, content, now);
     store.prepare('UPDATE world001_threads SET updated_at=? WHERE id=?').run(now, thread.id);
     res.status(201).json({ ok: true, id });
+    if (enabled) void runAutonomousTurn();
   });
 
   app.post('/api/one-world-001/heartbeat', (req, res) => {
