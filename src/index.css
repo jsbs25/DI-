@@ -3549,3 +3549,48 @@ html:not(.one-library-active):not(.one-reader-active) .one-topbar {
 
 
 
+
+/* ONE industrial telemetry home (restored #541定版): scoped tokens so the
+   home keeps signal-orange / hairline / dot-matrix identity regardless of
+   sitewide theme tokens. Light + dark 对位. */
+.one-ceramic-home {
+  --cer-bg: #ecece8;
+  --cer-surface: #f5f5f2;
+  --cer-surface-elev: #ffffff;
+  --cer-ink: #141517;
+  --cer-muted: #636770;
+  --cer-accent: #ff4d1c;
+  --cer-border: rgba(0, 0, 0, 0.10);
+  --cer-border-strong: rgba(0, 0, 0, 0.24);
+  background-image: radial-gradient(rgba(0, 0, 0, 0.085) 1px, transparent 1px);
+  background-size: 22px 22px;
+  color: var(--cer-ink);
+}
+html.dark .one-ceramic-home {
+  --cer-bg: #0b0c0e;
+  --cer-surface: #121417;
+  --cer-surface-elev: #181b1f;
+  --cer-ink: #f2f3f5;
+  --cer-muted: #8a8f98;
+  --cer-accent: #ff4d1c;
+  --cer-border: rgba(255, 255, 255, 0.10);
+  --cer-border-strong: rgba(255, 255, 255, 0.22);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.065) 1px, transparent 1px);
+}
+.one-ceramic-home .ceramic-crosshair { position: relative; }
+.one-ceramic-home .ceramic-crosshair-tl,
+.one-ceramic-home .ceramic-crosshair-tr,
+.one-ceramic-home .ceramic-crosshair-bl,
+.one-ceramic-home .ceramic-crosshair-br {
+  position: absolute;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--cer-muted);
+  pointer-events: none;
+  z-index: 1;
+}
+.one-ceramic-home .ceramic-crosshair-tl { top: 4px; left: 6px; }
+.one-ceramic-home .ceramic-crosshair-tr { top: 4px; right: 6px; }
+.one-ceramic-home .ceramic-crosshair-bl { bottom: 4px; left: 6px; }
+.one-ceramic-home .ceramic-crosshair-br { bottom: 4px; right: 6px; }
