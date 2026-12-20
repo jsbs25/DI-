@@ -1,10 +1,9 @@
 /**
- * ONE 3.0 — Personal OS Panel (Home Integration)
+ * ONE — Personal OS Panel (Neural Hub Home Integration)
  * Integrates:
- *  - Unified Cross-Module Search bar (live `/api/unified/search` + Cmd/Ctrl+K)
+ *  - Optional Unified Cross-Module Search bar (live `/api/unified/search` + Cmd/Ctrl+K)
  *  - Real Alarm Manager integrated with Home clock (gentle Web Audio chime)
  *  - Tasks & Reminders CRUD + Calendar Schedule Strip + Recent History
- *  - Direct Quiet Intelligence portals to Research & Media
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -14,8 +13,6 @@ import {
   Calendar,
   Check,
   Clock,
-  Compass,
-  Film,
   Plus,
   Search,
   Trash2,
@@ -40,6 +37,7 @@ interface LocalAlarm {
 
 const ALARMS_KEY = 'one-v3-personal-alarms';
 const GUEST_TASKS_KEY = 'one-v3-guest-tasks';
+const RETIRED_MODULES = new Set(['research', 'media', 'venus', 'saturn']);
 
 function loadLocalAlarms(): LocalAlarm[] {
   if (typeof window === 'undefined') return [];
@@ -89,6 +87,7 @@ interface PersonalOsPanelProps {
   authenticated: boolean;
   onSelectTab: (tab: string) => void;
   onOpenBook?: (bookId: string) => void;
+  hideSearchBar?: boolean;
 }
 
 export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
@@ -96,13 +95,14 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
   authenticated,
   onSelectTab,
   onOpenBook,
+  hideSearchBar = false,
 }) => {
   const isZh = lang === 'zh';
   const isAr = lang === 'ar';
 
   const [activeSubTab, setActiveSubTab] = useState<'tasks' | 'alarms' | 'schedule' | 'history'>('tasks');
 
-  // Unified live search
+  // Optional inline unified live search (hidden when OneHome renders the top Neural Command Axis)
   const [searchText, setSearchText] = useState('');
   const [searchResults, setSearchResults] = useState<UnifiedSearchResultItem[]>([]);
   const [searchElapsedMs, setSearchElapsedMs] = useState<number | null>(null);
@@ -180,8 +180,9 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Debounced cross-module live search
+  // Debounced cross-module live search (only active if inline search bar is shown)
   useEffect(() => {
+    if (hideSearchBar) return;
     const q = searchText.trim();
     if (!q) {
       setSearchResults([]);
@@ -210,7 +211,7 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [searchText]);
+  }, [searchText, hideSearchBar]);
 
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -329,6 +330,14 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
   const openCount = useMemo(() => tasks.filter((t) => !t.completed).length, [tasks]);
   const enabledAlarmsCount = useMemo(() => alarms.filter((a) => a.enabled).length, [alarms]);
 
+  const safeNavigateModule = (mod: string) => {
+    if (RETIRED_MODULES.has(mod)) {
+      onSelectTab('globe');
+      return;
+    }
+    onSelectTab(mod);
+  };
+
   const handleSelectSearchHit = (item: UnifiedSearchResultItem) => {
     setSearchText('');
     if (item.module === 'library' && item.targetId && onOpenBook) {
@@ -339,90 +348,90 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
       setActiveSubTab(item.type === 'event' ? 'schedule' : 'tasks');
       return;
     }
-    onSelectTab(item.module);
+    safeNavigateModule(item.module);
   };
 
   return (
     <section
       dir={isAr ? 'rtl' : 'ltr'}
       aria-label="Personal OS"
-      className="space-y-4"
+      className="space-y-3"
     >
       {/* Active Alarm Ringing Banner */}
       {ringingAlarm && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--qi-bronze)] bg-[var(--qi-bronze-soft)] px-4 py-3 text-xs text-[var(--qi-ink)]">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--nh-signal)] bg-[var(--nh-signal-soft)] px-4 py-3 text-xs text-[var(--nh-ink)]">
           <div className="flex items-center gap-2">
-            <AlarmClock className="h-4 w-4 text-[var(--qi-bronze)]" />
-            <strong className="qi-tabular font-mono">{ringingAlarm.time}</strong>
+            <AlarmClock className="h-4 w-4 text-[var(--nh-signal)]" />
+            <strong className="nh-mono">{ringingAlarm.time}</strong>
             <span>{ringingAlarm.label}</span>
           </div>
           <button
             type="button"
             onClick={() => setRingingAlarm(null)}
-            className="rounded-lg bg-[var(--qi-bronze)] px-3 py-1 text-xs font-medium text-white cursor-pointer"
+            className="rounded-lg bg-[var(--nh-signal)] px-3 py-1 text-xs font-medium text-white cursor-pointer hover:bg-[var(--nh-signal-strong)] transition-colors"
           >
             {isZh ? '知道了' : 'Dismiss'}
           </button>
         </div>
       )}
 
-      {/* Unified Cross-Module Search Bar + Direct Portals to Research & Media */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-        <div className="relative md:col-span-8">
+      {/* Optional Standalone Search Bar (hidden when integrated with OneHome Neural Command Axis) */}
+      {!hideSearchBar && (
+        <div className="relative">
           <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute start-3.5 h-4 w-4 text-[var(--qi-ink-subtle)]" />
+            <Search className="pointer-events-none absolute start-3.5 h-4 w-4 text-[var(--nh-ink-subtle)]" />
             <input
               type="search"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               placeholder={
                 isZh
-                  ? '全站搜索：书籍、笔记、研究报告、任务、消息… (⌘K)'
+                  ? '全站搜索：书籍、笔记、任务、消息… (⌘K)'
                   : isAr
-                    ? 'بحث موحد: الكتب، الأبحاث، المهام، الرسائل…'
-                    : 'Unified search: books, notes, research, tasks, messages… (⌘K)'
+                    ? 'بحث موحد: الكتب، الملاحظات، المهام، الرسائل…'
+                    : 'Unified search: books, notes, tasks, messages… (⌘K)'
               }
-              className="h-11 w-full rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface)] ps-10 pe-16 text-sm text-[var(--qi-ink)] placeholder:text-[var(--qi-ink-subtle)] focus:border-[var(--qi-bronze)] focus:outline-none"
+              className="h-11 w-full rounded-xl border border-[var(--nh-border)] bg-[var(--nh-surface)] ps-10 pe-16 text-sm text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:border-[var(--nh-signal)] focus:outline-none"
             />
             <button
               type="button"
               onClick={() => window.dispatchEvent(new Event('one-open-command-palette'))}
-              className="absolute end-2.5 rounded-md border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-2 py-1 font-mono text-[10.5px] text-[var(--qi-ink-muted)] hover:text-[var(--qi-ink)] cursor-pointer"
+              className="absolute end-2.5 rounded-md border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] px-2 py-1 nh-mono text-[10.5px] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)] cursor-pointer"
             >
               ⌘K
             </button>
           </div>
 
           {searchText.trim() && (
-            <div className="absolute inset-x-0 top-12 z-30 rounded-xl border border-[var(--qi-border-strong)] bg-[var(--qi-surface)] p-2 shadow-lg">
-              <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-[var(--qi-ink-muted)]">
+            <div className="absolute inset-x-0 top-12 z-30 rounded-xl border border-[var(--nh-border-strong)] bg-[var(--nh-surface)] p-2 shadow-lg">
+              <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-[var(--nh-ink-muted)]">
                 <span>{searching ? (isZh ? '搜索中…' : 'Searching…') : `${searchResults.length} ${isZh ? '条结果' : 'results'}`}</span>
                 {searchElapsedMs !== null && (
-                  <span className="qi-tabular font-mono">{searchElapsedMs}ms</span>
+                  <span className="nh-mono">{searchElapsedMs}ms</span>
                 )}
               </div>
               {searchResults.length === 0 && !searching ? (
-                <p className="px-2.5 py-3 text-xs text-[var(--qi-ink-muted)]">
+                <p className="px-2.5 py-3 text-xs text-[var(--nh-ink-muted)]">
                   {isZh ? '未找到匹配内容。' : 'No matching items found.'}
                 </p>
               ) : (
-                <div className="divide-y divide-[var(--qi-border)]">
+                <div className="divide-y divide-[var(--nh-border)]">
                   {searchResults.map((hit) => (
                     <button
                       key={hit.id}
                       type="button"
                       onClick={() => handleSelectSearchHit(hit)}
-                      className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left text-xs hover:bg-[var(--qi-surface-warm)] rounded-lg cursor-pointer"
+                      className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left text-xs hover:bg-[var(--nh-surface-muted)] rounded-lg cursor-pointer"
                     >
                       <div className="min-w-0">
-                        <div className="font-medium text-[var(--qi-ink)] truncate">{hit.title}</div>
+                        <div className="font-medium text-[var(--nh-ink)] truncate">{hit.title}</div>
                         {(hit.subtitle || hit.snippet) && (
-                          <div className="text-[11px] text-[var(--qi-ink-muted)] truncate">
+                          <div className="text-[11px] text-[var(--nh-ink-muted)] truncate">
                             {hit.subtitle || hit.snippet}
                           </div>
                         )}
                       </div>
-                      <span className="shrink-0 text-[10.5px] text-[var(--qi-bronze)]">{hit.type}</span>
+                      <span className="shrink-0 nh-mono text-[10.5px] text-[var(--nh-signal)]">{hit.type}</span>
                     </button>
                   ))}
                 </div>
@@ -430,36 +439,16 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
             </div>
           )}
         </div>
+      )}
 
-        {/* Direct Research & Media Quick Portals */}
-        <div className="grid grid-cols-2 gap-2.5 md:col-span-4">
-          <button
-            type="button"
-            onClick={() => onSelectTab('research')}
-            className="flex h-11 items-center justify-center gap-2 rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface)] px-3 text-xs font-medium text-[var(--qi-ink)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] transition-colors cursor-pointer"
-          >
-            <Compass className="h-4 w-4 text-[var(--qi-bronze)] shrink-0" />
-            <span className="truncate">{isZh ? '研究中心' : isAr ? 'الأبحاث' : 'Research'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectTab('media')}
-            className="flex h-11 items-center justify-center gap-2 rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface)] px-3 text-xs font-medium text-[var(--qi-ink)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] transition-colors cursor-pointer"
-          >
-            <Film className="h-4 w-4 text-[var(--qi-bronze)] shrink-0" />
-            <span className="truncate">{isZh ? '媒体空间' : isAr ? 'الوسائط' : 'Media'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Personal OS Compact Workbench Card */}
-      <div className="qi-card p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--qi-border)] pb-3">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-[var(--qi-ink)]">
-              {isZh ? 'Personal OS · 个人中枢' : isAr ? 'النظام الشخصي' : 'Personal OS'}
+      {/* Personal OS Compact Hairline Panel */}
+      <div className="nh-panel p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nh-border)] pb-3">
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <span className="text-[13.5px] font-semibold tracking-tight text-[var(--nh-ink)]">
+              {isZh ? '个人中枢' : isAr ? 'النظام الشخصي' : 'Personal OS'}
             </span>
-            <span className="text-xs text-[var(--qi-ink-muted)] qi-tabular">
+            <span className="text-xs text-[var(--nh-ink-muted)] nh-mono">
               {openCount} {isZh ? '待办' : 'tasks'} · {enabledAlarmsCount} {isZh ? '闹钟' : 'alarms'} · {events.length}{' '}
               {isZh ? '日程' : 'events'}
             </span>
@@ -470,8 +459,8 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
               [
                 { id: 'tasks', label: isZh ? '任务' : 'Tasks', icon: Check },
                 { id: 'alarms', label: isZh ? '闹钟' : 'Alarms', icon: AlarmClock },
-                { id: 'schedule', label: isZh ? '日历提醒' : 'Calendar', icon: Calendar },
-                { id: 'history', label: isZh ? '历史' : 'History', icon: Clock },
+                { id: 'schedule', label: isZh ? '日程' : 'Schedule', icon: Calendar },
+                { id: 'history', label: isZh ? '轨迹' : 'History', icon: Clock },
               ] as const
             ).map((t) => {
               const Icon = t.icon;
@@ -481,10 +470,10 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
                   key={t.id}
                   type="button"
                   onClick={() => setActiveSubTab(t.id)}
-                  className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 font-medium transition-colors cursor-pointer ${
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 font-medium transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[var(--qi-ink)] text-[var(--qi-surface)]'
-                      : 'text-[var(--qi-ink-muted)] hover:bg-[var(--qi-surface-warm)] hover:text-[var(--qi-ink)]'
+                      ? 'bg-[var(--nh-signal-soft)] text-[var(--nh-signal)] border border-[var(--nh-signal-border)]'
+                      : 'text-[var(--nh-ink-muted)] border border-transparent hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -504,23 +493,23 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
                 value={newTaskTitle}
                 onChange={(e) => setNewTaskTitle(e.target.value)}
                 placeholder={isZh ? '添加今日任务或跨模块待办…' : 'Add a task…'}
-                className="h-9 flex-1 rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-3 text-xs text-[var(--qi-ink)] placeholder:text-[var(--qi-ink-subtle)] focus:border-[var(--qi-bronze)] focus:outline-none"
+                className="h-9 flex-1 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] px-3 text-xs text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:border-[var(--nh-signal)] focus:bg-[var(--nh-surface)] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={!newTaskTitle.trim()}
-                className="inline-flex h-9 items-center gap-1 rounded-lg bg-[var(--qi-bronze)] px-3 text-xs font-medium text-white disabled:opacity-40 cursor-pointer"
+                className="inline-flex h-9 items-center gap-1 rounded-lg bg-[var(--nh-signal)] px-3 text-xs font-medium text-white hover:bg-[var(--nh-signal-strong)] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{isZh ? '添加' : 'Add'}</span>
               </button>
             </form>
             {tasks.length === 0 ? (
-              <p className="py-2 text-xs text-[var(--qi-ink-muted)]">
+              <p className="py-2 text-xs text-[var(--nh-ink-muted)]">
                 {isZh ? '今日暂无待办任务。' : 'No tasks yet.'}
               </p>
             ) : (
-              <div className="divide-y divide-[var(--qi-border)]">
+              <div className="divide-y divide-[var(--nh-border)]">
                 {tasks.slice(0, 6).map((task) => (
                   <div key={task.id} className="flex items-center justify-between gap-2 py-2">
                     <button
@@ -531,15 +520,15 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
                       <span
                         className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                           task.completed
-                            ? 'border-[var(--qi-bronze)] bg-[var(--qi-bronze)] text-white'
-                            : 'border-[var(--qi-border-strong)] text-transparent'
+                            ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-white'
+                            : 'border-[var(--nh-border-strong)] text-transparent'
                         }`}
                       >
                         <Check className="h-3 w-3" />
                       </span>
                       <span
                         className={`truncate text-xs ${
-                          task.completed ? 'line-through text-[var(--qi-ink-subtle)]' : 'text-[var(--qi-ink)]'
+                          task.completed ? 'line-through text-[var(--nh-ink-subtle)]' : 'text-[var(--nh-ink)]'
                         }`}
                       >
                         {task.title}
@@ -549,7 +538,7 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
                       type="button"
                       onClick={() => void handleDeleteTask(task.id)}
                       aria-label="Delete task"
-                      className="rounded p-1 text-[var(--qi-ink-subtle)] hover:text-red-600 cursor-pointer"
+                      className="rounded p-1 text-[var(--nh-ink-subtle)] hover:text-red-600 cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -568,36 +557,36 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
                 type="time"
                 value={newAlarmTime}
                 onChange={(e) => setNewAlarmTime(e.target.value)}
-                className="h-9 rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-2.5 font-mono text-xs text-[var(--qi-ink)] qi-tabular"
+                className="h-9 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] px-2.5 nh-mono text-xs text-[var(--nh-ink)] focus:border-[var(--nh-signal)] focus:outline-none"
               />
               <input
                 type="text"
                 value={newAlarmLabel}
                 onChange={(e) => setNewAlarmLabel(e.target.value)}
-                placeholder={isZh ? '闹钟标签（如：晨读 / 约旦语复习）' : 'Alarm label'}
-                className="h-9 flex-1 min-w-[160px] rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-3 text-xs text-[var(--qi-ink)]"
+                placeholder={isZh ? '闹钟标签（如：晨读 / 语言复习）' : 'Alarm label'}
+                className="h-9 flex-1 min-w-[160px] rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] px-3 text-xs text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:border-[var(--nh-signal)] focus:outline-none"
               />
               <button
                 type="submit"
-                className="inline-flex h-9 items-center gap-1 rounded-lg bg-[var(--qi-bronze)] px-3 text-xs font-medium text-white cursor-pointer"
+                className="inline-flex h-9 items-center gap-1 rounded-lg bg-[var(--nh-signal)] px-3 text-xs font-medium text-white hover:bg-[var(--nh-signal-strong)] cursor-pointer transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{isZh ? '设闹钟' : 'Set Alarm'}</span>
               </button>
             </form>
             {alarms.length === 0 ? (
-              <p className="py-2 text-xs text-[var(--qi-ink-muted)]">
-                {isZh ? '暂无已设闹钟，可与上方主页时钟联动提醒。' : 'No alarms configured yet.'}
+              <p className="py-2 text-xs text-[var(--nh-ink-muted)]">
+                {isZh ? '暂无已设闹钟，可与上方主中枢时钟联动提醒。' : 'No alarms configured yet.'}
               </p>
             ) : (
-              <div className="divide-y divide-[var(--qi-border)]">
+              <div className="divide-y divide-[var(--nh-border)]">
                 {alarms.map((a) => (
                   <div key={a.id} className="flex items-center justify-between gap-2 py-2 text-xs">
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="font-mono text-sm font-semibold qi-tabular text-[var(--qi-ink)]">
+                      <span className="nh-mono text-sm font-semibold text-[var(--nh-ink)]">
                         {a.time}
                       </span>
-                      <span className="truncate text-[var(--qi-ink-muted)]">{a.label}</span>
+                      <span className="truncate text-[var(--nh-ink-muted)]">{a.label}</span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <button
@@ -607,10 +596,10 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
                           setAlarms(next);
                           saveLocalAlarms(next);
                         }}
-                        className={`rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                        className={`rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer ${
                           a.enabled
-                            ? 'bg-[var(--qi-bronze-soft)] text-[var(--qi-bronze)]'
-                            : 'bg-[var(--qi-surface-warm)] text-[var(--qi-ink-subtle)]'
+                            ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                            : 'border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink-subtle)]'
                         }`}
                       >
                         {a.enabled ? (isZh ? '开启' : 'On') : (isZh ? '关闭' : 'Off')}
@@ -622,7 +611,7 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
                           setAlarms(next);
                           saveLocalAlarms(next);
                         }}
-                        className="rounded p-1 text-[var(--qi-ink-subtle)] hover:text-red-600 cursor-pointer"
+                        className="rounded p-1 text-[var(--nh-ink-subtle)] hover:text-red-600 cursor-pointer"
                         aria-label="Delete alarm"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -644,36 +633,36 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
                 value={newEventTitle}
                 onChange={(e) => setNewEventTitle(e.target.value)}
                 placeholder={isZh ? '新增日程标题…' : 'New calendar event…'}
-                className="h-9 flex-1 min-w-[160px] rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-3 text-xs text-[var(--qi-ink)]"
+                className="h-9 flex-1 min-w-[160px] rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] px-3 text-xs text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:border-[var(--nh-signal)] focus:outline-none"
               />
               <input
                 type="datetime-local"
                 value={newEventStart}
                 onChange={(e) => setNewEventStart(e.target.value)}
-                className="h-9 rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-2.5 text-xs text-[var(--qi-ink)]"
+                className="h-9 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] px-2.5 nh-mono text-xs text-[var(--nh-ink)] focus:border-[var(--nh-signal)] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={!newEventTitle.trim()}
-                className="inline-flex h-9 items-center gap-1 rounded-lg bg-[var(--qi-bronze)] px-3 text-xs font-medium text-white disabled:opacity-40 cursor-pointer"
+                className="inline-flex h-9 items-center gap-1 rounded-lg bg-[var(--nh-signal)] px-3 text-xs font-medium text-white hover:bg-[var(--nh-signal-strong)] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{isZh ? '记录日程' : 'Add Event'}</span>
               </button>
             </form>
             {events.length === 0 && reminders.length === 0 ? (
-              <p className="py-2 text-xs text-[var(--qi-ink-muted)]">
+              <p className="py-2 text-xs text-[var(--nh-ink-muted)]">
                 {isZh ? '近期暂无日程或提醒。' : 'No upcoming schedule items.'}
               </p>
             ) : (
-              <div className="divide-y divide-[var(--qi-border)]">
+              <div className="divide-y divide-[var(--nh-border)]">
                 {events.slice(0, 6).map((ev) => (
                   <div key={ev.id} className="flex items-center justify-between gap-2 py-2 text-xs">
                     <div className="flex items-center gap-2 min-w-0">
-                      <Calendar className="h-3.5 w-3.5 text-[var(--qi-bronze)] shrink-0" />
-                      <span className="truncate font-medium text-[var(--qi-ink)]">{ev.title}</span>
+                      <Calendar className="h-3.5 w-3.5 text-[var(--nh-signal)] shrink-0" />
+                      <span className="truncate font-medium text-[var(--nh-ink)]">{ev.title}</span>
                     </div>
-                    <span className="shrink-0 font-mono text-[11px] qi-tabular text-[var(--qi-ink-muted)]">
+                    <span className="shrink-0 nh-mono text-[11px] text-[var(--nh-ink-muted)]">
                       {ev.startAt.replace('T', ' ')}
                     </span>
                   </div>
@@ -681,10 +670,10 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
                 {reminders.slice(0, 4).map((r) => (
                   <div key={r.id} className="flex items-center justify-between gap-2 py-2 text-xs">
                     <div className="flex items-center gap-2 min-w-0">
-                      <Bell className="h-3.5 w-3.5 text-[var(--qi-bronze)] shrink-0" />
-                      <span className="truncate text-[var(--qi-ink)]">{r.title}</span>
+                      <Bell className="h-3.5 w-3.5 text-[var(--nh-signal)] shrink-0" />
+                      <span className="truncate text-[var(--nh-ink)]">{r.title}</span>
                     </div>
-                    <span className="shrink-0 font-mono text-[11px] qi-tabular text-[var(--qi-ink-muted)]">
+                    <span className="shrink-0 nh-mono text-[11px] text-[var(--nh-ink-muted)]">
                       {r.remindAt}
                     </span>
                   </div>
@@ -698,17 +687,17 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
         {activeSubTab === 'history' && (
           <div className="space-y-1">
             {history.length === 0 ? (
-              <p className="py-2 text-xs text-[var(--qi-ink-muted)]">
+              <p className="py-2 text-xs text-[var(--nh-ink-muted)]">
                 {authenticated
                   ? isZh
-                    ? '暂无跨模块历史轨迹。使用研究、书库或任务后会自动记录在此。'
+                    ? '暂无跨模块历史轨迹。使用书库、AI、翻译或任务后会自动记录在此。'
                     : 'No cross-module history yet.'
                   : isZh
-                    ? '登录后自动聚合您在书库、研究、翻译与任务间的历史轨迹。'
+                    ? '登录后自动聚合您在书库、AI、翻译与任务间的历史轨迹。'
                     : 'Sign in to track cross-module activity history.'}
               </p>
             ) : (
-              <div className="divide-y divide-[var(--qi-border)]">
+              <div className="divide-y divide-[var(--nh-border)]">
                 {history.slice(0, 8).map((h) => (
                   <button
                     key={h.id}
@@ -717,13 +706,13 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
                       if (h.module === 'library' && h.targetId && onOpenBook) {
                         onOpenBook(h.targetId);
                       } else {
-                        onSelectTab(h.module);
+                        safeNavigateModule(h.module);
                       }
                     }}
-                    className="flex w-full items-center justify-between gap-2 py-2 text-left text-xs hover:text-[var(--qi-bronze)] cursor-pointer"
+                    className="flex w-full items-center justify-between gap-2 py-2 text-left text-xs hover:text-[var(--nh-signal)] cursor-pointer"
                   >
-                    <span className="truncate font-medium text-[var(--qi-ink)]">{h.title}</span>
-                    <span className="shrink-0 text-[11px] text-[var(--qi-ink-muted)]">{h.module}</span>
+                    <span className="truncate font-medium text-[var(--nh-ink)]">{h.title}</span>
+                    <span className="shrink-0 nh-mono text-[11px] text-[var(--nh-ink-muted)]">{h.module}</span>
                   </button>
                 ))}
               </div>

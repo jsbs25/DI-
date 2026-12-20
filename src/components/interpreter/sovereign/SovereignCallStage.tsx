@@ -112,22 +112,20 @@ export const SovereignCallStage: React.FC<SovereignCallStageProps> = ({
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--nh-canvas)] text-[var(--nh-ink)]">
       {/* Call Utility Strip */}
-      <div
-        className={`px-4 sm:px-6 py-2.5 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${
-          isDark ? 'border-white/10 bg-[#121419]' : 'border-[#E6E1D8] bg-[#FAF9F6]'
-        }`}
-      >
-        <div className="flex items-center gap-3 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-          <span className="font-semibold text-[#1B1E23] dark:text-white inline-flex items-center gap-1.5">
-            <PhoneCall className="w-3.5 h-3.5 text-[#D94221]" />
+      <div className="px-4 sm:px-6 py-2.5 border-b border-[var(--nh-border)] bg-[var(--nh-surface-muted)] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 text-xs text-[var(--nh-ink-muted)]">
+          <span className="font-semibold text-[var(--nh-ink)] inline-flex items-center gap-1.5">
+            <PhoneCall className="w-3.5 h-3.5 text-[var(--nh-signal)]" />
             双工通话同传
           </span>
           <span aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums">{formatMmSs(elapsedSec * 1000)}</span>
+          <span className="nh-mono">{formatMmSs(elapsedSec * 1000)}</span>
           <span aria-hidden="true">·</span>
-          <span>{isRecording ? '通话传译进行中' : '准备就绪'}</span>
+          <span className={isRecording ? 'text-[var(--nh-signal)] font-medium' : undefined}>
+            {isRecording ? '通话传译进行中' : '准备就绪'}
+          </span>
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
@@ -135,12 +133,10 @@ export const SovereignCallStage: React.FC<SovereignCallStageProps> = ({
             <button
               type="button"
               onClick={() => onChangeAudioSource(audioSource === 'system' ? 'mic' : 'system')}
-              className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`min-h-[34px] px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                 audioSource === 'system'
-                  ? 'border-[#D94221] bg-[#D94221]/10 text-[#C83E21] dark:text-[#F49A83]'
-                  : isDark
-                    ? 'border-white/12 text-[#D1D5DB] hover:bg-white/5'
-                    : 'border-[#DDD7CD] text-[#2B303A] hover:bg-black/5'
+                  ? 'border-[var(--nh-signal)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                  : 'border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
               }`}
             >
               <MonitorSpeaker className="w-3.5 h-3.5" />
@@ -151,11 +147,7 @@ export const SovereignCallStage: React.FC<SovereignCallStageProps> = ({
           <button
             type="button"
             onClick={handleGenerateInvite}
-            className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-              isDark
-                ? 'border-white/12 text-[#D1D5DB] hover:bg-white/5'
-                : 'border-[#DDD7CD] text-[#2B303A] hover:bg-black/5'
-            }`}
+            className="min-h-[34px] px-3 py-1.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink-muted)] hover:border-[var(--nh-signal-border)] hover:text-[var(--nh-ink)] text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
           >
             <QrCode className="w-3.5 h-3.5" />
             远程扫码同传
@@ -165,7 +157,7 @@ export const SovereignCallStage: React.FC<SovereignCallStageProps> = ({
             type="button"
             onClick={onOpenDossier}
             disabled={segments.length === 0}
-            className="min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#D94221] hover:bg-[#C23819] text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-45"
+            className="min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-45 cursor-pointer"
           >
             <FileText className="w-3.5 h-3.5" />
             导出通话纪要 PDF
@@ -173,32 +165,32 @@ export const SovereignCallStage: React.FC<SovereignCallStageProps> = ({
         </div>
       </div>
 
-      {/* Split Two-Way Call Tracks (Desktop 2-Column / Mobile Stacked) */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[#E5E0D6] dark:divide-white/10 overflow-hidden">
+      {/* Split Two-Way Call Tracks */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[var(--nh-border)] overflow-hidden">
         {/* Track 1: Far-End Caller (对方来声) */}
         <section className="min-h-0 flex flex-col overflow-hidden">
-          <div className="px-5 py-2.5 border-b border-[#ECE8DF] dark:border-white/8 flex items-center justify-between text-xs">
-            <span className="font-semibold text-[#C83E21] dark:text-[#F49A83]">对方原声与译文</span>
-            <span className="font-mono tabular-nums text-[#6B7280]">{remoteItems.length} 句</span>
+          <div className="px-5 py-2.5 border-b border-[var(--nh-border)] bg-[var(--nh-surface)] flex items-center justify-between text-xs">
+            <span className="font-semibold text-[var(--nh-signal)]">对方原声与译文</span>
+            <span className="nh-mono text-[var(--nh-ink-muted)]">{remoteItems.length} 句</span>
           </div>
           <div ref={farRef} className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-5">
             {remoteItems.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[#6B7280] leading-relaxed">
+              <div className="py-12 text-center text-xs text-[var(--nh-ink-muted)] leading-relaxed">
                 对方开口或网页通话来声时，实时双语译文与同声播报将在此清晰呈现。
               </div>
             ) : (
               remoteItems.map((seg) => (
                 <div key={seg.id} className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px] text-[#7A818E]">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--nh-ink-subtle)]">
                     <span>
                       {findLangLabel(seg.sourceLanguage)} ·{' '}
-                      <span className="font-mono tabular-nums">{formatMmSs(seg.startMs)}</span>
+                      <span className="nh-mono">{formatMmSs(seg.startMs)}</span>
                     </span>
                     {seg.status === 'finalized' && (
                       <button
                         type="button"
                         onClick={() => onSpeakSegment(seg)}
-                        className="p-1 hover:text-[#1B1E23] dark:hover:text-white"
+                        className="p-1 hover:text-[var(--nh-ink)] cursor-pointer"
                         aria-label="重播对方译文"
                       >
                         <Volume2 className="w-3.5 h-3.5" />
@@ -207,13 +199,13 @@ export const SovereignCallStage: React.FC<SovereignCallStageProps> = ({
                   </div>
                   <p
                     dir={isRtlCode(seg.sourceLanguage) ? 'rtl' : 'ltr'}
-                    className="text-sm text-[#636A77] dark:text-[#9CA3AF]"
+                    className="text-sm text-[var(--nh-ink-muted)]"
                   >
                     {seg.sourceText}
                   </p>
                   <p
                     dir={isRtlCode(seg.targetLanguage) ? 'rtl' : 'ltr'}
-                    className="text-xl font-semibold leading-snug"
+                    className="text-xl font-semibold leading-snug text-[var(--nh-ink)]"
                   >
                     {seg.translatedText || '正在同步译出…'}
                   </p>
@@ -225,28 +217,28 @@ export const SovereignCallStage: React.FC<SovereignCallStageProps> = ({
 
         {/* Track 2: Near-End Self (我方发言) */}
         <section className="min-h-0 flex flex-col overflow-hidden">
-          <div className="px-5 py-2.5 border-b border-[#ECE8DF] dark:border-white/8 flex items-center justify-between text-xs">
-            <span className="font-semibold text-[#1B1E23] dark:text-white">我方发言与外语播报</span>
-            <span className="font-mono tabular-nums text-[#6B7280]">{selfItems.length} 句</span>
+          <div className="px-5 py-2.5 border-b border-[var(--nh-border)] bg-[var(--nh-surface)] flex items-center justify-between text-xs">
+            <span className="font-semibold text-[var(--nh-ink)]">我方发言与外语播报</span>
+            <span className="nh-mono text-[var(--nh-ink-muted)]">{selfItems.length} 句</span>
           </div>
           <div ref={nearRef} className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-5">
             {selfItems.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[#6B7280] leading-relaxed">
+              <div className="py-12 text-center text-xs text-[var(--nh-ink-muted)] leading-relaxed">
                 您直接用母语说话即可，引擎将在语义停顿处自动以地道目标语为对方自然播报。
               </div>
             ) : (
               selfItems.map((seg) => (
                 <div key={seg.id} className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px] text-[#7A818E]">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--nh-ink-subtle)]">
                     <span>
                       {findLangLabel(seg.sourceLanguage)} → {findLangLabel(seg.targetLanguage)} ·{' '}
-                      <span className="font-mono tabular-nums">{formatMmSs(seg.startMs)}</span>
+                      <span className="nh-mono">{formatMmSs(seg.startMs)}</span>
                     </span>
                     {seg.status === 'finalized' && (
                       <button
                         type="button"
                         onClick={() => onSpeakSegment(seg)}
-                        className="p-1 hover:text-[#1B1E23] dark:hover:text-white"
+                        className="p-1 hover:text-[var(--nh-ink)] cursor-pointer"
                         aria-label="播报我方译文"
                       >
                         <Volume2 className="w-3.5 h-3.5" />
@@ -255,13 +247,13 @@ export const SovereignCallStage: React.FC<SovereignCallStageProps> = ({
                   </div>
                   <p
                     dir={isRtlCode(seg.sourceLanguage) ? 'rtl' : 'ltr'}
-                    className="text-sm text-[#636A77] dark:text-[#9CA3AF]"
+                    className="text-sm text-[var(--nh-ink-muted)]"
                   >
                     {seg.sourceText}
                   </p>
                   <p
                     dir={isRtlCode(seg.targetLanguage) ? 'rtl' : 'ltr'}
-                    className="text-xl font-semibold leading-snug"
+                    className="text-xl font-semibold leading-snug text-[var(--nh-ink)]"
                   >
                     {seg.translatedText || '正在同步译出…'}
                   </p>
@@ -279,35 +271,31 @@ export const SovereignCallStage: React.FC<SovereignCallStageProps> = ({
           role="dialog"
           aria-modal="true"
         >
-          <div
-            className={`w-full max-w-sm rounded-lg border p-5 space-y-4 ${
-              isDark ? 'bg-[#14161B] border-white/12 text-white' : 'bg-white border-[#DFDAD0] text-[#1B1E23]'
-            }`}
-          >
+          <div className="w-full max-w-sm rounded-xl border border-[var(--nh-border-strong)] bg-[var(--nh-surface)] text-[var(--nh-ink)] p-5 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold">邀请对方免安装加入通话同传</h3>
+              <h3 className="text-sm font-semibold">邀请对方免安装加入通话同传</h3>
               <button
                 type="button"
                 onClick={() => setInviteOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10"
+                className="p-1.5 rounded-lg text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed">
+            <p className="text-xs text-[var(--nh-ink-muted)] leading-relaxed">
               对方用手机扫码或打开链接即可实时看到您说的话的双语字幕并双向连线，无需登录或下载应用。
             </p>
             {inviteLoading ? (
-              <div className="py-10 text-center text-xs text-[#6B7280]">正在生成专属安全通话码…</div>
+              <div className="py-10 text-center text-xs text-[var(--nh-ink-muted)]">正在生成专属安全通话码…</div>
             ) : inviteUrl ? (
               <>
-                <div className="flex justify-center p-4 rounded-xl bg-white border border-[#EAE5DC]">
+                <div className="flex justify-center p-4 rounded-xl bg-white border border-[var(--nh-border)]">
                   <QrCodeSvg value={inviteUrl} size={172} />
                 </div>
                 <button
                   type="button"
                   onClick={handleCopyInvite}
-                  className="w-full min-h-[42px] rounded-xl bg-[#D94221] hover:bg-[#C23819] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                  className="w-full min-h-[40px] rounded-lg bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                   {copied ? '已复制链接' : '复制通话邀请链接'}

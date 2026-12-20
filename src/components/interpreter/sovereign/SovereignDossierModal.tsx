@@ -59,7 +59,7 @@ const MODULE_LABELS: Array<{ key: keyof DossierModuleSelection; title: string; d
   { key: 'includeCornellParallel', title: '双栏对照与康奈尔批注', desc: '原文、精译与右侧提示批注三栏排版' },
 ];
 
-const BRANCH_COLORS = ['#C83E21', '#2B5B84', '#2E6F5E', '#8B5E34', '#5A4A82', '#3F4E5F'];
+const BRANCH_COLORS = ['#0284C7', '#0369A1', '#0F766E', '#334155', '#4F46E5', '#475569'];
 
 const InteractiveMindMapSvg: React.FC<{ mindMap: PublicationDossier['mindMap'] }> = ({ mindMap }) => {
   const branches = (mindMap.branches || []).slice(0, 6);
@@ -79,7 +79,7 @@ const InteractiveMindMapSvg: React.FC<{ mindMap: PublicationDossier['mindMap'] }
   return (
     <svg
       viewBox={`0 0 ${svgW} ${svgH}`}
-      className="w-full h-auto block rounded-xl border border-[#E5E0D6] dark:border-white/10 bg-[#FBF9F5] dark:bg-[#14161B]"
+      className="w-full h-auto block rounded-lg border border-[#E2E8F0] dark:border-white/10 bg-[#F8FAFC] dark:bg-[#111827]"
       role="img"
       aria-label={`知识思维导图：${mindMap.centralTopic}`}
     >
@@ -101,8 +101,8 @@ const InteractiveMindMapSvg: React.FC<{ mindMap: PublicationDossier['mindMap'] }
               y={cy - 21}
               width={brW}
               height={42}
-              rx={8}
-              className="fill-white dark:fill-[#1B1E26]"
+              rx={6}
+              className="fill-white dark:fill-[#1B2333]"
               stroke={color}
               strokeWidth="1.4"
             />
@@ -112,7 +112,7 @@ const InteractiveMindMapSvg: React.FC<{ mindMap: PublicationDossier['mindMap'] }
               y={cy + 4}
               fontSize="12.5"
               fontWeight="600"
-              className="fill-[#1B1E23] dark:fill-[#F3F4F6]"
+              className="fill-[#0F172A] dark:fill-[#F1F5F9]"
             >
               {b.title.length > 15 ? `${b.title.slice(0, 14)}…` : b.title}
             </text>
@@ -120,7 +120,7 @@ const InteractiveMindMapSvg: React.FC<{ mindMap: PublicationDossier['mindMap'] }
             <path
               d={`M ${brX + brW} ${cy} C ${brX + brW + 22} ${cy}, ${lfX - 22} ${cy}, ${lfX} ${cy}`}
               fill="none"
-              stroke="#B8B2A7"
+              stroke="#94A3B8"
               strokeWidth="1.2"
             />
             <rect
@@ -128,15 +128,15 @@ const InteractiveMindMapSvg: React.FC<{ mindMap: PublicationDossier['mindMap'] }
               y={cy - 18}
               width={lfW}
               height={36}
-              rx={7}
-              className="fill-[#F3EFE7] dark:fill-[#222630] stroke-[#E3DDD2] dark:stroke-white/10"
+              rx={6}
+              className="fill-[#F1F5F9] dark:fill-[#1E293B] stroke-[#E2E8F0] dark:stroke-white/10"
               strokeWidth="1"
             />
             <text
               x={lfX + 12}
               y={cy + 4}
               fontSize="11"
-              className="fill-[#3C424D] dark:fill-[#CBD5E1]"
+              className="fill-[#334155] dark:fill-[#CBD5E1]"
             >
               {leafSummary.length > 32 ? `${leafSummary.slice(0, 31)}…` : leafSummary}
             </text>
@@ -144,9 +144,9 @@ const InteractiveMindMapSvg: React.FC<{ mindMap: PublicationDossier['mindMap'] }
         );
       })}
 
-      <rect x={rootX} y={rootY} width={rootW} height={rootH} rx={10} fill="#1B1E23" />
-      <rect x={rootX + 10} y={rootY + 12} width={4} height={rootH - 24} rx={2} fill="#D94221" />
-      <text x={rootX + 24} y={rootY + 31} fontSize="13.5" fontWeight="700" fill="#FAF9F6">
+      <rect x={rootX} y={rootY} width={rootW} height={rootH} rx={8} fill="#0F172A" />
+      <rect x={rootX + 10} y={rootY + 12} width={4} height={rootH - 24} rx={2} fill="#0284C7" />
+      <text x={rootX + 24} y={rootY + 31} fontSize="13.5" fontWeight="700" fill="#F8FAFC">
         {mindMap.centralTopic.length > 12 ? `${mindMap.centralTopic.slice(0, 11)}…` : mindMap.centralTopic}
       </text>
     </svg>
@@ -289,21 +289,21 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
       <div
         className={`w-full max-w-6xl h-[90dvh] rounded-lg border overflow-hidden flex flex-col ${
           isDark
-            ? 'bg-[#0E0F12] border-white/12 text-[#F2F3F5]'
-            : 'bg-[#F6F5F1] border-[#DFDAD0] text-[#1B1E23]'
+            ? 'bg-[#0B0F17] border-white/12 text-[#F1F5F9]'
+            : 'bg-white border-[#E2E8F0] text-[#0F172A]'
         }`}
       >
         {/* Top Bar */}
         <header
           className={`flex items-center justify-between gap-4 px-5 py-3.5 border-b shrink-0 ${
-            isDark ? 'border-white/10 bg-[#14161B]' : 'border-[#E3DED5] bg-white'
+            isDark ? 'border-white/10 bg-[#111827]' : 'border-[#E2E8F0] bg-[#F8FAFC]'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <FileText className="w-5 h-5 text-[#D94221] shrink-0" />
+            <FileText className="w-5 h-5 text-[#0284C7] shrink-0" />
             <div className="min-w-0">
               <h2 className="text-base font-semibold truncate">出版级知识讲义合成台</h2>
-              <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] truncate">
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] truncate">
                 AI 深度语义重构 · 非聊天框流水账 · 已启用 {enabledCount}/5 项增强模块
               </p>
             </div>
@@ -316,8 +316,8 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
               disabled={loading || !sessionId}
               className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 ${
                 isDark
-                  ? 'border-white/12 hover:bg-white/5 text-[#E5E7EB]'
-                  : 'border-[#DCD6CC] hover:bg-[#F3F1EC] text-[#1B1E23]'
+                  ? 'border-white/12 hover:bg-white/5 text-[#E2E8F0]'
+                  : 'border-[#CBD5E1] hover:bg-[#F1F5F9] text-[#0F172A]'
               } disabled:opacity-50`}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -327,7 +327,7 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
               type="button"
               onClick={handleDownloadPdf}
               disabled={loading || exportingPdf || !dossier}
-              className="min-h-[40px] px-4 py-2 rounded-lg text-xs font-semibold bg-[#D94221] hover:bg-[#C23819] text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              className="min-h-[40px] px-4 py-2 rounded-lg text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
             >
               {exportingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
               导出矢量 PDF
@@ -337,7 +337,7 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
               onClick={onClose}
               aria-label="关闭讲义预览"
               className={`min-h-[40px] min-w-[40px] rounded-lg inline-flex items-center justify-center transition-colors ${
-                isDark ? 'hover:bg-white/10 text-[#9CA3AF]' : 'hover:bg-black/5 text-[#4B5563]'
+                isDark ? 'hover:bg-white/10 text-[#94A3B8]' : 'hover:bg-slate-100 text-[#475569]'
               }`}
             >
               <X className="w-4 h-4" />
@@ -350,11 +350,11 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
           {/* Left Rail: Title & 5 Innovation Modules */}
           <aside
             className={`w-full lg:w-80 shrink-0 border-b lg:border-b-0 lg:border-r p-4 overflow-y-auto space-y-4 ${
-              isDark ? 'border-white/10 bg-[#121419]' : 'border-[#E3DED5] bg-[#FAF9F6]'
+              isDark ? 'border-white/10 bg-[#0F172A]' : 'border-[#E2E8F0] bg-[#F8FAFC]'
             }`}
           >
             <div>
-              <label className="block text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF] mb-1.5">
+              <label className="block text-xs font-medium text-[#64748B] dark:text-[#94A3B8] mb-1.5">
                 讲义标题
               </label>
               <input
@@ -364,15 +364,15 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                 placeholder="输入课程或会议正式标题"
                 className={`w-full px-3 py-2 text-sm rounded-lg border outline-none transition-colors ${
                   isDark
-                    ? 'bg-[#1A1D24] border-white/12 text-white focus:border-[#D94221]'
-                    : 'bg-white border-[#DDD7CD] text-[#1B1E23] focus:border-[#D94221]'
+                    ? 'bg-[#111827] border-white/12 text-white focus:border-[#0284C7]'
+                    : 'bg-white border-[#CBD5E1] text-[#0F172A] focus:border-[#0284C7]'
                 }`}
               />
             </div>
 
             <div>
               <div className="flex items-center gap-1.5 text-xs font-semibold mb-2">
-                <Layers className="w-3.5 h-3.5 text-[#D94221]" />
+                <Layers className="w-3.5 h-3.5 text-[#0284C7]" />
                 <span>PDF 创新模块定制</span>
               </div>
               <div className="space-y-2">
@@ -383,30 +383,30 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                       key={item.key}
                       type="button"
                       onClick={() => toggleModule(item.key)}
-                      className={`w-full text-left p-2.5 rounded-xl border transition-colors flex items-start gap-2.5 ${
+                      className={`w-full text-left p-2.5 rounded-lg border transition-colors flex items-start gap-2.5 ${
                         active
                           ? isDark
-                            ? 'bg-[#D94221]/12 border-[#D94221]/45'
-                            : 'bg-[#FDF5F2] border-[#E8B8AA]'
+                            ? 'bg-[#0284C7]/15 border-[#38BDF8]/40'
+                            : 'bg-[#F0F9FF] border-[#7DD3FC]'
                           : isDark
                             ? 'bg-transparent border-white/10 hover:bg-white/5'
-                            : 'bg-white border-[#E5E0D6] hover:bg-[#F5F3EE]'
+                            : 'bg-white border-[#E2E8F0] hover:bg-[#F1F5F9]'
                       }`}
                     >
                       <span
                         className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
                           active
-                            ? 'bg-[#D94221] border-[#D94221] text-white'
+                            ? 'bg-[#0284C7] border-[#0284C7] text-white'
                             : isDark
                               ? 'border-white/25'
-                              : 'border-[#C5BEB2]'
+                              : 'border-[#CBD5E1]'
                         }`}
                       >
                         {active && <Check className="w-3 h-3" />}
                       </span>
                       <span className="min-w-0">
                         <span className="block text-xs font-semibold leading-snug">{item.title}</span>
-                        <span className="block text-[11px] text-[#6B7280] dark:text-[#9CA3AF] mt-0.5 leading-snug">
+                        <span className="block text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 leading-snug">
                           {item.desc}
                         </span>
                       </span>
@@ -418,12 +418,12 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
 
             {dossier && dossier.glossary.length > 0 && (
               <div
-                className={`p-3 rounded-xl border ${
-                  isDark ? 'bg-[#181B22] border-white/10' : 'bg-white border-[#E3DED5]'
+                className={`p-3 rounded-lg border ${
+                  isDark ? 'bg-[#111827] border-white/10' : 'bg-white border-[#E2E8F0]'
                 }`}
               >
                 <div className="text-xs font-semibold mb-1">站内记忆联动</div>
-                <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] mb-2.5">
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mb-2.5">
                   已从本场提炼 {dossier.glossary.length} 条高价值专业术语，可一键推送至 FSRS 间隔复习词卡库。
                 </p>
                 <button
@@ -432,8 +432,8 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                   disabled={importingCards}
                   className={`w-full min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-colors ${
                     isDark
-                      ? 'border-[#D94221]/50 text-[#F8B4A0] hover:bg-[#D94221]/15'
-                      : 'border-[#D94221]/40 text-[#B83519] hover:bg-[#FDF3EF]'
+                      ? 'border-[#38BDF8]/40 text-[#7DD3FC] hover:bg-[#0284C7]/15'
+                      : 'border-[#0284C7]/40 text-[#0369A1] hover:bg-[#F0F9FF]'
                   }`}
                 >
                   {importingCards ? (
@@ -450,25 +450,25 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
           {/* Right Canvas: Editorial Monograph Preview */}
           <main className="flex-1 min-w-0 overflow-y-auto p-5 sm:p-8">
             {errorMsg && (
-              <div className="mb-4 px-4 py-3 rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-300 text-xs">
+              <div className="mb-4 px-4 py-3 rounded-lg border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-300 text-xs">
                 {errorMsg}
               </div>
             )}
 
             {loading ? (
               <div className="h-full min-h-[360px] flex flex-col items-center justify-center text-center gap-3">
-                <Loader2 className="w-8 h-8 text-[#D94221] animate-spin" />
+                <Loader2 className="w-8 h-8 text-[#0284C7] animate-spin" />
                 <div className="text-sm font-semibold">独一 AI 编辑部正在重构出版级讲义</div>
-                <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] max-w-md">{stageHint}</p>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] max-w-md">{stageHint}</p>
               </div>
             ) : !dossier ? (
               <div className="h-full min-h-[320px] flex flex-col items-center justify-center text-center gap-3">
-                <Cpu className="w-7 h-7 text-[#D94221]" />
+                <Cpu className="w-7 h-7 text-[#0284C7]" />
                 <div className="text-sm font-medium">点击下方按钮立即将本场记录重构为出版级讲义</div>
                 <button
                   type="button"
                   onClick={() => handleSynthesize(false)}
-                  className="px-4 py-2.5 rounded-lg text-xs font-semibold bg-[#D94221] text-white hover:bg-[#C23819]"
+                  className="px-4 py-2.5 rounded-lg text-xs font-semibold bg-[#0284C7] text-white hover:bg-[#0369A1]"
                 >
                   开始生成讲义
                 </button>
@@ -476,17 +476,17 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
             ) : (
               <div className="max-w-3xl mx-auto space-y-8">
                 {/* Preview View Switcher */}
-                <div className="flex items-center justify-between gap-4 border-b border-[#E3DED5] dark:border-white/10 pb-3">
-                  <div className="flex items-center gap-1 p-1 rounded-lg bg-black/5 dark:bg-white/5">
+                <div className="flex items-center justify-between gap-4 border-b border-[#E2E8F0] dark:border-white/10 pb-3">
+                  <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-white/5">
                     <button
                       type="button"
                       onClick={() => setActiveTab('monograph')}
                       className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                         activeTab === 'monograph'
                           ? isDark
-                            ? 'bg-[#222630] text-white'
-                            : 'bg-white text-[#1B1E23] '
-                          : 'text-[#6B7280] dark:text-[#9CA3AF]'
+                            ? 'bg-[#1E293B] text-white'
+                            : 'bg-white text-[#0F172A]'
+                          : 'text-[#64748B] dark:text-[#94A3B8]'
                       }`}
                     >
                       精编知识讲义
@@ -497,15 +497,15 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                       className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                         activeTab === 'cornell'
                           ? isDark
-                            ? 'bg-[#222630] text-white'
-                            : 'bg-white text-[#1B1E23] '
-                          : 'text-[#6B7280] dark:text-[#9CA3AF]'
+                            ? 'bg-[#1E293B] text-white'
+                            : 'bg-white text-[#0F172A]'
+                          : 'text-[#64748B] dark:text-[#94A3B8]'
                       }`}
                     >
                       康奈尔双栏批注 ({dossier.cornellPairs.length})
                     </button>
                   </div>
-                  <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] font-mono tabular-nums">
+                  <div className="text-xs text-[#64748B] dark:text-[#94A3B8] font-mono tabular-nums">
                     {dossier.durationLabel} · {dossier.languagesDetected.join(' / ') || '多语种'}
                   </div>
                 </div>
@@ -513,15 +513,15 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                 {activeTab === 'monograph' ? (
                   <>
                     {/* Cover Masthead */}
-                    <div className="border-t-2 border-[#1B1E23] dark:border-white/80 pt-5 pb-4 border-b border-b-[#E3DED5] dark:border-b-white/10">
-                      <div className="text-xs font-semibold tracking-wider text-[#D94221] mb-1.5">
+                    <div className="border-t-2 border-[#0F172A] dark:border-white/80 pt-5 pb-4 border-b border-b-[#E2E8F0] dark:border-b-white/10">
+                      <div className="text-xs font-semibold tracking-wider text-[#0284C7] mb-1.5">
                         ONE 独一智声 · 出版级知识手册
                       </div>
                       <h1 className="text-2xl sm:text-3xl font-bold tracking-tight leading-snug">
                         {title || dossier.title}
                       </h1>
-                      <p className="text-sm text-[#5C6370] dark:text-[#9CA3AF] mt-1">{dossier.subtitle}</p>
-                      <div className="mt-3 text-xs text-[#6B7280] dark:text-[#9CA3AF] flex flex-wrap items-center gap-2">
+                      <p className="text-sm text-[#475569] dark:text-[#94A3B8] mt-1">{dossier.subtitle}</p>
+                      <div className="mt-3 text-xs text-[#64748B] dark:text-[#94A3B8] flex flex-wrap items-center gap-2">
                         <span>{new Date(dossier.generatedAt).toLocaleDateString('zh-CN')}</span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono tabular-nums">{dossier.durationLabel}</span>
@@ -538,21 +538,21 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
 
                     {/* Executive Brief */}
                     <section
-                      className={`p-5 rounded-xl border space-y-2.5 ${
-                        isDark ? 'bg-[#151820] border-white/10' : 'bg-white border-[#E5E0D6]'
+                      className={`p-5 rounded-lg border space-y-2.5 ${
+                        isDark ? 'bg-[#111827] border-white/10' : 'bg-[#F8FAFC] border-[#E2E8F0]'
                       }`}
                     >
-                      <h3 className="text-xs font-bold tracking-wider text-[#D94221]">核心执行摘要</h3>
+                      <h3 className="text-xs font-bold tracking-wider text-[#0284C7]">核心执行摘要</h3>
                       {dossier.executiveSummary.map((p, i) => (
                         <p key={i} className="text-sm leading-relaxed">
                           {p}
                         </p>
                       ))}
                       {dossier.coreTakeaways.length > 0 && (
-                        <div className="pt-3 mt-2 border-t border-[#EEEAE2] dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="pt-3 mt-2 border-t border-[#E2E8F0] dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           {dossier.coreTakeaways.map((t, i) => (
                             <div key={i} className="text-xs leading-relaxed">
-                              <span className="font-mono font-bold text-[#D94221] mr-1.5">0{i + 1}.</span>
+                              <span className="font-mono font-bold text-[#0284C7] mr-1.5">0{i + 1}.</span>
                               {t}
                             </div>
                           ))}
@@ -563,8 +563,8 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                     {/* 01. Vector SVG Mind Map */}
                     {modules.includeMindMapAndHighlights && dossier.mindMap.branches.length > 0 && (
                       <section className="space-y-3">
-                        <h3 className="text-base font-bold flex items-baseline gap-2 border-b border-[#E3DED5] dark:border-white/10 pb-2">
-                          <span className="font-mono text-xs text-[#D94221]">01</span>
+                        <h3 className="text-base font-bold flex items-baseline gap-2 border-b border-[#E2E8F0] dark:border-white/10 pb-2">
+                          <span className="font-mono text-xs text-[#0284C7]">01</span>
                           <span>视觉知识思维导图</span>
                         </h3>
                         <InteractiveMindMapSvg mindMap={dossier.mindMap} />
@@ -573,37 +573,37 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
 
                     {/* 02. Synthesized Chapters + Teacher Exam Focus + Golden Quotes */}
                     <section className="space-y-5">
-                      <h3 className="text-base font-bold flex items-baseline gap-2 border-b border-[#E3DED5] dark:border-white/10 pb-2">
-                        <span className="font-mono text-xs text-[#D94221]">02</span>
+                      <h3 className="text-base font-bold flex items-baseline gap-2 border-b border-[#E2E8F0] dark:border-white/10 pb-2">
+                        <span className="font-mono text-xs text-[#0284C7]">02</span>
                         <span>结构化核心章节</span>
                       </h3>
                       {dossier.chapters.map((ch) => (
                         <article key={ch.index} className="space-y-2.5">
                           <div className="flex items-baseline justify-between gap-3">
                             <h4 className="text-sm sm:text-base font-bold">
-                              <span className="font-mono text-[#D94221] mr-1.5">
+                              <span className="font-mono text-[#0284C7] mr-1.5">
                                 {String(ch.index).padStart(2, '0')}.
                               </span>
                               {ch.heading}
                             </h4>
                             {ch.timeRange && (
-                              <span className="text-xs font-mono tabular-nums text-[#6B7280] shrink-0">
+                              <span className="text-xs font-mono tabular-nums text-[#64748B] shrink-0">
                                 {ch.timeRange}
                               </span>
                             )}
                           </div>
-                          <p className="text-sm leading-7 text-[#262B34] dark:text-[#D1D5DB]">
+                          <p className="text-sm leading-7 text-[#1E293B] dark:text-[#CBD5E1]">
                             {ch.synthesizedProse}
                           </p>
                           {modules.includeMindMapAndHighlights && ch.examFocusPoints.length > 0 && (
                             <div
-                              className={`p-3.5 rounded-xl border space-y-1.5 ${
+                              className={`p-3.5 rounded-lg border space-y-1.5 ${
                                 isDark
-                                  ? 'bg-[#D94221]/10 border-[#D94221]/30'
-                                  : 'bg-[#FDF6F3] border-[#F0D5CC]'
+                                  ? 'bg-[#0284C7]/12 border-[#38BDF8]/30'
+                                  : 'bg-[#F0F9FF] border-[#BAE6FD]'
                               }`}
                             >
-                              <div className="text-xs font-bold text-[#C83E21]">
+                              <div className="text-xs font-bold text-[#0369A1] dark:text-[#38BDF8]">
                                 {dossier.sceneType === 'classroom' ? '老师划重点 · 核心考点' : '本节关键结论'}
                               </div>
                               <ul className="list-disc pl-4 space-y-1 text-xs leading-relaxed">
@@ -618,17 +618,17 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                               {ch.goldenQuotes.map((q, qi) => (
                                 <blockquote
                                   key={qi}
-                                  className={`p-3.5 rounded-xl border text-xs space-y-1 ${
+                                  className={`p-3.5 rounded-lg border text-xs space-y-1 ${
                                     isDark
-                                      ? 'bg-[#151820] border-white/10'
-                                      : 'bg-white border-[#E5E0D6]'
+                                      ? 'bg-[#111827] border-white/10'
+                                      : 'bg-[#F8FAFC] border-[#E2E8F0]'
                                   }`}
                                 >
                                   <p className="italic text-sm">“{q.quote}”</p>
                                   {q.translation && (
-                                    <p className="text-[#5A6270] dark:text-[#9CA3AF]">{q.translation}</p>
+                                    <p className="text-[#475569] dark:text-[#94A3B8]">{q.translation}</p>
                                   )}
-                                  <footer className="text-[11px] text-[#7A818E]">
+                                  <footer className="text-[11px] text-[#64748B]">
                                     {q.speaker}
                                     {q.timestamp ? ` · ${q.timestamp}` : ''}
                                   </footer>
@@ -644,8 +644,8 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                     {modules.includeQaAndTimeline &&
                       (dossier.qaPairs.length > 0 || dossier.actionTimeline.length > 0) && (
                         <section className="space-y-4">
-                          <h3 className="text-base font-bold flex items-baseline gap-2 border-b border-[#E3DED5] dark:border-white/10 pb-2">
-                            <span className="font-mono text-xs text-[#D94221]">03</span>
+                          <h3 className="text-base font-bold flex items-baseline gap-2 border-b border-[#E2E8F0] dark:border-white/10 pb-2">
+                            <span className="font-mono text-xs text-[#0284C7]">03</span>
                             <span>
                               {dossier.sceneType === 'classroom'
                                 ? '师生问答结构化与课后行动轴'
@@ -657,21 +657,21 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                               {dossier.qaPairs.map((qa, i) => (
                                 <div
                                   key={i}
-                                  className={`p-4 rounded-xl border space-y-1.5 text-xs ${
-                                    isDark ? 'bg-[#151820] border-white/10' : 'bg-white border-[#E5E0D6]'
+                                  className={`p-4 rounded-lg border space-y-1.5 text-xs ${
+                                    isDark ? 'bg-[#111827] border-white/10' : 'bg-white border-[#E2E8F0]'
                                   }`}
                                 >
                                   <div>
                                     <span className="font-bold mr-1.5">问 · {qa.asker}</span>
-                                    <span className="font-mono text-[#6B7280] mr-2">{qa.timestamp}</span>
+                                    <span className="font-mono text-[#64748B] mr-2">{qa.timestamp}</span>
                                     <span>{qa.question}</span>
                                   </div>
-                                  <div className="text-[#2D333D] dark:text-[#D1D5DB]">
-                                    <span className="font-bold text-[#D94221] mr-1.5">答 · {qa.responder}</span>
+                                  <div className="text-[#1E293B] dark:text-[#CBD5E1]">
+                                    <span className="font-bold text-[#0284C7] mr-1.5">答 · {qa.responder}</span>
                                     {qa.answer}
                                   </div>
                                   {qa.keyTakeaway && (
-                                    <div className="pt-1.5 border-t border-dashed border-[#E5E0D6] dark:border-white/10 text-[#6B7280]">
+                                    <div className="pt-1.5 border-t border-dashed border-[#E2E8F0] dark:border-white/10 text-[#64748B]">
                                       核心启发：{qa.keyTakeaway}
                                     </div>
                                   )}
@@ -680,9 +680,9 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                             </div>
                           )}
                           {dossier.actionTimeline.length > 0 && (
-                            <div className="overflow-x-auto rounded-xl border border-[#E5E0D6] dark:border-white/10">
+                            <div className="overflow-x-auto rounded-lg border border-[#E2E8F0] dark:border-white/10">
                               <table className="w-full text-xs text-left">
-                                <thead className={isDark ? 'bg-[#181B22]' : 'bg-[#F3EFE7]'}>
+                                <thead className={isDark ? 'bg-[#111827]' : 'bg-[#F1F5F9]'}>
                                   <tr>
                                     <th className="px-3 py-2.5">时间</th>
                                     <th className="px-3 py-2.5">负责人</th>
@@ -690,13 +690,13 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                                     <th className="px-3 py-2.5">时间节点</th>
                                   </tr>
                                 </thead>
-                                <tbody className="divide-y divide-[#ECE8DF] dark:divide-white/10">
+                                <tbody className="divide-y divide-[#E2E8F0] dark:divide-white/10">
                                   {dossier.actionTimeline.map((a, i) => (
                                     <tr key={i}>
                                       <td className="px-3 py-2.5 font-mono tabular-nums">{a.timestamp || '—'}</td>
                                       <td className="px-3 py-2.5 font-medium">{a.owner}</td>
                                       <td className="px-3 py-2.5">{a.description}</td>
-                                      <td className="px-3 py-2.5 text-[#6B7280]">{a.deadline}</td>
+                                      <td className="px-3 py-2.5 text-[#64748B]">{a.deadline}</td>
                                     </tr>
                                   ))}
                                 </tbody>
@@ -709,35 +709,35 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                     {/* 04. Bilingual Glossary Table */}
                     {modules.includeGlossaryFlashcards && dossier.glossary.length > 0 && (
                       <section className="space-y-3">
-                        <h3 className="text-base font-bold flex items-baseline gap-2 border-b border-[#E3DED5] dark:border-white/10 pb-2">
-                          <span className="font-mono text-xs text-[#D94221]">04</span>
+                        <h3 className="text-base font-bold flex items-baseline gap-2 border-b border-[#E2E8F0] dark:border-white/10 pb-2">
+                          <span className="font-mono text-xs text-[#0284C7]">04</span>
                           <span>双语专业术语词典与闪卡清单</span>
                         </h3>
-                        <div className="overflow-x-auto rounded-xl border border-[#E5E0D6] dark:border-white/10">
+                        <div className="overflow-x-auto rounded-lg border border-[#E2E8F0] dark:border-white/10">
                           <table className="w-full text-xs text-left">
-                            <thead className={isDark ? 'bg-[#181B22]' : 'bg-[#F3EFE7]'}>
+                            <thead className={isDark ? 'bg-[#111827]' : 'bg-[#F1F5F9]'}>
                               <tr>
                                 <th className="px-3 py-2.5">原词 / 术语</th>
                                 <th className="px-3 py-2.5">精准译法</th>
                                 <th className="px-3 py-2.5">语境释义与例句</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-[#ECE8DF] dark:divide-white/10">
+                            <tbody className="divide-y divide-[#E2E8F0] dark:divide-white/10">
                               {dossier.glossary.map((g, i) => (
                                 <tr key={i}>
                                   <td className="px-3 py-2.5 font-semibold">
                                     {g.term}
                                     {g.phonetic && (
-                                      <div className="font-mono text-[11px] font-normal text-[#6B7280]">
+                                      <div className="font-mono text-[11px] font-normal text-[#64748B]">
                                         {g.phonetic}
                                       </div>
                                     )}
                                   </td>
-                                  <td className="px-3 py-2.5 font-semibold text-[#C83E21]">{g.translation}</td>
+                                  <td className="px-3 py-2.5 font-semibold text-[#0369A1] dark:text-[#38BDF8]">{g.translation}</td>
                                   <td className="px-3 py-2.5">
                                     <div>{g.definition}</div>
                                     {g.example && (
-                                      <div className="text-[11px] text-[#6B7280] mt-0.5">例：{g.example}</div>
+                                      <div className="text-[11px] text-[#64748B] mt-0.5">例：{g.example}</div>
                                     )}
                                   </td>
                                 </tr>
@@ -752,8 +752,8 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                     {modules.includeQuizAndReviewPlan &&
                       (dossier.selfTestQuiz.length > 0 || dossier.reviewSchedule.length > 0) && (
                         <section className="space-y-4">
-                          <h3 className="text-base font-bold flex items-baseline gap-2 border-b border-[#E3DED5] dark:border-white/10 pb-2">
-                            <span className="font-mono text-xs text-[#D94221]">05</span>
+                          <h3 className="text-base font-bold flex items-baseline gap-2 border-b border-[#E2E8F0] dark:border-white/10 pb-2">
+                            <span className="font-mono text-xs text-[#0284C7]">05</span>
                             <span>AI 随堂自测与遗忘曲线复习计划</span>
                           </h3>
                           <div className="space-y-3">
@@ -763,8 +763,8 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                               return (
                                 <div
                                   key={q.id}
-                                  className={`p-4 rounded-xl border space-y-2.5 ${
-                                    isDark ? 'bg-[#151820] border-white/10' : 'bg-white border-[#E5E0D6]'
+                                  className={`p-4 rounded-lg border space-y-2.5 ${
+                                    isDark ? 'bg-[#111827] border-white/10' : 'bg-white border-[#E2E8F0]'
                                   }`}
                                 >
                                   <div className="text-sm font-semibold">
@@ -780,10 +780,10 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                                             ? 'border-emerald-600 bg-emerald-500/10'
                                             : isPicked
                                               ? 'border-red-500 bg-red-500/10'
-                                              : 'border-[#E5E0D6] dark:border-white/10'
+                                              : 'border-[#E2E8F0] dark:border-white/10'
                                           : isPicked
-                                            ? 'border-[#D94221] bg-[#D94221]/10'
-                                            : 'border-[#E5E0D6] dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5';
+                                            ? 'border-[#0284C7] bg-[#0284C7]/10'
+                                            : 'border-[#E2E8F0] dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5';
                                         return (
                                           <button
                                             key={oi}
@@ -807,7 +807,7 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => setRevealedQuiz((prev) => ({ ...prev, [q.id]: true }))}
-                                      className="text-xs font-medium text-[#D94221] hover:underline"
+                                      className="text-xs font-medium text-[#0284C7] hover:underline"
                                     >
                                       查看参考答案与解析
                                     </button>
@@ -815,7 +815,7 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                                   {revealed && (
                                     <div
                                       className={`p-3 rounded-lg text-xs leading-relaxed ${
-                                        isDark ? 'bg-white/5 text-[#D1D5DB]' : 'bg-[#F5F2EB] text-[#374151]'
+                                        isDark ? 'bg-white/5 text-[#CBD5E1]' : 'bg-[#F8FAFC] text-[#334155]'
                                       }`}
                                     >
                                       <strong>参考答案：</strong>
@@ -833,13 +833,13 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                               {dossier.reviewSchedule.map((st, i) => (
                                 <div
                                   key={i}
-                                  className={`p-3.5 rounded-xl border space-y-1.5 ${
-                                    isDark ? 'bg-[#151820] border-white/10' : 'bg-white border-[#E5E0D6]'
+                                  className={`p-3.5 rounded-lg border space-y-1.5 ${
+                                    isDark ? 'bg-[#111827] border-white/10' : 'bg-white border-[#E2E8F0]'
                                   }`}
                                 >
-                                  <div className="text-xs font-bold text-[#D94221]">{st.stage}</div>
+                                  <div className="text-xs font-bold text-[#0284C7]">{st.stage}</div>
                                   <div className="text-xs font-medium">{st.focus}</div>
-                                  <ul className="space-y-1 text-[11px] text-[#6B7280] dark:text-[#9CA3AF]">
+                                  <ul className="space-y-1 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                                     {st.checklist.map((c, ci) => (
                                       <li key={ci}>☐ {c}</li>
                                     ))}
@@ -854,32 +854,32 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                 ) : (
                   /* Cornell 3-Column Parallel Layout + Margin Annotation Rail */
                   <section className="space-y-3">
-                    <h3 className="text-base font-bold border-b border-[#E3DED5] dark:border-white/10 pb-2">
+                    <h3 className="text-base font-bold border-b border-[#E2E8F0] dark:border-white/10 pb-2">
                       多语双栏对照精排版与右侧康奈尔批注栏
                     </h3>
-                    <div className="overflow-x-auto rounded-xl border border-[#E5E0D6] dark:border-white/10">
+                    <div className="overflow-x-auto rounded-lg border border-[#E2E8F0] dark:border-white/10">
                       <table className="w-full text-xs text-left">
-                        <thead className={isDark ? 'bg-[#181B22]' : 'bg-[#F3EFE7]'}>
+                        <thead className={isDark ? 'bg-[#111827]' : 'bg-[#F1F5F9]'}>
                           <tr>
                             <th className="px-3 py-2.5 w-[36%]">原文精校</th>
                             <th className="px-3 py-2.5 w-[40%]">流畅译文</th>
                             <th className="px-3 py-2.5 w-[24%]">右侧批注栏</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#ECE8DF] dark:divide-white/10">
+                        <tbody className="divide-y divide-[#E2E8F0] dark:divide-white/10">
                           {dossier.cornellPairs.map((row, idx) => (
                             <tr
                               key={idx}
-                              className={row.isHighlight ? (isDark ? 'bg-[#D94221]/8' : 'bg-[#FDF7F4]') : ''}
+                              className={row.isHighlight ? (isDark ? 'bg-[#0284C7]/10' : 'bg-[#F0F9FF]') : ''}
                             >
                               <td
                                 className="px-3 py-3 align-top"
                                 dir={isRtlCode(row.sourceLanguage) ? 'rtl' : 'ltr'}
                               >
-                                <div className="text-[11px] text-[#7A818E] mb-1" dir="ltr">
+                                <div className="text-[11px] text-[#64748B] mb-1" dir="ltr">
                                   {row.speaker} · <span className="font-mono tabular-nums">{row.timestamp}</span>
                                 </div>
-                                <div className="leading-relaxed text-[#464D59] dark:text-[#B5BCC8]">
+                                <div className="leading-relaxed text-[#475569] dark:text-[#94A3B8]">
                                   {row.original}
                                 </div>
                               </td>
@@ -892,8 +892,8 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                               <td
                                 className={`px-3 py-3 align-top border-l ${
                                   isDark
-                                    ? 'bg-[#14171E] border-white/10 text-[#F4A28C]'
-                                    : 'bg-[#FBF9F4] border-[#ECE6DC] text-[#9E3820]'
+                                    ? 'bg-[#0F172A] border-white/10 text-[#7DD3FC]'
+                                    : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0369A1]'
                                 }`}
                               >
                                 {row.marginCue}

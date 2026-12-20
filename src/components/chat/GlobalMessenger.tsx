@@ -3742,7 +3742,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 window.dispatchEvent(new Event('online'));
                 void onRefreshConversations?.();
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--qi-bronze)] bg-[var(--qi-bronze-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--qi-bronze)] hover:opacity-90 cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--nh-signal)] hover:opacity-90 cursor-pointer shrink-0"
               title={lang === 'ar' ? 'إعادة الاتصال' : lang === 'en' ? 'Reconnect' : '点击立即恢复实时连接'}
             >
               <RefreshCw className="w-3 h-3" />

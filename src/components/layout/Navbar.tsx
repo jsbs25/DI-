@@ -22,8 +22,6 @@ import {
   KeyRound,
   Crown,
   Search,
-  Compass,
-  PlayCircle,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { SupportButton } from './SupportButton.tsx';
@@ -70,9 +68,6 @@ const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
   interpreter: { zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية' },
   aihub: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' },
   chat: { zh: '通讯中心', en: 'Messages', ar: 'التواصل' },
-  venus: { zh: '媒体空间', en: 'Media', ar: 'الوسائط' },
-  media: { zh: '媒体空间', en: 'Media', ar: 'الوسائط' },
-  research: { zh: '研究中心', en: 'Research', ar: 'البحث' },
   knowledge: { zh: '知识星图', en: 'Knowledge', ar: 'المعرفة' },
   browser: { zh: '浏览器', en: 'Browser', ar: 'المتصفح' },
   'one-search': { zh: '搜索中心', en: 'Search', ar: 'البحث' },
@@ -234,20 +229,11 @@ export const Navbar: React.FC<NavbarProps> = ({
     return null;
   }
 
-  // Boss 2026-12-01 更正：顶栏玻璃必须保留（不要去玻璃色），且玻璃要与朱砂融合。
-  // 顶部清晰靠状态栏跟主题+安全区统一解决，不靠改实色；顶栏恢复 i2-glass 玻璃，
-  // 朱砂融合由 .one-topbar 的朱砂微洗+朱砂发丝边实现（见 index.css）。粉色分支不变。
-  const headerSurface = pinkTheme
-    ? 'border-b border-slate-300/35 bg-[#5c1f3d]/95 text-slate-50'
-    : 'i2-glass border-b text-[var(--i2-text)]';
+  const headerSurface = 'border-b border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)]';
 
-  const navItemHover = pinkTheme
-    ? 'hover:bg-slate-300/[0.18] text-slate-50'
-    : 'hover:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]';
+  const navItemHover = 'hover:bg-[var(--nh-surface-muted)] text-[var(--nh-ink)]';
 
-  const subtleBorderBtn = pinkTheme
-    ? 'border-slate-300/35 bg-slate-400/18 text-slate-50 hover:bg-slate-400/28'
-    : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] hover:bg-[var(--i2-fill)]';
+  const subtleBorderBtn = 'border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] hover:border-[var(--nh-border-strong)]';
 
   return (
     <>
@@ -287,36 +273,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={() => onSelectTab('globe')}
                   className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${subtleBorderBtn}`}
-                  aria-label={lang === 'ar' ? 'العودة إلى الرئيسية ONE' : lang === 'en' ? 'Back to ONE Home' : '返回 ONE 主页'}
+                  aria-label={lang === 'ar' ? 'العودة إلى الرئيسية ONE' : lang === 'en' ? 'Back to ONE Hub' : '返回神经中枢'}
                 >
                   <ArrowLeft className="h-3.5 w-3.5 qi-flip-rtl shrink-0" />
                   <span className="hidden xs:inline sm:inline">
-                    {lang === 'ar' ? 'الرئيسية ONE' : lang === 'en' ? 'ONE Home' : '返回 ONE'}
+                    {lang === 'ar' ? 'المحور ONE' : lang === 'en' ? 'Neural Hub' : '返回中枢'}
                   </span>
                 </button>
               )}
-              <nav aria-label={lang === 'en' ? 'Quick portals' : '快捷直达'} className="hidden xl:flex items-center gap-1 ms-1">
-                <button
-                  type="button"
-                  onClick={() => onSelectTab('research')}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    currentTab === 'research' ? 'text-[var(--i2-brand)] bg-[var(--i2-brand-soft)]' : navItemHover
-                  }`}
-                >
-                  <Compass className="h-3.5 w-3.5 shrink-0" />
-                  <span>{lang === 'ar' ? 'البحث' : lang === 'en' ? 'Research' : '研究'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSelectTab('media')}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    currentTab === 'media' || currentTab === 'venus' ? 'text-[var(--i2-brand)] bg-[var(--i2-brand-soft)]' : navItemHover
-                  }`}
-                >
-                  <PlayCircle className="h-3.5 w-3.5 shrink-0" />
-                  <span>{lang === 'ar' ? 'الوسائط' : lang === 'en' ? 'Media' : '媒体'}</span>
-                </button>
-              </nav>
           </div>
 
           {/* Column 2 (Center): Live Clock/Weather Slot on Home; Crisp Title inside Sub-Modules */}
@@ -329,14 +293,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             ) : (
               <>
                 {SUBPAGE_TITLES[currentTab] && (
-                  <h1 className="qh-serif truncate max-w-[10rem] sm:max-w-[16rem] lg:max-w-[24rem] text-center text-[13.5px] sm:text-sm font-semibold tracking-tight text-[var(--i2-text)]">
+                  <h1 className="truncate max-w-[10rem] sm:max-w-[16rem] lg:max-w-[24rem] text-center text-[13.5px] sm:text-sm font-semibold tracking-tight text-[var(--nh-ink)]">
                     {lang === 'ar'
                       ? SUBPAGE_TITLES[currentTab].ar
                       : lang === 'en'
                         ? SUBPAGE_TITLES[currentTab].en
-                        : isWife002
-                          ? ({ library: '书库', 'arabic-learning': '语言中心', chat: '通讯中心', venus: '媒体空间', media: '媒体空间', research: '研究中心' } as Record<string, string>)[currentTab] || SUBPAGE_TITLES[currentTab].zh
-                          : SUBPAGE_TITLES[currentTab].zh}
+                        : SUBPAGE_TITLES[currentTab].zh}
                   </h1>
                 )}
               </>

@@ -222,7 +222,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, onOp
             <button
               type="button"
               onClick={() => setMainTab('flashcards')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--qi-bronze)] px-3 text-xs font-medium text-white transition hover:bg-[var(--qi-bronze-hover)] cursor-pointer whitespace-nowrap"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--nh-signal)] px-3 text-xs font-medium text-white transition hover:bg-[var(--nh-signal-strong)] cursor-pointer whitespace-nowrap"
             >
               <Layers className="h-3.5 w-3.5" />
               <span>{isZh ? '开始复习' : 'Review'}</span>
@@ -242,11 +242,11 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, onOp
                 onClick={() => setMainTab(item.id)}
                 className={`inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-xs transition cursor-pointer whitespace-nowrap -mb-px ${
                   active
-                    ? 'border-[var(--qi-bronze)] font-medium text-[color:var(--color-one-text)]'
+                    ? 'border-[var(--nh-signal)] font-medium text-[color:var(--color-one-text)]'
                     : 'border-transparent font-normal text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
                 }`}
               >
-                <Icon className={`h-3.5 w-3.5 ${active ? 'text-[var(--qi-bronze)]' : ''}`} />
+                <Icon className={`h-3.5 w-3.5 ${active ? 'text-[var(--nh-signal)]' : ''}`} />
                 <span>{item.label}</span>
               </button>
             );
@@ -274,11 +274,11 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, onOp
                       onClick={() => setMainTab(item.id)}
                       className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition cursor-pointer ${
                         active
-                          ? 'bg-[var(--color-one-surface)] font-medium text-[color:var(--color-one-text)] ring-1 ring-inset ring-[var(--color-one-border)]'
-                          : 'font-normal text-[color:var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)]/70 hover:text-[color:var(--color-one-text)]'
+                          ? 'bg-[var(--nh-signal-soft)] font-medium text-[var(--nh-signal)] ring-1 ring-inset ring-[var(--nh-signal-border)]'
+                          : 'font-normal text-[color:var(--color-one-text-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[color:var(--color-one-text)]'
                       }`}
                     >
-                      <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--qi-bronze)]' : ''}`} />
+                      <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--nh-signal)]' : ''}`} />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -301,11 +301,11 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, onOp
                       onClick={() => setMainTab(item.id)}
                       className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition cursor-pointer ${
                         active
-                          ? 'bg-[var(--color-one-surface)] font-medium text-[color:var(--color-one-text)] ring-1 ring-inset ring-[var(--color-one-border)]'
-                          : 'font-normal text-[color:var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)]/70 hover:text-[color:var(--color-one-text)]'
+                          ? 'bg-[var(--nh-signal-soft)] font-medium text-[var(--nh-signal)] ring-1 ring-inset ring-[var(--nh-signal-border)]'
+                          : 'font-normal text-[color:var(--color-one-text-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[color:var(--color-one-text)]'
                       }`}
                     >
-                      <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--qi-bronze)]' : ''}`} />
+                      <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--nh-signal)]' : ''}`} />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );

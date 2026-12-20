@@ -875,17 +875,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const micScale = isRecording && !isPaused ? 1 + Math.min(0.22, audioLevel * 1.1) : 1;
 
   return (
-    <div
-      className={`h-full w-full flex flex-col overflow-hidden select-none transition-colors duration-200 ${
-        isDark ? 'bg-[#0E0F12] text-[#F2F3F5]' : 'bg-[#F6F5F1] text-[#1B1E23]'
-      }`}
-    >
-      {/* Top Bar: Strict 3-Zone Contract (Back + Brand | 3 Direct Modes | History + Settings) */}
-      <header
-        className={`h-14 px-3 sm:px-6 border-b flex items-center justify-between gap-3 sm:gap-6 shrink-0 ${
-          isDark ? 'border-white/10 bg-[#121419]' : 'border-[#E4DFD6] bg-white/95'
-        }`}
-      >
+    <div className="h-full w-full flex flex-col overflow-hidden select-none bg-[var(--nh-canvas)] text-[var(--nh-ink)] transition-colors duration-200">
+      {/* Top Bar: Precision Cold-White Neural Relay Header */}
+      <header className="h-14 px-3 sm:px-6 border-b border-[var(--nh-border)] bg-[var(--nh-surface)] flex items-center justify-between gap-3 sm:gap-6 shrink-0">
         {/* Zone 1: Back + Clean Single-Line Wordmark */}
         <div className="flex items-center gap-2 shrink-0">
           {onNavigateHome && (
@@ -893,24 +885,20 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               type="button"
               onClick={onNavigateHome}
               aria-label="返回主页"
-              className={`min-h-[40px] min-w-[40px] rounded-xl inline-flex items-center justify-center transition-colors ${
-                isDark ? 'hover:bg-white/8 text-[#CBD5E1]' : 'hover:bg-black/5 text-[#374151]'
-              }`}
+              className="min-h-[38px] min-w-[38px] rounded-lg inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
           )}
-          <span className="text-base font-bold tracking-tight whitespace-nowrap shrink-0">
-            独一智声
+          <span className="text-[14px] font-semibold tracking-tight text-[var(--nh-ink)] whitespace-nowrap shrink-0">
+            实时翻译 · 声学中枢
           </span>
         </div>
 
-        {/* Zone 2: Only 3 Core Focused Modes */}
+        {/* Zone 2: 3 Core Focused Modes */}
         <nav
           aria-label="翻译核心模式"
-          className={`flex items-center gap-1 p-1 rounded-xl shrink-0 ${
-            isDark ? 'bg-white/8' : 'bg-[#EFECE5]'
-          }`}
+          className="flex items-center gap-1 p-1 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] shrink-0"
         >
           {MODE_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -920,14 +908,10 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => handleSwitchMode(item.id)}
-                className={`min-h-[36px] px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[32px] px-3 sm:px-4 py-1 rounded-md text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? isDark
-                      ? 'bg-[#D94221] text-white'
-                      : 'bg-white text-[#1B1E23] '
-                    : isDark
-                      ? 'text-[#9CA3AF] hover:text-white'
-                      : 'text-[#5C6370] hover:text-[#1B1E23]'
+                    ? 'bg-[var(--nh-signal)] text-white'
+                    : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -949,12 +933,10 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             }}
             aria-label="耳机输出模式"
             title="耳机输出模式"
-            className={`min-h-[40px] px-2.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
               earbudMode
-                ? 'bg-[var(--qi-bronze)] text-white'
-                : isDark
-                  ? 'hover:bg-white/8 text-[#D1D5DB]'
-                  : 'hover:bg-black/5 text-[#374151]'
+                ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-white'
+                : 'border-transparent text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
             }`}
           >
             <Headphones className="w-4 h-4" />
@@ -964,9 +946,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             type="button"
             onClick={openHistoryDrawer}
             aria-label="历史归档与 PDF 讲义"
-            className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-              isDark ? 'hover:bg-white/8 text-[#D1D5DB]' : 'hover:bg-black/5 text-[#374151]'
-            }`}
+            className="min-h-[36px] px-2.5 sm:px-3 rounded-lg text-xs font-medium text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
           >
             <History className="w-4 h-4" />
             <span className="hidden sm:inline">归档</span>
@@ -975,25 +955,17 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             type="button"
             onClick={() => setSettingsOpen(true)}
             aria-label="引擎与语音偏好"
-            className={`min-h-[40px] min-w-[40px] rounded-xl inline-flex items-center justify-center transition-colors ${
-              isDark ? 'hover:bg-white/8 text-[#D1D5DB]' : 'hover:bg-black/5 text-[#374151]'
-            }`}
+            className="min-h-[36px] min-w-[36px] rounded-lg inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* ONE 3.0 Streaming Dialect & Real Latency Strip */}
-      <div
-        className={`flex flex-wrap items-center justify-between gap-2 px-3 sm:px-6 py-1.5 border-b text-[11px] shrink-0 ${
-          isDark
-            ? 'border-white/10 bg-[#141312] text-[#A8A29A]'
-            : 'border-[var(--qi-border)] bg-[var(--qi-surface-warm)] text-[var(--qi-ink-muted)]'
-        }`}
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium text-[var(--qi-ink)]">阿语口音</span>
+      {/* Neural Acoustic Telemetry & Dialect Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-6 py-1.5 border-b border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[11px] text-[var(--nh-ink-muted)] shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-medium text-[var(--nh-ink)] mr-1">阿语口音</span>
           {(
             [
               { id: 'msa', label: '标准阿语 MSA' },
@@ -1007,20 +979,27 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               onClick={() => setArabicDialect(d.id)}
               className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
                 arabicDialect === d.id
-                  ? 'bg-[var(--qi-bronze)] text-white'
-                  : 'hover:text-[var(--qi-ink)]'
+                  ? 'bg-[var(--nh-signal-soft)] text-[var(--nh-signal)] border border-[var(--nh-signal-border)]'
+                  : 'border border-transparent hover:text-[var(--nh-ink)]'
               }`}
             >
               {d.label}
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2 qi-tabular font-mono">
-          <span>V3 VAD 流式分块</span>
+        <div className="flex items-center gap-2 nh-mono">
+          {isRecording && !isPaused && (
+            <span className="inline-flex items-center gap-1 text-[var(--nh-signal)] font-medium">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--nh-signal)]" />
+              LIVE · {formatMmSs(elapsedSec * 1000)}
+            </span>
+          )}
+          {isRecording && !isPaused && <span aria-hidden="true">·</span>}
+          <span>VAD 流式分块</span>
           {firstPartialMs !== null && (
             <>
               <span aria-hidden="true">·</span>
-              <span className="text-[var(--qi-bronze)]">首词 {firstPartialMs}ms</span>
+              <span className="text-[var(--nh-signal)]">首词 {firstPartialMs}ms</span>
             </>
           )}
         </div>
@@ -1066,37 +1045,42 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           isDark={isDark}
         />
       ) : (
-        /* Mode 1: Real-Time Simultaneous Translation — Centered Large Bilingual Subtitles */
-        <main ref={realtimeScrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-6 select-text">
+        /* Mode 1: Real-Time Simultaneous Translation — Cold-White Acoustic Relay */
+        <main
+          ref={realtimeScrollRef}
+          className={`flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-6 select-text ${
+            realtimeItems.length === 0 ? 'nh-grid-surface' : ''
+          }`}
+        >
           <div className="max-w-3xl mx-auto">
             {realtimeItems.length === 0 ? (
               <div className="py-16 sm:py-24 text-center space-y-4">
-                <div className="text-xs font-semibold tracking-wider text-[#D94221]">
-                  全球多语种全自动同声传译
+                <div className="nh-mono text-xs font-medium tracking-[0.14em] uppercase text-[var(--nh-signal)]">
+                  ACOUSTIC NEURAL RELAY · 实时同声传译
                 </div>
-                <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-balance leading-tight">
+                <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--nh-ink)] text-balance leading-tight">
                   开口即听懂，语义即同传
                 </h1>
-                <p className="text-sm sm:text-base text-[#5C6370] dark:text-[#9CA3AF] max-w-xl mx-auto leading-relaxed">
-                  自动辨识中、英、日、韩、法、西、俄、阿等全球多语种。毫秒级稳态防抖字幕叠加语义断句自然语音播报，零额外付费门槛。
+                <p className="text-sm text-[var(--nh-ink-muted)] max-w-xl mx-auto leading-relaxed">
+                  自动辨识中、英、阿、日、韩、法、西、俄等多语种。毫秒级稳态防抖字幕叠加语义断句自然语音播报。
                 </p>
                 {statusMessage && (
-                  <p className="text-xs text-[#D94221] pt-1">{statusMessage}</p>
+                  <p className="text-xs text-[var(--nh-signal)] pt-1">{statusMessage}</p>
                 )}
               </div>
             ) : (
-              <div className="divide-y divide-[#E8E4DC] dark:divide-white/8">
+              <div className="divide-y divide-[var(--nh-border)]">
                 {realtimeItems.map((seg) => {
                   const isPartial = seg.status === 'partial';
                   return (
                     <article key={seg.id} className="py-6 first:pt-1">
-                      <div className="flex items-center justify-between gap-3 mb-2 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                      <div className="flex items-center justify-between gap-3 mb-2 text-xs text-[var(--nh-ink-muted)]">
                         <div className="flex items-center gap-2">
                           <span>{findLangLabel(seg.sourceLanguage)}</span>
                           <span aria-hidden="true">→</span>
-                          <span>{findLangLabel(seg.targetLanguage)}</span>
+                          <span className="text-[var(--nh-signal)] font-medium">{findLangLabel(seg.targetLanguage)}</span>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums">{formatMmSs(seg.startMs)}</span>
+                          <span className="nh-mono">{formatMmSs(seg.startMs)}</span>
                         </div>
                         {!isPartial && (
                           <div className="flex items-center gap-1">
@@ -1121,7 +1105,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                                 });
                                 oneToast('已同步到语言中心学习词库');
                               }}
-                              className="p-1.5 rounded-md text-[#8C93A0] hover:text-[var(--qi-bronze)] transition-colors"
+                              className="p-1.5 rounded-md text-[var(--nh-ink-subtle)] hover:text-[var(--nh-signal)] transition-colors cursor-pointer"
                               aria-label="收入语言中心词库"
                               title="收入语言中心词库"
                             >
@@ -1130,7 +1114,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                             <button
                               type="button"
                               onClick={() => handleSpeakSegment(seg)}
-                              className="p-1.5 rounded-md text-[#8C93A0] hover:text-[#1B1E23] dark:hover:text-white transition-colors"
+                              className="p-1.5 rounded-md text-[var(--nh-ink-subtle)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
                               aria-label="播报该段译文"
                             >
                               <Volume2 className="w-4 h-4" />
@@ -1141,24 +1125,24 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
 
                       <p
                         dir={isRtlCode(seg.sourceLanguage) ? 'rtl' : 'ltr'}
-                        className="text-base sm:text-lg leading-relaxed text-[#5A6270] dark:text-[#9CA3AF] mb-2"
+                        className="text-base sm:text-lg leading-relaxed text-[var(--nh-ink-muted)] mb-2"
                       >
                         {seg.sourceText}
                       </p>
 
                       <p
                         dir={isRtlCode(seg.targetLanguage) ? 'rtl' : 'ltr'}
-                        className="text-2xl sm:text-3xl font-bold leading-snug tracking-tight"
+                        className="text-2xl sm:text-3xl font-semibold leading-snug tracking-tight text-[var(--nh-ink)]"
                       >
                         {isPartial && seg.stablePrefix ? (
                           <>
                             <span>{seg.stablePrefix}</span>
-                            <span className="text-[#8B929E] dark:text-[#6B7280] font-normal">
+                            <span className="text-[var(--nh-ink-subtle)] font-normal">
                               {seg.draftSuffix}
                             </span>
                           </>
                         ) : (
-                          <span className={isPartial ? 'text-[#737A87] dark:text-[#9CA3AF]' : ''}>
+                          <span className={isPartial ? 'text-[var(--nh-ink-muted)]' : ''}>
                             {seg.translatedText || '正在同步语义译出…'}
                           </span>
                         )}
@@ -1176,25 +1160,19 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
       {textOpen && (
         <form
           onSubmit={handleTranslateText}
-          className={`px-4 sm:px-6 py-2.5 border-t flex items-center gap-2 shrink-0 ${
-            isDark ? 'border-white/10 bg-[#14171E]' : 'border-[#E4DFD6] bg-white'
-          }`}
+          className="px-4 sm:px-6 py-2.5 border-t border-[var(--nh-border)] bg-[var(--nh-surface)] flex items-center gap-2 shrink-0"
         >
           <input
             type="text"
             value={textDraft}
             onChange={(e) => setTextDraft(e.target.value)}
             placeholder="直接输入任意语言句子，自动识别并同步语义译出与播报…"
-            className={`flex-1 min-w-0 px-3.5 py-2 text-sm rounded-xl border outline-none ${
-              isDark
-                ? 'bg-[#1C2029] border-white/12 text-white focus:border-[#D94221]'
-                : 'bg-[#FAF9F6] border-[#DDD7CD] text-[#1B1E23] focus:border-[#D94221]'
-            }`}
+            className="flex-1 min-w-0 px-3.5 py-2 text-sm rounded-lg border border-[var(--nh-border-strong)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:border-[var(--nh-signal)] focus:bg-[var(--nh-surface)] outline-none"
           />
           <button
             type="submit"
             disabled={textBusy || !textDraft.trim()}
-            className="min-h-[40px] px-4 rounded-xl bg-[#D94221] hover:bg-[#C23819] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0"
+            className="min-h-[38px] px-4 rounded-lg bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0 cursor-pointer transition-colors"
           >
             {textBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             速译
@@ -1202,12 +1180,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         </form>
       )}
 
-      {/* Compact Ergonomic Bottom Control Dock (Thumb-Zone Optimized, <=15% height) */}
-      <footer
-        className={`px-3 sm:px-6 py-3 border-t shrink-0 ${
-          isDark ? 'border-white/10 bg-[#121419]' : 'border-[#E4DFD6] bg-white'
-        }`}
-      >
+      {/* Compact Ergonomic Bottom Control Dock */}
+      <footer className="px-3 sm:px-6 py-3 border-t border-[var(--nh-border)] bg-[var(--nh-surface)] shrink-0">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
           {/* Left: Global Language Pair Selector */}
           <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
@@ -1217,11 +1191,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               onChange={(e) =>
                 coreMode === 'call' ? setCallCounterpartLang(e.target.value) : setSourceLang(e.target.value)
               }
-              className={`min-h-[40px] max-w-[126px] sm:max-w-[164px] px-2.5 py-1.5 rounded-xl border text-xs font-medium outline-none truncate ${
-                isDark
-                  ? 'bg-[#1A1D24] border-white/12 text-white'
-                  : 'bg-[#FAF9F6] border-[#DDD7CD] text-[#1B1E23]'
-              }`}
+              className="min-h-[38px] max-w-[126px] sm:max-w-[164px] px-2.5 py-1.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] text-xs font-medium outline-none focus:border-[var(--nh-signal)] truncate"
             >
               {(coreMode === 'call' ? TARGET_LANGUAGES : GLOBAL_LANGUAGES).map((l) => (
                 <option key={l.code} value={l.code}>
@@ -1234,9 +1204,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               type="button"
               onClick={handleSwapLanguages}
               aria-label="互换语言方向"
-              className={`min-h-[40px] min-w-[36px] rounded-xl inline-flex items-center justify-center transition-colors ${
-                isDark ? 'hover:bg-white/8 text-[#9CA3AF]' : 'hover:bg-black/5 text-[#5C6370]'
-              }`}
+              className="min-h-[38px] min-w-[34px] rounded-lg inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
             >
               <ArrowLeftRight className="w-3.5 h-3.5" />
             </button>
@@ -1245,11 +1213,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               aria-label="目标输出语言"
               value={targetLang}
               onChange={(e) => setTargetLang(e.target.value)}
-              className={`min-h-[40px] max-w-[104px] sm:max-w-[138px] px-2.5 py-1.5 rounded-xl border text-xs font-medium outline-none truncate ${
-                isDark
-                  ? 'bg-[#1A1D24] border-white/12 text-white'
-                  : 'bg-[#FAF9F6] border-[#DDD7CD] text-[#1B1E23]'
-              }`}
+              className="min-h-[38px] max-w-[104px] sm:max-w-[138px] px-2.5 py-1.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] text-xs font-medium outline-none focus:border-[var(--nh-signal)] truncate"
             >
               {TARGET_LANGUAGES.map((l) => (
                 <option key={l.code} value={l.code}>
@@ -1259,18 +1223,14 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             </select>
           </div>
 
-          {/* Center: Tactile Cinnabar Seal Primary Mic / Call Control */}
+          {/* Center: Precision Cold-Blue Acoustic Capture Control */}
           <div className="flex items-center gap-2 shrink-0">
             {isRecording && (
               <button
                 type="button"
                 onClick={handleTogglePause}
                 aria-label={isPaused ? '继续拾音' : '暂停拾音'}
-                className={`min-h-[44px] min-w-[44px] rounded-full border inline-flex items-center justify-center transition-colors ${
-                  isDark
-                    ? 'border-white/15 bg-[#1A1D24] text-white hover:bg-white/10'
-                    : 'border-[#DDD7CD] bg-[#FAF9F6] text-[#1B1E23] hover:bg-[#EFECE5]'
-                }`}
+                className="min-h-[42px] min-w-[42px] rounded-lg border border-[var(--nh-border-strong)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] hover:border-[var(--nh-signal-border)] inline-flex items-center justify-center transition-colors cursor-pointer"
               >
                 {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
               </button>
@@ -1280,7 +1240,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               {isRecording && !isPaused && (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-0 rounded-full bg-[#D94221]/25 transition-transform duration-150 pointer-events-none"
+                  className="absolute inset-0 rounded-xl bg-[var(--nh-signal)]/20 transition-transform duration-150 pointer-events-none"
                   style={{ transform: `scale(${micScale})` }}
                 />
               )}
@@ -1288,10 +1248,10 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 type="button"
                 onClick={handleStartSession}
                 aria-label={isRecording ? '停止同声传译' : '开始同声传译'}
-                className={`relative min-h-[48px] px-5 sm:px-6 rounded-full text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-2 transition-transform active:scale-[0.97] whitespace-nowrap ${
+                className={`relative min-h-[44px] px-5 sm:px-6 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors active:scale-[0.98] whitespace-nowrap cursor-pointer ${
                   isRecording
-                    ? 'bg-[#1B1E23] dark:bg-white dark:text-[#111318]'
-                    : 'bg-[#D94221] hover:bg-[#C23819]'
+                    ? 'bg-[var(--nh-ink)] text-[var(--nh-surface)]'
+                    : 'bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white'
                 }`}
               >
                 {engineStatus === 'connecting' ? (
@@ -1301,7 +1261,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 ) : (
                   <Mic className="w-4 h-4" />
                 )}
-                <span>
+                <span className={isRecording ? 'nh-mono' : undefined}>
                   {engineStatus === 'connecting'
                     ? '连接中…'
                     : isRecording
@@ -1323,12 +1283,10 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               onClick={() => setAutoSpeak((v) => !v)}
               aria-label={autoSpeak ? '关闭自动同声播报' : '开启自动同声播报'}
               title={autoSpeak ? '同声语音播报已开启' : '当前静默字幕模式'}
-              className={`min-h-[40px] min-w-[40px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-medium transition-colors ${
+              className={`min-h-[38px] min-w-[38px] px-2.5 rounded-lg border inline-flex items-center justify-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
                 autoSpeak
-                  ? 'border-[#D94221]/45 text-[#C83E21] dark:text-[#F49A83]'
-                  : isDark
-                    ? 'border-white/12 text-[#8C93A0]'
-                    : 'border-[#DDD7CD] text-[#6B7280]'
+                  ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                  : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
               }`}
             >
               {autoSpeak ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
@@ -1339,12 +1297,10 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               type="button"
               onClick={() => setTextOpen((v) => !v)}
               aria-label="展开文字速译输入"
-              className={`min-h-[40px] min-w-[40px] rounded-xl border inline-flex items-center justify-center transition-colors ${
+              className={`min-h-[38px] min-w-[38px] rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
                 textOpen
-                  ? 'border-[#D94221] text-[#D94221]'
-                  : isDark
-                    ? 'border-white/12 text-[#9CA3AF] hover:text-white'
-                    : 'border-[#DDD7CD] text-[#5C6370] hover:text-[#1B1E23]'
+                  ? 'border-[var(--nh-signal)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                  : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
               }`}
             >
               <Keyboard className="w-4 h-4" />
@@ -1355,13 +1311,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 type="button"
                 onClick={() => setDossierOpen(true)}
                 aria-label="整理为 PDF 手册"
-                className={`min-h-[40px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                  isDark
-                    ? 'border-white/15 hover:bg-white/8 text-white'
-                    : 'border-[#DDD7CD] hover:bg-black/5 text-[#1B1E23]'
-                }`}
+                className="min-h-[38px] px-3 rounded-lg border border-[var(--nh-border)] hover:border-[var(--nh-signal-border)] text-[var(--nh-ink)] text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <FileText className="w-3.5 h-3.5 text-[#D94221]" />
+                <FileText className="w-3.5 h-3.5 text-[var(--nh-signal)]" />
                 <span className="hidden sm:inline">生成 PDF</span>
               </button>
             )}
@@ -1377,23 +1329,21 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-sm h-full border-l p-5 overflow-y-auto space-y-6 ${
-              isDark ? 'bg-[#121419] border-white/10 text-white' : 'bg-white border-[#E4DFD6] text-[#1B1E23]'
-            }`}
+            className="w-full max-w-sm h-full border-l border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)] p-5 overflow-y-auto space-y-6"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold">独一智声引擎与偏好</h2>
+              <h2 className="text-base font-semibold">声学翻译引擎与偏好</h2>
               <button
                 type="button"
                 onClick={() => setSettingsOpen(false)}
-                className="min-h-[36px] min-w-[36px] rounded-lg inline-flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+                className="min-h-[34px] min-w-[34px] rounded-lg inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="space-y-3">
-              <div className="text-xs font-semibold text-[#6B7280] dark:text-[#9CA3AF]">同声播报语速</div>
+              <div className="text-xs font-medium text-[var(--nh-ink-muted)]">同声播报语速</div>
               <div className="grid grid-cols-3 gap-2">
                 {[
                   { label: '自然 1.0x', rate: 1.0 },
@@ -1404,12 +1354,10 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     key={opt.rate}
                     type="button"
                     onClick={() => setPlaybackRate(opt.rate)}
-                    className={`min-h-[40px] rounded-xl border text-xs font-medium transition-colors ${
+                    className={`min-h-[38px] rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                       playbackRate === opt.rate
-                        ? 'border-[#D94221] bg-[#D94221]/10 text-[#C83E21] dark:text-[#F49A83]'
-                        : isDark
-                          ? 'border-white/12'
-                          : 'border-[#E2DDD4]'
+                        ? 'border-[var(--nh-signal)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                        : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
                     }`}
                   >
                     {opt.label}
@@ -1419,7 +1367,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             </div>
 
             <div className="space-y-3">
-              <div className="text-xs font-semibold text-[#6B7280] dark:text-[#9CA3AF]">翻译风格</div>
+              <div className="text-xs font-medium text-[var(--nh-ink-muted)]">翻译风格</div>
               <div className="grid grid-cols-3 gap-2">
                 {[
                   { id: 'natural' as const, label: '地道自然' },
@@ -1430,12 +1378,10 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => setTone(opt.id)}
-                    className={`min-h-[40px] rounded-xl border text-xs font-medium transition-colors ${
+                    className={`min-h-[38px] rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                       tone === opt.id
-                        ? 'border-[#D94221] bg-[#D94221]/10 text-[#C83E21] dark:text-[#F49A83]'
-                        : isDark
-                          ? 'border-white/12'
-                          : 'border-[#E2DDD4]'
+                        ? 'border-[var(--nh-signal)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                        : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
                     }`}
                   >
                     {opt.label}
@@ -1448,13 +1394,13 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
                 <span>
                   <span className="block text-sm font-medium">大教室/远场降噪增益</span>
-                  <span className="block text-xs text-[#6B7280]">高通滤波与柔声增益，防止后排听不清</span>
+                  <span className="block text-xs text-[var(--nh-ink-muted)]">高通滤波与柔声增益，防止后排听不清</span>
                 </span>
                 <input
                   type="checkbox"
                   checked={noisyRoomMode}
                   onChange={(e) => setNoisyRoomMode(e.target.checked)}
-                  className="w-4 h-4 accent-[#D94221]"
+                  className="w-4 h-4 accent-[var(--nh-signal)]"
                 />
               </label>
 
@@ -1462,22 +1408,20 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 <button
                   type="button"
                   onClick={onToggleTheme}
-                  className={`w-full min-h-[42px] px-3.5 rounded-xl border text-xs font-medium flex items-center justify-between ${
-                    isDark ? 'border-white/12 hover:bg-white/5' : 'border-[#E2DDD4] hover:bg-black/5'
-                  }`}
+                  className="w-full min-h-[40px] px-3.5 rounded-lg border border-[var(--nh-border)] hover:border-[var(--nh-border-strong)] text-xs font-medium flex items-center justify-between cursor-pointer"
                 >
                   <span>界面外观主题</span>
-                  <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 text-[var(--nh-signal)]">
                     {isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
-                    {isDark ? '黑曜石暗夜' : '陶瓷纸白'}
+                    {isDark ? '深灰科研' : '冷白科研'}
                   </span>
                 </button>
               )}
             </div>
 
             {engineInfo && (
-              <div className="pt-4 border-t border-[#E8E4DC] dark:border-white/10 space-y-2 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-                <div className="font-semibold text-[#1B1E23] dark:text-white">当前自主免费/自有引擎池</div>
+              <div className="pt-4 border-t border-[var(--nh-border)] space-y-2 text-xs text-[var(--nh-ink-muted)]">
+                <div className="font-semibold text-[var(--nh-ink)]">当前自主引擎通道</div>
                 <div>双速融合：毫秒流式字幕 + 语义断句播报</div>
                 <div>原生实时听译通道：{engineInfo.geminiReady ? '已就绪' : '按需降级'}</div>
                 <div>
@@ -1498,38 +1442,36 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md h-full border-l p-5 overflow-y-auto space-y-4 ${
-              isDark ? 'bg-[#121419] border-white/10 text-white' : 'bg-white border-[#E4DFD6] text-[#1B1E23]'
-            }`}
+            className="w-full max-w-md h-full border-l border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)] p-5 overflow-y-auto space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold">历史会话与讲义归档</h2>
+              <h2 className="text-base font-semibold">历史会话与讲义归档</h2>
               <button
                 type="button"
                 onClick={() => setHistoryOpen(false)}
-                className="min-h-[36px] min-w-[36px] rounded-lg inline-flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+                className="min-h-[34px] min-w-[34px] rounded-lg inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {historyLoading ? (
-              <div className="py-12 text-center text-xs text-[#6B7280]">正在读取历史归档…</div>
+              <div className="py-12 text-center text-xs text-[var(--nh-ink-muted)]">正在读取历史归档…</div>
             ) : archivedSessions.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[#6B7280]">
+              <div className="py-12 text-center text-xs text-[var(--nh-ink-muted)]">
                 暂无已保存的翻译会话，开始录制后将自动归档在此，随时可重新生成出版级 PDF 讲义。
               </div>
             ) : (
-              <div className="divide-y divide-[#ECE8DF] dark:divide-white/10">
+              <div className="divide-y divide-[var(--nh-border)]">
                 {archivedSessions.map((arch) => (
                   <button
                     key={arch.id}
                     type="button"
                     onClick={() => loadArchivedSession(arch)}
-                    className="w-full text-left py-3.5 hover:bg-black/3 dark:hover:bg-white/4 px-2 -mx-2 rounded-lg transition-colors"
+                    className="w-full text-left py-3.5 hover:bg-[var(--nh-surface-muted)] px-2 -mx-2 rounded-lg transition-colors cursor-pointer"
                   >
                     <div className="text-sm font-semibold truncate">{arch.title || '未命名会话'}</div>
-                    <div className="mt-1 text-xs text-[#6B7280] dark:text-[#9CA3AF] flex items-center gap-2">
+                    <div className="mt-1 text-xs text-[var(--nh-ink-muted)] flex items-center gap-2">
                       <span>
                         {arch.mode === 'classroom'
                           ? '大学课堂'
@@ -1540,7 +1482,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                               : '实时翻译'}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums">{formatMmSs((arch.durationSec || 0) * 1000)}</span>
+                      <span className="nh-mono">{formatMmSs((arch.durationSec || 0) * 1000)}</span>
                       <span aria-hidden="true">·</span>
                       <span>{new Date(arch.createdAt).toLocaleDateString('zh-CN')}</span>
                     </div>

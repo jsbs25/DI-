@@ -34,19 +34,17 @@
   --color-text-secondary: rgba(245, 243, 238, 0.72);
   --color-status-ok: #7fa372;
 
-  /* Quiet Heritage palette remap — legacy cool utility classes (sky/cyan/blue/
-     indigo/violet/purple/teal/slate/zinc/emerald) resolve to warm scales:
-     cinnabar / mineral ochre / warm stone / moss. No component renames needed. */
-  --color-sky-50: #f4f6f9; --color-sky-100: #e8ebef; --color-sky-200: #d9dee6; --color-sky-300: #c6ccd5; --color-sky-400: #aab1bc; --color-sky-500: #8d95a1; --color-sky-600: #565d68; --color-sky-700: #3a3f47; --color-sky-800: #2b2b2e; --color-sky-900: #17171a; --color-sky-950: #0e0e10;
-  --color-cyan-50: #f6f7f9; --color-cyan-100: #eceef1; --color-cyan-200: #dde1e7; --color-cyan-300: #ccd2db; --color-cyan-400: #b4bbc4; --color-cyan-500: #99a1ac; --color-cyan-600: #7e8691; --color-cyan-700: #5d646e; --color-cyan-800: #43484f; --color-cyan-900: #2b2b2e; --color-cyan-950: #17171a;
-  --color-blue-50: #f7f2e8; --color-blue-100: #ede6d6; --color-blue-200: #ddd3bc; --color-blue-300: #c4b998; --color-blue-400: #a79b7c; --color-blue-500: #8a8172; --color-blue-600: #6e6552; --color-blue-700: #57503f; --color-blue-800: #403a2e; --color-blue-900: #2b2620; --color-blue-950: #171410;
-  --color-indigo-50: #f4f6f9; --color-indigo-100: #e8ebef; --color-indigo-200: #d9dee6; --color-indigo-300: #c6ccd5; --color-indigo-400: #aab1bc; --color-indigo-500: #8d95a1; --color-indigo-600: #565d68; --color-indigo-700: #3a3f47; --color-indigo-800: #2b2b2e; --color-indigo-900: #17171a; --color-indigo-950: #0e0e10;
-  --color-violet-50: #f4f6f9; --color-violet-100: #e8ebef; --color-violet-200: #d9dee6; --color-violet-300: #c6ccd5; --color-violet-400: #aab1bc; --color-violet-500: #8d95a1; --color-violet-600: #565d68; --color-violet-700: #3a3f47; --color-violet-800: #2b2b2e; --color-violet-900: #17171a; --color-violet-950: #0e0e10;
-  --color-purple-50: #f4f6f9; --color-purple-100: #e8ebef; --color-purple-200: #d9dee6; --color-purple-300: #c6ccd5; --color-purple-400: #aab1bc; --color-purple-500: #8d95a1; --color-purple-600: #565d68; --color-purple-700: #3a3f47; --color-purple-800: #2b2b2e; --color-purple-900: #17171a; --color-purple-950: #0e0e10;
-  --color-slate-50: #f4f6f9; --color-slate-100: #e8ebef; --color-slate-200: #d9dee6; --color-slate-300: #c6ccd5; --color-slate-400: #aab1bc; --color-slate-500: #8d95a1; --color-slate-600: #565d68; --color-slate-700: #3a3f47; --color-slate-800: #2b2b2e; --color-slate-900: #17171a; --color-slate-950: #0e0e10;
-  --color-zinc-50: #f4f6f9; --color-zinc-100: #e8ebef; --color-zinc-200: #d9dee6; --color-zinc-300: #c6ccd5; --color-zinc-400: #aab1bc; --color-zinc-500: #8d95a1; --color-zinc-600: #565d68; --color-zinc-700: #3a3f47; --color-zinc-800: #2b2b2e; --color-zinc-900: #17171a; --color-zinc-950: #0e0e10;
-  --color-teal-50: #f2f5ee; --color-teal-100: #e2ead8; --color-teal-200: #c4d4b2; --color-teal-300: #a3bc8c; --color-teal-400: #7fa372; --color-teal-500: #62855a; --color-teal-600: #4a6741; --color-teal-700: #3b5234; --color-teal-800: #2e4029; --color-teal-900: #212e1e; --color-teal-950: #121a10;
-  --color-emerald-50: #f2f5ee; --color-emerald-100: #e2ead8; --color-emerald-200: #c4d4b2; --color-emerald-300: #a3bc8c; --color-emerald-400: #7fa372; --color-emerald-500: #62855a; --color-emerald-600: #4a6741; --color-emerald-700: #3b5234; --color-emerald-800: #2e4029; --color-emerald-900: #212e1e; --color-emerald-950: #121a10;
+  /* ONE Precision Cold-White Scientific Neural Hub palette scales */
+  --color-sky-50: #f0f9ff; --color-sky-100: #e0f2fe; --color-sky-200: #bae6fd; --color-sky-300: #7dd3fc; --color-sky-400: #38bdf8; --color-sky-500: #0ea5e9; --color-sky-600: #0284c7; --color-sky-700: #0369a1; --color-sky-800: #075985; --color-sky-900: #0c4a6e; --color-sky-950: #082f49;
+  --color-cyan-50: #ecfeff; --color-cyan-100: #cffafe; --color-cyan-200: #a5f3fc; --color-cyan-300: #67e8f9; --color-cyan-400: #22d3ee; --color-cyan-500: #06b6d4; --color-cyan-600: #0891b2; --color-cyan-700: #0e7490; --color-cyan-800: #155e75; --color-cyan-900: #164e63; --color-cyan-950: #083344;
+  --color-blue-50: #eff6ff; --color-blue-100: #dbeafe; --color-blue-200: #bfdbfe; --color-blue-300: #93c5fd; --color-blue-400: #60a5fa; --color-blue-500: #3b82f6; --color-blue-600: #2563eb; --color-blue-700: #1d4ed8; --color-blue-800: #1e40af; --color-blue-900: #1e3a8a; --color-blue-950: #172554;
+  --color-indigo-50: #f0f9ff; --color-indigo-100: #e0f2fe; --color-indigo-200: #bae6fd; --color-indigo-300: #7dd3fc; --color-indigo-400: #38bdf8; --color-indigo-500: #0ea5e9; --color-indigo-600: #0284c7; --color-indigo-700: #0369a1; --color-indigo-800: #075985; --color-indigo-900: #0c4a6e; --color-indigo-950: #082f49;
+  --color-violet-50: #f8fafc; --color-violet-100: #f1f5f9; --color-violet-200: #e2e8f0; --color-violet-300: #cbd5e1; --color-violet-400: #94a3b8; --color-violet-500: #64748b; --color-violet-600: #475569; --color-violet-700: #334155; --color-violet-800: #1e293b; --color-violet-900: #0f172a; --color-violet-950: #020617;
+  --color-purple-50: #f8fafc; --color-purple-100: #f1f5f9; --color-purple-200: #e2e8f0; --color-purple-300: #cbd5e1; --color-purple-400: #94a3b8; --color-purple-500: #64748b; --color-purple-600: #475569; --color-purple-700: #334155; --color-purple-800: #1e293b; --color-purple-900: #0f172a; --color-purple-950: #020617;
+  --color-slate-50: #f8fafc; --color-slate-100: #f1f5f9; --color-slate-200: #e2e8f0; --color-slate-300: #cbd5e1; --color-slate-400: #94a3b8; --color-slate-500: #64748b; --color-slate-600: #475569; --color-slate-700: #334155; --color-slate-800: #1e293b; --color-slate-900: #0f172a; --color-slate-950: #020617;
+  --color-zinc-50: #f8fafc; --color-zinc-100: #f1f5f9; --color-zinc-200: #e2e8f0; --color-zinc-300: #cbd5e1; --color-zinc-400: #94a3b8; --color-zinc-500: #64748b; --color-zinc-600: #475569; --color-zinc-700: #334155; --color-zinc-800: #1e293b; --color-zinc-900: #0f172a; --color-zinc-950: #020617;
+  --color-teal-50: #f0fdfa; --color-teal-100: #ccfbf1; --color-teal-200: #99f6e4; --color-teal-300: #5eead4; --color-teal-400: #2dd4bf; --color-teal-500: #14b8a6; --color-teal-600: #0d9488; --color-teal-700: #0f766e; --color-teal-800: #115e59; --color-teal-900: #134e4a; --color-teal-950: #042f2e;
+  --color-emerald-50: #ecfdf5; --color-emerald-100: #d1fae5; --color-emerald-200: #a7f3d0; --color-emerald-300: #6ee7b7; --color-emerald-400: #34d399; --color-emerald-500: #10b981; --color-emerald-600: #059669; --color-emerald-700: #047857; --color-emerald-800: #065f46; --color-emerald-900: #064e3b; --color-emerald-950: #022c22;
 
   --radius-one-sm: 6px;
   --radius-one-md: 8px;
@@ -3235,145 +3233,279 @@ html:not(.pink-theme):not(.one-reader-active) .one-library-main { scroll-padding
   html:not(.pink-theme):not(.one-reader-active) .one-library-main{ scroll-padding-bottom:calc(2rem + var(--one-safe-bottom,0px)); }
 }
 
-/* 2026-12-15 ONE AI 中心 — 瑞士精密纸墨风格（与实时同传翻译台 100% 统一）
-   作用域严格限定在 .one-ai-center 内部，不影响图书馆、阅读器、002 粉色底或主站其他页面。 */
-html #root .one-ai-center,
-html.dark #root .one-ai-center,
-html:not(.dark) #root .one-ai-center {
-  --i2-bg: #FFFFFF;
-  --i2-surface: #FFFFFF;
-  --i2-surface-elevated: #F7F7F5;
-  --i2-fill-secondary: #F0F0EC;
-  --i2-fill-tertiary: #E8E8E4;
-  --i2-border: #E4E4E0;
-  --i2-border-strong: #111111;
-  --i2-text: #111111;
-  --i2-text-secondary: #6B6B68;
-  --i2-text-tertiary: #8A8A86;
-  --i2-brand: #FF4F00;
-  --i2-brand-soft: rgba(255, 79, 0, 0.08);
-  --i2-gray-900: #111111;
-  --i2-gray-800: #222226;
-  --i2-glass-bg: #FFFFFF;
-  --i2-glass-bg-strong: #FFFFFF;
+/* ============================================================================
+   ONE · Precision Cold-White Scientific Neural Command Hub
+   60% Clinical Cold White (#FFFFFF / #F8FAFC)
+   30% Flat Graphite & Lab Slate Panels (#F1F5F9) + 1px Hairlines (#E2E8F0)
+   10% Calibrated Signal Blue (#0284C7 / #0369A1)
+   Scope: Unifies Home, AI Center, Live Translation, Language, Communications,
+          Browser, Global Shell & Modals — leaves Digital Library layout untouched.
+   ============================================================================ */
+:root {
+  --nh-canvas: #ffffff;
+  --nh-surface: #ffffff;
+  --nh-surface-muted: #f8fafc;
+  --nh-surface-subtle: #f1f5f9;
+  --nh-ink: #0f172a;
+  --nh-ink-muted: #475569;
+  --nh-ink-subtle: #64748b;
+  --nh-border: #e2e8f0;
+  --nh-border-strong: #cbd5e1;
+  --nh-grid-line: rgba(15, 23, 42, 0.045);
+  --nh-signal: #0284c7;
+  --nh-signal-hover: #0369a1;
+  --nh-signal-strong: #0369a1;
+  --nh-signal-soft: rgba(2, 132, 199, 0.08);
+  --nh-signal-border: rgba(2, 132, 199, 0.28);
+
+  --color-one-bg: #ffffff;
+  --color-one-bg-deep: #f8fafc;
+  --color-one-surface: #ffffff;
+  --color-one-surface-soft: #f8fafc;
+  --color-one-surface-elevated: #ffffff;
+  --color-one-text: #0f172a;
+  --color-one-text-muted: #475569;
+  --color-one-text-dim: #64748b;
+  --color-one-accent: #0284c7;
+  --color-one-accent-hover: #0369a1;
+  --color-one-accent-soft: rgba(2, 132, 199, 0.08);
+  --color-one-gold: #0284c7;
+  --color-one-gold-soft: rgba(2, 132, 199, 0.08);
+  --color-one-border: #e2e8f0;
+  --color-one-border-strong: #cbd5e1;
+
+  --i2-bg: #ffffff;
+  --i2-bg-secondary: #f8fafc;
+  --i2-bg-tertiary: #f1f5f9;
+  --i2-surface: #ffffff;
+  --i2-surface-elevated: #f8fafc;
+  --i2-surface-sunken: #f1f5f9;
+  --i2-surface-grouped: #f8fafc;
+  --i2-text: #0f172a;
+  --i2-text-secondary: #475569;
+  --i2-text-tertiary: #64748b;
+  --i2-brand: #0284c7;
+  --i2-brand-hover: #0369a1;
+  --i2-brand-soft: rgba(2, 132, 199, 0.08);
+  --i2-seal: #0284c7;
+  --i2-seal-soft: rgba(2, 132, 199, 0.08);
+  --i2-border: #e2e8f0;
+  --i2-border-strong: #cbd5e1;
+  --i2-separator: #e2e8f0;
+  --i2-fill: #e2e8f0;
+  --i2-fill-secondary: #f1f5f9;
+  --i2-fill-tertiary: #e2e8f0;
+  --i2-glass-bg: #ffffff;
+  --i2-glass-bg-strong: #ffffff;
+  --i2-glass-border: #e2e8f0;
+
+  --cer-bg: #ffffff;
+  --cer-surface: #ffffff;
+  --cer-surface-elev: #f8fafc;
+  --cer-ink: #0f172a;
+  --cer-muted: #475569;
+  --cer-accent: #0284c7;
+  --cer-border: #e2e8f0;
+  --cer-border-strong: #cbd5e1;
+
+  --qi-bg: #ffffff;
+  --qi-canvas: #ffffff;
+  --qi-surface: #ffffff;
+  --qi-surface-warm: #f8fafc;
+  --qi-surface-hover: #f1f5f9;
+  --qi-ink: #0f172a;
+  --qi-ink-secondary: #475569;
+  --qi-ink-tertiary: #64748b;
+  --qi-ink-subtle: #64748b;
+  --qi-border: #e2e8f0;
+  --qi-border-strong: #cbd5e1;
+  --qi-accent: #0284c7;
+  --qi-accent-hover: #0369a1;
+  --qi-accent-soft: rgba(2, 132, 199, 0.08);
+  --qi-bronze: #0284c7;
+  --qi-bronze-hover: #0369a1;
+  --qi-bronze-soft: rgba(2, 132, 199, 0.08);
 }
 
-html.dark:not(.pink-theme) #root .one-ai-center [class*="bg-white"]:not([class*="dark:bg-white"]),
-html:not(.dark):not(.pink-theme) #root .one-ai-center [class*="bg-white"] {
-  background-color: #FFFFFF !important;
+html.dark {
+  --nh-canvas: #0b0f17;
+  --nh-surface: #111827;
+  --nh-surface-muted: #151e2e;
+  --nh-surface-subtle: #1e293b;
+  --nh-ink: #f1f5f9;
+  --nh-ink-muted: #94a3b8;
+  --nh-ink-subtle: #64748b;
+  --nh-border: #1e293b;
+  --nh-border-strong: #334155;
+  --nh-grid-line: rgba(148, 163, 184, 0.06);
+  --nh-signal: #38bdf8;
+  --nh-signal-hover: #7dd3fc;
+  --nh-signal-strong: #7dd3fc;
+  --nh-signal-soft: rgba(56, 189, 248, 0.12);
+  --nh-signal-border: rgba(56, 189, 248, 0.34);
+
+  --color-one-bg: #0b0f17;
+  --color-one-bg-deep: #07090e;
+  --color-one-surface: #111827;
+  --color-one-surface-soft: #151e2e;
+  --color-one-surface-elevated: #1e293b;
+  --color-one-text: #f1f5f9;
+  --color-one-text-muted: #94a3b8;
+  --color-one-text-dim: #64748b;
+  --color-one-accent: #38bdf8;
+  --color-one-accent-hover: #7dd3fc;
+  --color-one-accent-soft: rgba(56, 189, 248, 0.12);
+  --color-one-gold: #38bdf8;
+  --color-one-gold-soft: rgba(56, 189, 248, 0.12);
+  --color-one-border: #1e293b;
+  --color-one-border-strong: #334155;
+
+  --i2-bg: #0b0f17;
+  --i2-bg-secondary: #111827;
+  --i2-bg-tertiary: #1e293b;
+  --i2-surface: #111827;
+  --i2-surface-elevated: #151e2e;
+  --i2-surface-sunken: #07090e;
+  --i2-surface-grouped: #111827;
+  --i2-text: #f1f5f9;
+  --i2-text-secondary: #94a3b8;
+  --i2-text-tertiary: #64748b;
+  --i2-brand: #38bdf8;
+  --i2-brand-hover: #7dd3fc;
+  --i2-brand-soft: rgba(56, 189, 248, 0.12);
+  --i2-seal: #38bdf8;
+  --i2-seal-soft: rgba(56, 189, 248, 0.12);
+  --i2-border: #1e293b;
+  --i2-border-strong: #334155;
+  --i2-separator: #1e293b;
+  --i2-fill: #334155;
+  --i2-fill-secondary: #151e2e;
+  --i2-fill-tertiary: #1e293b;
+  --i2-glass-bg: #111827;
+  --i2-glass-bg-strong: #111827;
+  --i2-glass-border: #1e293b;
+
+  --cer-bg: #0b0f17;
+  --cer-surface: #111827;
+  --cer-surface-elev: #151e2e;
+  --cer-ink: #f1f5f9;
+  --cer-muted: #94a3b8;
+  --cer-accent: #38bdf8;
+  --cer-border: #1e293b;
+  --cer-border-strong: #334155;
+
+  --qi-bg: #0b0f17;
+  --qi-canvas: #0b0f17;
+  --qi-surface: #111827;
+  --qi-surface-warm: #151e2e;
+  --qi-surface-hover: #1e293b;
+  --qi-ink: #f1f5f9;
+  --qi-ink-secondary: #94a3b8;
+  --qi-ink-tertiary: #64748b;
+  --qi-ink-subtle: #64748b;
+  --qi-border: #1e293b;
+  --qi-border-strong: #334155;
+  --qi-accent: #38bdf8;
+  --qi-accent-hover: #7dd3fc;
+  --qi-accent-soft: rgba(56, 189, 248, 0.12);
+  --qi-bronze: #38bdf8;
+  --qi-bronze-hover: #7dd3fc;
+  --qi-bronze-soft: rgba(56, 189, 248, 0.12);
 }
-html.dark:not(.pink-theme) #root .one-ai-center [class*="bg-[#FFFFFF]"] {
-  background-color: #FFFFFF !important;
+
+html:not(.one-reader-active),
+html:not(.one-reader-active) body {
+  background-color: var(--nh-canvas) !important;
+  background-image: none !important;
+  color: var(--nh-ink);
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
 }
-html.dark:not(.pink-theme) #root .one-ai-center [class*="bg-[#F7F7F5]"] {
-  background-color: #F7F7F5 !important;
+
+/* Subtle architectural coordinate grid strictly for non-library Neural Hub surfaces */
+.nh-grid-surface {
+  background-color: var(--nh-canvas);
+  background-image:
+    linear-gradient(to right, var(--nh-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--nh-grid-line) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
-html.dark:not(.pink-theme) #root .one-ai-center [class*="bg-[#F0F0EC]"] {
-  background-color: #F0F0EC !important;
+
+.nh-panel {
+  background-color: var(--nh-surface);
+  border: 1px solid var(--nh-border);
+  color: var(--nh-ink);
 }
-html:not(.pink-theme):not(.one-reader-active) #root .one-ai-center div[class*="--i2-bg"] {
-  background-color: #FFFFFF !important;
+
+.nh-panel-muted {
+  background-color: var(--nh-surface-muted);
+  border: 1px solid var(--nh-border);
+  color: var(--nh-ink);
+}
+
+.nh-mono {
+  font-family: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ONE AI Center unified into Precision Cold-White Neural Reasoning Hub (light + dark synced) */
+html #root .one-ai-center {
+  --i2-bg: var(--nh-canvas);
+  --i2-surface: var(--nh-surface);
+  --i2-surface-elevated: var(--nh-surface-muted);
+  --i2-fill-secondary: var(--nh-surface-subtle);
+  --i2-fill-tertiary: var(--nh-border);
+  --i2-border: var(--nh-border);
+  --i2-border-strong: var(--nh-border-strong);
+  --i2-text: var(--nh-ink);
+  --i2-text-secondary: var(--nh-ink-muted);
+  --i2-text-tertiary: var(--nh-ink-subtle);
+  --i2-brand: var(--nh-signal);
+  --i2-brand-soft: var(--nh-signal-soft);
+  --i2-gray-900: var(--nh-ink);
+  --i2-gray-800: var(--nh-ink-muted);
+  --i2-glass-bg: var(--nh-surface);
+  --i2-glass-bg-strong: var(--nh-surface);
+  background-color: var(--nh-canvas);
+  color: var(--nh-ink);
 }
 
 .one-ai-center .i2-glass,
 .one-ai-center .i2-glass-strong {
-  background: #FFFFFF !important;
+  background: var(--nh-surface) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
+  border-color: var(--nh-border) !important;
 }
 
 .one-ai-center .one-composer-field {
   line-height: 24px;
 }
 
-/* ── Apple × Linear Calm Flat Precision Override (Zero Nested Cards · Hairline Only) ── */
-:root {
-  --color-one-bg: #ffffff;
-  --color-one-surface-soft: #f6f7f8;
-  --color-one-surface-elevated: #ffffff;
-  --color-one-text: #0f172a;
-  --color-one-text-muted: #475569;
-  --color-one-text-dim: #64748b;
-  --color-one-accent: #1d4ed8;
-  --color-one-accent-hover: #1e40af;
-  --color-one-border: rgba(17, 24, 39, 0.08);
-  --i2-bg: #ffffff;
-  --i2-bg-secondary: #f6f7f8;
-  --i2-bg-tertiary: #f1f3f5;
-  --i2-surface: #ffffff;
-  --i2-surface-elevated: #ffffff;
-  --i2-surface-sunken: #f6f7f8;
-  --i2-surface-grouped: #f6f7f8;
-  --i2-border: rgba(17, 24, 39, 0.08);
-
-  /* ONE 3.0 & ONE CORE Quiet Intelligence semantic aliases */
-  --qi-bg: #ffffff;
-  --qi-canvas: #ffffff;
-  --qi-surface: #ffffff;
-  --qi-surface-warm: #f6f7f8;
-  --qi-surface-hover: #f1f3f5;
-  --qi-ink: #0f172a;
-  --qi-ink-secondary: #475569;
-  --qi-ink-tertiary: #64748b;
-  --qi-border: rgba(17, 24, 39, 0.08);
-  --qi-border-strong: rgba(17, 24, 39, 0.16);
-  --qi-accent: #1d4ed8;
-  --qi-accent-hover: #1e40af;
-  --qi-accent-soft: rgba(29, 78, 216, 0.08);
-}
-
-html.dark {
-  --color-one-bg: #0d0e10;
-  --color-one-surface-soft: #141619;
-  --color-one-surface-elevated: #181a1f;
-  --color-one-text: #f4f4f5;
-  --color-one-text-muted: #a1a1aa;
-  --color-one-text-dim: #71717a;
-  --color-one-accent: #60a5fa;
-  --color-one-accent-hover: #93c5fd;
-  --color-one-border: rgba(255, 255, 255, 0.08);
-  --i2-bg: #0d0e10;
-  --i2-bg-secondary: #141619;
-  --i2-bg-tertiary: #181a1f;
-  --i2-surface: #141619;
-  --i2-surface-elevated: #181a1f;
-  --i2-surface-sunken: #0d0e10;
-  --i2-surface-grouped: #141619;
-  --i2-border: rgba(255, 255, 255, 0.08);
-
-  --qi-bg: #0d0e10;
-  --qi-canvas: #0d0e10;
-  --qi-surface: #141619;
-  --qi-surface-warm: #181a1f;
-  --qi-surface-hover: #1e2128;
-  --qi-ink: #f4f4f5;
-  --qi-ink-secondary: #a1a1aa;
-  --qi-ink-tertiary: #71717a;
-  --qi-border: rgba(255, 255, 255, 0.08);
-  --qi-border-strong: rgba(255, 255, 255, 0.16);
-  --qi-accent: #60a5fa;
-  --qi-accent-hover: #93c5fd;
-  --qi-accent-soft: rgba(96, 165, 250, 0.12);
-}
-
-html, body {
-  background-color: var(--color-one-bg) !important;
-  background-image: none !important;
-  color: var(--color-one-text);
-}
-
-.eo-glass, .eo-glass-strong, .one-surface, .one-surface-elevated, .one-surface-subtle {
-  background: var(--color-one-surface-soft) !important;
+/* Non-library flat hairline precision normalization (leaves Digital Library untouched) */
+html:not(.one-library-active):not(.one-reader-active) .eo-glass,
+html:not(.one-library-active):not(.one-reader-active) .eo-glass-strong,
+html:not(.one-library-active):not(.one-reader-active) .one-surface,
+html:not(.one-library-active):not(.one-reader-active) .one-surface-elevated,
+html:not(.one-library-active):not(.one-reader-active) .one-surface-subtle {
+  background: var(--nh-surface-muted) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
-  border: 1px solid var(--color-one-border) !important;
+  border: 1px solid var(--nh-border) !important;
   border-radius: 8px !important;
 }
 
+html:not(.one-library-active):not(.one-reader-active) .one-topbar {
+  background: var(--nh-surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  border-bottom: 1px solid var(--nh-border) !important;
+}
+
 .one-row {
-  border-bottom: 1px solid var(--color-one-border);
+  border-bottom: 1px solid var(--nh-border);
   background: transparent;
 }
 
@@ -3390,17 +3522,16 @@ html, body {
   box-shadow: none !important;
 }
 
-/* Quiet Intelligence reusable flat surface & RTL helpers */
 .qi-card {
-  background-color: var(--qi-surface);
-  border: 1px solid var(--qi-border);
-  color: var(--qi-ink);
+  background-color: var(--nh-surface);
+  border: 1px solid var(--nh-border);
+  color: var(--nh-ink);
 }
 
 .qi-surface-warm {
-  background-color: var(--qi-surface-warm);
-  border: 1px solid var(--qi-border);
-  color: var(--qi-ink);
+  background-color: var(--nh-surface-muted);
+  border: 1px solid var(--nh-border);
+  color: var(--nh-ink);
 }
 
 .qi-tabular {
@@ -3410,4 +3541,25 @@ html, body {
 [dir="rtl"] .qi-flip-rtl {
   transform: scaleX(-1);
 }
+
+@keyframes nh-signal-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.nh-signal-line-active {
+  stroke-dasharray: 4 4;
+  animation: nh-signal-flow 1.1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nh-signal-line-active {
+    animation: none;
+  }
+}
+
 

@@ -1,11 +1,11 @@
 /**
- * ONE 3.0 — AI Center Unified Task Lifecycle & Cross-Module Context Bar
+ * ONE — AI Center Unified Task Lifecycle & Neural Telemetry Strip
  * Distinguishes Planned -> Executing -> Verifying -> Succeeded / Failed states
- * with real tool traces, real measured duration, and user-authorized cross-module context.
+ * with real tool traces and real measured duration.
  */
 
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, CircleAlert, Compass, Loader2, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Loader2, ShieldCheck } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import {
   fetchUnifiedContext,
@@ -55,7 +55,6 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
   latestModel,
   latestDurationMs,
   lastError,
-  onNavigateTab,
 }) => {
   const isZh = lang === 'zh';
   const isAr = lang === 'ar';
@@ -78,9 +77,9 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
   const stageLabel: Record<AiTaskLifecycleStatus, string> = isZh
     ? {
         planned: '就绪',
-        executing: '执行工具中',
+        executing: '执行推理中',
         verifying: '结果校验中',
-        succeeded: '已验证完成',
+        succeeded: '已完成验证',
         failed: '执行失败',
       }
     : isAr
@@ -99,11 +98,11 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
           failed: 'Failed',
         };
 
-  const handleToggleResearchContext = async () => {
+  const handleToggleWorkspaceContext = async () => {
     if (!consent || toggling) return;
     setToggling(true);
     const updated = await updateUnifiedConsent({
-      shareResearchWithAi: !consent.shareResearchWithAi,
+      sharePersonalOsWithAi: !consent.sharePersonalOsWithAi,
     });
     if (updated) setConsent(updated);
     setToggling(false);
@@ -112,7 +111,7 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-3 py-1.5 text-[11px] text-[var(--qi-ink-muted)] sm:px-5"
+      className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nh-border)] bg-[var(--nh-surface-muted)] px-3 py-1.5 text-[11px] text-[var(--nh-ink-muted)] sm:px-5"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {hasActivity ? (
@@ -121,12 +120,12 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
               overall === 'failed'
                 ? 'text-red-600 dark:text-red-400'
                 : overall === 'succeeded'
-                  ? 'text-[var(--qi-bronze)]'
-                  : 'text-[var(--qi-ink)]'
+                  ? 'text-[var(--nh-signal)]'
+                  : 'text-[var(--nh-ink)]'
             }`}
           >
             {overall === 'executing' || overall === 'verifying' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--qi-bronze)]" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--nh-signal)]" />
             ) : overall === 'failed' ? (
               <CircleAlert className="h-3.5 w-3.5" />
             ) : (
@@ -135,22 +134,22 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
             <span>{stageLabel[overall]}</span>
           </span>
         ) : (
-          <span className="font-medium text-[var(--qi-ink)]">
-            {isZh ? 'ONE 统一智能内核' : isAr ? 'نواة ONE الموحدة' : 'ONE Intelligence Core'}
+          <span className="font-medium text-[var(--nh-ink)]">
+            {isZh ? 'ONE CORE · 统一推理内核' : isAr ? 'نواة ONE الموحدة' : 'ONE CORE · Reasoning Engine'}
           </span>
         )}
 
         {latestModel && (
           <>
             <span aria-hidden="true">·</span>
-            <span className="truncate font-mono text-[10.5px]">{latestModel}</span>
+            <span className="truncate nh-mono text-[10.5px]">{latestModel}</span>
           </>
         )}
 
         {typeof latestDurationMs === 'number' && latestDurationMs > 0 && (
           <>
             <span aria-hidden="true">·</span>
-            <span className="qi-tabular font-mono text-[10.5px]">
+            <span className="nh-mono text-[10.5px]">
               {latestDurationMs >= 1000
                 ? `${(latestDurationMs / 1000).toFixed(1)}s`
                 : `${Math.round(latestDurationMs)}ms`}
@@ -161,7 +160,7 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
         {latestSteps.length > 0 && (
           <>
             <span aria-hidden="true">·</span>
-            <span className="qi-tabular">
+            <span className="nh-mono">
               {latestSteps.filter((s) => s.status === 'done').length}/{latestSteps.length}{' '}
               {isZh ? '步骤' : isAr ? 'خطوات' : 'steps'}
             </span>
@@ -180,40 +179,29 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
         {consent && (
           <button
             type="button"
-            onClick={handleToggleResearchContext}
+            onClick={handleToggleWorkspaceContext}
             disabled={toggling}
-            className="inline-flex items-center gap-1 text-[11px] hover:text-[var(--qi-ink)] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 text-[11px] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
             title={
               isZh
-                ? '切换是否授权 AI 引用研究中心报告上下文'
-                : 'Toggle authorized Research context sharing'
+                ? '切换是否授权 AI 引用个人知识上下文'
+                : 'Toggle authorized workspace context sharing'
             }
           >
             <ShieldCheck
               className={`h-3.5 w-3.5 ${
-                consent.shareResearchWithAi ? 'text-[var(--qi-bronze)]' : 'text-[var(--qi-ink-subtle)]'
+                consent.sharePersonalOsWithAi ? 'text-[var(--nh-signal)]' : 'text-[var(--nh-ink-subtle)]'
               }`}
             />
             <span>
               {isZh
-                ? consent.shareResearchWithAi
-                  ? '研究上下文已授权'
-                  : '研究上下文已关'
-                : consent.shareResearchWithAi
-                  ? 'Research context on'
-                  : 'Research context off'}
+                ? consent.sharePersonalOsWithAi
+                  ? '工作区上下文已授权'
+                  : '工作区上下文已关'
+                : consent.sharePersonalOsWithAi
+                  ? 'Workspace context on'
+                  : 'Workspace context off'}
             </span>
-          </button>
-        )}
-
-        {onNavigateTab && (
-          <button
-            type="button"
-            onClick={() => onNavigateTab('research')}
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--qi-ink)] hover:text-[var(--qi-bronze)] transition-colors cursor-pointer"
-          >
-            <Compass className="h-3.5 w-3.5" />
-            <span>{isZh ? '深度研究' : isAr ? 'مركز البحث' : 'Research'}</span>
           </button>
         )}
       </div>

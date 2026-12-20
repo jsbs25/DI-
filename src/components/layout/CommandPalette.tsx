@@ -48,13 +48,11 @@ interface UnifiedSearchHit {
 }
 
 const ITEMS = [
-  { tab: 'globe', zh: 'ONE 独一 · 个人主页', en: 'ONE · Personal OS Home', ar: 'الرئيسية ONE', icon: Home },
-  { tab: 'aihub', zh: 'ONE AI 智能中心', en: 'ONE AI Center', ar: 'مركز الذكاء ONE AI', icon: Sparkles },
-  { tab: 'interpreter', zh: '流式实时翻译', en: 'Live Streaming Translation', ar: 'الترجمة الفورية', icon: Languages },
-  { tab: 'arabic-learning', zh: '语言学习中心', en: 'Language Learning Center', ar: 'مركز اللغات', icon: GraduationCap },
-  { tab: 'library', zh: '图书馆与知识库', en: 'Library & Knowledge Graph', ar: 'المكتبة', icon: BookOpen },
-  { tab: 'research', zh: '研究中心（网页检索与报告）', en: 'Research Studio', ar: 'مركز البحث', icon: Compass },
-  { tab: 'media', zh: '媒体空间（音乐与影音）', en: 'Media Space', ar: 'الوسائط', icon: PlayCircle },
+  { tab: 'globe', zh: 'ONE 神经中枢主页', en: 'ONE · Neural Command Hub', ar: 'المحور العصبي ONE', icon: Home },
+  { tab: 'aihub', zh: 'ONE AI 神经推理中心', en: 'ONE AI Center', ar: 'مركز الذكاء ONE AI', icon: Cpu },
+  { tab: 'interpreter', zh: '实时翻译声学中枢', en: 'Live Translation Relay', ar: 'الترجمة الفورية', icon: Languages },
+  { tab: 'arabic-learning', zh: '语言学习中心', en: 'Language Center', ar: 'مركز اللغات', icon: GraduationCap },
+  { tab: 'library', zh: '图书馆与知识库', en: 'Library & Knowledge', ar: 'المكتبة', icon: BookOpen },
   { tab: 'chat', zh: '通讯中心', en: 'Communications Center', ar: 'مركز التواصل', icon: MessageSquare },
 ];
 
@@ -135,7 +133,7 @@ export const CommandPalette: React.FC<Props> = ({
       onOpenMedia(action);
       return;
     }
-    onSelectTab('media');
+    onSelectTab('globe');
   };
 
   const handleSelectUnifiedHit = (hit: UnifiedSearchHit) => {
@@ -145,7 +143,8 @@ export const CommandPalette: React.FC<Props> = ({
       onOpenBook(hit.bookId);
       return;
     }
-    onSelectTab(hit.targetTab || 'globe');
+    const target = hit.targetTab === 'research' || hit.targetTab === 'media' ? 'globe' : hit.targetTab || 'globe';
+    onSelectTab(target);
   };
 
   const kindLabel = (kind: UnifiedSearchHit['kind']) => {
@@ -192,10 +191,10 @@ export const CommandPalette: React.FC<Props> = ({
             onValueChange={setValue}
             placeholder={
               lang === 'ar'
-                ? 'ابحث في الكتب، المفردات، الأبحاث، المهام أو انتقل إلى وحدة…'
+                ? 'ابحث في الكتب، المفردات، المهام أو انتقل إلى وحدة…'
                 : lang === 'en'
-                  ? 'Search books, vocabulary, research, tasks, or jump to a space…'
-                  : '搜索书库、生词、研究报告、任务或快速直达八大空间…'
+                  ? 'Search books, vocabulary, tasks, or jump to a neural module…'
+                  : '检索书库、生词、任务、消息或直达神经中枢节点…'
             }
             className="flex-1 bg-transparent text-[14px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
           />

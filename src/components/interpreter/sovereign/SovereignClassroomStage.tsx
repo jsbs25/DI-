@@ -149,25 +149,19 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
   const latestFinalId = segments[segments.length - 1]?.id;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--nh-canvas)] text-[var(--nh-ink)]">
       {/* Compact Classroom / Meeting Context Bar */}
-      <div
-        className={`px-4 sm:px-6 py-2.5 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${
-          isDark ? 'border-white/10 bg-[#121419]' : 'border-[#E6E1D8] bg-[#FAF9F6]'
-        }`}
-      >
+      <div className="px-4 sm:px-6 py-2.5 border-b border-[var(--nh-border)] bg-[var(--nh-surface-muted)] flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2 flex-wrap">
           {/* Sub-scene Switcher */}
-          <div className={`inline-flex p-0.5 rounded-lg ${isDark ? 'bg-white/8' : 'bg-black/5'}`}>
+          <div className="inline-flex p-0.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)]">
             <button
               type="button"
               onClick={() => onChangeSubMode('classroom')}
-              className={`min-h-[34px] px-3 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`min-h-[32px] px-3 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                 subMode === 'classroom'
-                  ? isDark
-                    ? 'bg-[#232732] text-white'
-                    : 'bg-white text-[#1B1E23] '
-                  : 'text-[#6B7280] dark:text-[#9CA3AF]'
+                  ? 'bg-[var(--nh-signal)] text-white'
+                  : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
               }`}
             >
               <GraduationCap className="w-3.5 h-3.5" />
@@ -176,12 +170,10 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
             <button
               type="button"
               onClick={() => onChangeSubMode('meeting')}
-              className={`min-h-[34px] px-3 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`min-h-[32px] px-3 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                 subMode === 'meeting'
-                  ? isDark
-                    ? 'bg-[#232732] text-white'
-                    : 'bg-white text-[#1B1E23] '
-                  : 'text-[#6B7280] dark:text-[#9CA3AF]'
+                  ? 'bg-[var(--nh-signal)] text-white'
+                  : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
               }`}
             >
               <Users className="w-3.5 h-3.5" />
@@ -191,16 +183,14 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
 
           {/* Active Speaker Role Toggle */}
           <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-[#6B7280] dark:text-[#9CA3AF] hidden sm:inline">当前发言：</span>
+            <span className="text-[var(--nh-ink-muted)] hidden sm:inline">当前发言：</span>
             <button
               type="button"
               onClick={() => onSelectActiveRole(primaryRole)}
-              className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 activeSpeakerRole === primaryRole
-                  ? 'border-[#D94221] bg-[#D94221]/10 text-[#C83E21] dark:text-[#F49A83]'
-                  : isDark
-                    ? 'border-white/12 text-[#9CA3AF] hover:text-white'
-                    : 'border-[#DDD7CD] text-[#4B5563] hover:text-[#1B1E23]'
+                  ? 'border-[var(--nh-signal)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                  : 'border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
               }`}
             >
               {primaryRoleLabel}
@@ -208,12 +198,10 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
             <button
               type="button"
               onClick={() => onSelectActiveRole(secondaryRole)}
-              className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 activeSpeakerRole === secondaryRole
-                  ? 'border-[#D94221] bg-[#D94221]/10 text-[#C83E21] dark:text-[#F49A83]'
-                  : isDark
-                    ? 'border-white/12 text-[#9CA3AF] hover:text-white'
-                    : 'border-[#DDD7CD] text-[#4B5563] hover:text-[#1B1E23]'
+                  ? 'border-[var(--nh-signal)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                  : 'border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
               }`}
             >
               {secondaryRoleLabel}
@@ -226,11 +214,7 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
             value={topicHint}
             onChange={(e) => onChangeTopicHint(e.target.value)}
             placeholder={subMode === 'classroom' ? '输入课程主题以预热术语…' : '输入会议议题以预热术语…'}
-            className={`hidden md:block w-52 px-3 py-1.5 text-xs rounded-lg border outline-none transition-colors ${
-              isDark
-                ? 'bg-[#1A1D24] border-white/10 text-white placeholder:text-[#6B7280] focus:border-[#D94221]'
-                : 'bg-white border-[#DFDAD0] text-[#1B1E23] placeholder:text-[#9CA3AF] focus:border-[#D94221]'
-            }`}
+            className="hidden md:block w-52 px-3 py-1.5 text-xs rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:border-[var(--nh-signal)] outline-none transition-colors"
           />
         </div>
 
@@ -238,12 +222,10 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
           <button
             type="button"
             onClick={() => setDrawerOpen((v) => !v)}
-            className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`min-h-[34px] px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
               drawerOpen
-                ? 'border-[#D94221] text-[#C83E21] dark:text-[#F49A83]'
-                : isDark
-                  ? 'border-white/12 text-[#D1D5DB] hover:bg-white/5'
-                  : 'border-[#DDD7CD] text-[#2B303A] hover:bg-black/5'
+                ? 'border-[var(--nh-signal)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                : 'border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
             }`}
           >
             {drawerOpen ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
@@ -254,7 +236,7 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
             type="button"
             onClick={onOpenDossier}
             disabled={segments.length === 0}
-            className="min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#D94221] hover:bg-[#C23819] text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-45"
+            className="min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-45 cursor-pointer"
           >
             <FileText className="w-3.5 h-3.5" />
             整理出版级 PDF
@@ -264,27 +246,32 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
 
       {/* Main Split: Centered Large Bilingual Captions + Optional Collapsible Knowledge Drawer */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        <div ref={scrollRef} className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-8 py-6">
+        <div
+          ref={scrollRef}
+          className={`flex-1 min-w-0 overflow-y-auto px-4 sm:px-8 py-6 ${
+            allItems.length === 0 ? 'nh-grid-surface' : ''
+          }`}
+        >
           <div className="max-w-3xl mx-auto">
             {allItems.length === 0 ? (
               <div className="py-16 sm:py-24 text-center space-y-3">
-                <div className="text-xs font-semibold tracking-wider text-[#D94221]">
-                  {subMode === 'classroom' ? '课堂沉浸同传与知识重构' : '高层会议同传与决议追踪'}
+                <div className="nh-mono text-xs font-medium tracking-[0.14em] uppercase text-[var(--nh-signal)]">
+                  {subMode === 'classroom' ? 'CLASSROOM RELAY · 课堂沉浸同传' : 'MEETING RELAY · 会议同传与决议'}
                 </div>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
+                <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-balance">
                   {subMode === 'classroom'
                     ? '听懂每一句外语授课，下课即得出版级讲义'
                     : '精准捕捉每位发言人要点，会后一键生成精编纪要'}
                 </h2>
-                <p className="text-sm text-[#6B7280] dark:text-[#9CA3AF] max-w-xl mx-auto leading-relaxed">
-                  支持全球多语种自动识别、{primaryRoleLabel}与{secondaryRoleLabel}角色实时区分、专业术语自学习沉淀，以及思维导图与随堂自测 PDF 合成。
+                <p className="text-sm text-[var(--nh-ink-muted)] max-w-xl mx-auto leading-relaxed">
+                  支持全球多语种自动识别、{primaryRoleLabel}与{secondaryRoleLabel}角色实时区分、专业术语自学习沉淀，以及知识脉络与 PDF 合成。
                 </p>
                 {isRecording && (
-                  <p className="text-xs text-[#D94221] pt-2">正在敏锐拾音中，请主讲人开始发言…</p>
+                  <p className="text-xs text-[var(--nh-signal)] pt-2">正在敏锐拾音中，请主讲人开始发言…</p>
                 )}
               </div>
             ) : (
-              <div className="divide-y divide-[#E8E4DC] dark:divide-white/8">
+              <div className="divide-y divide-[var(--nh-border)]">
                 {allItems.map((seg) => {
                   const isPartial = seg.status === 'partial';
                   const isTeacher = seg.speakerRole === 'teacher' || seg.speakerRole === 'host';
@@ -293,35 +280,31 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                       key={seg.id}
                       className={`py-5 first:pt-1 transition-opacity ${
                         seg.bookmarkKind === 'highlight'
-                          ? isDark
-                            ? 'bg-[#D94221]/6 -mx-3 px-3 rounded-xl'
-                            : 'bg-[#FDF6F3] -mx-3 px-3 rounded-xl'
+                          ? 'bg-[var(--nh-signal-soft)] -mx-3 px-3 rounded-xl'
                           : ''
                       }`}
                     >
                       {/* Unboxed Metadata Line */}
-                      <div className="flex items-center justify-between gap-3 mb-2 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                      <div className="flex items-center justify-between gap-3 mb-2 text-xs text-[var(--nh-ink-muted)]">
                         <div className="flex items-center gap-2 min-w-0">
                           <button
                             type="button"
                             onClick={() => !isPartial && onToggleSegmentRole(seg.id)}
                             title="点击切换主讲/互动角色"
-                            className={`font-semibold transition-colors whitespace-nowrap ${
-                              isTeacher
-                                ? 'text-[#C83E21] dark:text-[#F49A83]'
-                                : 'text-[#2B5B84] dark:text-[#93C5FD]'
+                            className={`font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                              isTeacher ? 'text-[var(--nh-signal)]' : 'text-[var(--nh-ink)]'
                             }`}
                           >
                             {seg.speakerLabel}
                           </button>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums">{formatMmSs(seg.startMs)}</span>
+                          <span className="nh-mono">{formatMmSs(seg.startMs)}</span>
                           <span aria-hidden="true">·</span>
                           <span className="truncate">{findLangLabel(seg.sourceLanguage)}</span>
                           {seg.bookmarkKind && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="text-[#D94221] font-medium">
+                              <span className="text-[var(--nh-signal)] font-medium">
                                 {seg.bookmarkKind === 'highlight'
                                   ? '已划重点'
                                   : seg.bookmarkKind === 'question'
@@ -338,10 +321,10 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                               type="button"
                               onClick={() => onBookmarkSegment(seg.id, 'highlight')}
                               title="划重点（将突出收录进 PDF 考点）"
-                              className={`p-1.5 rounded-md transition-colors ${
+                              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
                                 seg.bookmarkKind === 'highlight'
-                                  ? 'text-[#D94221]'
-                                  : 'text-[#8C93A0] hover:text-[#1B1E23] dark:hover:text-white'
+                                  ? 'text-[var(--nh-signal)]'
+                                  : 'text-[var(--nh-ink-subtle)] hover:text-[var(--nh-ink)]'
                               }`}
                             >
                               <Bookmark className="w-3.5 h-3.5" />
@@ -350,10 +333,10 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                               type="button"
                               onClick={() => onBookmarkSegment(seg.id, 'question')}
                               title="标记为师生问答 / 关键提问"
-                              className={`p-1.5 rounded-md transition-colors ${
+                              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
                                 seg.bookmarkKind === 'question'
-                                  ? 'text-[#D94221]'
-                                  : 'text-[#8C93A0] hover:text-[#1B1E23] dark:hover:text-white'
+                                  ? 'text-[var(--nh-signal)]'
+                                  : 'text-[var(--nh-ink-subtle)] hover:text-[var(--nh-ink)]'
                               }`}
                             >
                               <HelpCircle className="w-3.5 h-3.5" />
@@ -362,7 +345,7 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                               type="button"
                               onClick={() => onSpeakSegment(seg)}
                               title="朗读本句译文"
-                              className="p-1.5 rounded-md text-[#8C93A0] hover:text-[#1B1E23] dark:hover:text-white transition-colors"
+                              className="p-1.5 rounded-md text-[var(--nh-ink-subtle)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
                             >
                               <Volume2 className="w-3.5 h-3.5" />
                             </button>
@@ -373,25 +356,25 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                       {/* Source Speech */}
                       <p
                         dir={isRtlCode(seg.sourceLanguage) ? 'rtl' : 'ltr'}
-                        className="text-sm sm:text-[15px] leading-relaxed text-[#5C6370] dark:text-[#9CA3AF] mb-1.5"
+                        className="text-sm sm:text-[15px] leading-relaxed text-[var(--nh-ink-muted)] mb-1.5"
                       >
                         {seg.sourceText}
                       </p>
 
-                      {/* Centered High-Contrast Translated Caption with LocalAgreement-2 Rendering */}
+                      {/* Centered High-Contrast Translated Caption */}
                       <p
                         dir={isRtlCode(seg.targetLanguage) ? 'rtl' : 'ltr'}
-                        className="text-xl sm:text-2xl font-semibold leading-snug tracking-tight"
+                        className="text-xl sm:text-2xl font-semibold leading-snug tracking-tight text-[var(--nh-ink)]"
                       >
                         {isPartial && seg.stablePrefix ? (
                           <>
                             <span>{seg.stablePrefix}</span>
-                            <span className="text-[#8B929E] dark:text-[#6B7280] font-normal">
+                            <span className="text-[var(--nh-ink-subtle)] font-normal">
                               {seg.draftSuffix}
                             </span>
                           </>
                         ) : (
-                          <span className={isPartial ? 'text-[#737A87] dark:text-[#9CA3AF]' : ''}>
+                          <span className={isPartial ? 'text-[var(--nh-ink-muted)]' : ''}>
                             {seg.translatedText || '正在同步语义译出…'}
                           </span>
                         )}
@@ -404,43 +387,31 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
 
             {/* Quick Rapid Tagging Strip for latest utterance */}
             {latestFinalId && (
-              <div className="mt-4 pt-3 border-t border-[#E8E4DC] dark:border-white/8 flex items-center justify-between gap-2 text-xs">
+              <div className="mt-4 pt-3 border-t border-[var(--nh-border)] flex items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
                     onClick={() => onBookmarkSegment(latestFinalId, 'highlight')}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-lg border transition-colors ${
-                      isDark
-                        ? 'border-white/12 hover:bg-white/5 text-[#E5E7EB]'
-                        : 'border-[#DDD7CD] hover:bg-black/5 text-[#1B1E23]'
-                    }`}
+                    className="min-h-[34px] px-3 py-1.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)] hover:border-[var(--nh-signal-border)] hover:text-[var(--nh-signal)] transition-colors cursor-pointer"
                   >
                     划重点
                   </button>
                   <button
                     type="button"
                     onClick={() => onBookmarkSegment(latestFinalId, 'question')}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-lg border transition-colors ${
-                      isDark
-                        ? 'border-white/12 hover:bg-white/5 text-[#E5E7EB]'
-                        : 'border-[#DDD7CD] hover:bg-black/5 text-[#1B1E23]'
-                    }`}
+                    className="min-h-[34px] px-3 py-1.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)] hover:border-[var(--nh-signal-border)] hover:text-[var(--nh-signal)] transition-colors cursor-pointer"
                   >
                     记问答
                   </button>
                   <button
                     type="button"
                     onClick={() => onBookmarkSegment(latestFinalId, 'action')}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-lg border transition-colors ${
-                      isDark
-                        ? 'border-white/12 hover:bg-white/5 text-[#E5E7EB]'
-                        : 'border-[#DDD7CD] hover:bg-black/5 text-[#1B1E23]'
-                    }`}
+                    className="min-h-[34px] px-3 py-1.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)] hover:border-[var(--nh-signal-border)] hover:text-[var(--nh-signal)] transition-colors cursor-pointer"
                   >
                     {subMode === 'classroom' ? '记课后作业' : '记决议待办'}
                   </button>
                 </div>
-                <span className="text-[#6B7280] font-mono tabular-nums">
+                <span className="text-[var(--nh-ink-muted)] nh-mono">
                   共 {segments.length} 段
                 </span>
               </div>
@@ -448,14 +419,10 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
           </div>
         </div>
 
-        {/* Collapsible Right Knowledge Drawer (Live Outline + Self-Learned Glossary + Ask Class) */}
+        {/* Collapsible Right Knowledge Drawer */}
         {drawerOpen && (
-          <aside
-            className={`w-full sm:w-88 shrink-0 border-l flex flex-col overflow-hidden ${
-              isDark ? 'border-white/10 bg-[#121419]' : 'border-[#E3DED5] bg-white'
-            }`}
-          >
-            <div className="p-2.5 border-b border-[#E8E4DC] dark:border-white/10 flex items-center gap-1">
+          <aside className="w-full sm:w-88 shrink-0 border-l border-[var(--nh-border)] bg-[var(--nh-surface)] flex flex-col overflow-hidden">
+            <div className="p-2.5 border-b border-[var(--nh-border)] flex items-center gap-1">
               {[
                 { id: 'outline' as const, label: '实时大纲', icon: Cpu },
                 { id: 'glossary' as const, label: `术语 (${glossary.length})`, icon: BookOpen },
@@ -467,12 +434,10 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                     key={tab.id}
                     type="button"
                     onClick={() => setDrawerTab(tab.id)}
-                    className={`flex-1 min-h-[36px] px-2 py-1.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
+                    className={`flex-1 min-h-[34px] px-2 py-1.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                       drawerTab === tab.id
-                        ? isDark
-                          ? 'bg-[#232732] text-white'
-                          : 'bg-[#F3EFE7] text-[#1B1E23]'
-                        : 'text-[#6B7280] dark:text-[#9CA3AF]'
+                        ? 'bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                        : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -491,19 +456,19 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                       type="button"
                       onClick={onRefreshOutline}
                       disabled={evolvingOutline || segments.length === 0}
-                      className="text-xs text-[#D94221] hover:underline disabled:opacity-45 inline-flex items-center gap-1"
+                      className="text-xs text-[var(--nh-signal)] hover:underline disabled:opacity-45 inline-flex items-center gap-1 cursor-pointer"
                     >
                       {evolvingOutline && <Loader2 className="w-3 h-3 animate-spin" />}
                       立即刷新提炼
                     </button>
                   </div>
                   {rollingSummary && (
-                    <p className="text-xs leading-relaxed text-[#4B5563] dark:text-[#CBD5E1] pb-3 border-b border-[#ECE8DF] dark:border-white/10">
+                    <p className="text-xs leading-relaxed text-[var(--nh-ink-muted)] pb-3 border-b border-[var(--nh-border)]">
                       {rollingSummary}
                     </p>
                   )}
                   {outlinePoints.length === 0 ? (
-                    <p className="text-xs text-[#6B7280] leading-relaxed">
+                    <p className="text-xs text-[var(--nh-ink-muted)] leading-relaxed">
                       开讲后系统每沉淀数句即自动提炼主题大纲与核心考点，也可随时点击“立即刷新提炼”。
                     </p>
                   ) : (
@@ -512,14 +477,14 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                         <div key={i} className="space-y-0.5">
                           <div className="flex items-baseline justify-between gap-2">
                             <span className="text-xs font-semibold">
-                              {pt.isExamFocus && <span className="text-[#D94221] mr-1">★</span>}
+                              {pt.isExamFocus && <span className="text-[var(--nh-signal)] mr-1">★</span>}
                               {pt.heading}
                             </span>
-                            <span className="font-mono text-[11px] tabular-nums text-[#7A818E] shrink-0">
+                            <span className="nh-mono text-[11px] text-[var(--nh-ink-subtle)] shrink-0">
                               {pt.timeLabel}
                             </span>
                           </div>
-                          <p className="text-xs text-[#5C6370] dark:text-[#9CA3AF] leading-relaxed">
+                          <p className="text-xs text-[var(--nh-ink-muted)] leading-relaxed">
                             {pt.detail}
                           </p>
                         </div>
@@ -531,7 +496,7 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
 
               {drawerTab === 'glossary' && (
                 <>
-                  <p className="text-xs text-[#6B7280] leading-relaxed">
+                  <p className="text-xs text-[var(--nh-ink-muted)] leading-relaxed">
                     自学习术语库会实时反哺给听写与同声翻译模型，听得越久专业词汇越精准。
                   </p>
                   <form onSubmit={handleTermSubmit} className="space-y-2">
@@ -541,37 +506,29 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                         value={termSrc}
                         onChange={(e) => setTermSrc(e.target.value)}
                         placeholder="外语原词"
-                        className={`px-2.5 py-1.5 text-xs rounded-lg border outline-none ${
-                          isDark
-                            ? 'bg-[#1A1D24] border-white/12 text-white'
-                            : 'bg-[#FAF9F6] border-[#DFDAD0] text-[#1B1E23]'
-                        }`}
+                        className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] focus:border-[var(--nh-signal)] outline-none"
                       />
                       <input
                         type="text"
                         value={termTgt}
                         onChange={(e) => setTermTgt(e.target.value)}
                         placeholder="精准中文译法"
-                        className={`px-2.5 py-1.5 text-xs rounded-lg border outline-none ${
-                          isDark
-                            ? 'bg-[#1A1D24] border-white/12 text-white'
-                            : 'bg-[#FAF9F6] border-[#DFDAD0] text-[#1B1E23]'
-                        }`}
+                        className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] focus:border-[var(--nh-signal)] outline-none"
                       />
                     </div>
                     <button
                       type="submit"
-                      className="w-full min-h-[36px] rounded-lg text-xs font-medium border border-[#D94221]/40 text-[#C83E21] hover:bg-[#D94221]/10 inline-flex items-center justify-center gap-1"
+                      className="w-full min-h-[34px] rounded-lg text-xs font-medium border border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)] hover:bg-[var(--nh-signal)] hover:text-white inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       添加并立即生效
                     </button>
                   </form>
-                  <div className="divide-y divide-[#ECE8DF] dark:divide-white/10">
+                  <div className="divide-y divide-[var(--nh-border)]">
                     {glossary.map((g, i) => (
                       <div key={`${g.source}-${i}`} className="py-2 text-xs flex items-baseline justify-between gap-2">
                         <span className="font-semibold">{g.source}</span>
-                        <span className="text-[#C83E21] dark:text-[#F49A83]">{g.target}</span>
+                        <span className="text-[var(--nh-signal)]">{g.target}</span>
                       </div>
                     ))}
                   </div>
@@ -582,19 +539,19 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                 <div className="flex flex-col h-full gap-3">
                   <div className="flex-1 space-y-3 overflow-y-auto">
                     {qaHistory.length === 0 ? (
-                      <div className="text-xs text-[#6B7280] space-y-2">
+                      <div className="text-xs text-[var(--nh-ink-muted)] space-y-2">
                         <p>基于本场真实语音记录即时发问，回答自动附带精确时间戳。</p>
                         <button
                           type="button"
                           onClick={() => setAskInput('请用三句话总结老师刚才讲的最核心观点')}
-                          className="block text-left text-[#C83E21] hover:underline"
+                          className="block text-left text-[var(--nh-signal)] hover:underline cursor-pointer"
                         >
                           · 请用三句话总结刚才讲的最核心观点
                         </button>
                         <button
                           type="button"
                           onClick={() => setAskInput('刚才有哪些容易考到的关键概念和公式？')}
-                          className="block text-left text-[#C83E21] hover:underline"
+                          className="block text-left text-[var(--nh-signal)] hover:underline cursor-pointer"
                         >
                           · 刚才有哪些容易考到的关键概念？
                         </button>
@@ -603,29 +560,25 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                       qaHistory.map((item, idx) => (
                         <div key={idx} className="space-y-1.5 text-xs">
                           <div className="font-semibold">问：{item.q}</div>
-                          <div className="text-[#3C424D] dark:text-[#CBD5E1] leading-relaxed whitespace-pre-wrap">
+                          <div className="text-[var(--nh-ink-muted)] leading-relaxed whitespace-pre-wrap">
                             {item.a}
                           </div>
                         </div>
                       ))
                     )}
                   </div>
-                  <form onSubmit={handleAsk} className="flex items-center gap-1.5 pt-2 border-t border-[#ECE8DF] dark:border-white/10">
+                  <form onSubmit={handleAsk} className="flex items-center gap-1.5 pt-2 border-t border-[var(--nh-border)]">
                     <input
                       type="text"
                       value={askInput}
                       onChange={(e) => setAskInput(e.target.value)}
                       placeholder="问本堂课/本场会议…"
-                      className={`flex-1 min-w-0 px-2.5 py-2 text-xs rounded-lg border outline-none ${
-                        isDark
-                          ? 'bg-[#1A1D24] border-white/12 text-white'
-                          : 'bg-[#FAF9F6] border-[#DFDAD0] text-[#1B1E23]'
-                      }`}
+                      className="flex-1 min-w-0 px-2.5 py-2 text-xs rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] focus:border-[var(--nh-signal)] outline-none"
                     />
                     <button
                       type="submit"
                       disabled={askBusy || !askInput.trim()}
-                      className="min-h-[36px] min-w-[36px] rounded-lg bg-[#D94221] text-white inline-flex items-center justify-center disabled:opacity-45"
+                      className="min-h-[34px] min-w-[34px] rounded-lg bg-[var(--nh-signal)] text-white inline-flex items-center justify-center disabled:opacity-45 cursor-pointer"
                     >
                       {askBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
                     </button>

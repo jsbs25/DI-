@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#FFFFFF" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Scheherazade+New:wght@400;700&family=Lora:wght@400;500;600&family=Cormorant+Garamond:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
     <noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Scheherazade+New:wght@400;700&family=Lora:wght@400;500;600&family=Cormorant+Garamond:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" /></noscript>
     <meta name="mobile-web-app-capable" content="yes" />
@@ -29,7 +29,7 @@
           };
         }
         try {
-          // ONE 3.0 Quiet Intelligence: default light (#FAF8F5 warm white / #FFFFFF pure white); dark mode available via manual toggle.
+          // ONE Precision Cold-White Neural Command Hub: default clinical white (#FFFFFF); optional dark graphite (#0B0F17).
           var saved = localStorage.getItem('earth-one-theme-v4');
           var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
           localStorage.setItem('earth-one-theme-v4', theme);
@@ -38,7 +38,7 @@
           var root = document.documentElement;
           root.classList.toggle('dark', isDark);
           root.style.colorScheme = theme;
-          var bg = isDark ? '#141312' : '#FAF8F5';
+          var bg = isDark ? '#0B0F17' : '#FFFFFF';
           root.style.backgroundColor = bg;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', bg);
