@@ -55,11 +55,11 @@ function parseModules(raw: any): DossierModuleSelection {
 }
 
 function extractReferenceQueries(rawText: string): string[] {
-  const text = String(rawText || '').replace(/\\s+/g, ' ').trim().slice(0, 3200);
+  const text = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 3200);
   if (!text) return [];
   const out = new Set<string>();
   const add = (value: string) => {
-    const query = String(value || '').replace(/[“”"'「」『』《》]/g, '').replace(/\\s+/g, ' ').trim();
+    const query = String(value || '').replace(/[“”"'「」『』《》]/g, '').replace(/\s+/g, ' ').trim();
     if (query.length >= 2 && query.length <= 90 && !/^(?:hello|today|because|therefore|please|thank you|我们|就是说|然后)$/i.test(query)) {
       out.add(query);
     }
@@ -67,9 +67,9 @@ function extractReferenceQueries(rawText: string): string[] {
 
   for (const match of text.matchAll(/《([^》]{2,90})》/gu)) add(match[1]);
   for (const match of text.matchAll(/[“「『"]([^”」』"]{5,90})[”」』"]/gu)) add(match[1]);
-  for (const match of text.matchAll(/(?:كتاب|الكتاب|رواية|مؤلف|المؤرخ|الفيلسوف|الإمام|قال|ذكر|ابن|أبو)\\s+([\\u0600-\\u06FF]{2,}(?:\\s+[\\u0600-\\u06FF]{2,}){0,3})/gu)) add(match[1]);
-  for (const match of text.matchAll(/(?:book|author|study|paper|article|according to|quoted from|written by)\\s+(?:the )?([A-Z][a-zA-Z'-]{2,}(?:\\s+[A-Z][a-zA-Z'-]{2,}){0,3})/gu)) add(match[1]);
-  for (const match of text.matchAll(/\\b[A-Z][a-zA-Z'-]{2,}\\s+[A-Z][a-zA-Z'-]{2,}(?:\\s+[A-Z][a-zA-Z'-]{2,})?\\b/gu)) add(match[0]);
+  for (const match of text.matchAll(/(?:كتاب|الكتاب|رواية|مؤلف|المؤرخ|الفيلسوف|الإمام|قال|ذكر|ابن|أبو)\s+([\u0600-\u06FF]{2,}(?:\s+[\u0600-\u06FF]{2,}){0,3})/gu)) add(match[1]);
+  for (const match of text.matchAll(/(?:book|author|study|paper|article|according to|quoted from|written by)\s+(?:the )?([A-Z][a-zA-Z'-]{2,}(?:\s+[A-Z][a-zA-Z'-]{2,}){0,3})/gu)) add(match[1]);
+  for (const match of text.matchAll(/\b[A-Z][a-zA-Z'-]{2,}\s+[A-Z][a-zA-Z'-]{2,}(?:\s+[A-Z][a-zA-Z'-]{2,})?\b/gu)) add(match[0]);
   return [...out].slice(0, 4);
 }
 
