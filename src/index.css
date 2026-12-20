@@ -3562,8 +3562,6 @@ html:not(.one-library-active):not(.one-reader-active) .one-topbar {
   --cer-accent: #ff4d1c;
   --cer-border: rgba(0, 0, 0, 0.10);
   --cer-border-strong: rgba(0, 0, 0, 0.24);
-  background-image: radial-gradient(rgba(0, 0, 0, 0.085) 1px, transparent 1px);
-  background-size: 22px 22px;
   color: var(--cer-ink);
 }
 html.dark .one-ceramic-home {
@@ -3575,20 +3573,6 @@ html.dark .one-ceramic-home {
   --cer-accent: #ff4d1c;
   --cer-border: rgba(255, 255, 255, 0.10);
   --cer-border-strong: rgba(255, 255, 255, 0.22);
-  background-image: radial-gradient(rgba(255, 255, 255, 0.065) 1px, transparent 1px);
-}
-.one-ceramic-home .ceramic-crosshair { position: relative; }
-.one-ceramic-home .ceramic-crosshair-tl,
-.one-ceramic-home .ceramic-crosshair-tr,
-.one-ceramic-home .ceramic-crosshair-bl,
-.one-ceramic-home .ceramic-crosshair-br {
-  position: absolute;
-  font-family: ui-monospace, monospace;
-  font-size: 11px;
-  line-height: 1;
-  color: var(--cer-muted);
-  pointer-events: none;
-  z-index: 1;
 }
 .one-ceramic-home .ceramic-crosshair-tl { top: 4px; left: 6px; }
 .one-ceramic-home .ceramic-crosshair-tr { top: 4px; right: 6px; }
