@@ -35,11 +35,10 @@ const MICRO_LABEL = 'font-mono text-[9px] uppercase tracking-[0.18em] text-white
 function joinNeedsSpace(left: string, right: string): boolean {
   const a = left.slice(-1);
   const b = right.slice(0, 1);
-  if (!a || !b || /\\s/u.test(a) || /^[,.;:!?，。！？；：、؟؛…)}\\]]/u.test(b)) return false;
-  const cjk = /[\\u3400-\\u9fff\\u3040-\\u30ff\\uac00-\\ud7af]/u;
+  if (!a || !b || /\s/u.test(a) || /^[,.;:!?，。！？；：、؟؛…)}\]]/u.test(b)) return false;
+  const cjk = /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/u;
   return !(cjk.test(a) && cjk.test(b));
 }
-
 function renderTextRuns(runs: SemanticTextRun[], track: 'source' | 'translation'): React.ReactNode {
   let previous = '';
   return runs.map((run, index) => {
