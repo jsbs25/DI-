@@ -376,7 +376,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           if (res.evolved.structuredNotes) setStructuredNotes(res.evolved.structuredNotes);
           if (res.evolved.outlinePoints?.length) {
             const anchoredPoints = res.evolved.outlinePoints.map((point) => {
-              const match = String(point.timeLabel || '').match(/(\\d{1,3}):(\\d{2})/);
+              const match = String(point.timeLabel || '').match(/(\d{1,3}):(\d{2})/);
               const timestampMs = match ? (Number(match[1]) * 60 + Number(match[2])) * 1000 : 0;
               const nearest = currentSegments.reduce<SovereignCaptionItem | null>((best, segment) => {
                 if (!best) return segment;
