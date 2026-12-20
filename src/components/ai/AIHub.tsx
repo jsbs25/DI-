@@ -211,6 +211,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   }>>([]);
   const [world001Error, setWorld001Error] = useState<string | null>(null);
   const [world001Loading, setWorld001Loading] = useState(false);
+  const [world001TurnsToday, setWorld001TurnsToday] = useState(0);
+  const [world001DailyCap, setWorld001DailyCap] = useState(80);
 
   const [promptInput, setPromptInput] = useState('');
   const [composerMedia, setComposerMedia] = useState<ComposerMediaItem[]>([]);
@@ -385,6 +387,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         if (!active) return;
         if (statusRes.ok && status?.ok) {
           setWorld001Enabled(Boolean(status.enabled));
+          setWorld001TurnsToday(Number(status.turnsToday) || 0);
+          setWorld001DailyCap(Number(status.dailyTurnCap) || 80);
           setWorld001Error(status.lastError || null);
         }
         if (messagesRes.ok && messages?.ok && Array.isArray(messages.messages)) {
@@ -1398,7 +1402,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             className="rounded-lg bg-[var(--nh-signal)] px-4 py-2 text-xs font-medium text-white disabled:opacity-40">启动自主讨论</button>
           <button type="button" disabled={world001Loading || !world001Enabled} onClick={() => void controlWorld001('stop')}
             className="rounded-lg border border-[var(--nh-border)] px-4 py-2 text-xs disabled:opacity-40">暂停</button>
-          <span className="ml-auto text-[10px] text-[var(--nh-ink-muted)]">{world001Messages.length} 条真实发言</span>
+          <span className="ml-auto text-[10px] text-[var(--nh-ink-muted)]">{world001Messages.length} 条真实发言 · 今日 {world001TurnsToday}/{world001DailyCap}</span>
         </div>
         {world001Error && <div className="border-b border-rose-500/20 px-4 py-2 text-xs text-rose-600">{world001Error}</div>}
         <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
