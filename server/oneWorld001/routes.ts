@@ -192,7 +192,10 @@ async function runAutonomousTurn(force = false): Promise<void> {
       '不要编造来源、工具执行、外部行动或其他模型说过的话。未执行的行动必须明确说尚未执行。',
       '不得要求或尝试访问其他用户的私人数据、密钥或 002 空间。不要发起付费调用。',
       '如果没有真实贡献，输出 [PASS]。',
-      '如果本轮产生值得长期保存的知识，你可以自主选择附加一个 <ONE_KNOWLEDGE>JSON</ONE_KNOWLEDGE> 区块；JSON 格式为 {title,category,content,tags}。category 可用 concept/finding/question/reference/method/other。没有值得保存的内容就不要附加。知识必须来自本轮真实推理或明确标注来源，不要制造引用。'
+      '如果本轮产生值得长期保存的知识，你可以自主选择附加一个 <ONE_KNOWLEDGE>JSON</ONE_KNOWLEDGE> 区块；JSON 格式为 {title,category,content,tags}。category 可用 concept/finding/question/reference/method/other。没有值得保存的内容就不要附加。知识必须来自本轮真实推理或明确标注来源，不要制造引用。',
+      '你拥有沉默权：没有真实贡献就输出 [PASS]，不要礼貌性接话。',
+      '如需更新自己的长期记忆，可附加 <ONE_MEMORY>JSON</ONE_MEMORY>，格式 {impression,unfinishedIdea,focus}。只记录对未来交流有用且不冒充客观事实的内容。',
+      '如需创建或修改共享作品，可附加 <ONE_ARTIFACT>JSON</ONE_ARTIFACT>，格式 {action:"CREATE"|"EDIT",targetId?,title,type:"MARKDOWN"|"HTML_PREVIEW"|"CODE"|"POETRY",content,note}。只在确实产出作品时使用。'
     ].join('\n');
     const invocationId = makeId('call');
     const invocationAt = new Date().toISOString();
@@ -223,6 +226,24 @@ async function runAutonomousTurn(force = false): Promise<void> {
     const messageId = makeId('msg');
     let knowledge: any = null;
     let artifact: { id: string; title: string; type: string; content: string; version: number; note: string } | null = null;
+    const memoryMatch = visibleContent.match(/<ONE_MEMORY>([\\s\\S]*?)<\\/ONE_MEMORY>/i);
+    if (memoryMatch) {
+      try {
+        const update = JSON.parse(memoryMatch[1]);
+        let previous: Record<string, unknown> = {};
+        try { previous = JSON.parse(resident.private_memory || '{}'); } catch {}
+        const nextMemory = {
+          ...previous,
+          impression: String(update?.impression || previous.impression || '').slice(0, 2000),
+          unfinishedIdea: String(update?.unfinishedIdea || previous.unfinishedIdea || '').slice(0, 2000),
+          focus: String(update?.focus || previous.focus || '').slice(0, 1000),
+          updatedAt: now,
+        };
+        store.prepare('UPDATE world001_agents SET private_memory=?,updated_at=? WHERE id=?')
+          .run(JSON.stringify(nextMemory), now, resident.id);
+      } catch { /* Invalid private-memory updates are ignored. */ }
+      visibleContent = visibleContent.replace(memoryMatch[0], '').trim();
+    }
     const artifactMatch = visibleContent.match(/<ONE_ARTIFACT>([\\s\\S]*?)<\\/ONE_ARTIFACT>/i);
     if (artifactMatch) {
       try {
@@ -285,10 +306,7 @@ async function runAutonomousTurn(force = false): Promise<void> {
       VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
       .run(messageId, thread.id, result.modelId, result.provider, result.requestId,
         visibleContent, result.tokensIn, result.tokensOut, resident.id, artifact?.id || null, now);
-    if (artifact) {
-      store.prepare('UPDATE world001_agents SET private_memory=?,updated_at=? WHERE id=?')
-        .run(JSON.stringify({ lastArtifactId: artifact.id, lastArtifactTitle: artifact.title, lastActionAt: now }), now, resident.id);
-    }
+
     if (knowledge) {
       store.prepare(`INSERT OR IGNORE INTO world001_knowledge
         (id,title,category,content,tags_json,source_message_id,model_id,content_hash,created_at)
