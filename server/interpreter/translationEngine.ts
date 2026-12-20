@@ -586,6 +586,42 @@ export async function translateTextUniversal(opts: {
     };
   }
 
+  // 5. Zero-key live public translation fallback (Google Translate -> MyMemory)
+  try {
+    const sl = source && source !== "auto" ? source : "auto";
+    const tl = target === "zh" ? "zh-CN" : (target || "en");
+    const gUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + encodeURIComponent(sl) + "&tl=" + encodeURIComponent(tl) + "&dt=t&q=" + encodeURIComponent(textToTranslate.slice(0, 3000));
+    const gRes = await fetch(gUrl, { signal: AbortSignal.timeout(7000), headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" } });
+    if (gRes.ok) {
+      const gData: any = await gRes.json();
+      if (Array.isArray(gData) && Array.isArray(gData[0])) {
+        const joined = gData[0].map((seg: any) => (Array.isArray(seg) && typeof seg[0] === "string" ? seg[0] : "")).join("").trim();
+        if (joined) {
+          const guarded = await guardChineseTarget(joined, target, textToTranslate, source);
+          if (guarded.ok) {
+            return { ok: true, translatedText: guarded.text, detectedSourceLanguage: normalizeLangCode(String(gData[2] || source)), provider: "Google Public MT", latencyMs: Date.now() - started };
+          }
+        }
+      }
+    }
+  } catch { /* try MyMemory */ }
+  try {
+    const slGuess = source && source !== "auto" ? source : (/[\u0600-\u06FF]/.test(textToTranslate) ? "ar" : /[\u3040-\u30FF]/.test(textToTranslate) ? "ja" : /[\u4E00-\u9FFF]/.test(textToTranslate) ? "zh-CN" : "en");
+    const tlMm = target === "zh" ? "zh-CN" : (target || "en");
+    if (slGuess.toLowerCase() !== tlMm.toLowerCase()) {
+      const mmRes = await fetch("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(textToTranslate.slice(0, 500)) + "&langpair=" + encodeURIComponent(slGuess + "|" + tlMm), { signal: AbortSignal.timeout(7000) });
+      if (mmRes.ok) {
+        const mmData: any = await mmRes.json();
+        const t = typeof mmData?.responseData?.translatedText === "string" ? mmData.responseData.translatedText.trim() : "";
+        if (t && !/MYMEMORY WARNING/i.test(t)) {
+          const guarded = await guardChineseTarget(t, target, textToTranslate, source);
+          if (guarded.ok) {
+            return { ok: true, translatedText: guarded.text, detectedSourceLanguage: normalizeLangCode(slGuess), provider: "MyMemory", latencyMs: Date.now() - started };
+          }
+        }
+      }
+    }
+  } catch { /* fall through */ }
   return {
     ok: false,
     translatedText: '',
