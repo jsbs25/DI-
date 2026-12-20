@@ -309,9 +309,12 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
   const immersive = displayMode === 'immersive';
 
   const stage = (
-    <div className={immersive
-      ? 'fixed inset-0 z-[80] flex flex-col overflow-hidden bg-[#04060A] text-white'
-      : 'flex min-h-0 flex-1 flex-col overflow-hidden bg-[#04060A] text-white'}>
+    <div
+      title={rollingSummary || undefined}
+      className={immersive
+        ? 'fixed inset-0 z-[80] flex flex-col overflow-hidden bg-[#04060A] text-white'
+        : 'flex min-h-0 flex-1 flex-col overflow-hidden bg-[#04060A] text-white'}
+    >
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.07] bg-[#070A10] px-4 py-3 sm:px-6">
         <div className="min-w-0">
           <div className={MICRO_LABEL}>ONE / CONTINUOUS INTERPRETATION STAGE</div>
