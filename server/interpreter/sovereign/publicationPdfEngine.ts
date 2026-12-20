@@ -383,7 +383,7 @@ export function renderPublicationDossierHtml(
             const location = reference.source === 'library'
               ? [reference.chapterTitle, reference.page ? `第 ${reference.page} 页` : '页码未标注'].filter(Boolean).join(' · ')
               : '网页未提供可验证的卷册/页码';
-            const safeUrl = /^https?:\\/\\//i.test(String(reference.url || '')) ? reference.url : '';
+            const safeUrl = /^https?:\/\//i.test(String(reference.url || '')) ? reference.url : '';
             return `
               <li class="reference-item">
                 <div class="reference-title"><strong>[${index + 1}] ${escapeHtml(reference.title)}</strong> <span class="mono-meta">${escapeHtml(formatReferenceTime(reference.timestampMs))}</span></div>
