@@ -25,6 +25,13 @@ import {
   runElevationUpgradePass,
   type DiscoveredComputeNode,
 } from './tokenRefinery.ts';
+import {
+  buildHubCacheKey,
+  getCachedHubResponse,
+  recordLaneResult,
+  setCachedHubResponse,
+} from './fastRouterCache.ts';
+import { tryRunHeadlessTerminal } from './headlessTerminal.ts';
 
 export type HubTaskMode = 'auto' | 'research' | 'build' | 'writing';
 
@@ -288,6 +295,83 @@ export async function handleAIHubStream(
         summary: m.summary,
       })),
     });
+  }
+
+  const hasAttachments = mediaAttachments.length > 0 || Boolean(attachmentText);
+
+  // Lane 0 & Lane 2: Invisible headless lightweight terminal + pure natural-language tool fast-path
+  const termResult = await tryRunHeadlessTerminal({
+    prompt,
+    store,
+    isZh,
+    hasAttachments,
+  });
+  if (termResult?.handled) {
+    recordLaneResult(termResult.lane, termResult.latencyMs, true);
+    writeNdjson(res, {
+      type: 'plan',
+      steps: [
+        {
+          id: 'fast_exec',
+          label: isZh ? '轻量化引擎直连执行' : 'Lightweight engine execution',
+          status: 'done' as const,
+          detail: `${termResult.latencyMs}ms`,
+        },
+      ],
+    });
+    if (termResult.sources && termResult.sources.length > 0) {
+      writeNdjson(res, { type: 'sources', query: prompt, results: termResult.sources });
+    }
+    writeNdjson(res, { type: 'delta', text: termResult.markdown });
+    writeNdjson(res, {
+      type: 'followups',
+      items: termResult.followups || buildFollowups(prompt, Boolean(termResult.sources?.length), false, isZh),
+    });
+    writeNdjson(res, {
+      type: 'done',
+      model: 'ONE AI',
+      tokens: 0,
+      durationMs: Date.now() - startedAt,
+    });
+    res.end();
+    return;
+  }
+
+  // Lane 1: Bounded LRU response cache for repeatable single-turn text prompts
+  const isCacheablePrompt =
+    !hasAttachments && !hasCustomKey && history.length === 0 && prompt.length <= 240 && mode !== 'build';
+  const hubCacheKey = isCacheablePrompt
+    ? buildHubCacheKey({
+        subjectKey,
+        prompt,
+        mode,
+        lang: isZh ? 'zh' : 'en',
+        webSearch: webSearchPref,
+      })
+    : '';
+
+  if (hubCacheKey) {
+    const cached = getCachedHubResponse(hubCacheKey);
+    if (cached) {
+      const elapsed = Math.max(1, Date.now() - startedAt);
+      recordLaneResult('cache', elapsed, true);
+      if (cached.sources && cached.sources.length > 0) {
+        writeNdjson(res, { type: 'sources', query: prompt, results: cached.sources });
+      }
+      writeNdjson(res, { type: 'delta', text: cached.text });
+      writeNdjson(res, {
+        type: 'followups',
+        items: cached.followups || buildFollowups(prompt, Boolean(cached.sources?.length), false, isZh),
+      });
+      writeNdjson(res, {
+        type: 'done',
+        model: 'ONE AI',
+        tokens: 0,
+        durationMs: elapsed,
+      });
+      res.end();
+      return;
+    }
   }
 
   const directUrls = detectUrlsInPrompt(prompt);
@@ -933,19 +1017,37 @@ export async function handleAIHubStream(
       });
     }
 
+    const finalElapsed = Date.now() - startedAt;
+    const followupsList = buildFollowups(prompt, sources.length > 0, artifacts.length > 0, isZh);
+    recordLaneResult((totalTokens ?? 0) > 0 ? 'gateway' : 'core-stream', finalElapsed, true);
+
+    if (hubCacheKey && finalNormalized && artifacts.length === 0) {
+      setCachedHubResponse(
+        hubCacheKey,
+        {
+          text: finalNormalized,
+          sources: sources.length > 0 ? sources : undefined,
+          followups: followupsList,
+          lane: (totalTokens ?? 0) > 0 ? 'gateway' : 'core-stream',
+        },
+        willSearch ? 3 * 60_000 : 12 * 60_000
+      );
+    }
+
     writeNdjson(res, { type: 'step', id: 'synthesize', status: 'done' });
     writeNdjson(res, {
       type: 'followups',
-      items: buildFollowups(prompt, sources.length > 0, artifacts.length > 0, isZh),
+      items: followupsList,
     });
     writeNdjson(res, {
       type: 'done',
       model: 'ONE AI',
       tokens: totalTokens,
-      durationMs: Date.now() - startedAt,
+      durationMs: finalElapsed,
     });
     res.end();
   } catch (err: any) {
+    recordLaneResult('core-stream', Date.now() - startedAt, false);
     writeNdjson(res, {
       type: 'error',
       error: sanitizeVisibleError(err?.message, isZh ? '请求执行中断，请稍后重试。' : 'Stream failed. Please try again.'),
