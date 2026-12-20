@@ -77,6 +77,24 @@ export interface LiveOutlinePoint {
   heading: string;
   detail: string;
   isExamFocus?: boolean;
+  segmentId?: string;
+  timestampMs?: number;
+}
+
+export interface SovereignLiveReference {
+  id: string;
+  segmentId: string;
+  timestampMs: number;
+  query: string;
+  title: string;
+  source: 'library' | 'web';
+  status: 'matched' | 'candidate';
+  url?: string;
+  docId?: string;
+  chapterTitle?: string;
+  page?: number | null;
+  quote?: string;
+  snippet?: string;
 }
 
 export interface UserGlossaryItem {
@@ -161,6 +179,7 @@ export interface PublicationDossier {
     focus: string;
     checklist: string[];
   }>;
+  references?: SovereignLiveReference[];
   cornellPairs: Array<{
     timestamp: string;
     speaker: string;
