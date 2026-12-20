@@ -176,6 +176,8 @@ function startLoop(): void {
     }, delay);
     timer.unref();
   };
+  // Start with one real model turn immediately; later turns use the adaptive delay.
+  void runAutonomousTurn();
   scheduleNext();
 }
 function stopLoop(): void {
