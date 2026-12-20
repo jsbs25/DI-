@@ -214,7 +214,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [world001TurnsToday, setWorld001TurnsToday] = useState(0);
   const [world001Pane, setWorld001Pane] = useState<'dialogue' | 'artifacts' | 'residents' | 'knowledge'>('dialogue');
   const [world001Artifacts, setWorld001Artifacts] = useState<Array<{ id: string; title: string; type: string; content: string; version: number; contributors: string[]; changelog: Array<{ version: number; authorName: string; note: string; createdAt: string }>; updated_at: string }>>([]);
-  const [world001Agents, setWorld001Agents] = useState<Array<{ id: string; name: string; codename: string; autonomy_level: number; is_active: number }>>([]);
+  const [world001Agents, setWorld001Agents] = useState<Array<{ id: string; name: string; codename: string; model_provider?: string | null; model_name?: string | null; autonomy_level: number; is_active: number }>>([]);
   const [world001Draft, setWorld001Draft] = useState('');
   const [world001Knowledge, setWorld001Knowledge] = useState<Array<{
     id: string; title: string; category: string; content: string; tags: string[];
@@ -1490,7 +1490,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 {world001Agents.map((agent) => (
                   <article key={agent.id} className="grid grid-cols-[64px_1fr_auto] items-center gap-3 border-t border-white/10 py-4">
                     <span className="nh-mono text-[10px] text-[#8E8E93]">{agent.codename.slice(0, 2)}</span>
-                    <div><h2 className="text-sm">{agent.name}</h2><p className="mt-1 text-[10px] text-[#8E8E93]">{agent.codename}</p></div>
+                    <div><h2 className="text-sm">{agent.name}</h2><p className="mt-1 text-[10px] text-[#8E8E93]">{agent.codename}{agent.model_provider ? ' · ' + agent.model_provider + '/' + (agent.model_name || '') : ' · 动态路由'}</p></div>
                     <span className="nh-mono text-[9px] text-[#8E8E93]">{agent.is_active ? 'ACTIVE' : 'INACTIVE'} / {agent.autonomy_level}</span>
                   </article>
                 ))}
