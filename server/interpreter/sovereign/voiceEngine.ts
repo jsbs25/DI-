@@ -108,6 +108,7 @@ export interface EvolvedContextMemory {
   rollingSummary: string;
   outlinePoints: Array<{ timeLabel: string; heading: string; detail: string; isExamFocus?: boolean }>;
   relations?: Array<{ fromHeading: string; toHeading: string; relation: string }>;
+  structuredNotes?: { documentTitle: string; executiveSummary: string; sections: Array<{ timeLabel: string; heading: string; thesis: string; details: string[] }>; definitions: Array<{ term: string; definition: string }>; keywords: string[] };
   discoveredTerms: Array<{ source: string; target: string; note?: string }>;
   detectedLanguages: string[];
   provider: string;
@@ -696,7 +697,8 @@ export async function evolveLiveContextMemory(opts: {
     '3) `outlinePoints`: 3 to 6 structured thematic bullets with `timeLabel`, `heading`, `detail`, and `isExamFocus` (true if teacher emphasized / core decision).',
     '4) `discoveredTerms`: up to 8 high-value specialized terms/acronyms/proper nouns (`source`, `target`, `note`) to improve subsequent recognition and translation accuracy.',
     '5) `relations`: up to 8 evidence-grounded relations between the outline headings. Use relation labels such as 因为/因此/导致/定义为/属于/对比/例证/前提. Never invent an edge when the transcript gives no support.',
-    'Return ONLY valid JSON: {"topicTitle":"...","rollingSummary":"...","outlinePoints":[{"timeLabel":"01:20","heading":"...","detail":"...","isExamFocus":true}],"relations":[{"fromHeading":"...","toHeading":"...","relation":"导致"}],"discoveredTerms":[{"source":"...","target":"...","note":"..."}]}',
+    '6) `structuredNotes`: write a concise edited study document. Remove filler words, stutters and immediate repetitions while preserving every substantive claim; do not add facts. Include a title, a 1-3 sentence executive summary, up to 6 sections with timeLabel/heading/thesis/details, up to 6 definitions only when explicitly defined in the transcript, and up to 12 keywords.',
+    'Return ONLY valid JSON: {"topicTitle":"...","rollingSummary":"...","outlinePoints":[{"timeLabel":"01:20","heading":"...","detail":"...","isExamFocus":true}],"relations":[{"fromHeading":"...","toHeading":"...","relation":"导致"}],"structuredNotes":{"documentTitle":"...","executiveSummary":"...","sections":[{"timeLabel":"01:20","heading":"...","thesis":"...","details":["..."]}],"definitions":[{"term":"...","definition":"..."}],"keywords":["..."]},"discoveredTerms":[{"source":"...","target":"...","note":"..."}]}',
   ].join(' ');
 
   const userPrompt = [
@@ -748,6 +750,27 @@ export async function evolveLiveContextMemory(opts: {
                     relation: String(r?.relation || '').trim().slice(0, 40),
                   })).filter((r: any) => r.fromHeading && r.toHeading && r.relation)
                 : [],
+              structuredNotes: parsed.structuredNotes && typeof parsed.structuredNotes === 'object' ? {
+                documentTitle: String(parsed.structuredNotes.documentTitle || parsed.topicTitle || '实时课堂笔记').trim().slice(0, 160),
+                executiveSummary: String(parsed.structuredNotes.executiveSummary || parsed.rollingSummary || '').trim().slice(0, 1800),
+                sections: Array.isArray(parsed.structuredNotes.sections)
+                  ? parsed.structuredNotes.sections.slice(0, 6).map((section: any) => ({
+                      timeLabel: String(section?.timeLabel || '00:00').slice(0, 16),
+                      heading: String(section?.heading || '').trim().slice(0, 160),
+                      thesis: String(section?.thesis || '').trim().slice(0, 1000),
+                      details: Array.isArray(section?.details) ? section.details.map((item: any) => String(item || '').trim().slice(0, 400)).filter(Boolean).slice(0, 5) : [],
+                    })).filter((section: any) => section.heading)
+                  : [],
+                definitions: Array.isArray(parsed.structuredNotes.definitions)
+                  ? parsed.structuredNotes.definitions.slice(0, 6).map((item: any) => ({
+                      term: String(item?.term || '').trim().slice(0, 100),
+                      definition: String(item?.definition || '').trim().slice(0, 500),
+                    })).filter((item: any) => item.term && item.definition)
+                  : [],
+                keywords: Array.isArray(parsed.structuredNotes.keywords)
+                  ? parsed.structuredNotes.keywords.map((item: any) => String(item || '').trim().slice(0, 80)).filter(Boolean).slice(0, 12)
+                  : [],
+              } : undefined,
               discoveredTerms: Array.isArray(parsed.discoveredTerms)
                 ? parsed.discoveredTerms.slice(0, 10).map((t: any) => ({
                     source: String(t?.source || '').trim(),
@@ -793,6 +816,27 @@ export async function evolveLiveContextMemory(opts: {
             relation: String(r?.relation || '').trim().slice(0, 40),
           })).filter((r: any) => r.fromHeading && r.toHeading && r.relation)
         : [],
+              structuredNotes: p.structuredNotes && typeof p.structuredNotes === 'object' ? {
+                documentTitle: String(p.structuredNotes.documentTitle || p.topicTitle || '实时课堂笔记').trim().slice(0, 160),
+                executiveSummary: String(p.structuredNotes.executiveSummary || p.rollingSummary || '').trim().slice(0, 1800),
+                sections: Array.isArray(p.structuredNotes.sections)
+                  ? p.structuredNotes.sections.slice(0, 6).map((section: any) => ({
+                      timeLabel: String(section?.timeLabel || '00:00').slice(0, 16),
+                      heading: String(section?.heading || '').trim().slice(0, 160),
+                      thesis: String(section?.thesis || '').trim().slice(0, 1000),
+                      details: Array.isArray(section?.details) ? section.details.map((item: any) => String(item || '').trim().slice(0, 400)).filter(Boolean).slice(0, 5) : [],
+                    })).filter((section: any) => section.heading)
+                  : [],
+                definitions: Array.isArray(p.structuredNotes.definitions)
+                  ? p.structuredNotes.definitions.slice(0, 6).map((item: any) => ({
+                      term: String(item?.term || '').trim().slice(0, 100),
+                      definition: String(item?.definition || '').trim().slice(0, 500),
+                    })).filter((item: any) => item.term && item.definition)
+                  : [],
+                keywords: Array.isArray(p.structuredNotes.keywords)
+                  ? p.structuredNotes.keywords.map((item: any) => String(item || '').trim().slice(0, 80)).filter(Boolean).slice(0, 12)
+                  : [],
+              } : undefined,
       discoveredTerms: Array.isArray(p.discoveredTerms)
         ? p.discoveredTerms.slice(0, 10).map((t: any) => ({
             source: String(t?.source || '').trim(),
@@ -820,6 +864,18 @@ export async function evolveLiveContextMemory(opts: {
     rollingSummary: opts.segments.slice(-3).map((s) => s.translatedText || s.sourceText).join(' '),
     outlinePoints: fallbackPoints,
     relations: [],
+    structuredNotes: {
+      documentTitle: opts.topicHint || (opts.mode === 'classroom' ? '实时课堂笔记' : '实时结构化纪要'),
+      executiveSummary: opts.segments.slice(-3).map((segment) => segment.translatedText || segment.sourceText).join(' ').slice(0, 900),
+      sections: fallbackPoints.slice(-4).map((point) => ({
+        timeLabel: point.timeLabel,
+        heading: point.heading,
+        thesis: point.detail,
+        details: [],
+      })),
+      definitions: [],
+      keywords: [],
+    },
     discoveredTerms: [],
     detectedLanguages: Array.from(detectedSet),
     provider: 'local-heuristic',
