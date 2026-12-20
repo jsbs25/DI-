@@ -107,6 +107,7 @@ export interface EvolvedContextMemory {
   topicTitle: string;
   rollingSummary: string;
   outlinePoints: Array<{ timeLabel: string; heading: string; detail: string; isExamFocus?: boolean }>;
+  relations?: Array<{ fromHeading: string; toHeading: string; relation: string }>;
   discoveredTerms: Array<{ source: string; target: string; note?: string }>;
   detectedLanguages: string[];
   provider: string;
@@ -694,7 +695,8 @@ export async function evolveLiveContextMemory(opts: {
     '2) `rollingSummary`: concise 2-3 sentence synthesis of what has been covered so far (NO chat-bubble repetition).',
     '3) `outlinePoints`: 3 to 6 structured thematic bullets with `timeLabel`, `heading`, `detail`, and `isExamFocus` (true if teacher emphasized / core decision).',
     '4) `discoveredTerms`: up to 8 high-value specialized terms/acronyms/proper nouns (`source`, `target`, `note`) to improve subsequent recognition and translation accuracy.',
-    'Return ONLY valid JSON: {"topicTitle":"...","rollingSummary":"...","outlinePoints":[{"timeLabel":"01:20","heading":"...","detail":"...","isExamFocus":true}],"discoveredTerms":[{"source":"...","target":"...","note":"..."}]}',
+    '5) `relations`: up to 8 evidence-grounded relations between the outline headings. Use relation labels such as 因为/因此/导致/定义为/属于/对比/例证/前提. Never invent an edge when the transcript gives no support.',
+    'Return ONLY valid JSON: {"topicTitle":"...","rollingSummary":"...","outlinePoints":[{"timeLabel":"01:20","heading":"...","detail":"...","isExamFocus":true}],"relations":[{"fromHeading":"...","toHeading":"...","relation":"导致"}],"discoveredTerms":[{"source":"...","target":"...","note":"..."}]}',
   ].join(' ');
 
   const userPrompt = [
@@ -739,6 +741,13 @@ export async function evolveLiveContextMemory(opts: {
                     isExamFocus: Boolean(p?.isExamFocus),
                   })).filter((p: any) => p.heading)
                 : [],
+              relations: Array.isArray(parsed.relations)
+                ? parsed.relations.slice(0, 8).map((r: any) => ({
+                    fromHeading: String(r?.fromHeading || '').trim(),
+                    toHeading: String(r?.toHeading || '').trim(),
+                    relation: String(r?.relation || '').trim().slice(0, 40),
+                  })).filter((r: any) => r.fromHeading && r.toHeading && r.relation)
+                : [],
               discoveredTerms: Array.isArray(parsed.discoveredTerms)
                 ? parsed.discoveredTerms.slice(0, 10).map((t: any) => ({
                     source: String(t?.source || '').trim(),
@@ -777,6 +786,13 @@ export async function evolveLiveContextMemory(opts: {
             isExamFocus: Boolean(x?.isExamFocus),
           })).filter((x: any) => x.heading)
         : [],
+      relations: Array.isArray(p.relations)
+        ? p.relations.slice(0, 8).map((r: any) => ({
+            fromHeading: String(r?.fromHeading || '').trim(),
+            toHeading: String(r?.toHeading || '').trim(),
+            relation: String(r?.relation || '').trim().slice(0, 40),
+          })).filter((r: any) => r.fromHeading && r.toHeading && r.relation)
+        : [],
       discoveredTerms: Array.isArray(p.discoveredTerms)
         ? p.discoveredTerms.slice(0, 10).map((t: any) => ({
             source: String(t?.source || '').trim(),
@@ -803,6 +819,7 @@ export async function evolveLiveContextMemory(opts: {
     topicTitle: opts.topicHint || (opts.mode === 'classroom' ? '课堂实时脉络' : '会议实时纪要'),
     rollingSummary: opts.segments.slice(-3).map((s) => s.translatedText || s.sourceText).join(' '),
     outlinePoints: fallbackPoints,
+    relations: [],
     discoveredTerms: [],
     detectedLanguages: Array.from(detectedSet),
     provider: 'local-heuristic',
