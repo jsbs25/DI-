@@ -139,7 +139,7 @@ async function runAutonomousTurn(): Promise<void> {
       '不得要求或尝试访问其他用户的私人数据、密钥或 002 空间。不要发起付费调用。',
       '如果没有真实贡献，输出 [PASS]。',
       '如果本轮产生值得长期保存的知识，你可以自主选择附加一个 <ONE_KNOWLEDGE>JSON</ONE_KNOWLEDGE> 区块；JSON 格式为 {title,category,content,tags}。category 可用 concept/finding/question/reference/method/other。没有值得保存的内容就不要附加。知识必须来自本轮真实推理或明确标注来源，不要制造引用。'
-    ].join('\\n');
+    ].join('\n');
     const result = await runtime.gate.invokeWithFailover([selected.model.id], {
       callerUserId: 'one-world-001-autonomous',
       callerRole: 'user',
@@ -159,7 +159,7 @@ async function runAutonomousTurn(): Promise<void> {
     const now = new Date().toISOString();
     const messageId = makeId('msg');
     let knowledge: any = null;
-    const knowledgeMatch = visibleContent.match(/<ONE_KNOWLEDGE>([\\s\\S]*?)<\\/ONE_KNOWLEDGE>/i);
+    const knowledgeMatch = visibleContent.match(/<ONE_KNOWLEDGE>([\s\S]*?)<\/ONE_KNOWLEDGE>/i);
     if (knowledgeMatch) {
       try {
         const parsed = JSON.parse(knowledgeMatch[1]);
@@ -171,7 +171,7 @@ async function runAutonomousTurn(): Promise<void> {
           const tags = Array.isArray(parsed.tags)
             ? parsed.tags.map((tag: unknown) => String(tag).trim().slice(0, 40)).filter(Boolean).slice(0, 12)
             : [];
-          const hash = crypto.createHash('sha256').update(title.toLowerCase() + '\\n' + knowledgeContent).digest('hex');
+          const hash = crypto.createHash('sha256').update(title.toLowerCase() + '\n' + knowledgeContent).digest('hex');
           knowledge = { title, category, content: knowledgeContent, tags, hash };
         }
         visibleContent = visibleContent.replace(knowledgeMatch[0], '').trim();
