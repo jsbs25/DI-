@@ -325,31 +325,31 @@ export const OneHome: React.FC<Props> = ({
   const moduleUnits = useMemo(
     () => [
       {
-        code: '01 · LIB',
+        
         tab: 'library',
         title: isEn ? 'Library' : '图书馆',
-        desc: isEn ? 'Read · Collect · Explore knowledge' : '阅读 · 收藏 · 探索知识',
+        desc: isEn ? 'Your books, ready to open' : '你的书，打开就能读',
         Icon: BookOpen,
       },
       {
-        code: '02 · AI',
+        
         tab: 'aihub',
         title: isEn ? 'AI Center' : 'AI 中心',
-        desc: isEn ? 'Research · Reason · Create' : '研究 · 思考 · 创造',
+        desc: isEn ? 'Ask, check facts, get work done' : '提问、查证、把事做完',
         Icon: Cpu,
       },
       {
-        code: '03 · LANG',
+        
         tab: 'arabic-learning',
         title: isEn ? 'Language Hub' : '语言中心',
-        desc: isEn ? 'Courses · Practice · Progress' : '课程 · 陪练 · 进步',
+        desc: isEn ? 'Arabic and English, a little daily' : '阿语英语，每天练一点',
         Icon: GraduationCap,
       },
       {
-        code: '04 · SYNC',
+        
         tab: 'interpreter',
         title: isEn ? 'Live Translate' : '实时翻译',
-        desc: isEn ? 'Live speech · Bilingual notes' : '实时口译 · 双语记录',
+        desc: isEn ? 'Chinese and Arabic, as you speak' : '中阿双向，边说边译',
         Icon: Languages,
       },
     ],
@@ -402,10 +402,10 @@ export const OneHome: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onSelectTab('chat')}
-              className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] px-2.5 py-1.5 font-mono text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--cer-ink)] transition-colors hover:border-[var(--cer-border-strong)] cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] min-h-[44px] px-3 font-sans text-[13px] font-medium text-[var(--cer-ink)] transition-colors hover:border-[var(--cer-border-strong)] cursor-pointer whitespace-nowrap"
             >
               <MessageCircle className="h-3.5 w-3.5 text-[var(--cer-accent)]" />
-              <span>{isEn ? 'COMM' : '通讯'}</span>
+              <span>{isEn ? 'Messages' : '通讯'}</span>
               {unreadCommCount > 0 && (
                 <span className="ml-0.5 rounded-[3px] bg-[var(--cer-accent)] px-1 py-px text-[9px] text-white tabular-nums">
                   {unreadCommCount > 99 ? '99+' : unreadCommCount}
@@ -418,18 +418,18 @@ export const OneHome: React.FC<Props> = ({
             <button
               type="button"
               onClick={onToggleTheme}
-              className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] px-3 py-1.5 font-mono text-[10px] font-semibold tracking-[0.18em] uppercase text-[var(--cer-ink)] transition-colors hover:border-[var(--cer-border-strong)] cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] min-h-[44px] px-3 font-sans text-[13px] font-medium text-[var(--cer-ink)] transition-colors hover:border-[var(--cer-border-strong)] cursor-pointer whitespace-nowrap"
               aria-label={isDark ? 'Switch to Ceramic Light' : 'Switch to Obsidian Dark'}
             >
               {isDark ? (
                 <>
                   <Moon className="h-3.5 w-3.5 text-[var(--cer-accent)]" />
-                  <span>OBSIDIAN</span>
+                  <span>{isEn ? 'Dark' : '深色'}</span>
                 </>
               ) : (
                 <>
                   <Sun className="h-3.5 w-3.5 text-[var(--cer-accent)]" />
-                  <span>CERAMIC</span>
+                  <span>{isEn ? 'Light' : '浅色'}</span>
                 </>
               )}
             </button>
@@ -443,31 +443,20 @@ export const OneHome: React.FC<Props> = ({
       {/* 2. 00 · DAILY AXIOM — ARABIC PROVERB BAR */}
       <section
         aria-label={isEn ? 'Daily Arabic Proverb' : '每日阿拉伯谚语'}
-        className="ceramic-crosshair relative border border-[var(--cer-border)] bg-[var(--cer-surface)] px-5 py-4"
+        className="relative border-l-2 border-[var(--cer-accent)] px-5 py-2"
       >
-        <span className="ceramic-crosshair-tl" aria-hidden="true">+</span>
-        <span className="ceramic-crosshair-tr" aria-hidden="true">+</span>
-        <span className="ceramic-crosshair-bl" aria-hidden="true">+</span>
-        <span className="ceramic-crosshair-br" aria-hidden="true">+</span>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="min-w-0 space-y-1.5">
-            <div className="flex items-center gap-2 font-mono text-[10px] tracking-[0.18em] uppercase">
-              <span className="font-semibold text-[var(--cer-accent)]">00 · DAILY AXIOM</span>
-              <span className="text-[var(--cer-muted)]">—</span>
-              <span className="font-sans tracking-[0.04em] normal-case text-[var(--cer-muted)]">
-                {isEn ? 'Arabic Proverb' : '阿拉伯谚语'}
-              </span>
-            </div>
             <p
               dir="rtl"
               lang="ar"
-              className="text-right sm:text-left font-arabic text-[22px] sm:text-[26px] leading-[1.6] text-[var(--cer-ink)]"
+              className="text-right sm:text-left font-arabic text-[24px] sm:text-[28px] leading-[1.6] text-[var(--cer-ink)]"
               style={{ fontFamily: "'Amiri', 'Noto Naskh Arabic', serif" }}
             >
               {activeProverb.ar}
             </p>
-            <p className="font-sans text-[13px] text-[var(--cer-muted)] leading-relaxed">
+            <p className="font-sans text-[14px] text-[var(--cer-muted)] leading-relaxed">
               {isEn ? activeProverb.en : activeProverb.zh}
             </p>
           </div>
@@ -476,7 +465,7 @@ export const OneHome: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setProverbIdx((i) => (i + 1) % HOME_PROVERBS.length)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-[5px] border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] text-[var(--cer-muted)] transition-colors hover:border-[var(--cer-border-strong)] hover:text-[var(--cer-ink)] cursor-pointer"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] text-[var(--cer-muted)] transition-colors hover:border-[var(--cer-border-strong)] hover:text-[var(--cer-ink)] cursor-pointer"
               title={isEn ? 'Next proverb' : '换一句'}
               aria-label={isEn ? 'Next proverb' : '换一句'}
             >
@@ -485,7 +474,7 @@ export const OneHome: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleSpeakProverb}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-[5px] border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] text-[var(--cer-muted)] transition-colors hover:border-[var(--cer-border-strong)] hover:text-[var(--cer-ink)] cursor-pointer"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] text-[var(--cer-muted)] transition-colors hover:border-[var(--cer-border-strong)] hover:text-[var(--cer-ink)] cursor-pointer"
               title={isEn ? 'Listen in Arabic' : '朗读阿拉伯语'}
               aria-label={isEn ? 'Listen in Arabic' : '朗读阿拉伯语'}
             >
@@ -494,7 +483,7 @@ export const OneHome: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleCopyProverb}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-[5px] border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] text-[var(--cer-muted)] transition-colors hover:border-[var(--cer-border-strong)] hover:text-[var(--cer-ink)] cursor-pointer"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] text-[var(--cer-muted)] transition-colors hover:border-[var(--cer-border-strong)] hover:text-[var(--cer-ink)] cursor-pointer"
               title={isEn ? 'Copy proverb' : '复制谚语'}
               aria-label={isEn ? 'Copy proverb' : '复制谚语'}
             >
@@ -516,23 +505,14 @@ export const OneHome: React.FC<Props> = ({
       <section aria-label={isEn ? 'Your Space Modules' : '你的空间模块'} className="space-y-2.5">
         <div className="flex items-baseline justify-between gap-2 px-0.5">
           <div className="flex items-baseline gap-2">
-            <h2 className="font-sans text-[14px] font-semibold text-[var(--cer-ink)]">
+            <h2 className="font-sans text-[20px] font-semibold tracking-[-0.01em] text-[var(--cer-ink)]">
               {isEn ? 'Your Space' : '你的空间'}
             </h2>
-            <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[var(--cer-muted)]">
-              · MODULES
-            </span>
+
           </div>
-          <span className="font-mono text-[10px] tracking-[0.16em] uppercase tabular-nums text-[var(--cer-muted)]">
-            04 UNITS
-          </span>
         </div>
 
-        <div className="ceramic-crosshair relative border border-[var(--cer-border)] bg-[var(--cer-surface)]">
-          <span className="ceramic-crosshair-tl" aria-hidden="true">+</span>
-          <span className="ceramic-crosshair-tr" aria-hidden="true">+</span>
-          <span className="ceramic-crosshair-bl" aria-hidden="true">+</span>
-          <span className="ceramic-crosshair-br" aria-hidden="true">+</span>
+        <div className="relative border-y border-[var(--cer-border)]">
 
           <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 border-collapse">
             {moduleUnits.map((unit, idx) => {
@@ -550,19 +530,16 @@ export const OneHome: React.FC<Props> = ({
                   key={unit.tab}
                   type="button"
                   onClick={() => onSelectTab(unit.tab)}
-                  className={`group flex flex-col justify-between text-left px-5 py-4.5 min-h-[108px] transition-colors hover:bg-[var(--cer-surface-elev)] cursor-pointer ${borderClass}`}
+                  className={`group flex flex-col justify-between text-left px-5 py-5 min-h-[96px] transition-colors hover:bg-[var(--cer-surface-elev)] cursor-pointer ${borderClass}`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] font-semibold tracking-[0.18em] uppercase text-[var(--cer-accent)]">
-                      {unit.code}
-                    </span>
                     <Icon className="h-4 w-4 text-[var(--cer-muted)] transition-colors group-hover:text-[var(--cer-ink)]" />
                   </div>
                   <div className="mt-2.5">
-                    <div className="font-sans text-[16px] font-semibold tracking-tight text-[var(--cer-ink)]">
+                    <div className="font-sans text-[19px] font-semibold tracking-[-0.01em] text-[var(--cer-ink)]">
                       {unit.title}
                     </div>
-                    <div className="mt-0.5 font-sans text-[12px] text-[var(--cer-muted)]">
+                    <div className="mt-1 font-sans text-[14px] text-[var(--cer-muted)]">
                       {unit.desc}
                     </div>
                   </div>
@@ -597,130 +574,17 @@ export const OneHome: React.FC<Props> = ({
         )}
       </section>
 
-      {/* 4. TRI-ZONE WORKBENCH (LIVE TRANSLATE / ONE AI / FSRS) */}
-      <section aria-label={isEn ? 'Tri-Zone Workbench' : '三区联动工作台'} className="space-y-2.5 pt-1">
-        <div className="flex items-center justify-between gap-2 px-0.5">
-          <h2 className="font-sans text-[13px] font-medium text-[var(--cer-muted)]">
-            {isEn ? 'Tri-Zone Workbench' : '三区联动工作台'}
-          </h2>
-          <button
-            type="button"
-            onClick={() => onSelectTab('arabic-learning')}
-            className="inline-flex items-center gap-0.5 font-sans text-[12px] font-medium text-[var(--cer-muted)] hover:text-[var(--cer-ink)] cursor-pointer"
-          >
-            <span>{isEn ? 'Today\u2019s Progress' : '今日进度'}</span>
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          {/* Card 1: Live Translate */}
-          <div className="flex flex-col justify-between rounded-[12px] border border-[var(--cer-border)] bg-[var(--cer-surface)] p-5 min-h-[158px]">
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-sans text-[12px] font-medium text-[var(--cer-muted)]">
-                  {isEn ? 'Live Translate' : '实时翻译'}
-                </span>
-                <span className="font-mono text-[10px] tracking-[0.12em] text-[var(--cer-muted)]">
-                  {isEn ? 'STANDBY' : '待命'}
-                </span>
-              </div>
-              <p className="font-sans text-[13px] leading-relaxed text-[var(--cer-ink)]">
-                {isEn
-                  ? 'Start live interpretation, capture words to flashcards, and route complex lines to ONE AI.'
-                  : '开启同声传译，生词一键入词卡，难句直接转交 ONE AI 精讲。'}
-              </p>
-            </div>
-            <div className="pt-4">
-              <button
-                type="button"
-                onClick={() => onSelectTab('interpreter')}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] px-3.5 py-1.5 font-sans text-[12px] font-medium text-[var(--cer-ink)] transition-colors hover:border-[var(--cer-border-strong)] cursor-pointer whitespace-nowrap"
-              >
-                <Languages className="h-3.5 w-3.5 text-[var(--cer-muted)] shrink-0" />
-                <span>{isEn ? 'Open Interpreter' : '进入同传'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Card 2: ONE AI */}
-          <div className="flex flex-col justify-between rounded-[12px] border border-[var(--cer-border)] bg-[var(--cer-surface)] p-5 min-h-[158px]">
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[12px] font-medium tracking-[0.06em] text-[var(--cer-muted)]">
-                  ONE AI
-                </span>
-                <span className="font-sans text-[11px] text-[var(--cer-muted)]">
-                  {isEn ? 'Workspace' : '工作区'}
-                </span>
-              </div>
-              <p className="font-sans text-[13px] leading-relaxed text-[var(--cer-ink)]">
-                {isEn
-                  ? 'High-density reasoning and multilingual analysis for deep reading and real-time study.'
-                  : '开始高密度推理与语言精讲，支持多语解析、长文研读与实时伴学。'}
-              </p>
-            </div>
-            <div className="pt-4">
-              <button
-                type="button"
-                onClick={() => onSelectTab('aihub')}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] px-3.5 py-1.5 font-sans text-[12px] font-medium tracking-[0.01em] text-[var(--cer-ink)] transition-colors hover:border-[var(--cer-border-strong)] cursor-pointer whitespace-nowrap"
-              >
-                <Cpu className="h-3.5 w-3.5 text-[var(--cer-accent)] shrink-0" />
-                <span>{isEn ? 'Open AI Center' : '进入 AI 中心'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Card 3: Language Hub FSRS */}
-          <div className="flex flex-col justify-between rounded-[12px] border border-[var(--cer-border)] bg-[var(--cer-surface)] p-5 min-h-[158px]">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-sans text-[12px] font-medium text-[var(--cer-muted)]">
-                  {isEn ? 'Language Hub' : '语言中心'}
-                </span>
-                <span className="font-mono text-[10px] font-semibold tracking-[0.14em] text-[var(--cer-muted)]">
-                  FSRS
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { value: vocabStats.due, label: isEn ? 'Due' : '待复习' },
-                  { value: vocabStats.today, label: isEn ? 'Today' : '今日' },
-                  { value: vocabStats.mastered, label: isEn ? 'Mastered' : '掌握' },
-                ].map((stat) => (
-                  <div
-                    key={stat.label}
-                    className="rounded-[8px] border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] px-2 py-2.5 text-center"
-                  >
-                    <div className="font-mono text-[16px] font-bold tabular-nums text-[var(--cer-ink)]">
-                      {stat.value}
-                    </div>
-                    <div className="mt-0.5 font-sans text-[10px] text-[var(--cer-muted)]">
-                      {stat.label}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="pt-3.5">
-              <button
-                type="button"
-                onClick={() => onSelectTab('arabic-learning')}
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] px-3.5 py-1.5 font-sans text-[12px] font-medium text-[var(--cer-ink)] transition-colors hover:border-[var(--cer-border-strong)] cursor-pointer whitespace-nowrap"
-              >
-                <GraduationCap className="h-3.5 w-3.5 text-[var(--cer-muted)] shrink-0" />
-                <span>{isEn ? 'Start Review' : '开始复习'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
+      {vocabStats.due > 0 && (
+        <button type="button" onClick={() => onSelectTab('arabic-learning')} className="flex min-h-[44px] w-full items-center justify-between gap-3 border-b border-[var(--cer-border)] px-1 py-3 text-left cursor-pointer">
+          <span className="font-sans text-[15px] text-[var(--cer-ink)]">{isEn ? `${vocabStats.due} words due for review` : `有 ${vocabStats.due} 个词待复习`}</span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-[var(--cer-muted)]" />
+        </button>
+      )}
 
       {/* 5. CONTINUE READING + DAILY GOAL RING */}
       <section aria-label={isEn ? 'Continue Reading' : '继续阅读'} className="space-y-3 pt-1">
         <div className="flex items-center justify-between gap-2 px-0.5">
-          <h2 className="font-serif text-[18px] font-semibold tracking-tight text-[var(--cer-ink)]">
+          <h2 className="font-sans text-[20px] font-semibold tracking-tight text-[var(--cer-ink)]">
             {isEn ? 'Continue Reading' : '继续阅读'}
           </h2>
           <button
@@ -753,21 +617,15 @@ export const OneHome: React.FC<Props> = ({
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
                     ) : (
-                      <div className="flex h-full w-full flex-col justify-between p-4 bg-gradient-to-br from-[#E6E1D7] to-[#D4CEC2] dark:from-[#222228] dark:to-[#17171B]">
-                        <span className="font-mono text-[10px] tracking-[0.18em] text-[var(--cer-muted)]">
-                          ONE · ARCHIVE
-                        </span>
+                      <div className="flex h-full w-full flex-col justify-between p-4 bg-[var(--cer-surface-elev)]">
                         <div className="font-serif text-[15px] font-semibold leading-snug text-[var(--cer-ink)] line-clamp-3">
                           {book.title}
                         </div>
                         <span className="font-sans text-[11px] text-[var(--cer-muted)] truncate">
-                          {book.author || (isEn ? 'Library Edition' : '馆藏精校版')}
+                          {book.author || ''}
                         </span>
                       </div>
                     )}
-                    <span className="absolute top-2.5 left-2.5 rounded-[3px] bg-black/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-[0.1em] text-white tabular-nums">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
                   </div>
                   <div className="p-3 space-y-1">
                     <div className="font-sans text-[13px] font-semibold text-[var(--cer-ink)] truncate">
@@ -793,7 +651,7 @@ export const OneHome: React.FC<Props> = ({
               <div className="font-sans text-[14px] font-semibold text-[var(--cer-ink)]">
                 {isEn ? 'No active books on your desk yet' : '书架还没有正在读的书'}
               </div>
-              <div className="mt-0.5 font-sans text-[12px] text-[var(--cer-muted)]">
+              <div className="mt-1 font-sans text-[14px] text-[var(--cer-muted)]">
                 {isEn
                   ? 'Pick a volume from the Library to start today\u2019s reading session.'
                   : '前往图书馆挑一本藏书开始今日阅读。'}
