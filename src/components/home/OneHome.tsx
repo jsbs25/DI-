@@ -136,24 +136,24 @@ function pickWeatherIcon(conditionZh: string, conditionEn: string): {
 } {
   const text = `${conditionZh} ${conditionEn}`.toLowerCase();
   if (text.includes('snow') || text.includes('雪')) {
-    return { Icon: CloudSnow, tintClass: 'text-sky-500 dark:text-sky-400' };
+    return { Icon: CloudSnow, tintClass: 'text-[var(--nh-ink-muted)]' };
   }
   if (text.includes('rain') || text.includes('shower') || text.includes('drizzle') || text.includes('雨') || text.includes('雷')) {
-    return { Icon: CloudRain, tintClass: 'text-blue-500 dark:text-blue-400' };
+    return { Icon: CloudRain, tintClass: 'text-[var(--nh-ink-muted)]' };
   }
   if (text.includes('fog') || text.includes('mist') || text.includes('haze') || text.includes('雾') || text.includes('霾')) {
-    return { Icon: CloudFog, tintClass: 'text-slate-500 dark:text-slate-400' };
+    return { Icon: CloudFog, tintClass: 'text-[var(--nh-ink-muted)]' };
   }
   if (text.includes('wind') || text.includes('风')) {
-    return { Icon: Wind, tintClass: 'text-teal-500 dark:text-teal-400' };
+    return { Icon: Wind, tintClass: 'text-[var(--nh-ink-muted)]' };
   }
   if (text.includes('partly') || text.includes('多云') || text.includes('少云')) {
-    return { Icon: CloudSun, tintClass: 'text-amber-500 dark:text-amber-400' };
+    return { Icon: CloudSun, tintClass: 'text-[var(--nh-ink-muted)]' };
   }
   if (text.includes('cloud') || text.includes('overcast') || text.includes('阴')) {
-    return { Icon: Cloud, tintClass: 'text-slate-500 dark:text-slate-400' };
+    return { Icon: Cloud, tintClass: 'text-[var(--nh-ink-muted)]' };
   }
-  return { Icon: Sun, tintClass: 'text-amber-500 dark:text-amber-400' };
+  return { Icon: Sun, tintClass: 'text-[var(--nh-ink-muted)]' };
 }
 
 type DockApp = {
@@ -425,24 +425,24 @@ export const OneHome: React.FC<Props> = ({
         id: 'aihub',
         label: isAr ? 'الذكاء' : isEn ? 'AI Center' : 'AI 中心',
         icon: Cpu,
-        tileClass: 'bg-[#0071E3]/[0.09] dark:bg-[#2997FF]/[0.15] border-[#0071E3]/15 dark:border-[#2997FF]/25',
-        iconClass: 'text-[#0071E3] dark:text-[#2997FF]',
+        tileClass: 'bg-[var(--nh-surface)] border-[var(--nh-border)]',
+        iconClass: 'text-[var(--nh-ink)]',
         onClick: () => onSelectTab('aihub'),
       },
       {
         id: 'interpreter',
         label: isAr ? 'الترجمة' : isEn ? 'Translate' : '实时翻译',
         icon: Languages,
-        tileClass: 'bg-emerald-500/[0.10] dark:bg-emerald-400/[0.14] border-emerald-500/15 dark:border-emerald-400/25',
-        iconClass: 'text-emerald-600 dark:text-emerald-400',
+        tileClass: 'bg-[var(--nh-surface)] border-[var(--nh-border)]',
+        iconClass: 'text-[var(--nh-ink)]',
         onClick: () => onSelectTab('interpreter'),
       },
       {
         id: 'language',
         label: isAr ? 'اللغات' : isEn ? 'Language' : '语言中心',
         icon: GraduationCap,
-        tileClass: 'bg-sky-500/[0.10] dark:bg-sky-400/[0.14] border-sky-500/15 dark:border-sky-400/25',
-        iconClass: 'text-sky-600 dark:text-sky-400',
+        tileClass: 'bg-[var(--nh-surface)] border-[var(--nh-border)]',
+        iconClass: 'text-[var(--nh-ink)]',
         badge: dueVocabCount > 0 ? dueVocabCount : undefined,
         onClick: () => onSelectTab('arabic-learning'),
       },
@@ -450,8 +450,8 @@ export const OneHome: React.FC<Props> = ({
         id: 'library',
         label: isAr ? 'المكتبة' : isEn ? 'Library' : '图书馆',
         icon: BookOpen,
-        tileClass: 'bg-amber-500/[0.11] dark:bg-amber-400/[0.14] border-amber-500/15 dark:border-amber-400/25',
-        iconClass: 'text-amber-600 dark:text-amber-400',
+        tileClass: 'bg-[var(--nh-surface)] border-[var(--nh-border)]',
+        iconClass: 'text-[var(--nh-ink)]',
         onClick: () => onSelectTab('library'),
       },
     ];
@@ -461,8 +461,8 @@ export const OneHome: React.FC<Props> = ({
         id: 'chat',
         label: isAr ? 'التواصل' : isEn ? 'Messages' : '通讯中心',
         icon: MessageCircle,
-        tileClass: 'bg-green-500/[0.10] dark:bg-green-400/[0.14] border-green-500/15 dark:border-green-400/25',
-        iconClass: 'text-green-600 dark:text-green-400',
+        tileClass: 'bg-[var(--nh-surface)] border-[var(--nh-border)]',
+        iconClass: 'text-[var(--nh-ink)]',
         badge: unreadCommCount > 0 ? unreadCommCount : undefined,
         onClick: () => onSelectTab('chat'),
       });
@@ -472,8 +472,8 @@ export const OneHome: React.FC<Props> = ({
       id: 'schedule',
       label: isAr ? 'الجدول' : isEn ? 'Schedule' : '个人日程',
       icon: CalendarCheck2,
-      tileClass: 'bg-rose-500/[0.10] dark:bg-rose-400/[0.14] border-rose-500/15 dark:border-rose-400/25',
-      iconClass: 'text-rose-600 dark:text-rose-400',
+      tileClass: 'bg-[var(--nh-surface)] border-[var(--nh-border)]',
+      iconClass: 'text-[var(--nh-ink)]',
       onClick: () => window.dispatchEvent(new Event('one:open-personal-os')),
     });
 
@@ -482,8 +482,8 @@ export const OneHome: React.FC<Props> = ({
         id: 'browser',
         label: isAr ? 'المتصفح' : isEn ? 'Browser' : '浏览器',
         icon: Globe2,
-        tileClass: 'bg-slate-500/[0.10] dark:bg-slate-400/[0.14] border-slate-500/15 dark:border-slate-400/25',
-        iconClass: 'text-slate-700 dark:text-slate-300',
+        tileClass: 'bg-[var(--nh-surface)] border-[var(--nh-border)]',
+        iconClass: 'text-[var(--nh-ink)]',
         onClick: () => onSelectTab('one-web'),
       });
     }
@@ -564,7 +564,7 @@ export const OneHome: React.FC<Props> = ({
         >
           <form
             onSubmit={handleCommandSubmit}
-            className="flex items-center gap-2.5 rounded-2xl border border-[var(--nh-border)] bg-[var(--nh-surface)] px-4 py-2.5 shadow-[0_8px_28px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.42)] transition-all duration-200 focus-within:border-[var(--nh-signal)] focus-within:ring-4 focus-within:ring-[var(--nh-signal-soft)]"
+            className="flex items-center gap-2.5 rounded-[14px] border border-[var(--nh-border-strong)] bg-[var(--nh-surface)] px-4 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-all duration-200 focus-within:border-[var(--nh-signal)] focus-within:ring-2 focus-within:ring-[var(--nh-signal-soft)]"
           >
             <Search className="h-[18px] w-[18px] shrink-0 text-[var(--nh-ink-subtle)]" />
             <input
@@ -592,7 +592,7 @@ export const OneHome: React.FC<Props> = ({
             </button>
             <button
               type="submit"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--nh-signal)] px-3.5 text-[13px] font-medium text-white hover:bg-[var(--nh-signal-strong)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+              className="inline-flex h-10 items-center gap-1.5 rounded-[10px] bg-[var(--nh-signal)] px-4 text-[13.5px] font-medium text-white hover:bg-[var(--nh-signal-strong)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <Send className="h-3.5 w-3.5" />
               <span>{isEn ? 'Ask' : '提问'}</span>
@@ -663,16 +663,16 @@ export const OneHome: React.FC<Props> = ({
                 className="group flex w-[72px] sm:w-[78px] flex-col items-center gap-2 focus:outline-none cursor-pointer"
               >
                 <div
-                  className={`relative flex h-14 w-14 sm:h-[60px] sm:w-[60px] items-center justify-center rounded-[18px] border shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-all duration-200 ease-out group-hover:-translate-y-1 group-hover:shadow-[0_8px_20px_rgba(0,0,0,0.08)] dark:group-hover:shadow-[0_10px_24px_rgba(0,0,0,0.45)] group-active:scale-95 group-focus-visible:ring-2 group-focus-visible:ring-[var(--nh-signal)] ${app.tileClass}`}
+                  className={`relative flex h-14 w-14 sm:h-[60px] sm:w-[60px] items-center justify-center rounded-[16px] border transition-[border-color,background-color,transform] duration-150 ease-out group-hover:border-[var(--nh-border-strong)] group-hover:bg-[var(--nh-surface-muted)] group-active:scale-[0.97] group-focus-visible:ring-2 group-focus-visible:ring-[var(--nh-signal)] ${app.tileClass}`}
                 >
-                  <Icon className={`h-6 w-6 sm:h-[26px] sm:w-[26px] stroke-[1.75] transition-transform duration-200 group-hover:scale-105 ${app.iconClass}`} />
+                  <Icon className={`h-6 w-6 sm:h-[26px] sm:w-[26px] stroke-[1.75]  ${app.iconClass}`} />
                   {typeof app.badge === 'number' && app.badge > 0 && (
                     <span className="absolute -top-1.5 -right-1.5 flex min-w-[20px] h-5 items-center justify-center rounded-full bg-[#FF3B30] px-1.5 text-[11px] font-semibold text-white tabular-nums shadow-sm">
                       {app.badge > 99 ? '99+' : app.badge}
                     </span>
                   )}
                 </div>
-                <span className="text-[12px] sm:text-[12.5px] font-medium text-[var(--nh-ink-muted)] group-hover:text-[var(--nh-ink)] transition-colors whitespace-nowrap">
+                <span className="text-[13px] font-medium text-[var(--nh-ink)] group-hover:text-[var(--nh-ink)] transition-colors whitespace-nowrap">
                   {app.label}
                 </span>
               </button>
@@ -703,7 +703,7 @@ export const OneHome: React.FC<Props> = ({
               onClick={handleSpeakProverb}
               title={isEn ? 'Listen' : '朗读阿语箴言'}
               aria-label={isEn ? 'Speak proverb' : '朗读'}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--nh-ink-subtle)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--nh-ink-subtle)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
             >
               <Volume2 className="h-3.5 w-3.5" />
             </button>
@@ -712,7 +712,7 @@ export const OneHome: React.FC<Props> = ({
               onClick={() => setProverbIdx((i) => (i + 1) % HOME_PROVERBS.length)}
               title={isEn ? 'Next proverb' : '换一句'}
               aria-label={isEn ? 'Next proverb' : '换一句'}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--nh-ink-subtle)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--nh-ink-subtle)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
@@ -721,7 +721,7 @@ export const OneHome: React.FC<Props> = ({
               onClick={handleCopyProverb}
               title={isEn ? 'Copy' : '复制'}
               aria-label={isEn ? 'Copy proverb' : '复制'}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--nh-ink-subtle)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--nh-ink-subtle)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
             >
               {copiedProverb ? (
                 <Check className="h-3.5 w-3.5 text-emerald-500" />
