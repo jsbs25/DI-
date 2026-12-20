@@ -212,7 +212,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [world001Error, setWorld001Error] = useState<string | null>(null);
   const [world001Loading, setWorld001Loading] = useState(false);
   const [world001TurnsToday, setWorld001TurnsToday] = useState(0);
-  const [world001DailyCap, setWorld001DailyCap] = useState(80);
   const [world001Pane, setWorld001Pane] = useState<'dialogue' | 'knowledge'>('dialogue');
   const [world001Knowledge, setWorld001Knowledge] = useState<Array<{
     id: string; title: string; category: string; content: string; tags: string[];
@@ -1416,7 +1415,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               className={`rounded-md px-2.5 py-1.5 text-[11px] ${world001Pane === 'dialogue' ? 'bg-[var(--nh-surface-muted)] text-[var(--nh-ink)]' : 'text-[var(--nh-ink-muted)]'}`}>对话</button>
             <button type="button" onClick={() => setWorld001Pane('knowledge')}
               className={`rounded-md px-2.5 py-1.5 text-[11px] ${world001Pane === 'knowledge' ? 'bg-[var(--nh-surface-muted)] text-[var(--nh-ink)]' : 'text-[var(--nh-ink-muted)]'}`}>自主知识库 · {world001Knowledge.length}</button>
-            <span className="text-[10px] text-[var(--nh-ink-muted)]">今日 {world001TurnsToday}/{world001DailyCap}</span>
+            <span className="text-[10px] text-[var(--nh-ink-muted)]">今日 {world001TurnsToday}</span>
           </div>
         </div>
         {world001Error && <div className="border-b border-rose-500/20 px-4 py-2 text-xs text-rose-600">{world001Error}</div>}
