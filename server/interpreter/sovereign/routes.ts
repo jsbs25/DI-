@@ -67,7 +67,8 @@ function extractReferenceQueries(rawText: string): string[] {
 
   for (const match of text.matchAll(/《([^》]{2,90})》/gu)) add(match[1]);
   for (const match of text.matchAll(/[“「『"]([^”」』"]{5,90})[”」』"]/gu)) add(match[1]);
-  for (const match of text.matchAll(/(?:كتاب|الكتاب|رواية|مؤلف|المؤرخ|الفيلسوف|الإمام|قال|ذكر|ابن|أبو)\s+([\u0600-\u06FF]{2,}(?:\s+[\u0600-\u06FF]{2,}){0,3})/gu)) add(match[1]);
+  for (const match of text.matchAll(/(?:كتاب|الكتاب|رواية|مؤلف|المؤرخ|الفيلسوف|الإمام|ابن|أبو|أبي)\s+([\u0600-\u06FF]{2,}(?:\s+[\u0600-\u06FF]{2,}){0,3})/gu)) add(match[1]);
+  for (const match of text.matchAll(/(?:作者|学者|哲学家|历史学家|古籍|经典|论文|著作|根据)\s*([\u4e00-\u9fff]{2,6})/gu)) add(match[1]);
   for (const match of text.matchAll(/(?:book|author|study|paper|article|according to|quoted from|written by)\s+(?:the )?([A-Z][a-zA-Z'-]{2,}(?:\s+[A-Z][a-zA-Z'-]{2,}){0,3})/gu)) add(match[1]);
   for (const match of text.matchAll(/\b[A-Z][a-zA-Z'-]{2,}\s+[A-Z][a-zA-Z'-]{2,}(?:\s+[A-Z][a-zA-Z'-]{2,})?\b/gu)) add(match[0]);
   return [...out].slice(0, 4);
