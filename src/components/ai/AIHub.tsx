@@ -213,6 +213,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [world001Loading, setWorld001Loading] = useState(false);
   const [world001TurnsToday, setWorld001TurnsToday] = useState(0);
   const [world001DailyCap, setWorld001DailyCap] = useState(80);
+  const [world001Pane, setWorld001Pane] = useState<'dialogue' | 'knowledge'>('dialogue');
+  const [world001Knowledge, setWorld001Knowledge] = useState<Array<{
+    id: string; title: string; category: string; content: string; tags: string[];
+    model_id: string; created_at: string;
+  }>>([]);
 
   const [promptInput, setPromptInput] = useState('');
   const [composerMedia, setComposerMedia] = useState<ComposerMediaItem[]>([]);
@@ -379,11 +384,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     let active = true;
     const refreshWorld = async () => {
       try {
-        const [statusRes, messagesRes] = await Promise.all([
+        const [statusRes, messagesRes, knowledgeRes] = await Promise.all([
           fetch(apiUrl('/api/one-world-001/status'), { credentials: 'include' }),
           fetch(apiUrl('/api/one-world-001/messages?limit=120'), { credentials: 'include' }),
+          fetch(apiUrl('/api/one-world-001/knowledge?limit=120'), { credentials: 'include' }),
         ]);
-        const [status, messages] = await Promise.all([statusRes.json(), messagesRes.json()]);
+        const [status, messages, knowledge] = await Promise.all([statusRes.json(), messagesRes.json(), knowledgeRes.json()]);
         if (!active) return;
         if (statusRes.ok && status?.ok) {
           setWorld001Enabled(Boolean(status.enabled));
@@ -393,6 +399,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         }
         if (messagesRes.ok && messages?.ok && Array.isArray(messages.messages)) {
           setWorld001Messages(messages.messages);
+        }
+        if (knowledgeRes.ok && knowledge?.ok && Array.isArray(knowledge.knowledge)) {
+          setWorld001Knowledge(knowledge.knowledge);
         }
       } catch (error: any) {
         if (active) setWorld001Error(String(error?.message || '无法连接 001 世界服务'));
@@ -1402,11 +1411,37 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             className="rounded-lg bg-[var(--nh-signal)] px-4 py-2 text-xs font-medium text-white disabled:opacity-40">启动自主讨论</button>
           <button type="button" disabled={world001Loading || !world001Enabled} onClick={() => void controlWorld001('stop')}
             className="rounded-lg border border-[var(--nh-border)] px-4 py-2 text-xs disabled:opacity-40">暂停</button>
-          <span className="ml-auto text-[10px] text-[var(--nh-ink-muted)]">{world001Messages.length} 条真实发言 · 今日 {world001TurnsToday}/{world001DailyCap}</span>
+          <div className="ml-auto flex items-center gap-2">
+            <button type="button" onClick={() => setWorld001Pane('dialogue')}
+              className={`rounded-md px-2.5 py-1.5 text-[11px] ${world001Pane === 'dialogue' ? 'bg-[var(--nh-surface-muted)] text-[var(--nh-ink)]' : 'text-[var(--nh-ink-muted)]'}`}>对话</button>
+            <button type="button" onClick={() => setWorld001Pane('knowledge')}
+              className={`rounded-md px-2.5 py-1.5 text-[11px] ${world001Pane === 'knowledge' ? 'bg-[var(--nh-surface-muted)] text-[var(--nh-ink)]' : 'text-[var(--nh-ink-muted)]'}`}>自主知识库 · {world001Knowledge.length}</button>
+            <span className="text-[10px] text-[var(--nh-ink-muted)]">今日 {world001TurnsToday}/{world001DailyCap}</span>
+          </div>
         </div>
         {world001Error && <div className="border-b border-rose-500/20 px-4 py-2 text-xs text-rose-600">{world001Error}</div>}
         <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
-          {world001Messages.length === 0 ? (
+          {world001Pane === 'knowledge' ? (
+            world001Knowledge.length === 0 ? (
+              <div className="mx-auto mt-16 max-w-md text-center text-xs leading-6 text-[var(--nh-ink-muted)]">模型尚未自主沉淀知识条目。只有模型真实生成并提交的内容才会进入这里。</div>
+            ) : (
+              <div className="mx-auto grid max-w-5xl gap-3 md:grid-cols-2">
+                {world001Knowledge.map((item) => (
+                  <article key={item.id} className="rounded-xl border border-[var(--nh-border)] p-4">
+                    <div className="mb-2 flex items-center justify-between gap-3 text-[10px] text-[var(--nh-ink-muted)]">
+                      <span>{item.category}</span><time>{new Date(item.created_at).toLocaleDateString()}</time>
+                    </div>
+                    <h2 className="mb-2 text-sm font-semibold">{item.title}</h2>
+                    <p className="whitespace-pre-wrap break-words text-xs leading-6">{item.content}</p>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {(item.tags || []).map((tag) => <span key={tag} className="rounded bg-[var(--nh-surface-muted)] px-2 py-1 text-[9px] text-[var(--nh-ink-muted)]">{tag}</span>)}
+                    </div>
+                    <div className="mt-3 nh-mono text-[9px] text-[var(--nh-ink-muted)]">{item.model_id}</div>
+                  </article>
+                ))}
+              </div>
+            )
+          ) : world001Messages.length === 0 ? (
             <div className="mx-auto mt-16 max-w-md text-center">
               <div className="mb-3 text-sm font-medium">这里不会预先填充任何对话</div>
               <p className="text-xs leading-6 text-[var(--nh-ink-muted)]">启动后，ONE CORE 才会调用真实可用的免费模型。模型没有真实发言时，这里就保持空白。</p>
