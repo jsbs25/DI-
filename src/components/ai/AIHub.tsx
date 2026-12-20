@@ -194,6 +194,7 @@ function isPlainTextFile(file: File): boolean {
 
 export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, onNavigateTab, memberNumber }) => {
   const isZh = lang === 'zh';
+  const isWorld001Member = isWorld001Member || memberNumber === '00001';
 
   const [sessions, setSessions] = useState<HubSession[]>(loadSessions);
   const [activeSessionId, setActiveSessionId] = useState<string>(() => sessions[0]?.id || createEmptySession().id);
@@ -382,7 +383,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   }, []);
 
   useEffect(() => {
-    if (memberNumber !== '001' || !world001Open) return;
+    if (!isWorld001Member || !world001Open) return;
     let active = true;
     const refreshWorld = async () => {
       try {
@@ -1440,7 +1441,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     </div>
   );
 
-  if (world001Open && memberNumber === '001') {
+  if (world001Open && isWorld001Member) {
     const mobileTab = (pane: typeof world001Pane, label: string) => (
       <button type="button" onClick={() => setWorld001Pane(pane)}
         className={`border-b-2 px-3 py-2 text-[11px] transition-colors ${world001Pane === pane ? 'border-[#D93829] text-[var(--nh-ink)]' : 'border-transparent text-[var(--nh-ink-muted)]'}`}>
@@ -1621,7 +1622,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
 
   return (
     <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-[var(--nh-canvas)] text-[var(--nh-ink)]">
-      {memberNumber === '001' && (
+      {isWorld001Member && (
         <button type="button" onClick={() => setWorld001Open(true)}
           className="absolute right-3 top-3 z-20 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)] px-3 py-2 text-[11px] font-medium shadow-sm">
           ONE · WORLD 001

@@ -109,7 +109,8 @@ function is001(user: WorldUser | null | undefined): boolean {
   const member = String(user.memberNumber || '').trim();
   const earth = String(user.earthId || '').trim();
   // If both identifiers exist they must agree; a conflicting 002 identity is denied.
-  return (member === '001' || earth === '001') && (!member || member === '001') && (!earth || earth === '001');
+  const allowedIdentity = (value: string) => value === '001' || value === '00001';
+  return (allowedIdentity(member) || allowedIdentity(earth)) && (!member || allowedIdentity(member)) && (!earth || allowedIdentity(earth));
 }
 
 function state(key: string, fallback: string): string {
