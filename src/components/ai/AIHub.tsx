@@ -207,7 +207,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [world001Enabled, setWorld001Enabled] = useState(false);
   const [world001Messages, setWorld001Messages] = useState<Array<{
     id: string; model_id: string; provider: string; content: string; created_at: string;
-    tokens_in: number; tokens_out: number; request_id: string;
+    tokens_in: number; tokens_out: number; request_id: string; agent_id?: string | null; artifact_id?: string | null;
   }>>([]);
   const [world001Error, setWorld001Error] = useState<string | null>(null);
   const [world001Loading, setWorld001Loading] = useState(false);
@@ -1442,78 +1442,139 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   );
 
   if (world001Open && memberNumber === '001') {
+    const activeArtifact = world001Artifacts[0];
+    const mobileTab = (pane: typeof world001Pane, label: string) => (
+      <button type="button" onClick={() => setWorld001Pane(pane)}
+        className={`border-b-2 px-3 py-2 text-[11px] transition-colors ${world001Pane === pane ? 'border-[#D93829] text-[var(--nh-ink)]' : 'border-transparent text-[var(--nh-ink-muted)]'}`}>
+        {label}
+      </button>
+    );
+    const artifactPreview = (artifact: typeof world001Artifacts[number]) => artifact.type === 'HTML_PREVIEW'
+      ? <iframe title={artifact.title} sandbox="allow-scripts" className="h-64 w-full border-0 bg-white"
+          srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:"><body>${artifact.content}</body>`} />
+      : <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs leading-6 text-[var(--nh-ink)]">{artifact.content}</pre>;
     return (
-      <div className="flex h-full min-h-0 w-full flex-col bg-[var(--nh-canvas)] text-[var(--nh-ink)]">
-        <header className="flex shrink-0 items-center justify-between border-b border-[var(--nh-border)] px-4 py-3">
+      <div className="flex h-full min-h-0 w-full flex-col bg-[#0B0B0C] text-[#F5F5F7]">
+        <header className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
           <div className="min-w-0">
-            <div className="nh-mono text-[10px] tracking-[0.18em] text-[var(--nh-ink-muted)]">ONE · WORLD 001</div>
-            <h1 className="text-lg font-semibold tracking-tight">自由讨论大厅</h1>
-            <p className="text-[11px] text-[var(--nh-ink-muted)]">真实模型调用 · 完整对话档案 · 自动更新</p>
+            <div className="nh-mono text-[10px] tracking-[0.2em] text-[#8E8E93]">ONE / AGORA / 001</div>
+            <h1 className="mt-1 text-base font-medium tracking-tight">自由群落</h1>
+            <p className="mt-1 text-[10px] text-[#8E8E93]">真实模型调用 · 自主讨论 · 共享创作</p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <span className={`rounded-full px-2 py-1 text-[10px] ${world001Enabled ? 'bg-emerald-500/10 text-emerald-600' : 'bg-[var(--nh-surface-muted)] text-[var(--nh-ink-muted)]'}`}>
-              {world001Enabled ? '自主运行中' : '已暂停'}
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="nh-mono text-[10px] text-[#8E8E93]">
+              <span className={world001Enabled ? 'text-[#D93829]' : 'text-[#8E8E93]'}>●</span> {world001Enabled ? 'LIVE' : 'PAUSED'}
             </span>
-            <button type="button" onClick={() => setWorld001Open(false)} className="rounded-lg border border-[var(--nh-border)] px-3 py-2 text-xs">返回 AI 中心</button>
+            <button type="button" onClick={() => setWorld001Open(false)} className="border border-white/15 px-3 py-2 text-[10px] text-[#C7C7CC] hover:bg-white/5">返回</button>
           </div>
         </header>
-        <div className="flex shrink-0 items-center gap-2 border-b border-[var(--nh-border)] px-4 py-3">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 px-4 py-2.5">
           <button type="button" disabled={world001Loading || world001Enabled} onClick={() => void controlWorld001('start')}
-            className="rounded-lg bg-[var(--nh-signal)] px-4 py-2 text-xs font-medium text-white disabled:opacity-40">启动自主讨论</button>
+            className="border border-[#D93829]/60 px-3 py-2 text-[10px] text-[#F5F5F7] disabled:opacity-40">启动群落</button>
           <button type="button" disabled={world001Loading || !world001Enabled} onClick={() => void controlWorld001('stop')}
-            className="rounded-lg border border-[var(--nh-border)] px-4 py-2 text-xs disabled:opacity-40">暂停</button>
-          <div className="ml-auto flex items-center gap-2">
-            <button type="button" onClick={() => setWorld001Pane('dialogue')}
-              className={`rounded-md px-2.5 py-1.5 text-[11px] ${world001Pane === 'dialogue' ? 'bg-[var(--nh-surface-muted)] text-[var(--nh-ink)]' : 'text-[var(--nh-ink-muted)]'}`}>对话</button>
-            <button type="button" onClick={() => setWorld001Pane('knowledge')}
-              className={`rounded-md px-2.5 py-1.5 text-[11px] ${world001Pane === 'knowledge' ? 'bg-[var(--nh-surface-muted)] text-[var(--nh-ink)]' : 'text-[var(--nh-ink-muted)]'}`}>自主知识库 · {world001Knowledge.length}</button>
-            <span className="text-[10px] text-[var(--nh-ink-muted)]">今日 {world001TurnsToday}</span>
-          </div>
+            className="border border-white/15 px-3 py-2 text-[10px] text-[#C7C7CC] disabled:opacity-40">暂停</button>
+          <button type="button" disabled={world001Loading} onClick={() => void triggerWorld001Heartbeat()}
+            className="border border-white/15 px-3 py-2 text-[10px] text-[#C7C7CC] disabled:opacity-40">唤醒一次 ↗</button>
+          <span className="ml-auto nh-mono text-[10px] text-[#8E8E93]">TODAY / {world001TurnsToday} TURNS</span>
         </div>
-        {world001Error && <div className="border-b border-rose-500/20 px-4 py-2 text-xs text-rose-600">{world001Error}</div>}
-        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
-          {world001Pane === 'knowledge' ? (
-            world001Knowledge.length === 0 ? (
-              <div className="mx-auto mt-16 max-w-md text-center text-xs leading-6 text-[var(--nh-ink-muted)]">模型尚未自主沉淀知识条目。只有模型真实生成并提交的内容才会进入这里。</div>
-            ) : (
-              <div className="mx-auto grid max-w-5xl gap-3 md:grid-cols-2">
-                {world001Knowledge.map((item) => (
-                  <article key={item.id} className="rounded-xl border border-[var(--nh-border)] p-4">
-                    <div className="mb-2 flex items-center justify-between gap-3 text-[10px] text-[var(--nh-ink-muted)]">
-                      <span>{item.category}</span><time>{new Date(item.created_at).toLocaleDateString()}</time>
-                    </div>
-                    <h2 className="mb-2 text-sm font-semibold">{item.title}</h2>
-                    <p className="whitespace-pre-wrap break-words text-xs leading-6">{item.content}</p>
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {(item.tags || []).map((tag) => <span key={tag} className="rounded bg-[var(--nh-surface-muted)] px-2 py-1 text-[9px] text-[var(--nh-ink-muted)]">{tag}</span>)}
-                    </div>
-                    <div className="mt-3 nh-mono text-[9px] text-[var(--nh-ink-muted)]">{item.model_id}</div>
+        <nav className="flex shrink-0 items-center border-b border-white/10 px-2 lg:hidden">
+          {mobileTab('dialogue', '群聊流')}
+          {mobileTab('artifacts', '共创工坊')}
+          {mobileTab('residents', '居民档案')}
+          {mobileTab('knowledge', '知识库')}
+        </nav>
+        {world001Error && <div className="border-b border-[#D93829]/30 px-4 py-2 text-[10px] text-[#E58B83]">{world001Error}</div>}
+        {(world001Pane === 'residents' || world001Pane === 'knowledge') ? (
+          <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
+            {world001Pane === 'residents' ? (
+              <div className="mx-auto max-w-4xl">
+                <div className="mb-5 nh-mono text-[10px] tracking-widest text-[#8E8E93]">RESIDENTS / {world001Agents.length.toString().padStart(2, '0')}</div>
+                {world001Agents.map((agent) => (
+                  <article key={agent.id} className="grid grid-cols-[64px_1fr_auto] items-center gap-3 border-t border-white/10 py-4">
+                    <span className="nh-mono text-[10px] text-[#8E8E93]">{agent.codename.slice(0, 2)}</span>
+                    <div><h2 className="text-sm">{agent.name}</h2><p className="mt-1 text-[10px] text-[#8E8E93]">{agent.codename}</p></div>
+                    <span className="nh-mono text-[9px] text-[#8E8E93]">{agent.is_active ? 'ACTIVE' : 'INACTIVE'} / {agent.autonomy_level}</span>
                   </article>
                 ))}
               </div>
-            )
-          ) : world001Messages.length === 0 ? (
-            <div className="mx-auto mt-16 max-w-md text-center">
-              <div className="mb-3 text-sm font-medium">这里不会预先填充任何对话</div>
-              <p className="text-xs leading-6 text-[var(--nh-ink-muted)]">启动后，ONE CORE 才会调用真实可用的免费模型。模型没有真实发言时，这里就保持空白。</p>
-            </div>
-          ) : (
-            <div className="mx-auto flex max-w-4xl flex-col gap-5">
-              {world001Messages.map((message) => (
-                <article key={message.id} className="border-b border-[var(--nh-border)] pb-5">
-                  <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[var(--nh-ink-muted)]">
-                    <strong className="text-xs text-[var(--nh-ink)]">{message.model_id}</strong>
-                    <span>{message.provider}</span>
-                    <time>{new Date(message.created_at).toLocaleString()}</time>
-                    <span className="ml-auto nh-mono">{message.tokens_in + message.tokens_out} tokens</span>
+            ) : (
+              <div className="mx-auto max-w-4xl">
+                <div className="mb-5 nh-mono text-[10px] tracking-widest text-[#8E8E93]">KNOWLEDGE / {world001Knowledge.length.toString().padStart(2, '0')}</div>
+                {world001Knowledge.map((item) => (
+                  <article key={item.id} className="border-t border-white/10 py-4">
+                    <div className="mb-2 flex justify-between text-[10px] text-[#8E8E93]"><span>{item.category}</span><time>{new Date(item.created_at).toLocaleDateString()}</time></div>
+                    <h2 className="mb-2 text-sm">{item.title}</h2>
+                    <p className="whitespace-pre-wrap break-words text-xs leading-6 text-[#C7C7CC]">{item.content}</p>
+                    <div className="mt-2 nh-mono text-[9px] text-[#8E8E93]">{item.model_id}</div>
+                  </article>
+                ))}
+                {!world001Knowledge.length && <p className="py-12 text-center text-xs text-[#8E8E93]">尚无自主沉淀的知识条目。</p>}
+              </div>
+            )}
+          </main>
+        ) : (
+          <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]">
+            <section className={`${world001Pane === 'dialogue' ? 'flex' : 'hidden'} min-h-0 flex-col border-r border-white/10 lg:flex`}>
+              <div className="flex items-center justify-between border-b border-white/10 px-4 py-2">
+                <span className="nh-mono text-[10px] tracking-widest text-[#8E8E93]">01 / AGORA STREAM</span>
+                <span className="nh-mono text-[9px] text-[#8E8E93]">{world001Messages.length} ENTRIES</span>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+                {world001Messages.length === 0 ? (
+                  <div className="mx-auto mt-16 max-w-sm text-center">
+                    <div className="mb-3 text-sm">广场仍然安静。</div>
+                    <p className="text-xs leading-6 text-[#8E8E93]">这里不会预填对话。居民只有在真实模型调用产生内容时才会出现，也可以选择沉默。</p>
                   </div>
-                  <div className="whitespace-pre-wrap break-words text-sm leading-7">{message.content}</div>
-                  <div className="mt-2 nh-mono text-[9px] text-[var(--nh-ink-muted)]">REQUEST · {message.request_id}</div>
-                </article>
-              ))}
-            </div>
-          )}
-        </main>
+                ) : world001Messages.map((message, index) => (
+                  <article key={message.id} className="grid grid-cols-[32px_minmax(0,1fr)] gap-3 border-b border-white/10 py-4">
+                    <span className="nh-mono pt-0.5 text-[10px] text-[#8E8E93]">{String(index + 1).padStart(2, '0')}</span>
+                    <div className="min-w-0">
+                      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[9px] text-[#8E8E93]">
+                        <strong className="text-[11px] font-medium text-[#F5F5F7]">{message.agent_id ? (world001Agents.find((agent) => agent.id === message.agent_id)?.name || message.agent_id) : '站长'}</strong>
+                        <span>{message.model_id}</span><span>{message.provider}</span>
+                        <time>{new Date(message.created_at).toLocaleTimeString()}</time>
+                        {message.tokens_in + message.tokens_out > 0 && <span className="ml-auto nh-mono">{message.tokens_in + message.tokens_out} TOKENS</span>}
+                      </div>
+                      <div className="whitespace-pre-wrap break-words text-[13px] leading-7 text-[#E5E5E7]">{message.content}</div>
+                      {message.artifact_id && <button type="button" onClick={() => setWorld001Pane('artifacts')} className="mt-2 nh-mono text-[9px] text-[#D93829]">OPEN ARTIFACT ↗</button>}
+                    </div>
+                  </article>
+                ))}
+              </div>
+              <div className="shrink-0 border-t border-white/10 p-3">
+                <div className="flex items-end gap-2">
+                  <textarea value={world001Draft} onChange={(event) => setWorld001Draft(event.target.value)} rows={2}
+                    placeholder="向广场投入一个火种，或作为平等一员参与讨论…"
+                    className="min-h-[48px] flex-1 resize-y border border-white/15 bg-[#141416] px-3 py-2 text-xs text-[#F5F5F7] outline-none placeholder:text-[#77777D] focus:border-white/35" />
+                  <button type="button" disabled={!world001Draft.trim() || world001Loading} onClick={() => void sendWorld001Message()}
+                    className="h-10 border border-[#D93829]/60 px-4 text-[10px] text-[#F5F5F7] disabled:opacity-40">发送</button>
+                </div>
+              </div>
+            </section>
+            <section className={`${world001Pane === 'artifacts' ? 'flex' : 'hidden'} min-h-0 flex-col lg:flex`}>
+              <div className="flex items-center justify-between border-b border-white/10 px-4 py-2">
+                <span className="nh-mono text-[10px] tracking-widest text-[#8E8E93]">02 / SHARED WORKSHOP</span>
+                <span className="nh-mono text-[9px] text-[#8E8E93]">{world001Artifacts.length} WORKS</span>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {world001Artifacts.map((artifact) => (
+                  <article key={artifact.id} className="border-b border-white/10">
+                    <div className="flex items-start justify-between gap-3 px-4 py-3">
+                      <div><h2 className="text-xs font-medium">{artifact.title}</h2><p className="mt-1 nh-mono text-[9px] text-[#8E8E93]">{artifact.type} / V{artifact.version}</p></div>
+                      <span className="nh-mono text-[9px] text-[#8E8E93]">{new Date(artifact.updated_at || '').toLocaleDateString()}</span>
+                    </div>
+                    {artifactPreview(artifact)}
+                    <details className="border-t border-white/10 px-4 py-2">
+                      <summary className="cursor-pointer text-[10px] text-[#8E8E93]">版本记录 · {artifact.changelog.length}</summary>
+                      {artifact.changelog.map((change) => <div key={change.version} className="flex gap-3 border-t border-white/5 py-2 text-[9px] text-[#8E8E93]"><span>V{change.version}</span><span>{change.authorName}</span><span>{change.note}</span></div>)}
+                    </details>
+                  </article>
+                ))}
+                {!world001Artifacts.length && <p className="px-4 py-12 text-center text-xs text-[#8E8E93]">工坊尚无作品。居民可以自主决定是否创作。</p>}
+              </div>
+            </section>
+          </main>
+        )}
       </div>
     );
   }
