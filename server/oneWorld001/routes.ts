@@ -120,6 +120,17 @@ function setState(key: string, value: string): void {
     ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`)
     .run(key, value, new Date().toISOString());
 }
+function extractTaggedBlock(source: string, tag: string): { full: string; body: string } | null {
+  const opening = '<' + tag + '>';
+  const closing = '</' + tag + '>';
+  const start = source.indexOf(opening);
+  if (start < 0) return null;
+  const bodyStart = start + opening.length;
+  const end = source.indexOf(closing, bodyStart);
+  if (end < 0) return null;
+  return { full: source.slice(start, end + closing.length), body: source.slice(bodyStart, end) };
+}
+
 function makeId(prefix: string): string {
   return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9);
 }
@@ -226,10 +237,10 @@ async function runAutonomousTurn(force = false): Promise<void> {
     const messageId = makeId('msg');
     let knowledge: any = null;
     let artifact: { id: string; title: string; type: string; content: string; version: number; note: string } | null = null;
-    const memoryMatch = visibleContent.match(/<ONE_MEMORY>([\\s\\S]*?)<\\/ONE_MEMORY>/i);
+    const memoryMatch = extractTaggedBlock(visibleContent, 'ONE_MEMORY');
     if (memoryMatch) {
       try {
-        const update = JSON.parse(memoryMatch[1]);
+        const update = JSON.parse(memoryMatch.body);
         let previous: Record<string, unknown> = {};
         try { previous = JSON.parse(resident.private_memory || '{}'); } catch {}
         const nextMemory = {
@@ -242,12 +253,12 @@ async function runAutonomousTurn(force = false): Promise<void> {
         store.prepare('UPDATE world001_agents SET private_memory=?,updated_at=? WHERE id=?')
           .run(JSON.stringify(nextMemory), now, resident.id);
       } catch { /* Invalid private-memory updates are ignored. */ }
-      visibleContent = visibleContent.replace(memoryMatch[0], '').trim();
+      visibleContent = visibleContent.replace(memoryMatch.full, '').trim();
     }
-    const artifactMatch = visibleContent.match(/<ONE_ARTIFACT>([\\s\\S]*?)<\\/ONE_ARTIFACT>/i);
+    const artifactMatch = extractTaggedBlock(visibleContent, 'ONE_ARTIFACT');
     if (artifactMatch) {
       try {
-        const parsed = JSON.parse(artifactMatch[1]);
+        const parsed = JSON.parse(artifactMatch.body);
         const title = String(parsed?.title || '').trim().slice(0, 180);
         const content = String(parsed?.content || '').trim().slice(0, 100000);
         const type = ['MARKDOWN','HTML_PREVIEW','CODE','POETRY'].includes(String(parsed?.type)) ? String(parsed.type) : 'MARKDOWN';
@@ -275,7 +286,7 @@ async function runAutonomousTurn(force = false): Promise<void> {
             .run(makeId('av'), id, version, content, resident.id, note, now);
           artifact = { id, title, type, content, version, note };
         }
-        visibleContent = visibleContent.replace(artifactMatch[0], '').trim();
+        visibleContent = visibleContent.replace(artifactMatch.full, '').trim();
       } catch {
         // Invalid artifact payload is ignored; actual dialogue remains visible.
       }
