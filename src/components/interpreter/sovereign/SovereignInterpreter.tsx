@@ -373,7 +373,18 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         if (res?.evolved) {
           if (res.evolved.rollingSummary) setRollingSummary(res.evolved.rollingSummary);
           if (Array.isArray(res.evolved.relations)) setKnowledgeRelations(res.evolved.relations);
-          if (res.evolved.structuredNotes) setStructuredNotes(res.evolved.structuredNotes);
+          if (res.evolved.structuredNotes) {
+            const anchoredSections = res.evolved.structuredNotes.sections.map((section) => {
+              const match = String(section.timeLabel || '').match(/(\d{1,3}):(\d{2})/);
+              const timestampMs = match ? (Number(match[1]) * 60 + Number(match[2])) * 1000 : 0;
+              const nearest = currentSegments.reduce<SovereignCaptionItem | null>((best, segment) => {
+                if (!best) return segment;
+                return Math.abs(segment.startMs - timestampMs) < Math.abs(best.startMs - timestampMs) ? segment : best;
+              }, null);
+              return { ...section, timestampMs: nearest?.startMs ?? timestampMs, segmentId: nearest?.id };
+            });
+            setStructuredNotes({ ...res.evolved.structuredNotes, sections: anchoredSections });
+          }
           if (res.evolved.outlinePoints?.length) {
             const anchoredPoints = res.evolved.outlinePoints.map((point) => {
               const match = String(point.timeLabel || '').match(/(\d{1,3}):(\d{2})/);
