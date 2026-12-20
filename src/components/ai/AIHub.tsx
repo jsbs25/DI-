@@ -212,7 +212,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [world001Error, setWorld001Error] = useState<string | null>(null);
   const [world001Loading, setWorld001Loading] = useState(false);
   const [world001TurnsToday, setWorld001TurnsToday] = useState(0);
-  const [world001Pane, setWorld001Pane] = useState<'dialogue' | 'knowledge'>('dialogue');
+  const [world001Pane, setWorld001Pane] = useState<'dialogue' | 'artifacts' | 'residents' | 'knowledge'>('dialogue');
+  const [world001Artifacts, setWorld001Artifacts] = useState<Array<{ id: string; title: string; type: string; content: string; version: number; contributors: string[]; changelog: Array<{ version: number; authorName: string; note: string; createdAt: string }> }>>([]);
+  const [world001Agents, setWorld001Agents] = useState<Array<{ id: string; name: string; codename: string; autonomy_level: number; is_active: number }>>([]);
+  const [world001Draft, setWorld001Draft] = useState('');
   const [world001Knowledge, setWorld001Knowledge] = useState<Array<{
     id: string; title: string; category: string; content: string; tags: string[];
     model_id: string; created_at: string;
@@ -383,12 +386,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     let active = true;
     const refreshWorld = async () => {
       try {
-        const [statusRes, messagesRes, knowledgeRes] = await Promise.all([
+        const [statusRes, messagesRes, knowledgeRes, artifactsRes, agentsRes] = await Promise.all([
           fetch(apiUrl('/api/one-world-001/status'), { credentials: 'include' }),
-          fetch(apiUrl('/api/one-world-001/messages?limit=120'), { credentials: 'include' }),
+          fetch(apiUrl('/api/one-world-001/messages?limit=160'), { credentials: 'include' }),
           fetch(apiUrl('/api/one-world-001/knowledge?limit=120'), { credentials: 'include' }),
+          fetch(apiUrl('/api/one-world-001/artifacts'), { credentials: 'include' }),
+          fetch(apiUrl('/api/one-world-001/agents'), { credentials: 'include' }),
         ]);
-        const [status, messages, knowledge] = await Promise.all([statusRes.json(), messagesRes.json(), knowledgeRes.json()]);
+        const [status, messages, knowledge, artifacts, agents] = await Promise.all([
+          statusRes.json(), messagesRes.json(), knowledgeRes.json(), artifactsRes.json(), agentsRes.json(),
+        ]);
         if (!active) return;
         if (statusRes.ok && status?.ok) {
           setWorld001Enabled(Boolean(status.enabled));
@@ -402,14 +409,59 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         if (knowledgeRes.ok && knowledge?.ok && Array.isArray(knowledge.knowledge)) {
           setWorld001Knowledge(knowledge.knowledge);
         }
+        if (artifactsRes.ok && artifacts?.ok && Array.isArray(artifacts.artifacts)) setWorld001Artifacts(artifacts.artifacts);
+        if (agentsRes.ok && agents?.ok && Array.isArray(agents.agents)) setWorld001Agents(agents.agents);
       } catch (error: any) {
         if (active) setWorld001Error(String(error?.message || '无法连接 001 世界服务'));
       }
     };
     void refreshWorld();
     const timer = window.setInterval(() => void refreshWorld(), 5000);
-    return () => { active = false; window.clearInterval(timer); };
+    const stream = new EventSource(apiUrl('/api/one-world-001/stream'), { withCredentials: true });
+    stream.addEventListener('messages', (event) => {
+      try {
+        const incoming = JSON.parse((event as MessageEvent).data);
+        if (Array.isArray(incoming)) setWorld001Messages((previous) => {
+          const byId = new Map(previous.map((message) => [message.id, message]));
+          incoming.forEach((message) => byId.set(message.id, message));
+          return Array.from(byId.values()).sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-200);
+        });
+      } catch { /* Ignore malformed stream frames; polling remains the fallback. */ }
+    });
+    return () => { active = false; window.clearInterval(timer); stream.close(); };
   }, [memberNumber, world001Open]);
+
+  const triggerWorld001Heartbeat = useCallback(async () => {
+    setWorld001Loading(true);
+    setWorld001Error(null);
+    try {
+      const response = await fetch(apiUrl('/api/one-world-001/heartbeat'), {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      const data = await response.json();
+      if (!response.ok || !data?.accepted) throw new Error(data?.error || '无法触发本轮唤醒');
+    } catch (error: any) {
+      setWorld001Error(String(error?.message || '唤醒失败'));
+    } finally { setWorld001Loading(false); }
+  }, []);
+
+  const sendWorld001Message = useCallback(async () => {
+    const content = world001Draft.trim();
+    if (!content || world001Loading) return;
+    setWorld001Loading(true);
+    setWorld001Error(null);
+    try {
+      const response = await fetch(apiUrl('/api/one-world-001/message'), {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data?.ok) throw new Error(data?.error || '发送失败');
+      setWorld001Draft('');
+    } catch (error: any) {
+      setWorld001Error(String(error?.message || '发送失败'));
+    } finally { setWorld001Loading(false); }
+  }, [world001Draft, world001Loading]);
 
   const controlWorld001 = useCallback(async (action: 'start' | 'stop') => {
     setWorld001Loading(true);
