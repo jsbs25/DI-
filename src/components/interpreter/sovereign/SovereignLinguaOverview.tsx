@@ -72,7 +72,7 @@ export const SovereignLinguaOverview: React.FC<Props> = ({
           <div className="relative mx-auto mt-3 h-[225px] max-w-[650px] sm:h-[265px]">
             <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               <defs><filter id="lingua-glow"><feGaussianBlur stdDeviation="1.2" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-              {nodes.map((node, i) => <line key={node.id} x1={node.x} y1={node.y} x2="50" y2="50" stroke={active ? 'rgba(255,105,71,.42)' : 'rgba(255,255,255,.18)'} strokeWidth=".28" strokeDasharray={active ? '1.5 1.1' : '1 2'} />)}
+              {nodes.map((node) => <line key={node.id} x1={node.x} y1={node.y} x2="50" y2="50" stroke={active ? 'rgba(255,105,71,.42)' : 'rgba(255,255,255,.18)'} strokeWidth=".28" strokeDasharray={active ? '1.5 1.1' : '1 2'} />)}
               <circle cx="50" cy="50" r="20" fill="none" stroke="rgba(255,255,255,.12)" strokeWidth=".25"/>
               <circle cx="50" cy="50" r="29" fill="none" stroke="rgba(255,255,255,.07)" strokeWidth=".2" strokeDasharray="1 2"/>
               <circle cx="50" cy="50" r="2.2" fill="#FF704D" filter="url(#lingua-glow)"/>
