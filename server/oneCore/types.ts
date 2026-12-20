@@ -160,6 +160,8 @@ export interface OneGateRequest {
   onDelta?: (delta: string) => void;
   /** Optional hint to bypass daily user cap ONLY for governor-triggered internal benchmarks */
   isInternalBenchmark?: boolean;
+  /** Dedicated authenticated autonomous workspace: bypasses per-user chat quotas only. */
+  isAutonomousAgent?: boolean;
 }
 
 export interface OneGateResponse {
