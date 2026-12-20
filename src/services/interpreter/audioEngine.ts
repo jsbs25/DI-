@@ -2077,7 +2077,7 @@ export class InterpreterAudioEngine {
           this.workletBlobUrl = null;
         }
       }
-      if (workletConnected) {
+      if (workletConnected && worklet) {
         // iOS Safari can accept an AudioWorklet graph yet fail to deliver process
         // callbacks on some device/browser combinations. Do not treat graph
         // construction as proof of microphone capture: fall back to the proven
