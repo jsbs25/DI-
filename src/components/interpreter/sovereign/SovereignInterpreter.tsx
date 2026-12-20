@@ -55,14 +55,18 @@ import {
   isRtlCode,
   sovereignInterpreterFetch,
   type ClassroomSubMode,
+  type LiveKnowledgeRelation,
   type LiveOutlinePoint,
+  type LiveStructuredNotes,
   type SovereignCaptionItem,
   type SovereignCoreMode,
   type SovereignEngineInfo,
+  type SovereignLiveReference,
   type SpeakerRoleKey,
   type UserGlossaryItem,
 } from './types.ts';
 import { SovereignClassroomStage } from './SovereignClassroomStage.tsx';
+import { SovereignContinuousStage } from './SovereignContinuousStage.tsx';
 import { SovereignCallStage } from './SovereignCallStage.tsx';
 import { SovereignDossierModal } from './SovereignDossierModal.tsx';
 
@@ -164,6 +168,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   // Captions & LocalAgreement-2 Anti-Flicker Tracking
   const [segments, setSegments] = useState<SovereignCaptionItem[]>([]);
   const [livePartial, setLivePartial] = useState<SovereignCaptionItem | null>(null);
+  const [liveReferences, setLiveReferences] = useState<SovereignLiveReference[]>([]);
+  const [referenceScanStatus, setReferenceScanStatus] = useState<'idle' | 'scanning' | 'ready' | 'error'>('idle');
   const laTrackerRef = useRef<{ segId: string; prevText: string; prevStable: string }>({
     segId: '',
     prevText: '',
@@ -174,6 +180,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const [activeSpeakerRole, setActiveSpeakerRole] = useState<SpeakerRoleKey>('teacher');
   const [topicHint, setTopicHint] = useState<string>('');
   const [outlinePoints, setOutlinePoints] = useState<LiveOutlinePoint[]>([]);
+  const [knowledgeRelations, setKnowledgeRelations] = useState<LiveKnowledgeRelation[]>([]);
+  const [structuredNotes, setStructuredNotes] = useState<LiveStructuredNotes | null>(null);
   const [rollingSummary, setRollingSummary] = useState<string>('');
   const [evolvingOutline, setEvolvingOutline] = useState<boolean>(false);
   const [glossary, setGlossary] = useState<UserGlossaryItem[]>([]);
@@ -190,8 +198,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const [dossierOpen, setDossierOpen] = useState(false);
 
   const engineRef = useRef<InterpreterAudioEngine | null>(null);
-  const realtimeScrollRef = useRef<HTMLDivElement | null>(null);
   const lastEvolvedCountRef = useRef<number>(0);
+  const lastReferenceScanCountRef = useRef<number>(0);
   const speechFallbackRef = useRef<any>(null);
   const speechFallbackActiveRef = useRef<boolean>(false);
   const isPausedRef = useRef<boolean>(false);
@@ -264,13 +272,6 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     const id = setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => clearInterval(id);
   }, [isRecording, isPaused]);
-
-  // Auto-scroll centered captions in Real-Time Translation mode
-  useEffect(() => {
-    if (coreMode !== 'realtime') return;
-    const el = realtimeScrollRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-  }, [coreMode, segments.length, livePartial?.translatedText]);
 
   // Cleanup audio engine and Tier-3 speech fallback on unmount
   useEffect(() => {
@@ -349,6 +350,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             topicTitle: string;
             rollingSummary: string;
             outlinePoints: LiveOutlinePoint[];
+            relations?: LiveKnowledgeRelation[];
+            structuredNotes?: LiveStructuredNotes;
             discoveredTerms: Array<{ source: string; target: string; note?: string }>;
           };
         }>('/api/interpreter/sovereign/evolve-context', {
@@ -369,7 +372,31 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         });
         if (res?.evolved) {
           if (res.evolved.rollingSummary) setRollingSummary(res.evolved.rollingSummary);
-          if (res.evolved.outlinePoints?.length) setOutlinePoints(res.evolved.outlinePoints);
+          if (Array.isArray(res.evolved.relations)) setKnowledgeRelations(res.evolved.relations);
+          if (res.evolved.structuredNotes) {
+            const anchoredSections = res.evolved.structuredNotes.sections.map((section) => {
+              const match = String(section.timeLabel || '').match(/(\d{1,3}):(\d{2})/);
+              const timestampMs = match ? (Number(match[1]) * 60 + Number(match[2])) * 1000 : 0;
+              const nearest = currentSegments.reduce<SovereignCaptionItem | null>((best, segment) => {
+                if (!best) return segment;
+                return Math.abs(segment.startMs - timestampMs) < Math.abs(best.startMs - timestampMs) ? segment : best;
+              }, null);
+              return { ...section, timestampMs: nearest?.startMs ?? timestampMs, segmentId: nearest?.id };
+            });
+            setStructuredNotes({ ...res.evolved.structuredNotes, sections: anchoredSections });
+          }
+          if (res.evolved.outlinePoints?.length) {
+            const anchoredPoints = res.evolved.outlinePoints.map((point) => {
+              const match = String(point.timeLabel || '').match(/(\d{1,3}):(\d{2})/);
+              const timestampMs = match ? (Number(match[1]) * 60 + Number(match[2])) * 1000 : 0;
+              const nearest = currentSegments.reduce<SovereignCaptionItem | null>((best, segment) => {
+                if (!best) return segment;
+                return Math.abs(segment.startMs - timestampMs) < Math.abs(best.startMs - timestampMs) ? segment : best;
+              }, null);
+              return { ...point, timestampMs: nearest?.startMs ?? timestampMs, segmentId: nearest?.id };
+            });
+            setOutlinePoints(anchoredPoints);
+          }
           if (res.evolved.discoveredTerms?.length) {
             setGlossary((prev) => {
               const seen = new Set(prev.map((x) => x.source.toLowerCase()));
@@ -393,14 +420,58 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     [coreMode, classroomSubMode, topicHint, targetLang, glossary, evolvingOutline],
   );
 
-  // Auto-evolve classroom/meeting outline every 6 finalized segments
+  // L2: compile live notes and outline in the background for realtime/classroom, never in the subtitle path.
   useEffect(() => {
-    if (coreMode !== 'classroom') return;
-    if (segments.length >= 4 && segments.length - lastEvolvedCountRef.current >= 5) {
+    if (coreMode === 'call') return;
+    if (segments.length >= 4 && segments.length - lastEvolvedCountRef.current >= 4) {
       lastEvolvedCountRef.current = segments.length;
       void runContextEvolution(segments);
     }
   }, [coreMode, segments, runContextEvolution]);
+
+  // L3: scan each logical batch asynchronously; subtitle rendering never awaits source search.
+  useEffect(() => {
+    if (!sessionId || coreMode === 'call' || segments.length === 0) return;
+    const pendingCount = segments.length - lastReferenceScanCountRef.current;
+    const shouldScan = pendingCount >= 3 || (!isRecording && pendingCount > 0);
+    if (!shouldScan) return;
+
+    const batch = segments.slice(Math.max(0, lastReferenceScanCountRef.current - 1), segments.length).slice(-5);
+    lastReferenceScanCountRef.current = segments.length;
+    if (batch.length === 0) return;
+
+    setReferenceScanStatus('scanning');
+    void sovereignInterpreterFetch<{ ok: boolean; references?: SovereignLiveReference[] }>(
+      `/api/interpreter/sovereign/sessions/${encodeURIComponent(sessionId)}/references/scan`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          segments: batch.map((segment) => ({
+            id: segment.id,
+            startMs: segment.startMs,
+            sourceLanguage: segment.sourceLanguage,
+            sourceText: segment.sourceText,
+            translatedText: segment.translatedText,
+          })),
+        }),
+      },
+    )
+      .then((result) => {
+        const currentSegmentIds = new Set(segments.map((segment) => segment.id));
+        const incoming = (result?.references || []).filter((reference) => currentSegmentIds.has(reference.segmentId));
+        if (incoming.length > 0) {
+          setLiveReferences((previous) => {
+            const merged = new Map(previous.map((reference) => [reference.id, reference]));
+            for (const reference of incoming) merged.set(reference.id, reference);
+            return [...merged.values()].slice(-60);
+          });
+        }
+        setReferenceScanStatus('ready');
+      })
+      .catch(() => {
+        setReferenceScanStatus('error');
+      });
+  }, [coreMode, segments, sessionId, isRecording]);
 
   const speakBrowserFallback = useCallback(
     (text: string, langCode: string) => {
@@ -989,9 +1060,14 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     setSegments([]);
     setLivePartial(null);
     setOutlinePoints([]);
+    setKnowledgeRelations([]);
+    setStructuredNotes(null);
     setRollingSummary('');
+    setLiveReferences([]);
+    setReferenceScanStatus('idle');
     setElapsedSec(0);
     lastEvolvedCountRef.current = 0;
+    lastReferenceScanCountRef.current = 0;
   };
 
   // Dual-Speed Text Translation (works instantaneously even without mic!)
@@ -1213,7 +1289,6 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     }
   };
 
-  const realtimeItems = livePartial ? [...segments, livePartial] : segments;
   const micScale = isRecording && !isPaused ? 1 + Math.min(0.22, audioLevel * 1.1) : 1;
 
   return (
@@ -1387,115 +1462,28 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           isDark={isDark}
         />
       ) : (
-        /* Mode 1: Real-Time Simultaneous Translation — Cold-White Acoustic Relay */
-        <main
-          ref={realtimeScrollRef}
-          className={`flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-6 select-text ${
-            realtimeItems.length === 0 ? 'nh-grid-surface' : ''
-          }`}
-        >
-          <div className="max-w-3xl mx-auto">
-            {realtimeItems.length === 0 ? (
-              <div className="py-16 sm:py-24 text-center space-y-4">
-                <div className="nh-mono text-xs font-medium tracking-[0.14em] uppercase text-[var(--nh-signal)]">
-                  ACOUSTIC NEURAL RELAY · 实时同声传译
-                </div>
-                <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--nh-ink)] text-balance leading-tight">
-                  开口即听懂，语义即同传
-                </h1>
-                <p className="text-sm text-[var(--nh-ink-muted)] max-w-xl mx-auto leading-relaxed">
-                  自动辨识中、英、阿、日、韩、法、西、俄等多语种。毫秒级稳态防抖字幕叠加语义断句自然语音播报。
-                </p>
-                {statusMessage && (
-                  <p className="text-xs text-[var(--nh-signal)] pt-1">{statusMessage}</p>
-                )}
-              </div>
-            ) : (
-              <div className="divide-y divide-[var(--nh-border)]">
-                {realtimeItems.map((seg) => {
-                  const isPartial = seg.status === 'partial';
-                  return (
-                    <article key={seg.id} className="py-6 first:pt-1">
-                      <div className="flex items-center justify-between gap-3 mb-2 text-xs text-[var(--nh-ink-muted)]">
-                        <div className="flex items-center gap-2">
-                          <span>{findLangLabel(seg.sourceLanguage)}</span>
-                          <span aria-hidden="true">→</span>
-                          <span className="text-[var(--nh-signal)] font-medium">{findLangLabel(seg.targetLanguage)}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="nh-mono">{formatMmSs(seg.startMs)}</span>
-                        </div>
-                        {!isPartial && (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                oneCoreBus.emit('one:vocab:captured', {
-                                  word: seg.sourceText.slice(0, 80),
-                                  meaning: seg.translatedText.slice(0, 120),
-                                  dialect: arabicDialect,
-                                  sourceModule: 'interpreter',
-                                  sourceId: seg.id,
-                                });
-                                void createKnowledgeLink({
-                                  sourceType: 'translation',
-                                  sourceId: seg.id,
-                                  sourceLabel: seg.sourceText.slice(0, 80),
-                                  targetType: 'vocab',
-                                  targetId: `vocab_${seg.id}`,
-                                  targetLabel: seg.translatedText.slice(0, 80),
-                                  relation: 'translated_from',
-                                });
-                                oneToast('已同步到语言中心学习词库');
-                              }}
-                              className="p-1.5 rounded-md text-[var(--nh-ink-subtle)] hover:text-[var(--nh-signal)] transition-colors cursor-pointer"
-                              aria-label="收入语言中心词库"
-                              title="收入语言中心词库"
-                            >
-                              <BookmarkPlus className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSpeakSegment(seg)}
-                              className="p-1.5 rounded-md text-[var(--nh-ink-subtle)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
-                              aria-label="播报该段译文"
-                            >
-                              <Volume2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      <p
-                        dir={isRtlCode(seg.sourceLanguage) ? 'rtl' : 'ltr'}
-                        className="text-base sm:text-lg leading-relaxed text-[var(--nh-ink-muted)] mb-2"
-                      >
-                        {seg.sourceText}
-                      </p>
-
-                      <p
-                        dir={isRtlCode(seg.targetLanguage) ? 'rtl' : 'ltr'}
-                        className="text-2xl sm:text-3xl font-semibold leading-snug tracking-tight text-[var(--nh-ink)]"
-                      >
-                        {isPartial && seg.stablePrefix ? (
-                          <>
-                            <span>{seg.stablePrefix}</span>
-                            <span className="text-[var(--nh-ink-subtle)] font-normal">
-                              {seg.draftSuffix}
-                            </span>
-                          </>
-                        ) : (
-                          <span className={isPartial ? 'text-[var(--nh-ink-muted)]' : ''}>
-                            {seg.translatedText || '正在同步语义译出…'}
-                          </span>
-                        )}
-                      </p>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </main>
+        <SovereignContinuousStage
+          segments={segments}
+          livePartial={livePartial}
+          sourceLanguage={sourceLang}
+          targetLanguage={targetLang}
+          isRecording={isRecording}
+          isPaused={isPaused}
+          elapsedSec={elapsedSec}
+          audioLevel={audioLevel}
+          statusMessage={statusMessage}
+          outlinePoints={outlinePoints}
+          knowledgeRelations={knowledgeRelations}
+          structuredNotes={structuredNotes}
+          rollingSummary={rollingSummary}
+          evolvingOutline={evolvingOutline}
+          references={liveReferences}
+          referenceScanStatus={referenceScanStatus}
+          onOpenDossier={() => setDossierOpen(true)}
+          onBookmarkSegment={handleBookmarkSegment}
+          onSpeakSegment={handleSpeakSegment}
+          onRefreshOutline={() => runContextEvolution(segments)}
+        />
       )}
 
       {/* Optional Inline Instant Text Translation Drawer (for silent/text input) */}
@@ -1853,6 +1841,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               : '同声传译精编双语手册')
         }
         segments={segments}
+        references={liveReferences}
         isDark={isDark}
       />
     </div>

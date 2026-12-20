@@ -88,6 +88,7 @@ export interface ReviewScheduleStage {
 
 export interface CornellParallelRow {
   timestamp: string;
+  segmentId?: string;
   speaker: string;
   sourceLanguage: string;
   targetLanguage: string;
@@ -103,6 +104,22 @@ export interface DossierModuleSelection {
   includeQuizAndReviewPlan: boolean;
   includeGlossaryFlashcards: boolean;
   includeCornellParallel: boolean;
+}
+
+export interface PublicationReferenceSource {
+  id: string;
+  segmentId: string;
+  timestampMs: number;
+  query: string;
+  title: string;
+  source: 'library' | 'web';
+  status: 'matched' | 'candidate';
+  url?: string;
+  docId?: string;
+  chapterTitle?: string;
+  page?: number | null;
+  quote?: string;
+  snippet?: string;
 }
 
 export interface PublicationDossier {
@@ -124,6 +141,7 @@ export interface PublicationDossier {
   selfTestQuiz: DossierQuizItem[];
   reviewSchedule: ReviewScheduleStage[];
   cornellPairs: CornellParallelRow[];
+  references?: PublicationReferenceSource[];
   provider: string;
 }
 
@@ -471,6 +489,7 @@ function buildDeterministicFallbackDossier(
 
   const cornellPairs: CornellParallelRow[] = segments.map((seg) => ({
     timestamp: fmtTimestamp(seg.startMs),
+    segmentId: seg.id,
     speaker: seg.speakerLabel || (seg.direction === 'A' ? '主讲方' : '互动方'),
     sourceLanguage: seg.sourceLanguage || 'auto',
     targetLanguage: seg.targetLanguage || session.targetLanguage || 'zh',

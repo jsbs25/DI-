@@ -77,6 +77,47 @@ export interface LiveOutlinePoint {
   heading: string;
   detail: string;
   isExamFocus?: boolean;
+  segmentId?: string;
+  timestampMs?: number;
+}
+
+export interface LiveStructuredSection {
+  timeLabel: string;
+  segmentId?: string;
+  timestampMs?: number;
+  heading: string;
+  thesis: string;
+  details: string[];
+}
+
+export interface LiveStructuredNotes {
+  documentTitle: string;
+  executiveSummary: string;
+  sections: LiveStructuredSection[];
+  definitions: Array<{ term: string; definition: string }>;
+  keywords: string[];
+}
+
+export interface LiveKnowledgeRelation {
+  fromHeading: string;
+  toHeading: string;
+  relation: string;
+}
+
+export interface SovereignLiveReference {
+  id: string;
+  segmentId: string;
+  timestampMs: number;
+  query: string;
+  title: string;
+  source: 'library' | 'web';
+  status: 'matched' | 'candidate';
+  url?: string;
+  docId?: string;
+  chapterTitle?: string;
+  page?: number | null;
+  quote?: string;
+  snippet?: string;
 }
 
 export interface UserGlossaryItem {
@@ -161,8 +202,10 @@ export interface PublicationDossier {
     focus: string;
     checklist: string[];
   }>;
+  references?: SovereignLiveReference[];
   cornellPairs: Array<{
     timestamp: string;
+    segmentId?: string;
     speaker: string;
     sourceLanguage: string;
     targetLanguage: string;
@@ -229,6 +272,7 @@ export async function downloadSovereignPdf(
   modules: DossierModuleSelection,
   customTitle?: string,
   forceRegenerate = false,
+  references: SovereignLiveReference[] = [],
 ): Promise<{ filename: string; pageCount: number }> {
   const res = await fetch(apiUrl(`/api/interpreter/sovereign/sessions/${encodeURIComponent(sessionId)}/dossier/pdf`), {
     method: 'POST',
@@ -237,7 +281,7 @@ export async function downloadSovereignPdf(
       'Content-Type': 'application/json',
       ...getGuestTempHeaders(),
     },
-    body: JSON.stringify({ modules, customTitle, forceRegenerate }),
+    body: JSON.stringify({ modules, customTitle, forceRegenerate, referenceSources: references }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

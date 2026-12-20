@@ -1,0 +1,50 @@
+name: ONE Interpreter Continuous Semantic Checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/components/interpreter/sovereign/**"
+      - "server/interpreter/sovereign/**"
+      - "server/libraryIntel/search.ts"
+      - "server/libraryIntel/db.ts"
+      - "server/webFetcher.ts"
+      - "scripts/test-interpreter-semantic-stitch.ts"
+      - ".github/workflows/interpreter-continuous-checks.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: interpreter-continuous-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interpreter:
+    name: Semantic stitching, TypeScript and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.2"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --include=dev --no-audit --no-fund
+
+      - name: Semantic paragraph stitching regression
+        run: npx tsx scripts/test-interpreter-semantic-stitch.ts
+
+      - name: Existing live translation regression
+        run: npx tsx server/interpreter/liveLatency.test.ts
+
+      - name: Full TypeScript check
+        run: npm run lint
+
+      - name: Production build
+        run: npm run build

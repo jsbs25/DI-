@@ -131,6 +131,12 @@ export function renderPublicationDossierHtml(
   dossier: PublicationDossier,
   modules: DossierModuleSelection = DEFAULT_DOSSIER_MODULES,
 ): string {
+  const referenceIndexById = new Map((dossier.references || []).map((reference, index) => [reference.id, index + 1]));
+  const formatReferenceTime = (ms: number) => {
+    const sec = Math.max(0, Math.floor(Number(ms || 0) / 1000));
+    return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  };
+
   const sceneBadge =
     dossier.sceneType === 'classroom'
       ? '课堂深度讲义'
@@ -335,6 +341,11 @@ export function renderPublicationDossierHtml(
               .map((row) => {
                 const srcDir = isRtlLanguage(row.sourceLanguage) ? ' dir="rtl"' : '';
                 const trDir = isRtlLanguage(row.targetLanguage) ? ' dir="rtl"' : '';
+                const rowReferences = (dossier.references || []).filter((reference) => reference.segmentId === row.segmentId);
+                const referenceMarkers = rowReferences.map((reference) => {
+                  const marker = referenceIndexById.get(reference.id);
+                  return marker ? `<sup class="ref-marker">[${marker}]</sup>` : '';
+                }).join('');
                 return `
                 <tr class="${row.isHighlight ? 'hl-row' : ''}">
                   <td${srcDir}>
@@ -342,7 +353,7 @@ export function renderPublicationDossierHtml(
                     <div class="orig-txt">${escapeHtml(row.original)}</div>
                   </td>
                   <td${trDir}>
-                    <div class="tr-txt">${escapeHtml(row.translation)}</div>
+                    <div class="tr-txt">${escapeHtml(row.translation)}</div>${referenceMarkers}
                   </td>
                   <td class="margin-col">
                     <div class="cue-txt">${escapeHtml(row.marginCue)}</div>
@@ -352,6 +363,38 @@ export function renderPublicationDossierHtml(
               .join('')}
           </tbody>
         </table>
+      </section>`
+      : '';
+
+  const referencesHtml =
+    (dossier.references || []).length > 0
+      ? `
+      <section class="section page-break-before">
+        <div class="sec-head">
+          <span class="sec-num">07</span>
+          <h2>AI 引用溯源与资料查证附录</h2>
+        </div>
+        <ol class="reference-list">
+          ${(dossier.references || []).map((reference, index) => {
+            const sourceLabel = reference.source === 'library' ? 'ONE 本地图书馆' : '公开网络候选';
+            const statusLabel = reference.status === 'matched'
+              ? '检索片段命中（页码/摘录来自本地入库原文；不代表整条论断已被完全证实）'
+              : '候选来源（尚未完成原文级核验）';
+            const location = reference.source === 'library'
+              ? [reference.chapterTitle, reference.page ? `第 ${reference.page} 页` : '页码未标注'].filter(Boolean).join(' · ')
+              : '网页未提供可验证的卷册/页码';
+            const safeUrl = /^https?:\/\//i.test(String(reference.url || '')) ? reference.url : '';
+            return `
+              <li class="reference-item">
+                <div class="reference-title"><strong>[${index + 1}] ${escapeHtml(reference.title)}</strong> <span class="mono-meta">${escapeHtml(formatReferenceTime(reference.timestampMs))}</span></div>
+                <div class="reference-meta">${escapeHtml(sourceLabel)} · ${escapeHtml(location)} · ${escapeHtml(statusLabel)}</div>
+                <div class="reference-meta">关联线索：${escapeHtml(reference.query)}</div>
+                ${reference.quote ? `<blockquote class="reference-quote">${escapeHtml(reference.quote)}</blockquote>` : ''}
+                ${reference.snippet ? `<p class="reference-snippet">${escapeHtml(reference.snippet)}</p>` : ''}
+                ${safeUrl ? `<p class="reference-link">${escapeHtml(safeUrl)}</p>` : ''}
+              </li>`;
+          }).join('')}
+        </ol>
       </section>`
       : '';
 
@@ -481,6 +524,7 @@ export function renderPublicationDossierHtml(
     ${glossaryHtml}
     ${quizAndPlanHtml}
     ${cornellHtml}
+    ${referencesHtml}
 
     <footer class="doc-footer">
       <span>EARTH ONE · 独一智声出版级知识讲义</span>

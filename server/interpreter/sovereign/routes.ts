@@ -20,10 +20,12 @@ import {
 import {
   deleteUserGlossaryTerm,
   getCachedPublicationDossier,
+  savePublicationDossier,
   listUserGlossaryMemory,
   synthesizePublicationDossier,
   upsertUserGlossaryTerms,
   type DossierModuleSelection,
+  type PublicationReferenceSource,
 } from './dossierSynthesizer.ts';
 import {
   DEFAULT_DOSSIER_MODULES,
@@ -31,6 +33,9 @@ import {
   renderPublicationDossierHtml,
 } from './publicationPdfEngine.ts';
 import { sanitizeGlossaryEntries } from '../translationEngine.ts';
+import { getLibraryDb, isLibraryIntelEnabled } from '../../libraryIntel/db.ts';
+import { hybridSearch } from '../../libraryIntel/search.ts';
+import { searchWeb } from '../../webFetcher.ts';
 
 export interface SovereignInterpreterRouteDeps {
   getSessionUser: (req: Request) => any;
@@ -47,6 +52,67 @@ function parseModules(raw: any): DossierModuleSelection {
     includeGlossaryFlashcards: raw.includeGlossaryFlashcards !== false,
     includeCornellParallel: raw.includeCornellParallel !== false,
   };
+}
+
+function extractReferenceQueries(rawText: string): string[] {
+  const text = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 3200);
+  if (!text) return [];
+  const out = new Set<string>();
+  const add = (value: string) => {
+    const query = String(value || '').replace(/[“”"'「」『』《》]/g, '').replace(/\s+/g, ' ').trim();
+    if (query.length >= 2 && query.length <= 90 && !/^(?:hello|today|because|therefore|please|thank you|我们|就是说|然后)$/i.test(query)) {
+      out.add(query);
+    }
+  };
+
+  for (const match of text.matchAll(/《([^》]{2,90})》/gu)) add(match[1]);
+  for (const match of text.matchAll(/[“「『"]([^”」』"]{5,90})[”」』"]/gu)) add(match[1]);
+  for (const match of text.matchAll(/(?:كتاب|الكتاب|رواية|مؤلف|المؤرخ|الفيلسوف|الإمام|ابن|أبو|أبي)\s+([\u0600-\u06FF]{2,}(?:\s+[\u0600-\u06FF]{2,}){0,3})/gu)) add(match[1]);
+  for (const match of text.matchAll(/(?:作者|学者|哲学家|历史学家|古籍|经典|论文|著作|根据)\s*([\u4e00-\u9fff]{2,6})/gu)) add(match[1]);
+  for (const match of text.matchAll(/(?:book|author|study|paper|article|according to|quoted from|written by)\s+(?:the )?([A-Z][a-zA-Z'-]{2,}(?:\s+[A-Z][a-zA-Z'-]{2,}){0,3})/gu)) add(match[1]);
+  for (const match of text.matchAll(/\b[A-Z][a-zA-Z'-]{2,}\s+[A-Z][a-zA-Z'-]{2,}(?:\s+[A-Z][a-zA-Z'-]{2,})?\b/gu)) add(match[0]);
+  return [...out].slice(0, 4);
+}
+
+function sanitizeReferenceSources(raw: unknown, allowedSegmentIds: Set<string>): PublicationReferenceSource[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PublicationReferenceSource[] = [];
+  const seen = new Set<string>();
+  for (const item of raw.slice(0, 60)) {
+    if (!item || typeof item !== 'object') continue;
+    const value = item as Record<string, any>;
+    const segmentId = String(value.segmentId || '').slice(0, 120);
+    const id = String(value.id || '').slice(0, 160);
+    const title = String(value.title || '').trim().slice(0, 300);
+    if (!id || !title || !allowedSegmentIds.has(segmentId)) continue;
+    const source = value.source === 'library' ? 'library' : value.source === 'web' ? 'web' : null;
+    if (!source) continue;
+    const status = value.status === 'matched' && source === 'library' ? 'matched' : 'candidate';
+    let url = '';
+    try {
+      const parsed = new URL(String(value.url || ''));
+      if (['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password) url = parsed.toString();
+    } catch {}
+    const dedupeKey = `${segmentId}:${source}:${String(value.docId || url || title)}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    out.push({
+      id,
+      segmentId,
+      timestampMs: Math.max(0, Math.min(86_400_000, Number(value.timestampMs) || 0)),
+      query: String(value.query || '').trim().slice(0, 120),
+      title,
+      source,
+      status,
+      ...(url ? { url } : {}),
+      ...(source === 'library' && value.docId ? { docId: String(value.docId).slice(0, 120) } : {}),
+      ...(source === 'library' && value.chapterTitle ? { chapterTitle: String(value.chapterTitle).slice(0, 240) } : {}),
+      ...(source === 'library' && Number.isFinite(Number(value.page)) && Number(value.page) > 0 ? { page: Number(value.page) } : {}),
+      ...(value.quote ? { quote: String(value.quote).slice(0, 1200) } : {}),
+      ...(value.snippet ? { snippet: String(value.snippet).slice(0, 1000) } : {}),
+    });
+  }
+  return out;
 }
 
 export function mountSovereignInterpreterRoutes(app: Express, deps: SovereignInterpreterRouteDeps) {
@@ -193,6 +259,102 @@ export function mountSovereignInterpreterRoutes(app: Express, deps: SovereignInt
     }
   });
 
+  // 5. Non-blocking source trace: user's own Library + public web candidates.
+  app.post('/api/interpreter/sovereign/sessions/:id/references/scan', async (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = resolveUser(req);
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+    const ownedSegmentIds = new Set(interpreterDb.listSegments(session.id).map((segment) => String(segment.id)));
+    const rawSegments: any[] = Array.isArray(req.body?.segments)
+      ? req.body.segments.slice(-5).filter((item: any) => ownedSegmentIds.has(String(item?.id || '')))
+      : [];
+    type ReferenceCandidate = {
+      segmentId: string;
+      timestampMs: number;
+      query: string;
+      sourceLanguage: string;
+    };
+    const candidates: ReferenceCandidate[] = rawSegments.flatMap((item: any): ReferenceCandidate[] => {
+      const segmentId = String(item?.id || '').trim().slice(0, 120);
+      const sourceText = String(item?.sourceText || '').trim().slice(0, 1800);
+      const translatedText = String(item?.translatedText || '').trim().slice(0, 1800);
+      if (!segmentId || !sourceText) return [];
+      return extractReferenceQueries(`${sourceText} ${translatedText}`).map((query) => ({
+        segmentId,
+        timestampMs: Math.max(0, Number(item?.startMs) || 0),
+        query,
+        sourceLanguage: String(item?.sourceLanguage || 'en').slice(0, 8),
+      }));
+    });
+
+    if (candidates.length === 0) {
+      return res.json({ ok: true, scanned: 0, references: [], notice: '当前片段未发现明确书名、人名、引文或文献线索。' });
+    }
+
+    const references: PublicationReferenceSource[] = [];
+    let libraryDb: Awaited<ReturnType<typeof getLibraryDb>> | null = null;
+    if (isLibraryIntelEnabled()) {
+      try { libraryDb = await getLibraryDb(); } catch { libraryDb = null; }
+    }
+
+    const tasks = candidates.slice(0, 12).map(async (candidate) => {
+      const jobs: Array<Promise<unknown>> = [];
+      if (libraryDb) {
+        jobs.push(
+          hybridSearch(libraryDb, user.id, candidate.query, { limit: 3 })
+            .then((hits) => hits.map((hit) => ({
+              id: `lib_${Buffer.from(`${candidate.segmentId}:${hit.chunk.id}`).toString('base64url').slice(0, 42)}`,
+              segmentId: candidate.segmentId,
+              timestampMs: candidate.timestampMs,
+              query: candidate.query,
+              title: hit.citation.docTitle,
+              source: 'library' as const,
+              status: 'matched' as const,
+              docId: hit.citation.docId,
+              chapterTitle: hit.citation.chapterTitle,
+              page: hit.citation.page,
+              quote: hit.citation.quote,
+            }))),
+        );
+      }
+      const lang = /^ar/i.test(candidate.sourceLanguage) ? 'ar' : /^zh/i.test(candidate.sourceLanguage) ? 'zh' : 'en';
+      jobs.push(
+        searchWeb(candidate.query, 3, 'auto', lang)
+          .then((hits) => hits.map((hit) => ({
+            id: `web_${Buffer.from(`${candidate.segmentId}:${hit.url}`).toString('base64url').slice(0, 42)}`,
+            segmentId: candidate.segmentId,
+            timestampMs: candidate.timestampMs,
+            query: candidate.query,
+            title: hit.title,
+            source: 'web' as const,
+            status: 'candidate' as const,
+            url: hit.url,
+            snippet: hit.snippet,
+          }))),
+      );
+      const settled = await Promise.allSettled(jobs);
+      for (const result of settled) {
+        if (result.status === 'fulfilled' && Array.isArray(result.value)) references.push(...result.value as PublicationReferenceSource[]);
+      }
+    });
+
+    await Promise.allSettled(tasks);
+    const unique = new Map<string, PublicationReferenceSource>();
+    for (const reference of references) {
+      const key = `${reference.segmentId}:${reference.source}:${reference.docId || reference.url || reference.title}`;
+      if (!unique.has(key)) unique.set(key, reference);
+    }
+    res.json({
+      ok: true,
+      scanned: candidates.length,
+      references: [...unique.values()].slice(0, 36),
+      notice: libraryDb
+        ? '本地命中包含真实入库章节/页码与原文片段；网络结果仍为候选，未虚报为已核验。'
+        : '本地图书馆检索当前不可用；已返回可获得的公开网页候选来源。',
+    });
+  });
+
   // 5. Live Classroom / Meeting Question Answering Copilot
   app.post('/api/interpreter/sovereign/ask', async (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
@@ -255,7 +417,7 @@ export function mountSovereignInterpreterRoutes(app: Express, deps: SovereignInt
           ? body.sceneType
           : undefined;
 
-      const dossier = await synthesizePublicationDossier({
+      let dossier = await synthesizePublicationDossier({
         session,
         segments: effectiveSegments,
         bookmarks,
@@ -265,6 +427,13 @@ export function mountSovereignInterpreterRoutes(app: Express, deps: SovereignInt
         forceRegenerate: Boolean(body.forceRegenerate),
       });
 
+      if (Array.isArray(body.referenceSources)) {
+        dossier = {
+          ...dossier,
+          references: sanitizeReferenceSources(body.referenceSources, new Set(effectiveSegments.map((segment: any) => String(segment.id)))),
+        };
+        savePublicationDossier(user.id, dossier);
+      }
       res.json({ ok: true, dossier });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: String(err?.message || '讲义生成失败，请重试。') });
@@ -323,6 +492,14 @@ export function mountSovereignInterpreterRoutes(app: Express, deps: SovereignInt
         });
       }
 
+      if (Array.isArray(req.body?.referenceSources)) {
+        const pdfSegments = interpreterDb.listSegments(session.id);
+        dossier = {
+          ...dossier,
+          references: sanitizeReferenceSources(req.body.referenceSources, new Set(pdfSegments.map((segment) => String(segment.id)))),
+        };
+        savePublicationDossier(user.id, dossier);
+      }
       const pdfResult = await generatePublicationDossierPdf(dossier, modules);
       const safeFilename = (dossier.title || 'ONE-Knowledge-Dossier')
         .replace(/[\\/:*?"<>|\r\n]+/g, '_')
