@@ -425,24 +425,24 @@ export const OneHome: React.FC<Props> = ({
         id: 'aihub',
         label: isAr ? 'الذكاء' : isEn ? 'AI Center' : 'AI 中心',
         icon: Cpu,
-        tileClass: 'bg-[#0071E3]/[0.09] dark:bg-[#2997FF]/[0.15] border-[#0071E3]/15 dark:border-[#2997FF]/25',
-        iconClass: 'text-[#0071E3] dark:text-[#2997FF]',
+        tileClass: 'bg-[linear-gradient(160deg,#48484a,#1d1d1f)]',
+        iconClass: 'text-white',
         onClick: () => onSelectTab('aihub'),
       },
       {
         id: 'interpreter',
         label: isAr ? 'الترجمة' : isEn ? 'Translate' : '实时翻译',
         icon: Languages,
-        tileClass: 'bg-emerald-500/[0.10] dark:bg-emerald-400/[0.14] border-emerald-500/15 dark:border-emerald-400/25',
-        iconClass: 'text-emerald-600 dark:text-emerald-400',
+        tileClass: 'bg-[linear-gradient(160deg,#40c8b4,#0e7c86)]',
+        iconClass: 'text-white',
         onClick: () => onSelectTab('interpreter'),
       },
       {
         id: 'language',
         label: isAr ? 'اللغات' : isEn ? 'Language' : '语言中心',
         icon: GraduationCap,
-        tileClass: 'bg-sky-500/[0.10] dark:bg-sky-400/[0.14] border-sky-500/15 dark:border-sky-400/25',
-        iconClass: 'text-sky-600 dark:text-sky-400',
+        tileClass: 'bg-[linear-gradient(160deg,#ffb340,#ff7a00)]',
+        iconClass: 'text-white',
         badge: dueVocabCount > 0 ? dueVocabCount : undefined,
         onClick: () => onSelectTab('arabic-learning'),
       },
@@ -450,8 +450,8 @@ export const OneHome: React.FC<Props> = ({
         id: 'library',
         label: isAr ? 'المكتبة' : isEn ? 'Library' : '图书馆',
         icon: BookOpen,
-        tileClass: 'bg-amber-500/[0.11] dark:bg-amber-400/[0.14] border-amber-500/15 dark:border-amber-400/25',
-        iconClass: 'text-amber-600 dark:text-amber-400',
+        tileClass: 'bg-[linear-gradient(160deg,#e0aa63,#a96a2c)]',
+        iconClass: 'text-white',
         onClick: () => onSelectTab('library'),
       },
     ];
@@ -461,8 +461,8 @@ export const OneHome: React.FC<Props> = ({
         id: 'chat',
         label: isAr ? 'التواصل' : isEn ? 'Messages' : '通讯中心',
         icon: MessageCircle,
-        tileClass: 'bg-green-500/[0.10] dark:bg-green-400/[0.14] border-green-500/15 dark:border-green-400/25',
-        iconClass: 'text-green-600 dark:text-green-400',
+        tileClass: 'bg-[linear-gradient(160deg,#4be07a,#1faa45)]',
+        iconClass: 'text-white',
         badge: unreadCommCount > 0 ? unreadCommCount : undefined,
         onClick: () => onSelectTab('chat'),
       });
@@ -472,8 +472,8 @@ export const OneHome: React.FC<Props> = ({
       id: 'schedule',
       label: isAr ? 'الجدول' : isEn ? 'Schedule' : '个人日程',
       icon: CalendarCheck2,
-      tileClass: 'bg-rose-500/[0.10] dark:bg-rose-400/[0.14] border-rose-500/15 dark:border-rose-400/25',
-      iconClass: 'text-rose-600 dark:text-rose-400',
+      tileClass: 'bg-[linear-gradient(160deg,#ffffff,#ececf1)]',
+      iconClass: 'text-[#ff3b30]',
       onClick: () => window.dispatchEvent(new Event('one:open-personal-os')),
     });
 
@@ -482,8 +482,8 @@ export const OneHome: React.FC<Props> = ({
         id: 'browser',
         label: isAr ? 'المتصفح' : isEn ? 'Browser' : '浏览器',
         icon: Globe2,
-        tileClass: 'bg-slate-500/[0.10] dark:bg-slate-400/[0.14] border-slate-500/15 dark:border-slate-400/25',
-        iconClass: 'text-slate-700 dark:text-slate-300',
+        tileClass: 'bg-[linear-gradient(160deg,#64d2ff,#0a84ff)]',
+        iconClass: 'text-white',
         onClick: () => onSelectTab('one-web'),
       });
     }
@@ -494,36 +494,35 @@ export const OneHome: React.FC<Props> = ({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="relative flex min-h-[100dvh] w-full flex-col justify-between bg-[var(--nh-canvas)] text-[var(--nh-ink)] pt-[calc(var(--one-topbar-h,56px)+var(--one-safe-top,0px))] pb-[calc(5.25rem+var(--one-safe-bottom,0px))] lg:pb-6"
+      className="one-home-apple relative flex min-h-[100dvh] w-full flex-col justify-between bg-[var(--nh-canvas)] text-[var(--nh-ink)] pt-[calc(var(--one-topbar-h,56px)+var(--one-safe-top,0px))] pb-[calc(5.25rem+var(--one-safe-bottom,0px))] lg:pb-6"
     >
       {/* Main Centered Desktop Launcher Stage */}
-      <div className="mx-auto flex w-full max-w-[820px] flex-1 flex-col items-center justify-center px-5 sm:px-8 py-8 sm:py-12">
+      <div className="mx-auto flex w-full max-w-[760px] flex-1 flex-col items-center justify-center px-5 sm:px-8 py-10 sm:py-16">
         {/* ── 1. Oversized Centered Live Clock & Weather Hero ── */}
         <section
           aria-label={isEn ? 'Current Time and Weather' : '当前时间与天气'}
           className="flex flex-col items-center text-center select-none"
         >
-          <div className="flex items-baseline justify-center gap-1.5 sm:gap-2">
+          <p className="text-[17px] sm:text-[19px] font-semibold text-[var(--nh-ink-muted)] tracking-[-0.01em]">
+            {clock.dateLine}
+          </p>
+          <div className="mt-1 flex items-baseline justify-center gap-2">
             <time
               dateTime={now.toISOString()}
-              className="text-[clamp(4.25rem,12vw,7.25rem)] font-light leading-[0.95] tracking-[-0.045em] text-[var(--nh-ink)] tabular-nums"
+              className="one-home-clock text-[clamp(5.75rem,19vw,10rem)] leading-[1.02] text-[var(--nh-ink)]"
             >
               {clock.hhmm}
             </time>
-            <span className="text-[clamp(1.25rem,2.8vw,1.9rem)] font-light tracking-tight text-[var(--nh-ink-subtle)] tabular-nums">
-              :{clock.seconds}
+            <span className="one-home-clock text-[clamp(1.4rem,4vw,2.1rem)] text-[var(--nh-ink-subtle)]">
+              {clock.seconds}
             </span>
           </div>
 
-          <p className="mt-3 text-[15px] sm:text-[16px] font-normal text-[var(--nh-ink-muted)] tracking-tight">
-            {clock.dateLine}
-          </p>
-
           {/* Clean Unboxed Live Weather Readout */}
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[14px] text-[var(--nh-ink-muted)]">
+          <div className="mt-5 inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-full border border-[var(--nh-border)] bg-[var(--nh-surface)]/80 px-5 py-2.5 text-[14px] text-[var(--nh-ink-muted)] shadow-[0_4px_20px_rgba(0,0,0,0.05)] backdrop-blur-xl dark:shadow-none">
             <span className="inline-flex items-center gap-1.5 text-[var(--nh-ink)] font-medium">
               <WeatherIcon className={`h-[18px] w-[18px] shrink-0 ${weatherVisual.tintClass}`} />
-              <span className="tabular-nums text-[15px] font-semibold">
+              <span className="tabular-nums text-[17px] font-semibold tracking-tight">
                 {Math.round(geo.temperatureC)}°C
               </span>
               <span className="font-normal text-[var(--nh-ink-muted)]">
@@ -560,11 +559,11 @@ export const OneHome: React.FC<Props> = ({
         <section
           aria-label={isEn ? 'Ask ONE AI or Search' : 'AI 对话与全站搜索'}
           ref={commandBoxRef}
-          className="relative mt-9 sm:mt-11 w-full max-w-[600px]"
+          className="relative mt-10 sm:mt-12 w-full max-w-[620px]"
         >
           <form
             onSubmit={handleCommandSubmit}
-            className="flex items-center gap-2.5 rounded-2xl border border-[var(--nh-border)] bg-[var(--nh-surface)] px-4 py-2.5 shadow-[0_8px_28px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.42)] transition-all duration-200 focus-within:border-[var(--nh-signal)] focus-within:ring-4 focus-within:ring-[var(--nh-signal-soft)]"
+            className="flex h-[60px] items-center gap-2.5 rounded-full border border-[var(--nh-border)] bg-[var(--nh-surface)] pl-5 pr-2 shadow-[0_10px_36px_rgba(0,0,0,0.08)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] transition-shadow duration-200 focus-within:shadow-[0_12px_42px_rgba(0,0,0,0.13)]"
           >
             <Search className="h-[18px] w-[18px] shrink-0 text-[var(--nh-ink-subtle)]" />
             <input
@@ -580,7 +579,7 @@ export const OneHome: React.FC<Props> = ({
                     ? 'Ask ONE AI, or search books, vocabulary & tasks…'
                     : '向 ONE AI 提问，或搜索书库、词卡与日程…'
               }
-              className="min-w-0 flex-1 bg-transparent py-1 text-[15px] text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent py-1 text-[17px] tracking-[-0.01em] text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:outline-none"
             />
             <button
               type="button"
@@ -592,7 +591,7 @@ export const OneHome: React.FC<Props> = ({
             </button>
             <button
               type="submit"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--nh-signal)] px-3.5 text-[13px] font-medium text-white hover:bg-[var(--nh-signal-strong)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#0071e3] px-5 text-[15px] font-semibold text-white hover:bg-[#0077ed] active:scale-[0.96] transition-all cursor-pointer whitespace-nowrap"
             >
               <Send className="h-3.5 w-3.5" />
               <span>{isEn ? 'Ask' : '提问'}</span>
@@ -600,7 +599,7 @@ export const OneHome: React.FC<Props> = ({
           </form>
 
           {commandFocused && commandInput.trim() && (
-            <div className="absolute inset-x-0 top-[64px] z-40 rounded-2xl border border-[var(--nh-border-strong)] bg-[var(--nh-surface)] p-2 shadow-[0_20px_50px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] space-y-1">
+            <div className="absolute inset-x-0 top-[68px] z-40 rounded-[20px] border border-[var(--nh-border-strong)] bg-[var(--nh-surface)] p-2 shadow-[0_20px_50px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] space-y-1">
               <button
                 type="button"
                 onClick={() => dispatchPromptToAi(commandInput)}
@@ -651,7 +650,7 @@ export const OneHome: React.FC<Props> = ({
         {/* ── 3. Centered Minimal Module Icon Dock ── */}
         <nav
           aria-label={isEn ? 'Workspace Applications' : '功能模块'}
-          className="mt-11 sm:mt-14 flex w-full max-w-[720px] flex-wrap items-start justify-center gap-5 sm:gap-7"
+          className="mt-12 sm:mt-16 flex w-full max-w-[720px] flex-wrap items-start justify-center gap-x-6 gap-y-7 sm:gap-x-8"
         >
           {dockApps.map((app) => {
             const Icon = app.icon;
@@ -660,19 +659,19 @@ export const OneHome: React.FC<Props> = ({
                 key={app.id}
                 type="button"
                 onClick={app.onClick}
-                className="group flex w-[72px] sm:w-[78px] flex-col items-center gap-2 focus:outline-none cursor-pointer"
+                className="group flex w-[76px] sm:w-[84px] flex-col items-center gap-2.5 focus:outline-none cursor-pointer"
               >
                 <div
-                  className={`relative flex h-14 w-14 sm:h-[60px] sm:w-[60px] items-center justify-center rounded-[18px] border shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.28)] transition-all duration-200 ease-out group-hover:-translate-y-1 group-hover:shadow-[0_8px_20px_rgba(0,0,0,0.08)] dark:group-hover:shadow-[0_10px_24px_rgba(0,0,0,0.45)] group-active:scale-95 group-focus-visible:ring-2 group-focus-visible:ring-[var(--nh-signal)] ${app.tileClass}`}
+                  className={`one-app-tile relative flex h-16 w-16 sm:h-[68px] sm:w-[68px] items-center justify-center rounded-[19px] transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-[1.04] group-active:scale-[0.93] group-focus-visible:ring-2 group-focus-visible:ring-[#0071e3] group-focus-visible:ring-offset-2 ${app.tileClass}`}
                 >
-                  <Icon className={`h-6 w-6 sm:h-[26px] sm:w-[26px] stroke-[1.75] transition-transform duration-200 group-hover:scale-105 ${app.iconClass}`} />
+                  <Icon className={`h-7 w-7 sm:h-[30px] sm:w-[30px] stroke-[1.9] ${app.iconClass}`} />
                   {typeof app.badge === 'number' && app.badge > 0 && (
                     <span className="absolute -top-1.5 -right-1.5 flex min-w-[20px] h-5 items-center justify-center rounded-full bg-[#FF3B30] px-1.5 text-[11px] font-semibold text-white tabular-nums shadow-sm">
                       {app.badge > 99 ? '99+' : app.badge}
                     </span>
                   )}
                 </div>
-                <span className="text-[12px] sm:text-[12.5px] font-medium text-[var(--nh-ink-muted)] group-hover:text-[var(--nh-ink)] transition-colors whitespace-nowrap">
+                <span className="text-[13px] font-medium tracking-[-0.01em] text-[var(--nh-ink)] transition-colors whitespace-nowrap">
                   {app.label}
                 </span>
               </button>
@@ -687,7 +686,7 @@ export const OneHome: React.FC<Props> = ({
           <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 min-w-0">
             <span
               dir="rtl"
-              className="font-arabic text-[15px] text-[var(--nh-ink)] truncate max-w-full"
+              className="font-arabic text-[17px] leading-relaxed text-[var(--nh-ink)] truncate max-w-full"
             >
               {activeProverb.ar}
             </span>
