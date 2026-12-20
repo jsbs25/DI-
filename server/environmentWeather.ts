@@ -43,6 +43,7 @@ export interface LiveWeatherSnapshot {
   timezone: string;
   observedAt: string;
   temperatureC: number;
+  apparentTemperatureC?: number;
   humidityPct: number;
   windSpeedKmh: number;
   cloudCoverPct: number;
@@ -383,7 +384,7 @@ export async function fetchRealEnvironmentWeather(params: {
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(String(lat))}` +
     `&longitude=${encodeURIComponent(String(lon))}` +
-    `&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,cloud_cover,precipitation,is_day` +
+    `&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,cloud_cover,precipitation,is_day` +
     `&hourly=temperature_2m,weather_code,precipitation_probability,is_day` +
     `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
     `&forecast_days=7&timezone=auto`;
@@ -466,6 +467,7 @@ export async function fetchRealEnvironmentWeather(params: {
     timezone: String(json.timezone || 'UTC'),
     observedAt: String(cur.time || new Date().toISOString()),
     temperatureC: Number(cur.temperature_2m ?? 0),
+    apparentTemperatureC: typeof cur.apparent_temperature === 'number' && Number.isFinite(cur.apparent_temperature) ? Number(cur.apparent_temperature) : undefined,
     humidityPct: Number(cur.relative_humidity_2m ?? 0),
     windSpeedKmh,
     cloudCoverPct,
@@ -512,6 +514,45 @@ export async function handleEnvironmentWeatherRoute(req: express.Request, res: e
       success: false,
       unavailable: true,
       error: err?.message || 'Real-time weather upstream unreachable',
+    });
+  }
+}
+
+
+export async function handleWeatherSearchRoute(req: express.Request, res: express.Response) {
+  try {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const langRaw = typeof req.query.lang === 'string' ? req.query.lang.trim().toLowerCase() : 'zh';
+    const lang = langRaw.startsWith('ar') ? 'ar' : langRaw.startsWith('en') ? 'en' : 'zh';
+    if (!q || q.length > 80) {
+      return res.json({ success: true, results: [] });
+    }
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=${encodeURIComponent(lang)}&format=json`;
+    const geoRes = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!geoRes.ok) {
+      throw new Error(`Geocoding HTTP ${geoRes.status}`);
+    }
+    const geoJson: any = await geoRes.json();
+    const raw = Array.isArray(geoJson?.results) ? geoJson.results : [];
+    const results = raw
+      .filter((item: any) => Number.isFinite(Number(item?.latitude)) && Number.isFinite(Number(item?.longitude)))
+      .slice(0, 8)
+      .map((item: any) => ({
+        name: String(item.name || ''),
+        admin1: item.admin1 ? String(item.admin1) : '',
+        country: item.country ? String(item.country) : '',
+        lat: Number(item.latitude),
+        lon: Number(item.longitude),
+      }));
+    return res.json({ success: true, results });
+  } catch (err: any) {
+    return res.status(502).json({
+      success: false,
+      results: [],
+      error: err?.message || 'Geocoding upstream unreachable',
     });
   }
 }

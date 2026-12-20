@@ -36,7 +36,7 @@ import { DIALECT_PROFILES, normalizeRegister, translateStructured } from './serv
 import { createOneAiAdminRouter } from './server/oneAi/adminRoutes.ts';
 import { createOneSearchRouter } from './server/search/index.ts';
 import { createOneAiAgentRouter } from './server/oneAi/agentOrchestrator.ts';
-import { handleEnvironmentWeatherRoute } from './server/environmentWeather.ts';
+import { handleEnvironmentWeatherRoute, handleWeatherSearchRoute } from './server/environmentWeather.ts';
 import { handleReaderFontAssetRoute, handleReaderFontsCssRoute } from './server/chinaFontProxy.ts';
 import { oneAiDb } from './server/oneAi/db.ts';
 import { autoActivateReadyEndpoints, runGlobalModelDiscovery } from './server/oneAi/discovery.ts';
@@ -5447,6 +5447,8 @@ app.get('/api/health', (_req, res) => {
 app.use('/api/ai', createAiCoreRouter());
 app.use(createOneSearchRouter({ getSessionUser, isBossUser }));
 app.get('/api/environment/weather', handleEnvironmentWeatherRoute);
+app.get('/api/environment/weather/search', handleWeatherSearchRoute);
+app.get('/api/weather/search', handleWeatherSearchRoute);
 app.get('/api/fonts/reader.css', handleReaderFontsCssRoute);
 app.get('/api/fonts/asset', handleReaderFontAssetRoute);
 app.use(

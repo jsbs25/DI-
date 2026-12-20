@@ -7,7 +7,6 @@ import {
   Cpu,
   GraduationCap,
   Languages,
-  MapPin,
   RefreshCw,
   Search,
   Send,
@@ -30,6 +29,7 @@ import type {
 } from '../../core/unifiedCore.ts';
 import { oneCoreBus } from '../../core/unifiedCore.ts';
 import { apiUrl } from '../../apiBase.ts';
+import { ObservatoryClockWeatherBand } from './ObservatoryClockWeatherBand.tsx';
 
 const HOME_PROVERBS: { ar: string; zh: string; en: string }[] = [
   { ar: 'الْحِكْمَةُ تَنْبُعُ مِنْ تَأَمُّلِ الْكَلِمَاتِ', zh: '智慧源于对文字的深思。', en: 'Wisdom flows from the contemplation of words.' },
@@ -43,17 +43,6 @@ const HOME_PROVERBS: { ar: string; zh: string; en: string }[] = [
   { ar: 'الْعَقْلُ السَّلِيمُ فِي الْجِسْمِ السَّلِيمِ', zh: '健全的头脑，寓于健康的身体。', en: 'A sound mind in a sound body.' },
   { ar: 'قَلِيلٌ دَائِمٌ خَيْرٌ مِنْ كَثِيرٍ مُنْقَطِعٍ', zh: '一点一点坚持下去，胜过一下子很多、很快断掉。', en: 'A little that continues is better than a lot that stops.' },
 ];
-
-interface GeoSnapshot {
-  locationName: string;
-  timezone: string;
-  temperatureC: number;
-  humidityPct: number;
-  conditionZh: string;
-  conditionEn: string;
-  loading: boolean;
-  gpsPending: boolean;
-}
 
 interface ContinueBookItem {
   id: string;
@@ -97,17 +86,6 @@ type Props = {
   onToggleTheme?: () => void;
 };
 
-const DEFAULT_GEO: GeoSnapshot = {
-  locationName: '北京',
-  timezone: 'Asia/Shanghai',
-  temperatureC: 16,
-  humidityPct: 45,
-  conditionZh: '晴朗',
-  conditionEn: 'Clear',
-  loading: true,
-  gpsPending: false,
-};
-
 const RETIRED_TABS = new Set(['research', 'media', 'venus', 'saturn']);
 
 const WAVEFORM_BARS = [
@@ -145,30 +123,6 @@ function readContinueBooksFromStorage(): ContinueBookItem[] {
     // ignore storage errors
   }
   return [];
-}
-
-function formatClockTime(date: Date, timeZone?: string): { hhmmss: string; dateStr: string } {
-  try {
-    const hhmmss = new Intl.DateTimeFormat('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-      timeZone: timeZone || undefined,
-    }).format(date);
-    const dateStr = new Intl.DateTimeFormat('en-CA', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      timeZone: timeZone || undefined,
-    }).format(date);
-    return { hhmmss, dateStr };
-  } catch {
-    return {
-      hhmmss: date.toTimeString().slice(0, 8),
-      dateStr: date.toISOString().slice(0, 10),
-    };
-  }
 }
 
 function formatIsoClock(iso?: string | null): string {
@@ -567,8 +521,6 @@ export const OneHome: React.FC<Props> = ({
   const isEn = lang === 'en';
   const isAr = lang === 'ar';
 
-  const [now, setNow] = useState<Date>(() => new Date());
-  const [geo, setGeo] = useState<GeoSnapshot>(DEFAULT_GEO);
   const [hoveredCard, setHoveredCard] = useState<ObservatoryCardId | null>(null);
   const [proverbIdx, setProverbIdx] = useState<number>(0);
   const [copiedProverb, setCopiedProverb] = useState(false);
@@ -589,11 +541,6 @@ export const OneHome: React.FC<Props> = ({
   const commandBoxRef = useRef<HTMLDivElement | null>(null);
   const commandInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Live 1-second clock
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   // Close command dropdown on outside click
   useEffect(() => {
@@ -674,65 +621,6 @@ export const OneHome: React.FC<Props> = ({
     };
   }, [commandInput]);
 
-  // Weather & timezone calibration
-  const fetchWeatherSnapshot = useCallback(async (coords?: { lat: number; lon: number }) => {
-    try {
-      const qs = new URLSearchParams();
-      if (coords) {
-        qs.set('lat', String(coords.lat));
-        qs.set('lon', String(coords.lon));
-      } else {
-        try {
-          const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-          if (browserTz) qs.set('tz', browserTz);
-        } catch {
-          // ignore
-        }
-      }
-      const res = await fetch(apiUrl(`/api/environment/weather${qs.toString() ? `?${qs.toString()}` : ''}`), {
-        credentials: 'include',
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const d = await res.json();
-      if (!d?.success) throw new Error('weather_failed');
-      setGeo({
-        locationName: String(d.locationName || '北京'),
-        timezone: String(d.timezone || 'Asia/Shanghai'),
-        temperatureC: Number(d.temperatureC ?? 16),
-        humidityPct: Number(d.humidityPct ?? 45),
-        conditionZh: String(d.conditionZh || '晴朗'),
-        conditionEn: String(d.conditionEn || 'Clear'),
-        loading: false,
-        gpsPending: false,
-      });
-    } catch {
-      setGeo((prev) => ({ ...prev, loading: false, gpsPending: false }));
-    }
-  }, []);
-
-  useEffect(() => {
-    void fetchWeatherSnapshot();
-  }, [fetchWeatherSnapshot]);
-
-  const handleRequestGps = useCallback(() => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      void fetchWeatherSnapshot();
-      return;
-    }
-    setGeo((prev) => ({ ...prev, gpsPending: true }));
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        void fetchWeatherSnapshot({
-          lat: Number(pos.coords.latitude.toFixed(4)),
-          lon: Number(pos.coords.longitude.toFixed(4)),
-        });
-      },
-      () => {
-        setGeo((prev) => ({ ...prev, gpsPending: false }));
-      },
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 5 * 60 * 1000 },
-    );
-  }, [fetchWeatherSnapshot]);
 
   // Rotate Arabic proverb every 5 minutes
   useEffect(() => {
@@ -824,16 +712,6 @@ export const OneHome: React.FC<Props> = ({
     }
   }, [activeProverb, isEn]);
 
-  const shortCityLabel = useMemo(() => {
-    const raw = (geo.locationName || '').trim();
-    if (!raw) return isEn ? 'BEIJING' : '北京';
-    if (raw.includes('东城') || raw.includes('西城') || raw.includes('朝阳') || raw.includes('海淀')) {
-      return isEn ? 'BEIJING' : '北京';
-    }
-    return raw.split('·')[0].trim().slice(0, 12);
-  }, [geo.locationName, isEn]);
-
-  const clockReadout = useMemo(() => formatClockTime(now, geo.timezone), [now, geo.timezone]);
 
   const dispatchPromptToAi = useCallback(
     (promptText: string) => {
@@ -984,15 +862,7 @@ export const OneHome: React.FC<Props> = ({
               </p>
             </div>
 
-            {/* Mobile compact clock */}
-            <div className="text-right lg:hidden">
-              <div className="nh-mono text-[14px] font-semibold text-[#F3F4F6] tracking-wider">
-                {clockReadout.hhmmss}
-              </div>
-              <div className="nh-mono text-[10px] text-[#E5C07B]/80">
-                {shortCityLabel} · {Math.round(geo.temperatureC)}°C
-              </div>
-            </div>
+
           </div>
 
           {/* Center: Compact Direct AI Dispatch + Cross-Module Search Axis */}
@@ -1087,24 +957,9 @@ export const OneHome: React.FC<Props> = ({
             )}
           </div>
 
-          {/* Right: Live Tabular Clock & Real Observatory Status */}
+          {/* Right: Minimal Observatory System Status */}
           <div className="hidden lg:flex flex-col items-end text-right shrink-0">
-            <div className="flex items-center gap-2 nh-mono text-[16px] font-medium tracking-[0.08em] text-[#F3F4F6] leading-none">
-              <span>{clockReadout.hhmmss}</span>
-              <span className="text-[#E5C07B]/55">//</span>
-              <button
-                type="button"
-                onClick={handleRequestGps}
-                disabled={geo.gpsPending}
-                title={isEn ? 'Calibrate GPS location & weather' : '校准当前城市与实时气象'}
-                className="inline-flex items-center gap-1 uppercase text-[#F3D9A4] hover:text-[#FFF1CE] transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <MapPin className="h-3 w-3 text-[#E5C07B]" />
-                <span>{shortCityLabel}</span>
-                <span className="text-[12px] text-[#A1A8B8]">{Math.round(geo.temperatureC)}°C</span>
-              </button>
-            </div>
-            <div className="mt-1.5 nh-mono text-[10px] tracking-[0.12em] uppercase text-[#8E96A8] space-y-0.5">
+            <div className="nh-mono text-[10px] tracking-[0.12em] uppercase text-[#8E96A8] space-y-0.5">
               <div>
                 SYS:{' '}
                 <span className={isAiRunning ? 'text-[#E05252]' : 'text-[#E5C07B]'}>
@@ -1125,6 +980,9 @@ export const OneHome: React.FC<Props> = ({
             </div>
           </div>
         </header>
+
+        {/* Prominent Calm Clock & Live Weather Band */}
+        <ObservatoryClockWeatherBand lang={lang} />
 
         {/* ══════════════════════════════════════════════════════════════════
             TOP ROW — 4 OBSERVATORY MODULE CARDS
