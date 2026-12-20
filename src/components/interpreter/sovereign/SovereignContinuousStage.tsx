@@ -3,6 +3,7 @@ import { ArrowUpRight, BookOpen, FileText, Maximize2, Minimize2, Volume2 } from 
 import type { LiveKnowledgeRelation, LiveOutlinePoint, LiveStructuredNotes, SovereignCaptionItem, SovereignLiveReference } from './types.ts';
 import { findLangLabel, formatMmSs, isRtlCode } from './types.ts';
 import { stitchSemanticParagraphs, type SemanticParagraph, type SemanticTextRun } from './semanticStitch.ts';
+import { SovereignLinguaOverview } from './SovereignLinguaOverview.tsx';
 
 export type SovereignDisplayMode = 'compare' | 'immersive';
 
@@ -394,26 +395,69 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
         </div>
       </header>
 
-      <div className={`grid flex-1 min-h-0 gap-px bg-white/[0.07] p-px ${useVerticalTracks ? 'grid-cols-1 grid-rows-2' : 'grid-cols-1 lg:grid-cols-2'}`}>
-        <ParagraphTrack
-          paragraphs={paragraphs}
-          track="source"
-          language={latestSourceLanguage}
-          referencesBySegment={referencesBySegment}
-          onBookmarkSegment={onBookmarkSegment}
-          onSpeakSegment={onSpeakSegment}
-          onOpenReferences={() => setShowReferences(true)}
+      {!immersive && (
+        <SovereignLinguaOverview
+          isRecording={isRecording}
+          isPaused={isPaused}
+          elapsedSec={elapsedSec}
+          audioLevel={audioLevel}
+          sourceLanguage={latestSourceLanguage}
+          targetLanguage={latestTargetLanguage}
+          outlinePoints={outlinePoints}
+          relations={knowledgeRelations}
+          summary={rollingSummary}
+          documentTitle={structuredNotes?.documentTitle}
+          documentSummary={structuredNotes?.executiveSummary}
+          referenceCount={references.length}
+          onOpenKnowledge={() => setShowKnowledge((value) => !value)}
+          onOpenReferences={() => setShowReferences((value) => !value)}
+          onOpenDossier={onOpenDossier}
         />
-        <ParagraphTrack
-          paragraphs={paragraphs}
-          track="translation"
-          language={latestTargetLanguage}
-          referencesBySegment={referencesBySegment}
-          onBookmarkSegment={onBookmarkSegment}
-          onSpeakSegment={onSpeakSegment}
-          onOpenReferences={() => setShowReferences(true)}
-        />
-      </div>
+      )}
+      {immersive ? (
+        <section className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,.055),transparent_55%),#05070A] px-5 py-8 text-center">
+          <div className="mb-6 flex items-center gap-2 font-mono text-[8px] tracking-[0.18em] text-white/30">
+            <span>IMMERSIVE</span><span>·</span><span>{latestSourceLanguage.toUpperCase()} → {latestTargetLanguage.toUpperCase()}</span><span>·</span><span className={isRecording && !isPaused ? 'text-[#FF704D]' : ''}>{isRecording ? (isPaused ? 'PAUSED' : 'LIVE') : 'STANDBY'}</span>
+          </div>
+          {paragraphs.length > 0 ? (
+            <div className="mx-auto flex w-full max-w-5xl flex-col items-center gap-4">
+              <p dir={isRtlCode(latestSourceLanguage) ? 'rtl' : 'ltr'} lang={latestSourceLanguage} className="max-w-4xl text-[clamp(22px,4vw,38px)] font-semibold leading-[1.8] text-white/95">
+                {renderTextRuns(paragraphs[paragraphs.length - 1].sourceRuns, 'source')}
+              </p>
+              <p dir={isRtlCode(latestTargetLanguage) ? 'rtl' : 'ltr'} lang={latestTargetLanguage} className="max-w-4xl text-[clamp(17px,3vw,27px)] leading-[1.8] text-white/75">
+                {renderTextRuns(paragraphs[paragraphs.length - 1].translationRuns, 'translation')}
+              </p>
+            </div>
+          ) : (
+            <div className="text-sm text-white/30">{isRecording ? '正在聆听，等待语音识别…' : '启动实时翻译后，双语字幕将在此呈现。'}</div>
+          )}
+          <svg viewBox="0 0 260 32" className="mt-9 h-8 w-64 max-w-[75vw]" aria-label="实时音频波形">
+            <path d="M0 16 Q12 16 18 16 T34 16 Q42 16 46 8 Q51 1 56 16 T68 16 Q78 16 83 11 Q89 5 94 16 T108 16 Q116 16 122 4 Q128 -2 134 16 T148 16 Q157 16 162 10 Q168 3 174 16 T188 16 Q198 16 204 13 Q211 8 216 16 T230 16 Q242 16 260 16" fill="none" stroke={isRecording && !isPaused ? '#FF704D' : 'rgba(255,255,255,.38)'} strokeWidth="1.2" />
+          </svg>
+          <div className="mt-8 font-mono text-[8px] tracking-[0.16em] text-white/25">ONE · LINGUA / LIVE SEMANTIC STREAM / {formatMmSs(elapsedSec * 1000)}</div>
+        </section>
+      ) : (
+        <div className={`grid min-h-[280px] flex-1 gap-px bg-white/[0.07] p-px ${useVerticalTracks ? 'grid-cols-1 grid-rows-2' : 'grid-cols-1 lg:grid-cols-2'}`}>
+          <ParagraphTrack
+            paragraphs={paragraphs}
+            track="source"
+            language={latestSourceLanguage}
+            referencesBySegment={referencesBySegment}
+            onBookmarkSegment={onBookmarkSegment}
+            onSpeakSegment={onSpeakSegment}
+            onOpenReferences={() => setShowReferences(true)}
+          />
+          <ParagraphTrack
+            paragraphs={paragraphs}
+            track="translation"
+            language={latestTargetLanguage}
+            referencesBySegment={referencesBySegment}
+            onBookmarkSegment={onBookmarkSegment}
+            onSpeakSegment={onSpeakSegment}
+            onOpenReferences={() => setShowReferences(true)}
+          />
+        </div>
+      )}
 
       {!immersive && showKnowledge && (
         <aside className="max-h-[38vh] shrink-0 overflow-y-auto border-t border-white/[0.07] bg-[#070A10] px-4 py-3 sm:px-6">
