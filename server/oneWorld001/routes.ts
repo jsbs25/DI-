@@ -73,6 +73,15 @@ async function runAutonomousTurn(): Promise<void> {
   busy = true;
   try {
     const store = database();
+    const utcDayStart = new Date();
+    utcDayStart.setUTCHours(0, 0, 0, 0);
+    const turnsToday = (store.prepare('SELECT COUNT(*) AS n FROM world001_messages WHERE created_at >= ?')
+      .get(utcDayStart.toISOString()) as { n: number }).n;
+    // A hard free-tier safety ceiling, not a discussion quota or topic limit.
+    if (turnsToday >= 80) {
+      lastError = 'Daily free-model safety ceiling reached; autonomous turns will resume after UTC midnight.';
+      return;
+    }
     let thread = store.prepare("SELECT id FROM world001_threads WHERE status='active' ORDER BY updated_at DESC LIMIT 1").get() as { id: string } | undefined;
     if (!thread) {
       const id = makeId('world001');
@@ -159,7 +168,7 @@ function startLoop(): void {
   // Variable delay avoids a fixed, scripted cadence; model output determines each next turn.
   const scheduleNext = () => {
     if (!enabled) return;
-    const delay = 45_000 + Math.floor(Math.random() * 75_000);
+    const delay = 8 * 60_000 + Math.floor(Math.random() * 10 * 60_000);
     timer = setTimeout(async () => {
       timer = null;
       await runAutonomousTurn();
@@ -187,7 +196,12 @@ export function registerOneWorld001Routes(app: express.Express, deps: Deps): voi
   app.get('/api/one-world-001/status', (req, res) => {
     if (!auth(req, res)) return;
     database();
+    const utcDayStart = new Date();
+    utcDayStart.setUTCHours(0, 0, 0, 0);
+    const turnsToday = (database().prepare('SELECT COUNT(*) AS n FROM world001_messages WHERE created_at >= ?')
+      .get(utcDayStart.toISOString()) as { n: number }).n;
     res.json({ ok: true, enabled, running: busy, lastError: lastError || null,
+      turnsToday, dailyTurnCap: 80,
       messageCount: (database().prepare('SELECT COUNT(*) AS n FROM world001_messages').get() as { n: number }).n });
   });
 
