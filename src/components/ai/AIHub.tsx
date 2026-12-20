@@ -1455,16 +1455,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       if (!artifact.versions || artifact.versions.length < 2) return null;
       const current = artifact.versions[0];
       const previous = artifact.versions[1];
-      const beforeLines = previous.content.split('\\n');
-      const afterLines = current.content.split('\\n');
+      const beforeLines = previous.content.split('\n');
+      const afterLines = current.content.split('\n');
       const beforeSet = new Set(beforeLines);
       const afterSet = new Set(afterLines);
       const removed = beforeLines.filter((line) => !afterSet.has(line));
       const added = afterLines.filter((line) => !beforeSet.has(line));
       return (
         <div className="grid grid-cols-1 gap-3 border-t border-white/10 px-4 py-3 sm:grid-cols-2">
-          <div><div className="mb-2 nh-mono text-[9px] text-[#E58B83]">− V{previous.version}</div><pre className="whitespace-pre-wrap break-words text-[10px] leading-5 text-[#C7C7CC]">{removed.join('\\n') || '无删除行'}</pre></div>
-          <div><div className="mb-2 nh-mono text-[9px] text-[#8E8E93]">+ V{current.version}</div><pre className="whitespace-pre-wrap break-words text-[10px] leading-5 text-[#C7C7CC]">{added.join('\\n') || '无新增行'}</pre></div>
+          <div><div className="mb-2 nh-mono text-[9px] text-[#D93829]">− V{previous.version}</div><pre className="whitespace-pre-wrap break-words text-[10px] leading-5 text-[#C7C7CC]">{removed.join('\n') || '无删除行'}</pre></div>
+          <div><div className="mb-2 nh-mono text-[9px] text-[#8E8E93]">+ V{current.version}</div><pre className="whitespace-pre-wrap break-words text-[10px] leading-5 text-[#C7C7CC]">{added.join('\n') || '无新增行'}</pre></div>
         </div>
       );
     };
