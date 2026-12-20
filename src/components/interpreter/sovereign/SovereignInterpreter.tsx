@@ -57,6 +57,7 @@ import {
   type ClassroomSubMode,
   type LiveKnowledgeRelation,
   type LiveOutlinePoint,
+  type LiveStructuredNotes,
   type SovereignCaptionItem,
   type SovereignCoreMode,
   type SovereignEngineInfo,
@@ -180,6 +181,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const [topicHint, setTopicHint] = useState<string>('');
   const [outlinePoints, setOutlinePoints] = useState<LiveOutlinePoint[]>([]);
   const [knowledgeRelations, setKnowledgeRelations] = useState<LiveKnowledgeRelation[]>([]);
+  const [structuredNotes, setStructuredNotes] = useState<LiveStructuredNotes | null>(null);
   const [rollingSummary, setRollingSummary] = useState<string>('');
   const [evolvingOutline, setEvolvingOutline] = useState<boolean>(false);
   const [glossary, setGlossary] = useState<UserGlossaryItem[]>([]);
@@ -349,6 +351,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             rollingSummary: string;
             outlinePoints: LiveOutlinePoint[];
             relations?: LiveKnowledgeRelation[];
+            structuredNotes?: LiveStructuredNotes;
             discoveredTerms: Array<{ source: string; target: string; note?: string }>;
           };
         }>('/api/interpreter/sovereign/evolve-context', {
@@ -370,6 +373,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         if (res?.evolved) {
           if (res.evolved.rollingSummary) setRollingSummary(res.evolved.rollingSummary);
           if (Array.isArray(res.evolved.relations)) setKnowledgeRelations(res.evolved.relations);
+          if (res.evolved.structuredNotes) setStructuredNotes(res.evolved.structuredNotes);
           if (res.evolved.outlinePoints?.length) {
             const anchoredPoints = res.evolved.outlinePoints.map((point) => {
               const match = String(point.timeLabel || '').match(/(\\d{1,3}):(\\d{2})/);
@@ -1046,6 +1050,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     setLivePartial(null);
     setOutlinePoints([]);
     setKnowledgeRelations([]);
+    setStructuredNotes(null);
     setRollingSummary('');
     setLiveReferences([]);
     setReferenceScanStatus('idle');
