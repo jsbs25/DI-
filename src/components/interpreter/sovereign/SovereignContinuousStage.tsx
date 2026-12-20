@@ -72,6 +72,7 @@ function ParagraphTrack({
   referencesBySegment,
   onBookmarkSegment,
   onSpeakSegment,
+  onOpenReferences,
 }: {
   paragraphs: SemanticParagraph[];
   track: 'source' | 'translation';
@@ -79,6 +80,7 @@ function ParagraphTrack({
   referencesBySegment: Map<string, SovereignLiveReference[]>;
   onBookmarkSegment: ContinuousBilingualStageProps['onBookmarkSegment'];
   onSpeakSegment: ContinuousBilingualStageProps['onSpeakSegment'];
+  onOpenReferences: () => void;
 }) {
   const rtl = isRtlCode(language);
   return (
@@ -175,9 +177,16 @@ function ParagraphTrack({
                   >
                     {renderTextRuns(runs, track)}
                     {track === 'translation' && marked.map((ref) => (
-                      <sup key={ref.id} className="ml-0.5 align-super text-[10px] font-medium text-[#FF704D]" title={ref.title}>
+                      <button
+                        key={ref.id}
+                        type="button"
+                        onClick={onOpenReferences}
+                        className="ml-0.5 inline-block align-super text-[10px] font-semibold text-[#FF704D] hover:text-white"
+                        title={`查看来源：${ref.title}`}
+                        aria-label={`查看来源：${ref.title}`}
+                      >
                         {ref.status === 'matched' ? '†' : '‡'}
-                      </sup>
+                      </button>
                     ))}
                   </p>
                 </article>
@@ -393,6 +402,7 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
           referencesBySegment={referencesBySegment}
           onBookmarkSegment={onBookmarkSegment}
           onSpeakSegment={onSpeakSegment}
+          onOpenReferences={() => setShowReferences(true)}
         />
         <ParagraphTrack
           paragraphs={paragraphs}
@@ -401,6 +411,7 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
           referencesBySegment={referencesBySegment}
           onBookmarkSegment={onBookmarkSegment}
           onSpeakSegment={onSpeakSegment}
+          onOpenReferences={() => setShowReferences(true)}
         />
       </div>
 
@@ -530,7 +541,7 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
                     {ref.source === 'library'
                       ? `本地图书馆 · ${ref.chapterTitle || '章节未标注'}${ref.page ? ` · 第 ${ref.page} 页` : ''}`
                       : '公开网页候选 · 尚未核实精确页码'}
-                    {ref.status === 'matched' ? ' · 原文匹配' : ' · 候选'}
+                    {ref.status === 'matched' ? ' · 本地片段命中' : ' · 候选（未核验）'}
                   </div>
                   {ref.url && (
                     <a href={ref.url} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-[9px] text-[#FF704D]">
