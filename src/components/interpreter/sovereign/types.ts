@@ -81,6 +81,12 @@ export interface LiveOutlinePoint {
   timestampMs?: number;
 }
 
+export interface LiveKnowledgeRelation {
+  fromHeading: string;
+  toHeading: string;
+  relation: string;
+}
+
 export interface SovereignLiveReference {
   id: string;
   segmentId: string;
