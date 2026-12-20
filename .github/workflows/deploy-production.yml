@@ -14,10 +14,11 @@ on:
 
 concurrency:
   group: deploy-earth-one-production
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build-and-deploy:
+    if: ${{ !contains(github.event.head_commit.message || '', '[skip-production-deploy]') }}
     name: Build, Deploy & Healthcheck
     runs-on: ubuntu-latest
     # A first dependency refresh may contain tens of thousands of small files over SFTP.
