@@ -119,6 +119,7 @@ function ParagraphTrack({
                 <article
                   key={paragraph.id}
                   data-segment-anchor={paragraph.id}
+                  data-segment-ids={paragraph.segmentIds.join('|')}
                   data-track={track}
                   className="group relative border-b border-white/[0.055] py-5 first:pt-1 last:border-b-0"
                 >
@@ -430,7 +431,7 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
                         onClick={() => {
                           const nodes = Array.from(document.querySelectorAll('[data-segment-anchor][data-track="translation"]'));
                           const point = outlinePoints.find((item) => item.timeLabel === section.timeLabel || item.heading === section.heading);
-                          const target = nodes.find((node) => node.getAttribute('data-segment-anchor') === point?.segmentId);
+                          const target = nodes.find((node) => (node.getAttribute('data-segment-ids') || '').split('|').includes(String(point?.segmentId || '')));
                           target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                         }}
                         className="text-left text-[10px] font-semibold text-white/75 hover:text-[#FF704D]"
@@ -475,7 +476,7 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
                     type="button"
                     onClick={() => {
                       const nodes = Array.from(document.querySelectorAll('[data-segment-anchor][data-track="translation"]'));
-                      const target = nodes.find((node) => node.getAttribute('data-segment-anchor') === point.segmentId);
+                      const target = nodes.find((node) => (node.getAttribute('data-segment-ids') || '').split('|').includes(String(point.segmentId || '')));
                       target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }}
                     className="group relative block w-full border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-left transition-colors hover:border-[#FF704D]/45 hover:bg-[#FF704D]/[0.045]"
