@@ -194,7 +194,7 @@ function isPlainTextFile(file: File): boolean {
 
 export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, onNavigateTab, memberNumber }) => {
   const isZh = lang === 'zh';
-  const isWorld001Member = isWorld001Member || memberNumber === '00001';
+  const isWorld001Member = memberNumber === '001' || memberNumber === '00001';
 
   const [sessions, setSessions] = useState<HubSession[]>(loadSessions);
   const [activeSessionId, setActiveSessionId] = useState<string>(() => sessions[0]?.id || createEmptySession().id);
