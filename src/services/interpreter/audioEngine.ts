@@ -41,6 +41,7 @@ import {
 } from './liveTranslationLatency.ts';
 import { buildInterpreterMicrophoneConstraints, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
 import { normalizeChineseText } from '../../utils/simplifiedChinese.ts';
+import { apiUrl, wsUrl } from '../../apiBase.ts';
 
 export interface InterpreterCaptureStatus {
   state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
@@ -345,12 +346,7 @@ export function buildWsUrl(wsPath = '/ws/interpreter'): string {
     const guestId = window.localStorage.getItem('one_guest_id');
     if (guestId) guestQuery = `?guestId=${encodeURIComponent(guestId)}`;
   } catch {}
-  const apiBase = (import.meta as any).env?.VITE_API_BASE as string | undefined;
-  if (apiBase && /^https?:\/\//i.test(apiBase)) {
-    return apiBase.replace(/^http/i, 'ws').replace(/\/+$/, '') + wsPath + guestQuery;
-  }
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}${wsPath}${guestQuery}`;
+  return `${wsUrl(wsPath)}${guestQuery}`;
 }
 
 export interface InterpreterEngineCallbacks {
@@ -1125,7 +1121,7 @@ export class InterpreterAudioEngine {
 
     // Optional explicit OpenAI WebRTC negotiation path
     try {
-      const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(opts.sessionId)}/client-secret`, {
+      const res = await fetch(apiUrl(`/api/interpreter/sessions/${encodeURIComponent(opts.sessionId)}/client-secret`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -1271,7 +1267,7 @@ export class InterpreterAudioEngine {
       const segId = this.webrtcPartials.segId;
       this.webrtcPartials = { src: '', tgt: '', segId: `seg_${Date.now().toString(36)}` };
 
-      void fetch(`/api/interpreter/sessions/${encodeURIComponent(sessionId)}/segments`, {
+      void fetch(apiUrl(`/api/interpreter/sessions/${encodeURIComponent(sessionId)}/segments`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -2527,7 +2523,7 @@ export class ChunkedRecordingUploader {
       const audioBase64 = arrayBufferToBase64(arrBuf);
 
       try {
-        const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(this.sessionId)}/recording/chunk`, {
+        const res = await fetch(apiUrl(`/api/interpreter/sessions/${encodeURIComponent(this.sessionId)}/recording/chunk`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -2619,7 +2615,7 @@ export class ChunkedRecordingUploader {
       return null;
     }
     try {
-      const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(this.sessionId)}/recording/finalize`, {
+      const res = await fetch(apiUrl(`/api/interpreter/sessions/${encodeURIComponent(this.sessionId)}/recording/finalize`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',

@@ -8171,19 +8171,19 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
             ? [
                 UNIFIED_LITE_MODEL,
                 'gemini-3.5-flash-lite',
+                'gemini-helium',
                 configuredFallback,
                 configuredPrimary,
-                'gemini-3.5-flash',
-                'gemini-3-flash-preview',
+                'gemini-4-hydrogen',
                 UNIFIED_PRIMARY_MODEL,
               ]
             : [
                 configuredPrimary,
                 configuredFallback,
                 UNIFIED_LITE_MODEL,
+                'gemini-helium',
                 'gemini-3.5-flash-lite',
-                'gemini-3.5-flash',
-                'gemini-3-flash-preview',
+                'gemini-4-hydrogen',
                 UNIFIED_PRIMARY_MODEL,
               ]
         )
@@ -8192,7 +8192,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
       const finalCandidates = (
         companionCandidates.length > 0
           ? companionCandidates
-          : ['gemini-3.5-flash-lite', UNIFIED_LITE_MODEL, 'gemini-3-flash-preview']
+          : ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen']
       ).slice(0, plainChatFastLane ? 2 : undefined);
       let activeModel = finalCandidates[0];
       let response: any = null;
@@ -8826,19 +8826,19 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
             ? [
                 UNIFIED_LITE_MODEL,
                 'gemini-3.5-flash-lite',
+                'gemini-helium',
                 configuredPrimary,
                 configuredFallback,
-                'gemini-3.5-flash',
-                'gemini-3-flash-preview',
+                'gemini-4-hydrogen',
                 UNIFIED_PRIMARY_MODEL,
               ]
             : [
                 configuredPrimary,
                 configuredFallback,
                 UNIFIED_LITE_MODEL,
+                'gemini-helium',
                 'gemini-3.5-flash-lite',
-                'gemini-3.5-flash',
-                'gemini-3-flash-preview',
+                'gemini-4-hydrogen',
                 UNIFIED_PRIMARY_MODEL,
               ]
         )
@@ -8847,7 +8847,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
       const finalCandidates =
         companionCandidates.length > 0
           ? companionCandidates
-          : ['gemini-3.5-flash-lite', UNIFIED_LITE_MODEL, 'gemini-3-flash-preview'];
+          : ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
 
       const contents = [
         ...ctx.mergedHistory.slice(-10).map((h) => ({
@@ -9157,7 +9157,7 @@ const geminiTtsWavCache = new Map<string, { audioBase64: string; model: string; 
 app.get('/api/ai/live-health', async (_req, res) => {
   const ai = getGeminiLiveClient();
   if (!ai) return res.json({ success: false, hasKey: false, models: [] });
-  const candidates = ['gemini-3.8-live', 'gemini-3.1-flash-live-preview', 'gemini-2.5-flash-native-audio-preview-12-2025'];
+  const candidates = ['gemini-4-live', 'gemini-4-live-translate', 'gemini-3.5-transcribe-live'];
   const results: Array<{ model: string; ok: boolean; fullOk?: boolean; error?: string; fullError?: string }> = [];
   for (const model of candidates) {
     const entry: { model: string; ok: boolean; fullOk?: boolean; error?: string; fullError?: string } = { model, ok: false };
@@ -9205,22 +9205,27 @@ app.post('/api/ai/voice-turn', async (req, res) => {
   }
   const ai = getGeminiClient();
   if (!ai) return res.status(503).json({ success: false, error: 'voice engine unavailable' });
-  try {
-    const result = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: [{
-        role: 'user',
-        parts: [
-          { inlineData: { mimeType: String(mimeType).split(';')[0], data: audioBase64 } },
-          { text: lang === 'zh' ? '把这段语音逐字转成文字，只输出转写文字本身，不要加任何解释。听不清就输出空。' : 'Transcribe this audio verbatim. Output only the transcript, nothing else.' },
-        ],
-      }],
-    });
-    const text = String((result as any)?.text || '').trim();
-    return res.json({ success: true, text });
-  } catch (e: any) {
-    return res.status(502).json({ success: false, error: e?.message || 'transcribe failed' });
+  const voiceModels = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
+  let lastErr: any = null;
+  for (const model of voiceModels) {
+    try {
+      const result = await ai.models.generateContent({
+        model,
+        contents: [{
+          role: 'user',
+          parts: [
+            { inlineData: { mimeType: String(mimeType).split(';')[0], data: audioBase64 } },
+            { text: lang === 'zh' ? '把这段语音逐字转成文字，只输出转写文字本身，不要加任何解释。听不清就输出空。' : 'Transcribe this audio verbatim. Output only the transcript, nothing else.' },
+          ],
+        }],
+      });
+      const text = String((result as any)?.text || '').trim();
+      return res.json({ success: true, text, model });
+    } catch (e: any) {
+      lastErr = e;
+    }
   }
+  return res.status(502).json({ success: false, error: lastErr?.message || 'transcribe failed' });
 });
 
 // ONE Reader low-latency TTS: Neural-First direct MP3 / PCM stream for sub-300ms reaction speed.

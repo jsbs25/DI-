@@ -227,7 +227,7 @@ function highlightCodeBody(code: string, lang: string): React.ReactNode[] {
         );
       } else if (/^[A-Z][A-Za-z0-9_]*$/.test(ident)) {
         nodes.push(
-          <span key={k++} className="text-[#E5C07B]">
+          <span key={k++} className="text-[var(--nh-signal)]">
             {ident}
           </span>
         );

@@ -680,6 +680,64 @@ export async function handleAIHubStream(
       }
     }
 
+    // Resilient fallback: if Interactions API did not yield output (e.g., on keys/regions where interactions beta is unavailable),
+    // try direct streaming via sharedAi.models.generateContentStream with canonical Gemini models.
+    if (!streamedOutput && !converter.tripped && sharedAi && !hasCustomKey) {
+      const directModels = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
+      const directParts: Array<Record<string, unknown>> = [];
+      for (const att of mediaAttachments) {
+        directParts.push({ inlineData: { mimeType: att.mimeType, data: att.dataBase64 } });
+      }
+      directParts.push({ text: fullUserTurn });
+      const directContents = [
+        ...history.map((h) => ({
+          role: h.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: h.content }],
+        })),
+        { role: 'user', parts: directParts },
+      ];
+      for (const directModel of directModels) {
+        if (streamedOutput || converter.tripped) break;
+        try {
+          const directConverter = createOneAiOutputConverter();
+          const directStream = await sharedAi.models.generateContentStream({
+            model: directModel,
+            contents: directContents as any,
+            config: {
+              systemInstruction,
+            },
+          });
+          for await (const chunk of directStream as any) {
+            const rawDelta = typeof chunk?.text === 'string' ? chunk.text : '';
+            if (!rawDelta) continue;
+            rawOutput += rawDelta;
+            const safeDelta = directConverter.push(rawDelta);
+            if (safeDelta) {
+              streamedOutput += safeDelta;
+              writeNdjson(res, { type: 'delta', text: safeDelta });
+            }
+          }
+          const dTail = directConverter.flush();
+          if (dTail) {
+            streamedOutput += dTail;
+            writeNdjson(res, { type: 'delta', text: dTail });
+          }
+          if (directConverter.tripped && !streamedOutput) {
+            const safeRefusal = directConverter.finalizeFullText(rawOutput);
+            streamedOutput = safeRefusal;
+            writeNdjson(res, { type: 'delta', text: safeRefusal });
+          }
+          if (streamedOutput) {
+            markNodeSuccess(directModel);
+            break;
+          }
+        } catch (err: any) {
+          markNodeFailure(directModel, String(err?.message || err), 45_000);
+          if (!streamedOutput) rawOutput = '';
+        }
+      }
+    }
+
     if (!streamedOutput && !converter.tripped && !hasCustomKey && oneAiRouter.hasAnyUsableEngine()) {
       try {
         const routerConverter = createOneAiOutputConverter();

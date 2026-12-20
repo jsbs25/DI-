@@ -157,7 +157,7 @@ export const SovereignCallStage: React.FC<SovereignCallStageProps> = ({
             type="button"
             onClick={onOpenDossier}
             disabled={segments.length === 0}
-            className="min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-[#08090C] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-45 cursor-pointer"
+            className="min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-45 cursor-pointer"
           >
             <FileText className="w-3.5 h-3.5" />
             导出通话纪要 PDF
@@ -295,7 +295,7 @@ export const SovereignCallStage: React.FC<SovereignCallStageProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyInvite}
-                  className="w-full min-h-[40px] rounded-lg bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-[#08090C] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="w-full min-h-[40px] rounded-lg bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                   {copied ? '已复制链接' : '复制通话邀请链接'}

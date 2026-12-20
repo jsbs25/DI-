@@ -94,6 +94,38 @@ const MODE_ITEMS: Array<{
   { id: 'call', label: '通话', icon: PhoneCall },
 ];
 
+function toBcp47Lang(code: string, arabicDialect: 'msa' | 'jordanian' | 'levantine'): string {
+  switch (code) {
+    case 'zh':
+      return 'zh-CN';
+    case 'en':
+      return 'en-US';
+    case 'ar':
+      return arabicDialect === 'jordanian' ? 'ar-JO' : arabicDialect === 'levantine' ? 'ar-LB' : 'ar-SA';
+    case 'ja':
+      return 'ja-JP';
+    case 'ko':
+      return 'ko-KR';
+    case 'fr':
+      return 'fr-FR';
+    case 'es':
+      return 'es-ES';
+    case 'ru':
+      return 'ru-RU';
+    case 'de':
+      return 'de-DE';
+    case 'pt':
+      return 'pt-BR';
+    case 'it':
+      return 'it-IT';
+    case 'tr':
+      return 'tr-TR';
+    case 'auto':
+    default:
+      return typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'zh-CN';
+  }
+}
+
 export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   theme = 'light',
   onToggleTheme,
@@ -160,6 +192,41 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const engineRef = useRef<InterpreterAudioEngine | null>(null);
   const realtimeScrollRef = useRef<HTMLDivElement | null>(null);
   const lastEvolvedCountRef = useRef<number>(0);
+  const speechFallbackRef = useRef<any>(null);
+  const speechFallbackActiveRef = useRef<boolean>(false);
+  const isPausedRef = useRef<boolean>(false);
+  const elapsedSecRef = useRef<number>(0);
+  const latestParamsRef = useRef({
+    sourceLang,
+    targetLang,
+    arabicDialect,
+    coreMode,
+    classroomSubMode,
+    activeSpeakerRole,
+    tone,
+    topicHint,
+    rollingSummary,
+    glossary,
+    autoSpeak,
+    playbackRate,
+  });
+
+  latestParamsRef.current = {
+    sourceLang,
+    targetLang,
+    arabicDialect,
+    coreMode,
+    classroomSubMode,
+    activeSpeakerRole,
+    tone,
+    topicHint,
+    rollingSummary,
+    glossary,
+    autoSpeak,
+    playbackRate,
+  };
+  isPausedRef.current = isPaused;
+  elapsedSecRef.current = elapsedSec;
 
   const isRecording = engineStatus === 'live' || engineStatus === 'connecting' || engineStatus === 'reconnecting';
 
@@ -205,9 +272,19 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, [coreMode, segments.length, livePartial?.translatedText]);
 
-  // Cleanup audio engine on unmount
+  // Cleanup audio engine and Tier-3 speech fallback on unmount
   useEffect(() => {
     return () => {
+      speechFallbackActiveRef.current = false;
+      try {
+        if (speechFallbackRef.current) {
+          speechFallbackRef.current.onend = null;
+          speechFallbackRef.current.onresult = null;
+          speechFallbackRef.current.onerror = null;
+          speechFallbackRef.current.stop();
+        }
+      } catch {}
+      speechFallbackRef.current = null;
       try {
         engineRef.current?.stop();
       } catch {}
@@ -405,12 +482,256 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     return newId;
   }, [sessionId, resolveBackendSessionMode, topicHint, coreMode, classroomSubMode, targetLang, callCounterpartLang, sourceLang]);
 
+  const stopSpeechFallback = useCallback(() => {
+    speechFallbackActiveRef.current = false;
+    const rec = speechFallbackRef.current;
+    speechFallbackRef.current = null;
+    if (rec) {
+      try {
+        rec.onend = null;
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.stop();
+      } catch {}
+    }
+  }, []);
+
+  const translateSpokenUtterance = useCallback(
+    async (spokenText: string, sid: string) => {
+      const cleaned = spokenText.trim();
+      if (!cleaned) return;
+      const p = latestParamsRef.current;
+      const segId = `seg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const startedAt = Date.now();
+      const role: SpeakerRoleKey = p.coreMode === 'classroom' ? p.activeSpeakerRole : 'self';
+      const nowMs = elapsedSecRef.current * 1000;
+
+      setLivePartial({
+        id: segId,
+        direction: 'A',
+        speakerId: 'spk_a',
+        speakerLabel: roleToLabel(role),
+        speakerRole: role,
+        sourceLanguage: p.sourceLang,
+        targetLanguage: p.targetLang,
+        sourceText: cleaned,
+        translatedText: '正在同步语义译出…',
+        startMs: nowMs,
+        endMs: nowMs + 1500,
+        status: 'partial',
+      });
+
+      try {
+        const res = await sovereignInterpreterFetch<{
+          ok: boolean;
+          cleanedSource: string;
+          translatedText: string;
+          detectedSourceLanguage: string;
+          audioBase64?: string;
+          audioMimeType?: string;
+          provider: string;
+        }>('/api/interpreter/sovereign/translate', {
+          method: 'POST',
+          body: JSON.stringify({
+            text: cleaned,
+            sourceLanguage: p.sourceLang,
+            targetLanguage: p.targetLang,
+            lane: 'semantic_speech',
+            mode: p.coreMode === 'classroom' ? p.classroomSubMode : p.coreMode,
+            tone: p.tone,
+            contextSummary: [p.topicHint, p.rollingSummary].filter(Boolean).join(' | '),
+            glossary: p.glossary.slice(0, 24),
+            speakAudio: p.autoSpeak,
+          }),
+        });
+
+        setLivePartial((cur) => (cur?.id === segId ? null : cur));
+
+        if (res?.ok && res.translatedText) {
+          const latencyMs = Math.max(80, Date.now() - startedAt);
+          setFirstPartialMs(latencyMs);
+          recordPerfMetric('interpreter.first_partial', latencyMs, true, { dialect: p.arabicDialect });
+
+          const newSeg: SovereignCaptionItem = {
+            id: segId,
+            direction: 'A',
+            speakerId: 'spk_a',
+            speakerLabel: roleToLabel(role),
+            speakerRole: role,
+            sourceLanguage: res.detectedSourceLanguage || p.sourceLang,
+            targetLanguage: p.targetLang,
+            sourceText: res.cleanedSource || cleaned,
+            translatedText: res.translatedText,
+            startMs: nowMs,
+            endMs: nowMs + 2500,
+            status: 'finalized',
+            provider: res.provider || 'Sovereign Voice Fallback',
+          };
+
+          setSegments((prev) => [...prev, newSeg]);
+          oneCoreBus.emit('one:translation:segment', {
+            sourceText: newSeg.sourceText,
+            translatedText: newSeg.translatedText,
+            sourceLang: newSeg.sourceLanguage,
+            targetLang: newSeg.targetLanguage,
+            dialect: p.arabicDialect,
+            firstPartialMs: latencyMs,
+          });
+
+          sovereignInterpreterFetch(`/api/interpreter/sessions/${encodeURIComponent(sid)}/segments`, {
+            method: 'POST',
+            body: JSON.stringify({
+              id: segId,
+              direction: 'A',
+              speakerId: 'spk_a',
+              speakerLabel: newSeg.speakerLabel,
+              sourceLanguage: newSeg.sourceLanguage,
+              targetLanguage: newSeg.targetLanguage,
+              sourceText: newSeg.sourceText,
+              translatedText: newSeg.translatedText,
+              startMs: newSeg.startMs,
+              endMs: newSeg.endMs,
+              provider: newSeg.provider,
+            }),
+          }).catch(() => {});
+
+          if (p.autoSpeak) {
+            if (res.audioBase64) {
+              const audio = new Audio(`data:${res.audioMimeType || 'audio/wav'};base64,${res.audioBase64}`);
+              audio.playbackRate = p.playbackRate;
+              audio.play().catch(() => speakBrowserFallback(res.translatedText, p.targetLang));
+            } else {
+              speakBrowserFallback(res.translatedText, p.targetLang);
+            }
+          }
+        }
+      } catch (err: any) {
+        setLivePartial((cur) => (cur?.id === segId ? null : cur));
+        setStatusMessage(String(err?.message || '翻译暂缓，请继续说话或使用下方文字速译'));
+      }
+    },
+    [roleToLabel, speakBrowserFallback],
+  );
+
+  const startSpeechFallback = useCallback(
+    (sid: string): boolean => {
+      // Stop any active WS engine first so audio capture doesn't conflict
+      try {
+        engineRef.current?.stop();
+      } catch {}
+      engineRef.current = null;
+      stopSpeechFallback();
+      setTextOpen(true);
+
+      const SpeechRecCtor =
+        typeof window !== 'undefined'
+          ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+          : null;
+
+      if (!SpeechRecCtor) {
+        setEngineStatus('text-only');
+        setStatusMessage('已切换至文字速译模式，请在下方直接输入任意语言');
+        return false;
+      }
+
+      try {
+        const p = latestParamsRef.current;
+        const rec = new SpeechRecCtor();
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.maxAlternatives = 1;
+        rec.lang = toBcp47Lang(p.sourceLang, p.arabicDialect);
+
+        speechFallbackActiveRef.current = true;
+        speechFallbackRef.current = rec;
+
+        rec.onresult = (event: any) => {
+          if (!speechFallbackActiveRef.current || isPausedRef.current) return;
+          let interim = '';
+          let finalText = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const res = event.results[i];
+            const transcript = String(res?.[0]?.transcript || '');
+            if (res.isFinal) {
+              finalText += transcript;
+            } else {
+              interim += transcript;
+            }
+          }
+          if (interim.trim()) {
+            const cur = latestParamsRef.current;
+            const role: SpeakerRoleKey = cur.coreMode === 'classroom' ? cur.activeSpeakerRole : 'self';
+            setAudioLevel(0.45);
+            setLivePartial({
+              id: 'speech_interim',
+              direction: 'A',
+              speakerId: 'spk_a',
+              speakerLabel: roleToLabel(role),
+              speakerRole: role,
+              sourceLanguage: cur.sourceLang,
+              targetLanguage: cur.targetLang,
+              sourceText: interim.trim(),
+              translatedText: '正在聆听并实时语义译出…',
+              startMs: elapsedSecRef.current * 1000,
+              endMs: Date.now(),
+              status: 'partial',
+            });
+          }
+          if (finalText.trim()) {
+            setAudioLevel(0.15);
+            void translateSpokenUtterance(finalText.trim(), sid);
+          }
+        };
+
+        rec.onerror = (evt: any) => {
+          const code = String(evt?.error || '');
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
+            stopSpeechFallback();
+            setEngineStatus('text-only');
+            setStatusMessage('麦克风权限未开启，已为您展开下方文字速译输入框');
+          }
+        };
+
+        rec.onend = () => {
+          if (speechFallbackActiveRef.current && !isPausedRef.current) {
+            try {
+              const cur = latestParamsRef.current;
+              rec.lang = toBcp47Lang(cur.sourceLang, cur.arabicDialect);
+              rec.start();
+            } catch {
+              // Brief retry if browser requires cooldown between restarts
+              setTimeout(() => {
+                if (speechFallbackActiveRef.current && !isPausedRef.current && speechFallbackRef.current === rec) {
+                  try {
+                    rec.start();
+                  } catch {}
+                }
+              }, 350);
+            }
+          }
+        };
+
+        rec.start();
+        setEngineStatus('live');
+        setStatusMessage('智能语音同传已就绪 · 开口说话即可实时翻译（也支持下方文字输入）');
+        return true;
+      } catch {
+        stopSpeechFallback();
+        setEngineStatus('text-only');
+        setStatusMessage('已切换至文字速译模式，请在下方直接输入任意语言');
+        return false;
+      }
+    },
+    [roleToLabel, stopSpeechFallback, translateSpokenUtterance],
+  );
+
   const handleStartSession = async () => {
     if (isRecording) {
       await handleStopSession();
       return;
     }
 
+    stopSpeechFallback();
     setStatusMessage('正在唤醒独一智声引擎…');
     setEngineStatus('connecting');
     try {
@@ -425,12 +746,14 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
       const engine = new InterpreterAudioEngine(
         {
           onStatusChange: (status, detail) => {
+            if (speechFallbackActiveRef.current) return;
             setEngineStatus(status);
             if (detail) setStatusMessage(detail);
             else if (status === 'live') setStatusMessage('双速同传已就绪');
             else if (status === 'idle') setStatusMessage('');
           },
           onRouteResolved: (route) => {
+            if (speechFallbackActiveRef.current) return;
             if (route.providerLabel) {
               setStatusMessage(`已连接 · ${route.providerLabel}`);
             }
@@ -540,12 +863,11 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             }
           },
           onError: (msg) => {
+            if (speechFallbackActiveRef.current) return;
             setStatusMessage(msg);
-            oneToast(msg);
           },
           onTextOnlyMode: () => {
-            setEngineStatus('text-only');
-            setStatusMessage('当前处于文本速译与精准录音模式，下方可直接输入或录音段译');
+            startSpeechFallback(sid);
           },
         },
         buildAudioControls(),
@@ -597,21 +919,29 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         },
       });
 
-      if (!started.ok) {
-        setEngineStatus('error');
+      if (!started.ok && !speechFallbackActiveRef.current) {
         const msg = started.error || '麦克风或语音通道启动失败';
+        const isPermissionDenied = /permission|denied|notallowed|麦克风权限|拒绝/i.test(msg);
+        if (!isPermissionDenied) {
+          const fallbackOk = startSpeechFallback(sid);
+          if (fallbackOk) return;
+        }
+        setTextOpen(true);
+        setEngineStatus('error');
         setStatusMessage(msg);
         oneToast(msg);
       }
     } catch (err: any) {
-      setEngineStatus('error');
       const msg = String(err?.message || '启动失败，请重试');
+      setTextOpen(true);
+      setEngineStatus('error');
       setStatusMessage(msg);
       oneToast(msg);
     }
   };
 
   const handleStopSession = async () => {
+    stopSpeechFallback();
     try {
       engineRef.current?.stop();
     } catch {}
@@ -630,10 +960,22 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   };
 
   const handleTogglePause = () => {
-    if (!engineRef.current || !isRecording) return;
+    if (!isRecording) return;
     const next = !isPaused;
-    engineRef.current.setPaused(next);
     setIsPaused(next);
+    isPausedRef.current = next;
+    if (engineRef.current) {
+      engineRef.current.setPaused(next);
+    }
+    if (speechFallbackActiveRef.current && speechFallbackRef.current) {
+      try {
+        if (next) {
+          speechFallbackRef.current.stop();
+        } else {
+          speechFallbackRef.current.start();
+        }
+      } catch {}
+    }
   };
 
   // Switch between the 3 core modes cleanly
@@ -910,7 +1252,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 onClick={() => handleSwitchMode(item.id)}
                 className={`min-h-[32px] px-3 sm:px-4 py-1 rounded-md text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-[var(--nh-signal)] text-[#08090C] font-semibold'
+                    ? 'bg-[var(--nh-signal)] text-white font-semibold'
                     : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
                 }`}
               >
@@ -935,7 +1277,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             title="耳机输出模式"
             className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
               earbudMode
-                ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-[#08090C] font-semibold'
+                ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-white font-semibold'
                 : 'border-transparent text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
             }`}
           >
@@ -1413,7 +1755,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   <span>界面外观主题</span>
                   <span className="inline-flex items-center gap-1.5 text-[var(--nh-signal)]">
                     {isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
-                    {isDark ? '深灰科研' : '冷白科研'}
+                    {isDark ? '静谧深色' : '纯净浅白'}
                   </span>
                 </button>
               )}

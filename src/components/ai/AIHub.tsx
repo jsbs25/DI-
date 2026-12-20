@@ -368,6 +368,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     setMemoriesLoading(true);
     try {
       const res = await fetch(apiUrl(`/api/ai/memories?profileKey=${encodeURIComponent(profileKey)}`), {
+        credentials: 'include',
         headers: { 'x-one-profile-key': profileKey },
       });
       const data = await res.json();
@@ -392,6 +393,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     try {
       await fetch(apiUrl(`/api/ai/memories/${encodeURIComponent(id)}?profileKey=${encodeURIComponent(profileKey)}`), {
         method: 'DELETE',
+        credentials: 'include',
         headers: { 'x-one-profile-key': profileKey },
       });
     } catch {}
@@ -402,6 +404,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     try {
       await fetch(apiUrl(`/api/ai/memories?profileKey=${encodeURIComponent(profileKey)}`), {
         method: 'DELETE',
+        credentials: 'include',
         headers: { 'x-one-profile-key': profileKey },
       });
     } catch {}
@@ -596,6 +599,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       try {
         const res = await fetch(apiUrl('/api/ai/hub-stream'), {
           method: 'POST',
+          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
             ...(typeof window !== 'undefined' && window.localStorage.getItem('earth_one_token') ? { Authorization: `Bearer ${window.localStorage.getItem('earth_one_token')}` } : {}),
@@ -614,7 +618,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         });
 
         if (!res.ok || !res.body) {
-          throw new Error(`HTTP ${res.status}`);
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const errJson = await res.json();
+            if (errJson?.error) errMsg = String(errJson.error);
+          } catch {}
+          throw new Error(errMsg);
         }
 
         const reader = res.body.getReader();
@@ -1238,7 +1247,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             aria-label={isZh ? '添加文件、图片或视频' : 'Add files, photos or videos'}
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer ${
               plusMenuOpen
-                ? 'bg-[var(--nh-signal)] text-[#08090C]'
+                ? 'bg-[var(--nh-signal)] text-white'
                 : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
             }`}
           >
@@ -1261,7 +1270,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 void handleSend();
               }
             }}
-            placeholder={isZh ? '向 ONE AI 下达推理、编程或分析指令…' : 'Issue an instruction to ONE AI…'}
+            placeholder={isZh ? '向 ONE AI 提问、写作、编程或分析…' : 'Ask ONE AI anything…'}
             className="max-h-40 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:outline-none"
           />
 
@@ -1272,7 +1281,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               aria-label={isZh ? '语音识字' : 'Voice dictation'}
               className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors cursor-pointer ${
                 isListening
-                  ? 'bg-[var(--nh-signal)] text-[#08090C]'
+                  ? 'bg-[var(--nh-signal)] text-white'
                   : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
               }`}
               title={isZh ? '语音识字' : 'Voice dictation'}
@@ -1294,7 +1303,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 type="button"
                 onClick={() => void handleSend()}
                 aria-label={isZh ? '发送' : 'Send'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--nh-signal)] text-[#08090C] transition hover:bg-[var(--nh-signal-strong)] cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--nh-signal)] text-white transition hover:bg-[var(--nh-signal-strong)] cursor-pointer"
               >
                 <ArrowUp className="h-4 w-4" />
               </button>
@@ -1304,7 +1313,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 onClick={openVoiceChat}
                 aria-label={isZh ? '语音聊天' : 'Voice chat'}
                 title={isZh ? '语音聊天' : 'Voice chat'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--nh-signal)] text-[#08090C] transition hover:bg-[var(--nh-signal-strong)] cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--nh-signal)] text-white transition hover:bg-[var(--nh-signal-strong)] cursor-pointer"
               >
                 <AudioLines className="h-4 w-4" />
               </button>
@@ -1593,7 +1602,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               title={isZh ? '多模态内核、媒体任务与镜头伴读' : 'AI Core, Media Jobs & Live Companion'}
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer ${
                 rightOpen && rightPane === 'core'
-                  ? 'bg-[var(--nh-signal)] text-[#08090C]'
+                  ? 'bg-[var(--nh-signal)] text-white'
                   : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
               }`}
             >
@@ -2138,7 +2147,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 }`}
               />
               <span
-                className={`relative flex h-32 w-32 items-center justify-center rounded-full bg-[var(--nh-signal)] text-[#08090C] transition-transform duration-300 ${
+                className={`relative flex h-32 w-32 items-center justify-center rounded-full bg-[var(--nh-signal)] text-white transition-transform duration-300 ${
                   voiceChatPhase === 'thinking'
                     ? 'scale-95 opacity-80'
                     : voiceChatPhase === 'muted'
@@ -2265,7 +2274,7 @@ function EditorialResponseRenderer({
               key={i}
               type="button"
               onClick={() => onClickCitation(src.url)}
-              className="mx-0.5 inline-flex items-center rounded-md border border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] px-1.5 py-0.5 nh-mono text-[11px] font-medium text-[var(--nh-signal)] hover:bg-[var(--nh-signal)] hover:text-[#08090C] cursor-pointer"
+              className="mx-0.5 inline-flex items-center rounded-md border border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] px-1.5 py-0.5 nh-mono text-[11px] font-medium text-[var(--nh-signal)] hover:bg-[var(--nh-signal)] hover:text-white cursor-pointer"
               title={`${src.title} (${src.url})`}
             >
               {idx}
@@ -2283,15 +2292,15 @@ function EditorialResponseRenderer({
         seg.type === 'code' ? (
           <div
             key={sIdx}
-            className="overflow-hidden rounded-lg border border-[var(--nh-border-strong)] bg-[#0C0E13]"
+            className="overflow-hidden rounded-xl border border-[var(--nh-border-strong)] bg-[#14171F]"
           >
-            <div className="flex items-center justify-between border-b border-[rgba(229,192,123,0.14)] px-3.5 py-2 nh-mono text-[11px] text-[#A1A8B8]">
+            <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-2 nh-mono text-[11px] text-slate-300">
               <span>{seg.lang || 'code'}</span>
               <div className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={() => onPreviewCode(seg.content, seg.lang || 'text')}
-                  className="text-[#E5C07B] hover:underline cursor-pointer"
+                  className="text-[#40A9FF] hover:underline cursor-pointer"
                 >
                   画布预览
                 </button>

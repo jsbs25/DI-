@@ -520,7 +520,7 @@ export const PersonalOsPanel: React.FC<PersonalOsPanelProps> = ({
                       <span
                         className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                           task.completed
-                            ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-[#08090C]'
+                            ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-white'
                             : 'border-[var(--nh-border-strong)] text-transparent'
                         }`}
                       >

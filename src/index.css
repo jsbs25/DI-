@@ -3234,102 +3234,189 @@ html:not(.pink-theme):not(.one-reader-active) .one-library-main { scroll-padding
 }
 
 /* ============================================================================
-   ONE · NEURAL OBSERVATORY OS (Obsidian-Gold Unified Control System)
-   60% Deep Obsidian Void (#08090C / #0D0F14)
-   30% Charcoal Instrument Panels (#12141B / #181B24) + Warm-Gold Hairlines
-   10% Luminous Champagne Gold (#E5C07B / #F3D9A4) + Live Crimson (#E05252)
+   ONE · PURE MINIMAL LIGHT & SERENE DARK DESIGN SYSTEM
+   Light (default): #F5F5F7 Soft Canvas · #FFFFFF Crisp Elevated Surfaces ·
+                    #1D1D1F Carbon Ink · #0071E3 Apple System Blue
+   Dark (toggle):   #0F1115 Deep Slate · #181B22 Elevated Panels ·
+                    #F5F5F7 Crisp Ink · #2997FF Luminous System Blue
    Scope: Unifies Home, AI Center, Live Translation, Language, Communications,
           Browser, Global Shell & Modals — leaves Digital Library layout untouched.
    ============================================================================ */
-:root,
-html.dark {
-  --nh-canvas: #08090c;
-  --nh-surface: #111319;
-  --nh-surface-muted: #161922;
-  --nh-surface-subtle: #1d212c;
-  --nh-ink: #f3f4f6;
-  --nh-ink-muted: #a1a8b8;
-  --nh-ink-subtle: #737b8c;
-  --nh-border: rgba(229, 192, 123, 0.16);
-  --nh-border-strong: rgba(229, 192, 123, 0.38);
-  --nh-grid-line: rgba(229, 192, 123, 0.045);
-  --nh-signal: #e5c07b;
-  --nh-signal-hover: #f3d9a4;
-  --nh-signal-strong: #f3d9a4;
-  --nh-signal-soft: rgba(229, 192, 123, 0.11);
-  --nh-signal-border: rgba(229, 192, 123, 0.42);
-  --nh-live: #e05252;
+:root {
+  --nh-canvas: #f5f5f7;
+  --nh-surface: #ffffff;
+  --nh-surface-muted: #efeff2;
+  --nh-surface-subtle: #e6e6eb;
+  --nh-ink: #1d1d1f;
+  --nh-ink-muted: #6e6e73;
+  --nh-ink-subtle: #86868b;
+  --nh-border: rgba(0, 0, 0, 0.08);
+  --nh-border-strong: rgba(0, 0, 0, 0.15);
+  --nh-grid-line: rgba(0, 0, 0, 0.035);
+  --nh-signal: #0071e3;
+  --nh-signal-hover: #0077ed;
+  --nh-signal-strong: #0077ed;
+  --nh-signal-soft: rgba(0, 113, 227, 0.09);
+  --nh-signal-border: rgba(0, 113, 227, 0.26);
+  --nh-live: #ff3b30;
 
-  --color-one-bg: #08090c;
-  --color-one-bg-deep: #050608;
-  --color-one-surface: #111319;
-  --color-one-surface-soft: #161922;
-  --color-one-surface-elevated: #1c202b;
-  --color-one-text: #f3f4f6;
-  --color-one-text-muted: #a1a8b8;
-  --color-one-text-dim: #737b8c;
-  --color-one-accent: #e5c07b;
-  --color-one-accent-hover: #f3d9a4;
-  --color-one-accent-soft: rgba(229, 192, 123, 0.12);
-  --color-one-gold: #e5c07b;
-  --color-one-gold-soft: rgba(229, 192, 123, 0.12);
-  --color-one-border: rgba(229, 192, 123, 0.16);
-  --color-one-border-strong: rgba(229, 192, 123, 0.36);
+  --color-one-bg: #f5f5f7;
+  --color-one-bg-deep: #ebebf0;
+  --color-one-surface: #ffffff;
+  --color-one-surface-soft: #efeff2;
+  --color-one-surface-elevated: #ffffff;
+  --color-one-text: #1d1d1f;
+  --color-one-text-muted: #6e6e73;
+  --color-one-text-dim: #86868b;
+  --color-one-accent: #0071e3;
+  --color-one-accent-hover: #0077ed;
+  --color-one-accent-soft: rgba(0, 113, 227, 0.09);
+  --color-one-gold: #b47c2b;
+  --color-one-gold-soft: rgba(180, 124, 43, 0.11);
+  --color-one-border: rgba(0, 0, 0, 0.08);
+  --color-one-border-strong: rgba(0, 0, 0, 0.15);
 
-  --i2-bg: #08090c;
-  --i2-bg-secondary: #111319;
-  --i2-bg-tertiary: #181b24;
-  --i2-surface: #111319;
-  --i2-surface-elevated: #161922;
-  --i2-surface-sunken: #0b0d12;
-  --i2-surface-grouped: #111319;
-  --i2-text: #f3f4f6;
-  --i2-text-secondary: #a1a8b8;
-  --i2-text-tertiary: #737b8c;
-  --i2-brand: #e5c07b;
-  --i2-brand-hover: #f3d9a4;
-  --i2-brand-soft: rgba(229, 192, 123, 0.12);
-  --i2-seal: #e5c07b;
-  --i2-seal-soft: rgba(229, 192, 123, 0.12);
-  --i2-border: rgba(229, 192, 123, 0.16);
-  --i2-border-strong: rgba(229, 192, 123, 0.36);
-  --i2-separator: rgba(229, 192, 123, 0.14);
-  --i2-fill: rgba(229, 192, 123, 0.14);
-  --i2-fill-secondary: #161922;
-  --i2-fill-tertiary: #1d212c;
-  --i2-glass-bg: rgba(17, 19, 25, 0.9);
-  --i2-glass-bg-strong: rgba(17, 19, 25, 0.96);
-  --i2-glass-border: rgba(229, 192, 123, 0.18);
+  --i2-bg: #f5f5f7;
+  --i2-bg-secondary: #efeff2;
+  --i2-bg-tertiary: #e6e6eb;
+  --i2-surface: #ffffff;
+  --i2-surface-elevated: #ffffff;
+  --i2-surface-sunken: #efeff2;
+  --i2-surface-grouped: #ffffff;
+  --i2-text: #1d1d1f;
+  --i2-text-secondary: #6e6e73;
+  --i2-text-tertiary: #86868b;
+  --i2-brand: #0071e3;
+  --i2-brand-hover: #0077ed;
+  --i2-brand-soft: rgba(0, 113, 227, 0.09);
+  --i2-seal: #0071e3;
+  --i2-seal-soft: rgba(0, 113, 227, 0.09);
+  --i2-border: rgba(0, 0, 0, 0.08);
+  --i2-border-strong: rgba(0, 0, 0, 0.15);
+  --i2-separator: rgba(0, 0, 0, 0.08);
+  --i2-fill: rgba(0, 0, 0, 0.05);
+  --i2-fill-secondary: #efeff2;
+  --i2-fill-tertiary: #e6e6eb;
+  --i2-glass-bg: rgba(255, 255, 255, 0.88);
+  --i2-glass-bg-strong: rgba(255, 255, 255, 0.96);
+  --i2-glass-border: rgba(0, 0, 0, 0.09);
 
-  --cer-bg: #08090c;
-  --cer-surface: #111319;
-  --cer-surface-elev: #161922;
-  --cer-ink: #f3f4f6;
-  --cer-muted: #a1a8b8;
-  --cer-accent: #e5c07b;
-  --cer-border: rgba(229, 192, 123, 0.16);
-  --cer-border-strong: rgba(229, 192, 123, 0.36);
+  --cer-bg: #f5f5f7;
+  --cer-surface: #ffffff;
+  --cer-surface-elev: #ffffff;
+  --cer-ink: #1d1d1f;
+  --cer-muted: #6e6e73;
+  --cer-accent: #0071e3;
+  --cer-border: rgba(0, 0, 0, 0.08);
+  --cer-border-strong: rgba(0, 0, 0, 0.15);
 
-  --qi-bg: #08090c;
-  --qi-canvas: #08090c;
-  --qi-surface: #111319;
-  --qi-surface-warm: #161922;
-  --qi-surface-hover: #1d212c;
-  --qi-ink: #f3f4f6;
-  --qi-ink-secondary: #a1a8b8;
-  --qi-ink-tertiary: #737b8c;
-  --qi-ink-subtle: #737b8c;
-  --qi-border: rgba(229, 192, 123, 0.16);
-  --qi-border-strong: rgba(229, 192, 123, 0.36);
-  --qi-accent: #e5c07b;
-  --qi-accent-hover: #f3d9a4;
-  --qi-accent-soft: rgba(229, 192, 123, 0.12);
-  --qi-bronze: #e5c07b;
-  --qi-bronze-hover: #f3d9a4;
-  --qi-bronze-soft: rgba(229, 192, 123, 0.12);
+  --qi-bg: #f5f5f7;
+  --qi-canvas: #f5f5f7;
+  --qi-surface: #ffffff;
+  --qi-surface-warm: #efeff2;
+  --qi-surface-hover: #e8e8ed;
+  --qi-ink: #1d1d1f;
+  --qi-ink-secondary: #6e6e73;
+  --qi-ink-tertiary: #86868b;
+  --qi-ink-subtle: #86868b;
+  --qi-border: rgba(0, 0, 0, 0.08);
+  --qi-border-strong: rgba(0, 0, 0, 0.15);
+  --qi-accent: #0071e3;
+  --qi-accent-hover: #0077ed;
+  --qi-accent-soft: rgba(0, 113, 227, 0.09);
+  --qi-bronze: #0071e3;
+  --qi-bronze-hover: #0077ed;
+  --qi-bronze-soft: rgba(0, 113, 227, 0.09);
 }
 
-/* Preserve Digital Library light theme tokens when user explicitly selects light inside Library */
+html.dark {
+  --nh-canvas: #0f1115;
+  --nh-surface: #181b22;
+  --nh-surface-muted: #20242e;
+  --nh-surface-subtle: #282d39;
+  --nh-ink: #f5f5f7;
+  --nh-ink-muted: #a1a1a6;
+  --nh-ink-subtle: #787880;
+  --nh-border: rgba(255, 255, 255, 0.09);
+  --nh-border-strong: rgba(255, 255, 255, 0.18);
+  --nh-grid-line: rgba(255, 255, 255, 0.04);
+  --nh-signal: #2997ff;
+  --nh-signal-hover: #40a9ff;
+  --nh-signal-strong: #40a9ff;
+  --nh-signal-soft: rgba(41, 151, 255, 0.14);
+  --nh-signal-border: rgba(41, 151, 255, 0.34);
+  --nh-live: #ff453a;
+
+  --color-one-bg: #0f1115;
+  --color-one-bg-deep: #0a0c0f;
+  --color-one-surface: #181b22;
+  --color-one-surface-soft: #20242e;
+  --color-one-surface-elevated: #232834;
+  --color-one-text: #f5f5f7;
+  --color-one-text-muted: #a1a1a6;
+  --color-one-text-dim: #787880;
+  --color-one-accent: #2997ff;
+  --color-one-accent-hover: #40a9ff;
+  --color-one-accent-soft: rgba(41, 151, 255, 0.14);
+  --color-one-gold: #eab308;
+  --color-one-gold-soft: rgba(234, 179, 8, 0.14);
+  --color-one-border: rgba(255, 255, 255, 0.09);
+  --color-one-border-strong: rgba(255, 255, 255, 0.18);
+
+  --i2-bg: #0f1115;
+  --i2-bg-secondary: #181b22;
+  --i2-bg-tertiary: #20242e;
+  --i2-surface: #181b22;
+  --i2-surface-elevated: #20242e;
+  --i2-surface-sunken: #13161c;
+  --i2-surface-grouped: #181b22;
+  --i2-text: #f5f5f7;
+  --i2-text-secondary: #a1a1a6;
+  --i2-text-tertiary: #787880;
+  --i2-brand: #2997ff;
+  --i2-brand-hover: #40a9ff;
+  --i2-brand-soft: rgba(41, 151, 255, 0.14);
+  --i2-seal: #2997ff;
+  --i2-seal-soft: rgba(41, 151, 255, 0.14);
+  --i2-border: rgba(255, 255, 255, 0.09);
+  --i2-border-strong: rgba(255, 255, 255, 0.18);
+  --i2-separator: rgba(255, 255, 255, 0.09);
+  --i2-fill: rgba(255, 255, 255, 0.08);
+  --i2-fill-secondary: #20242e;
+  --i2-fill-tertiary: #282d39;
+  --i2-glass-bg: rgba(24, 27, 34, 0.88);
+  --i2-glass-bg-strong: rgba(24, 27, 34, 0.96);
+  --i2-glass-border: rgba(255, 255, 255, 0.12);
+
+  --cer-bg: #0f1115;
+  --cer-surface: #181b22;
+  --cer-surface-elev: #20242e;
+  --cer-ink: #f5f5f7;
+  --cer-muted: #a1a1a6;
+  --cer-accent: #2997ff;
+  --cer-border: rgba(255, 255, 255, 0.09);
+  --cer-border-strong: rgba(255, 255, 255, 0.18);
+
+  --qi-bg: #0f1115;
+  --qi-canvas: #0f1115;
+  --qi-surface: #181b22;
+  --qi-surface-warm: #20242e;
+  --qi-surface-hover: #282d39;
+  --qi-ink: #f5f5f7;
+  --qi-ink-secondary: #a1a1a6;
+  --qi-ink-tertiary: #787880;
+  --qi-ink-subtle: #787880;
+  --qi-border: rgba(255, 255, 255, 0.09);
+  --qi-border-strong: rgba(255, 255, 255, 0.18);
+  --qi-accent: #2997ff;
+  --qi-accent-hover: #40a9ff;
+  --qi-accent-soft: rgba(41, 151, 255, 0.14);
+  --qi-bronze: #2997ff;
+  --qi-bronze-hover: #40a9ff;
+  --qi-bronze-soft: rgba(41, 151, 255, 0.14);
+}
+
+/* Preserve Digital Library crisp white theme when user is in Light mode inside Library */
 html.one-library-active:not(.dark) {
   --color-one-bg: #ffffff;
   --color-one-surface: #ffffff;
@@ -3355,43 +3442,13 @@ html:not(.one-reader-active) body {
   background-color: var(--nh-canvas) !important;
   background-image: none !important;
   color: var(--nh-ink);
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-  letter-spacing: 0.006em;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  letter-spacing: -0.005em;
 }
 
-/* Obsidian-Gold Neural Observatory Canvas & Instrument Surfaces */
-.obs-canvas {
-  background-color: #08090c;
-  background-image:
-    radial-gradient(620px 380px at 50% 52%, rgba(229, 192, 123, 0.11) 0%, rgba(229, 192, 123, 0.03) 45%, transparent 74%),
-    radial-gradient(900px 420px at 50% 0%, rgba(229, 192, 123, 0.05) 0%, transparent 70%);
-}
-
-.obs-card {
-  background: linear-gradient(180deg, rgba(22, 24, 32, 0.9) 0%, rgba(13, 15, 20, 0.94) 100%);
-  border: 1px solid rgba(229, 192, 123, 0.17);
-  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.obs-card:hover,
-.obs-card-active {
-  border-color: rgba(229, 192, 123, 0.48);
-  background: linear-gradient(180deg, rgba(28, 30, 40, 0.95) 0%, rgba(16, 18, 25, 0.97) 100%);
-}
-
-.obs-slot {
-  background: rgba(9, 11, 16, 0.72);
-  border: 1px solid rgba(229, 192, 123, 0.11);
-}
-
-/* Subtle architectural coordinate grid for Obsidian-Gold Neural surfaces */
+/* Clean calm surface for Apple-style launcher & workspaces */
 .nh-grid-surface {
   background-color: var(--nh-canvas);
-  background-image:
-    radial-gradient(560px 320px at 50% 45%, rgba(229, 192, 123, 0.07) 0%, transparent 72%),
-    linear-gradient(to right, var(--nh-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--nh-grid-line) 1px, transparent 1px);
-  background-size: 100% 100%, 36px 36px, 36px 36px;
 }
 
 .nh-panel {
@@ -3411,13 +3468,13 @@ html:not(.one-reader-active) body {
   font-variant-numeric: tabular-nums;
 }
 
-/* ONE AI Center unified into Obsidian-Gold Neural Reasoning Hub */
+/* ONE AI Center unified into Pure Light / Serene Dark */
 html #root .one-ai-center {
   --i2-bg: var(--nh-canvas);
   --i2-surface: var(--nh-surface);
   --i2-surface-elevated: var(--nh-surface-muted);
-  --i2-fill-secondary: var(--nh-surface-subtle);
-  --i2-fill-tertiary: var(--nh-border);
+  --i2-fill-secondary: var(--nh-surface-muted);
+  --i2-fill-tertiary: var(--nh-surface-subtle);
   --i2-border: var(--nh-border);
   --i2-border-strong: var(--nh-border-strong);
   --i2-text: var(--nh-ink);
@@ -3446,24 +3503,32 @@ html #root .one-ai-center {
   line-height: 24px;
 }
 
-/* Non-library Obsidian-Gold hairline normalization (leaves Digital Library untouched) */
+/* Non-library elevated surface normalization (leaves Digital Library untouched) */
 html:not(.one-library-active):not(.one-reader-active) .eo-glass,
 html:not(.one-library-active):not(.one-reader-active) .eo-glass-strong,
 html:not(.one-library-active):not(.one-reader-active) .one-surface,
 html:not(.one-library-active):not(.one-reader-active) .one-surface-elevated,
 html:not(.one-library-active):not(.one-reader-active) .one-surface-subtle {
-  background: var(--nh-surface-muted) !important;
+  background: var(--nh-surface) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  box-shadow: none !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
   border: 1px solid var(--nh-border) !important;
-  border-radius: 10px !important;
+  border-radius: 12px !important;
 }
 
-html:not(.one-library-active):not(.one-reader-active) .one-topbar {
-  background: rgba(8, 9, 12, 0.94) !important;
-  backdrop-filter: blur(12px) !important;
-  -webkit-backdrop-filter: blur(12px) !important;
+html:not(.dark):not(.one-library-active):not(.one-reader-active) .one-topbar {
+  background: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: blur(20px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+  box-shadow: none !important;
+  border-bottom: 1px solid var(--nh-border) !important;
+}
+
+html.dark:not(.one-library-active):not(.one-reader-active) .one-topbar {
+  background: rgba(15, 17, 21, 0.82) !important;
+  backdrop-filter: blur(20px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
   box-shadow: none !important;
   border-bottom: 1px solid var(--nh-border) !important;
 }
@@ -3474,7 +3539,7 @@ html:not(.one-library-active):not(.one-reader-active) .one-topbar {
 }
 
 .one-btn, .one-btn-primary, .one-btn-secondary, .one-btn-ghost {
-  border-radius: 8px !important;
+  border-radius: 10px !important;
   box-shadow: none !important;
 }
 
@@ -3515,37 +3580,17 @@ html:not(.one-library-active):not(.one-reader-active) .one-topbar {
   }
 }
 
-@keyframes obs-ring-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .nh-signal-line-active {
   stroke-dasharray: 5 5;
   animation: nh-signal-flow 1.4s linear infinite;
 }
 
-.obs-ring-slow {
-  transform-origin: center;
-  animation: obs-ring-spin 42s linear infinite;
-}
-
-.obs-ring-reverse {
-  transform-origin: center;
-  animation: obs-ring-spin 58s linear infinite reverse;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .nh-signal-line-active,
-  .obs-ring-slow,
-  .obs-ring-reverse {
+  .nh-signal-line-active {
     animation: none;
   }
 }
+
 
 
 

@@ -48,12 +48,12 @@ interface UnifiedSearchHit {
 }
 
 const ITEMS = [
-  { tab: 'globe', zh: 'ONE 神经中枢主页', en: 'ONE · Neural Command Hub', ar: 'المحور العصبي ONE', icon: Home },
-  { tab: 'aihub', zh: 'ONE AI 神经推理中心', en: 'ONE AI Center', ar: 'مركز الذكاء ONE AI', icon: Cpu },
-  { tab: 'interpreter', zh: '实时翻译声学中枢', en: 'Live Translation Relay', ar: 'الترجمة الفورية', icon: Languages },
-  { tab: 'arabic-learning', zh: '语言学习中心', en: 'Language Center', ar: 'مركز اللغات', icon: GraduationCap },
-  { tab: 'library', zh: '图书馆与知识库', en: 'Library & Knowledge', ar: 'المكتبة', icon: BookOpen },
-  { tab: 'chat', zh: '通讯中心', en: 'Communications Center', ar: 'مركز التواصل', icon: MessageSquare },
+  { tab: 'globe', zh: 'ONE 首页', en: 'ONE Home', ar: 'الرئيسية ONE', icon: Home },
+  { tab: 'aihub', zh: 'AI 中心', en: 'AI Center', ar: 'مركز الذكاء ONE AI', icon: Cpu },
+  { tab: 'interpreter', zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية', icon: Languages },
+  { tab: 'arabic-learning', zh: '语言中心', en: 'Language Center', ar: 'مركز اللغات', icon: GraduationCap },
+  { tab: 'library', zh: '图书馆', en: 'Library', ar: 'المكتبة', icon: BookOpen },
+  { tab: 'chat', zh: '通讯中心', en: 'Messages', ar: 'مركز التواصل', icon: MessageSquare },
 ];
 
 export const CommandPalette: React.FC<Props> = ({
@@ -175,8 +175,8 @@ export const CommandPalette: React.FC<Props> = ({
 
   return (
     <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="fixed inset-0 z-[80] flex items-start justify-center pt-[10vh] px-4 sm:px-6">
-      <div className="i2-modal-backdrop i2-fade-in absolute inset-0 bg-black/72" onClick={() => onOpenChange(false)} />
-      <Command className="qi-card i2-glass-strong i2-scale-in relative w-full max-w-[560px] overflow-hidden rounded-xl border border-[var(--nh-border-strong)] text-[var(--i2-text)]" shouldFilter>
+      <div className="i2-modal-backdrop i2-fade-in absolute inset-0 bg-black/35 dark:bg-black/65 backdrop-blur-sm" onClick={() => onOpenChange(false)} />
+      <Command className="qi-card i2-glass-strong i2-scale-in relative w-full max-w-[560px] overflow-hidden rounded-2xl border border-[var(--nh-border-strong)] shadow-2xl text-[var(--i2-text)]" shouldFilter>
         <div className="flex items-center gap-3 border-b border-[var(--i2-separator)] px-4 py-3.5">
           <span className="dark:hidden shrink-0">
             <ParadiseBrandEmblem variant="medallion" size={24} surface="light" />
@@ -193,8 +193,8 @@ export const CommandPalette: React.FC<Props> = ({
               lang === 'ar'
                 ? 'ابحث في الكتب، المفردات، المهام أو انتقل إلى وحدة…'
                 : lang === 'en'
-                  ? 'Search books, vocabulary, tasks, or jump to a neural module…'
-                  : '检索书库、生词、任务、消息或直达神经中枢节点…'
+                  ? 'Search books, vocabulary, tasks, or jump to an app…'
+                  : '搜索书库、生词、日程或快速前往模块…'
             }
             className="flex-1 bg-transparent text-[14px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
           />

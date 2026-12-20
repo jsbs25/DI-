@@ -301,6 +301,7 @@ export async function transcribeAndTranslateAudioSovereign(
     const attempts: Array<{ client: any; model: string }> = [];
     if (betaClient) attempts.push({ client: betaClient, model: 'gemini-3.5-transcribe' });
     if (stdClient) {
+      attempts.push({ client: stdClient, model: 'gemini-helium' });
       attempts.push({ client: stdClient, model: 'gemini-3.5-flash-lite' });
       attempts.push({ client: stdClient, model: 'gemini-4-hydrogen' });
     }
@@ -504,10 +505,10 @@ export async function translateDualSpeed(
   let clauseComplete = isClauseReadyForVoice(rawText);
   let provider = 'none';
 
-  // Primary free-tier engine: Gemini 3.5 Flash-Lite (with 1 fast 503 retry) -> Gemini 4 Hydrogen
+  // Primary free-tier engine: Gemini 3.5 Flash-Lite -> Gemini Helium -> Gemini 4 Hydrogen
   const ai = getGeminiClient();
   if (ai) {
-    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'] as const) {
       for (let retry = 0; retry < 2; retry++) {
         try {
           const resp = await withTimeout(
@@ -516,9 +517,13 @@ export async function translateDualSpeed(
               contents: userPrompt,
               config: {
                 systemInstruction: sysPrompt,
-                thinkingConfig: {
-                  thinkingLevel: modelName === 'gemini-4-hydrogen' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL,
-                },
+                ...(modelName === 'gemini-helium'
+                  ? {}
+                  : {
+                      thinkingConfig: {
+                        thinkingLevel: modelName === 'gemini-4-hydrogen' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL,
+                      },
+                    }),
                 responseMimeType: 'application/json',
                 responseSchema: {
                   type: Type.OBJECT,

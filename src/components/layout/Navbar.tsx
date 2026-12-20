@@ -262,7 +262,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className={`flex h-9 items-center gap-2 rounded-lg px-1.5 sm:px-2 transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''} ${navItemHover}`}
               >
                 <ParadiseBrandEmblem
-                  surface="garden-night"
+                  surface={theme === 'dark' ? 'dark' : 'light'}
                   variant="medallion"
                   size={22}
                 />
@@ -276,11 +276,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={() => onSelectTab('globe')}
                   className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${subtleBorderBtn}`}
-                  aria-label={lang === 'ar' ? 'العودة إلى الرئيسية ONE' : lang === 'en' ? 'Back to ONE Hub' : '返回神经中枢'}
+                  aria-label={lang === 'ar' ? 'العودة إلى الرئيسية ONE' : lang === 'en' ? 'Back to Home' : '返回首页'}
                 >
                   <ArrowLeft className="h-3.5 w-3.5 qi-flip-rtl shrink-0" />
                   <span className="hidden xs:inline sm:inline">
-                    {lang === 'ar' ? 'المحور ONE' : lang === 'en' ? 'Neural Hub' : '返回中枢'}
+                    {lang === 'ar' ? 'الرئيسية' : lang === 'en' ? 'Home' : '返回首页'}
                   </span>
                 </button>
               )}
@@ -373,15 +373,15 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {onToggleTheme && currentTab === 'library' && (
+            {onToggleTheme && (
               <button
                 type="button"
                 onClick={onToggleTheme}
-                title={theme === 'dark' ? (lang === 'zh' ? '切换浅色' : 'Switch to light') : (lang === 'zh' ? '切换深色' : 'Switch to dark')}
+                title={theme === 'dark' ? (lang === 'zh' ? '切换浅色外观' : 'Switch to light') : (lang === 'zh' ? '切换深色外观' : 'Switch to dark')}
                 aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
                 className={`flex h-9 w-9 items-center justify-center rounded-lg transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
               >
-                {theme === 'dark' ? <Sun className="h-4 w-4 text-[var(--color-one-gold)]" /> : <Moon className="h-4 w-4 text-[var(--i2-text-secondary)]" />}
+                {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-[var(--nh-ink-muted)]" />}
               </button>
             )}
 
@@ -489,8 +489,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </button>
                     {onToggleTheme && (
                       <button type="button" onClick={() => { onToggleTheme(); setUserDropdownOpen(false); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
-                        {theme === 'dark' ? <Sun className="h-4 w-4 text-[var(--color-one-gold)]" /> : <Moon className="h-4 w-4 text-[var(--i2-text-secondary)]" />}
-                        <span>{theme === 'dark' ? (lang === 'zh' ? '切换浅色' : 'Arctic Light Glass') : (lang === 'zh' ? '切换深色' : 'Obsidian Dark Glass')}</span>
+                        {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-[var(--nh-ink-muted)]" />}
+                        <span>{theme === 'dark' ? (lang === 'zh' ? '切换浅色外观' : 'Light Appearance') : (lang === 'zh' ? '切换深色外观' : 'Dark Appearance')}</span>
                       </button>
                     )}
                     <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">

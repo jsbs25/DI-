@@ -202,11 +202,11 @@ export default function App() {
   const [lang, setLang] = useState<Language>('zh');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
-      // ONE · Neural Observatory OS (Obsidian-Gold): 默认黑曜石鎏金深色；数字图书馆内保留独立明暗切换
-      const saved = localStorage.getItem('earth-one-theme-v5');
+      // ONE · 极简浅白默认（支持全站浅色/深色自由切换；图书馆阅读器保留独立明暗主题）
+      const saved = localStorage.getItem('earth-one-theme-v6');
       if (saved === 'light' || saved === 'dark') return saved;
-      return 'dark';
-    } catch { return 'dark'; }
+      return 'light';
+    } catch { return 'light'; }
   });
   const [personalOsOpen, setPersonalOsOpen] = useState(false);
   useEffect(() => {
@@ -334,17 +334,17 @@ export default function App() {
     }
     const effectiveDark = readerOn && readerSurface
       ? readerSurface.isDark
-      : (currentTab === 'library' ? theme === 'dark' : true);
+      : theme === 'dark';
     root.classList.toggle('dark', effectiveDark);
     const bgColor = readerOn && readerSurface
       ? readerSurface.bg
-      : effectiveDark ? '#08090C' : '#FFFFFF';
+      : effectiveDark ? '#0F1115' : '#F5F5F7';
     root.style.colorScheme = effectiveDark ? 'dark' : 'light';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     try {
       localStorage.setItem('earth-one-theme', theme);
-      localStorage.setItem('earth-one-theme-v5', theme);
+      localStorage.setItem('earth-one-theme-v6', theme);
     } catch {}
     const rootMount = document.getElementById('root');
     if (rootMount) {
@@ -1293,28 +1293,28 @@ export default function App() {
                   <img
                     src={b.senderAvatar}
                     alt={b.senderName}
-                    className="h-9 w-9 rounded-full object-cover shrink-0 border border-[rgba(229,192,123,0.34)]"
+                    className="h-9 w-9 rounded-full object-cover shrink-0 border border-[var(--nh-border-strong)]"
                   />
                 ) : (
-                  <div className="h-9 w-9 rounded-full bg-[rgba(229,192,123,0.16)] border border-[rgba(229,192,123,0.34)] flex items-center justify-center shrink-0 text-[#E5C07B]">
+                  <div className="h-9 w-9 rounded-full bg-[var(--nh-signal-soft)] border border-[var(--nh-signal-border)] flex items-center justify-center shrink-0 text-[var(--nh-signal)]">
                     <MessageCircle className="h-4 w-4" />
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-semibold text-[#F3F4F6]">
+                    <span className="truncate text-xs font-semibold text-[var(--nh-ink)]">
                       {b.senderName}
                     </span>
-                    <span className="shrink-0 text-[10px] font-medium text-[#E5C07B]">
+                    <span className="shrink-0 text-[10px] font-medium text-[var(--nh-signal)]">
                       {lang === 'zh' ? '点击回复' : 'Reply'}
                     </span>
                   </div>
                   {b.conversationName && b.conversationName !== b.senderName && (
-                    <p className="truncate text-[10.5px] text-[#F3D9A4]/75">
+                    <p className="truncate text-[10.5px] text-[var(--nh-ink-muted)]">
                       {b.conversationName}
                     </p>
                   )}
-                  <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-slate-200">
+                  <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-[var(--nh-ink-muted)]">
                     {b.preview}
                   </p>
                 </div>
@@ -1326,7 +1326,7 @@ export default function App() {
                   dismissIncomingBanner(b.id);
                 }}
                 aria-label="Dismiss incoming message alert"
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+                className="p-1 rounded-lg text-[var(--nh-ink-subtle)] hover:text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] shrink-0 cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -1564,7 +1564,7 @@ export default function App() {
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'账户、安全、隐私与绑定等设置已在「账户与安全」中统一管理。':'Account, security, privacy, and linking controls are managed in Account & Security.'}</p>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => setIsSecurityModalOpen(true)} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-[#08090C] text-sm font-semibold cursor-pointer">Account &amp; Security</button>
+                <button onClick={() => setIsSecurityModalOpen(true)} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-semibold cursor-pointer">Account &amp; Security</button>
                 <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] text-sm font-medium cursor-pointer">{lang==='zh'?'个人资料':'Profile'}</button>
               </div>
             </div>
@@ -1576,7 +1576,7 @@ export default function App() {
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'个人主页':'Profile'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你的个人资料与位置坐标通过资料面板管理。':'Manage your profile and location from your profile sheet.'}</p>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-[#08090C] text-sm font-semibold cursor-pointer">{lang==='zh'?'打开个人资料':'Open profile'}</button>
+                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-semibold cursor-pointer">{lang==='zh'?'打开个人资料':'Open profile'}</button>
                 <button onClick={() => setIsOnboardingModalOpen(true)} className="px-4 py-2.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] text-sm font-medium cursor-pointer">{lang==='zh'?'编辑个人坐标':'Edit location'}</button>
                 <button onClick={() => navigateToTab('settings')} className="px-4 py-2.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] text-sm font-medium cursor-pointer">{lang==='zh'?'设置':'Settings'}</button>
               </div>
@@ -1589,7 +1589,7 @@ export default function App() {
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'通话':'Calls'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你可以在通讯中心或右下角悬浮通信入口发起高清语音与视频通话，通话过程中不退出当前阅读或浏览页面。':'Start HD voice or video calls from Communications or the floating communication dock without leaving your current page.'}</p>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => navigateToTab('chat')} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-[#08090C] text-sm font-semibold cursor-pointer">{lang==='zh'?'打开通讯中心':'Open Communications'}</button>
+                <button onClick={() => navigateToTab('chat')} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-semibold cursor-pointer">{lang==='zh'?'打开通讯中心':'Open Communications'}</button>
               </div>
             </div>
           </div>
@@ -1607,17 +1607,17 @@ export default function App() {
       {currentUser && securityModalMounted && <Suspense fallback={null}><AccountSecurityModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} currentUser={currentUser} onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }} /></Suspense>}
       {currentUser && onboardingModalMounted && <Suspense fallback={null}><OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} /></Suspense>}
 
-      {/* 个人日程与待办抽屉（从左侧极简导航或顶栏日程按钮呼出，保持主观测画面纯净） */}
+      {/* 个人日程与待办抽屉 */}
       {personalOsOpen && (
         <div className="fixed inset-0 z-[82] flex justify-end" role="dialog" aria-modal="true" aria-label={lang === 'zh' ? '个人日程与待办' : 'Schedule & Tasks'}>
-          <div className="absolute inset-0 bg-black/70" onClick={() => setPersonalOsOpen(false)} />
-          <div className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-[var(--nh-border-strong)] bg-[#0B0D12] text-[#F3F4F6]">
+          <div className="absolute inset-0 bg-black/35 dark:bg-black/65 backdrop-blur-sm" onClick={() => setPersonalOsOpen(false)} />
+          <div className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--nh-border)] px-5 py-4">
               <div>
-                <h2 className="text-sm font-semibold text-[#F3F4F6]">
+                <h2 className="text-sm font-semibold text-[var(--nh-ink)]">
                   {lang === 'ar' ? 'المهام والجدول الشخصي' : lang === 'en' ? 'Personal Schedule & Tasks' : '个人日程与待办'}
                 </h2>
-                <p className="text-[11px] text-[#A1A8B8]">
+                <p className="text-[11px] text-[var(--nh-ink-muted)]">
                   {lang === 'zh' ? '任务、提醒、日历与跨模块动态 · 仅本人可见' : 'Tasks, reminders & calendar · Private to your account'}
                 </p>
               </div>
@@ -1625,13 +1625,13 @@ export default function App() {
                 type="button"
                 onClick={() => setPersonalOsOpen(false)}
                 aria-label={lang === 'zh' ? '关闭日程抽屉' : 'Close drawer'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--nh-border)] text-[#A1A8B8] hover:border-[var(--nh-border-strong)] hover:text-[#F3F4F6] cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-              <Suspense fallback={<div className="py-12 text-center text-xs text-[#A1A8B8]">加载中…</div>}>
+              <Suspense fallback={<div className="py-12 text-center text-xs text-[var(--nh-ink-muted)]">加载中…</div>}>
                 <PersonalOsPanel
                   lang={lang}
                   authenticated={Boolean(currentUser)}
@@ -1657,13 +1657,13 @@ export default function App() {
 
 
       {!isSpaceExperience && (
-        <footer className="w-full border-t border-[var(--nh-border)] bg-[#08090C]/92 py-5 px-4 text-xs text-[var(--color-one-text-muted)]">
+        <footer className="w-full border-t border-[var(--nh-border)] bg-[var(--nh-surface)] py-5 px-4 text-xs text-[var(--nh-ink-muted)]">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <ParadiseBrandEmblem variant="medallion" size={24} surface="dark" />
-              <span className="font-semibold text-[var(--color-one-text)] tracking-[0.14em]">ONE</span>
+              <ParadiseBrandEmblem variant="medallion" size={24} surface={theme === 'dark' ? 'dark' : 'light'} />
+              <span className="font-semibold text-[var(--nh-ink)] tracking-[0.14em]">ONE</span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-[var(--color-one-text-muted)]"><span>{t.motto}</span><span className="flex items-center gap-1 text-[#E5C07B]"><ShieldCheck className="w-3.5 h-3.5" /><span>{t.locationPrivate}</span></span></div>
+            <div className="flex items-center gap-3 text-[11px] text-[var(--nh-ink-muted)]"><span>{t.motto}</span><span className="flex items-center gap-1 text-[var(--nh-signal)]"><ShieldCheck className="w-3.5 h-3.5" /><span>{t.locationPrivate}</span></span></div>
           </div>
         </footer>
       )}

@@ -2179,6 +2179,8 @@ export function attachInterpreterWs(
       } catch (err: any) {
         if (ch.closing || socketClosed || channelEpoch[dir] !== myEpoch) return;
         const msg = String(err?.message || err);
+        ch.textOnly = true;
+        ch.ready = false;
         interpreterDb.recordProviderEvent({
           sessionId: session.id,
           userId: user.id,
@@ -2189,8 +2191,21 @@ export function attachInterpreterWs(
         safeSend(ws, {
           type: 'session.error',
           channel: dir,
-          message: `Realtime stream connection failed: ${msg.slice(0, 180)}`,
+          code: 'live_fallback',
+          message: `实时流通道切换至高可靠语音/文本模式：${msg.slice(0, 120)}`,
           availability: getInterpreterProviderAvailability(),
+        });
+        safeSend(ws, {
+          type: 'session.text_only',
+          channel: dir,
+          sessionId: session.id,
+          provider: 'resilient-voice-text-pipeline',
+          model: 'resilient-voice-text-pipeline',
+          isFallback: true,
+          targetLanguage: targetLang,
+          sourceLanguage: sourceLang,
+          fallbackReason: msg.slice(0, 180),
+          ...pipelineFields(ch),
         });
       }
     };
