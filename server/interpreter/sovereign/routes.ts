@@ -266,10 +266,16 @@ export function mountSovereignInterpreterRoutes(app: Express, deps: SovereignInt
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
     const ownedSegmentIds = new Set(interpreterDb.listSegments(session.id).map((segment) => String(segment.id)));
-    const rawSegments = Array.isArray(req.body?.segments)
+    const rawSegments: any[] = Array.isArray(req.body?.segments)
       ? req.body.segments.slice(-5).filter((item: any) => ownedSegmentIds.has(String(item?.id || '')))
       : [];
-    const candidates = rawSegments.flatMap((item: any) => {
+    type ReferenceCandidate = {
+      segmentId: string;
+      timestampMs: number;
+      query: string;
+      sourceLanguage: string;
+    };
+    const candidates: ReferenceCandidate[] = rawSegments.flatMap((item: any): ReferenceCandidate[] => {
       const segmentId = String(item?.id || '').trim().slice(0, 120);
       const sourceText = String(item?.sourceText || '').trim().slice(0, 1800);
       const translatedText = String(item?.translatedText || '').trim().slice(0, 1800);
