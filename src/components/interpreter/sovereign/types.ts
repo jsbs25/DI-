@@ -182,6 +182,7 @@ export interface PublicationDossier {
   references?: SovereignLiveReference[];
   cornellPairs: Array<{
     timestamp: string;
+    segmentId?: string;
     speaker: string;
     sourceLanguage: string;
     targetLanguage: string;
@@ -248,6 +249,7 @@ export async function downloadSovereignPdf(
   modules: DossierModuleSelection,
   customTitle?: string,
   forceRegenerate = false,
+  references: SovereignLiveReference[] = [],
 ): Promise<{ filename: string; pageCount: number }> {
   const res = await fetch(apiUrl(`/api/interpreter/sovereign/sessions/${encodeURIComponent(sessionId)}/dossier/pdf`), {
     method: 'POST',
@@ -256,7 +258,7 @@ export async function downloadSovereignPdf(
       'Content-Type': 'application/json',
       ...getGuestTempHeaders(),
     },
-    body: JSON.stringify({ modules, customTitle, forceRegenerate }),
+    body: JSON.stringify({ modules, customTitle, forceRegenerate, referenceSources: references }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
