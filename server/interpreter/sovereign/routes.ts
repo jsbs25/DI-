@@ -25,7 +25,6 @@ import {
   synthesizePublicationDossier,
   upsertUserGlossaryTerms,
   type DossierModuleSelection,
-  type PublicationDossier,
   type PublicationReferenceSource,
 } from './dossierSynthesizer.ts';
 import {
@@ -408,7 +407,7 @@ export function mountSovereignInterpreterRoutes(app: Express, deps: SovereignInt
           ? body.sceneType
           : undefined;
 
-      const dossier = await synthesizePublicationDossier({
+      let dossier = await synthesizePublicationDossier({
         session,
         segments: effectiveSegments,
         bookmarks,
