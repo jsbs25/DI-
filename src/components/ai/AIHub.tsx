@@ -1238,7 +1238,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             aria-label={isZh ? '添加文件、图片或视频' : 'Add files, photos or videos'}
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer ${
               plusMenuOpen
-                ? 'bg-[var(--nh-signal)] text-white'
+                ? 'bg-[var(--nh-signal)] text-[#08090C]'
                 : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
             }`}
           >
@@ -1272,7 +1272,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               aria-label={isZh ? '语音识字' : 'Voice dictation'}
               className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors cursor-pointer ${
                 isListening
-                  ? 'bg-[var(--nh-signal)] text-white'
+                  ? 'bg-[var(--nh-signal)] text-[#08090C]'
                   : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
               }`}
               title={isZh ? '语音识字' : 'Voice dictation'}
@@ -1294,7 +1294,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 type="button"
                 onClick={() => void handleSend()}
                 aria-label={isZh ? '发送' : 'Send'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--nh-signal)] text-white transition hover:bg-[var(--nh-signal-strong)] cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--nh-signal)] text-[#08090C] transition hover:bg-[var(--nh-signal-strong)] cursor-pointer"
               >
                 <ArrowUp className="h-4 w-4" />
               </button>
@@ -1304,7 +1304,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 onClick={openVoiceChat}
                 aria-label={isZh ? '语音聊天' : 'Voice chat'}
                 title={isZh ? '语音聊天' : 'Voice chat'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--nh-signal)] text-white transition hover:bg-[var(--nh-signal-strong)] cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--nh-signal)] text-[#08090C] transition hover:bg-[var(--nh-signal-strong)] cursor-pointer"
               >
                 <AudioLines className="h-4 w-4" />
               </button>
@@ -1593,7 +1593,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               title={isZh ? '多模态内核、媒体任务与镜头伴读' : 'AI Core, Media Jobs & Live Companion'}
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer ${
                 rightOpen && rightPane === 'core'
-                  ? 'bg-[var(--nh-signal)] text-white'
+                  ? 'bg-[var(--nh-signal)] text-[#08090C]'
                   : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
               }`}
             >
@@ -2138,7 +2138,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 }`}
               />
               <span
-                className={`relative flex h-32 w-32 items-center justify-center rounded-full bg-[var(--nh-signal)] text-white transition-transform duration-300 ${
+                className={`relative flex h-32 w-32 items-center justify-center rounded-full bg-[var(--nh-signal)] text-[#08090C] transition-transform duration-300 ${
                   voiceChatPhase === 'thinking'
                     ? 'scale-95 opacity-80'
                     : voiceChatPhase === 'muted'
@@ -2265,7 +2265,7 @@ function EditorialResponseRenderer({
               key={i}
               type="button"
               onClick={() => onClickCitation(src.url)}
-              className="mx-0.5 inline-flex items-center rounded-md border border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] px-1.5 py-0.5 nh-mono text-[11px] font-medium text-[var(--nh-signal)] hover:bg-[var(--nh-signal)] hover:text-white cursor-pointer"
+              className="mx-0.5 inline-flex items-center rounded-md border border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] px-1.5 py-0.5 nh-mono text-[11px] font-medium text-[var(--nh-signal)] hover:bg-[var(--nh-signal)] hover:text-[#08090C] cursor-pointer"
               title={`${src.title} (${src.url})`}
             >
               {idx}
@@ -2283,15 +2283,15 @@ function EditorialResponseRenderer({
         seg.type === 'code' ? (
           <div
             key={sIdx}
-            className="overflow-hidden rounded-lg border border-[var(--nh-border-strong)] bg-[#0F172A]"
+            className="overflow-hidden rounded-lg border border-[var(--nh-border-strong)] bg-[#0C0E13]"
           >
-            <div className="flex items-center justify-between border-b border-[#1E293B] px-3.5 py-2 nh-mono text-[11px] text-[#94A3B8]">
+            <div className="flex items-center justify-between border-b border-[rgba(229,192,123,0.14)] px-3.5 py-2 nh-mono text-[11px] text-[#A1A8B8]">
               <span>{seg.lang || 'code'}</span>
               <div className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={() => onPreviewCode(seg.content, seg.lang || 'text')}
-                  className="text-[#38BDF8] hover:underline cursor-pointer"
+                  className="text-[#E5C07B] hover:underline cursor-pointer"
                 >
                   画布预览
                 </button>

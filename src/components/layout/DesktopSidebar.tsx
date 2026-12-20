@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   BookOpen,
+  CalendarCheck2,
   Cpu,
   Globe2,
   GraduationCap,
@@ -8,11 +9,11 @@ import {
   MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
+  Radar,
   Settings,
   UserRound,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
-import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 
 interface Props {
   currentTab: string;
@@ -23,6 +24,7 @@ interface Props {
   hidden?: boolean;
   flushTop?: boolean;
   onOpenPrivateSpace?: () => void;
+  onOpenPersonalOs?: () => void;
   wifeNames?: boolean;
   hideCommunication?: boolean;
   hideBrowser?: boolean;
@@ -38,15 +40,15 @@ type NavItem = {
 const HOME_ITEM: NavItem = {
   id: 'home',
   tab: 'globe',
-  icon: Globe2,
-  label: { zh: '神经中枢', en: 'Neural Hub', ar: 'المحور العصبي' },
+  icon: Radar,
+  label: { zh: '观测中枢', en: 'Observatory', ar: 'مرصد ONE' },
 };
 
 const CORE_ITEMS: NavItem[] = [
-  { id: 'aihub', tab: 'aihub', icon: Cpu, label: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' } },
-  { id: 'interpreter', tab: 'interpreter', icon: Languages, label: { zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية' } },
-  { id: 'language', tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言中心', en: 'Language', ar: 'مركز اللغات' } },
   { id: 'library', tab: 'library', icon: BookOpen, label: { zh: '图书馆', en: 'Library', ar: 'المكتبة' } },
+  { id: 'aihub', tab: 'aihub', icon: Cpu, label: { zh: 'AI 中心', en: 'AI Center', ar: 'مركز الذكاء' } },
+  { id: 'language', tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言中心', en: 'Language', ar: 'مركز اللغات' } },
+  { id: 'interpreter', tab: 'interpreter', icon: Languages, label: { zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية' } },
   { id: 'chat', tab: 'chat', icon: MessageCircle, label: { zh: '通讯中心', en: 'Messages', ar: 'مركز التواصل' } },
   { id: 'browser', tab: 'one-web', icon: Globe2, label: { zh: '浏览器', en: 'Browser', ar: 'المتصفح' } },
 ];
@@ -73,6 +75,7 @@ export const DesktopSidebar: React.FC<Props> = ({
   hideCommunication = false,
   hideBrowser = false,
   onOpenPrivateSpace,
+  onOpenPersonalOs,
 }) => {
   if (hidden) return null;
 
@@ -99,7 +102,7 @@ export const DesktopSidebar: React.FC<Props> = ({
       >
         <Icon
           className={`h-[17px] w-[17px] shrink-0 transition-colors ${
-            active ? 'text-[var(--nh-signal)]' : 'text-[var(--nh-ink-subtle)] group-hover:text-[var(--nh-ink)]'
+            active ? 'text-[var(--nh-signal)]' : 'text-[var(--nh-ink-subtle)] group-hover:text-[var(--nh-signal)]'
           }`}
         />
         {!collapsed && <span className="truncate whitespace-nowrap">{label}</span>}
@@ -112,7 +115,7 @@ export const DesktopSidebar: React.FC<Props> = ({
         {collapsed && (
           <span
             role="tooltip"
-            className="pointer-events-none absolute left-full ml-2.5 z-50 whitespace-nowrap rounded-md border border-[var(--nh-border)] bg-[var(--nh-surface)] px-2.5 py-1 text-xs font-medium text-[var(--nh-ink)] opacity-0 translate-x-[-4px] transition-all duration-150 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0"
+            className="pointer-events-none absolute left-full ml-2.5 z-50 whitespace-nowrap rounded-md border border-[var(--nh-border-strong)] bg-[#111319] px-2.5 py-1 text-xs font-medium text-[#F3F4F6] opacity-0 translate-x-[-4px] transition-all duration-150 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0"
           >
             {label}
           </span>
@@ -121,9 +124,11 @@ export const DesktopSidebar: React.FC<Props> = ({
     );
   };
 
+  const personalOsLabel = lang === 'ar' ? 'المهام والجدول' : lang === 'en' ? 'Schedule & Tasks' : '个人日程';
+
   return (
     <aside
-      className={`one-neural-rail hidden lg:flex fixed left-0 ${flushTop ? 'top-[var(--one-safe-top)]' : 'top-[calc(var(--one-topbar-h)+var(--one-safe-top))]'} bottom-0 z-[54] flex-col border-r border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)] transition-[width] duration-150 ${
+      className={`one-neural-rail hidden lg:flex fixed left-0 ${flushTop ? 'top-[var(--one-safe-top)]' : 'top-[calc(var(--one-topbar-h)+var(--one-safe-top))]'} bottom-0 z-[54] flex-col border-r border-[var(--nh-border)] bg-[var(--nh-canvas)] text-[var(--nh-ink)] transition-[width] duration-150 ${
         collapsed ? 'w-[72px]' : 'w-[232px]'
       }`}
     >
@@ -134,13 +139,17 @@ export const DesktopSidebar: React.FC<Props> = ({
             if (onOpenPrivateSpace) onOpenPrivateSpace();
             else onSelectTab('globe');
           }}
-          title={lang === 'zh' ? '私人空间' : 'Private Space'}
+          title={lang === 'zh' ? 'ONE 独一 · 私人空间' : 'ONE · Private Space'}
           className="flex items-center gap-2 cursor-pointer"
         >
-          <ParadiseBrandEmblem surface="garden-night" variant="medallion" size={22} />
+          <span className="font-semibold tracking-[0.14em] text-[15px] text-[var(--nh-ink)] whitespace-nowrap">
+            ONE
+          </span>
           {!collapsed && (
-            <span className="font-mono text-[12px] font-semibold tracking-[0.18em] text-[var(--nh-ink)] whitespace-nowrap">
-              ONE
+            <span className="nh-mono text-[11px] text-[var(--nh-ink-muted)] inline-flex items-center gap-1">
+              <span>[</span>
+              <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--nh-signal)]" />
+              <span>]</span>
             </span>
           )}
         </button>
@@ -176,10 +185,29 @@ export const DesktopSidebar: React.FC<Props> = ({
         <div className="space-y-1">
           {!collapsed && (
             <div className="px-3 pb-1.5 pt-0.5 text-[11px] font-medium text-[var(--nh-ink-subtle)]">
-              {lang === 'en' ? 'Modules' : lang === 'ar' ? 'الوحدات' : '神经节点'}
+              {lang === 'en' ? 'Modules' : lang === 'ar' ? 'الوحدات' : '观测节点'}
             </div>
           )}
           {visibleCoreItems.map(renderItem)}
+          {onOpenPersonalOs && (
+            <button
+              type="button"
+              aria-label={personalOsLabel}
+              onClick={onOpenPersonalOs}
+              className={`group relative flex w-full items-center ${collapsed ? 'justify-center' : 'gap-3'} rounded-lg px-3 py-2 text-[13px] font-medium text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] border border-transparent transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nh-signal)]`}
+            >
+              <CalendarCheck2 className="h-[17px] w-[17px] shrink-0 text-[var(--nh-ink-subtle)] group-hover:text-[var(--nh-signal)] transition-colors" />
+              {!collapsed && <span className="truncate whitespace-nowrap">{personalOsLabel}</span>}
+              {collapsed && (
+                <span
+                  role="tooltip"
+                  className="pointer-events-none absolute left-full ml-2.5 z-50 whitespace-nowrap rounded-md border border-[var(--nh-border-strong)] bg-[#111319] px-2.5 py-1 text-xs font-medium text-[#F3F4F6] opacity-0 translate-x-[-4px] transition-all duration-150 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0"
+                >
+                  {personalOsLabel}
+                </span>
+              )}
+            </button>
+          )}
         </div>
       </nav>
 
@@ -189,4 +217,3 @@ export const DesktopSidebar: React.FC<Props> = ({
     </aside>
   );
 };
-

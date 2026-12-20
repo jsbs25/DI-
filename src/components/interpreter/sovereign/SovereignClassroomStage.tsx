@@ -160,7 +160,7 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
               onClick={() => onChangeSubMode('classroom')}
               className={`min-h-[32px] px-3 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                 subMode === 'classroom'
-                  ? 'bg-[var(--nh-signal)] text-white'
+                  ? 'bg-[var(--nh-signal)] text-[#08090C] font-semibold'
                   : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
               }`}
             >
@@ -172,7 +172,7 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
               onClick={() => onChangeSubMode('meeting')}
               className={`min-h-[32px] px-3 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                 subMode === 'meeting'
-                  ? 'bg-[var(--nh-signal)] text-white'
+                  ? 'bg-[var(--nh-signal)] text-[#08090C] font-semibold'
                   : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
               }`}
             >
@@ -518,7 +518,7 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                     </div>
                     <button
                       type="submit"
-                      className="w-full min-h-[34px] rounded-lg text-xs font-medium border border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)] hover:bg-[var(--nh-signal)] hover:text-white inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                      className="w-full min-h-[34px] rounded-lg text-xs font-medium border border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)] hover:bg-[var(--nh-signal)] hover:text-[#08090C] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       添加并立即生效
@@ -578,7 +578,7 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                     <button
                       type="submit"
                       disabled={askBusy || !askInput.trim()}
-                      className="min-h-[34px] min-w-[34px] rounded-lg bg-[var(--nh-signal)] text-white inline-flex items-center justify-center disabled:opacity-45 cursor-pointer"
+                      className="min-h-[34px] min-w-[34px] rounded-lg bg-[var(--nh-signal)] text-[#08090C] inline-flex items-center justify-center disabled:opacity-45 cursor-pointer"
                     >
                       {askBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
                     </button>

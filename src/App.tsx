@@ -102,6 +102,7 @@ const UserProfileModal = lazyWithRetry(() => import('./components/profile/UserPr
 const AuthModal = lazyWithRetry(() => import('./components/auth/AuthModal.tsx').then(m => ({ default: m.AuthModal })));
 const OnboardingModal = lazyWithRetry(() => import('./components/auth/OnboardingModal.tsx').then(m => ({ default: m.OnboardingModal })));
 const AccountSecurityModal = lazyWithRetry(() => import('./components/auth/AccountSecurityModal.tsx').then(m => ({ default: m.AccountSecurityModal })));
+const PersonalOsPanel = lazyWithRetry(() => import('./components/home/PersonalOsPanel.tsx').then(m => ({ default: m.PersonalOsPanel })));
 
 // 模块懒加载占位：骨架屏（阶段 3），不再用转圈
 const WorkspaceFallback: React.FC = () => (
@@ -201,30 +202,18 @@ export default function App() {
   const [lang, setLang] = useState<Language>('zh');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
-      // ONE 3.0 Quiet Intelligence: 默认纯白/暖白浅色主题，保留手动深色切换
-      const saved = localStorage.getItem('earth-one-theme-v4');
+      // ONE · Neural Observatory OS (Obsidian-Gold): 默认黑曜石鎏金深色；数字图书馆内保留独立明暗切换
+      const saved = localStorage.getItem('earth-one-theme-v5');
       if (saved === 'light' || saved === 'dark') return saved;
-      return 'light';
-    } catch { return 'light'; }
+      return 'dark';
+    } catch { return 'dark'; }
   });
+  const [personalOsOpen, setPersonalOsOpen] = useState(false);
   useEffect(() => {
-    const root = document.documentElement;
-    // better-motion：切换主题时先关掉所有过渡、强制样式刷新、下一帧恢复，
-    // 否则全站颜色过渡同时触发，切换会「抹」过去
-    const killTransitions = document.createElement('style');
-    killTransitions.append(document.createTextNode('*,*::before,*::after{transition:none !important}'));
-    document.head.append(killTransitions);
-    root.classList.toggle('dark', theme === 'dark');
-    root.style.colorScheme = theme;
-    void document.body.offsetHeight; // 强制同步样式刷新，让新主题在抑制期落定
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => killTransitions.remove());
-    });
-    try {
-      localStorage.setItem('earth-one-theme', theme);
-      localStorage.setItem('earth-one-theme-v4', theme);
-    } catch {}
-  }, [theme]);
+    const onOpenPersonalOs = () => setPersonalOsOpen(true);
+    window.addEventListener('one:open-personal-os', onOpenPersonalOs);
+    return () => window.removeEventListener('one:open-personal-os', onOpenPersonalOs);
+  }, []);
   const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   // 背景选择（默认黄河水墨，六种可选）：刷新后恢复上次选择
   useEffect(() => { document.documentElement.removeAttribute('data-one-bg'); try { localStorage.removeItem('one-home-bg-v1'); } catch { /* ignore */ } }, []);
@@ -328,7 +317,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   // 2026-12-11 游客藏通讯：会话是否已确认（/api/auth/me 已回包），用于游客落地通讯页时回庭院
   const [authChecked, setAuthChecked] = useState(false);
-  // 全站统一精密冷白神经中枢外观（仅图书馆布局原样不动；001/002 隐私与数据隔离保持不变）。
+  // 全站统一黑曜石鎏金神经观测中枢外观（仅数字图书馆布局与明暗主题独立不动；001/002 隐私隔离保持不变）。
   const isWifePinkTheme = false;
   useEffect(() => {
     const root = document.documentElement;
@@ -343,13 +332,20 @@ export default function App() {
       root.style.removeProperty('--one-reader-bg');
       root.style.removeProperty('--one-reader-chrome-surface');
     }
-    const effectiveDark = readerOn && readerSurface ? readerSurface.isDark : theme === 'dark';
+    const effectiveDark = readerOn && readerSurface
+      ? readerSurface.isDark
+      : (currentTab === 'library' ? theme === 'dark' : true);
+    root.classList.toggle('dark', effectiveDark);
     const bgColor = readerOn && readerSurface
       ? readerSurface.bg
-      : theme === 'dark' ? '#0B0F17' : '#FFFFFF';
+      : effectiveDark ? '#08090C' : '#FFFFFF';
     root.style.colorScheme = effectiveDark ? 'dark' : 'light';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
+    try {
+      localStorage.setItem('earth-one-theme', theme);
+      localStorage.setItem('earth-one-theme-v5', theme);
+    } catch {}
     const rootMount = document.getElementById('root');
     if (rootMount) {
       if (readerOn && readerSurface) rootMount.style.backgroundColor = bgColor;
@@ -1237,6 +1233,7 @@ export default function App() {
         collapsed={showGlobeTools ? false : true}
         onToggleCollapsed={() => setShowGlobeTools((v) => !v)}
         onOpenPrivateSpace={handleOpenPrivateSpace}
+        onOpenPersonalOs={() => setPersonalOsOpen(true)}
         hidden={!showDesktopSidebar}
         flushTop={currentTab === 'aihub' || currentTab === 'interpreter'}
         wifeNames={currentUser?.memberNumber === '00002'}
@@ -1261,6 +1258,7 @@ export default function App() {
           currentUser={currentUser}
           onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
           onOpenPrivateSpace={handleOpenPrivateSpace}
+          onOpenPersonalOs={() => setPersonalOsOpen(true)}
           onOpenSecurity={() => setIsSecurityModalOpen(true)}
           onLogout={handleLogout}
           onOpenOnboarding={() => setIsOnboardingModalOpen(true)}
@@ -1295,24 +1293,24 @@ export default function App() {
                   <img
                     src={b.senderAvatar}
                     alt={b.senderName}
-                    className="h-9 w-9 rounded-full object-cover shrink-0 border border-sky-300/30"
+                    className="h-9 w-9 rounded-full object-cover shrink-0 border border-[rgba(229,192,123,0.34)]"
                   />
                 ) : (
-                  <div className="h-9 w-9 rounded-full bg-sky-500/20 border border-sky-300/35 flex items-center justify-center shrink-0 text-sky-300">
+                  <div className="h-9 w-9 rounded-full bg-[rgba(229,192,123,0.16)] border border-[rgba(229,192,123,0.34)] flex items-center justify-center shrink-0 text-[#E5C07B]">
                     <MessageCircle className="h-4 w-4" />
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-semibold text-white">
+                    <span className="truncate text-xs font-semibold text-[#F3F4F6]">
                       {b.senderName}
                     </span>
-                    <span className="shrink-0 text-[10px] font-medium text-sky-300">
+                    <span className="shrink-0 text-[10px] font-medium text-[#E5C07B]">
                       {lang === 'zh' ? '点击回复' : 'Reply'}
                     </span>
                   </div>
                   {b.conversationName && b.conversationName !== b.senderName && (
-                    <p className="truncate text-[10.5px] text-sky-200/75">
+                    <p className="truncate text-[10.5px] text-[#F3D9A4]/75">
                       {b.conversationName}
                     </p>
                   )}
@@ -1566,7 +1564,7 @@ export default function App() {
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'账户、安全、隐私与绑定等设置已在「账户与安全」中统一管理。':'Account, security, privacy, and linking controls are managed in Account & Security.'}</p>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => setIsSecurityModalOpen(true)} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-medium cursor-pointer">Account &amp; Security</button>
+                <button onClick={() => setIsSecurityModalOpen(true)} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-[#08090C] text-sm font-semibold cursor-pointer">Account &amp; Security</button>
                 <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] text-sm font-medium cursor-pointer">{lang==='zh'?'个人资料':'Profile'}</button>
               </div>
             </div>
@@ -1578,7 +1576,7 @@ export default function App() {
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'个人主页':'Profile'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你的个人资料与位置坐标通过资料面板管理。':'Manage your profile and location from your profile sheet.'}</p>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-medium cursor-pointer">{lang==='zh'?'打开个人资料':'Open profile'}</button>
+                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-[#08090C] text-sm font-semibold cursor-pointer">{lang==='zh'?'打开个人资料':'Open profile'}</button>
                 <button onClick={() => setIsOnboardingModalOpen(true)} className="px-4 py-2.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] text-sm font-medium cursor-pointer">{lang==='zh'?'编辑个人坐标':'Edit location'}</button>
                 <button onClick={() => navigateToTab('settings')} className="px-4 py-2.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] text-sm font-medium cursor-pointer">{lang==='zh'?'设置':'Settings'}</button>
               </div>
@@ -1591,7 +1589,7 @@ export default function App() {
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'通话':'Calls'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你可以在通讯中心或右下角悬浮通信入口发起高清语音与视频通话，通话过程中不退出当前阅读或浏览页面。':'Start HD voice or video calls from Communications or the floating communication dock without leaving your current page.'}</p>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => navigateToTab('chat')} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-medium cursor-pointer">{lang==='zh'?'打开通讯中心':'Open Communications'}</button>
+                <button onClick={() => navigateToTab('chat')} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-[#08090C] text-sm font-semibold cursor-pointer">{lang==='zh'?'打开通讯中心':'Open Communications'}</button>
               </div>
             </div>
           </div>
@@ -1609,19 +1607,63 @@ export default function App() {
       {currentUser && securityModalMounted && <Suspense fallback={null}><AccountSecurityModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} currentUser={currentUser} onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }} /></Suspense>}
       {currentUser && onboardingModalMounted && <Suspense fallback={null}><OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} /></Suspense>}
 
+      {/* 个人日程与待办抽屉（从左侧极简导航或顶栏日程按钮呼出，保持主观测画面纯净） */}
+      {personalOsOpen && (
+        <div className="fixed inset-0 z-[82] flex justify-end" role="dialog" aria-modal="true" aria-label={lang === 'zh' ? '个人日程与待办' : 'Schedule & Tasks'}>
+          <div className="absolute inset-0 bg-black/70" onClick={() => setPersonalOsOpen(false)} />
+          <div className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-[var(--nh-border-strong)] bg-[#0B0D12] text-[#F3F4F6]">
+            <div className="flex items-center justify-between border-b border-[var(--nh-border)] px-5 py-4">
+              <div>
+                <h2 className="text-sm font-semibold text-[#F3F4F6]">
+                  {lang === 'ar' ? 'المهام والجدول الشخصي' : lang === 'en' ? 'Personal Schedule & Tasks' : '个人日程与待办'}
+                </h2>
+                <p className="text-[11px] text-[#A1A8B8]">
+                  {lang === 'zh' ? '任务、提醒、日历与跨模块动态 · 仅本人可见' : 'Tasks, reminders & calendar · Private to your account'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPersonalOsOpen(false)}
+                aria-label={lang === 'zh' ? '关闭日程抽屉' : 'Close drawer'}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--nh-border)] text-[#A1A8B8] hover:border-[var(--nh-border-strong)] hover:text-[#F3F4F6] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+              <Suspense fallback={<div className="py-12 text-center text-xs text-[#A1A8B8]">加载中…</div>}>
+                <PersonalOsPanel
+                  lang={lang}
+                  authenticated={Boolean(currentUser)}
+                  onSelectTab={(tab) => {
+                    setPersonalOsOpen(false);
+                    navigateToTab(tab);
+                  }}
+                  onOpenBook={(bookId) => {
+                    setPersonalOsOpen(false);
+                    setLibraryFocusBookId(bookId);
+                    navigateToTab('library');
+                  }}
+                />
+              </Suspense>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 夫妻语音通话全局弹框：任何页面原地接听/挂断，不跳 AI 中心（仅 00001/00002 显示）。
           AI 中心内的夫妻聊天卡已于 2026-12-01 下线，通话界面统一由本弹框渲染（含 AI 中心）。 */}
       {currentUser && <CoupleCallOverlay memberNumber={currentUser.memberNumber || currentUser.earthId} lang={lang} />}
 
 
       {!isSpaceExperience && (
-        <footer className="w-full border-t border-sky-400/18 bg-white/65 dark:bg-[#061122]/78 py-5 px-4 text-xs text-[var(--color-one-text-muted)]">
+        <footer className="w-full border-t border-[var(--nh-border)] bg-[#08090C]/92 py-5 px-4 text-xs text-[var(--color-one-text-muted)]">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <ParadiseBrandEmblem variant="medallion" size={24} surface={theme === 'dark' ? 'dark' : 'light'} />
-              <span className="font-semibold text-[var(--color-one-text)] tracking-[0.14em]">EARTH ONE</span>
+              <ParadiseBrandEmblem variant="medallion" size={24} surface="dark" />
+              <span className="font-semibold text-[var(--color-one-text)] tracking-[0.14em]">ONE</span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-[var(--color-one-text-muted)]"><span>{t.motto}</span><span className="flex items-center gap-1 text-sky-600 dark:text-blue-300"><ShieldCheck className="w-3.5 h-3.5" /><span>{t.locationPrivate}</span></span></div>
+            <div className="flex items-center gap-3 text-[11px] text-[var(--color-one-text-muted)]"><span>{t.motto}</span><span className="flex items-center gap-1 text-[#E5C07B]"><ShieldCheck className="w-3.5 h-3.5" /><span>{t.locationPrivate}</span></span></div>
           </div>
         </footer>
       )}

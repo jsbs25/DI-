@@ -154,6 +154,28 @@ export interface UnifiedSearchResponse {
   results: UnifiedSearchResultItem[];
 }
 
+export interface UnifiedObservatorySnapshot {
+  library: {
+    totalBooks: number;
+    latestBook: { id: string; title: string; author: string; category: string } | null;
+  };
+  ai: {
+    activeModels: number;
+    totalModels: number;
+    avgLatencyMs: number;
+    primaryModel: string | null;
+    recentTasks: AiTaskRecord[];
+  };
+  language: {
+    totalCards: number;
+    dueCards: number;
+  };
+  translation: {
+    latestTitle: string | null;
+    latestTimestamp: string | null;
+  };
+}
+
 export interface UnifiedContextSnapshot {
   authenticated: boolean;
   userId?: string;
@@ -170,6 +192,7 @@ export interface UnifiedContextSnapshot {
   recentHistory: UnifiedHistoryItem[];
   mediaState: MediaPlaybackState | null;
   activeAiTask: AiTaskRecord | null;
+  observatory?: UnifiedObservatorySnapshot;
 }
 
 export type OneCoreEventMap = {

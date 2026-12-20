@@ -175,8 +175,8 @@ export const CommandPalette: React.FC<Props> = ({
 
   return (
     <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="fixed inset-0 z-[80] flex items-start justify-center pt-[10vh] px-4 sm:px-6">
-      <div className="i2-modal-backdrop i2-fade-in absolute inset-0 bg-[rgba(33,29,23,0.38)]" onClick={() => onOpenChange(false)} />
-      <Command className="qi-card i2-glass-strong i2-scale-in relative w-full max-w-[560px] overflow-hidden rounded-xl border text-[var(--i2-text)]" shouldFilter>
+      <div className="i2-modal-backdrop i2-fade-in absolute inset-0 bg-black/72" onClick={() => onOpenChange(false)} />
+      <Command className="qi-card i2-glass-strong i2-scale-in relative w-full max-w-[560px] overflow-hidden rounded-xl border border-[var(--nh-border-strong)] text-[var(--i2-text)]" shouldFilter>
         <div className="flex items-center gap-3 border-b border-[var(--i2-separator)] px-4 py-3.5">
           <span className="dark:hidden shrink-0">
             <ParadiseBrandEmblem variant="medallion" size={24} surface="light" />

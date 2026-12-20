@@ -222,7 +222,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, onOp
             <button
               type="button"
               onClick={() => setMainTab('flashcards')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--nh-signal)] px-3 text-xs font-medium text-white transition hover:bg-[var(--nh-signal-strong)] cursor-pointer whitespace-nowrap"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--nh-signal)] px-3 text-xs font-semibold text-[#08090C] transition hover:bg-[var(--nh-signal-strong)] cursor-pointer whitespace-nowrap"
             >
               <Layers className="h-3.5 w-3.5" />
               <span>{isZh ? '开始复习' : 'Review'}</span>

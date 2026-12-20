@@ -2423,7 +2423,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   }}
                   className={`inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium transition-colors cursor-pointer ${
                     findOpen
-                      ? 'bg-[var(--color-one-accent)] text-white'
+                      ? 'bg-[var(--color-one-accent)] text-[#08090C] font-semibold'
                       : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'
                   }`}
                   title={isZh ? '在当前页面内查找文字' : 'Find in page'}
@@ -2440,7 +2440,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   }}
                   className={`inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium transition-colors cursor-pointer ${
                     activeBrowserTab?.dark
-                      ? 'bg-[var(--color-one-accent)] text-white'
+                      ? 'bg-[var(--color-one-accent)] text-[#08090C] font-semibold'
                       : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'
                   }`}
                   title={isZh ? '网页夜间模式（整页变深色，护眼）' : 'Dark mode for this page'}
@@ -3125,7 +3125,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                           onClick={() => setStartSearchMode(m.id)}
                           className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                             startSearchMode === m.id
-                              ? 'bg-[var(--color-one-accent)] text-white'
+                              ? 'bg-[var(--color-one-accent)] text-[#08090C] font-semibold'
                               : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)]'
                           }`}
                         >

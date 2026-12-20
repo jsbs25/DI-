@@ -8,6 +8,7 @@
 import type { Express, Request, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import { unifiedCoreStore, type UnifiedCoreStore, type ResearchSource, type OneModuleId } from './store.ts';
+import { getSharedOneCoreStore } from '../oneCore/store.ts';
 import { assertSafePublicUrl } from '../urlSafety.ts';
 import { searchWeb, fetchAndExtract } from '../webFetcher.ts';
 import { lookupAuthoritativeDictionary } from '../dictionaryService.ts';
@@ -137,7 +138,34 @@ export function registerUnifiedCoreRoutes(app: Express, deps: UnifiedRoutesDeps)
   // 1. Unified Context Snapshot (strictly scoped to authenticated session user)
   app.get('/api/unified/context', (req, res) => {
     const user = deps.getSessionUser(req);
+    const getOneCoreSummary = () => {
+      try {
+        const models = getSharedOneCoreStore().listModels();
+        const activeModels = models.filter((m) => m.enabled && m.tier !== 'C');
+        const avgLatency =
+          activeModels.length > 0
+            ? Math.round(
+                activeModels.reduce((acc, m) => acc + (Number(m.avgLatencyMs) || 0), 0) / activeModels.length,
+              )
+            : 0;
+        const primary = activeModels.find((m) => m.tier === 'A') || activeModels[0] || null;
+        return {
+          activeModels: activeModels.length,
+          totalModels: models.length,
+          avgLatencyMs: avgLatency,
+          primaryModel: primary ? primary.displayName || primary.id : null,
+        };
+      } catch {
+        return { activeModels: 0, totalModels: 0, avgLatencyMs: 0, primaryModel: null };
+      }
+    };
+
+    const allBooks = Array.isArray(deps.store?.books) ? deps.store.books : [];
+    const oneCoreSummary = getOneCoreSummary();
+
     if (!user || !user.id) {
+      const publicBooks = allBooks.filter((b: any) => canUserViewBook(b, undefined));
+      const sampleBook = publicBooks[0] || null;
       return res.json({
         success: true,
         context: {
@@ -155,21 +183,57 @@ export function registerUnifiedCoreRoutes(app: Express, deps: UnifiedRoutesDeps)
             upcomingEvents: 0,
             researchReports: 0,
             knowledgeLinks: 0,
-            books: Array.isArray(deps.store?.books)
-              ? deps.store.books.filter((b: any) => canUserViewBook(b, undefined)).length
-              : 0,
+            books: publicBooks.length,
           },
           recentHistory: [],
           mediaState: null,
           activeAiTask: null,
+          observatory: {
+            library: {
+              totalBooks: publicBooks.length,
+              latestBook: sampleBook
+                ? {
+                    id: String(sampleBook.id),
+                    title: String(sampleBook.title || ''),
+                    author: String(sampleBook.author || ''),
+                    category: String(sampleBook.category || ''),
+                  }
+                : null,
+            },
+            ai: {
+              ...oneCoreSummary,
+              recentTasks: [],
+            },
+            language: {
+              totalCards: Array.isArray(deps.store?.vocab) ? deps.store.vocab.length : 0,
+              dueCards: 0,
+            },
+            translation: {
+              latestTitle: null,
+              latestTimestamp: null,
+            },
+          },
         },
       });
     }
 
     const bucket = core.getBucket(user.id);
-    const visibleBooks = Array.isArray(deps.store?.books)
-      ? deps.store.books.filter((b: any) => canUserViewBook(b, user)).length
-      : 0;
+    const visibleBooksList = allBooks.filter((b: any) => canUserViewBook(b, user));
+    const userVocab = Array.isArray(deps.store?.vocab)
+      ? deps.store.vocab.filter((v: any) => !v?.userId || String(v.userId) === String(user.id))
+      : [];
+    const nowMs = Date.now();
+    const dueCards = userVocab.filter((v: any) => {
+      if (!v?.nextReviewAt) return false;
+      const t = Date.parse(String(v.nextReviewAt));
+      return Number.isFinite(t) && t <= nowMs;
+    }).length;
+    const latestHistoryBook = bucket.history.find((h) => h.module === 'library');
+    const latestBookObj =
+      (latestHistoryBook?.targetId
+        ? visibleBooksList.find((b: any) => String(b.id) === String(latestHistoryBook.targetId))
+        : null) || visibleBooksList[0] || null;
+    const latestTranslationEvent = bucket.history.find((h) => h.module === 'interpreter') || null;
 
     return res.json({
       success: true,
@@ -184,11 +248,36 @@ export function registerUnifiedCoreRoutes(app: Express, deps: UnifiedRoutesDeps)
           upcomingEvents: bucket.events.length,
           researchReports: bucket.researchReports.length,
           knowledgeLinks: bucket.knowledgeLinks.length,
-          books: visibleBooks,
+          books: visibleBooksList.length,
         },
         recentHistory: bucket.history.slice(0, 12),
         mediaState: bucket.mediaState,
         activeAiTask: bucket.aiTasks[0] || null,
+        observatory: {
+          library: {
+            totalBooks: visibleBooksList.length,
+            latestBook: latestBookObj
+              ? {
+                  id: String(latestBookObj.id),
+                  title: String(latestBookObj.title || ''),
+                  author: String(latestBookObj.author || ''),
+                  category: String(latestBookObj.category || ''),
+                }
+              : null,
+          },
+          ai: {
+            ...oneCoreSummary,
+            recentTasks: bucket.aiTasks.slice(0, 6),
+          },
+          language: {
+            totalCards: userVocab.length,
+            dueCards,
+          },
+          translation: {
+            latestTitle: latestTranslationEvent ? latestTranslationEvent.title : null,
+            latestTimestamp: latestTranslationEvent ? latestTranslationEvent.timestamp : null,
+          },
+        },
       },
     });
   });

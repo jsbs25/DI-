@@ -22,6 +22,7 @@ import {
   KeyRound,
   Crown,
   Search,
+  CalendarCheck2,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { SupportButton } from './SupportButton.tsx';
@@ -60,6 +61,7 @@ interface NavbarProps {
   onOpenKnowledge?: (nodeId: string) => void;
   onReplayIntro?: () => void;
   onOpenCommand?: () => void;
+  onOpenPersonalOs?: () => void;
 }
 
 const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
@@ -103,6 +105,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleLocationPrivacy,
   onReplayIntro,
   onOpenCommand,
+  onOpenPersonalOs,
 }) => {
   const isGardenHome = currentTab === 'globe';
   // 002 粉色范围定版：最上面顶栏（时间/温度/个人账号）不要粉色，恢复原来的颜色
@@ -307,6 +310,20 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Column 3 (Right): Clean Integrated Utilities & Profile Avatar */}
           <div className="flex shrink-0 items-center justify-self-end gap-1 sm:gap-1.5">
+            {onOpenPersonalOs && (
+              <button
+                type="button"
+                onClick={onOpenPersonalOs}
+                title={lang === 'zh' ? '个人日程与待办' : 'Schedule & Tasks'}
+                aria-label={lang === 'zh' ? '个人日程' : 'Schedule & Tasks'}
+                className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors cursor-pointer shrink-0 ${subtleBorderBtn}`}
+              >
+                <CalendarCheck2 className="h-3.5 w-3.5 text-[var(--nh-signal)] shrink-0" />
+                <span className="hidden md:inline whitespace-nowrap">
+                  {lang === 'ar' ? 'الجدول' : lang === 'en' ? 'Schedule' : '日程'}
+                </span>
+              </button>
+            )}
             {onOpenCommand && (
               <button
                 type="button"
@@ -356,7 +373,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {onToggleTheme && (
+            {onToggleTheme && currentTab === 'library' && (
               <button
                 type="button"
                 onClick={onToggleTheme}

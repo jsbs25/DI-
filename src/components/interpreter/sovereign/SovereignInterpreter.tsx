@@ -910,7 +910,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 onClick={() => handleSwitchMode(item.id)}
                 className={`min-h-[32px] px-3 sm:px-4 py-1 rounded-md text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-[var(--nh-signal)] text-white'
+                    ? 'bg-[var(--nh-signal)] text-[#08090C] font-semibold'
                     : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
                 }`}
               >
@@ -935,7 +935,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             title="耳机输出模式"
             className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
               earbudMode
-                ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-white'
+                ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-[#08090C] font-semibold'
                 : 'border-transparent text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
             }`}
           >
