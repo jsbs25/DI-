@@ -30,6 +30,7 @@ import {
   type DossierModuleSelection,
   type PublicationDossier,
   type SovereignCaptionItem,
+  type SovereignLiveReference,
 } from './types.ts';
 import { oneToast } from '../../ui/interactions.tsx';
 
@@ -40,6 +41,7 @@ interface SovereignDossierModalProps {
   sceneType: 'classroom' | 'meeting' | 'call' | 'realtime';
   defaultTitle: string;
   segments: SovereignCaptionItem[];
+  references: SovereignLiveReference[];
   isDark: boolean;
 }
 
@@ -160,6 +162,7 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
   sceneType,
   defaultTitle,
   segments,
+  references,
   isDark,
 }) => {
   const [title, setTitle] = useState(defaultTitle);
@@ -205,6 +208,7 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
             customTitle: title.trim() || undefined,
             sceneType,
             forceRegenerate,
+            referenceSources: references,
             fallbackSegments: segments.map((s) => ({
               id: s.id,
               direction: s.direction,
@@ -240,7 +244,7 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
     setExportingPdf(true);
     setErrorMsg(null);
     try {
-      const res = await downloadSovereignPdf(sessionId, modules, title.trim() || dossier?.title, false);
+      const res = await downloadSovereignPdf(sessionId, modules, title.trim() || dossier?.title, false, references);
       oneToast(`出版级 PDF 已下载（共 ${res.pageCount} 页）`);
     } catch (err: any) {
       const msg = String(err?.message || 'PDF 生成失败');
