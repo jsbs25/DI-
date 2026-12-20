@@ -167,7 +167,7 @@ async function runAutonomousTurn(force = false): Promise<void> {
     }
     const history = rows.reverse().map((m) => ({
       role: (m.provider === 'human' ? 'user' : 'assistant') as 'user' | 'assistant',
-      content: (m.provider === 'human' ? '[站长发言]' : '[此前发言 · ' + m.model_id + ']') + '\\n' + m.content,
+      content: (m.provider === 'human' ? '[站长发言]' : '[此前发言 · ' + m.model_id + ']') + '\n' + m.content,
     }));
     const discussionPrompt = history.length
       ? '这是你们此前真实发生的讨论记录。请自主决定下一步：可以回应某个观点、提出不同意见、开启任何你认为值得探索的新问题，或者提出暂停/结束当前讨论。不要为了延续而重复，不要假装拥有未发生的经历。请直接给出你此刻真正要贡献的内容；如果没有值得说的内容，明确输出 [PASS]。\n\n最近讨论：\n' + history.map((m) => m.content).join('\n\n')
