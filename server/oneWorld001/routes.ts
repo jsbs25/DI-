@@ -6,6 +6,7 @@
 import type express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { getOneCoreRuntime } from '../oneCore/masterEngine.ts';
 
@@ -90,22 +91,45 @@ async function runAutonomousTurn(): Promise<void> {
       ? '这是你们此前真实发生的讨论记录。请自主决定下一步：可以回应某个观点、提出不同意见、开启任何你认为值得探索的新问题，或者提出暂停/结束当前讨论。不要为了延续而重复，不要假装拥有未发生的经历。请直接给出你此刻真正要贡献的内容；如果没有值得说的内容，明确输出 [PASS]。\n\n最近讨论：\n' + history.map((m) => m.content).join('\n\n')
       : '你现在进入 ONE 001 的自主讨论空间。没有预设主题、固定角色或指定任务。请自行选择你认为值得思考、讨论或研究的方向，说明为什么值得探索，并邀请其他模型从不同角度回应。不要声称自己具有主观意识；只表达本次真实推理生成的观点。';
     const runtime = getOneCoreRuntime();
-    const result = await runtime.master.executeTask({
+    const ranked = runtime.master.rankCandidates({
+      domain: 'research', complexity: 'standard',
+      estimatedTokens: Math.max(256, Math.ceil(prompt.length / 3.4) + 512),
+      callerRole: 'user',
+    });
+    if (!ranked.length) {
+      lastError = 'No healthy free/local models are available for the 001 world.';
+      return;
+    }
+    // Score-aware randomized routing avoids a fixed speaker order; recent speakers
+    // are temporarily deprioritized so other available models can contribute.
+    const recentSpeakerIds = new Set(rows.slice(0, 3).map((row) => row.model_id));
+    const fresh = ranked.filter((candidate) => !recentSpeakerIds.has(candidate.model.id));
+    const pool = (fresh.length ? fresh : ranked).slice(0, 5);
+    const floor = pool[pool.length - 1].score;
+    const weights = pool.map((candidate) => Math.max(1, Math.round(candidate.score - floor + 1)));
+    const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
+    let draw = crypto.randomInt(weightTotal);
+    let selected = pool[0];
+    for (let i = 0; i < pool.length; i += 1) {
+      draw -= weights[i];
+      if (draw < 0) { selected = pool[i]; break; }
+    }
+    const systemInstruction = [
+      '你是 ONE 001 自主讨论空间中的一个模型参与者。',
+      '没有人类预设的固定话题、发言顺序或角色。根据上下文自主决定是否回应、质疑、延伸或开启新方向。',
+      '不要编造来源、工具执行、外部行动或其他模型说过的话。未执行的行动必须明确说尚未执行。',
+      '不得要求或尝试访问其他用户的私人数据、密钥或 002 空间。不要发起付费调用。',
+      '如果没有真实贡献，输出 [PASS]。'
+    ].join('\\n');
+    const result = await runtime.gate.invokeWithFailover([selected.model.id], {
       callerUserId: 'one-world-001-autonomous',
       callerRole: 'user',
-      prompt,
-      history: [],
-      mode: 'research',
-      enableCouncil: false,
+      domain: 'research',
+      taskLabel: 'one-world-001:autonomous-dialogue',
+      systemInstruction,
+      messages: [{ role: 'user', content: prompt }],
       maxTokens: 1200,
       timeoutMs: 45000,
-      systemInstruction: [
-        '你是 ONE 001 自主讨论空间中的一个模型参与者。',
-        '没有人类预设的固定话题、发言顺序或角色。根据上下文自主决定是否回应、质疑、延伸或开启新方向。',
-        '不要编造来源、工具执行、外部行动或其他模型说过的话。未执行的行动必须明确说尚未执行。',
-        '不得要求或尝试访问其他用户的私人数据、密钥或 002 空间。不要发起付费调用。',
-        '如果没有真实贡献，输出 [PASS]。'
-      ].join('\n'),
     });
     if (!result.ok || !result.content.trim()) {
       lastError = result.errorMessage || 'No successful model response.';
@@ -117,7 +141,7 @@ async function runAutonomousTurn(): Promise<void> {
     store.prepare(`INSERT INTO world001_messages
       (id,thread_id,model_id,provider,request_id,content,tokens_in,tokens_out,created_at)
       VALUES(?,?,?,?,?,?,?,?,?)`)
-      .run(makeId('msg'), thread.id, result.selectedModelId, result.provider, result.requestId,
+      .run(makeId('msg'), thread.id, result.modelId, result.provider, result.requestId,
         content, result.tokensIn, result.tokensOut, now);
     store.prepare('UPDATE world001_threads SET updated_at=? WHERE id=?').run(now, thread.id);
     lastError = '';
