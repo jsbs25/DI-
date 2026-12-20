@@ -55,6 +55,7 @@ import {
   isRtlCode,
   sovereignInterpreterFetch,
   type ClassroomSubMode,
+  type LiveKnowledgeRelation,
   type LiveOutlinePoint,
   type SovereignCaptionItem,
   type SovereignCoreMode,
@@ -178,6 +179,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const [activeSpeakerRole, setActiveSpeakerRole] = useState<SpeakerRoleKey>('teacher');
   const [topicHint, setTopicHint] = useState<string>('');
   const [outlinePoints, setOutlinePoints] = useState<LiveOutlinePoint[]>([]);
+  const [knowledgeRelations, setKnowledgeRelations] = useState<LiveKnowledgeRelation[]>([]);
   const [rollingSummary, setRollingSummary] = useState<string>('');
   const [evolvingOutline, setEvolvingOutline] = useState<boolean>(false);
   const [glossary, setGlossary] = useState<UserGlossaryItem[]>([]);
@@ -346,6 +348,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             topicTitle: string;
             rollingSummary: string;
             outlinePoints: LiveOutlinePoint[];
+            relations?: LiveKnowledgeRelation[];
             discoveredTerms: Array<{ source: string; target: string; note?: string }>;
           };
         }>('/api/interpreter/sovereign/evolve-context', {
@@ -366,6 +369,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         });
         if (res?.evolved) {
           if (res.evolved.rollingSummary) setRollingSummary(res.evolved.rollingSummary);
+          if (Array.isArray(res.evolved.relations)) setKnowledgeRelations(res.evolved.relations);
           if (res.evolved.outlinePoints?.length) {
             const anchoredPoints = res.evolved.outlinePoints.map((point) => {
               const match = String(point.timeLabel || '').match(/(\\d{1,3}):(\\d{2})/);
@@ -1041,6 +1045,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     setSegments([]);
     setLivePartial(null);
     setOutlinePoints([]);
+    setKnowledgeRelations([]);
     setRollingSummary('');
     setLiveReferences([]);
     setReferenceScanStatus('idle');
@@ -1417,6 +1422,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           onBookmarkSegment={handleBookmarkSegment}
           onSpeakSegment={handleSpeakSegment}
           outlinePoints={outlinePoints}
+          knowledgeRelations={knowledgeRelations}
           rollingSummary={rollingSummary}
           glossary={glossary}
           onAddGlossaryTerm={handleAddGlossaryTerm}
