@@ -429,8 +429,7 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
                         type="button"
                         onClick={() => {
                           const nodes = Array.from(document.querySelectorAll('[data-segment-anchor][data-track="translation"]'));
-                          const point = outlinePoints.find((item) => item.timeLabel === section.timeLabel || item.heading === section.heading);
-                          const target = nodes.find((node) => (node.getAttribute('data-segment-ids') || '').split('|').includes(String(point?.segmentId || '')));
+                          const target = nodes.find((node) => (node.getAttribute('data-segment-ids') || '').split('|').includes(String(section.segmentId || '')));
                           target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                         }}
                         className="text-left text-[10px] font-semibold text-white/75 hover:text-[#FF704D]"
