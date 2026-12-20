@@ -1422,7 +1422,6 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           onBookmarkSegment={handleBookmarkSegment}
           onSpeakSegment={handleSpeakSegment}
           outlinePoints={outlinePoints}
-          knowledgeRelations={knowledgeRelations}
           rollingSummary={rollingSummary}
           glossary={glossary}
           onAddGlossaryTerm={handleAddGlossaryTerm}
