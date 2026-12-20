@@ -5,10 +5,9 @@ import {
   Check,
   Copy,
   Download,
-  Printer,
   Highlighter,
   Search,
-  Cpu,
+  Sparkles,
   StickyNote,
   Trash2,
   X,
@@ -16,16 +15,6 @@ import {
 import type { Book, BookAnnotation } from '../../../types/index.ts';
 import { BookCover } from './BookCover.tsx';
 import { formatRelativeDate, isBookRtl, type LibraryLocale } from './libraryTypes.ts';
-
-
-function escapeHtmlForPrint(text: string): string {
-  return String(text || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 export interface HydratedLibraryNote {
   annotation: BookAnnotation;
@@ -214,60 +203,6 @@ export const LibraryNotesHub: React.FC<LibraryNotesHubProps> = ({
     window.setTimeout(() => setExportedToast(false), 2200);
   };
 
-
-  const handlePrintKnowledgeCards = () => {
-    const targetEntries = filtered.length > 0 ? filtered : entries;
-    if (targetEntries.length === 0) return;
-    const cardsHtml = targetEntries
-      .map(({ annotation: ann, book }) => {
-        const bTitle = book?.title || ann.citation?.title || (isEn ? 'Untitled' : '未命名书籍');
-        const tag =
-          ann.kind === 'bookmark'
-            ? isEn ? 'BOOKMARK' : '书签'
-            : ann.aiExplanation
-              ? isEn ? 'AI INSIGHT' : 'AI 精讲'
-              : ann.note
-                ? isEn ? 'NOTE' : '批注'
-                : isEn ? 'EXCERPT' : '划线';
-        return `<article class="card">
-          <div class="meta">${escapeHtmlForPrint(tag)} · ${escapeHtmlForPrint(bTitle)}</div>
-          ${ann.selectedText?.trim() ? `<blockquote class="quote">${escapeHtmlForPrint(ann.selectedText.trim())}</blockquote>` : ''}
-          ${ann.note?.trim() ? `<p class="body"><strong>${isEn ? 'Note:' : '批注：'}</strong> ${escapeHtmlForPrint(ann.note.trim())}</p>` : ''}
-          ${ann.aiExplanation?.trim() ? `<p class="sub">${escapeHtmlForPrint(ann.aiExplanation.trim())}</p>` : ''}
-        </article>`;
-      })
-      .join('');
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8" /><title>Knowledge Cards</title><style>
-      body { font-family: Georgia, "Noto Serif SC", serif; background: #F7F4EE; color: #1C1B18; margin: 1.5rem; }
-      h1 { font-size: 1.4rem; margin: 0 0 1rem; border-bottom: 1.5px solid #1C1B18; padding-bottom: 0.5rem; }
-      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.9rem; }
-      .card { background: #fff; border: 1px solid #DED9CE; border-radius: 10px; padding: 0.9rem; break-inside: avoid; }
-      .meta { font-family: system-ui, sans-serif; font-size: 0.7rem; letter-spacing: 0.06em; color: #7C5C2B; margin-bottom: 0.45rem; }
-      .quote { margin: 0 0 0.55rem; padding-left: 0.65rem; border-left: 3px solid #B7791F; font-size: 0.95rem; line-height: 1.6; }
-      .body, .sub { margin: 0.3rem 0; font-size: 0.85rem; line-height: 1.5; }
-      .sub { color: #5C5852; }
-      @media print { body { background: #fff; margin: 0.4in; } }
-    </style></head><body><h1>${escapeHtmlForPrint(isEn ? 'Knowledge Cards' : isAr ? 'بطاقات المعرفة' : '知识卡片集')} (${targetEntries.length})</h1><main class="grid">${cardsHtml}</main></body></html>`;
-    const iframe = document.createElement('iframe');
-    iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
-    iframe.style.border = '0';
-    iframe.srcdoc = html;
-    document.body.appendChild(iframe);
-    iframe.onload = () => {
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      } catch {}
-      window.setTimeout(() => {
-        try { document.body.removeChild(iframe); } catch {}
-      }, 2000);
-    };
-  };
-
   const handleCopyEntry = (ann: BookAnnotation, book?: Book) => {
     const parts: string[] = [];
     if (ann.selectedText?.trim()) parts.push(`“${ann.selectedText.trim()}”`);
@@ -305,16 +240,6 @@ export const LibraryNotesHub: React.FC<LibraryNotesHubProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          disabled={entries.length === 0}
-          onClick={handlePrintKnowledgeCards}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-medium border border-black/[0.12] dark:border-white/[0.14] text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] disabled:opacity-40 transition-colors"
-        >
-          <Printer className="w-4 h-4" />
-          <span>{isEn ? 'Knowledge Cards' : isAr ? 'بطاقات المعرفة' : '知识卡片打印'}</span>
-        </button>
         <button
           type="button"
           disabled={entries.length === 0}
@@ -328,7 +253,6 @@ export const LibraryNotesHub: React.FC<LibraryNotesHubProps> = ({
               : isEn ? 'Export Markdown' : isAr ? 'تصدير Markdown' : '导出 Markdown'}
           </span>
         </button>
-        </div>
       </div>
 
       {/* Search + Kind Filter Bar */}
@@ -444,13 +368,13 @@ export const LibraryNotesHub: React.FC<LibraryNotesHubProps> = ({
             return (
               <article
                 key={`${ann.bookId}:${ann.id}`}
-                className="group rounded-lg bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] p-4 flex flex-col gap-3 hover:border-[var(--i2-seal)]/40 transition-colors"
+                className="group rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] p-4 flex flex-col gap-3 hover:border-[var(--i2-seal)]/40 transition-colors"
               >
                 {/* Book & Type Header */}
                 <div className="flex items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
                     {resolvedBook ? (
-                      <div className="w-7 h-10 shrink-0 overflow-hidden rounded">
+                      <div className="w-7 h-10 shrink-0 overflow-hidden rounded shadow-xs">
                         <BookCover
                           src={resolvedBook.coverImage}
                           title={resolvedBook.title}
@@ -479,7 +403,7 @@ export const LibraryNotesHub: React.FC<LibraryNotesHubProps> = ({
                           {ann.kind === 'bookmark' ? (
                             <Bookmark className="w-3 h-3" />
                           ) : ann.aiExplanation ? (
-                            <Cpu className="w-3 h-3 text-[#9B5B2E]" />
+                            <Sparkles className="w-3 h-3 text-[#9B5B2E]" />
                           ) : ann.note ? (
                             <StickyNote className="w-3 h-3" />
                           ) : (
@@ -549,7 +473,7 @@ export const LibraryNotesHub: React.FC<LibraryNotesHubProps> = ({
                 {ann.aiExplanation?.trim() && (
                   <div className="text-[12.5px] leading-relaxed text-[var(--i2-text-secondary)] border border-[var(--i2-border)] rounded-xl px-3 py-2 bg-[var(--i2-surface)]">
                     <div className="flex items-center gap-1 text-[11px] font-medium text-[#9B5B2E] mb-1">
-                      <Cpu className="w-3 h-3" />
+                      <Sparkles className="w-3 h-3" />
                       <span>{isEn ? 'AI Reading Companion' : 'AI 伴读精讲'}</span>
                     </div>
                     <p className="line-clamp-4 whitespace-pre-wrap">{ann.aiExplanation.trim()}</p>

@@ -53,9 +53,9 @@ export function BrowserFrame({
   return (
     <section
       aria-label="ONE BROWSER — JUPITER"
-      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl sm:rounded-xl border border-[var(--i2-border)] i2-glass-strong ring-1 ring-[var(--i2-border)]"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px] sm:rounded-[24px] border border-[var(--i2-border)] i2-glass-strong shadow-[var(--i2-shadow-lg)] ring-1 ring-[var(--i2-border)]"
     >
-      <header className="flex shrink-0 items-center gap-2 border-b border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3 pt-2 sm:gap-3 sm:px-4">
+      <header className="flex shrink-0 items-center gap-2 border-b border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3 pt-2 sm:gap-3 sm:px-4 backdrop-blur-xl">
         <div aria-hidden="true" className="hidden shrink-0 items-center gap-1.5 pl-0.5 sm:flex" title="ONE BROWSER">
           <span className="h-2.5 w-2.5 rounded-full bg-[var(--i2-border-strong)]" />
           <span className="h-2.5 w-2.5 rounded-full bg-[var(--i2-border)]" />
@@ -92,7 +92,7 @@ export function BrowserFrame({
                 }}
                 className={`group flex min-w-[120px] max-w-[240px] shrink-0 items-center rounded-t-2xl border border-b-0 px-2 py-2 transition-[background-color,border-color,color,box-shadow] duration-150 sm:min-w-[150px] sm:px-3 ${
                   selected
-                    ? 'border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] '
+                    ? 'border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] shadow-[var(--i2-shadow-xs)]'
                     : 'border-transparent bg-transparent text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
                 }`}
               >
@@ -160,7 +160,7 @@ export function BrowserFrame({
                 title="返回 3D 宇宙深空"
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand-hover)] hover:border-[var(--i2-brand)] text-[11px] font-medium transition cursor-pointer"
               >
-                <Orbit className="h-3.5 w-3.5 text-blue-400" />
+                <Orbit className="h-3.5 w-3.5 text-cyan-400" />
                 <span className="hidden sm:inline">返回宇宙</span>
               </button>
             )}

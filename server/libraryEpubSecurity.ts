@@ -12,9 +12,12 @@ export class EpubArchiveError extends Error {
 }
 
 const ALLOWED_EPUB_HOSTS = [
-  'gutenberg.org', 'archive.org', 'openlibrary.org',
+  'gutenberg.org', 'gutendex.com', 'archive.org', 'openlibrary.org',
   'wikisource.org', 'wikimedia.org', 'wikibooks.org',
   'standardebooks.org', 'feedbooks.com',
+  'doabooks.org', 'directory.doabooks.org',
+  'oapen.org', 'library.oapen.org',
+  'hindawi.org', 'downloads.hindawi.org',
 ];
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
@@ -41,6 +44,7 @@ const REUSABLE_RIGHTS = new Set(['PUBLIC_DOMAIN', 'OPEN_LICENSE']);
 // connector → 该来源可授权的 EPUB 主机（与 ALLOWED_EPUB_HOSTS 的子集对应，逐来源收紧）。
 const CONNECTOR_EPUB_HOSTS: Record<string, string[]> = {
   gutenberg: ['gutenberg.org'],
+  gutendex: ['gutenberg.org', 'gutendex.com'],
   archive: ['archive.org'],
   openlibrary: ['openlibrary.org', 'archive.org'],
   wikisource: ['wikisource.org', 'wikimedia.org'],
@@ -48,6 +52,9 @@ const CONNECTOR_EPUB_HOSTS: Record<string, string[]> = {
   wikibooks: ['wikibooks.org', 'wikimedia.org'],
   standardebooks: ['standardebooks.org'],
   feedbooks: ['feedbooks.com'],
+  doab: ['doabooks.org', 'directory.doabooks.org'],
+  oapen: ['oapen.org', 'library.oapen.org'],
+  hindawi: ['hindawi.org', 'downloads.hindawi.org'],
 };
 
 /** Return only a stored EPUB URL backed by an explicitly reusable connector record. */

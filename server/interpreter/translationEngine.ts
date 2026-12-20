@@ -27,7 +27,6 @@ import {
   retranslateChineseOnly,
   sanitizeChineseOutput,
 } from './transcriptClean.ts';
-import { normalizeChineseScript, toSimplifiedChinese } from './chineseScript.ts';
 import { detectSpokenLanguage, resolveBidirectionalRoute } from './languageDetector.ts';
 
 export type InterpreterTone = 'natural' | 'formal' | 'casual';
@@ -89,6 +88,23 @@ async function guardChineseTarget(
 function isUsableSecret(val: string | undefined): boolean {
   const s = String(val || '').trim();
   return s.length >= 12 && !/^(MY_|YOUR_|TEST|PLACEHOLDER|NONE|NULL|XXX|CHANGEME)/i.test(s);
+}
+
+function withPromiseTimeout<T>(promise: Promise<T>, ms: number, label = 'timeout'): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} (${ms}ms)`)), ms);
+    promise.then(
+      (val) => {
+        if (timer) clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        if (timer) clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
 }
 
 export function getInterpreterProviderAvailability(): ProviderAvailability {
@@ -245,8 +261,7 @@ async function translateViaFreeGoogleRace(
   target: string,
 ): Promise<{ translatedText: string; detectedSourceLanguage: string; provider: string } | null> {
   const q = encodeURIComponent(text);
-  const sl = source === 'auto' ? 'auto' : source === 'zh' ? 'zh-CN' : source;
-  const tl = target === 'zh' ? 'zh-CN' : target;
+  const sl = source === 'auto' ? 'auto' : source;
   const lanes: Array<{ client: string; label: string }> = [
     { client: 'gtx', label: 'Google 免费竞速 (gtx)' },
     { client: 'dict-chrome-ex', label: 'Google 免费竞速 (dict-chrome-ex)' },
@@ -254,7 +269,7 @@ async function translateViaFreeGoogleRace(
   const attempts = lanes.map(async ({ client, label }) => {
     try {
       const res = await fetch(
-        `https://translate.googleapis.com/translate_a/single?client=${client}&sl=${sl}&tl=${tl}&dt=t&q=${q}`,
+        `https://translate.googleapis.com/translate_a/single?client=${client}&sl=${sl}&tl=${target}&dt=t&q=${q}`,
         { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(2500) },
       );
       if (!res.ok) return null;
@@ -361,21 +376,30 @@ export async function translateTextUniversal(opts: {
     `Return ONLY valid JSON: {"detectedSourceLanguage":"<iso-639-1>","translatedText":"<idiomatic translation>"}`,
   ].join(' ');
 
-  // 0. 翻译前先理清说话人到底想说什么（2026-12-12 追加定版）：
-  //    规则纠错每句都跑；可疑（规则改过或含同音混淆词）时再跑免费 AI 纠错。
-  //    原始 ASR 文本不动，纠正后的文本只用于翻译。
-  const cleaned = await cleanTranscriptForTranslation(cleanText, source, {
-    allowAi: !opts.skipAiClean,
-  });
-  const textToTranslate = cleaned.text;
+  // 0. 翻译前先做 0ms 规则清理（不再串行阻塞等待 AI 纠错 4.5s+，防止打字/字幕超时挂死）。
+  //    AI 精校在会话结束后异步运行，实时翻译优先保证 0.4–1.5s 首字响应。
+  const cleanedRule = cleanTranscriptRules(cleanText, source);
+  const textToTranslate = cleanedRule.text || cleanText;
 
-  // 1. Google Gemini ultra-low-latency direct translation (gemini-3.5-flash-lite MINIMAL ~350ms -> gemini-4-hydrogen LOW)
-  const ai = getInterpreterGeminiClient();
-  if (ai) {
-    const modelCandidates: ReadonlyArray<'gemini-4-hydrogen' | 'gemini-3.5-flash-lite'> = opts.skipAiClean ? ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] : ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
-    for (const modelName of modelCandidates) {
-      try {
-        const resp = await ai.models.generateContent({
+  // 1. 双通道极速竞速：Gemini 极速模型（带严格超时）与免费无钥匙双通道并行竞速。
+  //    Gemini 健康时优先胜出以保证上下文与方言质量；若上游限流/超时/慢响应，
+  //    免费竞速通道会在 1–2s 内立即接管，彻底根治 10s+ 挂死。
+  type RaceHit = {
+    translatedText: string;
+    detectedSourceLanguage: string;
+    provider: string;
+    priority: number;
+  };
+
+  const tryGeminiModel = async (
+    modelName: 'gemini-3.5-flash-lite' | 'gemini-4-hydrogen',
+    timeoutMs: number,
+  ): Promise<RaceHit | null> => {
+    const ai = getInterpreterGeminiClient();
+    if (!ai) return null;
+    try {
+      const resp = await withPromiseTimeout(
+        ai.models.generateContent({
           model: modelName,
           contents: opts.contextHint
             ? `Context: ${opts.contextHint.slice(0, 1400)}\nUtterance: ${textToTranslate}`
@@ -395,42 +419,90 @@ export async function translateTextUniversal(opts: {
               required: ['detectedSourceLanguage', 'translatedText'],
             },
           },
-        });
-        const raw = (resp.text || '').trim();
-        const parsed = JSON.parse(raw);
-        if (parsed?.translatedText) {
-          const guarded = await guardChineseTarget(String(parsed.translatedText).trim(), target, textToTranslate, source);
-          if (!guarded.ok) continue;
+        }),
+        timeoutMs,
+        `gemini:${modelName}`,
+      );
+      const raw = (resp.text || '').trim();
+      const parsed = JSON.parse(raw);
+      if (parsed?.translatedText) {
+        const guarded = await guardChineseTarget(String(parsed.translatedText).trim(), target, textToTranslate, source);
+        if (guarded.ok && guarded.text) {
           return {
-            ok: true,
             translatedText: guarded.text,
             detectedSourceLanguage: normalizeLangCode(parsed.detectedSourceLanguage || source),
             provider: `Google ${modelName}`,
-            latencyMs: Date.now() - started,
+            priority: 1,
           };
         }
-      } catch {
-        // try next model or fall through to unified router
       }
+    } catch {
+      // fall through cleanly
     }
+    return null;
+  };
+
+  const tryFreeLane = async (): Promise<RaceHit | null> => {
+    const freeWinner = await withPromiseTimeout(
+      translateViaFreeGoogleRace(textToTranslate, source, target),
+      3200,
+      'free-google-race',
+    ).catch(() => null);
+    if (!freeWinner) return null;
+    const guarded = await guardChineseTarget(freeWinner.translatedText, target, textToTranslate, source);
+    if (!guarded.ok || !guarded.text) return null;
+    return {
+      translatedText: guarded.text,
+      detectedSourceLanguage: freeWinner.detectedSourceLanguage,
+      provider: guarded.retranslated ? `${freeWinner.provider} + 中文重翻` : freeWinner.provider,
+      priority: 2,
+    };
+  };
+
+  const hasGemini = Boolean(getInterpreterGeminiClient());
+  const geminiFastPromise = hasGemini
+    ? tryGeminiModel('gemini-3.5-flash-lite', 3800)
+    : Promise.resolve<RaceHit | null>(null);
+  // 稍微错峰 120ms 启动免费通道：Gemini 极快时直接用高质量 AI 译文，否则无缝竞速接管
+  const freeDelayedPromise = new Promise<RaceHit | null>((resolve) => {
+    const delay = hasGemini ? 120 : 0;
+    const t = setTimeout(() => {
+      void tryFreeLane().then(resolve);
+    }, delay);
+    if (typeof (t as any).unref === 'function') (t as any).unref();
+  });
+
+  const primaryWinner = await Promise.race([
+    geminiFastPromise.then((v) => v ?? new Promise<never>(() => {})),
+    freeDelayedPromise.then((v) => v ?? new Promise<never>(() => {})),
+    Promise.allSettled([geminiFastPromise, freeDelayedPromise]).then((results) => {
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value) return r.value;
+      }
+      return null;
+    }),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+  ]);
+
+  if (primaryWinner) {
+    return {
+      ok: true,
+      translatedText: primaryWinner.translatedText,
+      detectedSourceLanguage: primaryWinner.detectedSourceLanguage,
+      provider: primaryWinner.provider,
+      latencyMs: Date.now() - started,
+    };
   }
 
-  // 0. 免费无钥匙双通道竞速做主路（gtx + dict-chrome-ex 并行，先出者胜；单路实测约 1.3–1.9 秒，
-  //    预算给到 2500ms 让两路都有公平胜出机会；超时/失败即落到 Gemini 质量路兜底）。
-  const freeWinner = await Promise.race([
-    translateViaFreeGoogleRace(textToTranslate, source, target),
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
-  ]);
-  if (freeWinner) {
-    const guarded = await guardChineseTarget(freeWinner.translatedText, target, textToTranslate, source);
-    if (!guarded.ok) {
-      // 整段翻错语种且重翻失败：不返回错语种译文，落到下一路
-    } else {
+  // Secondary Gemini quality lane (bounded 3.5s) if neither fast lane returned in time
+  if (hasGemini && !opts.skipAiClean) {
+    const hydrogenHit = await tryGeminiModel('gemini-4-hydrogen', 3500);
+    if (hydrogenHit) {
       return {
         ok: true,
-        translatedText: guarded.text,
-        detectedSourceLanguage: freeWinner.detectedSourceLanguage,
-        provider: guarded.retranslated ? `${freeWinner.provider} + 中文重翻` : freeWinner.provider,
+        translatedText: hydrogenHit.translatedText,
+        detectedSourceLanguage: hydrogenHit.detectedSourceLanguage,
+        provider: hydrogenHit.provider,
         latencyMs: Date.now() - started,
       };
     }
@@ -484,7 +556,7 @@ export async function translateTextUniversal(opts: {
     }
   }
 
-  // 3. LibreTranslate (optional self-hosted secondary)
+  // 3. LibreTranslate (optional self-hosted secondary, tight 3.5s timeout)
   const libreUrl = (process.env.LIBRETRANSLATE_URL || '').trim().replace(/\/+$/, '');
   if (libreUrl) {
     try {
@@ -498,7 +570,7 @@ export async function translateTextUniversal(opts: {
           format: 'text',
           api_key: process.env.LIBRETRANSLATE_API_KEY || undefined,
         }),
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(3500),
       });
       if (res.ok) {
         const data: any = await res.json();
@@ -520,24 +592,28 @@ export async function translateTextUniversal(opts: {
     }
   }
 
-  // 4. Unified One AI Router fallback (free tier / multi-provider)
+  // 4. Unified One AI Router fallback (free tier / multi-provider, bounded 4.5s timeout)
   try {
-    const routed = await oneAiRouter.executeUnifiedTurn({
-      requestId: `interp_tr_${Date.now().toString(36)}`,
-      subjectKey: 'system:interpreter-translate',
-      userTier: 'admin',
-      prompt: textToTranslate,
-      messages: [
-        { role: 'system', content: sysInstruction },
-        { role: 'user', content: textToTranslate },
-      ],
-      mode: 'fast',
-      maxTokens: 768,
-      reasoningEffort: 'none',
-      requiresStructuredOutput: true,
-      stream: false,
-      preferFastest: true,
-    });
+    const routed = await withPromiseTimeout(
+      oneAiRouter.executeUnifiedTurn({
+        requestId: `interp_tr_${Date.now().toString(36)}`,
+        subjectKey: 'system:interpreter-translate',
+        userTier: 'admin',
+        prompt: textToTranslate,
+        messages: [
+          { role: 'system', content: sysInstruction },
+          { role: 'user', content: textToTranslate },
+        ],
+        mode: 'fast',
+        maxTokens: 768,
+        reasoningEffort: 'none',
+        requiresStructuredOutput: true,
+        stream: false,
+        preferFastest: true,
+      }),
+      4500,
+      'one-ai-router-translate',
+    );
     if (routed.success && routed.content.trim()) {
       const raw = routed.content.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
       const match = raw.match(/\{[\s\S]*\}/);
@@ -586,42 +662,6 @@ export async function translateTextUniversal(opts: {
     };
   }
 
-  // 5. Zero-key live public translation fallback (Google Translate -> MyMemory)
-  try {
-    const sl = source && source !== "auto" ? source : "auto";
-    const tl = target === "zh" ? "zh-CN" : (target || "en");
-    const gUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + encodeURIComponent(sl) + "&tl=" + encodeURIComponent(tl) + "&dt=t&q=" + encodeURIComponent(textToTranslate.slice(0, 3000));
-    const gRes = await fetch(gUrl, { signal: AbortSignal.timeout(7000), headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" } });
-    if (gRes.ok) {
-      const gData: any = await gRes.json();
-      if (Array.isArray(gData) && Array.isArray(gData[0])) {
-        const joined = gData[0].map((seg: any) => (Array.isArray(seg) && typeof seg[0] === "string" ? seg[0] : "")).join("").trim();
-        if (joined) {
-          const guarded = await guardChineseTarget(joined, target, textToTranslate, source);
-          if (guarded.ok) {
-            return { ok: true, translatedText: guarded.text, detectedSourceLanguage: normalizeLangCode(String(gData[2] || source)), provider: "Google Public MT", latencyMs: Date.now() - started };
-          }
-        }
-      }
-    }
-  } catch { /* try MyMemory */ }
-  try {
-    const slGuess = source && source !== "auto" ? source : (/[\u0600-\u06FF]/.test(textToTranslate) ? "ar" : /[\u3040-\u30FF]/.test(textToTranslate) ? "ja" : /[\u4E00-\u9FFF]/.test(textToTranslate) ? "zh-CN" : "en");
-    const tlMm = target === "zh" ? "zh-CN" : (target || "en");
-    if (slGuess.toLowerCase() !== tlMm.toLowerCase()) {
-      const mmRes = await fetch("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(textToTranslate.slice(0, 500)) + "&langpair=" + encodeURIComponent(slGuess + "|" + tlMm), { signal: AbortSignal.timeout(7000) });
-      if (mmRes.ok) {
-        const mmData: any = await mmRes.json();
-        const t = typeof mmData?.responseData?.translatedText === "string" ? mmData.responseData.translatedText.trim() : "";
-        if (t && !/MYMEMORY WARNING/i.test(t)) {
-          const guarded = await guardChineseTarget(t, target, textToTranslate, source);
-          if (guarded.ok) {
-            return { ok: true, translatedText: guarded.text, detectedSourceLanguage: normalizeLangCode(slGuess), provider: "MyMemory", latencyMs: Date.now() - started };
-          }
-        }
-      }
-    }
-  } catch { /* fall through */ }
   return {
     ok: false,
     translatedText: '',
@@ -636,9 +676,6 @@ export async function translateTextUniversal(opts: {
  * Generates real WAV speech audio for fallback playback or segment replay via Gemini 3.8 Flash Lite TTS
  * (or OpenAI /v1/audio/speech if configured).
  */
-/** Canonical locked neural voice shared across Gemini Live & TTS so voice timbre NEVER shifts mid-session. */
-export const LOCKED_INTERPRETER_VOICE = 'Kore';
-
 export async function synthesizeInterpreterSpeech(opts: {
   text: string;
   targetLanguage: string;
@@ -646,17 +683,12 @@ export async function synthesizeInterpreterSpeech(opts: {
 }): Promise<{ ok: boolean; mimeType?: string; base64Audio?: string; provider?: string; error?: string }> {
   const cleanText = String(opts.text || '').trim().slice(0, 1200);
   if (!cleanText) return { ok: false, error: 'Empty text' };
-  const lockedVoice =
-    opts.voiceName && /^[A-Za-z]{2,24}$/.test(opts.voiceName)
-      ? opts.voiceName
-      : LOCKED_INTERPRETER_VOICE;
 
   const ttsAi = getInterpreterTtsAiClient();
   if (ttsAi) {
-    // Retry once on transient hiccup instead of flipping to a different voice provider mid-session
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const resp = await ttsAi.models.generateContent({
+    try {
+      const resp = await withPromiseTimeout(
+        ttsAi.models.generateContent({
           model: 'gemini-3.8-flash-lite-tts',
           contents: [
             {
@@ -665,7 +697,7 @@ export async function synthesizeInterpreterSpeech(opts: {
                 {
                   text: cleanText,
                   speechMetadata: {
-                    style: 'Warm, steady, fluid simultaneous interpreter delivery with natural continuous phrasing',
+                    style: 'Clear, calm, natural simultaneous interpreter delivery',
                   },
                 } as any,
               ],
@@ -675,26 +707,26 @@ export async function synthesizeInterpreterSpeech(opts: {
             responseModalities: ['AUDIO'],
             speechConfig: {
               voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: lockedVoice },
+                prebuiltVoiceConfig: { voiceName: opts.voiceName || 'Kore' },
               },
             },
           } as any,
-        });
-        const b64 = (resp as any)?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-        if (b64) {
-          return {
-            ok: true,
-            mimeType: 'audio/wav',
-            base64Audio: String(b64),
-            provider: 'Gemini 3.8 Flash Lite TTS',
-          };
-        }
-      } catch {
-        if (attempt === 0) await new Promise((r) => setTimeout(r, 120));
+        }),
+        6500,
+        'gemini-tts',
+      );
+      const b64 = (resp as any)?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (b64) {
+        return {
+          ok: true,
+          mimeType: 'audio/wav',
+          base64Audio: String(b64),
+          provider: 'Gemini 3.8 Flash Lite TTS',
+        };
       }
+    } catch {
+      // try OpenAI TTS or Google TTS proxy below
     }
-    // Keep voice timbre strictly locked: when Gemini TTS is configured, never jump to another voice mid-session
-    return { ok: false, provider: 'Gemini 3.8 Flash Lite TTS', error: 'Voice synthesis busy' };
   }
 
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
@@ -713,7 +745,7 @@ export async function synthesizeInterpreterSpeech(opts: {
           input: cleanText,
           response_format: 'mp3',
         }),
-        signal: AbortSignal.timeout(12_000),
+        signal: AbortSignal.timeout(6500),
       });
       if (res.ok) {
         const buf = Buffer.from(await res.arrayBuffer());
@@ -727,7 +759,155 @@ export async function synthesizeInterpreterSpeech(opts: {
     } catch {}
   }
 
+  // Zero-key fast MP3 fallback (supports ar, zh-CN, en, fr, es, ru, etc.)
+  try {
+    const rawLang = normalizeLangCode(opts.targetLanguage || 'en').split(/[-_]/)[0];
+    const tl = rawLang === 'zh' ? 'zh-CN' : rawLang || 'en';
+    const q = encodeURIComponent(cleanText.slice(0, 200));
+    const res = await fetch(
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${q}`,
+      {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(4000),
+      },
+    );
+    if (res.ok) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 512) {
+        return {
+          ok: true,
+          mimeType: 'audio/mpeg',
+          base64Audio: buf.toString('base64'),
+          provider: 'Google TTS Fallback',
+        };
+      }
+    }
+  } catch {}
+
   return { ok: false, error: 'Server speech synthesis unavailable; browser SpeechSynthesis may be used.' };
+}
+
+const TTS_BCP47_MAP: Record<string, string> = {
+  zh: 'zh-CN',
+  en: 'en-US',
+  ar: 'ar-XA',
+  ja: 'ja-JP',
+  ko: 'ko-KR',
+  fr: 'fr-FR',
+  de: 'de-DE',
+  es: 'es-ES',
+  pt: 'pt-BR',
+  ru: 'ru-RU',
+  it: 'it-IT',
+  hi: 'hi-IN',
+  id: 'id-ID',
+  vi: 'vi-VN',
+  th: 'th-TH',
+  tr: 'tr-TR',
+  nl: 'nl-NL',
+  pl: 'pl-PL',
+};
+
+function resolveTtsLanguageBcp47(lang: string): string | undefined {
+  const norm = normalizeLangCode(lang).split(/[-_]/)[0];
+  return TTS_BCP47_MAP[norm];
+}
+
+/**
+ * Streaming TTS via Gemini 3.8 Flash Lite (`audioAi.interactions.create` with `stream: true`):
+ * emits headerless raw 24kHz mono 16-bit LE PCM chunks incrementally as `step.delta` audio arrives,
+ * eliminating the 1.5–2.5s unary synthesis wait. Automatically falls back to unary WAV/MP3 if streaming fails.
+ */
+export async function synthesizeInterpreterSpeechStream(opts: {
+  text: string;
+  targetLanguage: string;
+  voiceName?: string;
+  shouldAbort?: () => boolean;
+  onPcmChunk: (pcmBuf: Buffer) => void;
+}): Promise<{
+  ok: boolean;
+  streamedPcmBytes: number;
+  fallbackMimeType?: string;
+  fallbackBase64Audio?: string;
+  provider?: string;
+  error?: string;
+}> {
+  const cleanText = String(opts.text || '').trim().slice(0, 1200);
+  if (!cleanText) return { ok: false, streamedPcmBytes: 0, error: 'Empty text' };
+
+  const ttsAi = getInterpreterTtsAiClient();
+  const voice = opts.voiceName && /^[A-Za-z]{2,24}$/.test(opts.voiceName) ? opts.voiceName : 'Kore';
+  const bcp47 = resolveTtsLanguageBcp47(opts.targetLanguage);
+
+  if (ttsAi) {
+    try {
+      const speechConfigEntry: Record<string, string> = { voice };
+      if (bcp47) speechConfigEntry.language = bcp47;
+
+      const stream = await (ttsAi as any).interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: [
+          {
+            type: 'text',
+            text: cleanText,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style: 'Clear, calm, natural simultaneous interpreter delivery',
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [speechConfigEntry],
+        },
+        stream: true,
+        store: false,
+      });
+
+      let streamedBytes = 0;
+      for await (const event of stream as AsyncIterable<any>) {
+        if (opts.shouldAbort?.()) {
+          return { ok: streamedBytes > 0, streamedPcmBytes: streamedBytes, provider: 'Gemini 3.8 Flash Lite TTS (Stream)' };
+        }
+        if (event?.event_type === 'step.delta' && event?.delta?.type === 'audio' && event?.delta?.data) {
+          const pcm = Buffer.from(String(event.delta.data), 'base64');
+          if (pcm.length >= 2) {
+            streamedBytes += pcm.length;
+            opts.onPcmChunk(pcm);
+          }
+        }
+      }
+
+      if (streamedBytes > 0) {
+        return {
+          ok: true,
+          streamedPcmBytes: streamedBytes,
+          provider: 'Gemini 3.8 Flash Lite TTS (Stream)',
+        };
+      }
+    } catch {
+      // Fall through cleanly to unary WAV / OpenAI TTS
+    }
+  }
+
+  if (opts.shouldAbort?.()) {
+    return { ok: false, streamedPcmBytes: 0, error: 'Aborted' };
+  }
+  const unary = await synthesizeInterpreterSpeech({
+    text: cleanText,
+    targetLanguage: opts.targetLanguage,
+    voiceName: voice,
+  });
+  return {
+    ok: unary.ok,
+    streamedPcmBytes: 0,
+    fallbackMimeType: unary.mimeType,
+    fallbackBase64Audio: unary.base64Audio,
+    provider: unary.provider,
+    error: unary.error,
+  };
 }
 
 /**
@@ -740,7 +920,6 @@ export async function optimizeSessionTranscript(opts: {
   sessionTitle: string;
   sourceLanguage: string;
   targetLanguage: string;
-  mode?: string;
   segments: InterpreterTranscriptSegmentRow[];
 }): Promise<{
   ok: boolean;
@@ -780,16 +959,8 @@ export async function optimizeSessionTranscript(opts: {
     translation: s.translatedText,
   }));
 
-  const modeStyleGuide =
-    opts.mode === 'meeting'
-      ? `Scene mode is MEETING NOTES (会议速记): In executiveSummary, focus on key conclusions, decisions reached, open disagreements, and explicit action items with owners/deadlines in clear Simplified Chinese (or matching targetLanguage). In learningNotes, list concrete next steps and follow-up reminders.`
-      : opts.mode === 'live_call' || opts.mode === 'face_to_face'
-        ? `Scene mode is MULTI-PERSON SHARED SESSION (多人共享): In executiveSummary, summarize each speaker's key viewpoints, shared consensus, and next steps clearly. In learningNotes, note important takeaways and cross-language clarifications.`
-        : `Scene mode is CLASSROOM LECTURE (上课听讲): In executiveSummary, break down the core knowledge points, concepts explained by the instructor, and any homework/exam reminders in clear, structured Simplified Chinese (or matching targetLanguage). In learningNotes, provide intuitive plain-language explanations of difficult grammar, rules, or academic concepts mentioned.`;
-
   const systemInstruction = [
-    `You are an expert bilingual lecture and meeting editor preparing a high-clarity structured record.`,
-    modeStyleGuide,
+    `You are an expert bilingual conference editor preparing a professional transcript record.`,
     `Rules (STRICT):`,
     `1. Correct obvious ASR mistakes, restore natural punctuation and grammar, remove accidental duplicate ASR fragments.`,
     `2. NEVER invent missing sentences, NEVER alter the speaker's intended meaning, NEVER omit important facts, numbers, dates, currency, religious, legal, medical, or academic terms.`,
@@ -863,27 +1034,16 @@ export async function optimizeSessionTranscript(opts: {
           return {
             ok: true,
             provider: modelName,
-            executiveSummary: normalizeChineseScript(String(parsed.executiveSummary || '')),
-            keyVocabulary: Array.isArray(parsed.keyVocabulary)
-              ? parsed.keyVocabulary.map((v: any) => ({
-                  term: normalizeChineseScript(String(v?.term || '')),
-                  translation: normalizeChineseScript(String(v?.translation || '')),
-                  note: v?.note ? normalizeChineseScript(String(v.note)) : undefined,
-                }))
-              : [],
-            glossary: Array.isArray(parsed.glossary)
-              ? parsed.glossary.map((g: any) => ({
-                  term: normalizeChineseScript(String(g?.term || '')),
-                  definition: normalizeChineseScript(String(g?.definition || '')),
-                }))
-              : [],
-            learningNotes: normalizeChineseScript(String(parsed.learningNotes || '')),
+            executiveSummary: String(parsed.executiveSummary || ''),
+            keyVocabulary: Array.isArray(parsed.keyVocabulary) ? parsed.keyVocabulary : [],
+            glossary: Array.isArray(parsed.glossary) ? parsed.glossary : [],
+            learningNotes: String(parsed.learningNotes || ''),
             refinedSegments: parsed.refinedSegments.map((s: any) => ({
               rawSegmentId: String(s.rawSegmentId || ''),
-              refinedSourceText: normalizeChineseScript(String(s.refinedSourceText || ''), opts.sourceLanguage),
-              refinedTranslatedText: normalizeChineseScript(String(s.refinedTranslatedText || ''), opts.targetLanguage),
-              terminologyNotes: normalizeChineseScript(String(s.terminologyNotes || '')),
-              uncertainFlags: Array.isArray(s.uncertainFlags) ? s.uncertainFlags.map((x: any) => normalizeChineseScript(String(x))) : [],
+              refinedSourceText: String(s.refinedSourceText || ''),
+              refinedTranslatedText: String(s.refinedTranslatedText || ''),
+              terminologyNotes: String(s.terminologyNotes || ''),
+              uncertainFlags: Array.isArray(s.uncertainFlags) ? s.uncertainFlags.map(String) : [],
             })),
           };
         }
@@ -919,27 +1079,16 @@ export async function optimizeSessionTranscript(opts: {
         return {
           ok: true,
           provider: `One AI Router (${routed.selectedProviderId || 'multi'})`,
-          executiveSummary: normalizeChineseScript(String(parsed.executiveSummary || '')),
-          keyVocabulary: Array.isArray(parsed.keyVocabulary)
-            ? parsed.keyVocabulary.map((v: any) => ({
-                term: normalizeChineseScript(String(v?.term || '')),
-                translation: normalizeChineseScript(String(v?.translation || '')),
-                note: v?.note ? normalizeChineseScript(String(v.note)) : undefined,
-              }))
-            : [],
-          glossary: Array.isArray(parsed.glossary)
-            ? parsed.glossary.map((g: any) => ({
-                term: normalizeChineseScript(String(g?.term || '')),
-                definition: normalizeChineseScript(String(g?.definition || '')),
-              }))
-            : [],
-          learningNotes: normalizeChineseScript(String(parsed.learningNotes || '')),
+          executiveSummary: String(parsed.executiveSummary || ''),
+          keyVocabulary: Array.isArray(parsed.keyVocabulary) ? parsed.keyVocabulary : [],
+          glossary: Array.isArray(parsed.glossary) ? parsed.glossary : [],
+          learningNotes: String(parsed.learningNotes || ''),
           refinedSegments: parsed.refinedSegments.map((s: any) => ({
             rawSegmentId: String(s.rawSegmentId || ''),
-            refinedSourceText: normalizeChineseScript(String(s.refinedSourceText || ''), opts.sourceLanguage),
-            refinedTranslatedText: normalizeChineseScript(String(s.refinedTranslatedText || ''), opts.targetLanguage),
-            terminologyNotes: normalizeChineseScript(String(s.terminologyNotes || '')),
-            uncertainFlags: Array.isArray(s.uncertainFlags) ? s.uncertainFlags.map((x: any) => normalizeChineseScript(String(x))) : [],
+            refinedSourceText: String(s.refinedSourceText || ''),
+            refinedTranslatedText: String(s.refinedTranslatedText || ''),
+            terminologyNotes: String(s.terminologyNotes || ''),
+            uncertainFlags: Array.isArray(s.uncertainFlags) ? s.uncertainFlags.map(String) : [],
           })),
         };
       }
@@ -1102,14 +1251,15 @@ export async function translateSpeculativePhraseStream(opts: {
   const sourceName = sourceSpec ? `${sourceSpec.nameEn} (${sourceSpec.nameNative})` : sourceLang;
   const dialectNote = route.dialectHint && route.dialectHint !== 'ar-MSA'
     ? ` Source includes spoken Arabic dialect (${route.dialectHint}); translate the natural spoken meaning idiomatically.`
-    : '';
-  const zhOnly = targetLang === 'zh' ? ' Output ONLY natural Simplified Chinese (简体中文, never Traditional Chinese).' : '';
+    : sourceLang === 'zh'
+      ? ' Source may contain fast colloquial Mandarin, regional expressions, or speech-to-text homophones; infer intended meaning from context immediately.'
+      : '';
+  const zhOnly = targetLang === 'zh' ? ' Output ONLY natural Simplified Chinese.' : '';
   const styleNote = buildStyleAndGlossaryHint(opts.tone, opts.glossary);
   const styleBlock = styleNote ? ` ${styleNote}` : '';
-  const ctxBlock = opts.contextHint ? `Recent conversation context (keep names, pronouns, and terminology consistent):\n${opts.contextHint.slice(0, 950)}\n\n` : '';
+  const ctxBlock = opts.contextHint ? `Recent conversation context:\n${opts.contextHint.slice(0, 600)}\n\n` : '';
 
-  const fidelityRules = ' Preserve only the meaning actually spoken. Never add greetings, names, subjects, explanations, cultural phrases, or details that are not present in the source. Preserve negation, numbers, dates, names, and uncertainty. If the speaker is mid-sentence, translate only the available fragment without inventing how it ends.';
-  const prompt = `${ctxBlock}Simultaneous live interpreter. Translate this live ${sourceName} speech naturally and idiomatically into ${targetName} (correct obvious recognition slips only when context makes the correction clear).${dialectNote}${styleBlock}${fidelityRules}${zhOnly} Output ONLY the translation, no quotes or notes:\n${clean}`;
+  const prompt = `${ctxBlock}Simultaneous live interpreter. Translate this live ${sourceName} speech naturally and idiomatically into ${targetName} (fix obvious speech-recognition slips silently, keep phrasing fluent and native-sounding).${dialectNote}${styleBlock}${zhOnly} Output ONLY the translation, no quotes or notes:\n${clean}`;
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
@@ -1225,7 +1375,9 @@ export async function polishFinalizedTurn(opts: {
   const polishStyleLine = styleNote ? ` ${styleNote}` : '';
   const dialectNote = det.dialectHint && det.dialectHint !== 'ar-MSA'
     ? `Detected Arabic dialect: ${det.dialectHint}. Understand colloquial vocabulary accurately.`
-    : '';
+    : effectiveSrcLang === 'zh'
+      ? 'Understand spoken Mandarin idioms, colloquial particles, and fix fast-speech homophone slips accurately.'
+      : '';
 
   const systemInstruction = [
     `You are a senior bilingual speech editor and simultaneous interpreter polishing a just-completed live utterance from ${srcName} into ${tgtName}.`,
@@ -1240,7 +1392,7 @@ export async function polishFinalizedTurn(opts: {
   ].filter(Boolean).join(' ');
 
   const userPrompt = [
-    opts.recentContext ? `Recent conversation context (preserve terminology, pronouns, and entity consistency):\n${opts.recentContext.slice(0, 1600)}` : '',
+    opts.recentContext ? `Recent conversation context:\n${opts.recentContext.slice(0, 1200)}` : '',
     `Raw ASR source (${effectiveSrcLang}): ${rawSrc}`,
     rawTgt ? `Draft live translation (${targetLang}): ${rawTgt}` : '',
   ].filter(Boolean).join('\n');
@@ -1268,13 +1420,13 @@ export async function polishFinalizedTurn(opts: {
         },
       });
       const parsed = JSON.parse((resp.text || '').trim());
-      const finalLang = normalizeLangCode(parsed?.detectedSourceLanguage || effectiveSrcLang);
-      const nextSrc = normalizeChineseScript(String(parsed?.polishedSourceText || rawSrc).trim(), finalLang);
-      let nextTgt = normalizeChineseScript(String(parsed?.polishedTranslatedText || rawTgt).trim(), targetLang);
+      const nextSrc = String(parsed?.polishedSourceText || rawSrc).trim();
+      let nextTgt = String(parsed?.polishedTranslatedText || rawTgt).trim();
       if (targetLang === 'zh' && nextTgt) {
         const sanitized = sanitizeChineseOutput(nextTgt).text;
         if (sanitized) nextTgt = sanitized;
       }
+      const finalLang = normalizeLangCode(parsed?.detectedSourceLanguage || effectiveSrcLang);
       if (nextSrc && nextTgt) {
         const changed = nextSrc !== rawSrc || nextTgt !== rawTgt || finalLang !== opts.sourceLanguage;
         return {
@@ -1300,466 +1452,3 @@ export async function polishFinalizedTurn(opts: {
     provider: 'none',
   };
 }
-
-
-export type SyncAiIntent = 'custom' | 'explain_missed' | 'action_items' | 'summarize';
-
-/**
- * LecSync-style Live Transcript-Grounded AI Assistant (Sync AI).
- */
-export async function answerLiveSessionQuestion(opts: {
-  question?: string;
-  intent?: SyncAiIntent;
-  mode?: string;
-  sessionTitle?: string;
-  myLanguage?: string;
-  otherLanguage?: string;
-  uiLanguage?: string;
-  segments: Array<{
-    speakerLabel?: string;
-    sourceLanguage?: string;
-    targetLanguage?: string;
-    sourceText: string;
-    translatedText: string;
-  }>;
-  livePartial?: { sourceText?: string; translatedText?: string } | null;
-  history?: Array<{ role: 'user' | 'assistant'; content: string }>;
-}): Promise<{ ok: boolean; answer: string; provider: string; error?: string }> {
-  const intent: SyncAiIntent = opts.intent || 'custom';
-  const uiLang = normalizeLangCode(opts.uiLanguage || opts.myLanguage || 'zh');
-  const replyLangLabel = uiLang === 'en' ? 'English' : uiLang === 'ar' ? 'Arabic' : 'Simplified Chinese (简体中文)';
-
-  const cleanSegs = (opts.segments || [])
-    .filter((s) => (s.sourceText || '').trim() || (s.translatedText || '').trim())
-    .slice(-80);
-
-  const transcriptLines = cleanSegs.map((s, idx) => {
-    const spk = (s.speakerLabel || `发言人 ${(idx % 2) + 1}`).trim();
-    const src = (s.sourceText || '').trim();
-    const tgt = (s.translatedText || '').trim();
-    return `[${idx + 1}] ${spk}\n  原文: ${src || '(无)'}\n  译文: ${tgt || '(无)'}`;
-  });
-
-  if (opts.livePartial && ((opts.livePartial.sourceText || '').trim() || (opts.livePartial.translatedText || '').trim())) {
-    transcriptLines.push(
-      `[正在说 / LIVE]\n  原文: ${(opts.livePartial.sourceText || '').trim() || '(识别中)'}\n  译文: ${(opts.livePartial.translatedText || '').trim() || '(翻译中)'}`,
-    );
-  }
-
-  const hasTranscript = transcriptLines.length > 0;
-  const recentWindow = transcriptLines.slice(-8).join('\n');
-  const fullContext = transcriptLines.join('\n').slice(-14000);
-
-  const modeTone =
-    opts.mode === 'meeting'
-      ? '当前场景为【会议速记】：回答干练直接，重点突出结论、负责人、决策分歧与待办事项。'
-      : opts.mode === 'live_call' || opts.mode === 'face_to_face'
-        ? '当前场景为【多人共享对话】：回答清晰标注不同发言人的核心观点、共识与后续衔接事项。'
-        : '当前场景为【上课听讲】：像一位耐心的双语助教，把刚讲的知识点、语法/术语拆解成通俗易懂的大白话，并点明考点或作业要求。';
-
-  let intentInstruction = '';
-  let effectiveQuestion = String(opts.question || '').trim();
-  if (intent === 'explain_missed') {
-    intentInstruction =
-      '用户刚刚点击了「没听懂」。请重点聚焦【最近几段话】，用最直观的大白话分点解释：1) 刚刚核心在讲什么；2) 里面容易卡壳的关键外语词/语法/专业概念（附上原文词对照）；3) 结合前面上下文为什么这么讲。';
-    if (!effectiveQuestion) effectiveQuestion = '刚才那几句我没听懂，请用大白话帮我拆解讲明白。';
-  } else if (intent === 'action_items') {
-    intentInstruction =
-      opts.mode === 'meeting'
-        ? '用户点击了「要干嘛」。请严格从转录内容里提取所有待办任务、分工、截止时间与下一步行动清单；如果目前还没提到明确任务，诚实说明并给出当前最值得跟进的确认点。'
-        : '用户点击了「要干嘛」。请严格从转录内容里提取老师/讲者布置的作业、课堂练习、需要记住的重点或接下来要做的步骤；如果目前还没布置明确任务，诚实告知当前阶段只需先掌握哪些要点。';
-    if (!effectiveQuestion) effectiveQuestion = '根据目前讲的内容，接下来我要干嘛？有哪些任务或重点行动？';
-  } else if (intent === 'summarize') {
-    intentInstruction = '请基于目前所有转录记录，生成一份结构清晰、可快速扫读的实时要点总结（核心主题 + 3-5条关键要点 + 关键词）。';
-    if (!effectiveQuestion) effectiveQuestion = '帮我整理一下到目前为止的核心要点。';
-  } else {
-    intentInstruction = '请紧扣当前实时转录上下文准确回答用户问题；若转录中尚未提及，请坦诚说明再给出谨慎的常识辅助。';
-  }
-
-  const systemInstruction = [
-    `You are Sync AI, a real-time bilingual lecture and meeting companion.`,
-    `Always respond in ${replyLangLabel}. Keep formatting clean, scannable, and concise (short bullet points, no fluff, no meta commentary).`,
-    modeTone,
-    intentInstruction,
-    `STRICT GROUNDING: Base your explanation strictly on the provided live transcript. Never fabricate quotes, deadlines, or assignments that were not spoken.`,
-  ].join('\n');
-
-  const historyText = (opts.history || [])
-    .slice(-6)
-    .map((m) => `${m.role === 'user' ? '用户' : 'Sync AI'}: ${String(m.content || '').slice(0, 600)}`)
-    .join('\n');
-
-  const userPrompt = [
-    opts.sessionTitle ? `场次标题: ${opts.sessionTitle}` : '',
-    hasTranscript
-      ? `=== 当前实时双语转录记录 ===\n${intent === 'explain_missed' ? `(完整背景节选)\n${fullContext}\n\n(重点关注最近片段)\n${recentWindow}` : fullContext}`
-      : '=== 当前实时双语转录记录 ===\n(尚未录到任何语音内容)',
-    historyText ? `=== 刚才的问答记录 ===\n${historyText}` : '',
-    `=== 用户问题 ===\n${effectiveQuestion || '请帮我梳理目前内容'}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
-
-  if (!hasTranscript && (intent === 'explain_missed' || intent === 'action_items' || intent === 'summarize')) {
-    return {
-      ok: true,
-      provider: 'local-guard',
-      answer:
-        uiLang === 'en'
-          ? 'No speech has been transcribed yet. Tap the orb to start listening, and I will explain or extract action items as soon as speech appears.'
-          : '目前还没有识别到语音内容。轻点圆球开始收音后，只要出现字幕，随时点「没听懂」或「要干嘛」我就能立刻为你解答。',
-    };
-  }
-
-  const ai = getInterpreterGeminiClient();
-  if (ai) {
-    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
-      try {
-        const resp = await ai.models.generateContent({
-          model: modelName,
-          contents: userPrompt,
-          config: {
-            systemInstruction,
-            thinkingConfig: {
-              thinkingLevel: modelName === 'gemini-3.5-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
-            },
-          },
-        });
-        const text = normalizeChineseScript(String(resp.text || '').trim());
-        if (text) {
-          return { ok: true, answer: text, provider: modelName };
-        }
-      } catch {
-        // fall through
-      }
-    }
-  }
-
-  try {
-    const routed = await oneAiRouter.executeUnifiedTurn({
-      requestId: `interp_syncai_${Date.now().toString(36)}`,
-      subjectKey: 'system:interpreter-sync-ai',
-      userTier: 'admin',
-      prompt: userPrompt,
-      messages: [
-        { role: 'system', content: systemInstruction },
-        { role: 'user', content: userPrompt },
-      ],
-      mode: 'fast',
-      maxTokens: 1024,
-      reasoningEffort: 'none',
-      stream: false,
-    });
-    const text = normalizeChineseScript(String((routed as any)?.text || (routed as any)?.content || '').trim());
-    if (text) {
-      return { ok: true, answer: text, provider: String((routed as any)?.provider || 'one-ai-router') };
-    }
-  } catch (err: any) {
-    return { ok: false, answer: '', provider: 'none', error: String(err?.message || 'Sync AI 暂时不可用') };
-  }
-
-  return { ok: false, answer: '', provider: 'none', error: 'Sync AI 暂时不可用，请稍后重试。' };
-}
-
-/**
- * LecSync-style Material / Slides / Agenda Context & Glossary Pre-Loader.
- * Extracts up to 24 high-value bilingual terminology pairs and a concise domain context summary
- * from pasted text, lecture slides, meeting agendas, or PDF extracts so live simultaneous
- * translation achieves near-100% proper noun & domain accuracy from the very first sentence.
- */
-export async function extractContextGlossaryFromMaterial(opts: {
-  text: string;
-  filename?: string;
-  sourceLanguage?: string;
-  targetLanguage?: string;
-}): Promise<{
-  ok: boolean;
-  contextSummary: string;
-  glossary: InterpreterGlossaryEntry[];
-  recommendedTone: InterpreterTone;
-  provider: string;
-  error?: string;
-}> {
-  const cleanText = String(opts.text || '').replace(/\u0000/g, '').trim().slice(0, 18000);
-  if (cleanText.length < 8) {
-    return {
-      ok: false,
-      contextSummary: '',
-      glossary: [],
-      recommendedTone: 'natural',
-      provider: 'none',
-      error: '请提供至少一段课件、议程或术语材料文本。',
-    };
-  }
-
-  const srcLang = normalizeLangCode(opts.sourceLanguage || 'en');
-  const tgtLang = normalizeLangCode(opts.targetLanguage || 'zh');
-  const srcSpec = getLanguageSpec(srcLang);
-  const tgtSpec = getLanguageSpec(tgtLang);
-  const srcName = srcSpec ? `${srcSpec.nameEn} (${srcSpec.nameNative})` : srcLang;
-  const tgtName = tgtSpec ? `${tgtSpec.nameEn} (${tgtSpec.nameNative})` : tgtLang;
-
-  const systemInstruction = [
-    `You are a conference interpreter preparation specialist (like LecSync & DeepL Voice Spoken Terms).`,
-    `Analyze the provided pre-session material (${opts.filename || 'document'}) for a live simultaneous translation session between ${srcName} and ${tgtName}.`,
-    `Extract:`,
-    `1) contextSummary: a concise 1-2 sentence Simplified Chinese domain brief (max 140 chars) summarizing the topic, speakers, and domain.`,
-    `2) recommendedTone: one of "natural", "formal", or "casual".`,
-    `3) glossary: up to 24 highest-value domain terms, acronyms, proper nouns, product/course names, or technical phrases paired with their exact authoritative translation (${srcName} <-> ${tgtName}).`,
-    `STRICT RULE: All Chinese text MUST use standard Simplified Chinese (简体中文). Never include trivial everyday words.`,
-    `Return ONLY valid JSON matching {"contextSummary":"...","recommendedTone":"formal","glossary":[{"source":"...","target":"..."}]}.`,
-  ].join('\n');
-
-  const userPrompt = `Material (${opts.filename || 'pasted text'}):\n${cleanText}`;
-
-  const ai = getInterpreterGeminiClient();
-  if (ai) {
-    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
-      try {
-        const resp = await ai.models.generateContent({
-          model: modelName,
-          contents: userPrompt,
-          config: {
-            systemInstruction,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                contextSummary: { type: Type.STRING },
-                recommendedTone: { type: Type.STRING },
-                glossary: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      source: { type: Type.STRING },
-                      target: { type: Type.STRING },
-                    },
-                    required: ['source', 'target'],
-                  },
-                },
-              },
-              required: ['contextSummary', 'glossary'],
-            },
-          },
-        });
-        const parsed = JSON.parse((resp.text || '{}').trim());
-        const glossary = sanitizeGlossaryEntries(parsed?.glossary).map((g) => ({
-          source: normalizeChineseScript(g.source),
-          target: normalizeChineseScript(g.target),
-        }));
-        const toneRaw = String(parsed?.recommendedTone || 'natural').toLowerCase();
-        const recommendedTone: InterpreterTone =
-          toneRaw === 'formal' || toneRaw === 'casual' ? toneRaw : 'natural';
-        const contextSummary = normalizeChineseScript(String(parsed?.contextSummary || '').trim()).slice(0, 240);
-        if (glossary.length > 0 || contextSummary) {
-          return {
-            ok: true,
-            contextSummary,
-            glossary,
-            recommendedTone,
-            provider: modelName,
-          };
-        }
-      } catch {
-        // try next model
-      }
-    }
-  }
-
-  // Deterministic heuristic fallback (parses explicit "A -> B", "A: B", "A = B" lines or capitalized acronyms)
-  const fallbackGlossary: InterpreterGlossaryEntry[] = [];
-  const lines = cleanText.split(/\r?\n/);
-  for (const line of lines) {
-    const m = line.match(/^\s*[-*•]?\s*([^:=→\-]{2,48})\s*(?:->|→|=>|=|:|：)\s*([^:=→\n]{1,64})\s*$/);
-    if (m) {
-      fallbackGlossary.push({
-        source: normalizeChineseScript(m[1].trim()),
-        target: normalizeChineseScript(m[2].trim()),
-      });
-      if (fallbackGlossary.length >= 24) break;
-    }
-  }
-
-  return {
-    ok: true,
-    contextSummary: normalizeChineseScript(cleanText.replace(/\s+/g, ' ').slice(0, 140)),
-    glossary: sanitizeGlossaryEntries(fallbackGlossary),
-    recommendedTone: 'formal',
-    provider: 'local-extractor',
-  };
-}
-
-/**
- * LecSync-style Sync AI Automatic Session Categorization.
- * Classifies a completed or active session into the best matching smart folder,
- * proposes a clean concise title, and extracts 2-4 topic tags.
- */
-export async function autoCategorizeSession(opts: {
-  title: string;
-  mode?: string;
-  existingFolders?: string[];
-  segments: Array<{ sourceText: string; translatedText: string }>;
-}): Promise<{
-  ok: boolean;
-  folderName: string;
-  suggestedTitle: string;
-  tags: string[];
-  provider: string;
-}> {
-  const existing = (opts.existingFolders || ['未分类', '上课', '会议']).filter((f) => f && f !== '未分类');
-  const sample = (opts.segments || [])
-    .slice(0, 30)
-    .map((s) => `${s.sourceText} | ${s.translatedText}`)
-    .join('\n')
-    .slice(0, 4500);
-
-  if (!sample.trim()) {
-    const fallbackFolder = opts.mode === 'meeting' ? '会议' : opts.mode === 'classroom' ? '上课' : '未分类';
-    return {
-      ok: true,
-      folderName: fallbackFolder,
-      suggestedTitle: normalizeChineseScript(opts.title || '实时翻译记录'),
-      tags: [],
-      provider: 'local-rule',
-    };
-  }
-
-  const ai = getInterpreterGeminiClient();
-  if (ai) {
-    try {
-      const resp = await ai.models.generateContent({
-        model: 'gemini-3.5-flash-lite',
-        contents: `现有文件夹：${existing.join('、') || '上课、会议、学习、医疗、商务、旅行'}\n原标题：${opts.title}\n场景：${opts.mode || 'general'}\n对话内容节选：\n${sample}`,
-        config: {
-          systemInstruction:
-            '你是智能档案管理员。根据双语实录内容，将其归类到最合适的一个简短中文文件夹名称（优先复用现有文件夹，若都不贴切则新建2-6字简体中文文件夹名），并给出一个精炼的简体中文标题（8-22字）与2-4个关键词标签。严格只输出JSON。',
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              folderName: { type: Type.STRING },
-              suggestedTitle: { type: Type.STRING },
-              tags: { type: Type.ARRAY, items: { type: Type.STRING } },
-            },
-            required: ['folderName', 'suggestedTitle', 'tags'],
-          },
-        },
-      });
-      const parsed = JSON.parse((resp.text || '{}').trim());
-      const folderName = normalizeChineseScript(String(parsed?.folderName || '').trim()).slice(0, 24) || '未分类';
-      const suggestedTitle = normalizeChineseScript(String(parsed?.suggestedTitle || opts.title).trim()).slice(0, 80);
-      const tags = Array.isArray(parsed?.tags)
-        ? parsed.tags.map((t: any) => normalizeChineseScript(String(t || '').trim())).filter(Boolean).slice(0, 5)
-        : [];
-      return { ok: true, folderName, suggestedTitle, tags, provider: 'gemini-3.5-flash-lite' };
-    } catch {
-      // fall through to heuristic
-    }
-  }
-
-  const lower = sample.toLowerCase();
-  let folderName = opts.mode === 'meeting' ? '会议' : opts.mode === 'classroom' ? '上课' : '未分类';
-  if (/lecture|exam|homework|chapter|professor|课程|作业|期末|论文|公式/i.test(lower)) folderName = '上课';
-  else if (/roadmap|kpi|deadline|budget|quarter|合同|议程|排期|客户|汇报/i.test(lower)) folderName = '会议';
-  else if (/symptom|prescription|clinic|doctor|医院|挂号|症状|处方/i.test(lower)) folderName = '医疗';
-  else if (/flight|hotel|passport|gate|机场|酒店|签证|登机/i.test(lower)) folderName = '出行';
-
-  return {
-    ok: true,
-    folderName,
-    suggestedTitle: normalizeChineseScript(opts.title || `${folderName}实录`),
-    tags: [folderName],
-    provider: 'local-rule',
-  };
-}
-
-/**
- * LecSync-style Multi-Session Cross-Synthesis.
- * Synthesizes 2 to 8 archived translation sessions into a unified review outline,
- * exam guide, or project retrospective with [场次名 · MM:SS] timestamp citations.
- */
-export async function synthesizeMultiSessions(opts: {
-  sessions: Array<{
-    id: string;
-    title: string;
-    startedAt: string;
-    segments: Array<{ startMs: number; speakerLabel: string; sourceText: string; translatedText: string }>;
-  }>;
-  goal?: 'review' | 'exam' | 'project' | 'custom';
-  customPrompt?: string;
-}): Promise<{ ok: boolean; synthesis: string; provider: string; error?: string }> {
-  const validSessions = (opts.sessions || []).filter((s) => s.segments && s.segments.length > 0).slice(0, 8);
-  if (validSessions.length === 0) {
-    return { ok: false, synthesis: '', provider: 'none', error: '所选场次暂无可汇总的字幕内容。' };
-  }
-
-  const formatTs = (ms: number) => {
-    const sec = Math.max(0, Math.floor(ms / 1000));
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  };
-
-  const corpus = validSessions
-    .map((sess, idx) => {
-      const shortTitle = sess.title.slice(0, 36);
-      const lines = sess.segments
-        .slice(0, 45)
-        .map((seg) => `[${shortTitle} · ${formatTs(seg.startMs)}] ${seg.speakerLabel}: ${seg.sourceText} => ${seg.translatedText}`)
-        .join('\n');
-      return `=== 场次 ${idx + 1}: ${shortTitle} (${sess.startedAt.slice(0, 10)}) ===\n${lines}`;
-    })
-    .join('\n\n')
-    .slice(0, 24000);
-
-  const goalGuide =
-    opts.goal === 'exam'
-      ? '目标：考前/学后复盘冲刺指南。提炼高频核心概念、易错点对比、关键术语中英对照，以及 5 道自测思考题。'
-      : opts.goal === 'project'
-        ? '目标：多场跨周期项目纪要汇总。提炼跨场次的决策演进、风险变化、未闭环待办事项清单及责任推进建议。'
-        : opts.customPrompt?.trim()
-          ? `用户自定义汇总要求：${opts.customPrompt.trim()}`
-          : '目标：跨场次全景知识串联。提炼贯穿多场次的核心主线、各场关键结论对比、重点术语汇总与后续行动清单。';
-
-  const systemInstruction = [
-    '你是 ONE 独一的高级跨场双语知识整理专家。',
-    '请严格基于提供的多场次双语转录内容进行跨场串联与结构化汇总，严禁编造转录中不存在的事实。',
-    '所有中文输出必须严格使用规范简体中文（简体中文）。',
-    '引用关键论点或任务时，尽量附带出处标注（例如 `[场次名 · 03:15]`），方便用户一键回溯原声。',
-    goalGuide,
-  ].join('\n');
-
-  const ai = getInterpreterGeminiClient();
-  if (ai) {
-    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
-      try {
-        const resp = await ai.models.generateContent({
-          model: modelName,
-          contents: corpus,
-          config: {
-            systemInstruction,
-            thinkingConfig: { thinkingLevel: modelName === 'gemini-4-hydrogen' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL },
-          },
-        });
-        const text = normalizeChineseScript(String(resp.text || '').trim());
-        if (text) return { ok: true, synthesis: text, provider: modelName };
-      } catch {
-        // try next model
-      }
-    }
-  }
-
-  // Deterministic summary fallback
-  const bullets = validSessions.map(
-    (s) => `• ${s.title}（${s.startedAt.slice(0, 10)}，共 ${s.segments.length} 条记录）：${s.segments[0]?.translatedText || s.segments[0]?.sourceText || ''}`,
-  );
-  return {
-    ok: true,
-    synthesis: normalizeChineseScript(`跨场次汇总（共 ${validSessions.length} 场）\n\n${bullets.join('\n')}`),
-    provider: 'local-summary',
-  };
-}
-

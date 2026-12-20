@@ -96,11 +96,11 @@ export const BrowserProxyModal: React.FC<BrowserProxyModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(20,17,12,0.62)] p-4">
-      <div className="relative w-full max-w-lg i2-glass-strong rounded-lg text-[var(--i2-text)] overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(20,17,12,0.62)] backdrop-blur-sm p-4">
+      <div className="relative w-full max-w-lg i2-glass-strong rounded-2xl text-[var(--i2-text)] shadow-[var(--i2-shadow-lg)] overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[var(--i2-border)]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-400/30 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center shrink-0">
               <Server className="w-4 h-4 text-[var(--i2-brand)]" />
             </div>
             <div className="min-w-0">
@@ -119,7 +119,7 @@ export const BrowserProxyModal: React.FC<BrowserProxyModalProps> = ({
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="rounded-xl border border-blue-500/25 bg-blue-500/[0.08] p-3 text-xs text-[var(--i2-brand)]/90 flex items-start gap-2.5 leading-relaxed">
+          <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/[0.08] p-3 text-xs text-[var(--i2-brand)]/90 flex items-start gap-2.5 leading-relaxed">
             <Shield className="w-4 h-4 text-[var(--i2-brand)] shrink-0 mt-0.5" />
             <div>
               <p className="font-semibold text-[var(--i2-brand)]">作用域严格隔离声明</p>
@@ -160,7 +160,7 @@ export const BrowserProxyModal: React.FC<BrowserProxyModalProps> = ({
                     key={m}
                     type="button"
                     onClick={() => setMode(m)}
-                    className={`min-h-[36px] rounded-xl border font-medium transition ${mode === m ? 'border-blue-400/60 bg-blue-500/20 text-[var(--i2-brand)]' : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)]'}`}
+                    className={`min-h-[36px] rounded-xl border font-medium transition ${mode === m ? 'border-cyan-400/60 bg-cyan-500/20 text-[var(--i2-brand)]' : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)]'}`}
                   >
                     {m === 'direct' ? '直连' : m.toUpperCase()}
                   </button>
@@ -246,7 +246,7 @@ export const BrowserProxyModal: React.FC<BrowserProxyModalProps> = ({
                       disabled={testing}
                       className="min-h-[38px] px-3 rounded-xl border border-[var(--i2-border-strong)] bg-[var(--i2-fill-secondary)] text-xs font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill)] inline-flex items-center gap-1.5 disabled:opacity-40"
                     >
-                      <Activity className={`w-3.5 h-3.5 ${testing ? ' text-[var(--i2-brand)]' : ''}`} />
+                      <Activity className={`w-3.5 h-3.5 ${testing ? 'animate-pulse text-[var(--i2-brand)]' : ''}`} />
                       <span>测试连通</span>
                     </button>
                   )}
@@ -264,7 +264,7 @@ export const BrowserProxyModal: React.FC<BrowserProxyModalProps> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[38px] px-4 rounded-xl bg-blue-500 hover:bg-[var(--i2-brand)] text-[var(--i2-on-brand)] text-xs font-bold disabled:opacity-40"
+                  className="min-h-[38px] px-4 rounded-xl bg-cyan-500 hover:bg-[var(--i2-brand)] text-[var(--i2-on-brand)] text-xs font-bold disabled:opacity-40"
                 >
                   {saving ? '应用中…' : '应用到内置浏览器'}
                 </button>

@@ -41,7 +41,7 @@ export const VideoDocumentViewer: React.FC<VideoDocumentViewerProps> = ({ source
 
       {embedUrl ? (
         <>
-          <div className="overflow-hidden rounded-lg border border-[var(--i2-border)] bg-[var(--i2-gray-950)]">
+          <div className="overflow-hidden rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-gray-950)]">
             <iframe
               src={embedUrl}
               title={title}
@@ -57,7 +57,7 @@ export const VideoDocumentViewer: React.FC<VideoDocumentViewerProps> = ({ source
           </p>
         </>
       ) : error ? (
-        <div role="alert" className="rounded-lg border border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] p-6 text-sm text-[var(--i2-text)]">
+        <div role="alert" className="rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] p-6 text-sm text-[var(--i2-text)]">
           <p>{isChinese ? '无法从原始来源播放此视频。来源可能不可用、需要登录或拒绝访问。' : 'This video could not be played from its original source. The source may be unavailable, require login, or deny access.'}</p>
           <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-2 underline underline-offset-4">
             {isChinese ? '在来源网站打开' : 'Open at source'} <ExternalLink className="h-3.5 w-3.5" />
@@ -73,7 +73,7 @@ export const VideoDocumentViewer: React.FC<VideoDocumentViewerProps> = ({ source
             preload="metadata"
             onError={() => setError(true)}
             aria-label={title}
-            className="max-h-[75vh] w-full rounded-lg bg-[var(--i2-gray-950)]"
+            className="max-h-[75vh] w-full rounded-2xl bg-[var(--i2-gray-950)]"
           />
           <label className="mt-4 flex w-fit items-center gap-2 text-xs text-[var(--i2-text-tertiary)]">
             <span>{isChinese ? '播放速度' : 'Playback speed'}</span>

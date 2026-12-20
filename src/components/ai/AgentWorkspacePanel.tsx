@@ -167,13 +167,13 @@ const StatusBadge: React.FC<{ status: any; isZh: boolean }> = ({ status, isZh })
 const LoadingState: React.FC<{ isZh: boolean }> = ({ isZh }) => (
   <div className="flex items-center justify-center gap-2 py-10 text-xs text-[#6b7280]">
     {/* Interactions 36 · 20 Radar：工作台查资料雷达扫描 */}
-    <RadarSweep className="text-[#1D4ED8]" />
+    <RadarSweep className="text-[#B8381F]" />
     <span>{isZh ? '加载中…' : 'Loading…'}</span>
   </div>
 );
 
 const NotEnabledState: React.FC<{ isZh: boolean; onRetry: () => void }> = ({ isZh, onRetry }) => (
-  <div className="rounded-lg bg-[#f4f4f6] px-4 py-8 text-center ring-1 ring-black/[0.04]">
+  <div className="rounded-2xl bg-[#f4f4f6] px-4 py-8 text-center ring-1 ring-black/[0.04]">
     <p className="text-sm font-medium text-[#111827]">{isZh ? '未启用' : 'Not enabled'}</p>
     <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-[#6b7280]">
       {isZh
@@ -192,7 +192,7 @@ const NotEnabledState: React.FC<{ isZh: boolean; onRetry: () => void }> = ({ isZ
 );
 
 const ErrorState: React.FC<{ isZh: boolean; message: string; onRetry: () => void }> = ({ isZh, message, onRetry }) => (
-  <div className="rounded-lg bg-rose-50 px-4 py-6 text-center ring-1 ring-rose-100">
+  <div className="rounded-2xl bg-rose-50 px-4 py-6 text-center ring-1 ring-rose-100">
     <p className="inline-flex items-center gap-1.5 text-sm font-medium text-rose-700">
       <AlertTriangle className="h-4 w-4" />
       {isZh ? '加载失败' : 'Failed to load'}
@@ -210,7 +210,7 @@ const ErrorState: React.FC<{ isZh: boolean; message: string; onRetry: () => void
 );
 
 const EmptyState: React.FC<{ isZh: boolean; textZh: string; textEn: string }> = ({ isZh, textZh, textEn }) => (
-  <div className="rounded-lg bg-[#f4f4f6] px-4 py-8 text-center ring-1 ring-black/[0.04]">
+  <div className="rounded-2xl bg-[#f4f4f6] px-4 py-8 text-center ring-1 ring-black/[0.04]">
     <p className="text-xs text-[#6b7280]">{isZh ? textZh : textEn}</p>
   </div>
 );
@@ -307,7 +307,7 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ isZh, 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-3" role="dialog" aria-modal="true">
-      <div className="flex h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg bg-white text-[#111827] ring-1 ring-black/[0.06]">
+      <div className="flex h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white text-[#111827] shadow-2xl ring-1 ring-black/[0.06]">
         {/* 顶部栏 */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] px-5 py-4">
           <div className="flex items-center gap-3">
@@ -617,7 +617,7 @@ const TasksTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ is
       </div>
 
       {showForm && (
-        <div className="rounded-lg bg-[#f9fafb] p-4 ring-1 ring-black/[0.05]">
+        <div className="rounded-2xl bg-[#f9fafb] p-4 ring-1 ring-black/[0.05]">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className={labelCls}>{isZh ? '任务名称' : 'Title'}</label>
@@ -681,7 +681,7 @@ const TasksTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ is
             const canCancel = ['queued', 'pending', 'running', 'in_progress', 'paused', 'waiting', 'waiting_confirm', 'awaiting_confirmation'].includes(st);
             const canRetry = st === 'failed' || st === 'error' || st === 'cancelled' || st === 'canceled';
             return (
-              <div key={id} className="rounded-lg bg-white p-4 ring-1 ring-black/[0.06]">
+              <div key={id} className="rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
                 <div className="flex items-start justify-between gap-2">
                   <p className="min-w-0 flex-1 truncate text-sm font-medium text-[#111827]">
                     {firstText(t, ['title', 'name']) || (isZh ? '未命名任务' : 'Untitled task')}
@@ -731,7 +731,7 @@ const TasksTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ is
       {/* 任务详情抽屉 */}
       {(detail || detailLoading) && (
         <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/30 sm:items-center sm:p-4" role="dialog" aria-modal="true">
-          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-white sm:rounded-lg">
+          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
             <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-3.5">
               <p className="min-w-0 flex-1 truncate text-sm font-semibold text-[#111827]">
                 {detail ? firstText(detail, ['title', 'name']) || (isZh ? '任务详情' : 'Task details') : isZh ? '任务详情' : 'Task details'}
@@ -923,7 +923,7 @@ const SchedulesTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = (
       </div>
 
       {showForm && (
-        <div className="rounded-lg bg-[#f9fafb] p-4 ring-1 ring-black/[0.05]">
+        <div className="rounded-2xl bg-[#f9fafb] p-4 ring-1 ring-black/[0.05]">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className={labelCls}>{isZh ? '名称' : 'Title'}</label>
@@ -985,7 +985,7 @@ const SchedulesTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = (
           {schedules.map((s: any, i: number) => {
             const id = String(s.id ?? i);
             return (
-              <div key={id} className="rounded-lg bg-white p-4 ring-1 ring-black/[0.06]">
+              <div key={id} className="rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
                 <div className="flex items-start justify-between gap-2">
                   <p className="min-w-0 flex-1 truncate text-sm font-medium text-[#111827]">
                     {firstText(s, ['name', 'title']) || firstText(s.taskTemplate, ['title']) || (isZh ? '未命名定时' : 'Untitled')}
@@ -1089,7 +1089,7 @@ const AgentsTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ i
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {roles.map((r: any, i: number) => (
-              <div key={String(r.id ?? i)} className="rounded-lg bg-white p-4 ring-1 ring-black/[0.06]">
+              <div key={String(r.id ?? i)} className="rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
                 <p className="text-sm font-medium text-[#111827]">{firstText(r, ['nameZh', 'name', 'title', 'role', 'id']) || (isZh ? '子智能体' : 'Agent')}</p>
                 {firstText(r, ['dutyZh', 'description', 'desc', 'duty', 'summary']) && (
                   <p className="mt-1 text-xs leading-relaxed text-[#6b7280]">{firstText(r, ['dutyZh', 'description', 'desc', 'duty', 'summary'])}</p>
@@ -1122,7 +1122,7 @@ const AgentsTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ i
               const open = detailId === id;
               const steps = runDetail && open ? pickArray(runDetail, ['subtasks', 'steps', 'logs', 'events', 'tasks']) : [];
               return (
-                <div key={id} className="rounded-lg bg-white p-4 ring-1 ring-black/[0.06]">
+                <div key={id} className="rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
                   <div className="flex items-start justify-between gap-2">
                     <p className="min-w-0 flex-1 truncate text-sm font-medium text-[#111827]">
                       {firstText(u, ['title', 'goal', 'name', 'prompt']) || (isZh ? '一次协作运行' : 'Run')}
@@ -1290,7 +1290,7 @@ const BrowserTab: React.FC<{ isZh: boolean }> = ({ isZh }) => {
         ) : (
           <div className="space-y-2">
             {tasks.map((t: any, i: number) => (
-              <div key={String(t.id ?? i)} className="rounded-lg bg-white p-4 ring-1 ring-black/[0.06]">
+              <div key={String(t.id ?? i)} className="rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
                 <div className="flex items-start justify-between gap-2">
                   <p className="min-w-0 flex-1 truncate text-sm font-medium text-[#111827]">
                     {firstText(t, ['url', 'title', 'goal', 'prompt', 'action']) || (isZh ? '一次网页操作' : 'Browser task')}
@@ -1368,7 +1368,7 @@ const WorkspaceTab: React.FC<{ isZh: boolean }> = ({ isZh }) => {
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {usageCards.slice(0, 6).map((c, i) => (
-              <div key={i} className="rounded-lg bg-[#f9fafb] p-3.5 ring-1 ring-black/[0.04]">
+              <div key={i} className="rounded-2xl bg-[#f9fafb] p-3.5 ring-1 ring-black/[0.04]">
                 <div className="text-[11px] text-[#6b7280]">{c.label}</div>
                 <div className="mt-1 text-base font-semibold text-[#111827]">{c.value}</div>
               </div>
@@ -1419,7 +1419,7 @@ const WorkspaceTab: React.FC<{ isZh: boolean }> = ({ isZh }) => {
         ) : (
           <div className="space-y-2">
             {jobs.map((j: any, i: number) => (
-              <div key={String(j.id ?? i)} className="rounded-lg bg-white p-4 ring-1 ring-black/[0.06]">
+              <div key={String(j.id ?? i)} className="rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
                 <div className="flex items-start justify-between gap-2">
                   <p className="min-w-0 flex-1 truncate text-sm font-medium text-[#111827]">
                     {firstText(j, ['cmd', 'title', 'name', 'command', 'kind']) || (isZh ? '一个作业' : 'Job')}
@@ -1506,7 +1506,7 @@ const MemoryTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ i
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {statusEntries.slice(0, 6).map(([k, v]) => (
-              <div key={k} className="rounded-lg bg-[#f9fafb] p-3.5 ring-1 ring-black/[0.04]">
+              <div key={k} className="rounded-2xl bg-[#f9fafb] p-3.5 ring-1 ring-black/[0.04]">
                 <div className="text-[11px] text-[#6b7280]">{k}</div>
                 <div className="mt-1 truncate text-base font-semibold text-[#111827]">
                   {typeof v === 'boolean' ? (v ? (isZh ? '开' : 'On') : isZh ? '关' : 'Off') : String(v)}
@@ -1657,7 +1657,7 @@ const SecurityTab: React.FC<{
     <div className="space-y-5">
       {/* 急停（仅负责人） */}
       {isBoss && (
-        <div className={`rounded-lg p-4 ring-1 ${emergencyOn ? 'bg-rose-50 ring-rose-100' : 'bg-[#f9fafb] ring-black/[0.04]'}`}>
+        <div className={`rounded-2xl p-4 ring-1 ${emergencyOn ? 'bg-rose-50 ring-rose-100' : 'bg-[#f9fafb] ring-black/[0.04]'}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-[#111827]">{isZh ? '急停开关' : 'Emergency stop'}</p>
@@ -1706,7 +1706,7 @@ const SecurityTab: React.FC<{
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {statusEntries.slice(0, 6).map(([k, v]) => (
-              <div key={k} className="rounded-lg bg-[#f9fafb] p-3.5 ring-1 ring-black/[0.04]">
+              <div key={k} className="rounded-2xl bg-[#f9fafb] p-3.5 ring-1 ring-black/[0.04]">
                 <div className="text-[11px] text-[#6b7280]">{k}</div>
                 <div className="mt-1 truncate text-base font-semibold text-[#111827]">
                   {typeof v === 'boolean' ? (v ? (isZh ? '开' : 'On') : isZh ? '关' : 'Off') : String(v)}
@@ -1728,7 +1728,7 @@ const SecurityTab: React.FC<{
         ) : matrixDisplayRows.length === 0 ? (
           <EmptyState isZh={isZh} textZh="暂时没有权限数据。" textEn="No permission data yet." />
         ) : (
-          <div className="overflow-x-auto rounded-lg ring-1 ring-black/[0.06]">
+          <div className="overflow-x-auto rounded-2xl ring-1 ring-black/[0.06]">
             <table className="w-full min-w-[320px] text-left text-xs">
               <thead>
                 <tr className="bg-[#f9fafb] text-[#6b7280]">
@@ -1822,7 +1822,7 @@ const ToolsTab: React.FC<{ isZh: boolean }> = ({ isZh }) => {
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {healthEntries.slice(0, 6).map(([k, v]) => (
-                <div key={k} className="rounded-lg bg-[#f9fafb] p-3.5 ring-1 ring-black/[0.04]">
+                <div key={k} className="rounded-2xl bg-[#f9fafb] p-3.5 ring-1 ring-black/[0.04]">
                   <div className="text-[11px] text-[#6b7280]">{k}</div>
                   <div className="mt-1 truncate text-base font-semibold text-[#111827]">
                     {typeof v === 'boolean' ? (v ? (isZh ? '正常' : 'OK') : isZh ? '异常' : 'Down') : String(v)}
@@ -1857,7 +1857,7 @@ const ToolsTab: React.FC<{ isZh: boolean }> = ({ isZh }) => {
         ) : tools.length === 0 ? (
           <EmptyState isZh={isZh} textZh="工具目录还是空的。" textEn="Catalog is empty." />
         ) : (
-          <div className="overflow-x-auto rounded-lg ring-1 ring-black/[0.06]">
+          <div className="overflow-x-auto rounded-2xl ring-1 ring-black/[0.06]">
             <table className="w-full min-w-[360px] text-left text-xs">
               <thead>
                 <tr className="bg-[#f9fafb] text-[#6b7280]">
@@ -1938,7 +1938,7 @@ const DeveloperTab: React.FC<{ isZh: boolean }> = ({ isZh }) => {
       ) : (
         <div className="space-y-2">
           {runs.map((r: any, i: number) => (
-            <div key={String(r.id ?? r.runId ?? i)} className="rounded-lg bg-white p-4 ring-1 ring-black/[0.06]">
+            <div key={String(r.id ?? r.runId ?? i)} className="rounded-2xl bg-white p-4 ring-1 ring-black/[0.06]">
               <div className="flex items-start justify-between gap-2">
                 <p className="min-w-0 flex-1 truncate text-sm font-medium text-[#111827]">
                   {firstText(r, ['title', 'goal', 'name', 'prompt']) || (isZh ? '一次开发运行' : 'Developer run')}

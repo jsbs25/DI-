@@ -9,27 +9,7 @@ export type InterpreterMode =
   | 'live_call'
   | 'language_learning';
 
-export type PdfLayoutType =
-  | 'vertical'
-  | 'reverse_vertical'
-  | 'parallel'
-  | 'multilingual'
-  | 'executive_minutes'
-  | 'clean_transcript';
-
-export type CompanionRoomMode = 'pair_bidirectional' | 'broadcast_multilingual';
-
-export type InterpreterBookmarkKind = 'highlight' | 'action' | 'question';
-
-export interface InterpreterBookmark {
-  id: string;
-  sessionId: string;
-  segmentId: string | null;
-  timestampMs: number;
-  kind: InterpreterBookmarkKind;
-  note: string;
-  createdAt: string;
-}
+export type PdfLayoutType = 'vertical' | 'reverse_vertical' | 'parallel' | 'multilingual';
 
 export type AudioPlaybackMode = 'translated_only' | 'ducking';
 export type InterpreterTone = 'natural' | 'formal' | 'casual';
@@ -115,7 +95,6 @@ export interface InterpreterSession {
   id: string;
   ownerUserId: string;
   title: string;
-  folderName?: string;
   mode: InterpreterMode;
   myLanguage: string;
   otherLanguage: string;
@@ -213,6 +192,7 @@ export interface InterpreterDocument {
   pageCount: number;
   storageRelPath: string;
   createdAt: string;
+  downloadUrl?: string;
 }
 
 export interface AudioControlState {
@@ -222,22 +202,17 @@ export interface AudioControlState {
   autoPlay: boolean;
   muted: boolean;
   outputDeviceId: string;
-  /** Selected microphone input; empty means the browser system default. */
-  inputDeviceId?: string;
   playbackRate?: number; // 0.75 | 1 | 1.15
   noisyRoomMode?: boolean;
   bargeInEnabled?: boolean;
 }
 
-export type PipelineVersion = 'legacy' | 'v2' | 'v3';
-export type EngineRolloutMode = 'legacy' | 'shadow' | 'v3';
-export type SubtitleLifecycleState = 'PROVISIONAL' | 'STABLE' | 'FINAL';
+export type PipelineVersion = 'legacy' | 'v2';
 
 export type SegmentProcessingState = 'listening' | 'recognizing' | 'translating' | 'finalized';
 
 export interface LivePartialState {
   segmentId: string;
-  sessionEpoch?: number;
   sequenceNumber?: number;
   version?: number;
   channel: 'A' | 'B';
@@ -246,12 +221,7 @@ export interface LivePartialState {
   sourceLanguage?: string;
   sourceText: string;
   translatedText: string;
-  stableSourcePrefix?: string;
-  stableTranslatedPrefix?: string;
   targetLanguage: string;
-  subtitleState?: SubtitleLifecycleState;
-  detectedDialect?: string;
-  glossaryHits?: InterpreterGlossaryEntry[];
   state?: SegmentProcessingState;
   isFinalized?: boolean;
   isRevision?: boolean;
@@ -263,7 +233,6 @@ export interface LivePartialState {
 
 export interface ReconciledTranscriptSegment {
   segmentId: string;
-  sessionEpoch?: number;
   sequenceNumber: number;
   version: number;
   channel: 'A' | 'B';
@@ -276,9 +245,6 @@ export interface ReconciledTranscriptSegment {
   translatedText: string;
   stableSourcePrefix?: string;
   stableTranslatedPrefix?: string;
-  subtitleState?: SubtitleLifecycleState;
-  detectedDialect?: string;
-  glossaryHits?: InterpreterGlossaryEntry[];
   state: SegmentProcessingState;
   startMs: number;
   endMs: number;
@@ -301,17 +267,4 @@ export interface LiveKitCaptionEvent {
   translatedText: string;
   isFinal: boolean;
   ts: number;
-}
-
-export type InterpreterAudioSource = 'mic' | 'system';
-
-export type SyncAiIntent = 'custom' | 'explain_missed' | 'action_items' | 'summarize';
-
-export interface SyncAiMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  intent?: SyncAiIntent;
-  provider?: string;
-  createdAt: number;
 }

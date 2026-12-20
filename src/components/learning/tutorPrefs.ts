@@ -16,7 +16,11 @@ export interface AccentVariant {
 
 /** 每种语言的发音变体；第一项为默认（标准发音） */
 export const ACCENT_VARIANTS: Record<string, AccentVariant[]> = {
-  ar: [{ locale: 'ar-SA', labelZh: '标准阿拉伯语', labelEn: 'Standard Arabic' }],
+  ar: [
+    { locale: 'ar-SA', labelZh: '标准阿拉伯语 (MSA)', labelEn: 'Standard Arabic (MSA)' },
+    { locale: 'ar-EG', labelZh: '埃及口语方言', labelEn: 'Egyptian Dialect' },
+    { locale: 'ar-LB', labelZh: '黎凡特口语方言', labelEn: 'Levantine Dialect' },
+  ],
   en: [
     { locale: 'en-US', labelZh: '美式发音', labelEn: 'American' },
     { locale: 'en-GB', labelZh: '英式发音', labelEn: 'British' },

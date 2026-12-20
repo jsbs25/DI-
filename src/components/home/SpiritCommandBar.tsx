@@ -159,7 +159,7 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
       {/* 1. Unified Frosted-Glass AI Response / Voice / Confirmation Sheet */}
       {hasResponseContent && (
         <div
-          className={`pointer-events-auto w-full max-h-[44vh] overflow-y-auto overscroll-contain rounded-xl border px-4 py-3 transition-[background-color,border-color,box-shadow] ${glassSheetCls}`}
+          className={`pointer-events-auto w-full max-h-[44vh] overflow-y-auto overscroll-contain rounded-[22px] border px-4 py-3 transition-[background-color,border-color,box-shadow] ${glassSheetCls}`}
           data-testid="spirit-unified-sheet"
         >
           {/* Minimal Sheet Header */}

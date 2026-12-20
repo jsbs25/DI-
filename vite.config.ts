@@ -41,7 +41,7 @@ export default defineConfig(() => {
       ...(!isAndroidBuild
         ? [
             VitePWA({
-              registerType: 'prompt', // Round2 P1：新版就绪出提示条，用户点刷新才更新（main.tsx onNeedRefresh 派发事件）
+              registerType: 'autoUpdate', // 部署后自动激活新 Service Worker，避免老访客停留在旧缓存版本
               includeAssets: [
                 'favicon.ico',
                 'favicon.svg',

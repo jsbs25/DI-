@@ -27,8 +27,8 @@ const MAX_ENTRIES = 3000;
 const MAX_BYTES = 300 * 1024 * 1024;
 const PRUNE_INTERVAL_MS = 60_000;
 
-/** 只缓存短文本：词表/字母/例句类。长文本（对话回复等）不落盘。 */
-export const TTS_DISK_CACHE_MAX_TEXT_LEN = 200;
+/** 缓存短文本与书库朗读分块（≤650字）；超长内容不落盘。 */
+export const TTS_DISK_CACHE_MAX_TEXT_LEN = 650;
 
 export interface TtsDiskCacheEntry {
   audioBase64: string;

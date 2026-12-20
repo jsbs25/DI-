@@ -6,15 +6,15 @@
     <meta name="format-detection" content="telephone=no" />
     <title>ONE 独一</title>
     <meta name="description" content="独一·燃灯同学学习庭院：AI 伙伴、语言中心、图书馆与通讯中心，陪你读书学语言。" />
-    <meta name="theme-color" content="#08090C" />
+    <meta name="theme-color" content="#F1F2F3" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Scheherazade+New:wght@400;700&family=Lora:wght@400;500;600&family=Cormorant+Garamond:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-    <noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Scheherazade+New:wght@400;700&family=Lora:wght@400;500;600&family=Cormorant+Garamond:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" /></noscript>
+    <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Aref+Ruqaa:wght@400;700&family=Ma+Shan+Zheng&family=Playfair+Display:wght@500;600;700&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Long+Cang&family=ZCOOL+XiaoWei&family=Scheherazade+New:wght@400;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Lora:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600&family=Cormorant+Garamond:wght@500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Long+Cang&family=ZCOOL+XiaoWei&family=Scheherazade+New:wght@400;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Lora:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600&family=Cormorant+Garamond:wght@500;600&display=swap" rel="stylesheet" /></noscript>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="ONE" />
     <script>
       (function () {
@@ -29,20 +29,24 @@
           };
         }
         try {
-          // ONE · Neural Observatory OS (Obsidian-Gold): default deep obsidian (#08090C) across non-library workspaces.
-          var saved = localStorage.getItem('earth-one-theme-v5');
-          var theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
-          localStorage.setItem('earth-one-theme-v5', theme);
+          // 定版：默认明亮底，深色只作手动切换。v2 键一次性迁移：旧键（含旧版自动写入的 dark）不再决定默认，手动切过的 v2 值才尊重。
+          var saved = localStorage.getItem('earth-one-theme-v2');
+          var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
+          localStorage.setItem('earth-one-theme-v2', theme);
           localStorage.setItem('earth-one-theme', theme);
+          var isDark = theme === 'dark';
           var root = document.documentElement;
-          root.classList.add('dark');
-          root.style.colorScheme = 'dark';
-          var bg = '#08090C';
+          root.classList.toggle('dark', isDark);
+          root.style.colorScheme = theme;
+          var bg = isDark ? '#0C0B0F' : '#F1F2F3';
           root.style.backgroundColor = bg;
+          if (document.body) document.body.style.backgroundColor = bg;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', bg);
           var statusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-          if (statusBar) statusBar.setAttribute('content', 'black-translucent');
+          // Light keeps 'default' (legible dark system icons paired with matching theme-color #F1F2F3);
+          // Dark uses 'black-translucent' (legible white icons edge-to-edge over matching #0C0B0F).
+          if (statusBar) statusBar.setAttribute('content', isDark ? 'black-translucent' : 'default');
         } catch (e) {}
       })();
     </script>
@@ -75,7 +79,7 @@
     <noscript><link rel="stylesheet" href="/api/fonts/reader.css" /></noscript>
     <meta name="twitter:image" content="/earth-one-cover.jpg" />
   </head>
-  <body class="bg-[var(--color-one-bg)] text-[var(--color-one-text)] overflow-x-clip w-full max-w-full antialiased selection:bg-[#E5C07B]/25 selection:text-[#F6DFB0]">
+  <body class="bg-[var(--color-one-bg)] text-[var(--color-one-text)] overflow-x-clip w-full max-w-full antialiased selection:bg-cyan-500/20 selection:text-white">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

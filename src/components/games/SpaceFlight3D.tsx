@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Language } from '../../types/index.ts';
-import { Play, RotateCcw, Volume2, VolumeX, Shield, Award, Cpu, Zap, ArrowLeft, ArrowRight, ArrowUp, ArrowDown } from 'lucide-react';
+import { Play, RotateCcw, Volume2, VolumeX, Shield, Award, Sparkles, Zap, ArrowLeft, ArrowRight, ArrowUp, ArrowDown } from 'lucide-react';
 
 interface SpaceFlight3DProps {
   lang: Language;
@@ -470,12 +470,12 @@ export const SpaceFlight3D: React.FC<SpaceFlight3DProps> = ({ lang }) => {
   isGameOverRef.current = isGameOver;
 
   return (
-    <div className="relative w-full rounded-xl overflow-hidden bg-slate-950 border border-slate-800 flex flex-col">
+    <div className="relative w-full rounded-3xl overflow-hidden bg-slate-950 border border-slate-800 shadow-2xl flex flex-col">
       {/* Top HUD Telemetry Bar */}
-      <div className="absolute top-0 inset-x-0 z-20 flex items-center justify-between p-4 bg-gradient-to-b from-slate-950/90 to-transparent pointer-events-auto">
+      <div className="absolute top-0 inset-x-0 z-20 flex items-center justify-between p-4 bg-gradient-to-b from-slate-950/90 to-transparent backdrop-blur-sm pointer-events-auto">
         <div className="flex items-center space-x-3">
-          <div className="flex items-center space-x-1.5 px-3 py-1 rounded-xl bg-blue-950/80 border border-blue-500/40 text-blue-300 text-xs font-mono">
-            <Zap className="w-3.5 h-3.5 text-blue-400" />
+          <div className="flex items-center space-x-1.5 px-3 py-1 rounded-xl bg-cyan-950/80 border border-cyan-500/40 text-cyan-300 text-xs font-mono">
+            <Zap className="w-3.5 h-3.5 text-cyan-400" />
             <span>ORION-X RECON</span>
           </div>
 
@@ -492,7 +492,7 @@ export const SpaceFlight3D: React.FC<SpaceFlight3DProps> = ({ lang }) => {
             <div className="w-24 h-2.5 rounded-full bg-slate-800 overflow-hidden">
               <div
                 className={`h-full transition-all duration-200 ${
-                  shields > 60 ? 'bg-blue-400' : shields > 25 ? 'bg-amber-400' : 'bg-rose-500'
+                  shields > 60 ? 'bg-cyan-400' : shields > 25 ? 'bg-amber-400' : 'bg-rose-500'
                 }`}
                 style={{ width: `${shields}%` }}
               />
@@ -523,10 +523,10 @@ export const SpaceFlight3D: React.FC<SpaceFlight3DProps> = ({ lang }) => {
 
       {/* Start / Game Over Screen Overlay */}
       {(!isPlaying || isGameOver) && (
-        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center p-6 bg-slate-950/80">
-          <div className="max-w-md w-full p-8 rounded-xl bg-slate-900/90 border border-blue-500/30 text-center space-y-6 animate-in fade-in zoom-in-95">
-            <div className="w-16 h-16 rounded-lg bg-blue-950/80 border border-blue-500/50 flex items-center justify-center mx-auto">
-              <Zap className="w-8 h-8 text-blue-400" />
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center p-6 bg-slate-950/80 backdrop-blur-md">
+          <div className="max-w-md w-full p-8 rounded-3xl bg-slate-900/90 border border-cyan-500/30 shadow-2xl text-center space-y-6 animate-in fade-in zoom-in-95">
+            <div className="w-16 h-16 rounded-2xl bg-cyan-950/80 border border-cyan-500/50 flex items-center justify-center mx-auto shadow-lg shadow-cyan-500/20">
+              <Zap className="w-8 h-8 text-cyan-400" />
             </div>
 
             <div>
@@ -541,10 +541,10 @@ export const SpaceFlight3D: React.FC<SpaceFlight3DProps> = ({ lang }) => {
             </div>
 
             {/* Score Summary */}
-            <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-slate-950 border border-slate-800 text-left">
+            <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-slate-950 border border-slate-800 text-left">
               <div>
                 <span className="text-[10px] text-slate-400 font-mono uppercase">Mission Score</span>
-                <div className="text-xl font-bold font-mono text-blue-300">{score}</div>
+                <div className="text-xl font-bold font-mono text-cyan-300">{score}</div>
               </div>
               <div>
                 <span className="text-[10px] text-slate-400 font-mono uppercase">Record High</span>
@@ -561,7 +561,7 @@ export const SpaceFlight3D: React.FC<SpaceFlight3DProps> = ({ lang }) => {
 
             <button
               onClick={startGame}
-              className="w-full py-3.5 px-6 rounded-lg bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-400 hover:to-blue-500 text-slate-950 font-bold text-sm tracking-wide flex items-center justify-center space-x-2 cursor-pointer transition-all hover:scale-[1.02]"
+              className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold text-sm tracking-wide shadow-lg shadow-cyan-500/25 flex items-center justify-center space-x-2 cursor-pointer transition-all hover:scale-[1.02]"
             >
               {isGameOver ? <RotateCcw className="w-4 h-4" /> : <Play className="w-4 h-4" />}
               <span>{isGameOver ? 'RE-ENGAGE ENGINES' : 'LAUNCH ORION-X MISSION'}</span>
@@ -574,12 +574,12 @@ export const SpaceFlight3D: React.FC<SpaceFlight3DProps> = ({ lang }) => {
       {isPlaying && !isGameOver && (
         <div className="absolute bottom-4 inset-x-4 z-20 flex justify-between items-end pointer-events-none sm:hidden">
           {/* D-Pad */}
-          <div className="grid grid-cols-3 gap-1.5 p-2 rounded-lg bg-slate-950/70 border border-slate-800/80 pointer-events-auto">
+          <div className="grid grid-cols-3 gap-1.5 p-2 rounded-2xl bg-slate-950/70 border border-slate-800/80 backdrop-blur-md pointer-events-auto">
             <div />
             <button
               onPointerDown={() => handleTouchDir('up', true)}
               onPointerUp={() => handleTouchDir('up', false)}
-              className="w-11 h-11 rounded-xl bg-slate-800/90 active:bg-blue-500 active:text-slate-950 text-slate-200 flex items-center justify-center font-bold"
+              className="w-11 h-11 rounded-xl bg-slate-800/90 active:bg-cyan-500 active:text-slate-950 text-slate-200 flex items-center justify-center font-bold"
             >
               <ArrowUp className="w-5 h-5" />
             </button>
@@ -588,21 +588,21 @@ export const SpaceFlight3D: React.FC<SpaceFlight3DProps> = ({ lang }) => {
             <button
               onPointerDown={() => handleTouchDir('left', true)}
               onPointerUp={() => handleTouchDir('left', false)}
-              className="w-11 h-11 rounded-xl bg-slate-800/90 active:bg-blue-500 active:text-slate-950 text-slate-200 flex items-center justify-center font-bold"
+              className="w-11 h-11 rounded-xl bg-slate-800/90 active:bg-cyan-500 active:text-slate-950 text-slate-200 flex items-center justify-center font-bold"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <button
               onPointerDown={() => handleTouchDir('down', true)}
               onPointerUp={() => handleTouchDir('down', false)}
-              className="w-11 h-11 rounded-xl bg-slate-800/90 active:bg-blue-500 active:text-slate-950 text-slate-200 flex items-center justify-center font-bold"
+              className="w-11 h-11 rounded-xl bg-slate-800/90 active:bg-cyan-500 active:text-slate-950 text-slate-200 flex items-center justify-center font-bold"
             >
               <ArrowDown className="w-5 h-5" />
             </button>
             <button
               onPointerDown={() => handleTouchDir('right', true)}
               onPointerUp={() => handleTouchDir('right', false)}
-              className="w-11 h-11 rounded-xl bg-slate-800/90 active:bg-blue-500 active:text-slate-950 text-slate-200 flex items-center justify-center font-bold"
+              className="w-11 h-11 rounded-xl bg-slate-800/90 active:bg-cyan-500 active:text-slate-950 text-slate-200 flex items-center justify-center font-bold"
             >
               <ArrowRight className="w-5 h-5" />
             </button>

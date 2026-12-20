@@ -254,7 +254,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
         ? q.options[Number(item.userAnswer)] ?? item.userAnswer
         : item.userAnswer;
     return (
-      <div key={key} className="rounded-lg border border-[var(--i2-separator-opaque)] bg-[var(--i2-bg-secondary)] p-4">
+      <div key={key} className="rounded-lg border border-[var(--i2-separator-opaque)] bg-[var(--i2-bg-secondary)] shadow-[var(--i2-shadow-xs)] p-4">
         <div className="flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
           <span>{SECTION_ZH[q.section]}</span>
           <span aria-hidden="true">·</span>
@@ -336,7 +336,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
                   key={l.id}
                   type="button"
                   onClick={() => setLevel(l.id)}
-                  className={`rounded-lg border p-4 text-left transition cursor-pointer ${
+                  className={`rounded-2xl border p-4 text-left transition cursor-pointer ${
                     level === l.id
                       ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)]'
                       : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] hover:border-[var(--i2-brand)]'
@@ -355,7 +355,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
             type="button"
             disabled={phase === 'generating'}
             onClick={() => void startExam()}
-            className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[var(--i2-brand)] px-5 text-base font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer sm:w-auto"
+            className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-base font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer sm:w-auto"
           >
             {phase === 'generating' ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="h-5 w-5" />}
             {phase === 'generating' ? (zh ? '正在出卷…' : 'Generating…') : zh ? '开始考试（随机出卷）' : 'Start exam'}
@@ -423,7 +423,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
     const pct = record.total > 0 ? Math.round((record.score / record.total) * 100) : 0;
     return (
       <div className="space-y-5">
-        <div className="rounded-lg border border-[var(--i2-separator-opaque)] bg-[var(--i2-bg-secondary)] p-6 text-center">
+        <div className="rounded-lg border border-[var(--i2-separator-opaque)] bg-[var(--i2-bg-secondary)] shadow-[var(--i2-shadow-xs)] p-6 text-center">
           <Trophy className="mx-auto h-8 w-8 text-[var(--i2-warning)]" />
           <p className="qh-serif mt-2 text-3xl font-bold tabular-nums text-[color:var(--color-one-text)]">{record.score} / {record.total}</p>
           <p className="mt-1 text-sm text-[color:var(--color-one-text-muted)]">
@@ -494,7 +494,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
             {qs.map((q, qi) => {
               const globalIdx = paper.questions.indexOf(q) + 1;
               return (
-                <div key={q.id} className="rounded-lg border border-[var(--i2-separator-opaque)] bg-[var(--i2-bg-secondary)] p-4 sm:p-5">
+                <div key={q.id} className="rounded-lg border border-[var(--i2-separator-opaque)] bg-[var(--i2-bg-secondary)] shadow-[var(--i2-shadow-xs)] p-4 sm:p-5">
                   <p className="text-sm font-medium text-[color:var(--color-one-text)]">
                     <span className="qh-index-no">{globalIdx}.</span> {q.promptZh}
                     <span className="ml-2 text-xs font-normal text-[color:var(--color-one-text-dim)]">{q.points} {zh ? '分' : 'pts'}</span>
@@ -574,7 +574,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
         type="button"
         disabled={phase === 'submitting'}
         onClick={() => void submitExam()}
-        className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-lg bg-[var(--i2-brand)] px-5 text-base font-semibold text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
+        className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-base font-semibold text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
       >
         {phase === 'submitting' ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowLeft className="hidden h-5 w-5" />}
         {phase === 'submitting' ? (zh ? '正在批改…' : 'Grading…') : zh ? '交卷看成绩' : 'Submit & see score'}

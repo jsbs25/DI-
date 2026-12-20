@@ -20,7 +20,6 @@ import path from 'node:path';
 import PDFDocument from 'pdfkit';
 import { getLanguageSpec, isRtlLanguage } from './languages.ts';
 import type {
-  InterpreterBookmarkRow,
   InterpreterRefinedSegmentRow,
   InterpreterRefinementBundleRow,
   InterpreterSessionRow,
@@ -33,7 +32,6 @@ export interface BilingualPdfOptions {
   segments: InterpreterTranscriptSegmentRow[];
   refinedSegments?: InterpreterRefinedSegmentRow[];
   refinementBundle?: InterpreterRefinementBundleRow | null;
-  bookmarks?: InterpreterBookmarkRow[];
   layout: PdfLayoutType;
   includeRefined?: boolean;
   includeAiSummary?: boolean;
@@ -189,7 +187,7 @@ async function ensureCachedVectorFont(key: string): Promise<string | null> {
           try {
             const cssRes = await fetch(cssUrl, {
               headers: { 'User-Agent': 'Mozilla/4.0' },
-              signal: AbortSignal.timeout(6000),
+              signal: AbortSignal.timeout(2500),
             });
             if (!cssRes.ok) continue;
             const css = await cssRes.text();
@@ -204,7 +202,7 @@ async function ensureCachedVectorFont(key: string): Promise<string | null> {
 
       for (const fontUrl of candidateUrls) {
         try {
-          const fontRes = await fetch(fontUrl, { signal: AbortSignal.timeout(25000) });
+          const fontRes = await fetch(fontUrl, { signal: AbortSignal.timeout(4500) });
           if (!fontRes.ok) continue;
           const buf = Buffer.from(await fontRes.arrayBuffer());
           if (buf.length < spec.minBytes) continue;
@@ -536,16 +534,12 @@ function getLocalizedPdfLabels(session: InterpreterSessionRow) {
       term: '词条',
       meaning: '释义',
       remark: '说明',
-      bookmarks: '重点书签与待办索引',
-      bookmarkKind: { highlight: '重点', action: '待办', question: '疑问' } as Record<string, string>,
       pageOf: (p: number, total: number) => `第 ${p} / ${total} 页`,
       layoutNames: {
         vertical: '上下双语',
         reverse_vertical: '译文优先',
         parallel: '左右对照',
         multilingual: '多语笔记',
-        executive_minutes: '会议/课堂纪要',
-        clean_transcript: '极简打印版',
       } as Record<PdfLayoutType, string>,
     };
   }
@@ -571,16 +565,12 @@ function getLocalizedPdfLabels(session: InterpreterSessionRow) {
       term: 'المصطلح',
       meaning: 'الترجمة',
       remark: 'ملاحظة',
-      bookmarks: 'الإشارات المرجعية',
-      bookmarkKind: { highlight: 'مهم', action: 'مهمة', question: 'سؤال' } as Record<string, string>,
       pageOf: (p: number, total: number) => `${p} / ${total}`,
       layoutNames: {
         vertical: 'عمودي ثنائي',
         reverse_vertical: 'الترجمة أولاً',
         parallel: 'أعمدة متوازية',
         multilingual: 'سجل متعدد اللغات',
-        executive_minutes: 'محضر تنفيذي',
-        clean_transcript: 'نسخة طباعة نظيفة',
       } as Record<PdfLayoutType, string>,
     };
   }
@@ -605,16 +595,12 @@ function getLocalizedPdfLabels(session: InterpreterSessionRow) {
     term: 'Term',
     meaning: 'Translation',
     remark: 'Note',
-    bookmarks: 'Key Bookmarks & Timestamps',
-    bookmarkKind: { highlight: 'Highlight', action: 'Action', question: 'Question' } as Record<string, string>,
     pageOf: (p: number, total: number) => `Page ${p} of ${total}`,
     layoutNames: {
       vertical: 'Vertical Bilingual',
       reverse_vertical: 'Translation First',
       parallel: 'Parallel Columns',
       multilingual: 'Multilingual Notes',
-      executive_minutes: 'Executive Minutes',
-      clean_transcript: 'Clean Print Transcript',
     } as Record<PdfLayoutType, string>,
   };
 }
@@ -718,25 +704,6 @@ export function renderBilingualDocumentHtml(opts: BilingualPdfOptions): string {
       </section>`);
   }
 
-  const bookmarks = opts.bookmarks || [];
-  if (bookmarks.length > 0) {
-    aiSections.unshift(`
-      <section class="ai-box">
-        <div class="ai-head"><span>${escapeHtml(labels.bookmarks)}</span><span class="ai-tag">${bookmarks.length}</span></div>
-        <ul class="glossary-list">${bookmarks
-          .map((bm) => {
-            const kLabel = labels.bookmarkKind[bm.kind] || bm.kind;
-            return `<li><strong>[${escapeHtml(formatMsTimestamp(bm.timestampMs))}] ${escapeHtml(kLabel)}</strong>${bm.note ? ` — ${escapeHtml(bm.note)}` : ''}</li>`;
-          })
-          .join('')}</ul>
-      </section>`);
-  }
-
-  const orderedSectionsHtml =
-    layout === 'executive_minutes'
-      ? `${aiSections.join('')}${bodyContent}`
-      : `${bodyContent}${aiSections.join('')}`;
-
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -775,7 +742,7 @@ export function renderBilingualDocumentHtml(opts: BilingualPdfOptions): string {
   .multi-cell { background: #F7F8FA; padding: 11px; border-radius: 8px; border: 1px solid #E5E8ED; }
   .cell-label { font-size: 10.5px; color: #6E747E; margin-bottom: 4px; }
   .term-note { margin-top: 6px; font-size: 11.5px; color: #565C64; }
-  .ai-box { margin: 18px 0; padding: 15px 18px; background: #F7F8FA; border: 1px solid #E5E8ED; border-radius: 10px; page-break-inside: avoid; }
+  .ai-box { margin-top: 22px; padding: 15px 18px; background: #F7F8FA; border: 1px solid #E5E8ED; border-radius: 10px; page-break-inside: avoid; }
   .ai-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; color: #17171A; margin-bottom: 8px; font-size: 13.5px; }
   .ai-tag { font-size: 10.5px; color: #B8381F; font-weight: 500; }
   .glossary-list { margin: 6px 0 0; padding-left: 18px; }
@@ -795,7 +762,8 @@ export function renderBilingualDocumentHtml(opts: BilingualPdfOptions): string {
       <span>${escapeHtml(labels.segments)}：${rows.length}</span>
     </div>
   </header>
-  ${orderedSectionsHtml}
+  ${bodyContent}
+  ${aiSections.join('')}
   <footer class="doc-footer">
     <span>ONE 独一 · 实时双语同传</span>
     <span>${escapeHtml(session.id)}</span>
@@ -812,7 +780,11 @@ async function tryPlaywrightPdf(html: string): Promise<GeneratedPdfResult | null
     const browser = await pw.chromium.launch({ headless: true, args: ['--no-sandbox'] });
     try {
       const page = await browser.newPage();
-      await page.setContent(html, { waitUntil: 'networkidle' });
+      await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 8000 });
+      await page.evaluate(() => Promise.race([
+        (document as any).fonts?.ready ?? Promise.resolve(),
+        new Promise((r) => setTimeout(r, 1500)),
+      ])).catch(() => {});
       const buf = Buffer.from(
         await page.pdf({
           format: 'A4',
@@ -1109,66 +1081,6 @@ async function generatePdfKitBilingual(opts: BilingualPdfOptions): Promise<Gener
       .stroke();
     doc.y = metaEndY + 20;
 
-    const bookmarks = opts.bookmarks || [];
-
-    // Helper for structured editorial callout boxes (used at TOP in executive_minutes, or at BOTTOM in other layouts)
-    const addAiSection = (heading: string, lines: string[], tag = labels.aiTag) => {
-      if (!lines.length) return;
-      ensureSpace(74);
-      doc.y += 6;
-      const boxY = doc.y;
-      doc.rect(margin, boxY, contentW, 22).fill('#F4F5F7');
-      drawMixedLine(`${heading}   ·   ${tag}`, margin + 8, boxY + 6, contentW - 16, 9.5, '#17171A', true, false);
-      doc.y = boxY + 28;
-      for (const ln of lines) {
-        doc.y = drawMultiScriptBlock(ln, {
-          x: margin + 4,
-          y: doc.y,
-          width: contentW - 8,
-          fontSize: 9.5,
-          color: '#3A3F47',
-        });
-        doc.y += 3;
-      }
-    };
-
-    const renderStructuredHighlights = () => {
-      if (opts.includeAiSummary && bundle?.executiveSummary) {
-        addAiSection(labels.summary, [bundle.executiveSummary]);
-      }
-      if (bookmarks.length > 0) {
-        addAiSection(
-          labels.bookmarks,
-          bookmarks.map((bm) => {
-            const kLabel = labels.bookmarkKind[bm.kind] || bm.kind;
-            return `• [${formatMsTimestamp(bm.timestampMs)}] ${kLabel}${bm.note ? ` — ${bm.note}` : ''}`;
-          }),
-          `${bookmarks.length}`,
-        );
-      }
-      if (opts.includeVocabulary !== false && keyVocab.length) {
-        addAiSection(
-          labels.vocab,
-          keyVocab.map((v) => `• ${v.term}  —  ${v.translation}${v.note ? `（${v.note}）` : ''}`),
-        );
-      }
-      if (opts.includeGlossary !== false && glossary.length) {
-        addAiSection(
-          labels.glossary,
-          glossary.map((g) => `• ${g.term}：${g.definition}`),
-        );
-      }
-      if (opts.includeLearningNotes !== false && bundle?.learningNotes) {
-        addAiSection(labels.notes, [bundle.learningNotes]);
-      }
-    };
-
-    // In `executive_minutes`, lead with Executive Summary, Bookmarks, Glossary & Notes BEFORE full transcript
-    if (layout === 'executive_minutes') {
-      renderStructuredHighlights();
-      doc.y += 10;
-    }
-
     // ── Transcript Body ──
     if (layout === 'parallel') {
       const colMetaW = 84;
@@ -1247,39 +1159,6 @@ async function generatePdfKitBilingual(opts: BilingualPdfOptions): Promise<Gener
           .stroke();
         doc.y = sepY + 8;
       }
-    } else if (layout === 'clean_transcript') {
-      // Minimalist high-density print-ready transcript (compact spacing, crisp ink)
-      for (const seg of rows) {
-        const ts = formatMsTimestamp(seg.startMs);
-        const spk = seg.speakerLabel || (seg.direction === 'B' ? '对方' : '我');
-        const prefix = `[${ts}] ${spk}：`;
-        const combined = `${prefix}${seg.displayTranslated}`;
-        const mTgt = measureBlockHeight(combined, contentW, 10.2, false, seg.targetLanguage, 2);
-        const mSrc = measureBlockHeight(seg.displaySource, contentW - 10, 8.8, false, seg.sourceLanguage, 2);
-        ensureSpace(Math.min(mTgt.height + mSrc.height + 12, 180));
-
-        doc.y = drawMultiScriptBlock(combined, {
-          x: margin,
-          y: doc.y,
-          width: contentW,
-          fontSize: 10.2,
-          color: '#17171A',
-          langCode: seg.targetLanguage,
-          lineGap: 2,
-        });
-        if (seg.displaySource && seg.displaySource !== seg.displayTranslated) {
-          doc.y = drawMultiScriptBlock(seg.displaySource, {
-            x: margin + 10,
-            y: doc.y + 1,
-            width: contentW - 10,
-            fontSize: 8.8,
-            color: '#6E747E',
-            langCode: seg.sourceLanguage,
-            lineGap: 2,
-          });
-        }
-        doc.y += 7;
-      }
     } else {
       for (const seg of rows) {
         const ts = formatMsTimestamp(seg.startMs);
@@ -1345,7 +1224,7 @@ async function generatePdfKitBilingual(opts: BilingualPdfOptions): Promise<Gener
             });
           }
         } else {
-          // Layout A: vertical & executive_minutes transcript body (Original top -> Translation bottom)
+          // Layout A: vertical (Original top -> Translation bottom)
           doc.y = drawMultiScriptBlock(seg.displaySource, {
             x: margin,
             y: doc.y + 3,
@@ -1374,9 +1253,44 @@ async function generatePdfKitBilingual(opts: BilingualPdfOptions): Promise<Gener
       }
     }
 
-    // ── Optional AI-Generated Sections & Bookmarks (bottom for non-minutes layouts) ──
-    if (layout !== 'executive_minutes') {
-      renderStructuredHighlights();
+    // ── Optional AI-Generated Sections ──
+    const addAiSection = (heading: string, lines: string[]) => {
+      if (!lines.length) return;
+      ensureSpace(74);
+      doc.y += 8;
+      const boxY = doc.y;
+      doc.rect(margin, boxY, contentW, 22).fill('#F4F5F7');
+      drawMixedLine(`${heading}   ·   ${labels.aiTag}`, margin + 8, boxY + 6, contentW - 16, 9.5, '#17171A', true, false);
+      doc.y = boxY + 28;
+      for (const ln of lines) {
+        doc.y = drawMultiScriptBlock(ln, {
+          x: margin + 4,
+          y: doc.y,
+          width: contentW - 8,
+          fontSize: 9.5,
+          color: '#3A3F47',
+        });
+        doc.y += 3;
+      }
+    };
+
+    if (opts.includeAiSummary && bundle?.executiveSummary) {
+      addAiSection(labels.summary, [bundle.executiveSummary]);
+    }
+    if (opts.includeVocabulary !== false && keyVocab.length) {
+      addAiSection(
+        labels.vocab,
+        keyVocab.map((v) => `• ${v.term}  —  ${v.translation}${v.note ? `（${v.note}）` : ''}`),
+      );
+    }
+    if (opts.includeGlossary !== false && glossary.length) {
+      addAiSection(
+        labels.glossary,
+        glossary.map((g) => `• ${g.term}：${g.definition}`),
+      );
+    }
+    if (opts.includeLearningNotes !== false && bundle?.learningNotes) {
+      addAiSection(labels.notes, [bundle.learningNotes]);
     }
 
     // ── Margin-Safe Page Footers (zero extra blank pages!) ──

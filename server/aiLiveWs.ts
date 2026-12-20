@@ -17,7 +17,6 @@ import type http from 'node:http';
 // @ts-ignore
 import type { WebSocket, WebSocketServer } from 'ws';
 import { aiGateway } from './aiGateway.ts';
-import { normalizeChineseScript } from './interpreter/chineseScript.ts';
 import { normalizeConversationHistory } from './aiConversation.ts';
 import { aiMemoryStore } from './ai/memoryStore.ts';
 import { IDENTITY_LOCK_PROMPT } from './ai/identityLock.ts';
@@ -679,7 +678,7 @@ export function attachAiLiveWs(
               role: 'assistant',
               content: aText,
               intent: 'voice_live',
-              model: 'gemini-4-live',
+              model: 'gemini-3.8-live',
             });
           }
         }
@@ -961,10 +960,7 @@ export function attachAiLiveWs(
           : ALLOWED_VOICES.has(floatingCfg.voiceName)
             ? floatingCfg.voiceName
             : 'Charon';
-      const liveModel =
-        floatingCfg.liveVoiceModel && floatingCfg.liveVoiceModel !== 'gemini-3.8-live'
-          ? floatingCfg.liveVoiceModel
-          : 'gemini-4-live';
+      const liveModel = floatingCfg.liveVoiceModel || 'gemini-3.8-live';
       const liveConnectStartedAt = Date.now();
       const uid = resolveMemoryUserId();
       const recalledMemories =
@@ -1065,10 +1061,8 @@ export function attachAiLiveWs(
                   }
                 : {
                     disabled: false,
-                    // 自适应轻声起音（ONE_REALTIME_PERCEPTION）：配合前端自适应底噪+增益，轻声开口也能秒抓
-                    startOfSpeechSensitivity: isOneAiSwitchOn('ONE_REALTIME_PERCEPTION')
-                      ? StartSensitivity.START_SENSITIVITY_HIGH
-                      : StartSensitivity.START_SENSITIVITY_LOW,
+                    // 低灵敏度起音：扬声器回声/环境声不容易被误判成用户说话，避免自问自答
+                    startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
                     // 等用户把话说完：静默满 1.1 秒才判定说完，避免抢话/自问自答
                     endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
                     prefixPaddingMs: 300,
@@ -1201,7 +1195,7 @@ export function attachAiLiveWs(
                 }
                 safeSend(clientWs, {
                   type: 'input_transcript',
-                  text: normalizeChineseScript(sc.inputTranscription.text),
+                  text: sc.inputTranscription.text,
                 });
               }
 
@@ -1253,13 +1247,12 @@ export function attachAiLiveWs(
                       : cleanedChunk;
                   currentAssistantSpeech += cleanChunk || '';
                   if (cleanChunk) {
-                    const normalizedChunk = normalizeChineseScript(cleanChunk);
                     safeSend(clientWs, {
                       type: 'output_transcript',
-                      text: normalizedChunk,
+                      text: cleanChunk,
                     });
                     // 开源声音：转写文字按句送 Piper 流式合成（谷歌原生音频不再下发）
-                    feedPiperText(normalizedChunk);
+                    feedPiperText(cleanChunk);
                   }
                 }
               }
@@ -1526,7 +1519,7 @@ export function attachAiLiveWs(
       if (msg.type === 'ping') {
         safeSend(clientWs, {
           type: 'pong',
-          engine: geminiSession ? 'gemini-4-live' : 'deepseek',
+          engine: geminiSession ? 'gemini-3.8-live' : 'deepseek',
           ts: Date.now(),
         });
         return;

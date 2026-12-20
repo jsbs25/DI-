@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Language } from '../../types/index.ts';
-import { Play, Pause, RotateCcw, Cpu, Orbit, Plus, Info, Zap } from 'lucide-react';
+import { Play, Pause, RotateCcw, Sparkles, Orbit, Plus, Info, Zap } from 'lucide-react';
 
 interface GravityBody {
   id: string;
@@ -441,11 +441,11 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
   };
 
   return (
-    <div className="w-full rounded-xl overflow-hidden bg-slate-950 border border-slate-800 flex flex-col space-y-4 p-5 sm:p-6">
+    <div className="w-full rounded-3xl overflow-hidden bg-slate-950 border border-slate-800 shadow-2xl flex flex-col space-y-4 p-5 sm:p-6">
       {/* Top Header & Presets Bar */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-3 border-b border-slate-800/80">
         <div>
-          <div className="flex items-center space-x-2 text-xs font-mono text-blue-400">
+          <div className="flex items-center space-x-2 text-xs font-mono text-cyan-400">
             <Orbit className="w-4 h-4" />
             <span>N-BODY ORBITAL MECHANICS SANDBOX</span>
           </div>
@@ -485,7 +485,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
       </div>
 
       {/* Physics Canvas */}
-      <div className="relative rounded-lg overflow-hidden border border-slate-800/80 bg-slate-950">
+      <div className="relative rounded-2xl overflow-hidden border border-slate-800/80 bg-slate-950 shadow-inner">
         <canvas
           ref={canvasRef}
           onPointerDown={handlePointerDown}
@@ -495,15 +495,15 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
         />
 
         {/* Floating Controls Overlay */}
-        <div className="absolute top-3 left-3 flex items-center space-x-2 bg-slate-950/80 px-3 py-1.5 rounded-xl border border-slate-800 text-xs">
+        <div className="absolute top-3 left-3 flex items-center space-x-2 bg-slate-950/80 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-800 text-xs">
           <span className="text-slate-400">Active Bodies:</span>
-          <span className="font-mono font-bold text-blue-400">{bodyCount}</span>
+          <span className="font-mono font-bold text-cyan-400">{bodyCount}</span>
         </div>
 
         <div className="absolute top-3 right-3 flex items-center space-x-2">
           <button
             onClick={() => setIsRunning(!isRunning)}
-            className="p-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-200 cursor-pointer transition-colors"
+            className="p-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-200 cursor-pointer shadow-lg transition-colors"
             title={isRunning ? 'Pause Simulation' : 'Resume Simulation'}
           >
             {isRunning ? <Pause className="w-4 h-4 text-amber-400" /> : <Play className="w-4 h-4 text-emerald-400" />}
@@ -513,7 +513,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
               bodiesRef.current = [];
               setBodyCount(0);
             }}
-            className="p-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-400 hover:text-rose-400 cursor-pointer transition-colors"
+            className="p-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-400 hover:text-rose-400 cursor-pointer shadow-lg transition-colors"
             title="Clear all bodies"
           >
             <RotateCcw className="w-4 h-4" />
@@ -529,7 +529,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
             onClick={() => setSelectedBodyType('planet')}
             className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-all ${
               selectedBodyType === 'planet'
-                ? 'bg-blue-500 text-slate-950 font-bold '
+                ? 'bg-cyan-500 text-slate-950 font-bold shadow-md'
                 : 'bg-slate-900 border border-slate-800 text-slate-300 hover:border-slate-700'
             }`}
           >
@@ -539,7 +539,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
             onClick={() => setSelectedBodyType('giant')}
             className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-all ${
               selectedBodyType === 'giant'
-                ? 'bg-slate-500 text-slate-950 font-bold '
+                ? 'bg-purple-500 text-slate-950 font-bold shadow-md'
                 : 'bg-slate-900 border border-slate-800 text-slate-300 hover:border-slate-700'
             }`}
           >
@@ -549,7 +549,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
             onClick={() => setSelectedBodyType('star')}
             className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-all ${
               selectedBodyType === 'star'
-                ? 'bg-amber-500 text-slate-950 font-bold '
+                ? 'bg-amber-500 text-slate-950 font-bold shadow-md'
                 : 'bg-slate-900 border border-slate-800 text-slate-300 hover:border-slate-700'
             }`}
           >
@@ -566,7 +566,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
               onClick={() => setTimeSpeed(s)}
               className={`px-2.5 py-1 rounded-lg font-mono cursor-pointer transition-all ${
                 timeSpeed === s
-                  ? 'bg-blue-950 border border-blue-500 text-blue-300 font-bold'
+                  ? 'bg-cyan-950 border border-cyan-500 text-cyan-300 font-bold'
                   : 'bg-slate-900 text-slate-400 hover:text-slate-200'
               }`}
             >

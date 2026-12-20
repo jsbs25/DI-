@@ -3,7 +3,7 @@ import { isRtlBook } from './readerCore.ts';
 
 export type LibraryLocale = 'zh' | 'en' | 'ar';
 
-export type LibraryNavSection = 'search' | 'home' | 'library' | 'notes' | 'explore' | 'history' | 'external' | 'intelligence';
+export type LibraryNavSection = 'home' | 'library' | 'explore' | 'history' | 'external';
 export type ShelfFilterKey =
   | 'all'
   | 'want_to_read'
@@ -146,13 +146,13 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     myLibrary: '书架',
     explore: '探索',
     history: '阅读记录',
-    externalSources: 'ONE 书库',
+    externalSources: '外部书源',
     continueReading: '继续阅读',
     continueBtn: '继续阅读',
     startReading: '开始阅读',
     myBookshelf: '我的书架',
     importBooks: '导入书籍',
-    searchPlaceholder: '搜索 ONE 书库…',
+    searchPlaceholder: '搜索我的书架与开放馆藏…',
     allBooks: '全部书籍',
     recentlyRead: '最近阅读',
     recentlyAdded: '最近添加',
@@ -193,7 +193,7 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     emptyHistoryTitle: '还没有阅读记录',
     emptyHistoryDesc: '打开任意一本书开始阅读后，这里会安静记录你的足迹。',
     exploreSubtitle: '按主题与语言浏览馆藏典籍，安静发现下一本好书',
-    externalSearchTitle: 'ONE 书库',
+    externalSearchTitle: '合法开放馆藏外链检索',
     allCategories: '全部分类',
     allLanguages: '全部语言',
     allFormats: '全部格式',
@@ -228,7 +228,7 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     myLibrary: 'Library',
     explore: 'Explore',
     history: 'History',
-    externalSources: 'ONE Library',
+    externalSources: 'External Sources',
     continueReading: 'Continue Reading',
     continueBtn: 'Continue Reading',
     startReading: 'Start Reading',
@@ -275,7 +275,7 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     emptyHistoryTitle: 'No reading history yet',
     emptyHistoryDesc: 'Open any book to begin building your personal reading log.',
     exploreSubtitle: 'Browse curated works by subject and language',
-    externalSearchTitle: 'ONE Library',
+    externalSearchTitle: 'Open Public Catalog Lookup',
     allCategories: 'All Categories',
     allLanguages: 'All Languages',
     allFormats: 'All Formats',
@@ -310,7 +310,7 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     myLibrary: 'المكتبة',
     explore: 'استكشاف',
     history: 'سجل القراءة',
-    externalSources: 'مكتبة ONE',
+    externalSources: 'مصادر خارجية',
     continueReading: 'متابعة القراءة',
     continueBtn: 'متابعة القراءة',
     startReading: 'ابدأ القراءة',
@@ -357,7 +357,7 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     emptyHistoryTitle: 'لا يوجد سجل قراءة بعد',
     emptyHistoryDesc: 'افتح أي كتاب للبدء، وسيظهر تقدمك هنا بهدوء.',
     exploreSubtitle: 'تصفح الكتب المتاحة حسب الموضوع واللغة',
-    externalSearchTitle: 'مكتبة ONE',
+    externalSearchTitle: 'البحث في الفهارس المفتوحة',
     allCategories: 'كل التصنيفات',
     allLanguages: 'كل اللغات',
     allFormats: 'كل الصيغ',

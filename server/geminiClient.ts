@@ -65,10 +65,6 @@ export function getGeminiLiveClient(): GoogleGenAI | null {
   return cachedLiveClient;
 }
 
-export function getGeminiBetaClient(): GoogleGenAI | null {
-  return getGeminiLiveClient();
-}
-
 export function getGeminiTtsClient(): GoogleGenAI | null {
   return getGeminiLiveClient();
 }

@@ -31,11 +31,11 @@ export const CommunityList: React.FC<CommunityListProps> = ({ communities, onTog
         {communities.map(comm => (
           <div
             key={comm.id}
-            className="flex flex-col justify-between space-y-4 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 transition hover:border-[var(--color-one-border-strong)] sm:p-6"
+            className="flex flex-col justify-between space-y-4 rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 shadow-[var(--shadow-one-sm)] transition hover:border-[var(--color-one-border-strong)] sm:p-6"
           >
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] text-2xl">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] text-2xl">
                   {comm.icon}
                 </div>
                 <span className="rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-wide text-[var(--color-one-text-muted)]">
@@ -80,7 +80,7 @@ export const CommunityList: React.FC<CommunityListProps> = ({ communities, onTog
         ))}
       </div>
       {communities.length === 0 && (
-        <div className="rounded-xl border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-16 text-center text-sm text-[var(--color-one-text-muted)]">
+        <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-16 text-center text-sm text-[var(--color-one-text-muted)]">
           {lang === 'zh' ? '暂无社区数据。' : 'No communities available yet.'}
         </div>
       )}

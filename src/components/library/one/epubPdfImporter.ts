@@ -8,7 +8,6 @@ import {
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../../../utils/bookTextCleaner.ts';
 import type { Book, Chapter } from '../../../types/index.ts';
 import { canUsePdfWebWorker, inspectPdfInWorker } from './pdfWorkerClient.ts';
-import { normalizeLibraryAuthor } from './authorMetadata.ts';
 
 if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
@@ -294,7 +293,7 @@ export async function parseImportFile(
       fileHash,
       format: 'epub',
       title: sanitizeImportedChapterTitle(extractedTitle || baseTitle, baseTitle),
-      author: normalizeLibraryAuthor(meta.author) || (language === 'ar' ? 'مؤلف محلي' : language === 'zh' ? '本地导入' : 'Imported Author'),
+      author: meta.author || (language === 'ar' ? 'مؤلف محلي' : language === 'zh' ? '本地导入' : 'Imported Author'),
       language,
       publisher: meta.publisher,
       year: meta.year,
@@ -367,7 +366,7 @@ export async function parseImportFile(
         fileHash,
         format: 'pdf',
         title: sanitizeImportedChapterTitle(pdfTitle, baseTitle),
-        author: normalizeLibraryAuthor(pdfAuthor) || (language === 'ar' ? 'ملف PDF محلي' : language === 'zh' ? '本地 PDF' : 'PDF Document'),
+        author: pdfAuthor || (language === 'ar' ? 'ملف PDF محلي' : language === 'zh' ? '本地 PDF' : 'PDF Document'),
         language,
         description: pdfDescription || undefined,
         coverImageBase64,

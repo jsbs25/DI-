@@ -28,32 +28,34 @@
   --color-hud-surface: rgba(255, 255, 255, 0.06);
   --color-hud-surface-strong: rgba(255, 255, 255, 0.1);
   --color-hud-border: rgba(255, 255, 255, 0.16);
-  --color-accent: #1d4ed8;
-  --color-accent-soft: #60a5fa;
+  --color-accent: #e0684a;
+  --color-accent-soft: #c2a36b;
   --color-text-primary: rgba(245, 243, 238, 0.98);
   --color-text-secondary: rgba(245, 243, 238, 0.72);
   --color-status-ok: #7fa372;
 
-  /* ONE Precision Cold-White Scientific Neural Hub palette scales */
-  --color-sky-50: #f0f9ff; --color-sky-100: #e0f2fe; --color-sky-200: #bae6fd; --color-sky-300: #7dd3fc; --color-sky-400: #38bdf8; --color-sky-500: #0ea5e9; --color-sky-600: #0284c7; --color-sky-700: #0369a1; --color-sky-800: #075985; --color-sky-900: #0c4a6e; --color-sky-950: #082f49;
-  --color-cyan-50: #ecfeff; --color-cyan-100: #cffafe; --color-cyan-200: #a5f3fc; --color-cyan-300: #67e8f9; --color-cyan-400: #22d3ee; --color-cyan-500: #06b6d4; --color-cyan-600: #0891b2; --color-cyan-700: #0e7490; --color-cyan-800: #155e75; --color-cyan-900: #164e63; --color-cyan-950: #083344;
-  --color-blue-50: #eff6ff; --color-blue-100: #dbeafe; --color-blue-200: #bfdbfe; --color-blue-300: #93c5fd; --color-blue-400: #60a5fa; --color-blue-500: #3b82f6; --color-blue-600: #2563eb; --color-blue-700: #1d4ed8; --color-blue-800: #1e40af; --color-blue-900: #1e3a8a; --color-blue-950: #172554;
-  --color-indigo-50: #f0f9ff; --color-indigo-100: #e0f2fe; --color-indigo-200: #bae6fd; --color-indigo-300: #7dd3fc; --color-indigo-400: #38bdf8; --color-indigo-500: #0ea5e9; --color-indigo-600: #0284c7; --color-indigo-700: #0369a1; --color-indigo-800: #075985; --color-indigo-900: #0c4a6e; --color-indigo-950: #082f49;
-  --color-violet-50: #f8fafc; --color-violet-100: #f1f5f9; --color-violet-200: #e2e8f0; --color-violet-300: #cbd5e1; --color-violet-400: #94a3b8; --color-violet-500: #64748b; --color-violet-600: #475569; --color-violet-700: #334155; --color-violet-800: #1e293b; --color-violet-900: #0f172a; --color-violet-950: #020617;
-  --color-purple-50: #f8fafc; --color-purple-100: #f1f5f9; --color-purple-200: #e2e8f0; --color-purple-300: #cbd5e1; --color-purple-400: #94a3b8; --color-purple-500: #64748b; --color-purple-600: #475569; --color-purple-700: #334155; --color-purple-800: #1e293b; --color-purple-900: #0f172a; --color-purple-950: #020617;
-  --color-slate-50: #f8fafc; --color-slate-100: #f1f5f9; --color-slate-200: #e2e8f0; --color-slate-300: #cbd5e1; --color-slate-400: #94a3b8; --color-slate-500: #64748b; --color-slate-600: #475569; --color-slate-700: #334155; --color-slate-800: #1e293b; --color-slate-900: #0f172a; --color-slate-950: #020617;
-  --color-zinc-50: #f8fafc; --color-zinc-100: #f1f5f9; --color-zinc-200: #e2e8f0; --color-zinc-300: #cbd5e1; --color-zinc-400: #94a3b8; --color-zinc-500: #64748b; --color-zinc-600: #475569; --color-zinc-700: #334155; --color-zinc-800: #1e293b; --color-zinc-900: #0f172a; --color-zinc-950: #020617;
-  --color-teal-50: #f0fdfa; --color-teal-100: #ccfbf1; --color-teal-200: #99f6e4; --color-teal-300: #5eead4; --color-teal-400: #2dd4bf; --color-teal-500: #14b8a6; --color-teal-600: #0d9488; --color-teal-700: #0f766e; --color-teal-800: #115e59; --color-teal-900: #134e4a; --color-teal-950: #042f2e;
-  --color-emerald-50: #ecfdf5; --color-emerald-100: #d1fae5; --color-emerald-200: #a7f3d0; --color-emerald-300: #6ee7b7; --color-emerald-400: #34d399; --color-emerald-500: #10b981; --color-emerald-600: #059669; --color-emerald-700: #047857; --color-emerald-800: #065f46; --color-emerald-900: #064e3b; --color-emerald-950: #022c22;
+  /* Quiet Heritage palette remap — legacy cool utility classes (sky/cyan/blue/
+     indigo/violet/purple/teal/slate/zinc/emerald) resolve to warm scales:
+     cinnabar / mineral ochre / warm stone / moss. No component renames needed. */
+  --color-sky-50: #f4f6f9; --color-sky-100: #e8ebef; --color-sky-200: #d9dee6; --color-sky-300: #c6ccd5; --color-sky-400: #aab1bc; --color-sky-500: #8d95a1; --color-sky-600: #565d68; --color-sky-700: #3a3f47; --color-sky-800: #2b2b2e; --color-sky-900: #17171a; --color-sky-950: #0e0e10;
+  --color-cyan-50: #f6f7f9; --color-cyan-100: #eceef1; --color-cyan-200: #dde1e7; --color-cyan-300: #ccd2db; --color-cyan-400: #b4bbc4; --color-cyan-500: #99a1ac; --color-cyan-600: #7e8691; --color-cyan-700: #5d646e; --color-cyan-800: #43484f; --color-cyan-900: #2b2b2e; --color-cyan-950: #17171a;
+  --color-blue-50: #f7f2e8; --color-blue-100: #ede6d6; --color-blue-200: #ddd3bc; --color-blue-300: #c4b998; --color-blue-400: #a79b7c; --color-blue-500: #8a8172; --color-blue-600: #6e6552; --color-blue-700: #57503f; --color-blue-800: #403a2e; --color-blue-900: #2b2620; --color-blue-950: #171410;
+  --color-indigo-50: #f4f6f9; --color-indigo-100: #e8ebef; --color-indigo-200: #d9dee6; --color-indigo-300: #c6ccd5; --color-indigo-400: #aab1bc; --color-indigo-500: #8d95a1; --color-indigo-600: #565d68; --color-indigo-700: #3a3f47; --color-indigo-800: #2b2b2e; --color-indigo-900: #17171a; --color-indigo-950: #0e0e10;
+  --color-violet-50: #f4f6f9; --color-violet-100: #e8ebef; --color-violet-200: #d9dee6; --color-violet-300: #c6ccd5; --color-violet-400: #aab1bc; --color-violet-500: #8d95a1; --color-violet-600: #565d68; --color-violet-700: #3a3f47; --color-violet-800: #2b2b2e; --color-violet-900: #17171a; --color-violet-950: #0e0e10;
+  --color-purple-50: #f4f6f9; --color-purple-100: #e8ebef; --color-purple-200: #d9dee6; --color-purple-300: #c6ccd5; --color-purple-400: #aab1bc; --color-purple-500: #8d95a1; --color-purple-600: #565d68; --color-purple-700: #3a3f47; --color-purple-800: #2b2b2e; --color-purple-900: #17171a; --color-purple-950: #0e0e10;
+  --color-slate-50: #f4f6f9; --color-slate-100: #e8ebef; --color-slate-200: #d9dee6; --color-slate-300: #c6ccd5; --color-slate-400: #aab1bc; --color-slate-500: #8d95a1; --color-slate-600: #565d68; --color-slate-700: #3a3f47; --color-slate-800: #2b2b2e; --color-slate-900: #17171a; --color-slate-950: #0e0e10;
+  --color-zinc-50: #f4f6f9; --color-zinc-100: #e8ebef; --color-zinc-200: #d9dee6; --color-zinc-300: #c6ccd5; --color-zinc-400: #aab1bc; --color-zinc-500: #8d95a1; --color-zinc-600: #565d68; --color-zinc-700: #3a3f47; --color-zinc-800: #2b2b2e; --color-zinc-900: #17171a; --color-zinc-950: #0e0e10;
+  --color-teal-50: #f2f5ee; --color-teal-100: #e2ead8; --color-teal-200: #c4d4b2; --color-teal-300: #a3bc8c; --color-teal-400: #7fa372; --color-teal-500: #62855a; --color-teal-600: #4a6741; --color-teal-700: #3b5234; --color-teal-800: #2e4029; --color-teal-900: #212e1e; --color-teal-950: #121a10;
+  --color-emerald-50: #f2f5ee; --color-emerald-100: #e2ead8; --color-emerald-200: #c4d4b2; --color-emerald-300: #a3bc8c; --color-emerald-400: #7fa372; --color-emerald-500: #62855a; --color-emerald-600: #4a6741; --color-emerald-700: #3b5234; --color-emerald-800: #2e4029; --color-emerald-900: #212e1e; --color-emerald-950: #121a10;
 
-  --radius-one-sm: 6px;
-  --radius-one-md: 8px;
-  --radius-one-lg: 10px;
-  --radius-one-xl: 12px;
+  --radius-one-sm: 12px;
+  --radius-one-md: 18px;
+  --radius-one-lg: 24px;
+  --radius-one-xl: 30px;
 
-  --shadow-one-sm: none;
-  --shadow-one-md: none;
-  --shadow-one-lg: none;
+  --shadow-one-sm: 0 2px 12px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --shadow-one-md: 0 14px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --shadow-one-lg: 0 24px 68px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 
   --ease-one: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-one-fast: 150ms;
@@ -230,9 +232,9 @@
     --color-accent-soft: #C8563F;
     --color-text-primary: rgba(38, 41, 46, 0.96);
     --color-text-secondary: rgba(79, 85, 94, 0.92);
-    --shadow-one-sm: none;
-    --shadow-one-md: none;
-    --shadow-one-lg: none;
+    --shadow-one-sm: 0 4px 16px rgba(70, 76, 84, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --shadow-one-md: 0 14px 36px rgba(70, 76, 84, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    --shadow-one-lg: 0 24px 58px rgba(70, 76, 84, 0.17), inset 0 1px 0 rgba(255, 255, 255, 1);
 
     --one-bg: var(--color-one-bg);
     --one-surface: var(--color-one-surface);
@@ -264,10 +266,10 @@
     --i2-bg: #F1F2F3;
     --i2-bg-secondary: #E7E9EB;
     --i2-bg-tertiary: #DEE1E5;
-    --i2-surface: rgba(255, 255, 255, 0.92);
-    --i2-surface-elevated: rgba(255, 255, 255, 0.97);
+    --i2-surface: rgba(255, 255, 255, 0.55);
+    --i2-surface-elevated: rgba(255, 255, 255, 0.72);
     --i2-surface-sunken: #D8DDE2;
-    --i2-surface-grouped: rgba(255, 255, 255, 0.88);
+    --i2-surface-grouped: rgba(255, 255, 255, 0.42);
     /* Color — cool silver-gray scale（同色相一档到底） */
     --i2-gray-50: #FBFCFD;
     --i2-gray-100: #F1F2F3;
@@ -329,8 +331,8 @@
     --i2-pink-glow: rgba(244, 114, 182, 0.28);
     --i2-on-pink: #fff5f8;
     /* Glass — clear glass: near-transparent, bright specular edge */
-    --i2-glass-bg: rgba(255, 255, 255, 0.88);
-    --i2-glass-bg-strong: rgba(255, 255, 255, 0.94);
+    --i2-glass-bg: rgba(255, 255, 255, 0.55);
+    --i2-glass-bg-strong: rgba(255, 255, 255, 0.68);
     --i2-glass-border: rgba(255, 255, 255, 0.75);
     --i2-glass-highlight: rgba(255, 255, 255, 0.9);
     --i2-pink-glass-bg: rgba(255, 241, 246, 0.78);
@@ -346,7 +348,7 @@
     --i2-font-serif: 'Playfair Display', Georgia, 'Noto Serif SC', 'Songti SC', 'STSong', 'Times New Roman', serif;
     --qh-font-calli: 'ONE UI CJK', 'Ma Shan Zheng', 'Long Cang', 'Noto Serif SC', 'Songti SC', serif;
     --i2-font-arabic: 'Amiri', 'Aref Ruqaa', 'Noto Naskh Arabic', 'Scheherazade New', 'Geeza Pro', 'Traditional Arabic', serif;
-    --i2-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    --i2-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     /* Typography — type scale (size / leading / weight / tracking) */
     --i2-text-display-size: 2.125rem;
     --i2-text-display-leading: 2.5625rem;
@@ -502,15 +504,15 @@ html.dark {
   --color-hud-surface: rgba(255, 255, 255, 0.06);
   --color-hud-surface-strong: rgba(255, 255, 255, 0.1);
   --color-hud-border: rgba(255, 255, 255, 0.16);
-  --color-accent: #1d4ed8;
-  --color-accent-soft: #60a5fa;
+  --color-accent: #e0684a;
+  --color-accent-soft: #c2a36b;
   --color-text-primary: rgba(245, 243, 238, 0.98);
   --color-text-secondary: rgba(245, 243, 238, 0.72);
   --color-status-ok: #7fa372;
 
-  --shadow-one-sm: none;
-  --shadow-one-md: none;
-  --shadow-one-lg: none;
+  --shadow-one-sm: 0 2px 12px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --shadow-one-md: 0 14px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --shadow-one-lg: 0 24px 68px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 
   /* ONE Quiet Heritage × Clear Glass — dark overrides */
   --i2-bg: #0c0b0f;
@@ -597,9 +599,9 @@ html.dark {
   --color-text-secondary: rgba(136, 50, 86, 0.88);
   --color-status-ok: #e39bb4;
 
-  --shadow-one-sm: none;
-  --shadow-one-md: none;
-  --shadow-one-lg: none;
+  --shadow-one-sm: 0 4px 16px rgba(190, 80, 120, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-one-md: 0 14px 36px rgba(190, 80, 120, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-one-lg: 0 24px 58px rgba(190, 80, 120, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
 
   --one-bg: var(--color-one-bg);
   --one-surface: var(--color-one-surface);
@@ -672,9 +674,9 @@ html.dark.pink-theme {
   --color-text-secondary: rgba(249, 180, 207, 0.9);
   --color-status-ok: #f472b6;
 
-  --shadow-one-sm: none;
-  --shadow-one-md: none;
-  --shadow-one-lg: none;
+  --shadow-one-sm: 0 2px 12px rgba(32, 4, 18, 0.42), inset 0 1px 0 rgba(251, 207, 232, 0.16);
+  --shadow-one-md: 0 14px 40px rgba(32, 4, 18, 0.54), inset 0 1px 0 rgba(251, 207, 232, 0.22);
+  --shadow-one-lg: 0 24px 68px rgba(24, 2, 14, 0.68), inset 0 1px 0 rgba(251, 207, 232, 0.26);
 
   /* One Interface 2.0 — 002 pink group, dark (Stage 1 tokens only) */
   --i2-pink: #f472b6;
@@ -751,8 +753,8 @@ html.dark .eo-original-vars {
   --color-hud-surface: rgba(255, 255, 255, 0.06);
   --color-hud-surface-strong: rgba(255, 255, 255, 0.1);
   --color-hud-border: rgba(255, 255, 255, 0.16);
-  --color-accent: #1d4ed8;
-  --color-accent-soft: #60a5fa;
+  --color-accent: #e0684a;
+  --color-accent-soft: #c2a36b;
   --color-text-primary: rgba(245, 243, 238, 0.98);
   --color-text-secondary: rgba(245, 243, 238, 0.72);
   --color-status-ok: #7fa372;
@@ -852,6 +854,7 @@ html.dark .eo-original-vars {
   }
   body {
     margin: 0;
+    /* 让 body 成为层叠上下文：body::before 水墨层（负 z-index）才能画在 body 背景之上、内容之下 */
     isolation: isolate;
     color: var(--color-one-text);
     background-color: var(--color-one-bg);
@@ -863,7 +866,6 @@ html.dark .eo-original-vars {
       radial-gradient(ellipse 62% 48% at 52% 96%, rgba(214, 220, 232, 0.36), transparent 62%),
       radial-gradient(ellipse 45% 35% at 28% 58%, rgba(238, 240, 243, 0.32), transparent 62%),
       linear-gradient(174deg, #F1F2F3, #E7E9EB 46%, #DEE1E5 82%, #D8DDE2);
-    background-attachment: fixed;
     font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif;
     letter-spacing: 0.004em;
     font-variant-numeric: tabular-nums;
@@ -872,6 +874,45 @@ html.dark .eo-original-vars {
   }
   /* ui-ux-pro-max heading-line-balance：短标题均衡换行，避免末行单字 */
   h1, h2, h3 { text-wrap: balance; }
+  /* 水墨背景层（Boss 2026-11-29 20:34 定版，取代同日早先「必须清晰看得见」）：
+     化隆黄河水墨原画（Boss 家乡，纪念意义，不要替换）只做一层淡淡的虚化底——
+     低透明度+模糊，隐约有山水气即可，梯田黄河村子不再清晰可辨，卡片与文字站在前面。 */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    background:
+      linear-gradient(180deg, rgba(241, 242, 243, 0.5), rgba(241, 242, 243, 0.28) 42%, rgba(241, 242, 243, 0.36)),
+      url("/ink-hometown-bg-sm.jpg") center 78% / cover no-repeat;
+    opacity: 0.38;
+    filter: blur(5px) saturate(0.9);
+    transform: scale(1.05);
+  }
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(420px 200px at 82% 18%, rgba(70, 76, 86, 0.06), transparent 62%),
+      radial-gradient(520px 260px at 8% 44%, rgba(70, 76, 86, 0.05), transparent 62%);
+  }
+  html.dark body::before {
+    background:
+      linear-gradient(180deg, rgba(12, 11, 15, 0.7), rgba(12, 11, 15, 0.55) 55%, rgba(12, 11, 15, 0.65)),
+      url("/ink-hometown-bg-sm.jpg") center 78% / cover no-repeat;
+    opacity: 0.32;
+    filter: blur(5px) brightness(1.05) saturate(0.9);
+    transform: scale(1.05);
+  }
+  html.dark body::after {
+    background:
+      radial-gradient(420px 200px at 82% 18%, rgba(198, 204, 213, 0.04), transparent 62%),
+      radial-gradient(520px 260px at 8% 44%, rgba(198, 204, 213, 0.03), transparent 62%);
+  }
   html.dark body {
     background-color: #0c0b0f;
     color: #f5f3ee;
@@ -913,6 +954,10 @@ html.dark .eo-original-vars {
   html.one-reader-active #root {
     background-color: var(--one-reader-bg, var(--color-one-bg)) !important;
     background-image: none !important;
+  }
+  html.one-reader-active body::before,
+  html.one-reader-active body::after {
+    display: none !important;
   }
   [dir="rtl"],
   [lang="ar"],
@@ -1165,6 +1210,31 @@ html.dark .eo-original-vars {
     border: 1px solid var(--i2-border);
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
   }
+  /* Precision Acoustic Workbench Surfaces — hairline 1px structural framing, flat editorial paper/obsidian */
+  .pa-surface {
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid rgba(38, 41, 46, 0.12);
+    transition: border-color 150ms var(--i2-ease-out-strong), background-color 150ms var(--i2-ease-out-strong);
+  }
+  html.dark .pa-surface {
+    background: rgba(20, 21, 25, 0.88);
+    border: 1px solid rgba(245, 243, 238, 0.12);
+  }
+  .pa-surface-interactive:hover {
+    background: rgba(255, 255, 255, 0.94);
+    border-color: rgba(38, 41, 46, 0.24);
+  }
+  html.dark .pa-surface-interactive:hover {
+    background: rgba(28, 29, 35, 0.95);
+    border-color: rgba(245, 243, 238, 0.24);
+  }
+  .pa-mono {
+    font-family: var(--i2-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .pa-reading-measure {
+    max-width: 72ch;
+  }
   html.dark .i2-glass {
     background: linear-gradient(115deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.02) 35%, rgba(255, 255, 255, 0.09) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02) 45%, rgba(255, 255, 255, 0.06)), var(--i2-glass-bg);
     box-shadow: 0 16px 38px rgba(0, 0, 0, 0.42), inset 0 1px 0 var(--i2-glass-highlight), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
@@ -1177,67 +1247,35 @@ html.dark .eo-original-vars {
     background: linear-gradient(115deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.02) 35%, rgba(255, 255, 255, 0.1) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02) 45%, rgba(255, 255, 255, 0.07)), var(--i2-glass-bg);
     box-shadow: 0 20px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 var(--i2-glass-highlight), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   }
-  /* 全局顶栏（Boss 2026-12-01 更正：玻璃保留 + 朱砂融合）：
-     顶栏保持半透明玻璃（模糊+饱和），底色里透一层朱砂微洗、下沿一条朱砂发丝边，
-     让玻璃与朱砂互相透而不是分开两块。顶部清晰仍靠状态栏跟主题+安全区统一
-     （index.html/App.tsx），不靠改实色。粉色主题顶栏走自身分支，不受此规则影响。
-     放在 components 层 .i2-glass 之后：header 同时带 i2-glass 与 one-topbar，
-     同层后写者胜，朱砂微洗才能盖过普通玻璃底（原在 base 层被层级覆盖、没生效）。 */
+  /* Crisp zero-blur top bars across both Safari and Home Screen standalone PWA (light & dark):
+     eliminates the milky backdrop-filter fog stripe over the Apple status bar / safe area while
+     matching the exact edge-to-edge background canvas with a clean bottom hairline divider. */
   .one-topbar, .one-lib-topbar {
-    /* 2026-12-01 顶部恢复（Boss 对照 11:22 好版截图定版）：
-       恢复 #304 的 80%/64% 半透明 + blur-md——顶栏与页面同底、水墨层连续透过，
-       顶部与页面自然衔接无横条。#332 的 94%/90%+6px 使顶栏变成近实色独立带，
-       与页面水墨底断开、观感发雾，已撤销。朱砂微洗（光泽层在色层之下）与发丝边不变。
-       2026-12-03 顶部去雾（Boss：手机主屏幕 PWA 与平板顶部、书库顶部不得白雾/泛白）：
-       去掉白色光泽层（rgba(255,255,255,0.32) 是泛白主源），只留同底 80%/64% 渐变
-       + 朱砂微洗（seal-soft 低透明，不泛白）；独立模式另见下方去 backdrop 规则。 */
-    background:
-      linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 80%, transparent), color-mix(in srgb, var(--i2-bg) 64%, transparent)),
-      linear-gradient(115deg, transparent 0%, transparent 55%, var(--i2-seal-soft) 135%);
-    backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
-    -webkit-backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
-    border-bottom-color: color-mix(in srgb, var(--i2-seal) 18%, var(--i2-separator));
-    box-shadow: inset 0 1px 0 var(--i2-glass-highlight), 0 10px 28px rgba(90, 100, 118, 0.1);
+    background: var(--i2-bg, #F1F2F3);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border-bottom-color: color-mix(in srgb, var(--i2-seal) 16%, var(--i2-separator));
+    box-shadow: none;
   }
-
-  /* iOS PWA 顶部规格（Boss 2026-12-01《iOS PWA Top Safe Area & Status Bar Fix》+
-     17:42 对照 11:22 好版定版）：独立模式顶栏与页面同底连续，不另起实色带、
-     不把白色光泽层压到色层之上（#334 的实色底+光泽在上使顶部泛白成雾带，已撤销）。
-     浅色独立模式状态栏走 default（系统绘制、网页视图在其下），顶栏 backdrop
-     不进状态栏区，与 11:22 好版一致。深色独立模式状态栏走 black-translucent
-     （网页视图延伸入状态区），按规格该区不使用 backdrop-filter——深色独立模式
-     顶栏去 backdrop，底色仍为半透明同底（水墨层本身已虚化，无双层模糊），
-     与 Safe Area 内边距（--one-safe-top）配合。002 粉色分支不碰。 */
-  html.dark.pwa-standalone:not(.pink-theme) .one-topbar,
-  html.dark.pwa-standalone:not(.pink-theme) .one-lib-topbar {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+  html.dark .one-topbar, html.dark .one-lib-topbar {
+    background: var(--i2-bg, #0C0B0F);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border-bottom-color: var(--i2-border, rgba(255, 255, 255, 0.12));
+    box-shadow: none;
   }
-  /* 2026-12-03 顶部去雾（Boss 定版：手机加到主屏幕后与平板顶部、书库顶部
-     不得白雾/泛白/模糊蒙层；背景自然延伸到顶部，状态栏文字清晰）：
-     独立模式全主题（浅+深）顶栏去 backdrop——水墨底本身已虚化，
-     顶栏再叠 12px 模糊+提亮即成雾；去后只剩同底半透明渐变，
-     背景连续延伸、无双层模糊。浅色状态栏仍走 default（深色图标可读，
-     与 11:22 好版一致），安全区内边距 --one-safe-top 已接线。
-     玻璃只留在卡片/导航等该留的位置，不全局删 backdrop。002 粉色不碰。 */
   html.pwa-standalone:not(.pink-theme) .one-topbar,
   html.pwa-standalone:not(.pink-theme) .one-lib-topbar {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+    background: var(--i2-bg, #F1F2F3);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
-  /* 深色下 html.dark .i2-glass 特异性 (0,2,1) 高于 .one-topbar (0,1,0)：
-     此前深色顶栏底色实际走 i2-glass 深色渐变（更透），与顶栏定版不一致。
-     补同特异性规则并靠后写取胜，深色顶栏回到定版底色（80%/64%，与浅色同构）；
-     深色独立模式由上一条 (0,3,1) 去 backdrop，不受影响。 */
-  html.dark .one-topbar, html.dark .one-lib-topbar {
-    /* 2026-12-03 去雾：深色同步去掉白色光泽层（深色下 0.32 白光泽同样泛白成雾）。 */
-    background:
-      linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 80%, transparent), color-mix(in srgb, var(--i2-bg) 64%, transparent)),
-      linear-gradient(115deg, transparent 0%, transparent 55%, var(--i2-seal-soft) 135%);
+  html.dark.pwa-standalone:not(.pink-theme) .one-topbar,
+  html.dark.pwa-standalone:not(.pink-theme) .one-lib-topbar {
+    background: var(--i2-bg, #0C0B0F);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
-  /* 书库顶栏与庭院/通讯中心全局顶栏统一（Boss 2026-12-01 17:57 定版）：
-     书库自带 header 不再用 #FAF8F4/90 暖白半透明带（与页面底色不同色 = 白雾），
-     改挂 .one-lib-topbar，与 .one-topbar 同一套声明（同底 80%/64%+朱砂微洗+发丝边）。 */
 
   /* ONE 专属聊天输入框（AI 中心）· 方案 C 银环朱砂点（用户 2026-12-01 选定）：
      整圈银边像 logo 的 O 环，环里是清透玻璃（玻璃不去），左侧一颗朱砂点
@@ -1805,7 +1843,6 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
 
   /* 08 Toast — 轻提示 */
   .one-toast-host { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 84px); transform: translateX(-50%); z-index: 120; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; width: max-content; max-width: 88vw; }
-  html.one-interpreter-active .one-toast-host { top: calc(var(--one-safe-top, 0px) + 56px); bottom: auto; }
   .one-toast { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 999px; font-size: 13px; line-height: 1.3; color: var(--i2-text, #1d1d1f); background: var(--i2-glass-bg-strong, rgba(255,255,255,.8)); border: 1px solid var(--i2-glass-border, rgba(0,0,0,.08)); backdrop-filter: blur(14px) saturate(1.4); box-shadow: 0 8px 28px rgba(20,18,16,.14); animation: one-toast-in 260ms var(--i2-ease-out-strong, ease-out); }
   .one-toast.is-leaving { animation: one-toast-out 170ms ease-in forwards; }
   .one-toast .one-toast-dot { width: 7px; height: 7px; border-radius: 999px; background: #B8381F; flex: none; }
@@ -1904,6 +1941,7 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
   .one-bulge-vol:active::-webkit-slider-thumb { transform: scaleY(1.3); }
 
   /* 28 Tab Bar — 底部导航选中胶囊滑移 */
+  .one-tabbar-pill { position: absolute; border-radius: 999px; background: rgba(184,56,31,.10); box-shadow: inset 0 0 0 1px rgba(184,56,31,.22); transition: left var(--i2-dur-fast) var(--i2-ease-out-strong, ease-out), width var(--i2-dur-fast) var(--i2-ease-out-strong, ease-out); pointer-events: none; }
 
   /* 29 Pull Cord — 拉绳开关（主题切换） */
   .one-pull-cord { display: inline-flex; flex-direction: column; align-items: center; gap: 0; cursor: pointer; background: none; border: 0; padding: 4px 8px; }
@@ -1923,8 +1961,11 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
   .one-skeleton::after, .one-heartbeat path, .one-orbit, .one-radar::before,
   .one-text-reveal > span, .one-msg-in, .one-like-pop, .one-mini-player-in { animation: none !important; }
   .one-text-reveal > span { opacity: 1; transform: none; }
-.one-tilt, .one-magnetic, .one-segmented-thumb, .one-swipe-body { transition: none !important; }
+  .one-tilt, .one-magnetic, .one-segmented-thumb, .one-tabbar-pill, .one-swipe-body { transition: none !important; }
 }
+
+
+
 
 /* 2026-11-29 deploy cache-bust: force new CSS asset hash to bypass poisoned empty-CSS cache */
 :root { --one-deploy-bust: 20261129; }
@@ -2304,86 +2345,6 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
     font-variant-numeric: tabular-nums;
     margin-top: 6px;
   }
-  /* 主页时钟小组件（2026-12-15 定版）：白方圆角卡 + 60 格刻度 + 朱砂秒格 */
-  .qh-clock {
-    --qh-clock-size: 176px;
-    --qh-clock-r: calc(var(--qh-clock-size) / 2 - 11px);
-    position: relative;
-    flex: none;
-    width: var(--qh-clock-size);
-    height: var(--qh-clock-size);
-    border-radius: 40px;
-    background: #ffffff;
-    box-shadow: 0 18px 40px rgba(38, 41, 46, 0.14), inset 0 0 0 1px rgba(0, 0, 0, 0.05);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-  }
-  @media (min-width: 768px) {
-    .qh-clock { --qh-clock-size: 196px; }
-  }
-  @media (max-width: 380px) {
-    .qh-clock { --qh-clock-size: 156px; border-radius: 36px; }
-    .qh-clock-time { font-size: 44px; }
-  }
-  .qh-clock-tick {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 2px;
-    height: 7px;
-    border-radius: 2px;
-    background: #d1d1d6;
-    transition: background-color 150ms ease;
-  }
-  .qh-clock-tick-major {
-    height: 9px;
-    background: #111113;
-    opacity: 0.88;
-  }
-  .qh-clock-tick-second {
-    width: 3px;
-    height: 11px;
-    background: #b8381f;
-    opacity: 1;
-  }
-  .qh-clock-date {
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: #8e8e93;
-  }
-  .qh-clock-time {
-    font-size: 52px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-    color: #111113;
-    font-variant-numeric: tabular-nums;
-  }
-  .qh-clock-weather {
-    font-size: 12.5px;
-    font-weight: 500;
-    color: #8e8e93;
-    font-variant-numeric: tabular-nums;
-  }
-  /* 深色：卡面转深、刻度转浅、朱砂秒格提亮一档 */
-  html.dark .qh-clock {
-    background: #1c1c1e;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  }
-  html.dark .qh-clock-tick { background: #48484a; }
-  html.dark .qh-clock-tick-major { background: #f5f5f7; }
-  html.dark .qh-clock-tick-second { background: #e4573d; }
-  html.dark .qh-clock-time { color: #f5f5f7; }
-  /* 002 粉色：卡面带一点粉，秒格走粉色强色 */
-  .qh-clock-pink {
-    background: #fff7fa;
-    box-shadow: 0 18px 40px rgba(214, 51, 132, 0.14), inset 0 0 0 1px rgba(214, 51, 132, 0.08);
-  }
-  .qh-clock-pink .qh-clock-tick-second { background: var(--i2-pink-strong, #d63384); }
   /* 笔锋分隔线（问候卡下方，F：银两端 + 朱砂中心） */
   .qh-brushline {
     height: 5px;
@@ -2952,600 +2913,3 @@ html.dark .one-entrance-skip {
     transition: none;
   }
 }
-
-html.dark:not(.pink-theme) {
-  color-scheme: dark;
-  --i2-bg: #000000; --i2-bg-secondary: #0a0a0c; --i2-bg-tertiary: #141417;
-  --i2-surface: rgba(28,28,32,.88); --i2-surface-elevated: rgba(36,36,42,.94);
-  --i2-surface-sunken: #050506; --i2-surface-grouped: rgba(24,24,28,.9);
-  --i2-text: #ffffff; --i2-text-secondary: rgba(235,238,242,.78);
-  --i2-text-tertiary: rgba(220,225,232,.58); --i2-text-quaternary: rgba(210,216,224,.5);
-  --i2-brand: #e8ecf1; --i2-brand-hover: #ffffff; --i2-brand-soft: rgba(255,255,255,.12);
-  --i2-on-brand: #101114; --i2-border: rgba(255,255,255,.16); --i2-border-strong: rgba(255,255,255,.28);
-  --i2-separator: rgba(255,255,255,.12); --i2-separator-opaque: #26262b;
-  --i2-fill: rgba(255,255,255,.1); --i2-fill-secondary: rgba(255,255,255,.06);
-  --i2-glass-bg: rgba(30,30,36,.72); --i2-glass-bg-strong: rgba(38,38,45,.86);
-  --i2-glass-border: rgba(255,255,255,.22); --i2-glass-highlight: rgba(255,255,255,.3);
-  --i2-card-border: rgba(255,255,255,.18);
-  --color-one-bg: #000000; --color-one-bg-deep: #000000;
-  --color-one-surface: rgba(255,255,255,.07); --color-one-surface-soft: rgba(255,255,255,.05);
-  --color-one-surface-elevated: rgba(255,255,255,.1);
-  --color-one-text: #ffffff; --color-one-text-muted: rgba(235,238,242,.78); --color-one-text-dim: rgba(220,225,232,.58);
-  --color-one-border: rgba(255,255,255,.16); --color-one-border-strong: rgba(255,255,255,.28);
-  --color-space-bg: #000000; --color-text-primary: #ffffff; --color-text-secondary: rgba(235,238,242,.78);
-}
-html.dark:not(.pink-theme) body {
-  background-color: #000; color: #fff; background-image: none;
-}
-html.dark:not(.pink-theme) .one-topbar { background: rgba(0,0,0,.72) !important; backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%); }
-/* 苹果图书式底导航：悬浮玻璃大胶囊，选中深色底衬 */
-.i2-glass-nav {
-  border-radius: 999px !important;
-  background: rgba(38,38,44,.62) !important;
-  backdrop-filter: blur(22px) saturate(170%) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(170%) !important;
-  border: 1px solid rgba(255,255,255,.2) !important;
-  box-shadow: 0 18px 44px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.28) !important;
-}
-
-/* 深浅成对修复：深色纯黑铺满+白字，浅色浅底+黑字，杜绝一半黑一半灰/白字压白底 */
-html.dark:not(.pink-theme), html.dark:not(.pink-theme) body, html.dark:not(.pink-theme) #root { background-color:#000 !important; }
-html.dark:not(.pink-theme) main, html.dark:not(.pink-theme) footer { background-color:transparent !important; }
-html.dark:not(.pink-theme) [class*="bg-white"]:not([class*="dark:bg-white"]) { background-color:rgba(30,30,36,.88) !important; }
-html.dark:not(.pink-theme) [class*="bg-[#F"]:not([class*="dark:bg-[#F"]), html.dark:not(.pink-theme) [class*="bg-[#f"]:not([class*="dark:bg-[#f"]) { background-color:rgba(30,30,36,.88) !important; }
-html:not(.dark):not(.pink-theme), html:not(.dark):not(.pink-theme) body, html:not(.dark):not(.pink-theme) #root { background-color:#ffffff !important; color:#111214; --i2-bg:#ffffff; --color-one-bg:#ffffff; --i2-text:#111214; --color-one-text:#111214; }
-
-/* 天气卡收小三档适配 */
-.one-weather-card { padding:14px 16px !important; }
-@media (min-width:768px){ .one-weather-card{ max-width:520px; } }
-@media (max-width:480px){ .one-weather-card{ padding:12px 14px !important; } }
-
-/* 导航胶囊全档可见：苹果图书式悬浮玻璃，选中深色底衬 */
-.i2-glass-nav{border-radius:999px!important;background:rgba(38,38,44,.66)!important;backdrop-filter:blur(24px) saturate(180%)!important;-webkit-backdrop-filter:blur(24px) saturate(180%)!important;border:1px solid rgba(255,255,255,.24)!important;box-shadow:0 20px 48px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.3)!important}
-html:not(.dark) .i2-glass-nav{background:rgba(255,255,255,.72)!important;border-color:rgba(0,0,0,.1)!important;box-shadow:0 16px 40px rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.9)!important}
-
-/* ── 2026-12-15 UI polish round2（浏览器实测 7 类问题）──
-   better-colors: 语义 token 成对，深=纯黑+白字，浅=纯白+黑字；
-   better-layout: 内容延边、控件悬浮、底部安全区避让；anti-ui-slop: 无渐变辉光。 */
-/* 1 纯黑统一：主体/顶栏/翻译页无炭灰分界 */
-html.dark:not(.pink-theme) main[class*="bg-white"],
-html.dark:not(.pink-theme) [class*="dark:bg-[#14"],
-html.dark:not(.pink-theme) [class*="dark:bg-[#19"],
-html.dark:not(.pink-theme) [class*="dark:bg-[#13"] { background-color:#000 !important; }
-html.dark:not(.pink-theme) .one-topbar,
-html.dark:not(.pink-theme) .one-lib-topbar { background:rgba(0,0,0,.82) !important; border-bottom:1px solid rgba(255,255,255,.08) !important; }
-/* 2 深色白字不压浅底：输入胶囊/按钮/占位 */
-html.dark:not(.pink-theme) .i2-glass-strong,
-html.dark:not(.pink-theme) .i2-glass { background:rgba(24,24,28,.92) !important; color:#fff !important; }
-html.dark:not(.pink-theme) input::placeholder,
-html.dark:not(.pink-theme) textarea::placeholder { color:rgba(255,255,255,.55) !important; opacity:1; }
-html.dark:not(.pink-theme) button[class*="bg-white"]:not([class*="dark:bg-white"]),
-html.dark:not(.pink-theme) button[class*="bg-[#F"]:not([class*="dark:bg-[#F"]),
-html.dark:not(.pink-theme) button[class*="bg-[#f"]:not([class*="dark:bg-[#f"]) { background-color:rgba(36,36,42,.95) !important; color:#fff !important; }
-/* 3 导航胶囊不裁切、内容底部留白 */
-.i2-glass-nav { overflow:visible !important; }
-html:not(.pink-theme) main { padding-bottom:calc(1.5rem + var(--one-safe-bottom,0px)); }
-.one-weather-card { max-height:238px; overflow:hidden; }
-@media (max-width:480px){ .one-weather-card{ max-height:222px; } }
-/* 6 纯白成对：纯白底黑字、胶囊变浅、时钟黑字、灰带消除 */
-html:not(.dark):not(.pink-theme) {
-  --i2-bg:#ffffff; --i2-bg-secondary:#ffffff; --i2-bg-tertiary:#f5f5f7;
-  --i2-surface:#ffffff; --i2-surface-elevated:#ffffff; --i2-surface-grouped:#f5f5f7;
-  --i2-text:#111214; --i2-text-secondary:rgba(17,18,20,.68); --i2-text-tertiary:rgba(17,18,20,.5);
-  --i2-glass-bg:rgba(255,255,255,.78); --i2-glass-bg-strong:rgba(255,255,255,.9);
-  --i2-border:rgba(0,0,0,.1); --i2-separator:rgba(0,0,0,.08);
-  --color-one-bg:#ffffff; --color-one-surface:#ffffff; --color-one-surface-soft:#f5f5f7;
-  --color-one-surface-elevated:#ffffff; --color-one-text:#111214;
-  --color-one-text-muted:rgba(17,18,20,.68); --color-one-text-dim:rgba(17,18,20,.5);
-  --color-one-border:rgba(0,0,0,.1); --color-space-bg:#ffffff;
-  --color-text-primary:#111214; --color-text-secondary:rgba(17,18,20,.68);
-}
-html:not(.dark):not(.pink-theme) main,
-html:not(.dark):not(.pink-theme) footer { background-color:transparent !important; }
-/* 子串选择器必须排除 dark: 变体，否则 dark:bg-[#F2ECE0] 的主按钮在浅色被刷白底、白字消失（继续阅读） */
-html:not(.dark):not(.pink-theme) [class*="bg-[#F"]:not([class*="dark:bg-[#F"]),
-html:not(.dark):not(.pink-theme) [class*="bg-[#f"]:not([class*="dark:bg-[#f"]),
-html:not(.dark):not(.pink-theme) [class*="bg-gray"]:not([class*="dark:bg-gray"]),
-html:not(.dark):not(.pink-theme) [class*="bg-zinc"]:not([class*="dark:bg-zinc"]),
-html:not(.dark):not(.pink-theme) [class*="bg-neutral"]:not([class*="dark:bg-neutral"]),
-html:not(.dark):not(.pink-theme) [class*="bg-stone"]:not([class*="dark:bg-stone"]) { background-color:#ffffff !important; }
-html:not(.dark):not(.pink-theme) .qh-clock { background:#ffffff !important; }
-html:not(.dark):not(.pink-theme) .qh-clock-time { color:#111113 !important; }
-html:not(.dark):not(.pink-theme) .qh-clock-date,
-html:not(.dark):not(.pink-theme) .qh-clock-weather { color:#6e6e73 !important; }
-html:not(.dark):not(.pink-theme) .i2-glass-nav { background:rgba(255,255,255,.78) !important; color:#111214 !important; }
-html:not(.dark):not(.pink-theme) input::placeholder,
-html:not(.dark):not(.pink-theme) textarea::placeholder { color:rgba(17,18,20,.45) !important; opacity:1; }
-/* 7 细节：横幅可读、边缘不裁切、横向滚动条隐藏、切页不闪空白 */
-html.dark:not(.pink-theme) [aria-label="赞赏横幅"] { background:rgba(24,24,28,.92) !important; border-color:rgba(255,255,255,.14) !important; }
-html.dark:not(.pink-theme) [aria-label="赞赏横幅"] button { color:#fff !important; }
-html:not(.dark):not(.pink-theme) [aria-label="赞赏横幅"] { background:#ffffff !important; }
-html:not(.pink-theme) body { overflow-x:hidden; }
-html:not(.pink-theme) [class*="overflow-x-auto"] { scrollbar-width:none; padding-inline-end:16px; }
-html:not(.pink-theme) [class*="overflow-x-auto"]::-webkit-scrollbar { display:none; }
-html.dark:not(.pink-theme) #root { background:#000; }
-html:not(.dark):not(.pink-theme) #root { background:#fff; }
-.one-topbar { padding-inline:max(12px,var(--one-safe-left,0px)) max(12px,var(--one-safe-right,0px)); box-sizing:border-box; }
-
-.one-home-final{padding-inline-end:clamp(64px,22vw,190px)}
-@media (min-width:1024px){.one-home-final{padding-inline-end:210px}}
-.one-theme-toggle{margin-inline-start:auto;width:42px;height:42px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.24);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%)}
-.one-theme-toggle:active{transform:scale(.96)}
-html:not(.dark):not(.pink-theme) .one-theme-toggle{background:rgba(255,255,255,.78);color:#111214;border-color:rgba(0,0,0,.14);box-shadow:0 8px 24px rgba(0,0,0,.1)}
-/* 时钟融入背景：去卡面，保留刻度/大数字，加时分针+红秒针 */
-html:not(.pink-theme) .qh-clock{background:transparent!important;box-shadow:none!important}
-.qh-clock-hand{position:absolute;left:50%;top:50%;transform-origin:50% 100%;border-radius:99px;pointer-events:none;z-index:2}
-.qh-clock-hand-hour{width:5px;height:34px;background:currentColor;opacity:.92}
-.qh-clock-hand-minute{width:3.5px;height:50px;background:currentColor;opacity:.75}
-.qh-clock-hand-second{width:2px;height:58px;background:#d94a30}
-.qh-clock-pin{position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;background:#d94a30;transform:translate(-50%,-50%);z-index:3}
-html.dark:not(.pink-theme) .qh-clock{color:#fff}
-html:not(.dark):not(.pink-theme) .qh-clock{color:#111214}
-html:not(.dark):not(.pink-theme) .qh-clock-tick{background:#c7c7cc!important}
-html:not(.dark):not(.pink-theme) .qh-clock-tick-major{background:#111113!important}
-html:not(.dark):not(.pink-theme) .qh-clock-tick-second{background:#b8381f!important}
-
-.one-home-final .one-weather-card{max-width:520px}
-
-html:not(.pink-theme) #root,
-html:not(.pink-theme) main { background: transparent !important; background-color: transparent !important; }
-html.dark:not(.pink-theme), html.dark:not(.pink-theme) body { background-color:#000 !important; background-image:none !important; }
-html:not(.dark):not(.pink-theme), html:not(.dark):not(.pink-theme) body { background-color:#fff !important; background-image:none !important; }
-/* 2 顶栏/左侧栏纯黑纯白成对，无深灰浅灰带 */
-html.dark:not(.pink-theme) .one-topbar,
-html.dark:not(.pink-theme) .one-lib-topbar,
-html.dark:not(.pink-theme) aside.i2-glass{
-  background:rgba(0,0,0,.9)!important;background-image:none!important;
-  border-color:rgba(255,255,255,.1)!important;box-shadow:none!important;color:#fff!important;
-}
-html:not(.dark):not(.pink-theme) .one-topbar,
-html:not(.dark):not(.pink-theme) .one-lib-topbar,
-html:not(.dark):not(.pink-theme) aside.i2-glass{
-  background:rgba(255,255,255,.9)!important;background-image:none!important;
-  border-color:rgba(0,0,0,.08)!important;box-shadow:none!important;color:#111214!important;
-}
-/* 3 时钟指针加强：更长更粗到刻度圈，文字带同底光晕不被指针压 */
-.qh-clock-hand-hour{width:6px;height:calc(var(--qh-clock-size)*.30);opacity:1}
-.qh-clock-hand-minute{width:4.5px;height:calc(var(--qh-clock-size)*.40);opacity:.9}
-.qh-clock-hand-second{width:2.5px;height:calc(var(--qh-clock-size)*.45);background:#d94a30}
-.qh-clock-date,.qh-clock-time,.qh-clock-weather{position:relative;z-index:3}
-html.dark:not(.pink-theme) .qh-clock-date,
-html.dark:not(.pink-theme) .qh-clock-time,
-html.dark:not(.pink-theme) .qh-clock-weather{text-shadow:0 0 7px #000,0 0 14px #000,0 0 22px #000}
-html:not(.dark):not(.pink-theme) .qh-clock-date,
-html:not(.dark):not(.pink-theme) .qh-clock-time,
-html:not(.dark):not(.pink-theme) .qh-clock-weather{text-shadow:0 0 7px #fff,0 0 14px #fff,0 0 22px #fff}
-/* 6 导航胶囊不压内容、中央标签不被叠 */
-html:not(.pink-theme) main{padding-bottom:calc(1.5rem + var(--one-safe-bottom,0px))}
-.i2-glass-nav>*{position:relative;z-index:1}
-
-/* 继续小组件：深=炭黑面白字，浅=白面黑字成对，融入黑白背景 */
-.one-continue-widget{border-radius:26px;padding:18px 20px;background:#1c1c1e;color:#fff;box-shadow:0 18px 44px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.1)}
-html:not(.dark):not(.pink-theme) .one-continue-widget{background:#fff;color:#111214;box-shadow:0 16px 40px rgba(0,0,0,.12),inset 0 0 0 1px rgba(0,0,0,.07)}
-.one-continue-cover-fallback{display:flex;align-items:center;justify-content:center;width:54px;height:76px;flex:none;border-radius:4px;background:linear-gradient(160deg,#3a3a3c,#1c1c1e);color:#f5f5f7;font-size:15px;font-weight:600;box-shadow:0 6px 16px rgba(0,0,0,.35)}
-html:not(.dark):not(.pink-theme) .one-continue-cover-fallback{background:linear-gradient(160deg,#e8e8ea,#c9c9ce);color:#111214}
-
-/* 中间图书小书架：木质一层、3D 书脊、封面朝外（只取手法，原创 CSS 木纹） */
-.one-bookshelf-pill{display:inline-block;margin-top:8px;padding:3px 14px;border-radius:999px;font-size:12.5px;font-weight:600;letter-spacing:.08em;color:#2a1d0e;background:linear-gradient(180deg,#d9b878,#b8934f);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 4px 12px rgba(0,0,0,.3)}
-.one-bookshelf{margin-top:14px;border-radius:10px;padding:14px 14px 0;background:linear-gradient(180deg,#6e4525,#54331a 55%,#472a14);box-shadow:0 24px 48px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,214,160,.35),inset 0 0 0 1px rgba(0,0,0,.35)}
-.one-bookshelf-inner{display:flex;align-items:flex-end;gap:14px;min-height:158px;padding:10px 8px 0;border-radius:6px;background:linear-gradient(180deg,#3d2513,#2e1b0d 70%,#241407);box-shadow:inset 0 14px 28px rgba(0,0,0,.65),inset 14px 0 24px rgba(0,0,0,.45),inset -14px 0 24px rgba(0,0,0,.45)}
-.one-bookshelf-spines{display:flex;align-items:flex-end;gap:3px;flex:none}
-.one-book-spine{width:24px;border-radius:3px 3px 1px 1px;cursor:pointer;display:flex;align-items:flex-start;justify-content:center;padding-top:10px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.4),2px 0 5px rgba(0,0,0,.45);transition:transform 160ms ease-out}
-.one-book-spine:active{transform:translateY(-3px)}
-.one-book-spine span{writing-mode:vertical-rl;max-height:96px;overflow:hidden;font-size:10.5px;letter-spacing:.14em;color:rgba(240,226,198,.92);white-space:nowrap}
-.one-bookshelf-facing{display:flex;align-items:flex-end;gap:16px;margin-inline-start:auto;perspective:700px}
-.one-book-facing{position:relative;cursor:pointer;transform:rotateY(-7deg);transform-origin:left center;transition:transform 180ms ease-out}
-.one-book-facing:active{transform:rotateY(-2deg) translateY(-2px)}
-.one-book-facing img{display:block;width:92px;height:134px;object-fit:cover;border-radius:3px 6px 6px 3px;box-shadow:-6px 10px 22px rgba(0,0,0,.6),inset 3px 0 6px rgba(0,0,0,.35)}
-.one-book-facing-fallback{display:flex;align-items:center;justify-content:center;width:92px;height:134px;padding:10px;border-radius:3px 6px 6px 3px;background:linear-gradient(160deg,#33415c,#1d2739);color:#f0e6d2;font-size:14px;font-weight:600;text-align:center;box-shadow:-6px 10px 22px rgba(0,0,0,.6)}
-.one-book-facing-tag{position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);white-space:nowrap;max-width:132px;overflow:hidden;text-overflow:ellipsis;padding:2.5px 10px;border-radius:999px;font-size:11px;font-weight:600;color:#f3e3c2;background:rgba(74,45,20,.92);box-shadow:inset 0 1px 0 rgba(255,214,160,.4),0 4px 10px rgba(0,0,0,.45)}
-.one-bookshelf-plank{height:16px;margin:12px -14px 0;border-radius:0 0 10px 10px;background:linear-gradient(180deg,#7d5028,#5a3719 60%,#40260f);box-shadow:inset 0 1px 0 rgba(255,214,160,.45),0 14px 28px rgba(0,0,0,.45)}
-@media (max-width:480px){.one-book-facing img,.one-book-facing-fallback{width:76px;height:112px}.one-bookshelf-inner{min-height:138px;gap:10px}.one-book-spine{width:20px}}
-html:not(.dark):not(.pink-theme) .one-bookshelf{box-shadow:0 20px 42px rgba(90,55,20,.28),inset 0 1px 0 rgba(255,230,190,.6),inset 0 0 0 1px rgba(0,0,0,.18)}
-
-/* 书架交互：拖动换位、点书脊转封面、再点翻扉页进阅读器 */
-.one-book-spine{touch-action:none;user-select:none;-webkit-user-select:none}
-.one-book-spine-active{transform:translateY(-6px);box-shadow:inset 0 0 0 1.5px rgba(217,184,120,.85),2px 6px 12px rgba(0,0,0,.55)}
-.one-bookshelf-spines{overflow-x:auto;scrollbar-width:none;max-width:62%}
-.one-bookshelf-spines::-webkit-scrollbar{display:none}
-.one-book-facing{width:92px;height:134px;perspective:800px}
-.one-book-face-front,.one-book-face-back{position:absolute;inset:0;display:block;backface-visibility:hidden;-webkit-backface-visibility:hidden;transition:transform 520ms cubic-bezier(.2,.7,.2,1)}
-.one-book-face-front{transform:rotateY(-7deg)}
-.one-book-face-back{transform:rotateY(173deg);border-radius:3px 6px 6px 3px;background:linear-gradient(160deg,#f7f1e2,#ece1c9);color:#3a2c18;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;text-align:center;box-shadow:-6px 10px 22px rgba(0,0,0,.6)}
-.one-book-flipping .one-book-face-front{transform:rotateY(-187deg)}
-.one-book-flipping .one-book-face-back{transform:rotateY(-7deg)}
-.one-book-titlepage-title{font-size:15px;font-weight:700;line-height:1.4}
-.one-book-titlepage-author{font-size:12px;opacity:.65}
-.one-book-titlepage-pct{font-size:12px;font-weight:600;color:#b8381f}
-@media (max-width:480px){.one-book-facing{width:76px;height:112px}}
-
-/* Marginalia 手法（只取手法，ONE 书库）：琥珀聚光暗角 + 三种陈列弹簧过渡；CSS 3D 免 Three.js 体积 */
-.one-bookshelf{position:relative}
-.one-bookshelf-inner{background:radial-gradient(ellipse 72% 62% at 50% 0%,rgba(255,176,84,.28),transparent 62%),linear-gradient(180deg,#3d2513,#2e1b0d 70%,#241407);box-shadow:inset 0 14px 28px rgba(0,0,0,.65),inset 14px 0 24px rgba(0,0,0,.5),inset -14px 0 24px rgba(0,0,0,.5),inset 0 -18px 30px rgba(0,0,0,.55)}
-.one-bookshelf-modes{display:inline-flex;gap:2px;margin-inline-start:10px;vertical-align:middle;padding:2px;border-radius:999px;background:rgba(127,127,127,.16)}
-.one-bookshelf-modes button{padding:3px 9px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.06em;cursor:pointer;opacity:.65;transition:all 220ms cubic-bezier(.34,1.56,.64,1)}
-.one-bookshelf-modes button.one-bookshelf-mode-active{opacity:1;background:linear-gradient(180deg,#d9b878,#b8934f);color:#2a1d0e}
-.one-book-facing{transition:transform 560ms cubic-bezier(.34,1.4,.64,1),opacity 300ms ease}
-.one-book-mode-spine{transform:rotateY(-72deg) scale(.82);opacity:.92}
-.one-book-mode-face{transform:rotateY(0deg)}
-.one-book-mode-flat{transform:rotateX(58deg) translateY(16px);transform-origin:center bottom}
-.one-book-face-front img{box-shadow:-6px 10px 22px rgba(0,0,0,.6),inset 3px 0 6px rgba(0,0,0,.35),4px 3px 0 #e9e2d0,7px 5px 0 #d8cfb8}
-
-/* 时钟恢复好看定版：指针收细收短不压大数字，红秒针细，刻度圈清楚 */
-.qh-clock-hand-hour{width:4px;height:calc(var(--qh-clock-size)*.20);opacity:.95;border-radius:99px}
-.qh-clock-hand-minute{width:3px;height:calc(var(--qh-clock-size)*.28);opacity:.8;border-radius:99px}
-.qh-clock-hand-second{width:1.5px;height:calc(var(--qh-clock-size)*.38);background:#d94a30;border-radius:99px}
-.qh-clock-pin{width:6px;height:6px}
-.qh-clock-tick{opacity:.75}
-.qh-clock-tick-major{opacity:1}
-
-.one-bookshelf{padding:6px 6px 10px;overflow:hidden}
-.one-bookshelf-3d{height:238px;border-radius:8px;overflow:hidden;background:radial-gradient(ellipse 78% 66% at 50% 0%,rgba(255,176,84,.22),transparent 60%),linear-gradient(180deg,#2e1b0d,#1d1107);box-shadow:inset 0 0 44px rgba(0,0,0,.72)}
-.one-bookshelf-selected-tag{margin:8px auto 0;width:fit-content;max-width:88%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 12px;border-radius:999px;font-size:11.5px;font-weight:600;color:#f3e3c2;background:rgba(74,45,20,.92);box-shadow:inset 0 1px 0 rgba(255,214,160,.4)}
-@media (max-width:480px){.one-bookshelf-3d{height:218px}}
-
-html:not(.pink-theme) #root { position:relative; z-index:1; }
-/* 书架框收矮、木色压暗高级（不排满、书底落层板由 3D 布局保证） */
-.one-bookshelf{
-  padding:5px 5px 8px !important; border-radius:12px !important;
-  background:linear-gradient(180deg,#2b1a0d,#1c1007 60%,#150b04) !important;
-  box-shadow:0 20px 42px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,214,160,.18),inset 0 0 0 1px rgba(0,0,0,.5) !important;
-}
-.one-bookshelf-3d{
-  height:178px !important;
-  background:radial-gradient(ellipse 78% 66% at 50% 0%,rgba(255,176,84,.16),transparent 60%),linear-gradient(180deg,#201307,#140a03) !important;
-}
-@media (max-width:480px){ .one-bookshelf-3d{ height:166px !important; } }
-/* 导航胶囊收小后内容底部留白同步，天气最底部不被压 */
-html:not(.pink-theme) main{ padding-bottom:calc(1.5rem + var(--one-safe-bottom,0px)); }
-
-html.dark:not(.pink-theme):not(.one-reader-active),
-html.dark:not(.pink-theme):not(.one-reader-active) body,
-html:not(.dark):not(.pink-theme):not(.one-reader-active),
-html:not(.dark):not(.pink-theme):not(.one-reader-active) body {
-  background-color: transparent !important;
-  background-image: none !important;
-}
-html:not(.pink-theme):not(.one-reader-active) #root,
-html:not(.pink-theme):not(.one-reader-active) main {
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-}
-
-html:not(.pink-theme):not(.one-reader-active) .one-library-root,
-html:not(.pink-theme):not(.one-reader-active) .one-library-main,
-html:not(.pink-theme):not(.one-reader-active) .one-library-sidebar {
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-}
-html:not(.pink-theme):not(.one-reader-active) #root div[class*="--i2-bg"],
-html:not(.pink-theme):not(.one-reader-active) #root div[class*="--color-one-bg"] {
-  background-color: transparent !important;
-  background-image: none !important;
-}
-html:not(.pink-theme):not(.one-reader-active) .one-library-main { scroll-padding-bottom: calc(2rem + var(--one-safe-bottom, 0px)); }
-
-/* 2026-12-15 用户定版：电脑/平板(lg+,有左侧栏)去掉底部胶囊导航，手机保留；lg 底部留白同步收回 */
-@media (min-width:1024px){
-  html:not(.pink-theme) main{ padding-bottom:calc(1.5rem + var(--one-safe-bottom,0px)); }
-  html:not(.pink-theme):not(.one-reader-active) .one-library-main{ scroll-padding-bottom:calc(2rem + var(--one-safe-bottom,0px)); }
-}
-
-/* ============================================================================
-   ONE · NEURAL OBSERVATORY OS (Obsidian-Gold Unified Control System)
-   60% Deep Obsidian Void (#08090C / #0D0F14)
-   30% Charcoal Instrument Panels (#12141B / #181B24) + Warm-Gold Hairlines
-   10% Luminous Champagne Gold (#E5C07B / #F3D9A4) + Live Crimson (#E05252)
-   Scope: Unifies Home, AI Center, Live Translation, Language, Communications,
-          Browser, Global Shell & Modals — leaves Digital Library layout untouched.
-   ============================================================================ */
-:root,
-html.dark {
-  --nh-canvas: #08090c;
-  --nh-surface: #111319;
-  --nh-surface-muted: #161922;
-  --nh-surface-subtle: #1d212c;
-  --nh-ink: #f3f4f6;
-  --nh-ink-muted: #a1a8b8;
-  --nh-ink-subtle: #737b8c;
-  --nh-border: rgba(229, 192, 123, 0.16);
-  --nh-border-strong: rgba(229, 192, 123, 0.38);
-  --nh-grid-line: rgba(229, 192, 123, 0.045);
-  --nh-signal: #e5c07b;
-  --nh-signal-hover: #f3d9a4;
-  --nh-signal-strong: #f3d9a4;
-  --nh-signal-soft: rgba(229, 192, 123, 0.11);
-  --nh-signal-border: rgba(229, 192, 123, 0.42);
-  --nh-live: #e05252;
-
-  --color-one-bg: #08090c;
-  --color-one-bg-deep: #050608;
-  --color-one-surface: #111319;
-  --color-one-surface-soft: #161922;
-  --color-one-surface-elevated: #1c202b;
-  --color-one-text: #f3f4f6;
-  --color-one-text-muted: #a1a8b8;
-  --color-one-text-dim: #737b8c;
-  --color-one-accent: #e5c07b;
-  --color-one-accent-hover: #f3d9a4;
-  --color-one-accent-soft: rgba(229, 192, 123, 0.12);
-  --color-one-gold: #e5c07b;
-  --color-one-gold-soft: rgba(229, 192, 123, 0.12);
-  --color-one-border: rgba(229, 192, 123, 0.16);
-  --color-one-border-strong: rgba(229, 192, 123, 0.36);
-
-  --i2-bg: #08090c;
-  --i2-bg-secondary: #111319;
-  --i2-bg-tertiary: #181b24;
-  --i2-surface: #111319;
-  --i2-surface-elevated: #161922;
-  --i2-surface-sunken: #0b0d12;
-  --i2-surface-grouped: #111319;
-  --i2-text: #f3f4f6;
-  --i2-text-secondary: #a1a8b8;
-  --i2-text-tertiary: #737b8c;
-  --i2-brand: #e5c07b;
-  --i2-brand-hover: #f3d9a4;
-  --i2-brand-soft: rgba(229, 192, 123, 0.12);
-  --i2-seal: #e5c07b;
-  --i2-seal-soft: rgba(229, 192, 123, 0.12);
-  --i2-border: rgba(229, 192, 123, 0.16);
-  --i2-border-strong: rgba(229, 192, 123, 0.36);
-  --i2-separator: rgba(229, 192, 123, 0.14);
-  --i2-fill: rgba(229, 192, 123, 0.14);
-  --i2-fill-secondary: #161922;
-  --i2-fill-tertiary: #1d212c;
-  --i2-glass-bg: rgba(17, 19, 25, 0.9);
-  --i2-glass-bg-strong: rgba(17, 19, 25, 0.96);
-  --i2-glass-border: rgba(229, 192, 123, 0.18);
-
-  --cer-bg: #08090c;
-  --cer-surface: #111319;
-  --cer-surface-elev: #161922;
-  --cer-ink: #f3f4f6;
-  --cer-muted: #a1a8b8;
-  --cer-accent: #e5c07b;
-  --cer-border: rgba(229, 192, 123, 0.16);
-  --cer-border-strong: rgba(229, 192, 123, 0.36);
-
-  --qi-bg: #08090c;
-  --qi-canvas: #08090c;
-  --qi-surface: #111319;
-  --qi-surface-warm: #161922;
-  --qi-surface-hover: #1d212c;
-  --qi-ink: #f3f4f6;
-  --qi-ink-secondary: #a1a8b8;
-  --qi-ink-tertiary: #737b8c;
-  --qi-ink-subtle: #737b8c;
-  --qi-border: rgba(229, 192, 123, 0.16);
-  --qi-border-strong: rgba(229, 192, 123, 0.36);
-  --qi-accent: #e5c07b;
-  --qi-accent-hover: #f3d9a4;
-  --qi-accent-soft: rgba(229, 192, 123, 0.12);
-  --qi-bronze: #e5c07b;
-  --qi-bronze-hover: #f3d9a4;
-  --qi-bronze-soft: rgba(229, 192, 123, 0.12);
-}
-
-/* Preserve Digital Library light theme tokens when user explicitly selects light inside Library */
-html.one-library-active:not(.dark) {
-  --color-one-bg: #ffffff;
-  --color-one-surface: #ffffff;
-  --color-one-surface-soft: #f8fafc;
-  --color-one-text: #0f172a;
-  --color-one-text-muted: #475569;
-  --color-one-border: #e2e8f0;
-  --i2-bg: #ffffff;
-  --i2-surface: #ffffff;
-  --i2-text: #0f172a;
-  --i2-text-secondary: #475569;
-  --i2-border: #e2e8f0;
-  --nh-canvas: #ffffff;
-  --nh-surface: #ffffff;
-  --nh-surface-muted: #f8fafc;
-  --nh-ink: #0f172a;
-  --nh-ink-muted: #475569;
-  --nh-border: #e2e8f0;
-}
-
-html:not(.one-reader-active),
-html:not(.one-reader-active) body {
-  background-color: var(--nh-canvas) !important;
-  background-image: none !important;
-  color: var(--nh-ink);
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-  letter-spacing: 0.006em;
-}
-
-/* Obsidian-Gold Neural Observatory Canvas & Instrument Surfaces */
-.obs-canvas {
-  background-color: #08090c;
-  background-image:
-    radial-gradient(620px 380px at 50% 52%, rgba(229, 192, 123, 0.11) 0%, rgba(229, 192, 123, 0.03) 45%, transparent 74%),
-    radial-gradient(900px 420px at 50% 0%, rgba(229, 192, 123, 0.05) 0%, transparent 70%);
-}
-
-.obs-card {
-  background: linear-gradient(180deg, rgba(22, 24, 32, 0.9) 0%, rgba(13, 15, 20, 0.94) 100%);
-  border: 1px solid rgba(229, 192, 123, 0.17);
-  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.obs-card:hover,
-.obs-card-active {
-  border-color: rgba(229, 192, 123, 0.48);
-  background: linear-gradient(180deg, rgba(28, 30, 40, 0.95) 0%, rgba(16, 18, 25, 0.97) 100%);
-}
-
-.obs-slot {
-  background: rgba(9, 11, 16, 0.72);
-  border: 1px solid rgba(229, 192, 123, 0.11);
-}
-
-/* Subtle architectural coordinate grid for Obsidian-Gold Neural surfaces */
-.nh-grid-surface {
-  background-color: var(--nh-canvas);
-  background-image:
-    radial-gradient(560px 320px at 50% 45%, rgba(229, 192, 123, 0.07) 0%, transparent 72%),
-    linear-gradient(to right, var(--nh-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--nh-grid-line) 1px, transparent 1px);
-  background-size: 100% 100%, 36px 36px, 36px 36px;
-}
-
-.nh-panel {
-  background-color: var(--nh-surface);
-  border: 1px solid var(--nh-border);
-  color: var(--nh-ink);
-}
-
-.nh-panel-muted {
-  background-color: var(--nh-surface-muted);
-  border: 1px solid var(--nh-border);
-  color: var(--nh-ink);
-}
-
-.nh-mono {
-  font-family: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-variant-numeric: tabular-nums;
-}
-
-/* ONE AI Center unified into Obsidian-Gold Neural Reasoning Hub */
-html #root .one-ai-center {
-  --i2-bg: var(--nh-canvas);
-  --i2-surface: var(--nh-surface);
-  --i2-surface-elevated: var(--nh-surface-muted);
-  --i2-fill-secondary: var(--nh-surface-subtle);
-  --i2-fill-tertiary: var(--nh-border);
-  --i2-border: var(--nh-border);
-  --i2-border-strong: var(--nh-border-strong);
-  --i2-text: var(--nh-ink);
-  --i2-text-secondary: var(--nh-ink-muted);
-  --i2-text-tertiary: var(--nh-ink-subtle);
-  --i2-brand: var(--nh-signal);
-  --i2-brand-soft: var(--nh-signal-soft);
-  --i2-gray-900: var(--nh-ink);
-  --i2-gray-800: var(--nh-ink-muted);
-  --i2-glass-bg: var(--nh-surface);
-  --i2-glass-bg-strong: var(--nh-surface);
-  background-color: var(--nh-canvas);
-  color: var(--nh-ink);
-}
-
-.one-ai-center .i2-glass,
-.one-ai-center .i2-glass-strong {
-  background: var(--nh-surface) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  box-shadow: none !important;
-  border-color: var(--nh-border) !important;
-}
-
-.one-ai-center .one-composer-field {
-  line-height: 24px;
-}
-
-/* Non-library Obsidian-Gold hairline normalization (leaves Digital Library untouched) */
-html:not(.one-library-active):not(.one-reader-active) .eo-glass,
-html:not(.one-library-active):not(.one-reader-active) .eo-glass-strong,
-html:not(.one-library-active):not(.one-reader-active) .one-surface,
-html:not(.one-library-active):not(.one-reader-active) .one-surface-elevated,
-html:not(.one-library-active):not(.one-reader-active) .one-surface-subtle {
-  background: var(--nh-surface-muted) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  box-shadow: none !important;
-  border: 1px solid var(--nh-border) !important;
-  border-radius: 10px !important;
-}
-
-html:not(.one-library-active):not(.one-reader-active) .one-topbar {
-  background: rgba(8, 9, 12, 0.94) !important;
-  backdrop-filter: blur(12px) !important;
-  -webkit-backdrop-filter: blur(12px) !important;
-  box-shadow: none !important;
-  border-bottom: 1px solid var(--nh-border) !important;
-}
-
-.one-row {
-  border-bottom: 1px solid var(--nh-border);
-  background: transparent;
-}
-
-.one-btn, .one-btn-primary, .one-btn-secondary, .one-btn-ghost {
-  border-radius: 8px !important;
-  box-shadow: none !important;
-}
-
-.one-badge, .one-badge-neutral, .one-badge-accent, .one-badge-gold {
-  background: transparent !important;
-  border: none !important;
-  padding: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-}
-
-.qi-card {
-  background-color: var(--nh-surface);
-  border: 1px solid var(--nh-border);
-  color: var(--nh-ink);
-}
-
-.qi-surface-warm {
-  background-color: var(--nh-surface-muted);
-  border: 1px solid var(--nh-border);
-  color: var(--nh-ink);
-}
-
-.qi-tabular {
-  font-variant-numeric: tabular-nums;
-}
-
-[dir="rtl"] .qi-flip-rtl {
-  transform: scaleX(-1);
-}
-
-@keyframes nh-signal-flow {
-  from {
-    stroke-dashoffset: 36;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes obs-ring-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.nh-signal-line-active {
-  stroke-dasharray: 5 5;
-  animation: nh-signal-flow 1.4s linear infinite;
-}
-
-.obs-ring-slow {
-  transform-origin: center;
-  animation: obs-ring-spin 42s linear infinite;
-}
-
-.obs-ring-reverse {
-  transform-origin: center;
-  animation: obs-ring-spin 58s linear infinite reverse;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nh-signal-line-active,
-  .obs-ring-slow,
-  .obs-ring-reverse {
-    animation: none;
-  }
-}
-
-
-

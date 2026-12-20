@@ -1,8 +1,30 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Download, Loader2, Search } from 'lucide-react';
+import { BookOpen, Camera, Download, Loader2, Search } from 'lucide-react';
 import type { LibraryLocale } from './one/libraryTypes.ts';
 import { OrbitDots } from '../ui/interactions.tsx';
 import { BookCover } from './one/BookCover.tsx';
+
+export type LibraryFormatFilter = 'all' | 'readable' | 'epub' | 'pdf' | 'text';
+
+export interface ExternalLibraryEdition {
+  id: string;
+  externalId: string;
+  source: string;
+  sourceName: string;
+  format: 'epub' | 'pdf' | 'text' | 'web' | 'metadata';
+  url: string;
+  pdfUrl?: string;
+  epubUrl?: string;
+  textUrl?: string;
+  canImport: boolean;
+  rights: string;
+  rightsNote: string;
+  year?: string;
+  language?: string;
+  identifier?: string;
+  pageTitle?: string;
+  doi?: string;
+}
 
 export interface ExternalRecord {
   id: string;
@@ -24,6 +46,9 @@ export interface ExternalRecord {
   textUrl?: string;
   epubUrl?: string;
   pdfUrl?: string;
+  providerFullTextUrl?: string;
+  primaryFormat?: 'epub' | 'pdf' | 'text' | 'web' | 'metadata';
+  editions?: ExternalLibraryEdition[];
   rights: string;
   rightsNote: string;
   canImport: boolean;
@@ -47,23 +72,31 @@ export interface SearchFacets {
 
 export const EXTERNAL_COPY = {
   zh: {
-    title: 'ONE 书库',
-    subtitle: '一个搜索框搜全部馆藏，搜到就能在站内读、下载到书架。',
-    placeholder: '输入书名、作者或关键词，可用阿拉伯语搜',
+    title: '全网合法开放馆藏',
+    subtitle: '聚合法开放书源（Standard Ebooks · Gutenberg · Open Library · DOAB · OAPEN · Internet Archive · Wikisource · Gallica 等），搜到即可站内直读。',
+    placeholder: '输入书名、作者、ISBN 或阿拉伯语书名…',
     search: '搜索',
-    searching: '正在搜索…',
+    searching: '正在全网并行检索并匹配可直读版本…',
     all: '全部',
     language: '语言',
     author: '作者',
     category: '分类',
     resultsCount: (n: number) => `共 ${n} 本`,
-    importBtn: '导入书库',
+    importBtn: '导入书架',
     importing: '导入中…',
-    imported: '已导入，去书架看',
-    viewOfficial: '站内读',
-    noResults: '没有搜到，换个关键词试试',
-    loginHint: '搜索暂时不可用，请稍后再试',
-    failed: '搜索失败，稍后再试',
+    imported: '已导入书架',
+    viewOfficial: '站内直读',
+    noResults: '没有搜到匹配结果，可尝试更换关键词或筛选条件',
+    loginHint: '登录后即可导入并站内精读开放馆藏',
+    failed: '搜索失败，请稍后重试',
+    scanPage: '拍照识页',
+    formats: {
+      all: '全部格式',
+      readable: '仅可直读',
+      epub: 'EPUB',
+      pdf: 'PDF',
+      text: 'TXT / 网页',
+    } as Record<LibraryFormatFilter, string>,
     rights: {
       PUBLIC_DOMAIN: '公版',
       OPEN_LICENSE: '开放许可',
@@ -74,14 +107,16 @@ export const EXTERNAL_COPY = {
       COPYRIGHT_RESTRICTED: '受版权保护',
       UNKNOWN: '权利待核',
     } as Record<string, string>,
-    pdfBadge: 'PDF 站内下载',
+    pdfBadge: 'PDF',
+    epubBadge: 'EPUB',
+    textBadge: '全文',
   },
   en: {
-    title: 'ONE Library',
-    subtitle: 'One search box across the whole library — read and download right here.',
-    placeholder: 'Title, author or keywords — Arabic works too',
+    title: 'Global Open Library Federation',
+    subtitle: 'Search across legal open-access repositories and open directly in the ONE reader.',
+    placeholder: 'Title, author, ISBN, or Arabic keywords…',
     search: 'Search',
-    searching: 'Searching…',
+    searching: 'Searching open catalogs and matching readable editions…',
     all: 'All',
     language: 'Language',
     author: 'Author',
@@ -89,11 +124,19 @@ export const EXTERNAL_COPY = {
     resultsCount: (n: number) => `${n} results`,
     importBtn: 'Import',
     importing: 'Importing…',
-    imported: 'Imported — find it on your shelf',
+    imported: 'Added to shelf',
     viewOfficial: 'Read here',
-    noResults: 'No results — try other keywords',
-    loginHint: 'Search is temporarily unavailable, please retry',
+    noResults: 'No matching books — try other keywords or format filters',
+    loginHint: 'Sign in to import and read full editions in-app',
     failed: 'Search failed — try again later',
+    scanPage: 'Scan page',
+    formats: {
+      all: 'All formats',
+      readable: 'Direct read',
+      epub: 'EPUB',
+      pdf: 'PDF',
+      text: 'TXT / Web',
+    } as Record<LibraryFormatFilter, string>,
     rights: {
       PUBLIC_DOMAIN: 'Public domain',
       OPEN_LICENSE: 'Open license',
@@ -104,14 +147,16 @@ export const EXTERNAL_COPY = {
       COPYRIGHT_RESTRICTED: 'Copyrighted',
       UNKNOWN: 'Rights unverified',
     } as Record<string, string>,
-    pdfBadge: 'PDF in-app',
+    pdfBadge: 'PDF',
+    epubBadge: 'EPUB',
+    textBadge: 'Full text',
   },
   ar: {
-    title: 'مكتبة ONE',
-    subtitle: 'مربع بحث واحد لكل المكتبة — اقرأ وحمّل هنا مباشرة.',
-    placeholder: 'العنوان أو المؤلف أو كلمات مفتاحية',
+    title: 'الفهارس المفتوحة العالمية',
+    subtitle: 'ابحث في المستودعات القانونية المفتوحة واقرأ مباشرة داخل قارئ ONE.',
+    placeholder: 'العنوان أو المؤلف أو كلمات مفتاحية…',
     search: 'بحث',
-    searching: 'جارٍ البحث…',
+    searching: 'جارٍ البحث ومطابقة النسخ القابلة للقراءة…',
     all: 'الكل',
     language: 'اللغة',
     author: 'المؤلف',
@@ -119,11 +164,19 @@ export const EXTERNAL_COPY = {
     resultsCount: (n: number) => `${n} نتيجة`,
     importBtn: 'استيراد',
     importing: 'جارٍ الاستيراد…',
-    imported: 'تم الاستيراد',
+    imported: 'تمت الإضافة للرف',
     viewOfficial: 'اقرأ هنا',
-    noResults: 'لا نتائج — جرّب كلمات أخرى',
-    loginHint: 'البحث غير متاح مؤقتاً، حاول مرة أخرى',
+    noResults: 'لا نتائج مطابقة — جرّب كلمات أو تصفية أخرى',
+    loginHint: 'سجّل الدخول لاستيراد الكتاب وقراءته مباشرة',
     failed: 'فشل البحث — حاول لاحقاً',
+    scanPage: 'مسح صفحة',
+    formats: {
+      all: 'كل الصيغ',
+      readable: 'قراءة مباشرة',
+      epub: 'EPUB',
+      pdf: 'PDF',
+      text: 'نص / ويب',
+    } as Record<LibraryFormatFilter, string>,
     rights: {
       PUBLIC_DOMAIN: 'ملكية عامة',
       OPEN_LICENSE: 'رخصة مفتوحة',
@@ -134,7 +187,9 @@ export const EXTERNAL_COPY = {
       COPYRIGHT_RESTRICTED: 'محمي بحقوق النشر',
       UNKNOWN: 'الحقوق غير مؤكدة',
     } as Record<string, string>,
-    pdfBadge: 'PDF داخل التطبيق',
+    pdfBadge: 'PDF',
+    epubBadge: 'EPUB',
+    textBadge: 'نص كامل',
   },
 } as const;
 
@@ -152,16 +207,42 @@ export class ExternalSearchError extends Error {
   }
 }
 
+export function resolvePrimaryFormatLabel(record: ExternalRecord): string {
+  if (record.primaryFormat === 'epub' || record.epubUrl) return 'EPUB';
+  if (record.primaryFormat === 'pdf' || record.pdfUrl) return 'PDF';
+  if (record.primaryFormat === 'text' || record.textUrl) return 'TXT';
+  if (record.primaryFormat === 'web' || record.providerFullTextUrl) return 'WEB';
+  return 'CAT';
+}
+
+export function matchesFormatFilter(record: ExternalRecord, filter: LibraryFormatFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'readable') {
+    return Boolean(record.canImport || record.epubUrl || record.pdfUrl || record.textUrl || record.providerFullTextUrl || record.inSiteReadable);
+  }
+  if (filter === 'epub') {
+    return Boolean(record.epubUrl || record.primaryFormat === 'epub' || record.editions?.some((e) => e.format === 'epub' || e.epubUrl));
+  }
+  if (filter === 'pdf') {
+    return Boolean(record.pdfUrl || record.primaryFormat === 'pdf' || record.editions?.some((e) => e.format === 'pdf' || e.pdfUrl));
+  }
+  if (filter === 'text') {
+    return Boolean(record.textUrl || record.primaryFormat === 'text' || record.editions?.some((e) => e.format === 'text' || e.textUrl));
+  }
+  return true;
+}
+
 /**
  * Search all external open catalogs via the server fan-out endpoint.
- * 2026-12-11 起搜索对游客开放（只读元数据）；401 保留作兜底，不再是常态。
  * Throws ExternalSearchError. Pass an AbortSignal to cancel superseded requests.
  */
 export async function fetchExternalSearch(
   q: string,
   signal?: AbortSignal,
+  format: LibraryFormatFilter = 'all',
 ): Promise<{ results: ExternalRecord[]; facets: SearchFacets | null }> {
   const params = new URLSearchParams({ q, limit: '10' });
+  if (format !== 'all') params.set('format', format);
   const [res, resourceRes] = await Promise.all([
     fetch(`/api/library/search?${params.toString()}`, { credentials: 'include', signal }),
     fetch(`/api/library/resource-search?q=${encodeURIComponent(q)}`, { credentials: 'include', signal }).catch(() => null),
@@ -179,42 +260,80 @@ export async function fetchExternalSearch(
     const rd = resourceRes && resourceRes.ok ? await resourceRes.json() : null;
     if (Array.isArray(rd?.results)) own = rd.results;
   } catch { /* own library optional */ }
-  const seen = new Set(own.map(r => `${r.source}:${r.externalId}`));
+  const filteredOwn = own.filter((r) => matchesFormatFilter(r, format));
+  const seen = new Set(filteredOwn.map(r => `${r.source}:${r.externalId}`));
   return {
-    results: [...own, ...external.filter(r => !seen.has(`${r.source}:${r.externalId}`))],
+    results: [...filteredOwn, ...external.filter(r => !seen.has(`${r.source}:${r.externalId}`))],
     facets: data.facets || null,
   };
 }
 
 /**
  * Import one external record into the user's shelf.
- * Returns { ok } or { ok: false, error, fallbackEmbedUrl? }.
+ * Sends the full connector identity required by /api/library/ingest.
  */
 export async function importExternalRecord(
   record: ExternalRecord,
-): Promise<{ ok: boolean; error?: string; fallbackEmbedUrl?: string; officialUrl?: string; book?: any }> {
+): Promise<{ ok: boolean; status?: number; error?: string; fallbackEmbedUrl?: string; officialUrl?: string; book?: any }> {
   const res = await fetch('/api/library/ingest', {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token: record.id, title: record.title, author: record.author, language: record.language }),
+    body: JSON.stringify({
+      source: record.source,
+      externalId: record.externalId,
+      identifier: record.identifier,
+      pageTitle: record.pageTitle,
+      doi: record.doi,
+      textUrl: record.textUrl,
+      epubUrl: record.epubUrl,
+      title: record.title,
+      author: record.author,
+      coverImage: record.coverImage,
+      description: record.description,
+      language: record.language,
+    }),
   });
   const data = await res.json().catch(() => null);
   if (res.ok && data?.success) {
-    return { ok: true, book: data.book };
+    return { ok: true, status: res.status, book: data.book };
   }
   return {
     ok: false,
+    status: res.status,
     error: data?.error || undefined,
     fallbackEmbedUrl: data?.fallbackEmbedUrl || undefined,
     officialUrl: data?.officialUrl || record.officialUrl || undefined,
   };
 }
 
+export function buildRecordForEdition(base: ExternalRecord, edition?: ExternalLibraryEdition): ExternalRecord {
+  if (!edition) return base;
+  return {
+    ...base,
+    id: edition.id,
+    externalId: edition.externalId,
+    source: edition.source,
+    sourceName: edition.sourceName,
+    sourceUrl: edition.url || base.sourceUrl,
+    officialUrl: edition.url || base.officialUrl,
+    pdfUrl: edition.pdfUrl ?? base.pdfUrl,
+    epubUrl: edition.epubUrl ?? base.epubUrl,
+    textUrl: edition.textUrl ?? base.textUrl,
+    primaryFormat: edition.format,
+    canImport: edition.canImport,
+    rights: edition.rights || base.rights,
+    rightsNote: edition.rightsNote || base.rightsNote,
+    year: edition.year || base.year,
+    language: edition.language || base.language,
+    identifier: edition.identifier ?? base.identifier,
+    pageTitle: edition.pageTitle ?? base.pageTitle,
+    doi: edition.doi ?? base.doi,
+  };
+}
+
 /**
- * One external-catalog result card with its own import state.
- * Shared by the External Sources page and the unified main-search results.
- * Shows rights/PDF badges only — never lists source names to readers.
+ * One external-catalog result card with edition switcher + 1-tap direct read.
  */
 export function ExternalRecordCard({
   record,
@@ -228,26 +347,40 @@ export function ExternalRecordCard({
   onOpenRecord?: (record: ExternalRecord) => Promise<void>;
 }) {
   const t = EXTERNAL_COPY[locale];
+  const editions = useMemo(() => (record.editions && record.editions.length > 0 ? record.editions : null), [record.editions]);
+  const [selectedEditionIdx, setSelectedEditionIdx] = useState(0);
+  const activeEdition = editions?.[selectedEditionIdx];
+  const activeRecord = useMemo(() => buildRecordForEdition(record, activeEdition), [record, activeEdition]);
+
   const [importing, setImporting] = useState(false);
   const [msg, setMsg] = useState('');
   const [reading, setReading] = useState(false);
+
   const handleInSiteRead = async () => {
     if (!onOpenRecord) return;
     setReading(true);
-    try { await onOpenRecord(record); }
-    catch { setMsg('暂时打不开，稍后再试。'); }
-    finally { setReading(false); }
+    setMsg('');
+    try {
+      await onOpenRecord(activeRecord);
+    } catch (err) {
+      setMsg(err instanceof Error && err.message ? err.message : t.failed);
+    } finally {
+      setReading(false);
+    }
   };
 
   const handleImport = async () => {
     setImporting(true);
+    setMsg('');
     try {
-      const result = await importExternalRecord(record);
+      const result = await importExternalRecord(activeRecord);
       if (result.ok) {
         setMsg(t.imported);
         onImported?.();
+      } else if (result.status === 401) {
+        setMsg(t.loginHint);
       } else if (result.fallbackEmbedUrl) {
-        setMsg('这本书暂时只能在线预览，稍后再试导入。');
+        setMsg(result.error || '该档案仅支持在线扫描阅览，请点「站内直读」。');
       } else {
         setMsg(result.error || t.failed);
       }
@@ -258,73 +391,100 @@ export function ExternalRecordCard({
     }
   };
 
-  const arabic = isArabicText(record.title) || record.language === 'ar';
+  const arabic = isArabicText(activeRecord.title) || activeRecord.language === 'ar';
+  const formatLabel = resolvePrimaryFormatLabel(activeRecord);
+  const rightsLabel = t.rights[activeRecord.rights] || activeRecord.rights;
+
+  const metaParts = [
+    activeRecord.language ? activeRecord.language.toUpperCase() : null,
+    formatLabel,
+    activeRecord.year || null,
+    rightsLabel,
+  ].filter(Boolean) as string[];
+
   return (
-    <article className="rounded-xl border border-[rgba(70,76,84,.22)] dark:border-[var(--i2-border)] bg-white/60 dark:bg-[var(--i2-surface-elevated)] p-3 flex gap-3">
-      {record.coverImage ? (
+    <article className="rounded-2xl border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] p-3.5 flex gap-3.5 shadow-[0_1px_2px_rgba(38,41,46,.04)] transition-colors hover:border-[var(--i2-border-strong)]">
+      {activeRecord.coverImage ? (
         <img
-          src={record.coverImage}
+          src={activeRecord.coverImage}
           alt=""
           loading="lazy"
           className="w-16 h-24 object-cover rounded-lg shrink-0 bg-[var(--i2-bg-secondary)] outline outline-black/10 dark:outline-white/10 -outline-offset-1"
         />
       ) : (
-        <BookCover title={record.title} author={record.author} language={record.language} size="sm" className="!w-16 !h-24 !rounded-lg" />
+        <BookCover title={activeRecord.title} author={activeRecord.author} language={activeRecord.language} size="sm" className="!w-16 !h-24 !rounded-lg shrink-0" />
       )}
       <div className="min-w-0 flex-1 flex flex-col">
         <h3
           dir="auto"
-          style={arabic ? { fontFamily: ARABIC_FONT, lineHeight: 1.9 } : undefined}
-          className="text-[14px] font-semibold text-[var(--i2-text)] line-clamp-2"
+          style={arabic ? { fontFamily: ARABIC_FONT, lineHeight: 1.8 } : undefined}
+          className="text-[14.5px] font-semibold text-[var(--i2-text)] line-clamp-2"
         >
-          {record.title}
+          {activeRecord.title}
         </h3>
-        <p dir="auto" style={arabic ? { fontFamily: ARABIC_FONT } : undefined} className="text-[12px] text-[var(--i2-text-secondary)] truncate">
-          {record.author}
-          {record.year ? ` · ${record.year}` : ''}
+        <p dir="auto" style={arabic ? { fontFamily: ARABIC_FONT } : undefined} className="text-[12.5px] text-[var(--i2-text-secondary)] truncate mt-0.5">
+          {activeRecord.author}
         </p>
-        <div className="mt-1.5 flex flex-wrap gap-1">
-          {record.language && (
-            <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[var(--i2-bg-secondary)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]">
-              {record.language}
-            </span>
-          )}
-          <span
-            className={`rounded px-1.5 py-0.5 text-[10.5px] ${
-              record.canImport ? 'bg-[var(--i2-seal)] text-white' : 'bg-[var(--i2-bg-secondary)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)]'
-            }`}
-            title={record.rightsNote}
-          >
-            {t.rights[record.rights] || record.rights}
-          </span>
-          {record.pdfUrl && (
-            <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[var(--i2-seal)] text-white">
-              {t.pdfBadge}
-            </span>
-          )}
-        </div>
-        {record.description && (
-          <p dir="auto" className="mt-1.5 text-[12px] leading-relaxed text-[var(--i2-text-tertiary)] dark:text-[var(--i2-text-secondary)] line-clamp-3">
-            {record.description}
+
+        {/* Clean typographical metadata line (zero pill clutter) */}
+        <p className="mt-1 text-[11.5px] text-[var(--i2-text-tertiary)] truncate tabular-nums" title={activeRecord.rightsNote}>
+          {metaParts.join(' · ')}
+        </p>
+
+        {/* Multi-edition switcher when cross-source merge found >1 edition */}
+        {editions && editions.length > 1 && (
+          <div className="mt-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {editions.slice(0, 4).map((ed, idx) => {
+              const selected = idx === selectedEditionIdx;
+              const edFormat = ed.epubUrl || ed.format === 'epub' ? 'EPUB' : ed.pdfUrl || ed.format === 'pdf' ? 'PDF' : ed.textUrl || ed.format === 'text' ? 'TXT' : 'WEB';
+              return (
+                <button
+                  key={`${ed.source}-${ed.id}-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    setSelectedEditionIdx(idx);
+                    setMsg('');
+                  }}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 border transition-colors ${
+                    selected
+                      ? 'border-[var(--i2-seal)] bg-[var(--i2-seal)]/10 text-[var(--i2-seal)]'
+                      : 'border-[var(--i2-border)] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
+                  }`}
+                >
+                  {edFormat} · {ed.sourceName.replace(/^Project\s+/i, '')}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {activeRecord.description && (
+          <p dir="auto" className="mt-1.5 text-[12px] leading-relaxed text-[var(--i2-text-tertiary)] dark:text-[var(--i2-text-secondary)] line-clamp-2">
+            {activeRecord.description}
           </p>
         )}
-        <div className="mt-auto pt-2 flex items-center gap-2">
-          <button type="button" disabled={reading} onClick={() => void handleInSiteRead()}
-            className="rounded-lg bg-[var(--i2-seal)] text-white ps-2.5 pe-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50 flex items-center gap-1">
+
+        <div className="mt-auto pt-2.5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={reading || !onOpenRecord}
+            onClick={() => void handleInSiteRead()}
+            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[var(--i2-seal)] text-white text-[12.5px] font-medium disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-transform"
+          >
             {reading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5" />}
-            {locale === 'ar' ? 'اقرأ هنا' : locale === 'en' ? 'Read here' : '站内读'}
+            <span>{t.viewOfficial}</span>
           </button>
-          {record.canImport ? (
+          {activeRecord.canImport && (
             <button
               type="button"
               disabled={importing}
               onClick={() => void handleImport()}
-              className="rounded-lg bg-[var(--i2-seal)] text-white ps-2.5 pe-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50 flex items-center gap-1 transition-transform duration-150 active:scale-[0.96]"
+              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[var(--i2-border-strong)] text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] text-[12.5px] font-medium disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-transform"
             >
               {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-              {importing ? t.importing : t.importBtn}
+              <span>{importing ? t.importing : t.importBtn}</span>
             </button>
-          ) : null}
+          )}
           {msg && <span className="text-[11.5px] text-[var(--i2-text-secondary)] line-clamp-2">{msg}</span>}
         </div>
       </div>
@@ -336,18 +496,21 @@ export function ExternalBookSearch({
   locale,
   onImported,
   onOpenRecord,
+  onOpenPageScan,
   sharedQuery,
   onSharedQueryChange,
 }: {
   locale: LibraryLocale;
   onImported?: () => void;
   onOpenRecord?: (record: ExternalRecord) => Promise<void>;
+  onOpenPageScan?: () => void;
   /** Word typed in the library main search box; synced both ways. */
   sharedQuery?: string;
   onSharedQueryChange?: (q: string) => void;
 }) {
   const t = EXTERNAL_COPY[locale];
   const [query, setQuery] = useState(sharedQuery ?? '');
+  const [formatFilter, setFormatFilter] = useState<LibraryFormatFilter>('all');
   const [results, setResults] = useState<ExternalRecord[]>([]);
   const [facets, setFacets] = useState<SearchFacets | null>(null);
   const [loading, setLoading] = useState(false);
@@ -356,12 +519,12 @@ export function ExternalBookSearch({
   const [filterLanguage, setFilterLanguage] = useState('all');
   const [filterAuthor, setFilterAuthor] = useState('all');
   const [filterCategory, setFilterCategory] = useState('all');
-  // Last value we pushed up to the parent, so our own echo isn't treated as an external change.
   const lastEmittedRef = useRef<string | null>(null);
 
-  const runSearch = async (raw?: string) => {
+  const runSearch = async (raw?: string, fmt?: LibraryFormatFilter) => {
     const q = (raw ?? query).trim();
     if (!q) return;
+    const activeFmt = fmt ?? formatFilter;
     setLoading(true);
     setError('');
     setSearched(true);
@@ -369,7 +532,7 @@ export function ExternalBookSearch({
     setFilterAuthor('all');
     setFilterCategory('all');
     try {
-      const data = await fetchExternalSearch(q);
+      const data = await fetchExternalSearch(q, undefined, activeFmt);
       setResults(data.results);
       setFacets(data.facets);
     } catch (err) {
@@ -384,8 +547,6 @@ export function ExternalBookSearch({
     }
   };
 
-  // Sync from the main search box: adopt the word and search (debounced),
-  // so switching to this page never requires re-typing.
   useEffect(() => {
     if (sharedQuery === undefined) return;
     if (sharedQuery === lastEmittedRef.current) return;
@@ -393,7 +554,7 @@ export function ExternalBookSearch({
     setQuery(sharedQuery);
     if (!sharedQuery.trim()) return;
     const timer = window.setTimeout(() => {
-      void runSearch(sharedQuery);
+      void runSearch(sharedQuery, formatFilter);
     }, 450);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -405,8 +566,16 @@ export function ExternalBookSearch({
     onSharedQueryChange?.(value);
   };
 
+  const handleFormatChange = (nextFmt: LibraryFormatFilter) => {
+    setFormatFilter(nextFmt);
+    if (query.trim()) {
+      void runSearch(query, nextFmt);
+    }
+  };
+
   const filtered = useMemo(() => {
     return results.filter(r => {
+      if (!matchesFormatFilter(r, formatFilter)) return false;
       if (filterLanguage !== 'all' && r.language !== filterLanguage) return false;
       if (filterAuthor !== 'all' && r.author !== filterAuthor) return false;
       if (filterCategory !== 'all') {
@@ -416,7 +585,7 @@ export function ExternalBookSearch({
       }
       return true;
     });
-  }, [results, filterLanguage, filterAuthor, filterCategory]);
+  }, [results, formatFilter, filterLanguage, filterAuthor, filterCategory]);
 
   const facetSelect = (
     label: string,
@@ -431,7 +600,7 @@ export function ExternalBookSearch({
         <select
           value={value}
           onChange={e => setValue(e.target.value)}
-          className="rounded-lg border border-[rgba(70,76,84,.22)] dark:border-[var(--i2-border)] bg-white/70 dark:bg-[var(--i2-surface-elevated)] px-2 py-1.5 text-[12.5px] text-[var(--i2-text)] outline-none max-w-[180px] transition-colors focus:border-[var(--i2-seal)]"
+          className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-2.5 py-1.5 text-[12.5px] text-[var(--i2-text)] outline-none max-w-[180px] transition-colors focus:border-[var(--i2-seal)]"
         >
           <option value="all">{t.all}</option>
           {entries.map(entry => (
@@ -444,45 +613,81 @@ export function ExternalBookSearch({
     );
   };
 
+  const FORMAT_KEYS: LibraryFormatFilter[] = ['all', 'readable', 'epub', 'pdf', 'text'];
+
   return (
     <section className="space-y-4">
-      <div>
-        <h2 className="text-[22px] font-semibold tracking-tight text-[var(--i2-text)]">{t.title}</h2>
-        <p className="mt-1 text-[13.5px] leading-relaxed text-[var(--i2-text-secondary)]">{t.subtitle}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[22px] font-semibold tracking-tight text-[var(--i2-text)]">{t.title}</h2>
+          <p className="mt-1 text-[13.5px] leading-relaxed text-[var(--i2-text-secondary)]">{t.subtitle}</p>
+        </div>
+        {onOpenPageScan && (
+          <button
+            type="button"
+            onClick={onOpenPageScan}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[var(--i2-border-strong)] bg-[var(--i2-surface-elevated)] text-[13px] font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+          >
+            <Camera className="w-4 h-4 text-[var(--i2-seal)]" />
+            <span>{t.scanPage}</span>
+          </button>
+        )}
       </div>
 
-      {sharedQuery === undefined && (<form
-        className="sticky top-2 z-20 flex gap-2 rounded-xl bg-[var(--i2-surface-elevated)]/85 p-1.5 -m-1.5"
-        onSubmit={e => {
-          e.preventDefault();
-          void runSearch();
-        }}
-      >
-        <div className="relative flex-1">
-          <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[var(--i2-seal)]" />
-          <input
-            type="search"
-            dir="auto"
-            value={query}
-            onChange={e => handleQueryChange(e.target.value)}
-            placeholder={t.placeholder}
-            style={isArabicText(query) ? { fontFamily: ARABIC_FONT } : undefined}
-            className="w-full min-h-[50px] rounded-lg border-2 border-[rgba(70,76,84,.35)] dark:border-[var(--i2-border)] bg-white dark:bg-[var(--i2-surface-elevated)] ps-11 pe-3.5 py-3 text-[16px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] dark:placeholder:text-[var(--i2-text-tertiary)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--i2-seal)] focus:"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={loading || !query.trim()}
-          className="shrink-0 rounded-lg bg-[var(--i2-seal)] text-white ps-3.5 pe-4 py-3 text-[13.5px] font-medium disabled:opacity-50 flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.96]"
+      {sharedQuery === undefined && (
+        <form
+          className="flex gap-2"
+          onSubmit={e => {
+            e.preventDefault();
+            void runSearch();
+          }}
         >
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-          {t.search}
-        </button>
-      </form>)}
+          <div className="relative flex-1">
+            <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[var(--i2-seal)] pointer-events-none" />
+            <input
+              type="search"
+              dir="auto"
+              value={query}
+              onChange={e => handleQueryChange(e.target.value)}
+              placeholder={t.placeholder}
+              style={isArabicText(query) ? { fontFamily: ARABIC_FONT } : undefined}
+              className="w-full min-h-[48px] rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-surface-elevated)] ps-11 pe-3.5 py-2.5 text-[16px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none transition-colors focus:border-[var(--i2-seal)]"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={loading || !query.trim()}
+            className="shrink-0 min-h-[48px] rounded-2xl bg-[var(--i2-seal)] text-white px-4 py-2.5 text-[13.5px] font-medium disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap active:scale-[0.97] transition-transform"
+          >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+            <span>{t.search}</span>
+          </button>
+        </form>
+      )}
+
+      {/* Format Filter Bar */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        {FORMAT_KEYS.map((key) => {
+          const active = formatFilter === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => handleFormatChange(key)}
+              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap shrink-0 transition-colors border ${
+                active
+                  ? 'bg-[#1E1D1B] text-white border-[#1E1D1B] dark:bg-[#F2ECE0] dark:text-[#181715] dark:border-[#F2ECE0]'
+                  : 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text-secondary)] border-[var(--i2-border)] hover:bg-[var(--i2-fill-secondary)]'
+              }`}
+            >
+              {t.formats[key]}
+            </button>
+          );
+        })}
+      </div>
 
       {loading && (
         <p className="flex items-center gap-2 text-[13px] text-[var(--i2-text-secondary)]">
-          {/* Interactions 36 · 19 Orbit：多源并行搜索轨道点 */}
           <OrbitDots className="text-[var(--i2-seal)]" />
           {t.searching}
         </p>
@@ -491,7 +696,7 @@ export function ExternalBookSearch({
 
       {facets && results.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span className="text-[12.5px] font-medium text-[var(--i2-text-secondary)]">{t.resultsCount(filtered.length)}</span>
+          <span className="text-[12.5px] font-medium text-[var(--i2-text-secondary)] tabular-nums">{t.resultsCount(filtered.length)}</span>
           {facetSelect(t.language, filterLanguage, setFilterLanguage, facets.languages)}
           {facetSelect(t.author, filterAuthor, setFilterAuthor, facets.authors)}
           {facetSelect(t.category, filterCategory, setFilterCategory, facets.categories)}
@@ -502,7 +707,7 @@ export function ExternalBookSearch({
         <p className="text-[13.5px] text-[var(--i2-text-secondary)] py-6 text-center">{t.noResults}</p>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
         {filtered.map(record => (
           <ExternalRecordCard
             key={`${record.source}-${record.id}`}

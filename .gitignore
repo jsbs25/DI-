@@ -44,25 +44,4 @@ EARTH-ONE-Android/
 
 # Tesseract 语言包（运行时按需下载，不进仓库）
 *.traineddata
-
-# Prebuild-generated binary assets (auto-decoded from *.b64.txt on build)
-public/companions/
-public/brand-identity/png/*.png
-public/fonts/*.woff2
-public/splash/*.png
-public/assets/library/*.webp
-public/apple-touch-icon.png
-public/earth-one-cover.jpg
-public/earth-one-icon.png
-public/earth-one-symbol.png
-public/favicon.ico
-public/ink-hometown-bg.jpg
-public/ink-hometown-bg-sm.jpg
-public/pwa-192x192.png
-public/pwa-512x512.png
-public/pwa-maskable-512x512.png
-
-# Deploy staging temp dirs
-_deploy_stage/
-.deploy-pkg/
-
+node_modules/

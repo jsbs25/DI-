@@ -8,7 +8,7 @@ import { Delete, CornerDownLeft, Globe, ChevronDown } from 'lucide-react';
  * 启用时给输入框加 inputMode="none" 抑制系统键盘弹出，由本面板接管打字；
  * 随时可切回系统键盘。真机上 iOS 是否完全抑制系统键盘需实测。
  *
- * 风格：F 朱砂印（朱砂 #1D4ED8 落在选中态/发送键/朱砂点）+ 清透玻璃，
+ * 风格：F 朱砂印（朱砂 #B8381F 落在选中态/发送键/朱砂点）+ 清透玻璃，
  * 与主界面一体；按键按下 scale 0.96 / 150ms（better-motion 规范）。
  */
 
@@ -471,9 +471,9 @@ const LAYOUT_LABELS: Record<OneKeyboardLayout, string> = {
 };
 
 const keyBase =
-  'flex items-center justify-center rounded-[10px] border border-white/50 bg-white/55 text-[var(--i2-text)]   transition-[background-color,scale] duration-150 ease-out active:scale-[0.96] active:bg-white/80 select-none cursor-pointer touch-manipulation';
+  'flex items-center justify-center rounded-[10px] border border-white/50 bg-white/55 text-[var(--i2-text)] shadow-[0_1px_2px_rgba(60,50,40,0.08)] backdrop-blur-md transition-[background-color,scale] duration-150 ease-out active:scale-[0.96] active:bg-white/80 select-none cursor-pointer touch-manipulation';
 const keyFn =
-  'flex items-center justify-center rounded-[10px] border border-white/40 bg-[rgba(120,125,135,0.28)] text-[var(--i2-text)]  transition-[background-color,scale] duration-150 ease-out active:scale-[0.96] active:bg-[rgba(120,125,135,0.45)] select-none cursor-pointer touch-manipulation';
+  'flex items-center justify-center rounded-[10px] border border-white/40 bg-[rgba(120,125,135,0.28)] text-[var(--i2-text)] backdrop-blur-md transition-[background-color,scale] duration-150 ease-out active:scale-[0.96] active:bg-[rgba(120,125,135,0.45)] select-none cursor-pointer touch-manipulation';
 
 export default function OneKeyboard({ onInsert, onBackspace, onEnter, onClose, initialLayout = 'zh9' }: OneKeyboardProps) {
   const [layout, setLayout] = useState<OneKeyboardLayout>(initialLayout);
@@ -541,7 +541,7 @@ export default function OneKeyboard({ onInsert, onBackspace, onEnter, onClose, i
   const renderLongPressPopup = () => {
     if (!longPress) return null;
     return (
-      <div className="absolute inset-x-3 bottom-[210px] z-20 flex flex-wrap justify-center gap-1.5 rounded-lg border border-white/60 bg-white/85 p-2">
+      <div className="absolute inset-x-3 bottom-[210px] z-20 flex flex-wrap justify-center gap-1.5 rounded-2xl border border-white/60 bg-white/85 p-2 shadow-[0_8px_24px_rgba(60,50,40,0.18)] backdrop-blur-xl">
         {longPress.variants.map((v) => (
           <button
             key={v}
@@ -557,7 +557,7 @@ export default function OneKeyboard({ onInsert, onBackspace, onEnter, onClose, i
         ))}
         <button
           type="button"
-          className="flex h-11 items-center justify-center rounded-[10px] bg-[rgba(184,56,31,0.12)] px-3 text-[13px] text-[#1D4ED8]"
+          className="flex h-11 items-center justify-center rounded-[10px] bg-[rgba(184,56,31,0.12)] px-3 text-[13px] text-[#B8381F]"
           onClick={() => setLongPress(null)}
         >
           取消
@@ -592,7 +592,7 @@ export default function OneKeyboard({ onInsert, onBackspace, onEnter, onClose, i
       </button>
       <button
         type="button"
-        className="flex h-12 w-16 items-center justify-center rounded-[10px] bg-[#1D4ED8] text-white transition-[scale] duration-150 ease-out active:scale-[0.96] select-none cursor-pointer touch-manipulation"
+        className="flex h-12 w-16 items-center justify-center rounded-[10px] bg-[#B8381F] text-white shadow-[0_2px_8px_rgba(184,56,31,0.35)] transition-[scale] duration-150 ease-out active:scale-[0.96] select-none cursor-pointer touch-manipulation"
         onClick={onEnter}
         title="发送"
       >
@@ -605,7 +605,7 @@ export default function OneKeyboard({ onInsert, onBackspace, onEnter, onClose, i
     <div className="flex h-10 items-center gap-1 overflow-x-auto px-1">
       {pinyin ? (
         <>
-          <span className="shrink-0 rounded-md bg-[rgba(184,56,31,0.12)] px-2 py-0.5 text-[13px] text-[#1D4ED8]">{pinyin}</span>
+          <span className="shrink-0 rounded-md bg-[rgba(184,56,31,0.12)] px-2 py-0.5 text-[13px] text-[#B8381F]">{pinyin}</span>
           {candidates.map((c) => (
             <button key={c} type="button" className="shrink-0 rounded-md px-2.5 py-1 text-[17px] text-[var(--i2-text)] active:bg-white/70" onClick={() => pickCandidate(c)}>
               {c}
@@ -621,13 +621,13 @@ export default function OneKeyboard({ onInsert, onBackspace, onEnter, onClose, i
 
   return (
     <div
-      className="relative mx-auto w-full max-w-[560px] rounded-t-[20px] border border-white/50 bg-[linear-gradient(180deg,rgba(255,255,255,0.72),rgba(232,236,240,0.78))] p-2 pb-[max(8px,env(safe-area-inset-bottom))]"
+      className="relative mx-auto w-full max-w-[560px] rounded-t-[20px] border border-white/50 bg-[linear-gradient(180deg,rgba(255,255,255,0.72),rgba(232,236,240,0.78))] p-2 pb-[max(8px,env(safe-area-inset-bottom))] shadow-[0_-6px_24px_rgba(60,50,40,0.10)] backdrop-blur-xl"
       dir={layout === 'ar' ? 'rtl' : 'ltr'}
     >
       {renderLongPressPopup()}
       <div className="mb-1 flex items-center justify-between px-1" dir="ltr">
         <span className="flex items-center gap-1.5 text-[12px] text-[var(--i2-text-secondary)]">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#1D4ED8]" />
+          <span className="h-1.5 w-1.5 rounded-full bg-[#B8381F]" />
           ONE 键盘 · {LAYOUT_LABELS[layout]}
         </span>
         <button type="button" className="flex h-7 w-9 items-center justify-center rounded-full text-[var(--i2-text-secondary)] active:bg-white/60" onClick={onClose} title="收起键盘">
@@ -668,7 +668,7 @@ export default function OneKeyboard({ onInsert, onBackspace, onEnter, onClose, i
           {EN_ROWS.map((row, ri) => (
             <div key={ri} className="flex justify-center gap-1.5">
               {ri === 2 && layout === 'en' && (
-                <button type="button" className={`${keyFn} h-12 w-11 text-[15px] ${caps ? 'bg-[rgba(184,56,31,0.18)] text-[#1D4ED8]' : ''}`} onClick={() => setCaps((c) => !c)}>
+                <button type="button" className={`${keyFn} h-12 w-11 text-[15px] ${caps ? 'bg-[rgba(184,56,31,0.18)] text-[#B8381F]' : ''}`} onClick={() => setCaps((c) => !c)}>
                   ⇧
                 </button>
               )}

@@ -154,7 +154,7 @@ export const BossInterpreterObservabilityPanel: React.FC<Props> = ({ isZh, isLig
   }, [breaker, load]);
 
   const cardClass = isLight
-    ? 'rounded-xl border border-[var(--i2-card-border)] bg-[var(--i2-surface-elevated)] p-4 '
+    ? 'rounded-xl border border-[var(--i2-card-border)] bg-[var(--i2-surface-elevated)] p-4 shadow-[var(--i2-shadow-xs)]'
     : 'rounded-xl border border-slate-800 bg-[#0D111A] p-4';
   const mutedClass = isLight ? 'text-[var(--i2-text-tertiary)]' : 'text-slate-400';
   const headingClass = isLight ? 'text-[var(--i2-text)]' : 'text-white';

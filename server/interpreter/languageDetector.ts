@@ -9,8 +9,6 @@
  *    always routes to the correct target language and never leaks opposite-channel echoes.
  */
 
-import { normalizeChineseScript } from './chineseScript.ts';
-
 export type ArabicDialectHint = 'ar-MSA' | 'ar-JO' | 'ar-EG' | 'ar-SA';
 
 export interface SpokenLanguageDetection {
@@ -32,9 +30,7 @@ const HEBREW_RE = /[\u0590-\u05FF]/g;
 const GREEK_RE = /[\u0370-\u03FF]/g;
 const LATIN_RE = /[A-Za-zÀ-ÖØ-öø-ÿĀ-ž]/g;
 
-// Common Jordanian / Levantine conversational markers. These are translation
-// hints, not a claim that a short utterance can identify a speaker's exact region.
-const LEVANTINE_RE = /(شو|بدي|بدنا|بدك|بدهم|هيك|عشان|كمان|يعني|منيح|هسا|هسه|هلق|لسا|قديش|وين|إشي|اشي|مشان|هاظ|هاظا|هذول|هاد|هاي|مش|فيش)/u;
+const LEVANTINE_RE = /(شو|بدي|بدنا|هيك|عشان|كمان|يعني|منيح|هسا|هلق|لسا|قديش|وين|إشي|مشان)/u;
 const EGYPTIAN_RE = /(إزيك|عايز|عاوز|كده|علشان|بتاع|دلوقتي|مفيش|إيه|فين|ازاي|أوي)/u;
 const GULF_RE = /(وش|شخبارك|أبغى|ودي|زين|الحين|هذولا|ياخي|ترى|عساك|شلونك)/u;
 
@@ -104,10 +100,7 @@ export function detectSpokenLanguage(
   if (hangul >= 2 && hangul >= totalLetters * 0.35) {
     return { code: 'ko', confidence: Math.min(0.99, hangul / totalLetters) };
   }
-  if (
-    (han >= 2 && han >= Math.max(ar, latin, cyrillic) * 0.6) ||
-    (han === 1 && totalLetters === 1 && !candidates.has('ja'))
-  ) {
+  if (han >= 2 && han >= Math.max(ar, latin, cyrillic) * 0.6) {
     return { code: 'zh', confidence: Math.min(0.99, han / totalLetters) };
   }
   if (ar >= 2 && ar >= Math.max(han, latin, cyrillic) * 0.5) {
@@ -384,10 +377,6 @@ export function sanitizeAsrScriptArtifacts(rawText: string, sourceLang?: string)
     .replace(/\s{2,}/g, ' ')
     .trim();
 
-  if (base !== 'ja' && !(base !== 'zh' && base !== 'yue' && KANA_RE.test(text))) {
-    text = normalizeChineseScript(text, sourceLang);
-  }
-
   return text;
 }
 
@@ -438,7 +427,7 @@ export function isOutOfPairHallucination(
   if (!pair.has('vi') && latin >= 2) {
     const hasStrictVi = VIETNAMESE_STRICT_DIACRITICS_RE.test(text);
     const circumflexCount = countMatches(text, VIETNAMESE_CIRCUMFLEX_RE);
-    const wordCount = text.split(/\s+/).filter(Boolean).length;
+    const wordCount = text.split(/s+/).filter(Boolean).length;
     if (hasStrictVi || (circumflexCount >= 2 && wordCount <= 5 && !pair.has('fr') && !pair.has('pt') && !pair.has('es') && !pair.has('it'))) {
       return true;
     }

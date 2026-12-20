@@ -202,9 +202,9 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
           )}
         </header>
 
-        {error && <p className="mb-4 rounded-lg border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">{error}</p>}
+        {error && <p className="mb-4 rounded-2xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">{error}</p>}
         {notice && (
-          <p className="mb-4 flex items-center justify-between rounded-lg border border-[var(--i2-brand)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-[13px] text-[var(--i2-brand)] dark:border-[var(--i2-brand)]/20 dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
+          <p className="mb-4 flex items-center justify-between rounded-2xl border border-[var(--i2-brand)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-[13px] text-[var(--i2-brand)] dark:border-[var(--i2-brand)]/20 dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
             {notice}
             <button type="button" aria-label="关闭提示" onClick={() => setNotice(null)}>
               <X className="h-4 w-4" />
@@ -272,7 +272,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
                 <p className={`mb-2 text-center text-[12px] ${muted}`}>
                   第 {cardIdx + 1} / {cards.length} 张 · 已复习 {reviewed} 张
                 </p>
-                <button type="button" onClick={() => setFlipped((v) => !v)} className={`${card} block w-full p-6 text-left transition hover: sm:p-8`} aria-label={flipped ? '翻回正面' : '翻到背面看答案'}>
+                <button type="button" onClick={() => setFlipped((v) => !v)} className={`${card} block w-full p-6 text-left transition hover:shadow-md sm:p-8`} aria-label={flipped ? '翻回正面' : '翻到背面看答案'}>
                   {!flipped ? (
                     <>
                       <RtlBlock text={currentCard.front} className="text-[17px] font-medium" />
@@ -288,7 +288,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
                 {flipped && (
                   <div className="mt-3 grid grid-cols-4 gap-2">
                     {GRADES.map((g) => (
-                      <button key={g.id} type="button" disabled={busy} onClick={() => void grade(g.id)} className={`rounded-lg px-2 py-3 text-center disabled:opacity-40 ${g.cls}`}>
+                      <button key={g.id} type="button" disabled={busy} onClick={() => void grade(g.id)} className={`rounded-2xl px-2 py-3 text-center disabled:opacity-40 ${g.cls}`}>
                         <span className="block text-[14px] font-semibold">{g.label}</span>
                         <span className="mt-0.5 block text-[11px] opacity-80">{g.hint}</span>
                       </button>

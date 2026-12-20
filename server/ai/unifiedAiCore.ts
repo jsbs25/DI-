@@ -9,7 +9,6 @@ import {
   resolveModuleFromMode,
 } from '../oneAi/moduleAiConfig.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
-import { getOneCoreRuntime } from '../oneCore/masterEngine.ts';
 
 export interface UnifiedAiRequest {
   prompt: string;
@@ -179,7 +178,7 @@ function buildGeminiContents(req: UnifiedAiRequest): Array<{ role: 'user' | 'mod
 }
 
 const UNIVERSAL_HUMAN_WARMTH_DIRECTIVE =
-  '表达与准确度底色（必须融入每一次自然回复）：先直接给清晰结论，再按需补充关键依据或可执行步骤；语气温润真诚、像一位专业且贴心的真人顾问面对面交谈，严禁“作为AI”“当然可以，我很乐意为您服务”“综上所述”等任何机器客套话或冗余铺垫；严格忠于事实，不确定时坦诚说明，绝不编造出处、数据或结论；中文回复统一使用规范简体中文。';
+  '表达底色（必须融入每一次自然回复）：请始终像一位真实、鲜活、有血有肉、充满真情实感的知心朋友或良师那样说话——语气温润真诚、有呼吸感与自然的情绪共鸣，像面对面轻声交谈一样直率贴心；严禁使用“作为AI”“当然可以，我很乐意为您服务”“综上所述”等任何机器客套话或冷冰冰的公文腔，绝不堆砌机械格式，用真正打动人心的自然人话快速回应。';
 
 function shouldApplyHumanWarmthDirective(req: UnifiedAiRequest): boolean {
   if (req.responseMimeType === 'application/json') return false;
@@ -255,47 +254,6 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
   const maxOutputTokens =
     req.maxTokens ?? (req.speed === 'autonomous' ? 8192 : req.speed === 'deep' ? 6144 : 4096);
   const isFastOcr = req.mode === 'library-ocr';
-  const modeLower = String(req.mode || '').toLowerCase();
-
-  // Silent background ONE CORE routing for specialist coding / research / reasoning / translation turns
-  // (non-visual, non-OCR, non-JSON) — gives users automatic ONE GATE failover + ONE COUNCIL cross-review
-  // while keeping 100% fallback safety to all existing Gemini/oneAiRouter/aiGateway lanes below.
-  if (
-    !hasVisualInput &&
-    !isFastOcr &&
-    req.responseMimeType !== 'application/json' &&
-    (modeLower === 'code' || modeLower === 'research' || modeLower === 'reasoning' || modeLower === 'translate')
-  ) {
-    try {
-      const core = getOneCoreRuntime();
-      if (core.pool.getTierSummary().enabledCount > 0) {
-        const coreRes = await core.master.executeTask({
-          callerUserId: String(req.subjectKey || 'anonymous'),
-          prompt: req.prompt,
-          systemInstruction: req.systemInstruction,
-          history: (req.history || []).map((h) => ({
-            role: h.role === 'assistant' ? 'assistant' : 'user',
-            content: h.content,
-          })),
-          mode: modeLower,
-          maxTokens: maxOutputTokens,
-          stream: Boolean(req.onDelta),
-          signal: req.signal,
-          onDelta: req.onDelta,
-        });
-        if (coreRes.ok && coreRes.content.trim()) {
-          return {
-            success: true,
-            content: coreRes.content,
-            tokens: coreRes.tokensIn + coreRes.tokensOut,
-            modelLabel: 'ONE AI',
-          };
-        }
-      }
-    } catch {
-      // Seamless fallback to existing unifiedAiCore pipeline below
-    }
-  }
   const isDeepOrAuto = req.speed === 'deep' || req.speed === 'autonomous';
   // OCR timeouts (2026-11-30): dense scanned pages (e.g. Arabic fiqh at
   // ~1500 output tokens) legitimately exceed the old 10s idle / 24s hard
@@ -317,8 +275,8 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         : req.speed === 'deep'
           ? 36_000
           : isFastLibraryText
-            ? 3_500
-            : 5_000;
+            ? 8_000
+            : 8_000;
   const hardTimeoutMs = isFastOcr
     ? 45_000
     : hasVisualInput
@@ -327,7 +285,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         ? 135_000
         : req.speed === 'deep'
           ? 60_000
-          : 14_000;
+          : 18_000;
   let sawQuotaExhausted = false;
 
   const startedAt = Date.now();
@@ -1263,9 +1221,9 @@ export async function runLibraryAiStreamRace(
       run: async (signal, emit) => {
         try {
           const contents = buildGeminiContents(req);
-          const config = buildModelConfig('gemini-3.5-flash-lite', req, maxOutputTokens, signal);
+          const config = buildModelConfig('gemini-3.1-flash-lite', req, maxOutputTokens, signal);
           const stream = await gemini.models.generateContentStream({
-            model: 'gemini-3.5-flash-lite',
+            model: 'gemini-3.1-flash-lite',
             contents,
             config,
           });

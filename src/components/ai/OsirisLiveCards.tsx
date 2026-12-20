@@ -129,7 +129,7 @@ const MiniMap: React.FC<{
   };
 
   const markerColor = (m: OsirisCardMarker) =>
-    m.kind === 'conflict' || m.kind === 'fire' ? '#1D4ED8' : m.kind === 'satellite' ? '#7a5c00' : m.kind === 'place' ? '#2f3a45' : '#8a6d1f';
+    m.kind === 'conflict' || m.kind === 'fire' ? '#B8381F' : m.kind === 'satellite' ? '#7a5c00' : m.kind === 'place' ? '#2f3a45' : '#8a6d1f';
 
   return (
     <div
@@ -170,7 +170,7 @@ const MiniMap: React.FC<{
           >
             <span
               className="flex h-5 w-5 items-center justify-center rounded-full border border-white shadow"
-              style={{ background: isSel ? '#1D4ED8' : markerColor(m) }}
+              style={{ background: isSel ? '#B8381F' : markerColor(m) }}
             >
               <span className="h-1.5 w-1.5 rounded-full bg-white" />
             </span>
@@ -178,12 +178,12 @@ const MiniMap: React.FC<{
         );
       })}
       {selected && (
-        <div className="absolute left-2 top-2 z-20 max-w-[260px] rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)]/95 px-3 py-2 text-[12px] leading-relaxed text-[var(--i2-text)]">
+        <div className="absolute left-2 top-2 z-20 max-w-[260px] rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)]/95 px-3 py-2 text-[12px] leading-relaxed text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)]">
           {selected.label}
         </div>
       )}
       {onZoomChange && (
-        <div className="absolute bottom-2 right-2 z-20 flex flex-col overflow-hidden rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)]/95">
+        <div className="absolute bottom-2 right-2 z-20 flex flex-col overflow-hidden rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)]/95 shadow-[var(--i2-shadow-sm)]">
           <button type="button" aria-label={isZh ? '放大地图' : 'Zoom in'} onClick={() => onZoomChange(Math.min(18, zoom + 1))} className="flex h-8 w-8 items-center justify-center text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
             <Plus className="h-4 w-4" />
           </button>
@@ -196,7 +196,7 @@ const MiniMap: React.FC<{
         <svg className="pointer-events-none absolute inset-0 z-[5] h-full w-full">
           <polyline
             fill="none"
-            stroke="#1D4ED8"
+            stroke="#B8381F"
             strokeWidth={3}
             strokeLinejoin="round"
             strokeLinecap="round"
@@ -263,7 +263,7 @@ export const OsirisLiveCard: React.FC<{
   const frame = card.frames?.[frameIdx % Math.max(1, card.frames.length)];
 
   return (
-    <div ref={boxRef} className="w-full max-w-[560px] shrink-0 overflow-hidden rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)]">
+    <div ref={boxRef} className="w-full max-w-[560px] shrink-0 overflow-hidden rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)] shadow-[var(--i2-shadow-sm)]">
       <div className="flex items-center gap-2 border-b border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-2">
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--i2-text)]">{card.title}</span>
         {card.kind === 'radar' && frame && (

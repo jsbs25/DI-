@@ -5,8 +5,8 @@
  * translator works on cumulative text, so one trailing sample per second keeps the
  * UI responsive without opening a model request for every phoneme-level update.
  */
-export const SPECULATIVE_PREVIEW_DEBOUNCE_MS = 120;
-export const SPECULATIVE_PREVIEW_MIN_INTERVAL_MS = 700;
+export const SPECULATIVE_PREVIEW_DEBOUNCE_MS = 180;
+export const SPECULATIVE_PREVIEW_MIN_INTERVAL_MS = 1_000;
 
 export function resolveSpeculativePreviewDelay(
   lastSentAt: number,

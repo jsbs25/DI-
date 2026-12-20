@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { isCatalogJunkBook, normalizeBookTitleKey } from './library/formalBookFilter.ts';
 
 /**
  * Simple in-process async mutex/queue used to serialize state-mutating
@@ -33,7 +32,6 @@ import {
   GlobeUserNode,
   Book,
   BookAnnotation,
-  BookReadingPosition,
   BookShelfItem,
   BookshelfStatus,
   CrawlerTask,
@@ -47,17 +45,9 @@ import {
   AccessKeyDuration,
   AccessKeyRecord,
   KeyApplicationRecord,
-  AccountStatus,
-  Booklist,
-  BooklistEntry
+  AccountStatus
 } from '../src/types/index.ts';
 import { mergeLocator, sanitizeLocator } from './library/readingLocator.ts';
-import {
-  mergeBookReadingLocation,
-  sanitizeBookReadingLocation,
-  sanitizeBookReadingPosition,
-  sanitizeQuoteContext,
-} from './library/readerLocation.ts';
 
 // Boss 登录标识（账号/邮箱）只从服务器数据文件或环境变量读取，见 bossIdentity.ts，绝不写进源码。
 export const BOSS_PUBLIC_NUMBER = '00001';
@@ -694,76 +684,6 @@ export function stripBookContent(book: Book): Book {
   };
 }
 
-
-function createSeedBooklists(): Booklist[] {
-  const now = new Date().toISOString();
-  return [
-    {
-      id: "bl_arabic_canon",
-      ownerId: "system",
-      ownerName: "ONE 图书馆策展室",
-      title: "阿拉伯古典与现代思想精粹 · Arabic Heritage & Thought",
-      description: "涵盖古典历史哲学原典与现代文学代表作，支持站内逐章阅读与阿语词法 / Tashkeel 研读。",
-      languageScope: "ar",
-      isCurated: true,
-      items: [
-        { id: "ble_ar_1", title: "مقدمة ابن خلدون", author: "ابن خلدون", language: "ar", year: "1377", source: "turath", formatHint: "全本精读", note: "历史社会学奠基作，探讨文明兴衰与社会凝聚力。" },
-        { id: "ble_ar_2", title: "حي بن يقظان", author: "ابن طفيل", language: "ar", year: "1160", source: "hindawi", formatHint: "EPUB / 全本", note: "阿拉伯哲学寓言杰作，对近代启蒙思想影响深远。" },
-        { id: "ble_ar_3", title: "كليلة ودمنة", author: "عبد الله بن المقفع", language: "ar", year: "0750", source: "hindawi", formatHint: "校注读本", note: "古典阿拉伯散文典范，融汇政治寓言与修辞美学。" }
-      ],
-      createdAt: now,
-      updatedAt: now
-    },
-    {
-      id: "bl_chinese_classics",
-      ownerId: "system",
-      ownerName: "ONE 图书馆策展室",
-      title: "先秦至明清典籍与善本珍藏 · Chinese Classics & Rare Editions",
-      description: "精选中华传世经典文本与高清影印善本，涵盖经史子集核心原典。",
-      languageScope: "zh",
-      isCurated: true,
-      items: [
-        { id: "ble_zh_1", title: "道德經", author: "老子", language: "zh", source: "ctext", externalId: "ctp:dao-de-jing", formatHint: "结构化古籍", note: "先秦道家核心经典，支持逐章阅读与语义解读。" },
-        { id: "ble_zh_2", title: "論語", author: "孔子及弟子", language: "zh", source: "ctext", externalId: "ctp:analects", formatHint: "结构化古籍", note: "儒家哲学与伦理实践的源头文本。" },
-        { id: "ble_zh_3", title: "天工開物", author: "宋應星", language: "zh", year: "1637", source: "shuge", formatHint: "高清善本 PDF", note: "中国古代农业与手工业百科全书珍本。" }
-      ],
-      createdAt: now,
-      updatedAt: now
-    },
-    {
-      id: "bl_world_public_domain",
-      ownerId: "system",
-      ownerName: "ONE 图书馆策展室",
-      title: "世界文学精校版书单 · World Literary Masterworks",
-      description: "公版传世名著精校排版版本，原生适配 EPUB 3 阅读器与离线书架。",
-      languageScope: "en",
-      isCurated: true,
-      items: [
-        { id: "ble_en_1", title: "Meditations", author: "Marcus Aurelius", language: "en", year: "0180", source: "standardebooks", formatHint: "精校 EPUB", note: "斯多葛哲学个人沉思录，极佳的排版可读性。" },
-        { id: "ble_en_2", title: "Frankenstein", author: "Mary Shelley", language: "en", year: "1818", source: "standardebooks", formatHint: "精校 EPUB", note: "现代科幻文学开山之作，探讨科学与伦理边界。" },
-        { id: "ble_en_3", title: "The Odyssey", author: "Homer", language: "en", source: "gutendex", formatHint: "EPUB + 全文", note: "古希腊史诗代表作。" }
-      ],
-      createdAt: now,
-      updatedAt: now
-    },
-    {
-      id: "bl_open_academic_doab",
-      ownerId: "system",
-      ownerName: "ONE 图书馆策展室",
-      title: "开放学术专著与计算机经典 · Open Academic & AI Textbooks",
-      description: "精选同行评审开放获取学术专著与前沿论文，支持 PDF 在线研读与笔记导出。",
-      languageScope: "en",
-      isCurated: true,
-      items: [
-        { id: "ble_acad_1", title: "Artificial Intelligence and Society", author: "Open Access Scholars", language: "en", source: "doab", formatHint: "Open PDF / EPUB", note: "同行评审人工智能与社会影响学术专著。" },
-        { id: "ble_acad_2", title: "Attention Is All You Need", author: "Ashish Vaswani et al.", language: "en", year: "2017", source: "arxiv", formatHint: "Open PDF", note: "现代大语言模型 Transformer 架构原论文。" }
-      ],
-      createdAt: now,
-      updatedAt: now
-    }
-  ];
-}
-
 class DataStore {
   private readonly writeMutex = new WriteMutex();
 
@@ -799,12 +719,8 @@ class DataStore {
 
   // Digital Library & Ingestion collections
   books: Book[] = [];
-  libraryClearVersion: string = '';
-  libraryClearBackup: string = '';
-  libraryClearCount: number = 0;
   bookAnnotations: BookAnnotation[] = [];
   bookShelf: BookShelfItem[] = [];
-  booklists: Booklist[] = [];
   crawlerTasks: CrawlerTask[] = [];
   crawledPages: CrawledPage[] = [];
   browserBookmarks: BrowserBookmark[] = [];
@@ -874,20 +790,9 @@ class DataStore {
       this.ensureBossPasswordRevision();
       this.saveToDisk();
     }
-    // 自动净化历史残留的公文、疫情通报、判决书、无作者残缺短诗与重复书目（完整保留用户自传书与站内精选PDF）
-    const purgedCount = this.purgeJunkCatalogBooks();
-    if (purgedCount > 0) {
-      console.log(`[store] auto-purged ${purgedCount} junk/duplicate catalog books on startup`);
-      this.saveToDisk();
-    }
-    // 2026-12-14 Boss 下令书库清空重来：清空后不再回填种子书。
-    if (!this.booklists || this.booklists.length === 0) {
-      this.booklists = createSeedBooklists();
-      this.saveToDisk();
-    }
-    if (this.books.length === 0 && !this.libraryClearVersion) {
+    // If for any reason books are empty, always seed them
+    if (this.books.length === 0) {
       this.books = [...SEED_BOOKS];
-    this.booklists = createSeedBooklists();
       this.saveToDisk();
     }
   }
@@ -1032,12 +937,8 @@ class DataStore {
       ads: this.ads,
       countries: this.countries,
       books: booksMeta,
-      libraryClearVersion: this.libraryClearVersion,
-      libraryClearBackup: this.libraryClearBackup,
-      libraryClearCount: this.libraryClearCount,
       bookAnnotations: this.bookAnnotations,
       bookShelf: this.bookShelf,
-      booklists: this.booklists,
       crawlerTasks: this.crawlerTasks,
       crawledPages: this.crawledPages,
       browserBookmarks: this.browserBookmarks,
@@ -1109,13 +1010,9 @@ class DataStore {
       this.gameRooms = data.gameRooms || [];
       this.ads = data.ads || [];
       this.countries = data.countries || [...SEED_COUNTRIES];
-      this.libraryClearVersion = typeof data.libraryClearVersion === 'string' ? data.libraryClearVersion : '';
-      this.libraryClearBackup = typeof data.libraryClearBackup === 'string' ? data.libraryClearBackup : '';
-      this.libraryClearCount = Number(data.libraryClearCount) || 0;
-      this.books = Array.isArray(data.books) ? data.books : (this.libraryClearVersion ? [] : [...SEED_BOOKS]);
+      this.books = data.books && data.books.length > 0 ? data.books : [...SEED_BOOKS];
       this.bookAnnotations = data.bookAnnotations || [];
       this.bookShelf = data.bookShelf || [];
-      this.booklists = Array.isArray(data.booklists) && data.booklists.length > 0 ? data.booklists : createSeedBooklists();
 
       // Rehydrate full text from per-book content files. Books that still
       // carry inline content (legacy format) are migrated into files so the
@@ -1170,7 +1067,7 @@ class DataStore {
         }
       }
 
-      for (const seed of (this.libraryClearVersion ? [] : SEED_BOOKS)) {
+      for (const seed of SEED_BOOKS) {
         const existing = byId.get(seed.id);
         if (!existing) {
           this.writeBookContent(seed);
@@ -1343,46 +1240,6 @@ class DataStore {
       }
       // Boss 登录标识必须在 purge/密码播种之前解析（它们都依赖标识值）
       const bossIdentitySeeded = this.resolveBossIdentityFromSources();
-
-      // 2026-12-14 Boss 下令「全删，书库清空重来」：一次性迁移。
-      // 先把主数据文件 + 书正文目录 + PDF/EPUB 库完整备份到
-      // server_data/backups/library-clear-2026-12-14/（可恢复），再清空
-      // 书籍/书架/笔记与书文件。账号、会话、其它数据不动。
-      const LIBRARY_CLEAR_VERSION = '2026-12-14-clear-v2';
-      if (this.libraryClearVersion !== LIBRARY_CLEAR_VERSION) {
-        try {
-          const backupDir = path.join(DATA_DIR, 'backups', 'library-clear-2026-12-14');
-          fs.mkdirSync(backupDir, { recursive: true });
-          if (fs.existsSync(DATA_FILE)) fs.copyFileSync(DATA_FILE, path.join(backupDir, 'server_data.json'));
-          for (const [srcDir, name] of [[BOOKS_DIR, 'books'], [path.resolve(process.cwd(), 'data', 'pdfs'), 'pdfs'], [path.resolve(process.cwd(), 'data', 'epubs'), 'epubs']] as const) {
-            if (fs.existsSync(srcDir)) fs.cpSync(srcDir, path.join(backupDir, name), { recursive: true });
-          }
-          const clearedCount = this.books.length;
-          fs.writeFileSync(path.join(backupDir, 'MANIFEST.json'), JSON.stringify({
-            clearedAt: new Date().toISOString(),
-            version: LIBRARY_CLEAR_VERSION,
-            booksCleared: clearedCount,
-            shelfItemsCleared: this.bookShelf.length,
-            annotationsCleared: this.bookAnnotations.length,
-            bookIds: this.books.map(b => b.id),
-          }, null, 2), 'utf-8');
-          this.books = [];
-          this.bookShelf = [];
-          this.bookAnnotations = [];
-          for (const dir of [BOOKS_DIR, path.resolve(process.cwd(), 'data', 'pdfs'), path.resolve(process.cwd(), 'data', 'epubs')]) {
-            try {
-              if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
-            } catch (e) { console.warn('Library clear file cleanup failed for', dir, e); }
-          }
-          this.libraryClearVersion = LIBRARY_CLEAR_VERSION;
-          this.libraryClearBackup = backupDir;
-          this.libraryClearCount = clearedCount;
-          migrated = true;
-          console.log(`[library-clear] backed up and cleared ${clearedCount} books; backup at ${backupDir}`);
-        } catch (e) {
-          console.error('[library-clear] FAILED, books NOT cleared:', e);
-        }
-      }
 
       const purged = this.purgeVirtualAndTestAccounts();
       const bossPwdMigrated = this.ensureBossPasswordRevision();
@@ -1847,35 +1704,6 @@ class DataStore {
       conv.lastMessageAt = now;
       conv.updatedAt = now;
     }
-    this.saveToDisk();
-    return msg;
-  }
-
-  updateMessageTranslation(
-    conversationId: string,
-    messageId: string,
-    patch: {
-      translatedContent?: string;
-      translatedTo?: string;
-      originalLanguage?: string;
-      translatedPhonetic?: string;
-      translatedStandard?: string;
-      translatedDialectNote?: string;
-      detectedDialect?: string;
-      translationError?: string;
-    }
-  ): ChatMessage | null {
-    const msg = this.messages.find(m => m.id === messageId && m.conversationId === conversationId);
-    if (!msg) return null;
-    if (patch.translatedContent !== undefined) msg.translatedContent = patch.translatedContent;
-    if (patch.translatedTo !== undefined) msg.translatedTo = patch.translatedTo;
-    if (patch.originalLanguage !== undefined) msg.originalLanguage = patch.originalLanguage;
-    if (patch.translatedPhonetic !== undefined) msg.translatedPhonetic = patch.translatedPhonetic;
-    if (patch.translatedStandard !== undefined) msg.translatedStandard = patch.translatedStandard;
-    if (patch.translatedDialectNote !== undefined) msg.translatedDialectNote = patch.translatedDialectNote;
-    if (patch.detectedDialect !== undefined) msg.detectedDialect = patch.detectedDialect;
-    msg.translationError = patch.translationError;
-    msg.updatedAt = new Date().toISOString();
     this.saveToDisk();
     return msg;
   }
@@ -4803,49 +4631,7 @@ class DataStore {
   }
 
   // Digital Library Methods
-
-  /** Removes persisted junk/bulletin/verdict/duplicate books while strictly preserving user uploads & local vault files. */
-  purgeJunkCatalogBooks(): number {
-    const before = this.books.length;
-    const seenTitleKeys = new Set<string>();
-    const kept: Book[] = [];
-    for (const book of this.books) {
-      const b: any = book;
-      const isUserOwned =
-        b.origin === "user_upload" ||
-        Boolean(b.uploadedByUserId) ||
-        String(b.id || "").startsWith("local_") ||
-        (typeof b.pdfUrl === "string" && b.pdfUrl.startsWith("/books/"));
-      if (isUserOwned) {
-        kept.push(book);
-        continue;
-      }
-      const hasFileOrReader = Boolean(b.pdfUrl || b.epubUrl || b.externalReadUrl);
-      const loaded = Array.isArray(b.chapters) && b.chapters.length > 0 ? b : this.loadBookContent({ ...b });
-      const totalChars = Array.isArray(loaded.chapters)
-        ? loaded.chapters.reduce((sum: number, ch: any) => sum + String(ch?.content || "").length, 0)
-        : 0;
-      const isJunk = isCatalogJunkBook({
-        title: b.title,
-        author: b.author,
-        source: b.connectorId || b.source,
-        description: b.description,
-        hasFileOrReader,
-        charCount: totalChars > 0 ? totalChars : undefined,
-      });
-      if (isJunk) continue;
-      const key = normalizeBookTitleKey(b.title);
-      if (key && seenTitleKeys.has(key)) continue;
-      if (key) seenTitleKeys.add(key);
-      kept.push(book);
-    }
-    this.books = kept;
-    return before - kept.length;
-  }
-
   addBook(book: Book): Book {
-    // 入库时间戳：主页书架按最新 20 本滚动排序靠它（2026-12-15）
-    if (!(book as any).importedAt) (book as any).importedAt = new Date().toISOString();
     this.writeBookContent(book);
     const existing = this.books.find(b => b.id === book.id);
     if (existing) {
@@ -4986,8 +4772,6 @@ class DataStore {
       clientUpdatedAt?: string;
       /** Locator 化位置（Round 2B 增量）：清洗后按 updatedAt last-write-wins 存入 item.locator */
       locator?: unknown;
-      /** Versioned format-aware location; additive beside the historic segment locator. */
-      readerLocation?: unknown;
     }
   ): BookShelfItem {
     const now = new Date().toISOString();
@@ -5048,23 +4832,6 @@ class DataStore {
             item.lastReadSegmentIndex = winner.segmentIndex;
             if (winner.chapterId) item.lastReadChapterId = winner.chapterId;
           }
-        }
-      }
-    }
-    if (payload.readerLocation !== undefined) {
-      const incomingLocation = sanitizeBookReadingLocation(payload.readerLocation, bookId);
-      if (incomingLocation) {
-        item.readerLocation = mergeBookReadingLocation(item.readerLocation, incomingLocation);
-        // Keep the long-standing page/CFI/segment columns populated for older clients.
-        const position = item.readerLocation.locator;
-        if (position.type === 'epub-cfi') item.lastReadEpubCfi = position.cfi;
-        else if (position.type === 'pdf-page') {
-          item.lastReadPage = position.page;
-          if (position.pageCount) item.totalPages = position.pageCount;
-        } else {
-          if (position.segmentIndex !== undefined) item.lastReadSegmentIndex = position.segmentIndex;
-          if (position.chapterId) item.lastReadChapterId = position.chapterId;
-          if (position.scrollRatio !== undefined) item.lastReadScrollRatio = position.scrollRatio;
         }
       }
     }
@@ -5164,13 +4931,7 @@ class DataStore {
     note: string,
     aiExplanation?: string,
     userId?: string,
-    extra?: {
-      color?: BookAnnotation['color'];
-      kind?: BookAnnotation['kind'];
-      pageIndex?: number;
-      readerLocation?: BookReadingPosition;
-      quoteContext?: BookAnnotation['quoteContext'];
-    }
+    extra?: { color?: BookAnnotation['color']; kind?: BookAnnotation['kind']; pageIndex?: number }
   ): BookAnnotation {
     const ann: BookAnnotation = {
       id: `ann_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
@@ -5182,8 +4943,6 @@ class DataStore {
       ...(extra?.color ? { color: extra.color } : {}),
       ...(extra?.kind ? { kind: extra.kind } : {}),
       ...(typeof extra?.pageIndex === 'number' ? { pageIndex: extra.pageIndex } : {}),
-      ...(extra?.readerLocation ? { readerLocation: extra.readerLocation } : {}),
-      ...(extra?.quoteContext ? { quoteContext: extra.quoteContext } : {}),
       ...(userId ? { userId } : {}),
       createdAt: new Date().toISOString()
     };
@@ -5585,82 +5344,6 @@ class DataStore {
       if (n.userId === userId && !n.read) { n.read = true; n.readAt = now; count++; }
     }
     return count;
-  }
-
-
-  getBooklists(): Booklist[] {
-    if (!this.booklists || this.booklists.length === 0) {
-      this.booklists = createSeedBooklists();
-    }
-    return this.booklists;
-  }
-
-  createBooklist(
-    ownerId: string,
-    ownerName: string,
-    input: { title: string; description?: string; languageScope?: Booklist['languageScope']; initialEntry?: Omit<BooklistEntry, 'id'> }
-  ): Booklist {
-    const now = new Date().toISOString();
-    const list: Booklist = {
-      id: `bl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      ownerId,
-      ownerName,
-      title: input.title.trim().slice(0, 120),
-      description: (input.description || '').trim().slice(0, 500),
-      languageScope: input.languageScope || 'multilingual',
-      isCurated: false,
-      items: input.initialEntry
-        ? [{ ...input.initialEntry, id: `ble_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` }]
-        : [],
-      createdAt: now,
-      updatedAt: now
-    };
-    this.booklists = [list, ...(this.booklists || [])];
-    this.saveToDisk();
-    return list;
-  }
-
-  addBooklistEntry(booklistId: string, userId: string, entry: Omit<BooklistEntry, 'id'>): Booklist | null {
-    const list = this.getBooklists().find(b => b.id === booklistId);
-    if (!list) return null;
-    if (list.ownerId !== userId && list.ownerId !== 'system') return null;
-    const duplicate = list.items.some(
-      item =>
-        (entry.bookId && item.bookId === entry.bookId) ||
-        (entry.externalId && item.externalId === entry.externalId) ||
-        (item.title.toLowerCase() === entry.title.trim().toLowerCase() && item.author.toLowerCase() === entry.author.trim().toLowerCase())
-    );
-    if (!duplicate) {
-      list.items.unshift({
-        ...entry,
-        id: `ble_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        title: entry.title.trim().slice(0, 240),
-        author: entry.author.trim().slice(0, 160)
-      });
-      list.updatedAt = new Date().toISOString();
-      this.saveToDisk();
-    }
-    return list;
-  }
-
-  removeBooklistEntry(booklistId: string, entryId: string, userId: string): Booklist | null {
-    const list = this.getBooklists().find(b => b.id === booklistId);
-    if (!list || list.ownerId !== userId) return null;
-    const before = list.items.length;
-    list.items = list.items.filter(item => item.id !== entryId);
-    if (list.items.length !== before) {
-      list.updatedAt = new Date().toISOString();
-      this.saveToDisk();
-    }
-    return list;
-  }
-
-  deleteBooklist(booklistId: string, userId: string): boolean {
-    const list = this.getBooklists().find(b => b.id === booklistId);
-    if (!list || list.isCurated || list.ownerId !== userId) return false;
-    this.booklists = this.booklists.filter(b => b.id !== booklistId);
-    this.saveToDisk();
-    return true;
   }
 
   deleteNotification(userId: string, id: string) {

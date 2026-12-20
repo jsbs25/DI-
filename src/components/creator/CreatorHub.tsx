@@ -82,7 +82,7 @@ export const CreatorHub: React.FC<CreatorHubProps> = ({ articles, onCreateArticl
       {articles.length === 0 ? (
         <div className="one-surface flex flex-col items-center justify-center px-6 py-16 text-center">
           <div
-            className="mb-4 flex h-14 w-14 items-center justify-center rounded-lg border"
+            className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border"
             style={{ borderColor: 'var(--color-one-border)', background: 'rgba(244,243,238,0.03)' }}
           >
             <Feather className="h-7 w-7 text-[color:var(--color-one-text-dim)]" />
@@ -103,7 +103,7 @@ export const CreatorHub: React.FC<CreatorHubProps> = ({ articles, onCreateArticl
           {articles.map((art) => (
             <article
               key={art.id}
-              className="group flex flex-col overflow-hidden rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] transition-all hover:-translate-y-0.5"
+              className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] shadow-[var(--shadow-one-sm)] transition-all hover:-translate-y-0.5"
             >
               <button
                 type="button"
@@ -119,7 +119,7 @@ export const CreatorHub: React.FC<CreatorHubProps> = ({ articles, onCreateArticl
                 />
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-black/5 to-transparent" />
                 <span
-                  className="absolute left-3 top-3 rounded-md px-2 py-0.5 text-[10px] font-medium bg-black/55 border border-white/25 text-white"
+                  className="absolute left-3 top-3 rounded-md px-2 py-0.5 text-[10px] font-medium bg-black/55 border border-white/25 text-white backdrop-blur-sm"
                 >
                   {art.category}
                 </span>
@@ -177,7 +177,7 @@ export const CreatorHub: React.FC<CreatorHubProps> = ({ articles, onCreateArticl
       {/* Reader */}
       {selectedArticle && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 bg-slate-900/65"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 bg-slate-900/65 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
         >
@@ -223,7 +223,7 @@ export const CreatorHub: React.FC<CreatorHubProps> = ({ articles, onCreateArticl
       {/* Publish composer */}
       {isPublishOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/65"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
         >

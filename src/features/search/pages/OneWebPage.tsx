@@ -165,14 +165,14 @@ export function OneWebPage({ lang }: OneWebPageProps) {
           <button
             type="submit"
             disabled={loading || !address.trim()}
-            style={{ minHeight: 44, padding: '0 18px', borderRadius: 999, border: 'none', background: 'var(--os-seal, #1D4ED8)', color: '#fff', fontSize: 14, fontWeight: 600, cursor: 'pointer', opacity: loading || !address.trim() ? 0.5 : 1 }}
+            style={{ minHeight: 44, padding: '0 18px', borderRadius: 999, border: 'none', background: 'var(--os-seal, #B8381F)', color: '#fff', fontSize: 14, fontWeight: 600, cursor: 'pointer', opacity: loading || !address.trim() ? 0.5 : 1 }}
           >
             {zh ? '打开' : 'Go'}
           </button>
         </form>
 
         {error && (
-          <p role="alert" style={{ marginTop: 12, fontSize: 14, color: 'var(--os-seal, #1D4ED8)' }}>{error}</p>
+          <p role="alert" style={{ marginTop: 12, fontSize: 14, color: 'var(--os-seal, #B8381F)' }}>{error}</p>
         )}
         {loading && (
           <p role="status" style={{ marginTop: 12, fontSize: 14 }}>{zh ? '正在打开…' : 'Loading…'}</p>

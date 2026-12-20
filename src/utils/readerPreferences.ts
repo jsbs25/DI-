@@ -1,12 +1,13 @@
 export type ReaderBgPresetId = 'white' | 'warm' | 'cream' | 'dark' | 'black' | 'night' | 'custom';
-export type AppleReaderThemeId = 'original' | 'quiet' | 'paper' | 'bold' | 'calm' | 'focus';
-export type ReaderPageTransitionId = 'curl' | 'slide' | 'none' | 'scroll';
+export type ReaderFontGroupId = 'original' | 'zh' | 'ar' | 'en' | 'a11y';
 export type ReaderFontFamilyId =
+  | 'original'
   | 'system'
   | 'serif_zh'
+  | 'kai_zh'
+  | 'fangsong_zh'
   | 'xiaowei_zh'
   | 'sans_zh'
-  | 'kai_zh'
   | 'one_zh'
   | 'amiri_ar'
   | 'scheherazade_ar'
@@ -14,34 +15,39 @@ export type ReaderFontFamilyId =
   | 'plex_ar'
   | 'one_ar'
   | 'georgia_en'
-  | 'sf_en'
+  | 'baskerville_en'
   | 'playfair_en'
+  | 'sf_en'
   | 'one_en'
+  | 'atkinson_a11y'
+  | 'lexend_a11y'
   | 'custom';
 export type ReaderAlignMode = 'left' | 'justify';
 export type ReaderMarginMode = 'compact' | 'standard' | 'generous';
 export type ReaderWidthMode = 'narrow' | 'standard' | 'wide';
 export type ReaderLayoutMode = 'scroll' | 'paged' | 'single' | 'spread';
 export type ReaderDirectionMode = 'auto' | 'ltr' | 'rtl';
+export type ReaderWritingMode = 'horizontal' | 'vertical';
 
 export interface ReaderPreferences {
-  fontSize: number; // 14..34
+  fontSize: number; // 14..36
   fontFamily: ReaderFontFamilyId;
   customFontFamily: string;
+  boldText: boolean;
   textColor: string; // '' means preset default
   bgPreset: ReaderBgPresetId;
   customBgColor: string;
-  lineHeight: number; // 1.4..2.4
-  letterSpacing: number; // 0..0.14 (em; auto-forced to 0 for Arabic/RTL)
-  paragraphSpacing: number; // 0.6..2.2 (em)
+  lineHeight: number; // 1.35..2.4
+  letterSpacing: number; // -0.02..0.14 (em; auto-forced to 0 for Arabic/RTL)
+  wordSpacing: number; // -0.05..0.35 (em)
+  paragraphSpacing: number; // 0.4..2.2 (em)
   marginMode: ReaderMarginMode;
   widthMode: ReaderWidthMode;
   align: ReaderAlignMode;
+  hyphenation: boolean;
   layoutMode: ReaderLayoutMode;
   readingDirection: ReaderDirectionMode;
-  appleTheme?: AppleReaderThemeId;
-  brightness?: number; // 45..100
-  pageTransition?: ReaderPageTransitionId;
+  writingMode: ReaderWritingMode;
 }
 
 export interface BookBookmarkItem {
@@ -90,7 +96,7 @@ export const READER_BG_PRESETS: Record<
     bg: '#F6F3EC',
     paper: '#FCF9F2',
     surface: '#F8F4EA',
-    ink: '#1D1D1F',
+    ink: '#211D17',
     muted: '#7B7263',
     border: 'rgba(33, 29, 23, 0.10)',
     isDark: false,
@@ -100,7 +106,7 @@ export const READER_BG_PRESETS: Record<
     bg: '#EFECE4',
     paper: '#FAF7F0',
     surface: '#F2ECE0',
-    ink: '#2B2623',
+    ink: '#211C16',
     muted: '#7B6E5B',
     border: '#DFD7C6',
     isDark: false,
@@ -110,192 +116,77 @@ export const READER_BG_PRESETS: Record<
     bg: '#E6DBC5',
     paper: '#F3E9D2',
     surface: '#E9DDC2',
-    ink: '#2B2623',
+    ink: '#2C2318',
     muted: '#7E6A4E',
     border: '#D4C3A3',
     isDark: false,
   },
   dark: {
-    label: '深色',
-    bg: '#080809',
-    paper: '#080809',
-    surface: '#141416',
-    ink: '#E5E5EA',
-    muted: '#9898A0',
-    border: 'rgba(229, 229, 234, 0.14)',
+    label: '沉静深灰',
+    bg: '#14110C',
+    paper: '#1B1812',
+    surface: '#26211A',
+    ink: '#EDE6D6',
+    muted: '#A79B83',
+    border: 'rgba(237, 230, 214, 0.12)',
     isDark: true,
   },
   black: {
-    label: '纯黑',
-    bg: '#080809',
-    paper: '#080809',
-    surface: '#141416',
-    ink: '#E5E5EA',
-    muted: '#9898A0',
-    border: 'rgba(229, 229, 234, 0.14)',
+    label: '深邃纯黑',
+    bg: '#0B0906',
+    paper: '#100E0A',
+    surface: '#1A1712',
+    ink: '#E8E0D0',
+    muted: '#948A76',
+    border: 'rgba(232, 224, 208, 0.12)',
     isDark: true,
   },
 };
 
-export interface AppleReaderThemeSpec {
-  id: AppleReaderThemeId;
-  label: { zh: string; en: string; ar: string };
-  bg: string;
-  surface: string;
-  ink: string;
-  muted: string;
-  border: string;
-  isDark: boolean;
-  fontWeight: number;
-  bgPreset: Exclude<ReaderBgPresetId, 'custom' | 'night'>;
-  widthOverride?: ReaderWidthMode;
-}
-
-export const APPLE_READER_THEMES: Record<AppleReaderThemeId, AppleReaderThemeSpec> = {
-  original: {
-    id: 'original',
-    label: { zh: '原色', en: 'Original', ar: 'أصلي' },
-    bg: '#FCFBF9',
-    surface: '#F4F2ED',
-    ink: '#1D1D1F',
-    muted: '#736E66',
-    border: 'rgba(28,27,25,0.10)',
-    isDark: false,
-    fontWeight: 400,
-    bgPreset: 'white',
-  },
-  quiet: {
-    id: 'quiet',
-    label: { zh: '静谧', en: 'Quiet', ar: 'هادئ' },
-    bg: '#080809',
-    surface: '#141416',
-    ink: '#E5E5EA',
-    muted: '#9898A0',
-    border: 'rgba(229,229,234,0.14)',
-    isDark: true,
-    fontWeight: 400,
-    bgPreset: 'dark',
-  },
-  paper: {
-    id: 'paper',
-    label: { zh: '书纸', en: 'Paper', ar: 'ورقي' },
-    bg: '#FAF5EA',
-    surface: '#F1E9D9',
-    ink: '#2B2623',
-    muted: '#786B57',
-    border: 'rgba(34,29,22,0.10)',
-    isDark: false,
-    fontWeight: 400,
-    bgPreset: 'warm',
-  },
-  bold: {
-    id: 'bold',
-    label: { zh: '醒目', en: 'Bold', ar: 'واضح' },
-    bg: '#FFFFFF',
-    surface: '#F2F2F0',
-    ink: '#111111',
-    muted: '#5E5B55',
-    border: 'rgba(17,17,17,0.12)',
-    isDark: false,
-    fontWeight: 500,
-    bgPreset: 'white',
-  },
-  calm: {
-    id: 'calm',
-    label: { zh: '柔和', en: 'Calm', ar: 'دافئ' },
-    bg: '#EFE7D8',
-    surface: '#E5DAC6',
-    ink: '#2B2623',
-    muted: '#7A6850',
-    border: 'rgba(46,37,27,0.12)',
-    isDark: false,
-    fontWeight: 400,
-    bgPreset: 'cream',
-  },
-  focus: {
-    id: 'focus',
-    label: { zh: '专注', en: 'Focus', ar: 'تركيز' },
-    bg: '#F6F4EF',
-    surface: '#ECEAE3',
-    ink: '#1E1D1B',
-    muted: '#767168',
-    border: 'rgba(30,29,27,0.09)',
-    isDark: false,
-    fontWeight: 400,
-    bgPreset: 'warm',
-    widthOverride: 'narrow',
-  },
-};
-
-export const APPLE_READER_THEME_LIST: AppleReaderThemeSpec[] = [
-  APPLE_READER_THEMES.original,
-  APPLE_READER_THEMES.quiet,
-  APPLE_READER_THEMES.paper,
-  APPLE_READER_THEMES.bold,
-  APPLE_READER_THEMES.calm,
-  APPLE_READER_THEMES.focus,
+export const READER_FONT_GROUPS: Array<{
+  id: ReaderFontGroupId;
+  zh: string;
+  en: string;
+  ar: string;
+}> = [
+  { id: 'original', zh: '原版与系统', en: 'Original & System', ar: 'الأصل والنظام' },
+  { id: 'zh', zh: '中文书体', en: 'Chinese', ar: 'الصينية' },
+  { id: 'ar', zh: '阿拉伯语 · العربية', en: 'Arabic · العربية', ar: 'العربية' },
+  { id: 'en', zh: '西文书体', en: 'Latin Serif & Sans', ar: 'اللاتينية' },
+  { id: 'a11y', zh: '清晰易读辅助', en: 'Accessibility', ar: 'سهولة القراءة' },
 ];
-
-export function normalizeAppleTheme(theme?: string, fallbackBgPreset?: string): AppleReaderThemeId {
-  if (theme && theme in APPLE_READER_THEMES) return theme as AppleReaderThemeId;
-  if (fallbackBgPreset === 'dark' || fallbackBgPreset === 'black' || fallbackBgPreset === 'night') return 'quiet';
-  if (fallbackBgPreset === 'white') return 'original';
-  if (fallbackBgPreset === 'cream') return 'calm';
-  return 'paper';
-}
-
-export function normalizePageTransition(transition?: string, layoutMode?: string): ReaderPageTransitionId {
-  if (transition === 'curl' || transition === 'slide' || transition === 'none' || transition === 'scroll') {
-    return transition;
-  }
-  return layoutMode === 'scroll' ? 'scroll' : 'slide';
-}
-
-/**
- * Estimates remaining reading minutes based on script/language reading velocity:
- * - Chinese (zh): ~420 chars/min
- * - Arabic (ar): ~190 words/min (~1,050 chars/min)
- * - English / Latin (en): ~230 words/min (~1,250 chars/min)
- */
-export function estimateReadingMinutesFromChars(charCount: number, language?: string): number {
-  const safe = Math.max(0, Number(charCount) || 0);
-  if (safe === 0) return 0;
-  const lang = (language || '').toLowerCase();
-  const charsPerMin = lang.startsWith('zh') || lang.startsWith('ja') ? 420 : lang.startsWith('ar') ? 1050 : 1250;
-  return Math.max(1, Math.round(safe / charsPerMin));
-}
 
 export const READER_FONT_FAMILIES: Array<{
   id: ReaderFontFamilyId;
   label: string;
-  script: 'zh' | 'ar' | 'en' | 'system';
+  script: ReaderFontGroupId;
   langTag: string;
   sample: string;
   css: string;
 }> = [
   {
+    id: 'original',
+    label: '出版商原版',
+    script: 'original',
+    langTag: '原版',
+    sample: 'Orig',
+    css: '',
+  },
+  {
     id: 'system',
-    label: '系统默认',
-    script: 'system',
-    langTag: '默认',
+    label: '系统清朗',
+    script: 'original',
+    langTag: '系统',
     sample: 'Aa',
     css: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", system-ui, sans-serif',
   },
   {
     id: 'serif_zh',
-    label: '宋体',
+    label: '思源典雅宋',
     script: 'zh',
     langTag: '中文',
     sample: '典雅',
     css: '"Noto Serif SC", "Songti SC", "Source Han Serif SC", "STSong", "Lora", Georgia, serif',
-  },
-  {
-    id: 'xiaowei_zh',
-    label: '小薇书卷明朝',
-    script: 'zh',
-    langTag: '中文',
-    sample: '书韵',
-    css: '"ZCOOL XiaoWei", "Noto Serif SC", "Songti SC", "Lora", serif',
   },
   {
     id: 'kai_zh',
@@ -306,16 +197,32 @@ export const READER_FONT_FAMILIES: Array<{
     css: '"LXGW WenKai", "Kaiti SC", STKaiti, "ZCOOL XiaoWei", "Noto Serif SC", serif',
   },
   {
+    id: 'fangsong_zh',
+    label: '古籍仿宋',
+    script: 'zh',
+    langTag: '中文',
+    sample: '刻本',
+    css: '"STFangsong", "FangSong", "FangSong_GB2312", "Noto Serif SC", "Songti SC", serif',
+  },
+  {
+    id: 'xiaowei_zh',
+    label: '小薇明朝',
+    script: 'zh',
+    langTag: '中文',
+    sample: '书韵',
+    css: '"ZCOOL XiaoWei", "Noto Serif SC", "Songti SC", "Lora", serif',
+  },
+  {
     id: 'sans_zh',
-    label: '苹方',
+    label: '苹方雅黑',
     script: 'zh',
     langTag: '中文',
     sample: '清雅',
-    css: '"PingFang SC", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, "Noto Sans CJK SC", "Microsoft YaHei", sans-serif',
+    css: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif',
   },
   {
     id: 'one_zh',
-    label: 'ONE 专属毛笔',
+    label: 'ONE 毛笔',
     script: 'zh',
     langTag: '中文',
     sample: '独一',
@@ -355,7 +262,7 @@ export const READER_FONT_FAMILIES: Array<{
   },
   {
     id: 'one_ar',
-    label: 'ONE 专属 Ruqaa',
+    label: 'ONE Ruqaa',
     script: 'ar',
     langTag: 'العربية',
     sample: 'أبجد',
@@ -363,35 +270,59 @@ export const READER_FONT_FAMILIES: Array<{
   },
   {
     id: 'georgia_en',
-    label: 'Lora 典藏衬线',
+    label: 'Lora / Iowan 衬线',
     script: 'en',
     langTag: 'EN',
     sample: 'Aa',
-    css: '"Lora", "Cormorant Garamond", Georgia, "Iowan Old Style", "Times New Roman", serif',
+    css: '"Lora", "Iowan Old Style", "Cormorant Garamond", Georgia, "Times New Roman", serif',
   },
   {
-    id: 'sf_en',
-    label: 'Plus Jakarta',
+    id: 'baskerville_en',
+    label: 'Baskerville 典藏',
     script: 'en',
     langTag: 'EN',
-    sample: 'Aa',
-    css: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
+    sample: 'Bb',
+    css: '"Libre Baskerville", "Baskerville", "Charter", Georgia, serif',
   },
   {
     id: 'playfair_en',
-    label: 'Playfair 典雅',
+    label: 'Playfair 书卷',
     script: 'en',
     langTag: 'EN',
-    sample: 'Aa',
+    sample: 'Gg',
     css: '"Playfair Display", "Cormorant Garamond", Georgia, "Times New Roman", serif',
+  },
+  {
+    id: 'sf_en',
+    label: 'Jakarta / SF 无衬线',
+    script: 'en',
+    langTag: 'EN',
+    sample: 'Sf',
+    css: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
   },
   {
     id: 'one_en',
     label: 'ONE 专属',
     script: 'en',
     langTag: 'EN',
-    sample: 'Aa',
+    sample: 'On',
     css: '"ONE UI CJK", "Ma Shan Zheng", "Playfair Display", Georgia, serif',
+  },
+  {
+    id: 'atkinson_a11y',
+    label: 'Atkinson 防混易读',
+    script: 'a11y',
+    langTag: 'A11y',
+    sample: 'Il1',
+    css: '"Atkinson Hyperlegible", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+  },
+  {
+    id: 'lexend_a11y',
+    label: 'Lexend 流畅宽距',
+    script: 'a11y',
+    langTag: 'A11y',
+    sample: 'Abc',
+    css: '"Lexend", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
   },
 ];
 
@@ -423,22 +354,23 @@ export const TEXT_COLOR_PRESETS: Array<{ label: string; value: string }> = [
 
 export const DEFAULT_READER_PREFS: ReaderPreferences = {
   fontSize: 20,
-  fontFamily: 'sans_zh',
+  fontFamily: 'serif_zh',
   customFontFamily: '',
+  boldText: false,
   textColor: '',
   bgPreset: 'warm',
   customBgColor: '#FAF7F0',
-  lineHeight: 1.72,
+  lineHeight: 1.9,
   letterSpacing: 0,
-  paragraphSpacing: 1.15,
+  wordSpacing: 0,
+  paragraphSpacing: 1.1,
   marginMode: 'standard',
   widthMode: 'standard',
   align: 'justify',
+  hyphenation: true,
   layoutMode: 'single',
   readingDirection: 'auto',
-  appleTheme: 'paper',
-  brightness: 100,
-  pageTransition: 'slide',
+  writingMode: 'horizontal',
 };
 
 const PREFS_KEY = 'earth_one_reader_prefs:v2';
@@ -473,14 +405,15 @@ export function loadReaderPreferences(): ReaderPreferences {
         parsed?.readingDirection === 'ltr' || parsed?.readingDirection === 'rtl'
           ? parsed.readingDirection
           : 'auto',
+      writingMode: parsed?.writingMode === 'vertical' ? 'vertical' : 'horizontal',
+      boldText: Boolean(parsed?.boldText),
+      hyphenation: parsed?.hyphenation !== false,
       customFontFamily: sanitizeCustomFontName(parsed?.customFontFamily || ''),
-      fontSize: Math.min(34, Math.max(14, Number(parsed?.fontSize || DEFAULT_READER_PREFS.fontSize))),
-      lineHeight: Math.min(2.4, Math.max(1.4, Number(parsed?.lineHeight || DEFAULT_READER_PREFS.lineHeight))),
-      letterSpacing: Math.min(0.14, Math.max(0, Number(parsed?.letterSpacing ?? 0))),
-      paragraphSpacing: Math.min(2.2, Math.max(0.5, Number(parsed?.paragraphSpacing || DEFAULT_READER_PREFS.paragraphSpacing))),
-      appleTheme: normalizeAppleTheme(parsed?.appleTheme, parsed?.bgPreset),
-      brightness: Math.min(100, Math.max(45, Number(parsed?.brightness ?? 100))),
-      pageTransition: normalizePageTransition(parsed?.pageTransition, parsed?.layoutMode),
+      fontSize: Math.min(36, Math.max(14, Number(parsed?.fontSize || DEFAULT_READER_PREFS.fontSize))),
+      lineHeight: Math.min(2.4, Math.max(1.35, Number(parsed?.lineHeight || DEFAULT_READER_PREFS.lineHeight))),
+      letterSpacing: Math.min(0.14, Math.max(-0.02, Number(parsed?.letterSpacing ?? 0))),
+      wordSpacing: Math.min(0.35, Math.max(-0.05, Number(parsed?.wordSpacing ?? 0))),
+      paragraphSpacing: Math.min(2.2, Math.max(0.4, Number(parsed?.paragraphSpacing || DEFAULT_READER_PREFS.paragraphSpacing))),
     };
   } catch {
     return { ...DEFAULT_READER_PREFS };
@@ -529,13 +462,64 @@ export function resolveReaderPalette(prefs: ReaderPreferences) {
 }
 
 export function resolveFontCss(fontId: ReaderFontFamilyId, customFontFamily?: string): string {
+  if (fontId === 'original') {
+    return '';
+  }
   if (fontId === 'custom') {
     const clean = sanitizeCustomFontName(customFontFamily || '');
     if (clean) {
       return `"${clean}", "Songti SC", "Noto Naskh Arabic", Georgia, serif`;
     }
   }
-  return READER_FONT_FAMILIES.find((f) => f.id === fontId)?.css || READER_FONT_FAMILIES[0].css;
+  return READER_FONT_FAMILIES.find((f) => f.id === fontId)?.css || READER_FONT_FAMILIES[2].css;
+}
+
+/**
+ * Single Apple-Books-grade EPUB CSS compiler shared across FoliateReader and EpubNativeFallback.
+ * Ensures Publisher Original skips font-family override, Arabic protects Kashida/ligatures
+ * with letter-spacing: 0 and hyphens: none, and CJK supports vertical-rl classic mode.
+ */
+export function buildEpubInjectedCss(
+  prefs: ReaderPreferences,
+  rtlBook: boolean,
+  isChineseBook = false,
+): string {
+  const palette = resolveReaderPalette(prefs);
+  const fontCss = resolveFontCss(prefs.fontFamily, prefs.customFontFamily);
+  const isOriginal = prefs.fontFamily === 'original' || !fontCss;
+  const letterSpacing = rtlBook ? 0 : prefs.letterSpacing;
+  const wordSpacing = prefs.wordSpacing || 0;
+  const allowHyphens = prefs.hyphenation && !rtlBook && !isChineseBook;
+  const verticalCjk = !rtlBook && isChineseBook && prefs.writingMode === 'vertical';
+  const weightCss = prefs.boldText ? 'font-weight: 600 !important;' : '';
+  const fontRule = isOriginal ? '' : `font-family: ${fontCss} !important;`;
+  return `
+    html {
+      font-size: ${prefs.fontSize}px !important;
+      ${verticalCjk ? 'writing-mode: vertical-rl !important; text-orientation: mixed !important;' : ''}
+    }
+    body {
+      ${fontRule}
+      ${weightCss}
+      line-height: ${prefs.lineHeight} !important;
+      letter-spacing: ${letterSpacing}em !important;
+      word-spacing: ${wordSpacing}em !important;
+      color: ${palette.ink} !important;
+      background: ${palette.paper} !important;
+      text-align: ${prefs.align === 'justify' ? 'justify' : 'start'} !important;
+      hyphens: ${allowHyphens ? 'auto' : 'none'} !important;
+      -webkit-hyphens: ${allowHyphens ? 'auto' : 'none'} !important;
+      overflow-wrap: break-word;
+    }
+    p, li, blockquote {
+      ${fontRule}
+      ${weightCss}
+      margin-block: ${prefs.paragraphSpacing * 0.5}em !important;
+      line-height: ${prefs.lineHeight} !important;
+    }
+    a { color: inherit; }
+    img, svg { max-width: 100%; height: auto; }
+  `;
 }
 
 export function resolveColumnMaxWidth(mode: ReaderWidthMode): string {

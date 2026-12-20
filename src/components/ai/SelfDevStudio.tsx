@@ -427,7 +427,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
   const statusText = (status: SelfDevRun['status']) => {
     switch (status) {
       case 'running':
-        return { label: isZh ? '正在执行' : 'Running', cls: 'text-sky-500 dark:text-blue-300', Icon: Loader2 };
+        return { label: isZh ? '正在执行' : 'Running', cls: 'text-sky-500 dark:text-cyan-300', Icon: Loader2 };
       case 'proposed':
         return { label: isZh ? '方案已就绪待应用' : 'Proposal Ready', cls: 'text-amber-500', Icon: FileCode2 };
       case 'applied_verified':
@@ -452,7 +452,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
 
   if (authError) {
     return (
-      <div className="mx-auto my-8 max-w-xl rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 text-center">
+      <div className="mx-auto my-8 max-w-xl rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 text-center">
         <ShieldCheck className="mx-auto h-7 w-7 text-[var(--color-one-accent)]" />
         <h3 className="mt-3 text-base font-semibold text-[var(--color-one-text)]">
           {isZh ? '自我开发引擎受管理员权限保护' : 'Administrator Access Required'}
@@ -562,7 +562,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
               {/* Left Column: Composer & Run History */}
               <div className="space-y-4 lg:col-span-5">
-                <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 space-y-3.5">
+                <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold text-[var(--color-one-text)]">
                       {isZh ? '下达自主开发指令' : 'Autonomous Engineering Goal'}
@@ -677,7 +677,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
                 </div>
 
                 {/* Recent Runs List */}
-                <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
+                <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
                   <div className="mb-2.5 flex items-center justify-between">
                     <h3 className="text-xs font-semibold text-[var(--color-one-text)]">
                       {isZh ? '自主开发任务记录' : 'Recent Engineering Runs'}
@@ -741,7 +741,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
               {/* Right Column: Live Execution Trace, Diff & Verification */}
               <div className="space-y-4 lg:col-span-7">
                 {!selectedRun ? (
-                  <div className="flex min-h-[420px] flex-col items-center justify-center rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-8 text-center">
+                  <div className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-8 text-center">
                     <Code2 className="h-8 w-8 text-[var(--color-one-accent)]" />
                     <h3 className="mt-3 text-base font-semibold text-[var(--color-one-text)]">
                       {isZh ? '准备就绪的自我演进工程工作台' : 'Self-Development Workbench Ready'}
@@ -753,7 +753,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
                     </p>
                   </div>
                 ) : (
-                  <div className="space-y-4 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5">
+                  <div className="space-y-4 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5">
                     {/* Run Header */}
                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-one-border)] pb-3.5">
                       <div className="min-w-0 flex-1">
@@ -973,7 +973,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
           {subTab === 'audit' && (
             <div className="space-y-5">
               {/* Top Control Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
                 <div>
                   <h2 className="text-sm font-semibold text-[var(--color-one-text)]">
                     {isZh ? '全库真实体检与自主演进待办' : 'Repository Self-Audit & Evolution Backlog'}
@@ -1038,7 +1038,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
               )}
 
               {verifyReport && (
-                <div className="space-y-2 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
+                <div className="space-y-2 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold">{isZh ? '最新验证结果' : 'Latest Verification Run'}</span>
                     <span className={verifyReport.passed ? 'text-emerald-500 font-semibold' : 'text-rose-500 font-semibold'}>
@@ -1064,7 +1064,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
               )}
 
               {/* Evolution Backlog */}
-              <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 space-y-3">
+              <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-[var(--color-one-text)]">
                     {isZh ? '待演进优化提案' : 'Self-Audit Proposals'}
@@ -1126,7 +1126,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
 
           {subTab === 'explorer' && (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              <div className="space-y-3 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 lg:col-span-5">
+              <div className="space-y-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 lg:col-span-5">
                 <div className="flex items-center gap-1 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] p-1 text-xs">
                   <button
                     type="button"
@@ -1245,7 +1245,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
               </div>
 
               {/* Right Column: File Reader */}
-              <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 lg:col-span-7">
+              <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 lg:col-span-7">
                 {loadingFile ? (
                   <div className="flex h-64 items-center justify-center text-xs text-[var(--color-one-text-muted)]">
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -1310,7 +1310,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
             <div className="space-y-5">
               {/* GitHub & Live URLs Card */}
               {repoLinks && (
-                <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 space-y-3">
+                <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 space-y-3">
                   <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-one-text)]">
                     <GitBranch className="h-4 w-4 text-[var(--color-one-accent)]" />
                     <span>{isZh ? '代码仓库与实时更新地址' : 'Repository & Deployment Addresses'}</span>
@@ -1342,7 +1342,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
               )}
 
               {/* Snapshots Table */}
-              <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 space-y-3">
+              <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 space-y-3">
                 <h3 className="text-sm font-semibold text-[var(--color-one-text)]">
                   {isZh ? '原子变更快照与回滚记录' : 'Atomic File Snapshots & Rollback'}
                 </h3>

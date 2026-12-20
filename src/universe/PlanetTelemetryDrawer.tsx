@@ -15,7 +15,7 @@ import {
   Weight,
   Maximize2,
   Globe2,
-  Cpu,
+  Sparkles,
   Clock,
   Rocket,
   ArrowRight
@@ -49,7 +49,7 @@ export const PlanetTelemetryDrawer: React.FC<PlanetTelemetryDrawerProps> = ({
 
   return (
     <aside
-      className="fixed inset-x-3 bottom-3 top-auto z-40 flex max-h-[72vh] flex-col overflow-hidden rounded-lg border md:inset-x-auto md:bottom-5 md:right-4 md:top-24 md:max-h-none md:w-[380px]"
+      className="fixed inset-x-3 bottom-3 top-auto z-40 flex max-h-[72vh] flex-col overflow-hidden rounded-2xl border md:inset-x-auto md:bottom-5 md:right-4 md:top-24 md:max-h-none md:w-[380px]"
       style={{
         background: 'color-mix(in srgb, var(--color-one-surface-elevated) 88%, rgba(5,7,11,0.92))',
         borderColor: 'var(--color-one-border-strong)',
@@ -96,7 +96,7 @@ export const PlanetTelemetryDrawer: React.FC<PlanetTelemetryDrawerProps> = ({
             className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
             style={{ color: statusBadgeConfig.tone, background: statusBadgeConfig.bg, borderColor: statusBadgeConfig.border }}
           >
-            <Cpu className="h-3 w-3" />
+            <Sparkles className="h-3 w-3" />
             {statusBadgeConfig.label}
           </span>
         </div>
@@ -129,7 +129,7 @@ export const PlanetTelemetryDrawer: React.FC<PlanetTelemetryDrawerProps> = ({
                 className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs"
                 style={{ borderColor: 'var(--color-one-border)', color: 'var(--color-one-text-dim)', background: 'rgba(244,243,238,0.03)' }}
               >
-                <Cpu className="h-3.5 w-3.5" />
+                <Sparkles className="h-3.5 w-3.5" />
                 生态建设中
               </div>
             )

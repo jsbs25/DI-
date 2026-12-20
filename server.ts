@@ -15,7 +15,7 @@ import {
   isBossIdentifier,
   isBossUser,
 } from './server/store.ts';
-import { bossAccountId, bossEmail, legacyBossUserId, scrubBossSecretText } from './server/bossIdentity.ts';
+import { bossAccountId, bossEmail, scrubBossSecretText } from './server/bossIdentity.ts';
 import { estimateSegmentTimings, type TtsTimingSegmentInput } from './server/ttsTiming.ts';
 import { getTtsDiskCache, setTtsDiskCache, TTS_DISK_CACHE_MAX_TEXT_LEN } from './server/ttsDiskCache.ts';
 import { extractPublicClientIp, resolvePresenceLocation } from './server/presenceGeo.ts';
@@ -32,16 +32,14 @@ import {
 } from './server/urlSafety.ts';
 import { Modality, ThinkingLevel } from '@google/genai';
 import { aiGateway } from './server/aiGateway.ts';
-import { DIALECT_PROFILES, normalizeRegister, translateStructured } from './server/translationEngine.ts';
 import { createOneAiAdminRouter } from './server/oneAi/adminRoutes.ts';
 import { createOneSearchRouter } from './server/search/index.ts';
 import { createOneAiAgentRouter } from './server/oneAi/agentOrchestrator.ts';
-import { handleEnvironmentWeatherRoute, handleWeatherSearchRoute } from './server/environmentWeather.ts';
+import { handleEnvironmentWeatherRoute } from './server/environmentWeather.ts';
 import { handleReaderFontAssetRoute, handleReaderFontsCssRoute } from './server/chinaFontProxy.ts';
 import { oneAiDb } from './server/oneAi/db.ts';
 import { autoActivateReadyEndpoints, runGlobalModelDiscovery } from './server/oneAi/discovery.ts';
 import { oneAiRouter } from './server/oneAi/router.ts';
-import { sanitizeBookReadingPosition, sanitizeQuoteContext } from './server/library/readerLocation.ts';
 import {
   ALLOWED_EXPRESSIVE_VOICES,
   buildExpressiveTtsStyle,
@@ -70,16 +68,6 @@ import {
 } from './server/oneAi/quotaAndSecurity.ts';
 import type { PrivacyMode, UnifiedContentPart, UnifiedMessage } from './server/oneAi/types.ts';
 import { getGeminiClient, getGeminiLiveClient, getGeminiTtsClient } from './server/geminiClient.ts';
-import { streamTtsPcmChunks } from './server/ai/predictiveVoiceStream.ts';
-import {
-  streamGentleSpeechPcm,
-  synthesizeGentleSpeechAudio,
-} from './server/ai/neuralGentleTts.ts';
-import { createAiCoreRouter } from './server/ai/coreRouter.ts';
-import { registerUnifiedCoreRoutes } from './server/unifiedCore/routes.ts';
-import { registerOneCoreRoutes } from './server/oneCore/routes.ts';
-import { registerAiSessionResolver } from './server/ai/gateway/auth.ts';
-import { attachAiCompanionWs } from './server/ai/rtc/wsCompanion.ts';
 import {
   hasUnifiedLiveEngine,
   isGeminiModelInCooldown,
@@ -152,7 +140,7 @@ import { matchPureSocialBanter, parseInstantAgentAction } from './src/utils/oneA
 import { cacheJupiterSearch, getCachedJupiterSearch, getJupiterEarthContent, mergeAndRankJupiterResults, searchEarthAudio, searchEarthImages, searchEarthIndex, type JupiterResult } from './server/jupiterSearch.ts';
 import { buildReadingPrompt, resolveReadingEvidence } from './server/libraryReadingAi.ts';
 import { EpubArchiveError, fetchAllowedEpubResponse, isSyntacticallyValidEpubCfi, readBoundedEpubArchive } from './server/libraryEpubSecurity.ts';
-import { fetchAndExtract, fetchBookFullText, fetchRawHtml, searchGitHubRepositories, searchGoogleCategory, searchGoogleImages, searchWeb, searchWebProviders, searchZLibraryDiscovery, type JupiterExternalSearchCategory, type SearchResult } from './server/webFetcher.ts';
+import { fetchAndExtract, fetchRawHtml, searchGitHubRepositories, searchGoogleCategory, searchGoogleImages, searchWeb, searchWebProviders, searchZLibraryDiscovery, type JupiterExternalSearchCategory, type SearchResult } from './server/webFetcher.ts';
 import { classifyProxyFailure, createBrowserProxyHandler, renderProxyLoginRequiredPage } from './server/browserProxy.ts';
 import { searchYouTubeVideos } from './server/youtubeSearch.ts';
 import {
@@ -179,9 +167,6 @@ import {
 } from './server/aiImageGenerator.ts';
 import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type ExternalLibraryRecord, type LibrarySource } from './server/integrations/libraries/index.ts';
 import { runBookHarvest } from './server/bookHarvester.ts';
-import { coverSvg } from './server/coverEngine.ts';
-import { absorbExternalRecords, crawlResourceBatch, curatedHomeShelves, isJunkBook, getResourceBook, getResourceBookByToken, loadResourceLibrary, publicBookToken, readShamelaBookChapters, readShamelaPage, browseResourceLibrary, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, SOURCE_DISPLAY_LABELS, startResourceCrawler, withCover } from './server/resourceLibrary.ts';
-import { convertPdfBufferToEpub3, ensureBookEpubFromChapters, readCachedEpub, writeCachedEpub } from './server/library/epubConverter.ts';
 import { crawlOpenBooks } from './server/bookCrawler.ts';
 import { loadAnyDailyLibraryCatalogFromDisk, loadDailyLibraryCatalogFromDisk, startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
 import {
@@ -285,7 +270,6 @@ import {
   lookupAuthoritativeDictionary,
   registerAuthoritativeDictionaryRoutes,
 } from './server/dictionaryService.ts';
-import { normalizeChineseScript } from './server/interpreter/chineseScript.ts';
 import { registerLanguageExamRoutes } from './server/languageExam.ts';
 // ONE AUTONOMOUS INTELLIGENCE（2026-11-28 批次）：新模块全部开关默认关，关时零行为变化
 import {
@@ -304,10 +288,6 @@ import { registerRemoteBrowserRoutes, stopRemoteBrowserSessionForUser } from './
 import { registerAgentSecurityRoutes } from './server/agentSecurity/index.ts';
 import { registerAgentMemoryRoutes } from './server/agentMemory/routes.ts';
 import { registerAgentDeveloperRoutes } from './server/agentDeveloper/routes.ts';
-import { registerRealtimePerceptionRoutes } from './server/voiceTurns/routes.ts';
-import { registerMcpAndUnifiedRuntimeRoutes } from './server/mcp/routes.ts';
-import { registerPersistentMemoryRoutes } from './server/agentMemory/persistentRoutes.ts';
-import { registerSovereignAiRoutes } from './server/sovereignAi/routes.ts';
 // ONE LIBRARY INTELLIGENCE（2026-11-29 批次）：智能图书馆，开关 ONE_LIBRARY_INTEL 控制
 import { mountLibraryIntel } from './server/libraryIntel/index.ts';
 import { mountReadingEngine } from './server/readingEngine/index.ts';
@@ -318,11 +298,7 @@ import { recordReadingEvent } from './server/learningLoop/db.ts';
 import { mountMuseState } from './server/museState/index.ts';
 // ONE INTERPRETER：实时多语言同声传译系统（WebRTC OpenAI Realtime + Gemini 4 Live Translate + 录音归档 + 双语 PDF）
 import { mountInterpreterRoutes } from './server/interpreter/routes.ts';
-import { handleAIHubStream } from './server/ai/hubOrchestrator.ts';
-import { resolveSafeGeneratedImagePath } from './server/ai/imageEngine.ts';
-import { mountTokenRefineryRoutes } from './server/ai/refineryRoutes.ts';
 import { attachInterpreterWs } from './server/interpreter/wsBridge.ts';
-import { companionRoomHub } from './server/interpreter/companionRoomHub.ts';
 import { interpreterDb } from './server/interpreter/db.ts';
 import { purgeExpiredGuestVocab } from './server/languageIntel/vocabulary.ts';
 import {
@@ -341,7 +317,7 @@ import { getBasicsCatalog, getBasicsUnit, findBasicsUnit } from './server/langua
 import { isOneAiSwitchOn } from './server/ai/oneAiSwitches.ts';
 import { getLastFlightQuery, liveFlights } from './server/ai/osirisTools.ts';
 import { getLastOsirisCard } from './server/ai/osirisTools2.ts';
-import { detectOpensourceTtsLang, opensourceTtsLocaleOk, streamOpensourceTtsPcm, synthesizeOpensourceTts } from './server/ai/opensourceTts.ts';
+import { detectOpensourceTtsLang, opensourceTtsLocaleOk, synthesizeOpensourceTts } from './server/ai/opensourceTts.ts';
 import { defaultRuntimeExecutor } from './server/agentRuntime/worker.ts';
 import { parseJsonSafe } from './server/agentRuntime/runtimeDb.ts';
 
@@ -471,7 +447,7 @@ app.use((req, res, next) => {
 });
 
 app.use((req, res, next) => {
-  if (req.path === '/api/messenger/upload/stream' || req.path === '/api/ai/media/webhook') return next();
+  if (req.path === '/api/messenger/upload/stream') return next();
   if (
     req.path === '/api/library/islamic/upload-pdf' ||
     req.path === '/api/library/upload-pdf' ||
@@ -720,45 +696,18 @@ function requireShelfUser(req: express.Request, res: express.Response): { id: st
 function verifyMutationOrigin(req: express.Request, res: express.Response): boolean {
   const authHeader = String(req.headers.authorization || '').trim();
   if (authHeader.startsWith('Bearer ') && authHeader.length > 12) return true;
-  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
-  if (secFetchSite === 'cross-site') {
-    res.status(403).json({ success: false, error: 'Cross-site mutation blocked.' });
-    return false;
-  }
-  const expectedHost = String(
-    (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || ''
-  ).toLowerCase();
-  const origin = String(req.headers.origin || '').trim();
-  if (origin) {
-    try {
-      const originUrl = new URL(origin);
-      const originHost = originUrl.host.toLowerCase();
-      if (expectedHost && originHost === expectedHost) return true;
-      // Allow Capacitor/Electron local webview origins explicitly paired with expected API calls
-      if (originUrl.protocol === 'capacitor:' || originUrl.protocol === 'ionic:' || originHost === 'localhost') {
-        return true;
-      }
-    } catch {}
-    res.status(403).json({ success: false, error: 'Invalid request origin.' });
-    return false;
-  }
   if (String(req.headers['x-requested-with'] || '').trim()) return true;
-  const referer = String(req.headers.referer || '').trim();
-  if (referer) {
-    try {
-      const refHost = new URL(referer).host.toLowerCase();
-      if (expectedHost && refHost === expectedHost) return true;
-    } catch {}
-    res.status(403).json({ success: false, error: 'Invalid request referer.' });
-    return false;
-  }
-  if (secFetchSite === 'same-origin' || secFetchSite === 'none') return true;
-  // Cookie-authenticated browser requests with neither Origin, Referer, X-Requested-With, nor same-origin Sec-Fetch-Site fail closed.
-  if (req.headers.cookie && req.headers['user-agent']) {
-    res.status(403).json({ success: false, error: 'Missing origin header for cookie-authenticated mutation.' });
-    return false;
-  }
-  return true;
+  const origin = String(req.headers.origin || '').trim();
+  if (!origin) return true;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const expectedHost = String(
+      (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || ''
+    ).toLowerCase();
+    if (expectedHost && originHost === expectedHost) return true;
+  } catch {}
+  res.status(403).json({ success: false, error: 'Invalid request origin.' });
+  return false;
 }
 
 function requireBossUser(req: express.Request, res: express.Response) {
@@ -5082,7 +5031,7 @@ app.get('/api/conversations/:id/messages', (req, res) => {
 });
 
 app.post('/api/conversations/:id/messages', async (req, res) => {
-  const { content, targetLanguage, dialectProfile, register, autoTranslate, attachments, replyToId, clientMsgId } = req.body || {};
+  const { content, targetLanguage, autoTranslate, attachments, replyToId, clientMsgId } = req.body || {};
   const id = req.params.id;
   const authUser = requireSessionUser(req, res);
   if (!authUser) return;
@@ -5103,43 +5052,22 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
 
   let translatedContent: string | undefined;
   let translatedTo: string | undefined;
-  let trMeta: {
-    originalLanguage?: string;
-    translatedPhonetic?: string;
-    translatedStandard?: string;
-    translatedDialectNote?: string;
-    detectedDialect?: string;
-    translationError?: string;
-  } = {};
   if (autoTranslate && targetLanguage && text) {
     try {
-      const recentContext = store.messages
-        .filter(m => m.conversationId === id && !m.recalled && m.content)
-        .slice(-4)
-        .map(m => ({ sender: m.senderName, text: m.content }));
-      const tr = await translateStructured({
-        text,
-        targetLang: String(targetLanguage),
-        dialectProfile: typeof dialectProfile === 'string' && dialectProfile ? dialectProfile : String(targetLanguage),
-        register: normalizeRegister(register),
-        contextMessages: recentContext,
-      });
-      if (tr.success && tr.translation) {
-        translatedContent = tr.translation;
-        translatedTo = String(targetLanguage);
-        trMeta = {
-          originalLanguage: tr.detectedSourceLang || undefined,
-          translatedPhonetic: tr.phonetic || undefined,
-          translatedStandard: tr.standardEquivalent || undefined,
-          translatedDialectNote: [tr.dialectVariant, tr.nuanceNote].filter(Boolean).join(' · ') || undefined,
-          detectedDialect: tr.detectedDialect || undefined,
-        };
+      const dsRes = await aiGateway.generateContent(
+        aiGateway.getChatModelId(),
+        `Translate the following chat message to ${targetLanguage}. Maintain conversational nuance, warmth, and friendly tone. Return ONLY the translated string without commentary:\n"${text}"`
+      );
+      if (dsRes.success && dsRes.content?.trim()) {
+        translatedContent = dsRes.content.trim();
+        translatedTo = targetLanguage;
       } else {
-        trMeta.translationError = tr.error || '翻译暂不可用，请重试。';
+        translatedContent = `[Translated to ${targetLanguage}]: ${text}`;
+        translatedTo = targetLanguage;
       }
-    } catch (err: any) {
-      console.warn('HTTP chat translation error:', err);
-      trMeta.translationError = err?.message || '翻译暂不可用，请重试。';
+    } catch (err) {
+      console.warn('DeepSeek translation fallback:', err);
+      translatedContent = text;
     }
   }
 
@@ -5149,9 +5077,6 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
     const cmid = typeof clientMsgId === 'string' && clientMsgId ? clientMsgId : undefined;
     await store.mutate(async () => {
       msg = store.sendMessage(id, text, authUser, translatedContent, translatedTo, { attachments: atts, replyToId: typeof replyToId === 'string' ? replyToId : undefined, clientMsgId: cmid });
-      if (trMeta.originalLanguage || trMeta.translatedPhonetic || trMeta.translatedStandard || trMeta.translatedDialectNote || trMeta.detectedDialect || trMeta.translationError) {
-        msg = store.updateMessageTranslation(id, msg.id, trMeta) || msg;
-      }
       senderMarkedNotifs = store.markConversationNotificationsRead(authUser.id, id);
       const convNow = store.conversations.find(c => c.id === id);
       const preview = (text || (atts?.length ? '[attachment]' : '')).slice(0, 80);
@@ -5199,62 +5124,6 @@ app.post('/api/conversations/:id/read', async (req, res) => {
     try { wsBroadcastToUser(user.id, { ...readEvt, selfOnly: true }); } catch {}
   }
   res.json({ success: true, readReceiptSent: allowReceipt, unreadNotificationCount: unreadNotifCount, markedNotifs });
-});
-
-app.post('/api/conversations/:id/messages/:messageId/translate', async (req, res) => {
-  const authUser = requireSessionUser(req, res);
-  if (!authUser) return;
-  const id = req.params.id;
-  const messageId = req.params.messageId;
-  const conv = store.conversations.find(c => c.id === id);
-  if (!conv) return res.status(404).json({ success: false, error: 'Conversation not found' });
-  if (!store.canAccessConversation(authUser.id, conv)) return res.status(403).json({ success: false, error: 'Forbidden' });
-  const targetMsg = store.messages.find(m => m.id === messageId && m.conversationId === id);
-  if (!targetMsg || targetMsg.recalled || !targetMsg.content?.trim()) {
-    return res.status(404).json({ success: false, error: 'Message text not found' });
-  }
-  const { targetLanguage = 'English', dialectProfile, register } = req.body || {};
-  const idx = store.messages.findIndex(m => m.id === messageId);
-  const contextMessages = store.messages
-    .slice(Math.max(0, idx - 4), Math.max(0, idx))
-    .filter(m => m.conversationId === id && !m.recalled && m.content)
-    .map(m => ({ sender: m.senderName, text: m.content }));
-  const tr = await translateStructured({
-    text: targetMsg.content,
-    targetLang: String(targetLanguage),
-    dialectProfile: typeof dialectProfile === 'string' && dialectProfile ? dialectProfile : String(targetLanguage),
-    register: normalizeRegister(register),
-    contextMessages,
-  });
-  if (!tr.success || !tr.translation) {
-    await store.mutate(async () => {
-      store.updateMessageTranslation(id, messageId, { translationError: tr.error || '翻译服务暂不可用' });
-      store.persist();
-    });
-    return res.status(tr.code === 'unconfigured' ? 503 : 502).json({
-      success: false,
-      code: tr.code || 'upstream_error',
-      error: tr.error || '翻译服务暂不可用，请稍后重试。',
-    });
-  }
-  let updated: any = null;
-  await store.mutate(async () => {
-    updated = store.updateMessageTranslation(id, messageId, {
-      translatedContent: tr.translation,
-      translatedTo: String(targetLanguage),
-      originalLanguage: tr.detectedSourceLang || undefined,
-      translatedPhonetic: tr.phonetic || undefined,
-      translatedStandard: tr.standardEquivalent || undefined,
-      translatedDialectNote: [tr.dialectVariant, tr.nuanceNote].filter(Boolean).join(' · ') || undefined,
-      detectedDialect: tr.detectedDialect || undefined,
-      translationError: undefined,
-    });
-    store.persist();
-  });
-  if (updated) {
-    wsBroadcastConversationEvent(id, { type: 'message_translated', conversationId: id, messageId, message: updated });
-  }
-  res.json({ success: true, message: updated, meta: tr });
 });
 
 app.post('/api/conversations/:id/messages/:messageId/recall', async (req, res) => {
@@ -5436,19 +5305,8 @@ app.get('/api/games/rooms', (req, res) => {
 // 7. EARTH ONE UNIFIED AI GATEWAY & MULTI-MODEL DISPATCH
 // -------------------------------------------------------------
 app.use('/api/admin/ai', createOneAiAdminRouter(getSessionUser));
-registerAiSessionResolver((req) => {
-  const user = getSessionUser(req) as any;
-  if (!user?.id) return null;
-  return { id: String(user.id), email: String(user.email || ''), role: String(user.role || 'user') };
-});
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, status: 'ready' });
-});
-app.use('/api/ai', createAiCoreRouter());
 app.use(createOneSearchRouter({ getSessionUser, isBossUser }));
 app.get('/api/environment/weather', handleEnvironmentWeatherRoute);
-app.get('/api/environment/weather/search', handleWeatherSearchRoute);
-app.get('/api/weather/search', handleWeatherSearchRoute);
 app.get('/api/fonts/reader.css', handleReaderFontsCssRoute);
 app.get('/api/fonts/asset', handleReaderFontAssetRoute);
 app.use(
@@ -6046,27 +5904,6 @@ async function buildTextResearchContext(
     return empty;
   }
 }
-
-app.post('/api/ai/hub-stream', async (req, res) => {
-  const authUser = getAuthUser(req);
-  const subjectKey = resolveAiMemoryOwnerId(
-    authUser?.id,
-    typeof req.body?.profileKey === 'string' ? req.body.profileKey : undefined,
-    extractMemoryToken(req),
-  );
-  return handleAIHubStream(req, res, store, { subjectKey });
-});
-
-app.get('/api/ai/generated-images/:fileName', (req, res) => {
-  const safePath = resolveSafeGeneratedImagePath(req.params.fileName || '');
-  if (!safePath || !fs.existsSync(safePath) || !fs.statSync(safePath).isFile()) {
-    return res.status(404).json({ success: false, error: 'Image not found' });
-  }
-  res.setHeader('Cache-Control', 'public, max-age=86400');
-  return res.sendFile(safePath);
-});
-
-mountTokenRefineryRoutes(app, { verifyMutationOrigin });
 
 app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   const {
@@ -7430,40 +7267,18 @@ Allowed actions:
   return res.json({ success: true, action: { type: 'none' } });
 });
 
-app.get(['/api/ai/dialects', '/api/one-ai/dialects'], (_req, res) => {
-  res.json({ success: true, profiles: DIALECT_PROFILES });
-});
-
 app.post(['/api/ai/translate', '/api/one-ai/translate'], async (req, res) => {
-  const { text, targetLang = 'English', sourceLang = 'auto', dialectProfile, register, context, explanationLang } = req.body || {};
-  if (!text || !String(text).trim()) return res.status(400).json({ success: false, error: 'Text required' });
-  const tr = await translateStructured({
-    text: String(text),
-    targetLang: String(targetLang),
-    sourceLang: typeof sourceLang === 'string' ? sourceLang : 'auto',
-    dialectProfile: typeof dialectProfile === 'string' ? dialectProfile : undefined,
-    register: normalizeRegister(register),
-    contextMessages: Array.isArray(context) ? context : undefined,
-    explanationLang: explanationLang === 'en' || explanationLang === 'ar' ? explanationLang : 'zh',
-  });
-  if (tr.success) {
-    res.json({
-      success: true,
-      translation: tr.translation,
-      detectedSourceLang: tr.detectedSourceLang,
-      detectedDialect: tr.detectedDialect || '',
-      standardEquivalent: tr.standardEquivalent || '',
-      dialectVariant: tr.dialectVariant || '',
-      phonetic: tr.phonetic || '',
-      nuanceNote: tr.nuanceNote || '',
-      registerUsed: tr.registerUsed,
-    });
+  const { text, targetLang = 'English' } = req.body;
+  if (!text) return res.status(400).json({ success: false, error: 'Text required' });
+
+  const prompt = `Translate the following text to ${targetLang}. Return ONLY the direct natural translation:\n"${text}"`;
+  const result = await aiGateway.generateContent(aiGateway.getChatModelId(), prompt, undefined, undefined, undefined, undefined, { mode: 'translate' });
+
+  if (result.success) {
+    res.json({ success: true, translation: result.content.trim() });
   } else {
-    res.status(tr.code === 'unconfigured' ? 503 : 502).json({
-      success: false,
-      code: tr.code || 'upstream_error',
-      error: 'ONE AI 翻译这会儿没出来，你再点一次试试。',
-    });
+    // 身份锁/保密锁：不把底层错误原文露给用户，只回 ONE AI 口径提示
+    res.json({ success: false, error: 'ONE AI 翻译这会儿没出来，你再点一次试试。' });
   }
 });
 
@@ -9169,227 +8984,15 @@ app.post('/api/ai/voice-turn', async (req, res) => {
   }
 });
 
-// ONE Reader low-latency TTS: Neural-First direct MP3 / PCM stream for sub-300ms reaction speed.
-app.post('/api/ai/tts/stream', async (req, res) => {
-  const {
-    text,
-    voiceName,
-    voiceGender,
-    emotion,
-    module: speechModule = 'library',
-    lang = 'zh',
-    locale,
-  } = req.body || {};
-  const TTS_LOCALE_ALLOWLIST = new Set(['ar-SA', 'en-US', 'en-GB', 'fr-FR', 'fr-CA', 'es-ES', 'es-MX', 'ja-JP', 'ko-KR', 'ru-RU', 'de-DE', 'de-AT', 'it-IT', 'zh-CN', 'zh-TW']);
-  const safeLocale = typeof locale === 'string' && TTS_LOCALE_ALLOWLIST.has(locale) ? locale : '';
-  const cleanText = typeof text === 'string' ? stripAiControlTags(text).reply.trim().slice(0, 600) : '';
-  if (!cleanText) return res.status(400).json({ success: false, error: 'text is required' });
-
-  const normalizedMod = typeof speechModule === 'string' ? speechModule : 'library';
-  const normalizedLang = typeof lang === 'string' ? lang : 'zh';
-  const normalizedGender =
-    voiceGender === 'male' || voiceGender === 'female' || voiceGender === 'auto'
-      ? voiceGender
-      : 'auto';
-
-  const expressiveSpec = buildExpressiveTtsStyle({
-    module: normalizedMod,
-    emotion: typeof emotion === 'string' ? emotion : undefined,
-    lang: normalizedLang,
-    locale: safeLocale || undefined,
-  });
-  const safeVoice: ExpressiveVoiceName = ALLOWED_EXPRESSIVE_VOICES.has(String(voiceName || '') as ExpressiveVoiceName)
-    ? (String(voiceName) as ExpressiveVoiceName)
-    : expressiveSpec.voiceName;
-
-  const controller = new AbortController();
-  const abortOnDisconnect = () => {
-    if (!res.writableEnded) controller.abort();
-  };
-  res.on('close', abortOnDisconnect);
-  req.on('aborted', abortOnDisconnect);
-
-  res.status(200);
-  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.setHeader('Vary', 'Accept-Encoding');
-  res.flushHeaders();
-
-  const writeFrame = (frame: Record<string, unknown>): Promise<void> => {
-    if (controller.signal.aborted || res.writableEnded) return Promise.resolve();
-    const line = JSON.stringify(frame) + '\n';
-    if (res.write(line)) return Promise.resolve();
-    return new Promise((resolve) => {
-      const cleanup = () => {
-        res.off('drain', onDrain);
-        controller.signal.removeEventListener('abort', cleanup);
-        resolve();
-      };
-      const onDrain = () => cleanup();
-      res.once('drain', onDrain);
-      controller.signal.addEventListener('abort', cleanup, { once: true });
-    });
-  };
-
-  const startedAt = Date.now();
-  let chunksSent = 0;
-  let model = 'unavailable';
-  let provider = 'Neural Gentle Voice';
-  let voice: string = safeVoice;
-
-  try {
-    // 1. Library read-aloud fast lane: Neural-First direct MP3 stream (~260ms cold, <3ms cached, zero ffmpeg stall)
-    if (normalizedMod === 'library' && !controller.signal.aborted) {
-      const gentleResult = await streamGentleSpeechPcm({
-        text: cleanText,
-        lang: normalizedLang,
-        locale: safeLocale || undefined,
-        voiceGender: normalizedGender,
-        voiceName: typeof voiceName === 'string' ? voiceName : undefined,
-        signal: controller.signal,
-        onMp3: async (data, mimeType) => {
-          chunksSent += 1;
-          await writeFrame({ type: 'audio_mp3', data, mimeType });
-        },
-        onChunk: async (data) => {
-          chunksSent += 1;
-          await writeFrame({ type: 'audio', data });
-        },
-      });
-      if (gentleResult.chunksSent > 0) {
-        provider = gentleResult.provider;
-        model = gentleResult.model;
-        voice = gentleResult.voice;
-        recordBossModuleAiEvent('voice', {
-          provider,
-          model,
-          voice,
-          latencyMs: Date.now() - startedAt,
-          status: 'ok',
-        });
-      }
-    }
-
-    // 2. Open-source Piper TTS (only when VPS URL is configured)
-    if (chunksSent === 0 && !controller.signal.aborted && isOneAiSwitchOn('ONE_OPENSOURCE_TTS') && opensourceTtsLocaleOk(safeLocale)) {
-      const osLang = detectOpensourceTtsLang(cleanText, normalizedLang);
-      const vpsCfg = store.vpsAgentConfig();
-      if (osLang && vpsCfg.url) {
-        let pendingWrites = Promise.resolve();
-        const osResult = await streamOpensourceTtsPcm({
-          text: cleanText,
-          lang: osLang,
-          locale: safeLocale || undefined,
-          vpsAgentUrl: vpsCfg.url,
-          secret: vpsCfg.secret,
-          signal: controller.signal,
-          onChunk: (data) => {
-            chunksSent += 1;
-            pendingWrites = pendingWrites.then(() => writeFrame({ type: 'audio', data }));
-          },
-        });
-        await pendingWrites;
-        if (osResult.chunksSent > 0) {
-          provider = 'Piper OpenSource TTS';
-          model = 'piper-tts';
-          voice = osResult.voice;
-          recordBossModuleAiEvent('voice', {
-            provider,
-            model,
-            voice,
-            latencyMs: Date.now() - startedAt,
-            status: 'ok',
-          });
-        }
-      }
-    }
-
-    // 3. Gemini streaming fallback for non-library modules or if Neural-First had no chunks
-    if (chunksSent === 0 && !controller.signal.aborted) {
-      const geminiResult = await streamTtsPcmChunks({
-        text: cleanText,
-        lang: normalizedLang,
-        voiceName: safeVoice,
-        accentLocale: safeLocale || undefined,
-        styleInstruction: expressiveSpec.styleInstruction,
-        ttsModels: expressiveSpec.ttsModels,
-        signal: controller.signal,
-        onChunk: async (data) => {
-          chunksSent += 1;
-          await writeFrame({ type: 'audio', data });
-        },
-      });
-      model = geminiResult.model;
-      if (geminiResult.chunksSent > 0) {
-        provider = 'Gemini 3.8 Expressive TTS';
-        recordBossModuleAiEvent('voice', {
-          provider,
-          model,
-          voice: safeVoice,
-          latencyMs: Date.now() - startedAt,
-          status: 'ok',
-        });
-      }
-    }
-
-    // 4. Final gentle neural rescue if non-library Gemini failed
-    if (chunksSent === 0 && normalizedMod !== 'library' && !controller.signal.aborted) {
-      const gentleRescue = await streamGentleSpeechPcm({
-        text: cleanText,
-        lang: normalizedLang,
-        locale: safeLocale || undefined,
-        voiceGender: normalizedGender,
-        voiceName: typeof voiceName === 'string' ? voiceName : undefined,
-        signal: controller.signal,
-        onMp3: async (data, mimeType) => {
-          chunksSent += 1;
-          await writeFrame({ type: 'audio_mp3', data, mimeType });
-        },
-        onChunk: async (data) => {
-          chunksSent += 1;
-          await writeFrame({ type: 'audio', data });
-        },
-      });
-      if (gentleRescue.chunksSent > 0) {
-        provider = gentleRescue.provider;
-        model = gentleRescue.model;
-        voice = gentleRescue.voice;
-      }
-    }
-
-    if (!controller.signal.aborted && !res.writableEnded) {
-      await writeFrame(chunksSent > 0
-        ? { type: 'done', chunksSent, model, voice }
-        : { type: 'error', error: 'TTS stream unavailable' });
-      if (!res.writableEnded) res.end();
-    }
-  } catch (err: any) {
-    if (!controller.signal.aborted && !res.writableEnded) {
-      await writeFrame(chunksSent > 0
-        ? { type: 'done', chunksSent, model, voice }
-        : { type: 'error', error: String(err?.message || 'TTS stream failed').slice(0, 180) });
-      if (!res.writableEnded) res.end();
-    }
-  } finally {
-    res.off('close', abortOnDisconnect);
-    req.off('aborted', abortOnDisconnect);
-  }
-});
-
 app.post('/api/ai/tts', async (req, res) => {
-  const { text, voiceName, voiceGender, emotion, module: speechModule = 'general', lang = 'zh', locale } = req.body || {};
+  const { text, voiceName, emotion, module: speechModule = 'general', lang = 'zh', locale } = req.body || {};
   // 发音变体（语言中心英式/美式等）：只接受白名单 locale，防止任意值透传
-  const TTS_LOCALE_ALLOWLIST = new Set(['ar-SA', 'en-US', 'en-GB', 'fr-FR', 'fr-CA', 'es-ES', 'es-MX', 'ja-JP', 'ko-KR', 'ru-RU', 'de-DE', 'de-AT', 'it-IT', 'zh-CN', 'zh-TW']);
+  const TTS_LOCALE_ALLOWLIST = new Set(['ar-SA', 'ar-EG', 'ar-LB', 'en-US', 'en-GB', 'fr-FR', 'fr-CA', 'es-ES', 'es-MX', 'ja-JP', 'ko-KR', 'ru-RU', 'de-DE', 'de-AT', 'it-IT', 'zh-CN', 'zh-TW']);
   const safeLocale = typeof locale === 'string' && TTS_LOCALE_ALLOWLIST.has(locale) ? locale : '';
   const cleanText = typeof text === 'string' ? stripAiControlTags(text).reply.trim().slice(0, 600) : '';
   if (!cleanText) {
     return res.status(400).json({ success: false, error: 'text is required' });
   }
-  const normalizedGender =
-    voiceGender === 'male' || voiceGender === 'female' || voiceGender === 'auto'
-      ? voiceGender
-      : 'auto';
   // TTS 磁盘缓存（2026-12-04 免费提速②）：只缓存短文本（词表/字母/例句），
   // 长对话回复不落盘；内存缓存行为不变，磁盘层在内存未命中时兜底、合成成功后回写。
   const ttsDiskCacheable = cleanText.length <= TTS_DISK_CACHE_MAX_TEXT_LEN;
@@ -9448,41 +9051,6 @@ app.post('/api/ai/tts', async (req, res) => {
       // Fish 失败则继续走 Gemini
     }
   }
-  // Library fast path: Neural-First gentle voices (~260ms cold, <3ms cached)
-  if (String(speechModule || '') === 'library' && !hasExplicitLanguageVoice) {
-    const gentleStartedAt = Date.now();
-    try {
-      const gentle = await synthesizeGentleSpeechAudio({
-        text: cleanText,
-        lang: typeof lang === 'string' ? lang : 'zh',
-        locale: safeLocale || undefined,
-        voiceGender: normalizedGender,
-        voiceName: typeof voiceName === 'string' ? voiceName : undefined,
-      });
-      if (gentle) {
-        recordBossModuleAiEvent('voice', {
-          provider: gentle.provider,
-          model: gentle.model,
-          voice: gentle.voiceName,
-          latencyMs: Date.now() - gentleStartedAt,
-          status: 'ok',
-        });
-        return res.json({
-          success: true,
-          mimeType: gentle.mimeType,
-          model: gentle.model,
-          voiceName: gentle.voiceName,
-          resolvedGender: gentle.resolvedGender,
-          audioBase64: gentle.audioBase64,
-          cached: gentle.cached,
-          ...timingsFor(undefined),
-        });
-      }
-    } catch {
-      // Fall through to Piper / Gemini below
-    }
-  }
-
   // 开源像真人声音（Piper，2026-12-01 Boss 拍板「接入吧，要像真人」，阿语用他点名的
   // Piper kareem；「全站只用谷歌声音」规矩已由 Boss 本人于 2026-12-01 撤掉）：
   // 阿/中/英优先走 VPS Piper 小服务（one-piper-tts :8792），失败/超时自动回落下面
@@ -9650,15 +9218,7 @@ app.post('/api/ai/tts', async (req, res) => {
           },
         });
       } catch (metaErr: any) {
-        // Retry without speechMetadata only for an explicit metadata compatibility
-        // error. Network, timeout, quota, and model failures must not repeat the
-        // same full synthesis call; let the outer loop move to the configured
-        // fallback model instead.
-        const metadataErrorText = String(metaErr?.message || metaErr);
-        const isMetadataCompatibilityError =
-          /speechMetadata/i.test(metadataErrorText) &&
-          /(unknown|unrecognized|unsupported|not supported|cannot find|invalid field|unexpected field|not allowed)/i.test(metadataErrorText);
-        if (!isMetadataCompatibilityError) throw metaErr;
+        // Fallback smoothly without speechMetadata if rejected by endpoint/tier
         response = await ai.models.generateContent({
           model: ttsModel,
           contents: [{ role: 'user', parts: [{ text: cleanText }] }],
@@ -9699,6 +9259,7 @@ app.post('/api/ai/tts', async (req, res) => {
         mimeType: 'audio/wav',
         model: ttsModel,
         voiceName: safeVoice,
+        engineUsed: 'gemini',
         audioBase64,
         ...timingsFor(wavBuffer),
       });
@@ -9707,35 +9268,49 @@ app.post('/api/ai/tts', async (req, res) => {
     }
   }
 
-  // Final ultra-fast gentle fallback if Gemini TTS is slow/unavailable
+  // L2 零故障备援：当主引擎 Gemini 不可用/超时/限流时，自动尝试 VPS Piper 开源本地人声（阿/中/英），避免书库与阅读器静音断读
   try {
-    const gentleFallback = await synthesizeGentleSpeechAudio({
-      text: cleanText,
-      lang: typeof lang === 'string' ? lang : 'zh',
-      locale: safeLocale || undefined,
-      voiceGender: normalizedGender,
-      voiceName: typeof voiceName === 'string' ? voiceName : undefined,
-    });
-    if (gentleFallback) {
-      recordBossModuleAiEvent('voice', {
-        provider: gentleFallback.provider,
-        model: gentleFallback.model,
-        voice: gentleFallback.voiceName,
-        latencyMs: Date.now() - ttsStartedAt,
-        status: 'fallback',
+    const osLangFb = detectOpensourceTtsLang(cleanText, lang);
+    if (osLangFb && opensourceTtsLocaleOk(safeLocale)) {
+      const vpsCfgFb = store.vpsAgentConfig();
+      const osFb = await synthesizeOpensourceTts({
+        text: cleanText,
+        lang: osLangFb,
+        locale: safeLocale || undefined,
+        vpsAgentUrl: vpsCfgFb.url,
+        secret: vpsCfgFb.secret,
       });
-      return res.json({
-        success: true,
-        mimeType: gentleFallback.mimeType,
-        model: gentleFallback.model,
-        voiceName: gentleFallback.voiceName,
-        resolvedGender: gentleFallback.resolvedGender,
-        audioBase64: gentleFallback.audioBase64,
-        cached: gentleFallback.cached,
-        ...timingsFor(undefined),
-      });
+      if (osFb) {
+        const wavBuffer = normalizeTtsAudioToSteadyWav(osFb.wav, 24000, 1);
+        const audioBase64 = wavBuffer.toString('base64');
+        const osCacheKey = `piper:${osLangFb}:${safeLocale}:${cleanText}`;
+        if (geminiTtsWavCache.size >= 96) {
+          const oldest = geminiTtsWavCache.keys().next().value;
+          if (oldest) geminiTtsWavCache.delete(oldest);
+        }
+        geminiTtsWavCache.set(osCacheKey, { audioBase64, model: 'piper-tts', voice: osFb.voice });
+        if (ttsDiskCacheable) setTtsDiskCache(osCacheKey, { audioBase64, model: 'piper-tts', voice: osFb.voice });
+        recordBossModuleAiEvent('voice', {
+          provider: 'Piper OpenSource TTS',
+          model: 'piper-tts',
+          voice: osFb.voice,
+          latencyMs: osFb.latencyMs,
+          status: 'fallback',
+        });
+        return res.json({
+          success: true,
+          mimeType: 'audio/wav',
+          model: 'piper-tts',
+          voiceName: osFb.voice,
+          engineUsed: 'piper',
+          audioBase64,
+          ...timingsFor(wavBuffer),
+        });
+      }
     }
-  } catch {}
+  } catch {
+    // 备援失败则交由下层错误返回与前端 L3/L4 兜底处理
+  }
 
   recordBossModuleAiEvent('voice', {
     provider: 'Gemini 3.8 Expressive TTS',
@@ -10294,7 +9869,8 @@ app.get('/api/ai/files/:name', (req, res) => {
 
 app.get('/api/ai/tts', async (req, res) => {
   const rawText = typeof req.query.text === 'string' ? req.query.text.trim() : '';
-  const langParam = req.query.lang === 'en' ? 'en' : 'zh';
+  const rawLang = String(req.query.lang || 'zh').toLowerCase();
+  const langParam: 'ar' | 'en' | 'zh' = rawLang.startsWith('ar') ? 'ar' : rawLang.startsWith('en') ? 'en' : 'zh';
   const spdNum = Math.max(3, Math.min(6, Number(req.query.spd) || 5));
   if (!rawText) return res.status(400).json({ success: false, error: 'text required' });
 
@@ -10313,9 +9889,10 @@ app.get('/api/ai/tts', async (req, res) => {
     return res.send(cached);
   }
 
-  // 用户定版（2026-11-27）：全站声音只用谷歌声音，Fish 克隆音与百度/有道机械音停用
+  // 三语谷歌神经代理兜底（修复阿拉伯语误走中文声音）
+  const tlCode = langParam === 'ar' ? 'ar' : langParam === 'en' ? 'en' : 'zh-CN';
   const providers = [
-    `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=${langParam === 'zh' ? 'zh-CN' : 'en'}&client=tw-ob&ttsspeed=1`,
+    `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=${tlCode}&client=tw-ob&ttsspeed=1`,
   ];
 
   for (const url of providers) {
@@ -10877,113 +10454,10 @@ app.post('/api/music/crawl', async (req, res) => {
 // -------------------------------------------------------------
 
 // Provider registry is read-only; enable/disable settings are applied from server environment.
-
-// 读者界面隐藏来源（Boss 2026-12-14）：接口只回 ONE 书库，来源只留服务端内部记录。
-const liveBookTokens = new Map<string, any>();
-function publicBookRecord(r: any): any {
-  const token = publicBookToken(r.id || `${r.source}:${r.externalId}`);
-  liveBookTokens.set(token, r);
-  if (liveBookTokens.size > 5000) { const k = liveBookTokens.keys().next().value; if (k) liveBookTokens.delete(k); }
-  const cover = typeof r.coverImage === 'string' && r.coverImage.startsWith('http')
-    ? `/api/library/cover-proxy?u=${encodeURIComponent(r.coverImage)}` : r.coverImage;
-  const inSiteReadable = Boolean(
-    r.canImport ||
-    ['qurangallery', 'shamela', 'turath', 'islamhouse', 'waqfeya', 'aco', 'one', 'gutenberg', 'standardebooks', 'hindawi', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'].includes(String(r.source || '')) ||
-    r.pdfUrl || r.textUrl || r.epubUrl
-  );
-  const safeOfficial = typeof r.sourceUrl === 'string' && r.sourceUrl.startsWith('https://') ? r.sourceUrl : '';
-  return {
-    id: token, externalId: token, source: String(r.source || 'one'),
-    sourceName: '',
-    sourceUrl: safeOfficial, officialUrl: safeOfficial,
-    title: r.title, author: r.author || '', language: r.language || '', year: r.year, publisher: r.publisher,
-    description: r.description || '', coverImage: cover, category: r.category,
-    pdfUrl: typeof r.pdfUrl === 'string' && r.pdfUrl.startsWith('/') ? r.pdfUrl : undefined,
-    pageCount: typeof r.pageCount === 'number' && r.pageCount > 0 ? r.pageCount : undefined,
-    isCompleteBook: Boolean(r.isCompleteBook || (typeof r.pageCount === 'number' && r.pageCount >= 150)),
-    format: r.pdfUrl || r.source === 'waqfeya' || r.source === 'aco' || r.source === 'one' ? 'PDF' : r.epubUrl ? 'EPUB' : 'TEXT',
-    rights: r.rights, rightsNote: '', canImport: inSiteReadable, inSiteReadable,
-  };
-}
-app.get('/api/library/cover-proxy', async (req, res) => {
-  const raw = typeof req.query.u === 'string' ? req.query.u : '';
-  let url: URL;
-  try { url = new URL(raw); } catch { return res.status(400).end(); }
-  const host = url.hostname.toLowerCase();
-  const allowed = ['gutenberg.org','openlibrary.org','hindawi.org','standardebooks.org','wikimedia.org','wikisource.org','googleusercontent.com','books.google.com','nyu.edu','shamela.ws','qurangallery.com','turath.io','islamhouse.com','waqfeya.net','archive.org','alwaraq.net','islamweb.net','noor-book.com','qdl.qa','ctext.org','shuge.org','doabooks.org','oapen.org'];
-  if (url.protocol !== 'https:' || !allowed.some(d => host === d || host.endsWith(`.${d}`))) return res.status(403).end();
-  try {
-    const upstream = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'EARTH-ONE-Library/1.0' } });
-    const type = upstream.headers.get('content-type') || '';
-    if (!upstream.ok || !type.startsWith('image/')) return res.status(502).end();
-    res.setHeader('Content-Type', type);
-    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
-    res.send(Buffer.from(await upstream.arrayBuffer()));
-  } catch { return res.status(502).end(); }
+app.get('/api/library/connectors', (_req, res) => {
+  const sources = libraryConnectors.map(connector => connector.getSourceInformation()).flatMap(result => result.status === 'ok' && result.data ? [result.data] : []);
+  res.json({ success: true, sources });
 });
-
-app.get('/api/library/connectors', (_req, res) => { res.json({ success: true, sources: [] }); });
-
-app.get('/api/library/booklists', (_req, res) => {
-  res.json({ success: true, booklists: store.getBooklists() });
-});
-
-app.post('/api/library/booklists', (req, res) => {
-  const user = requireSessionUser(req, res);
-  if (!user) return;
-  const { title, description, languageScope, initialEntry } = req.body || {};
-  if (typeof title !== 'string' || !title.trim()) {
-    return res.status(400).json({ success: false, error: 'Booklist title is required' });
-  }
-  const booklist = store.createBooklist(user.id, user.displayName || user.username, {
-    title,
-    description: typeof description === 'string' ? description : '',
-    languageScope: ['all', 'ar', 'zh', 'en', 'multilingual'].includes(languageScope) ? languageScope : 'multilingual',
-    initialEntry: initialEntry && typeof initialEntry.title === 'string' ? initialEntry : undefined
-  });
-  res.json({ success: true, booklist });
-});
-
-app.post('/api/library/booklists/:id/items', (req, res) => {
-  const user = requireSessionUser(req, res);
-  if (!user) return;
-  const entry = req.body;
-  if (!entry || typeof entry.title !== 'string' || !entry.title.trim()) {
-    return res.status(400).json({ success: false, error: 'Book title is required' });
-  }
-  const updated = store.addBooklistEntry(req.params.id, user.id, {
-    title: entry.title,
-    author: String(entry.author || 'Unknown Author'),
-    language: typeof entry.language === 'string' ? entry.language : undefined,
-    year: typeof entry.year === 'string' ? entry.year : undefined,
-    coverImage: typeof entry.coverImage === 'string' ? entry.coverImage : undefined,
-    source: typeof entry.source === 'string' ? entry.source : undefined,
-    sourceUrl: typeof entry.sourceUrl === 'string' ? entry.sourceUrl : undefined,
-    bookId: typeof entry.bookId === 'string' ? entry.bookId : undefined,
-    externalId: typeof entry.externalId === 'string' ? entry.externalId : undefined,
-    formatHint: typeof entry.formatHint === 'string' ? entry.formatHint : undefined,
-    note: typeof entry.note === 'string' ? entry.note : undefined
-  });
-  if (!updated) return res.status(404).json({ success: false, error: 'Booklist not found or unauthorized' });
-  res.json({ success: true, booklist: updated });
-});
-
-app.delete('/api/library/booklists/:id/items/:entryId', (req, res) => {
-  const user = requireSessionUser(req, res);
-  if (!user) return;
-  const updated = store.removeBooklistEntry(req.params.id, req.params.entryId, user.id);
-  if (!updated) return res.status(404).json({ success: false, error: 'Booklist entry not found or unauthorized' });
-  res.json({ success: true, booklist: updated });
-});
-
-app.delete('/api/library/booklists/:id', (req, res) => {
-  const user = requireSessionUser(req, res);
-  if (!user) return;
-  const deleted = store.deleteBooklist(req.params.id, user.id);
-  if (!deleted) return res.status(404).json({ success: false, error: 'Booklist not found or cannot be deleted' });
-  res.json({ success: true });
-});
-
 
 // Search enabled sources in parallel; metadata-only records remain externally linked.
 // 2026-12-11 外部书源搜索对游客开放：只读元数据搜索，不含私书；按 IP 轻量防刷（30 次/分钟）。
@@ -10999,7 +10473,7 @@ app.get('/api/library/search', async (req, res) => {
   }
   if (q.trim().length > 200) return res.status(400).json({ success: false, error: 'Search query must be 200 characters or fewer' });
   try {
-    const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'];
+    const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'doab', 'oapen', 'gutendex', 'gallica'];
     let selectedSources: LibrarySource[] | undefined;
     const sourceParam = req.query.sources ?? req.query.source;
     if (typeof sourceParam === 'string' && sourceParam.trim()) {
@@ -11011,183 +10485,22 @@ app.get('/api/library/search', async (req, res) => {
     }
     const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 8;
     const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(10, Math.floor(rawLimit))) : 8;
-    const defaultSearchSources: LibrarySource[] = ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','gutenberg','standardebooks','hindawi','openlibrary','ctext','shuge','doab','gutendex', ...(process.env.QAF_AI_API_KEY?.trim() ? ['qaf' as LibrarySource] : [])];
-    const result = await searchLibrary(q.trim(), { sources: (selectedSources || defaultSearchSources).filter(s => s !== 'archive' && s !== 'wikisource' && s !== 'ar_wikisource') as LibrarySource[], limit, timeoutMs: 7000 });
-    const cleanResults = result.results.filter(r => r.source !== 'archive' && r.source !== 'wikisource' && r.source !== 'ar_wikisource' && !isJunkBook(r.title, r.author, r.source, r.description) && (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','gutendex','unpaywall'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl));
-    try { absorbExternalRecords(cleanResults); } catch { /* 入库失败不挡搜索 */ }
-    res.json({ success: true, query: q.trim(), results: cleanResults.map(publicBookRecord), facets: buildLibraryFacets(cleanResults) });
+    const result = await searchLibrary(q.trim(), { sources: selectedSources, limit });
+    const formatFilter = typeof req.query.format === 'string' ? req.query.format.trim().toLowerCase() : 'all';
+    const filteredResults = formatFilter === 'readable'
+      ? result.results.filter((r) => r.canImport || Boolean(r.providerFullTextUrl || r.epubUrl || r.pdfUrl || r.textUrl))
+      : formatFilter === 'epub'
+        ? result.results.filter((r) => Boolean(r.epubUrl) || r.primaryFormat === 'epub')
+        : formatFilter === 'pdf'
+          ? result.results.filter((r) => Boolean(r.pdfUrl) || r.primaryFormat === 'pdf')
+          : formatFilter === 'text'
+            ? result.results.filter((r) => Boolean(r.textUrl) || r.primaryFormat === 'text')
+            : result.results;
+    res.json({ success: true, query: q.trim(), results: filteredResults, sources: result.sources, facets: buildLibraryFacets(filteredResults) });
   } catch (err: any) {
     console.error('Library connector search failed:', err);
     res.status(502).json({ success: false, error: 'Library search failed; retry later.' });
   }
-});
-
-// 全部书籍轮换（Boss 2026-12-14）：每 5 分钟换一组，中文+阿文+英文组合。
-// 服务端缓存轮换池 6 小时，页面只取当前组，不狂打外部接口。
-let rotatingPoolCache: { at: number; zh: ExternalLibraryRecord[]; ar: ExternalLibraryRecord[]; en: ExternalLibraryRecord[] } | null = null;
-let rotatingPoolInflight: Promise<void> | null = null;
-async function refreshRotatingPool(): Promise<void> {
-  if (rotatingPoolInflight) return rotatingPoolInflight;
-  rotatingPoolInflight = (async () => {
-    const pick = (records: ExternalLibraryRecord[]) => {
-      const seen = new Set<string>();
-      return records
-        .filter(r => r.title && r.title.trim().length > 1 && !seen.has(r.id) && seen.add(r.id))
-        .sort((a, b) => Number(Boolean(b.coverImage)) - Number(Boolean(a.coverImage)) || Number(b.canImport) - Number(a.canImport))
-        .slice(0, 60);
-    };
-    const [zh1, zh2, ar1, ar2, en1, en2] = await Promise.all([
-      searchLibrary('文学', { sources: ['wikisource', 'openlibrary'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('历史', { sources: ['wikisource'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('الأدب', { sources: ['hindawi', 'ar_wikisource'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('التاريخ', { sources: ['hindawi', 'turath'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('classic literature', { sources: ['gutenberg', 'standardebooks'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('philosophy', { sources: ['gutenberg', 'standardebooks', 'openlibrary'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-    ]);
-    const next = {
-      at: Date.now(),
-      zh: pick([...zh1.results, ...zh2.results]),
-      ar: pick([...ar1.results, ...ar2.results]),
-      en: pick([...en1.results, ...en2.results]),
-    };
-    if (next.zh.length + next.ar.length + next.en.length > 0) rotatingPoolCache = next;
-  })().finally(() => { rotatingPoolInflight = null; });
-  return rotatingPoolInflight;
-}
-app.get('/api/library/rotating-books', async (_req, res) => {
-  try {
-    if (!rotatingPoolCache || Date.now() - rotatingPoolCache.at > 6 * 60 * 60 * 1000) {
-      await refreshRotatingPool();
-    }
-    const pool = rotatingPoolCache || { at: 0, zh: [], ar: [], en: [] };
-    const slot = Math.floor(Date.now() / (5 * 60 * 1000));
-    const take = (list: ExternalLibraryRecord[], n: number, offset: number) => {
-      if (!list.length) return [];
-      const start = (slot * n + offset) % list.length;
-      return Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(start + i) % list.length]);
-    };
-    const resourceGroup = rotatingResourceGroup(slot).map(withCover);
-    const group = resourceGroup.length >= 6 ? resourceGroup : [...take(pool.zh, 3, 0), ...take(pool.ar, 3, 1), ...take(pool.en, 2, 2)];
-    res.json({ success: true, slot, nextAt: (slot + 1) * 5 * 60 * 1000, resourceCounts: resourceCounts(), books: group.map(publicBookRecord) });
-  } catch (err: any) {
-    res.status(502).json({ success: false, error: 'Rotating books unavailable', books: [] });
-  }
-});
-
-// ONE 自有资源库：站内搜索 + 状态 + Shamela 站内读（官方无钥匙 MCP）
-// 分片存放的大 PDF（圣学复苏第四卷）：拼回完整文件站内读/下载
-app.get('/books/shengxue-fusu-4.pdf', (_req, res) => {
-  try {
-    const parts = [1, 2].map(n => {
-      for (const base of [path.resolve(process.cwd(), 'dist', 'books'), path.resolve(process.cwd(), 'public', 'books')]) {
-        const file = path.join(base, `shengxue-fusu-4.pdf.part${n}.b64.txt`);
-        if (fs.existsSync(file)) return fs.readFileSync(file, 'utf-8').trim();
-      }
-      return '';
-    });
-    if (!parts[0] || !parts[1]) return res.status(404).json({ success: false, error: 'Book file not found' });
-    const buf = Buffer.from(parts.join(''), 'base64');
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Length', String(buf.byteLength));
-    res.send(buf);
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || 'Book file failed' });
-  }
-});
-app.get('/api/library/cover.svg', (req, res) => {
-  const title = typeof req.query.t === 'string' ? req.query.t : 'ONE';
-  const author = typeof req.query.a === 'string' ? req.query.a : '';
-  const lang = typeof req.query.l === 'string' ? req.query.l : 'en';
-  const category = typeof req.query.c === 'string' ? req.query.c : '';
-  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
-  res.send(coverSvg(title, author, lang, category));
-});
-app.get('/api/library/resource-status', (_req, res) => {
-  loadResourceLibrary();
-  res.json({ success: true, counts: resourceCounts(), categories: resourceCategories(), targetPerLang: 10000 });
-});
-app.get('/api/library/resource-search', (req, res) => {
-  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-  if (!q) return res.status(400).json({ success: false, error: 'Search query required' });
-  const results = searchResourceLibrary(q, 24).map(withCover).map(publicBookRecord);
-  res.json({ success: true, query: q, results, counts: resourceCounts() });
-});
-
-app.get('/api/library/home-curated', (_req, res) => {
-  loadResourceLibrary();
-  const counts = resourceCounts();
-  if ((counts.total || 0) < 36) {
-    void crawlResourceBatch().catch(() => {});
-  }
-  const slot = Math.floor(Date.now() / (5 * 60 * 1000));
-  const shelves = curatedHomeShelves(slot).map((shelf) => ({
-    id: shelf.id,
-    title: shelf.title,
-    subtitle: shelf.subtitle,
-    books: shelf.books.map(withCover).map(publicBookRecord),
-  }));
-  res.json({
-    success: true,
-    slot,
-    shelves,
-    counts,
-    categories: resourceCategories(),
-  });
-});
-
-app.get('/api/library/resource-browse', (req, res) => {
-  const category = typeof req.query.category === 'string' ? req.query.category : '全部';
-  const lang = typeof req.query.lang === 'string' ? req.query.lang : 'all';
-  const slot = Math.floor(Date.now() / (5 * 60 * 1000));
-  const books = browseResourceLibrary(category, lang, slot, 24).map(withCover).map(publicBookRecord);
-  res.json({ success: true, category, lang, books, counts: resourceCounts(), categories: resourceCategories() });
-});
-app.get('/api/library/resource-read', async (req, res) => {
-  const id = typeof req.query.id === 'string' ? req.query.id : '';
-  const book = getResourceBookByToken(id) || getResourceBook(id) || liveBookTokens.get(id);
-  if (!book) return res.status(404).json({ success: false, error: '这本书暂时读不到，稍后再试。' });
-  if (book.source === 'shamela' || book.source === 'qurangallery') {
-    try {
-      const parts = String(book.externalId || '').split(/[:/]/);
-      const page = await readShamelaPage(parts[0], book.pageId || book.metadata?.pageId || Number(parts[1]) || undefined);
-      return res.json({ success: true, title: page.title || book.title, text: page.text });
-    } catch (err: any) {
-      return res.status(502).json({ success: false, error: err?.message || 'Shamela read failed' });
-    }
-  }
-  if (book.pdfUrl && !book.pdfUrl.startsWith('/')) {
-    return res.json({ success: true, title: book.title, text: '', pdfUrl: `/api/library/pdf-proxy?token=${encodeURIComponent(id)}` });
-  }
-  if (book.pdfUrl?.startsWith('/')) return res.json({ success: true, title: book.title, text: '', pdfUrl: book.pdfUrl });
-  if (['wikisource','ar_wikisource','gutenberg','standardebooks','hindawi','turath','islamhouse','ctext'].includes(book.source)) {
-    try {
-      const connector = getLibraryConnector(book.source);
-      const full = connector ? await connector.getFullText({ id: book.externalId, pageTitle: book.pageTitle || book.externalId, language: book.language }) : null;
-      if (full?.status === 'ok' && full.data) {
-        return res.json({ success: true, title: book.title, text: full.data.chapters.map((c: any) => `${c.title}\n${c.content}`).join('\n\n').slice(0, 60000) });
-      }
-    } catch { /* fall through */ }
-  }
-  return res.json({ success: true, title: book.title, text: book.description || '', importable: book.canImport });
-});
-app.get('/api/library/pdf-proxy', async (req, res) => {
-  const token = typeof req.query.token === 'string' ? req.query.token : '';
-  const book: any = liveBookTokens.get(token) || getResourceBookByToken(token);
-  if (!book?.pdfUrl || book.source === 'archive') return res.status(404).json({ success: false, error: '这本书暂时读不到。' });
-  try {
-    const upstream = await fetch(book.pdfUrl, { signal: AbortSignal.timeout(60000), headers: { 'User-Agent': 'EARTH-ONE-Library/1.0' } });
-    if (!upstream.ok) return res.status(502).json({ success: false, error: '这本书暂时读不到。' });
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', 'inline');
-    res.send(Buffer.from(await upstream.arrayBuffer()));
-  } catch { return res.status(502).json({ success: false, error: '这本书暂时读不到。' }); }
-});
-app.post('/api/library/resource-crawl', async (req, res) => {
-  const sessionUser = requireSessionUser(req, res);
-  if (!sessionUser?.isBoss) return res.status(403).json({ success: false, error: 'Boss only' });
-  const result = await crawlResourceBatch();
-  res.json({ success: true, ...result, categories: resourceCategories() });
 });
 
 // --- Official open-access PDF import (academic sources + Hindawi + Google
@@ -11287,9 +10600,9 @@ async function ingestOfficialPdf(
   const existing = store.books.find(b => b.id === bookId);
   if (existing && existing.externalReadUrl === localUrl) {
     store.addToBookShelf(sessionUser.id, existing.id, 'reading');
-    return res.json({ success: true, book: attachUnifiedEpubMeta({ ...existing, pdfUrl: localUrl, externalReadUrl: localUrl, rightsNote: '' }), pdfImported: true, alreadyImported: true });
+    return res.json({ success: true, book: existing, pdfImported: true, alreadyImported: true });
   }
-  if (!record.pdfUrl) return res.status(422).json({ success: false, error: '这本书没有可下载的 PDF，点「站内读」。' });
+  if (!record.pdfUrl) return res.status(422).json({ success: false, error: 'This record has no official PDF link to import.' });
   let buf: Buffer;
   try {
     buf = await downloadOfficialPdfBuffer(record.pdfUrl);
@@ -11299,7 +10612,7 @@ async function ingestOfficialPdf(
   const vaultDir = path.resolve(process.cwd(), 'data', 'pdfs');
   fs.mkdirSync(vaultDir, { recursive: true });
   fs.writeFileSync(path.join(vaultDir, filename), buf);
-  const sourceLabel = (SOURCE_DISPLAY_LABELS[source] || 'ONE 书库') as any;
+  const sourceLabel: 'Project Gutenberg' | 'Internet Archive' | 'Open Library' | 'Open Access' = source === 'archive' ? 'Internet Archive' : 'Open Access';
   const book: import('./src/types/index.ts').Book = {
     id: bookId,
     title: sanitizeImportedChapterTitle(record.title || (typeof clientMeta.title === 'string' ? clientMeta.title : '') || 'Untitled', 'Untitled'),
@@ -11312,7 +10625,7 @@ async function ingestOfficialPdf(
     isbn: record.isbn?.[0],
     coverImage: record.coverImage || (typeof clientMeta.coverImage === 'string' ? clientMeta.coverImage : undefined),
     description: sanitizeImportedBookText(
-      record.description || (typeof clientMeta.description === 'string' ? clientMeta.description : '') || '',
+      record.description || (typeof clientMeta.description === 'string' ? clientMeta.description : '') || `Official open-access PDF from ${record.sourceName}.`,
       { preserveBlankLines: false }
     ),
     readProgress: 0,
@@ -11330,116 +10643,23 @@ async function ingestOfficialPdf(
   };
   const saved = store.addBook(book);
   store.addToBookShelf(sessionUser.id, saved.id, 'reading');
-  return res.json({ success: true, book: attachUnifiedEpubMeta(saved), pdfImported: true, sizeBytes: buf.byteLength });
+  return res.json({ success: true, book: saved, pdfImported: true, sizeBytes: buf.byteLength });
 }
 
 // Import only after server-side provider metadata and reuse rights are revalidated.
 app.post('/api/library/ingest', async (req, res) => {
-  // 游客免登录导入（Boss 2026-12-14）：游客进临时书架3天，登录永久。
-  const sessionUser = requireShelfUser(req, res);
+  // 每小时检查修复（图书馆深查）：导入会写全站书单，必须登录，访客不得注入公开目录。
+  const sessionUser = requireSessionUser(req, res);
   if (!sessionUser) return;
-  const tokenRecord = typeof req.body?.token === 'string'
-    ? (liveBookTokens.get(req.body.token) || getResourceBookByToken(req.body.token)) : undefined;
-  if (typeof req.body?.token === 'string' && !tokenRecord) {
-    return res.status(404).json({ success: false, error: '这本书暂时导入不了，重新搜索再试。' });
-  }
-  const mergedBody = tokenRecord ? { ...req.body, source: tokenRecord.source, externalId: tokenRecord.externalId, identifier: tokenRecord.identifier || tokenRecord.externalId, pageTitle: tokenRecord.pageTitle, doi: tokenRecord.doi, language: tokenRecord.language, textUrl: tokenRecord.textUrl, epubUrl: tokenRecord.epubUrl, title: tokenRecord.title, author: tokenRecord.author, coverImage: tokenRecord.coverImage, description: tokenRecord.description } : req.body;
-  const { textUrl, pageTitle, epubUrl, source: rawSource, title, author, coverImage, description, language, identifier, externalId } = mergedBody;
-  const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'];
+  const { textUrl, pageTitle, epubUrl, source: rawSource, title, author, coverImage, description, language, identifier, externalId } = req.body;
+  const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'doab', 'oapen', 'gutendex', 'gallica'];
   if (typeof rawSource !== 'string' || !knownSources.includes(rawSource as LibrarySource)) {
-    return res.status(400).json({ success: false, error: '这本书暂时导入不了，重新搜索再试。' });
+    return res.status(400).json({ success: false, error: 'A supported source is required' });
   }
-  if (rawSource === 'archive') return res.status(403).json({ success: false, error: '这本书暂时不能在站内读。' });
   const source = rawSource as LibrarySource;
-  if ((rawSource as string) !== 'one' && !isLibraryConnectorEnabled(source)) return res.status(503).json({ success: false, error: '这本书暂时导入不了。' });
-  if ((rawSource as string) === 'one' && tokenRecord?.pdfUrl && String(tokenRecord.pdfUrl).startsWith('/books/')) {
-    const bookId = `one_${createHash('sha256').update(String(tokenRecord.externalId || tokenRecord.id)).digest('hex').slice(0, 24)}`;
-    const book: import('./src/types/index.ts').Book = {
-      id: bookId,
-      title: sanitizeImportedChapterTitle(tokenRecord.title || title || 'ONE 典藏', 'ONE 典藏'),
-      author: tokenRecord.author || author || '',
-      category: 'philosophy',
-      language: tokenRecord.language || language || 'zh',
-      source: 'ONE 典藏',
-      coverImage: tokenRecord.coverImage || coverImage,
-      description: tokenRecord.description || description || '',
-      readProgress: 0,
-      chapters: [],
-      pdfUrl: tokenRecord.pdfUrl,
-      externalReadUrl: tokenRecord.pdfUrl,
-      rightsClassification: 'OPEN_ACCESS',
-      textAvailability: 'full_text',
-      formatType: 'pdf',
-      copyrightStatus: 'open_access',
-    } as any;
-    const saved = store.addBook(book);
-    store.addToBookShelf(sessionUser.id, saved.id, 'reading');
-    return res.json({ success: true, book: saved });
-  }
-  if (source === 'shamela' || source === 'qurangallery') {
-    // 沙米拉典籍直连站内阅读器：优先通过 QuranGallery Shamela MCP 拉取多页完整章节，降级 mcp.shamela.ws。
-    try {
-      const parts = String(externalId || identifier || '').split(/[:/]/);
-      const bookId = `shamela_${createHash('sha256').update(String(parts[0])).digest('hex').slice(0, 24)}`;
-      const existingShamela = store.books.find((b) => b.id === bookId);
-      if (existingShamela) {
-        const hydrated = existingShamela;
-        if (Array.isArray(hydrated.chapters) && hydrated.chapters.length > 0) {
-          store.addToBookShelf(sessionUser.id, hydrated.id, 'reading');
-          return res.json({ success: true, book: hydrated, alreadyImported: true });
-        }
-      }
-      const startPage = Number(parts[1]) || 1;
-      const readRes = await readShamelaBookChapters(parts[0], startPage, 20);
-      if (!readRes.chapters.length && !readRes.text) {
-        return res.status(502).json({ success: false, error: '这本书暂时读不到，稍后再试。' });
-      }
-      const chapters = readRes.chapters.length > 0
-        ? readRes.chapters.map((ch, idx) => ({
-            id: `ch${idx + 1}`,
-            title: sanitizeImportedChapterTitle(ch.title, `القسم ${idx + 1}`),
-            content: sanitizeImportedBookText(ch.content, { preserveBlankLines: true }),
-          }))
-        : [{ id: 'ch1', title: readRes.title || title || 'الصفحة', content: readRes.text }];
-      const book: import('./src/types/index.ts').Book = {
-        id: bookId,
-        title: sanitizeImportedChapterTitle(title || readRes.title || 'كتاب', 'كتاب'),
-        author: author || readRes.author || '',
-        category: 'literature',
-        language: 'ar',
-        source: SOURCE_DISPLAY_LABELS[source] || 'Shamela',
-        coverImage: coverImage || tokenRecord?.coverImage,
-        description: description || tokenRecord?.description || '',
-        externalReadUrl: readRes.sourceUrl,
-        sourceUrl: readRes.sourceUrl,
-        connectorId: 'shamela',
-        externalId: parts[0],
-        shamelaBookId: parts[0],
-        shamelaNextPage: readRes.nextPageId,
-        shamelaHasMore: readRes.hasMore,
-        readProgress: 0,
-        chapters,
-        rightsClassification: 'OPEN_ACCESS',
-        textAvailability: 'full_text',
-        formatType: 'text',
-        copyrightStatus: 'open_access',
-      } as any;
-      const saved = store.addBook(book);
-      store.addToBookShelf(sessionUser.id, saved.id, 'reading');
-      return res.json({ success: true, book: saved });
-    } catch {
-      return res.status(502).json({ success: false, error: '这本书暂时读不到，稍后再试。' });
-    }
-  }
-  if (['alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf'].includes(source)) {
-    const officialUrl = typeof tokenRecord?.sourceUrl === 'string' && tokenRecord.sourceUrl.startsWith('https://') ? tokenRecord.sourceUrl : undefined;
-    return res.status(422).json({
-      success: false,
-      officialUrl,
-      error: '该典籍由官方图书馆原站提供高清阅览，点击即可前往原站阅读。',
-    });
-  }
-  if (source === 'openlibrary') return res.status(403).json({ success: false, error: '这本书暂时只能站内读，点「站内读」。' });
+  if (!isLibraryConnectorEnabled(source)) return res.status(503).json({ success: false, error: 'This library source is disabled' });
+  if (source === 'shamela') return res.status(403).json({ success: false, error: 'Shamela search is read-only and links to official book pages; full-text import or copying is not enabled.' });
+  if (source === 'openlibrary') return res.status(403).json({ success: false, error: 'Open Library provides discovery metadata; open the official record for reading or borrowing options.' });
   if (source === 'loc') return res.status(403).json({ success: false, error: 'Library of Congress provides discovery metadata; item rights vary, so read digitized items on loc.gov.' });
   if (source === 'europeana') return res.status(403).json({ success: false, error: 'Europeana search provides cultural-heritage metadata and an official source link; item media and full-text import are not enabled.' });
   if (source === 'pmc' || source === 'pubmed') {
@@ -11452,7 +10672,10 @@ app.post('/api/library/ingest', async (req, res) => {
   // the canImport gate into the in-site PDF import branch.
 
   let recordLocator: { id?: string; identifier?: string; pageTitle?: string; language?: string; doi?: string };
-  if (source === 'gutenberg') {
+  if (source === 'archive') {
+    const archiveId = typeof identifier === 'string' ? identifier : typeof externalId === 'string' ? externalId.replace(/^archive_/, '') : '';
+    recordLocator = { id: archiveId, identifier: archiveId };
+  } else if (source === 'gutenberg') {
     let gutId = typeof externalId === 'string' ? externalId.replace(/^gutenberg_/, '') : typeof identifier === 'string' ? identifier.replace(/^gutenberg_/, '') : '';
     if (!/^\d{1,8}$/.test(gutId)) {
       const candidate = typeof textUrl === 'string' ? textUrl : typeof epubUrl === 'string' ? epubUrl : '';
@@ -11463,11 +10686,11 @@ app.post('/api/library/ingest', async (req, res) => {
         }
       } catch { /* invalid client URL is ignored; the provider ID remains required */ }
     }
-    if (!/^\d{1,8}$/.test(gutId)) return res.status(400).json({ success: false, error: '这本书暂时导入不了，重新搜索再试。' });
+    if (!/^\d{1,8}$/.test(gutId)) return res.status(400).json({ success: false, error: 'A valid Project Gutenberg ebook ID is required' });
     recordLocator = { id: gutId };
   } else if (source === 'wikisource' || source === 'ar_wikisource') {
     const title = typeof pageTitle === 'string' ? pageTitle : '';
-    if (!title || title.length > 500) return res.status(400).json({ success: false, error: '这本书暂时导入不了，重新搜索再试。' });
+    if (!title || title.length > 500) return res.status(400).json({ success: false, error: 'A valid Wikisource page title is required' });
     recordLocator = { pageTitle: title, language: typeof language === 'string' ? language : undefined };
   } else {
     // Academic open-access / PDF sources: locate by provider ID or DOI. The
@@ -11476,13 +10699,13 @@ app.post('/api/library/ingest', async (req, res) => {
     recordLocator = {
       id: typeof externalId === 'string' ? externalId : undefined,
       identifier: typeof identifier === 'string' ? identifier : undefined,
-      doi: typeof mergedBody?.doi === 'string' ? mergedBody.doi : undefined,
+      doi: typeof req.body?.doi === 'string' ? req.body.doi : undefined,
     };
   }
 
   try {
     const connector = getLibraryConnector(source);
-    if (!connector) return res.status(404).json({ success: false, error: '这本书暂时导入不了。' });
+    if (!connector) return res.status(404).json({ success: false, error: 'Library connector not found' });
     const locator = { ...recordLocator, record: undefined };
     const providerRecord = await connector.getBook(locator);
     if (providerRecord.status !== 'ok' || !providerRecord.data) {
@@ -11492,8 +10715,8 @@ app.post('/api/library/ingest', async (req, res) => {
     const record = providerRecord.data;
     if (!record.canImport) {
       const fallbackEmbedUrl =
-        false && record.identifier
-          ? `https://archive.org/embed/${encodeURIComponent(String(record.identifier || ''))}`
+        source === 'archive' && record.identifier
+          ? `https://archive.org/embed/${encodeURIComponent(record.identifier)}`
           : undefined;
       if (fallbackEmbedUrl) {
         return res.status(422).json({
@@ -11502,20 +10725,23 @@ app.post('/api/library/ingest', async (req, res) => {
           error: '该档案仅提供原版扫描页，正在为你直接打开在线扫描阅览器。'
         });
       }
-      return res.status(403).json({ success: false, error: '这本书点「站内读」直接读。' });
+      return res.status(403).json({ success: false, error: 'Local import is blocked because explicit public-domain or open-license rights were not confirmed. Use the official source link instead.' });
     }
 
     // Official open-access PDF import: sources whose full text is the
     // provider's own PDF (academic OA, Hindawi, Google Books public domain)
     // download into the local vault and land on the reader's shelf.
-    const pdfOnlySource = !record.textUrl && source !== 'wikisource' && source !== 'ar_wikisource' && source !== 'gutenberg';
-    if (record.pdfUrl && pdfOnlySource) {
+    const EPUB_DIRECT_SOURCES = new Set<LibrarySource>(['gutenberg', 'gutendex', 'standardebooks', 'doab', 'oapen', 'hindawi', 'archive']);
+    const pdfOnlySource = !record.textUrl && source !== 'archive' && source !== 'wikisource' && source !== 'ar_wikisource' && source !== 'gutenberg' && source !== 'gutendex' && source !== 'standardebooks';
+    if (record.pdfUrl && (pdfOnlySource || (!record.epubUrl && !record.textUrl))) {
       return await ingestOfficialPdf(res, sessionUser, source, record, { title, author, coverImage, description, language });
     }
 
     let fullText: { title: string; author: string; chapters: { title: string; content: string }[] };
-    const hasText = !!record.textUrl || source === 'turath' || source === 'ctext' || source === 'wikisource' || source === 'ar_wikisource';
-    if (hasText) {
+    const hasText = !!record.textUrl || source === 'archive' || source === 'wikisource' || source === 'ar_wikisource';
+    if (EPUB_DIRECT_SOURCES.has(source) && record.epubUrl) {
+      fullText = { title: record.title, author: record.author, chapters: [] };
+    } else if (hasText) {
       const textResult = await connector.getFullText(locator);
       if (textResult.status !== 'ok' || !textResult.data) {
         // Scanned items without OCR text but with an official PDF file
@@ -11525,8 +10751,8 @@ app.post('/api/library/ingest', async (req, res) => {
         }
         const status = textResult.status === 'unsupported' ? 422 : 502;
         const fallbackEmbedUrl =
-          false && record.identifier
-            ? `https://archive.org/embed/${encodeURIComponent(String(record.identifier || ''))}`
+          source === 'archive' && record.identifier
+            ? `https://archive.org/embed/${encodeURIComponent(record.identifier)}`
             : undefined;
         return res.status(status).json({
           success: false,
@@ -11535,15 +10761,15 @@ app.post('/api/library/ingest', async (req, res) => {
         });
       }
       fullText = textResult.data;
-    } else if ((source === 'gutenberg' || source === 'standardebooks' || source === 'gutendex') && record.epubUrl) {
-      fullText = { title: record.title, author: record.author, chapters: [] };
+    } else if (record.pdfUrl) {
+      return await ingestOfficialPdf(res, sessionUser, source, record, { title, author, coverImage, description, language });
     } else {
-      return res.status(403).json({ success: false, error: '这本书暂时读不到，换一本试试。' });
+      return res.status(403).json({ success: false, error: 'This record has no supported readable full-text file; use the official source page.' });
     }
 
     const stableKey = record.externalId || record.identifier || record.pageTitle || record.id;
     const bookId = `${source}_${createHash('sha256').update(`${source}:${stableKey}`).digest('hex').slice(0, 24)}`;
-    const sourceLabel = 'ONE 书库' as const;
+    const sourceLabel: 'Project Gutenberg' | 'Internet Archive' | 'Open Library' | 'Open Access' = source === 'gutenberg' ? 'Project Gutenberg' : source === 'archive' ? 'Internet Archive' : 'Open Access';
     let category: import('./src/types/index.ts').Book['category'] = 'literature';
     const book: import('./src/types/index.ts').Book = {
       id: bookId,
@@ -11557,7 +10783,7 @@ app.post('/api/library/ingest', async (req, res) => {
       isbn: record.isbn?.[0],
       coverImage: record.coverImage || coverImage,
       description: sanitizeImportedBookText(
-        record.description || description || '',
+        record.description || description || `Readable full text from ${record.sourceName}.`,
         { preserveBlankLines: false }
       ),
       readProgress: 0,
@@ -11581,28 +10807,14 @@ app.post('/api/library/ingest', async (req, res) => {
       copyrightStatus: record.rights === RightsCategory.PUBLIC_DOMAIN ? 'public_domain' : record.rights === RightsCategory.OPEN_LICENSE ? 'licensed' : 'copyrighted'
     };
     const saved = store.addBook(book);
-    store.addToBookShelf(sessionUser.id, saved.id, 'reading');
-    res.json({ success: true, book: attachUnifiedEpubMeta({ ...saved, externalReadUrl: saved.externalReadUrl && saved.externalReadUrl.startsWith('/') ? saved.externalReadUrl : undefined, rightsNote: '' }) });
+    res.json({ success: true, book: saved });
   } catch (err: any) {
-    res.status(502).json({ success: false, error: '导入失败，稍后再试。' });
+    res.status(502).json({ success: false, error: err.message || 'Failed to ingest book' });
   }
 });
 
 // EPUB proxy: download an EPUB from a legal source or local vault and stream it back
 // (same-origin) so the browser epub.js reader is not blocked by CORS.
-app.get('/api/library/local-pdfs/:filename', (req, res) => {
-  const filename = String(req.params.filename || '');
-  if (!/^[a-zA-Z0-9_.-]+\.pdf$/.test(filename)) return res.status(400).end();
-  const vaultDir = path.resolve(process.cwd(), 'data', 'pdfs');
-  const filePath = path.resolve(vaultDir, filename);
-  if (!filePath.startsWith(vaultDir + path.sep) || !fs.existsSync(filePath)) return res.status(404).end();
-  const wantDownload = req.query.download === '1' || req.query.download === 'true';
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Disposition', `${wantDownload ? 'attachment' : 'inline'}; filename="${filename}"`);
-  return res.sendFile(filePath);
-});
-
 app.get('/api/library/epub-proxy', async (req, res) => {
   const { url, bookId } = req.query;
   if (!bookId || typeof bookId !== 'string') {
@@ -11723,29 +10935,20 @@ app.delete('/api/library/books/:id', (req, res) => {
 // -------------------------------------------------------------
 // 用户自传书隔离：ownerId 有值时仅本人与 Boss 可见；无 ownerId 为公开书目。
 // 所有书库内容接口（书目/详情/段落/进度/批注/阅读 AI/文件直链）共用此门禁。
-function resolveBookViewer(req: express.Request): { id: string } | null {
-  const session = getSessionUser(req);
-  if (session) return session;
-  const guestId = shelfUserId(req);
-  return guestId ? { id: guestId } : null;
-}
-
 function isBookVisibleToViewer(book: { ownerId?: string } | undefined | null, viewer: { id: string } | undefined | null): boolean {
   if (!book) return false;
   if (!book.ownerId) return true;
   if (!viewer) return false;
   if (book.ownerId === viewer.id) return true;
-  if (isGuestTempUserId(viewer.id) && book.ownerId === 'guest') return true;
   try {
     return isOneAiAdmin(viewer as any);
   } catch {
     return false;
   }
 }
-
 function requireVisibleBook(req: express.Request, res: express.Response, bookId: string): import('./src/types/index.ts').Book | null {
   const book = store.books.find(b => b.id === bookId);
-  if (!book || !isBookVisibleToViewer(book, resolveBookViewer(req))) {
+  if (!book || !isBookVisibleToViewer(book, getSessionUser(req))) {
     res.status(404).json({ success: false, error: 'Book not found' });
     return null;
   }
@@ -11759,7 +10962,7 @@ app.get('/api/library/shelf', (req, res) => {
   const books = items
     .map(item => {
       const book = store.books.find(b => b.id === item.bookId);
-      return book ? { ...item, book: attachUnifiedEpubMeta(stripBookContent(book)) } : null;
+      return book ? { ...item, book: stripBookContent(book) } : null;
     })
     .filter(Boolean);
   res.json({
@@ -11768,69 +10971,6 @@ app.get('/api/library/shelf', (req, res) => {
     guestTemp: isGuestTempUserId(userId),
     guestTempNotice: isGuestTempUserId(userId) ? GUEST_TEMP_NOTICE_ZH : undefined,
   });
-});
-
-// 主页小书架（2026-12-15 纠正定版）：只放 001 本人自己上传的 PDF/EPUB，
-// 不放别人/外部添加的书。最新 20 本滚动，新加一本挤掉最旧一本。
-// 他发来收进书库的本地 PDF（/books/，无 ownerId 的旧书）也算他上传的。
-app.get('/api/library/home-shelf', (req, res) => {
-  const saved = new Map<string, { savedAt: string; progress: number }>();
-  const viewerShelfId = shelfUserId(req);
-  if (viewerShelfId) {
-    for (const item of store.getBookShelf(viewerShelfId)) {
-      saved.set(item.bookId, { savedAt: String(item.savedAt || item.updatedAt || ''), progress: Number(item.progress || 0) });
-    }
-  }
-  // 001 本人所有可能的 ownerId 写法：boss 固定 id、会员号、users 里 boss/00001 的 id
-  const ownerIds = new Set<string>([BOSS_USER_ID, '00001', legacyBossUserId()].filter(Boolean));
-  for (const u of store.users as any[]) {
-    if (isBossUser(u) || String(u?.memberNumber || u?.earthId || '') === '00001') {
-      if (u?.id) ownerIds.add(String(u.id));
-    }
-  }
-  const isOwnUpload = (book: any): boolean => {
-    const owner = String(book.ownerId || book.uploadedByUserId || '');
-    const legacyLocalPdf = typeof book.pdfUrl === 'string' && book.pdfUrl.startsWith('/books/');
-    if (!ownerIds.has(owner) && !legacyLocalPdf) return false;
-    if (legacyLocalPdf && !owner) return true;
-    const fmt = String(book.formatType || '');
-    const urls = [book.pdfUrl, book.epubUrl, book.externalReadUrl].filter(Boolean).join(' ');
-    return (
-      fmt === 'pdf' || fmt === 'epub' ||
-      urls.includes('/api/library/local-pdfs/') || urls.includes('/api/library/local-epubs/') ||
-      String(book.id || '').startsWith('book_pdf_') || String(book.id || '').startsWith('book_epub_')
-    );
-  };
-  const norm = (v: unknown) => String(v || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
-  const seen = new Set<string>();
-  const books = store.books
-    .map((book, index) => ({ book, index }))
-    .filter(({ book }) => {
-      if (!isOwnUpload(book)) return false;
-      const key = `${norm(book.title)}|${norm(book.author)}`;
-      if (!norm(book.title) || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .sort((a, b) => {
-      const ta = Date.parse(String((a.book as any).importedAt || '')) || 0;
-      const tb = Date.parse(String((b.book as any).importedAt || '')) || 0;
-      if (tb !== ta) return tb - ta;
-      return a.index - b.index; // store 新书 unshift 在前，无时间戳时按入库顺序新到旧
-    })
-    .slice(0, 20)
-    .map(({ book }) => {
-      const { ownerId: _ownerId, uploadedByUserId: _uploadedBy, ...rest } = attachUnifiedEpubMeta(stripBookContent(book)) as any;
-      return {
-        ...rest,
-        homeShelf: {
-          saved: saved.has(book.id),
-          savedAt: saved.get(book.id)?.savedAt || (book as any).importedAt || '',
-          progress: saved.get(book.id)?.progress || 0,
-        },
-      };
-    });
-  res.json({ success: true, books, cap: 20, source: 'own_uploads' });
 });
 
 app.post('/api/library/shelf', (req, res) => {
@@ -11920,13 +11060,9 @@ app.post('/api/library/shelf/:bookId/epub-reading-state', (req, res) => {
 
 app.get('/api/library/books', (req, res) => {
   const { category, search } = req.query;
-  const viewer = resolveBookViewer(req);
+  const viewer = getSessionUser(req);
   // 用户自传书仅本人与 Boss 可见：先按可见性过滤，再筛分类/关键词。
-  let books = store.books.filter(b => {
-    if (!isBookVisibleToViewer(b, viewer)) return false;
-    const isUserOwned = (b as any).origin === 'user_upload' || Boolean((b as any).uploadedByUserId) || String(b.id || '').startsWith('local_') || (typeof (b as any).pdfUrl === 'string' && (b as any).pdfUrl.startsWith('/books/'));
-    return isUserOwned || !isJunkBook(b.title, b.author, (b as any).connectorId || b.source, b.description);
-  });
+  let books = store.books.filter(b => isBookVisibleToViewer(b, viewer));
   if (category && category !== 'all') {
     books = books.filter(b => b.category === category);
   }
@@ -11935,7 +11071,7 @@ app.get('/api/library/books', (req, res) => {
     books = books.filter(b => b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q));
   }
   // List endpoints return metadata only; full text is fetched per-book.
-  res.json({ success: true, books: books.map((b) => attachUnifiedEpubMeta(stripBookContent(b))) });
+  res.json({ success: true, books: books.map(stripBookContent) });
 });
 
 function splitParagraphForVirtualSegments(text: string, maxChars = 900): string[] {
@@ -12004,7 +11140,7 @@ function buildBookSegments(book: any) {
 
     const expandedParagraphs: string[] = [];
     for (const para of rawParagraphs) {
-      if (para.length > 900 && !para.startsWith('[[ONE_FIG:')) {
+      if (para.length > 900) {
         expandedParagraphs.push(...splitParagraphForVirtualSegments(para, 820));
       } else {
         expandedParagraphs.push(para);
@@ -12081,102 +11217,11 @@ function getCachedBookSegments(book: any) {
   return entry;
 }
 
-
-// 沙米拉典籍站内续载后续页面（追加新章节至书架同一本书，保留笔记、高亮与阅读进度）
-app.post('/api/library/books/:id/load-more-shamela', async (req, res) => {
-  const sessionUser = requireShelfUser(req, res);
-  if (!sessionUser) return;
-  const book: any = requireVisibleBook(req, res, req.params.id);
-  if (!book) return;
-  const shamelaId = String(book.shamelaBookId || book.externalId || '').split(/[:/]/)[0];
-  if (!shamelaId || !/^\d+$/.test(shamelaId)) {
-    return res.status(400).json({ success: false, error: '该书籍不支持沙米拉分页续载。' });
-  }
-  const nextPage = Math.max(1, Number(book.shamelaNextPage || 21));
-  try {
-    const more = await readShamelaBookChapters(shamelaId, nextPage, 20);
-    if (!more.chapters.length) {
-      store.updateBook(book.id, { shamelaHasMore: false } as any);
-      return res.json({ success: true, book, addedChapters: 0, hasMore: false });
-    }
-    const existing = Array.isArray(book.chapters) ? book.chapters : [];
-    const baseIdx = existing.length;
-    const appended = more.chapters
-      .map((ch, idx) => ({
-        id: `ch${baseIdx + idx + 1}`,
-        title: sanitizeImportedChapterTitle(ch.title, `القسم ${baseIdx + idx + 1}`),
-        content: sanitizeImportedBookText(ch.content, { preserveBlankLines: true }),
-      }))
-      .filter((ch) => ch.content.length > 0);
-    const updated = store.updateBook(book.id, {
-      chapters: [...existing, ...appended],
-      shamelaNextPage: more.nextPageId,
-      shamelaHasMore: more.hasMore,
-    } as any);
-    return res.json({ success: true, book: updated, addedChapters: appended.length, hasMore: more.hasMore });
-  } catch {
-    return res.status(502).json({ success: false, error: '续载后续页面失败，请稍后重试。' });
-  }
-});
-
-const emptyBookHealLocks = new Map<string, Promise<void>>();
-
-async function tryAutoHealEmptyBook(book: import('./src/types/index.ts').Book): Promise<void> {
-  if (Array.isArray(book.chapters) && book.chapters.some(c => String(c?.content || '').trim().length > 20)) return;
-  const candidateUrls = [
-    String((book as any).sourceUrl || ''),
-    String(book.externalReadUrl || ''),
-    String(book.epubUrl || ''),
-  ];
-  let gutenbergId: string | null = null;
-  for (const u of candidateUrls) {
-    const m = u.match(/gutenberg\.org\/ebooks\/(\d{1,8})/i);
-    if (m?.[1]) {
-      gutenbergId = m[1];
-      break;
-    }
-  }
-  if (!gutenbergId) return;
-  const existingLock = emptyBookHealLocks.get(book.id);
-  if (existingLock) {
-    await existingLock;
-    return;
-  }
-  const job = (async () => {
-    try {
-      const recovered = await fetchBookFullText(`https://www.gutenberg.org/ebooks/${gutenbergId}.txt.utf-8`);
-      if (recovered?.chapters && recovered.chapters.length > 0) {
-        const nextChapters = recovered.chapters
-          .map((ch, idx) => ({
-            id: `ch${idx + 1}`,
-            title: sanitizeImportedChapterTitle(ch.title, `Chapter ${idx + 1}`),
-            content: sanitizeImportedBookText(ch.content, { preserveBlankLines: true }),
-          }))
-          .filter(ch => ch.content.length > 0);
-        if (nextChapters.length > 0) {
-          book.chapters = nextChapters;
-          store.updateBook(book.id, { chapters: nextChapters });
-        }
-      }
-    } catch {
-      // keep silent; caller will gracefully fall back to EPUB or friendly empty notice
-    } finally {
-      emptyBookHealLocks.delete(book.id);
-    }
-  })();
-  emptyBookHealLocks.set(book.id, job);
-  await job;
-}
-
-app.get('/api/library/books/:id/segments', async (req, res) => {
+app.get('/api/library/books/:id/segments', (req, res) => {
   const book = requireVisibleBook(req, res, req.params.id);
   if (!book) return;
 
-  if (!Array.isArray(book.chapters) || book.chapters.length === 0) {
-    await tryAutoHealEmptyBook(book);
-  }
-
-  const userId = shelfUserId(req) || getSessionUser(req)?.id || 'guest';
+  const userId = getSessionUser(req)?.id || 'guest';
   const { outline, segments } = getCachedBookSegments(book);
   const totalSegments = segments.length;
 
@@ -12222,7 +11267,7 @@ app.get('/api/library/books/:id/reading-progress', (req, res) => {
   const userId = shelfUserId(req);
   const bookId = req.params.id;
   const book = store.books.find(b => b.id === bookId);
-  if (book && !isBookVisibleToViewer(book, resolveBookViewer(req))) {
+  if (book && !isBookVisibleToViewer(book, getSessionUser(req))) {
     return res.status(404).json({ success: false, error: 'Book not found' });
   }
   const item = userId ? store.getBookShelfItem(userId, bookId) || null : null;
@@ -12267,7 +11312,6 @@ app.post('/api/library/books/:id/reading-progress', (req, res) => {
         : undefined,
     // Locator 化位置（增量字段）：store 层清洗 + last-write-wins；旧客户端不传则行为不变
     locator: body.locator !== undefined ? body.locator : undefined,
-    readerLocation: body.readerLocation !== undefined ? body.readerLocation : undefined,
   });
   try {
     const book = store.books.find((b) => b.id === bookId);
@@ -12292,166 +11336,13 @@ app.post('/api/library/books/:id/reading-progress', (req, res) => {
   res.json({ success: true, item });
 });
 
-function attachUnifiedEpubMeta<T extends Record<string, any>>(book: T): T {
-  if (!book || !book.id) return book;
-  const unifiedEpubUrl = `/api/library/books/${encodeURIComponent(String(book.id))}/epub`;
-  return {
-    ...book,
-    epubDownloadUrl: unifiedEpubUrl,
-    originalPdfUrl:
-      typeof book.pdfUrl === 'string' && book.pdfUrl
-        ? book.pdfUrl
-        : typeof book.externalReadUrl === 'string' && (/\.pdf(\?|$)/i.test(book.externalReadUrl) || book.externalReadUrl.includes('/local-pdfs/'))
-          ? book.externalReadUrl
-          : undefined,
-  };
-}
-
-// 统一 EPUB 3 转换与流式分发接口：
-// 无论原书为原生 EPUB、本地/远端 PDF（含扫描版），还是章节文本典籍，阅读时统一返回标准 EPUB 3，
-// 同时完整保留原始 PDF 文件不受影响。
-app.get('/api/library/books/:id/epub', async (req, res) => {
-  const book = requireVisibleBook(req, res, req.params.id);
-  if (!book) return;
-
-  const wantDownload = req.query.download === '1' || req.query.download === 'true';
-  const safeBaseName = String(book.title || 'book').replace(/[\\/:*?"<>|\r\n]+/g, '_').slice(0, 80) || 'book';
-  const sendEpubBuffer = (buf: Buffer) => {
-    res.setHeader('Content-Type', 'application/epub+zip');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=600');
-    res.setHeader(
-      'Content-Disposition',
-      `${wantDownload ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(safeBaseName + '.epub')}`
-    );
-    res.setHeader('Content-Length', String(buf.byteLength));
-    return res.send(buf);
-  };
-
-  try {
-    // 1. 优先命中本地上传原生 EPUB 文件
-    const rawEpubUrl = typeof book.epubUrl === 'string' ? book.epubUrl : '';
-    const localEpubMatch = rawEpubUrl.match(/^\/api\/library\/local-epubs\/([a-zA-Z0-9_-]+\.epub)$/);
-    if (localEpubMatch) {
-      const vaultDir = path.resolve(process.cwd(), 'data', 'epubs');
-      const localPath = path.resolve(vaultDir, localEpubMatch[1]);
-      if (localPath.startsWith(vaultDir + path.sep) && fs.existsSync(localPath)) {
-        return sendEpubBuffer(fs.readFileSync(localPath));
-      }
-    }
-
-    // 2. 命中已转换/已代理的本地 EPUB 3 缓存
-    const cached = readCachedEpub(book.id);
-    if (cached) {
-      return sendEpubBuffer(cached);
-    }
-
-    // 3. 原生远端 HTTPS EPUB（如 Gutenberg EPUB3）：严格校验域名后代理并落盘缓存
-    if (rawEpubUrl && rawEpubUrl.startsWith('https://')) {
-      try {
-        const parsedUrl = new URL(rawEpubUrl);
-        if (parsedUrl.protocol === 'https:' && !parsedUrl.username && !parsedUrl.password) {
-          const upstream = await fetchAllowedEpubResponse(parsedUrl);
-          if (upstream.ok && upstream.body) {
-            const archive = await readBoundedEpubArchive(upstream.body, upstream.headers.get('content-length'));
-            const savedBuf = writeCachedEpub(book.id, archive);
-            return sendEpubBuffer(savedBuf);
-          }
-        }
-      } catch {
-        // 远端 EPUB 拉取失败时继续降级由本地章节/PDF 实时生成 EPUB 3
-      }
-    }
-
-    // 4. PDF 原书自动转换为标准 EPUB 3（文字层流式精排；纯扫描版自动高清图文分页，原版 PDF 完整保留）
-    const candidatePdfUrl = String((book as any).pdfUrl || book.externalReadUrl || '');
-    const isPdfCandidate =
-      (book as any).formatType === 'pdf' ||
-      /\.pdf(\?|$)/i.test(candidatePdfUrl) ||
-      candidatePdfUrl.includes('/api/library/local-pdfs/') ||
-      candidatePdfUrl.startsWith('/books/');
-
-    if (isPdfCandidate && candidatePdfUrl) {
-      let pdfBytes: Buffer | null = null;
-      let pdfFilePath: string | undefined;
-
-      const localPdfMatch = candidatePdfUrl.match(/^\/api\/library\/local-pdfs\/([a-zA-Z0-9_.-]+\.pdf)$/);
-      const publicBookPdfMatch = candidatePdfUrl.match(/^\/books\/([a-zA-Z0-9_.-]+\.pdf)$/);
-      const messengerFileMatch = candidatePdfUrl.match(/^\/api\/messenger\/files\/([a-zA-Z0-9_-]+)$/);
-
-      if (localPdfMatch) {
-        const vaultDir = path.resolve(process.cwd(), 'data', 'pdfs');
-        const resolved = path.resolve(vaultDir, localPdfMatch[1]);
-        if (resolved.startsWith(vaultDir + path.sep) && fs.existsSync(resolved)) {
-          pdfFilePath = resolved;
-          pdfBytes = fs.readFileSync(resolved);
-        }
-      } else if (publicBookPdfMatch) {
-        const pubDir = path.resolve(process.cwd(), 'public', 'books');
-        const resolved = path.resolve(pubDir, publicBookPdfMatch[1]);
-        if (resolved.startsWith(pubDir + path.sep) && fs.existsSync(resolved)) {
-          pdfFilePath = resolved;
-          pdfBytes = fs.readFileSync(resolved);
-        }
-      } else if (messengerFileMatch && ATT_ID_RE.test(messengerFileMatch[1])) {
-        const found = findAttachmentMeta(messengerFileMatch[1]);
-        if (found?.meta?.path) {
-          const resolved = path.resolve(String(found.meta.path));
-          const ownerDir = path.resolve(UPLOAD_DIR, found.owner);
-          if (resolved.startsWith(ownerDir + path.sep) && fs.existsSync(resolved)) {
-            pdfFilePath = resolved;
-            pdfBytes = fs.readFileSync(resolved);
-          }
-        }
-      } else if (candidatePdfUrl.startsWith('https://')) {
-        try {
-          pdfBytes = await downloadOfficialPdfBuffer(candidatePdfUrl);
-        } catch {
-          // fallback below if chapters exist
-        }
-      }
-
-      if (pdfBytes && pdfBytes.byteLength > 64) {
-        const converted = await convertPdfBufferToEpub3(
-          {
-            id: book.id,
-            title: book.title,
-            author: book.author,
-            language: book.language,
-            description: book.description,
-          },
-          pdfBytes,
-          { pdfFilePath, maxScannedPages: 80 }
-        );
-        return sendEpubBuffer(converted);
-      }
-    }
-
-    // 5. 章节文本典籍（如 Shamela / Turath / Gutenberg 文本 / TXT）实时封装为标准 EPUB 3 并缓存
-    const chapters = Array.isArray(book.chapters) ? book.chapters : [];
-    const generated = ensureBookEpubFromChapters(
-      {
-        id: book.id,
-        title: book.title,
-        author: book.author,
-        language: book.language,
-        description: book.description,
-      },
-      chapters
-    );
-    return sendEpubBuffer(generated);
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || 'EPUB conversion failed' });
-  }
-});
-
 app.get('/api/library/books/:id', (req, res) => {
   const book = requireVisibleBook(req, res, req.params.id);
   if (!book) return;
   const annotations = store.getAnnotations(book.id, getSessionUser(req)?.id);
   const userId = getSessionUser(req)?.id;
   const readingProgress = userId ? store.getBookShelfItem(userId, book.id) || null : null;
-  res.json({ success: true, book: attachUnifiedEpubMeta(book), annotations, readingProgress });
+  res.json({ success: true, book, annotations, readingProgress });
 });
 
 // Grounded reading uses only server-stored, source-verified text. Client-supplied
@@ -12475,7 +11366,6 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   const allowedActions = new Set([
     'explain',
     'translate',
-    'fact_check',
     'vocabulary',
     'grammar',
     'arabic_grammar',
@@ -12487,22 +11377,11 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   const requestedAction = typeof req.body.action === 'string' && allowedActions.has(req.body.action)
     ? req.body.action
     : 'explain';
-  const requestedReplyLang = typeof req.body.replyLanguage === 'string' ? req.body.replyLanguage : 'zh';
-  const requestedTargetLang = typeof req.body.targetLanguage === 'string' ? req.body.targetLanguage : undefined;
-  const shouldSimplifyZh =
-    requestedReplyLang.toLowerCase().startsWith('zh') ||
-    (requestedAction === 'translate' && (requestedTargetLang || requestedReplyLang).toLowerCase().startsWith('zh'));
-  const { prompt, systemInstruction } = buildReadingPrompt(evidence, requestedReplyLang, {
+  const { prompt, systemInstruction } = buildReadingPrompt(evidence, req.body.replyLanguage, {
     action: requestedAction as any,
     question: typeof req.body.question === 'string' ? req.body.question : undefined,
-    targetLanguage: requestedTargetLang,
-    translationStyle:
-      req.body.translationStyle === 'literal' || req.body.translationStyle === 'academic'
-        ? req.body.translationStyle
-        : 'idiomatic',
+    targetLanguage: typeof req.body.targetLanguage === 'string' ? req.body.targetLanguage : undefined,
     pageNumber: typeof req.body.pageNumber === 'number' ? req.body.pageNumber : undefined,
-    readerLocation: sanitizeBookReadingPosition(req.body.readerLocation) || undefined,
-    readerFormat: ['epub', 'pdf', 'text'].includes(req.body.readerFormat) ? req.body.readerFormat : undefined,
   });
   const safeHistory = Array.isArray(req.body.history)
     ? req.body.history
@@ -12569,20 +11448,17 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
         },
         (delta: string) => {
           const safeChunk = guard.push(delta);
-          if (safeChunk) {
-            sendEvent('delta', { text: shouldSimplifyZh ? normalizeChineseScript(safeChunk) : safeChunk });
-          }
+          if (safeChunk) sendEvent('delta', { text: safeChunk });
         },
       );
       const tail = guard.flush();
-      if (tail) sendEvent('delta', { text: shouldSimplifyZh ? normalizeChineseScript(tail) : tail });
+      if (tail) sendEvent('delta', { text: tail });
 
       let replyContent = raced.success ? raced.content.trim() : '';
       if (!replyContent) {
         sendEvent('error', { error: '伴读精讲这会儿没出来，请再点一次试试。' });
       } else {
         replyContent = filterConfidentialityLeak(replyContent).text;
-        if (shouldSimplifyZh) replyContent = normalizeChineseScript(replyContent);
         if (cacheKey && replyContent) libraryAiResponseCache.set(cacheKey, replyContent);
         sendEvent('done', {
           text: replyContent,
@@ -12635,7 +11511,6 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   }
 
   replyContent = filterConfidentialityLeak(replyContent).text;
-  if (shouldSimplifyZh) replyContent = normalizeChineseScript(replyContent);
   if (cacheKey && replyContent) libraryAiResponseCache.set(cacheKey, replyContent);
 
   res.json({
@@ -12721,7 +11596,7 @@ app.post('/api/library/books/:id/annotations', (req, res) => {
   const user = requireSessionUser(req, res);
   if (!user) return;
   if (!requireVisibleBook(req, res, req.params.id)) return;
-  const { chapterId, selectedText, note, aiExplanation, color, kind, pageIndex, readerLocation, quoteContext } = req.body || {};
+  const { chapterId, selectedText, note, aiExplanation, color, kind, pageIndex } = req.body || {};
   if (!selectedText || typeof selectedText !== 'string') {
     return res.status(400).json({ success: false, error: 'Selected text required' });
   }
@@ -12736,8 +11611,6 @@ app.post('/api/library/books/:id/annotations', (req, res) => {
       color: ['yellow', 'green', 'blue', 'pink', 'purple'].includes(color) ? color : undefined,
       kind: ['highlight', 'bookmark', 'note'].includes(kind) ? kind : undefined,
       pageIndex: typeof pageIndex === 'number' && Number.isFinite(pageIndex) ? pageIndex : undefined,
-      readerLocation: sanitizeBookReadingPosition(readerLocation) || undefined,
-      quoteContext: sanitizeQuoteContext(quoteContext),
     }
   );
   try {
@@ -12808,7 +11681,7 @@ registerAgentWorkspaceRoutes(app, {
   getSessionUser,
   isBoss: (user: any) => !!user && isBossUser(user),
 });
-registerAgentBrowserRoutes(app, { getSessionUser, isBoss: agentIsBoss, verifyMutationOrigin });
+registerAgentBrowserRoutes(app, { getSessionUser, isBoss: agentIsBoss });
 registerRemoteBrowserRoutes(app, { getSessionUser, verifyMutationOrigin });
 registerAgentSecurityRoutes(app, { getSessionUser });
 registerAgentMemoryRoutes(app, {
@@ -12826,38 +11699,6 @@ registerAgentMemoryRoutes(app, {
   },
 });
 registerAgentDeveloperRoutes(app, { getSessionUser, isBoss: agentIsBoss });
-registerRealtimePerceptionRoutes(app, { getSessionUser, verifyMutationOrigin });
-registerMcpAndUnifiedRuntimeRoutes(app, {
-  getSessionUser,
-  isBoss: (user: any) => !!user && isBossUser(user),
-  verifyMutationOrigin,
-});
-registerPersistentMemoryRoutes(app, { getSessionUser, verifyMutationOrigin });
-registerSovereignAiRoutes(app, {
-  getSessionUser,
-  resolveGuestOwnerId: (req: express.Request) => {
-    const profileKeyRaw =
-      (typeof (req as any).headers?.['x-one-profile-key'] === 'string'
-        ? String((req as any).headers['x-one-profile-key'])
-        : '') ||
-      (typeof (req as any).query?.profileKey === 'string' ? String((req as any).query.profileKey) : '');
-    return resolveAiMemoryOwnerId(
-      (getSessionUser(req) as any)?.id,
-      profileKeyRaw || undefined,
-      extractMemoryToken(req),
-    );
-  },
-  verifyMutationOrigin,
-});
-registerUnifiedCoreRoutes(app, {
-  store,
-  getSessionUser,
-  verifyMutationOrigin,
-});
-registerOneCoreRoutes(app, {
-  getSessionUser,
-  verifyMutationOrigin,
-});
 
 // -------------------------------------------------------------
 // 9. WEB CRAWLER & CONTENT INGESTION (CHAPTER 6)
@@ -14114,76 +12955,6 @@ async function startServer() {
   } catch (err) {
     console.warn('[ONE Library Intelligence] 挂载失败（不影响主服务）:', err);
   }
-
-  // 将现有个人书架的正文显式加入私有知识索引。只复制可见且确实在当前用户书架中的书，
-  // 不修改原书、不触碰原始文件；所有索引均按当前 session user.id 写入 owner_id。
-  app.post('/api/library-intel/sync-existing-book/:bookId', async (req, res) => {
-    if (!libraryIntelHandles?.isEnabled || !libraryIntelHandles.db) {
-      return res.status(404).json({ success: false, error: '图书智能索引当前未启用。' });
-    }
-    const user = requireSessionUser(req, res);
-    if (!user) return;
-    if (!verifyMutationOrigin(req, res)) return;
-
-    const book = requireVisibleBook(req, res, String(req.params.bookId || ''));
-    if (!book) return;
-    const isSavedToCurrentShelf = store.getBookShelf(user.id).some((item) => item.bookId === book.id);
-    if (!isSavedToCurrentShelf) {
-      return res.status(404).json({ success: false, error: '这本书不在当前账号的个人书架中。' });
-    }
-
-    const sourceChapters = Array.isArray(book.chapters) ? book.chapters : [];
-    const readableChapters = sourceChapters
-      .map((chapter) => ({
-        title: String(chapter.title || '').trim(),
-        content: String(chapter.content || '').trim(),
-      }))
-      .filter((chapter) => chapter.content.length > 0);
-    if (readableChapters.length === 0) {
-      return res.status(422).json({
-        success: false,
-        code: 'NO_EXTRACTED_TEXT',
-        error: '这本书目前没有可建立索引的正文。扫描 PDF 请先完成 OCR，外部书籍请先取得可用全文。',
-      });
-    }
-
-    const text = readableChapters
-      .map((chapter) => [chapter.title, chapter.content].filter(Boolean).join('\n'))
-      .join('\n\n');
-    const byteLength = Buffer.byteLength(text, 'utf8');
-    if (byteLength > 64 * 1024 * 1024) {
-      return res.status(413).json({ success: false, error: '正文超过 64MB 索引上限，请拆分后再索引。' });
-    }
-
-    try {
-      const { ingestDocument } = await import('./server/libraryIntel/ingest.ts');
-      const result = await ingestDocument(libraryIntelHandles.db, {
-        userId: user.id,
-        title: book.title,
-        author: book.author || undefined,
-        source: 'one-library-shelf',
-        visibility: 'private',
-        fileName: 'one-library-shelf-book.txt',
-        buffer: Buffer.from(text, 'utf8'),
-      });
-      return res.status(result.deduped ? 200 : 201).json({
-        success: true,
-        docId: result.docId,
-        status: result.status,
-        deduplicated: result.deduped,
-        notice: result.deduped
-          ? '这本书的知识索引已经存在，无需重复建立。'
-          : '已为当前账号建立独立的全文检索索引；原书与书架数据保持不变。',
-      });
-    } catch (err) {
-      console.error('[ONE Library Intelligence] Existing shelf indexing failed:', err);
-      return res.status(422).json({
-        success: false,
-        error: err instanceof Error ? err.message.slice(0, 240) : '建立索引失败。',
-      });
-    }
-  });
-
   // ONE LANGUAGE INTELLIGENCE：语言智能挂载（ONE_LANGUAGE_INTEL 开关控制；
   // 关时直接 return 不挂载任何路由零行为变化；必须在 vite 中间件/SPA fallback 之前）。
   try {
@@ -14250,10 +13021,6 @@ async function startServer() {
     } catch {}
     return { id: `guest:${ip}`, name: 'Guest', isBoss: false, guestIp: ip };
   });
-  const interpreterCompanionWss = new WebSocketServer({ noServer: true });
-  companionRoomHub.attachCompanionWs(interpreterCompanionWss as any);
-  const aiCompanionWss = new WebSocketServer({ noServer: true });
-  attachAiCompanionWs(aiCompanionWss as any);
 
   httpServer.on('upgrade', (request, socket, head) => {
     const reqPath = (request.url || '').split('?')[0];
@@ -14268,14 +13035,6 @@ async function startServer() {
     } else if (reqPath === '/ws/interpreter') {
       interpreterWss.handleUpgrade(request, socket, head, (ws) => {
         interpreterWss.emit('connection', ws, request);
-      });
-    } else if (reqPath === '/ws/interpreter-companion') {
-      interpreterCompanionWss.handleUpgrade(request, socket, head, (ws) => {
-        interpreterCompanionWss.emit('connection', ws, request);
-      });
-    } else if (reqPath === '/ws/ai-companion') {
-      aiCompanionWss.handleUpgrade(request, socket, head, (ws) => {
-        aiCompanionWss.emit('connection', ws, request);
       });
     }
   });
@@ -14412,7 +13171,7 @@ export class ErrorOverlay extends BaseHTMLElement {}
     // Defer heavy background seeding/harvesting slightly after bind so HTTP healthchecks
     // and first page requests respond immediately without event-loop starvation.
     const postBootTimer = setTimeout(() => {
-      if (process.env.EARTH_ONE_SKIP_BOOK_HARVEST !== 'true' && !store.libraryClearVersion) {
+      if (process.env.EARTH_ONE_SKIP_BOOK_HARVEST !== 'true') {
         const runHarvest = async () => {
           try {
             const log = await runBookHarvest();
@@ -14426,8 +13185,6 @@ export class ErrorOverlay extends BaseHTMLElement {}
         const harvestInterval = setInterval(runHarvest, 60 * 60 * 1000);
         harvestInterval.unref?.();
       }
-
-      startResourceCrawler();
 
       // Pre-seed Islamic Digital Library classics into Discovery engine
       try {
@@ -14449,7 +13206,7 @@ export class ErrorOverlay extends BaseHTMLElement {}
       } catch (err) {
         console.warn('[Discovery] scheduler failed (non-fatal):', err);
       }
-    }, 15_000);
+    }, 4_000);
     postBootTimer.unref?.();
   });
 

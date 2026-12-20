@@ -14,6 +14,7 @@ import {
   Pin,
   Play,
   Save,
+  Sparkles,
   Trash2,
   Wand2,
 } from 'lucide-react';
@@ -482,7 +483,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               disabled={!refinePrompt.trim() || refining}
               className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--i2-gray-900)] px-3.5 text-[12.5px] font-medium text-white disabled:opacity-40 cursor-pointer"
             >
-              {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Code2 className="h-3.5 w-3.5" />}
+              {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
               <span>
                 {refining
                   ? isZh
@@ -521,7 +522,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
         {/* On-Demand Generative UI Space Builder */}
         <form
           onSubmit={(e) => void handleBuildNewSpace(e)}
-          className="space-y-3 rounded-lg border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] p-5"
+          className="space-y-3 rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] p-5 shadow-[var(--i2-shadow-xs)]"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="text-[14px] font-semibold text-[var(--i2-text)]">
@@ -603,7 +604,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               return (
                 <div
                   key={sp.id}
-                  className="group flex flex-col justify-between rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 transition-all hover:border-[var(--i2-border-strong)]"
+                  className="group flex flex-col justify-between rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 transition-all hover:border-[var(--i2-border-strong)]"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">

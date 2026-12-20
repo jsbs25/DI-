@@ -45,7 +45,6 @@ import { useCompanionLife } from '../ai/companionLife.ts';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { analyzeDialogueEmotion } from '../../utils/emotionEngine.ts';
 import { stripInternalMarkersOnly } from '../../utils/aiPlainText.ts';
-import { normalizeChineseText } from '../../utils/simplifiedChinese.ts';
 
 interface LiveCorrectionCard {
   hasError: boolean;
@@ -2259,43 +2258,43 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     return { emotion: analysis.emotion, intensity: analysis.intensity };
   }, [liveTutorDraft, liveTutorPartialZh, liveUserDraft, status, turns, encouragementCount]);
 
-  const statusDotClass =
-    status === 'speaking'
-      ? 'bg-[#2563EB] '
-      : status === 'listening'
-        ? 'bg-emerald-500 '
-        : status === 'connecting' || status === 'thinking'
-          ? 'bg-amber-500 '
-          : 'bg-[var(--color-one-text-dim)]/50';
-
   return (
-    <div className="flex flex-col rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/60 overflow-hidden">
-      {/* Compact Top Control Bar: Language Select + Status + Settings + Primary Action */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--color-one-border)] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 py-1">
-            <Globe className="h-3.5 w-3.5 text-[#2563EB] shrink-0" />
-            <select
-              aria-label={isZh ? '选择对话语言' : 'Select conversation language'}
-              value={targetLangCode}
-              onChange={(e) => handleLanguageChange(e.target.value)}
-              className="bg-transparent text-xs font-medium text-[color:var(--color-one-text)] focus:outline-none cursor-pointer"
-            >
-              {WORLD_LANGUAGES.map((item) => (
-                <option key={item.code} value={item.code}>
-                  {item.nameZh} · {item.nativeName}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="inline-flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-muted)]">
-            <span className={`h-2 w-2 rounded-full ${statusDotClass}`} />
-            <span>{normalizeChineseText(statusLabel)}</span>
-          </div>
+    <div className="flex flex-col gap-5">
+      {/* WORLD LANGUAGES BAR — Arabic first by default, instant switch across 10 world languages */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-one-border)] pb-3.5">
+        <div className="flex items-center gap-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+          <Globe className="h-4 w-4 text-[var(--i2-brand)]" />
+          <span>{isZh ? '世界语言实时对话' : 'World Languages Live'}</span>
         </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {WORLD_LANGUAGES.map((item) => {
+            const active = item.code === targetLangCode;
+            return (
+              <button
+                key={item.code}
+                type="button"
+                onClick={() => handleLanguageChange(item.code)}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] text-[color:var(--color-one-text)]'
+                    : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-[var(--color-one-border-strong)] hover:text-[color:var(--color-one-text)]'
+                }`}
+              >
+                <span>{item.nameZh}</span>
+                <span className="opacity-70">{item.nativeName}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-        <div className="flex items-center gap-1.5">
+      {/* 合并一屏（2026-12-03 定版）：ONE AI 语音区与聊天框合一，
+          上方紧凑语音条、下方直接聊天记录+建议句+输入框，不再上下两大段分开 */}
+      <div className="i2-card flex flex-col">
+        <div className="flex items-center justify-between border-b border-[var(--color-one-border)] px-4 py-3">
+          <h2 className="text-base font-semibold tracking-tight text-[color:var(--color-one-text)]">
+            {isZh ? `${langPreset.nameZh}实时对话` : `${langPreset.nativeName} Live Voice Chat`}
+          </h2>
           {turns.length > 0 && (
             <button
               type="button"
@@ -2308,610 +2307,712 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 setSuggestionsContextZh('');
                 setEncouragementCount(0);
               }}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--color-one-border)] px-2.5 text-xs text-[color:var(--color-one-text-muted)] transition hover:text-[color:var(--color-one-text)] cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-one-border)] px-2.5 py-1.5 text-xs text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)] cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{isZh ? '清空' : 'Clear'}</span>
+              <span>{isZh ? '清空对话' : 'Clear'}</span>
             </button>
           )}
+        </div>
 
-          <button
-            type="button"
-            onClick={() => setSettingsOpen((v) => !v)}
-            aria-expanded={settingsOpen}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition cursor-pointer ${
-              settingsOpen
-                ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
-                : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
-            }`}
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            <span>{isZh ? '偏好' : 'Options'}</span>
-          </button>
-
-          {!isConnected ? (
-            <button
-              type="button"
-              onClick={() => void startLiveSession()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 text-xs font-medium text-white transition hover:bg-[#1D4ED8] cursor-pointer whitespace-nowrap"
-            >
-              <PhoneCall className="h-3.5 w-3.5" />
-              <span>{isZh ? '开始对话' : 'Start Call'}</span>
-            </button>
-          ) : (
-            <>
-              {liveMode === 'fallback_voice' && (
+        {/* Voice bar: ONE AI avatar + status on one compact row */}
+        <div className="flex items-center gap-3 px-4 pt-3">
+              <div className="relative inline-flex items-center justify-center">
                 <button
                   type="button"
-                  onClick={startBrowserSpeechRecognition}
-                  disabled={sendingText}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-white transition cursor-pointer whitespace-nowrap ${
-                    fallbackListening ? 'bg-[#DC2626]' : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
-                  }`}
+                  onClick={() => {
+                    if (status === 'idle' || status === 'fallback_ready') void startLiveSession();
+                    else stopAll();
+                  }}
+                  aria-label={status === 'idle' || status === 'fallback_ready' ? '点我开始说话' : '点我结束'}
+                  title={status === 'idle' || status === 'fallback_ready' ? '点我开始说话' : '点我结束'}
+                  className="relative flex h-20 w-20 cursor-pointer items-center justify-center rounded-full border border-[var(--i2-separator)] bg-[var(--i2-bg-secondary)] shadow-[var(--i2-shadow-sm)]"
                 >
-                  {fallbackListening ? <Send className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                  <span>{fallbackListening ? (isZh ? '发送语音' : 'Send') : isZh ? '按住说话' : 'Speak'}</span>
-                </button>
-              )}
-
-              {status === 'speaking' && (
-                <button
-                  type="button"
-                  onClick={handleInterruptNow}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 text-xs font-medium text-amber-600 dark:text-amber-400 transition hover:bg-amber-500/20 cursor-pointer whitespace-nowrap"
-                >
-                  <Hand className="h-3.5 w-3.5" />
-                  <span>{isZh ? '打断' : 'Interrupt'}</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={stopAll}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#DC2626] px-3 text-xs font-medium text-white transition hover:bg-[#B91C1C] cursor-pointer whitespace-nowrap"
-              >
-                <PhoneOff className="h-3.5 w-3.5" />
-                <span>{isZh ? '结束' : 'End'}</span>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Subtle Voice Session Notice */}
-      {notice && (
-        <div className="border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-2 text-xs text-[color:var(--color-one-text-muted)]">
-          {normalizeChineseText(notice)}
-        </div>
-      )}
-
-      {/* Collapsible Clean Preferences Panel (Voice, Scenario, Level, Pronunciation, Speed) */}
-      {settingsOpen && (
-        <div className="grid grid-cols-1 gap-4 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)]/80 px-4 py-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="space-y-1.5">
-            <label className="block text-[11px] font-medium text-[color:var(--color-one-text-dim)]">
-              {isZh ? '导师声线' : 'Voice'}
-            </label>
-            <select
-              value={tutorVoice}
-              onChange={(e) => {
-                const nextVoice = e.target.value;
-                setTutorVoice(nextVoice);
-                tutorVoiceRef.current = nextVoice;
-                try { localStorage.setItem('eo-tutor-voice-v3', nextVoice); } catch {}
-                const liveWs = wsRef.current;
-                if (liveWs && liveWs.readyState === WebSocket.OPEN && activeSessionRef.current && liveModeRef.current === 'gemini_live') {
-                  try {
-                    liveWs.send(JSON.stringify({
-                      type: 'init',
-                      sessionMode: 'world-tutor',
-                      tutorLang: langPreset.code,
-                      voiceName: nextVoice,
-                      tutorScenario: scenario.labelZh,
-                      tutorLevel: level,
-                      tutorAccent: tutorAccentRef.current,
-                      tutorSpeed: tutorSpeedRef.current,
-                      lang: langPreset.code,
-                    }));
-                  } catch {}
-                }
-              }}
-              className="h-8 w-full rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2.5 text-xs text-[color:var(--color-one-text)] focus:border-[#2563EB] focus:outline-none"
-            >
-              <option value="Charon">沉稳男声</option>
-              <option value="Zephyr">清朗女声</option>
-              <option value="Puck">自然轻快</option>
-              <option value="Fenrir">低沉磁性</option>
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="block text-[11px] font-medium text-[color:var(--color-one-text-dim)]">
-              {isZh ? '对话情境' : 'Scenario'}
-            </label>
-            <select
-              value={scenarioId}
-              onChange={(e) => setScenarioId(e.target.value)}
-              className="h-8 w-full rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2.5 text-xs text-[color:var(--color-one-text)] focus:border-[#2563EB] focus:outline-none"
-            >
-              {SCENARIOS.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {isZh ? item.labelZh : item.labelEn}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="block text-[11px] font-medium text-[color:var(--color-one-text-dim)]">
-              {isZh ? '口音地区' : 'Accent'}
-            </label>
-            <select
-              value={tutorAccent}
-              onChange={(e) => {
-                const loc = e.target.value;
-                setTutorAccent(loc);
-                saveTutorAccent(targetLangCode, loc);
-                tutorAccentRef.current = loc;
-                resendTutorInitIfLive(loc, tutorSpeedRef.current);
-              }}
-              className="h-8 w-full rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2.5 text-xs text-[color:var(--color-one-text)] focus:border-[#2563EB] focus:outline-none"
-            >
-              {accentVariantsFor(targetLangCode).map((v) => (
-                <option key={v.locale} value={v.locale}>
-                  {isZh ? v.labelZh : v.labelEn}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-medium text-[color:var(--color-one-text-dim)]">
-              <span>{isZh ? '熟练度与语速' : 'Level & Speed'}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <select
-                aria-label={isZh ? '熟练度' : 'Level'}
-                value={level}
-                onChange={(e) => {
-                  const nextLv = e.target.value as (typeof LEVELS)[number]['id'];
-                  setLevel(nextLv);
-                  saveTutorLevel(nextLv);
-                }}
-                className="h-8 flex-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2 text-xs text-[color:var(--color-one-text)] focus:border-[#2563EB] focus:outline-none"
-              >
-                {LEVELS.map((lv) => (
-                  <option key={lv.id} value={lv.id}>
-                    {isZh ? lv.labelZh : lv.labelEn}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label={isZh ? '语速' : 'Speed'}
-                value={tutorSpeed}
-                onChange={(e) => {
-                  const sp = e.target.value as TutorSpeed;
-                  setTutorSpeed(sp);
-                  saveTutorSpeed(sp);
-                  tutorSpeedRef.current = sp;
-                  resendTutorInitIfLive(tutorAccentRef.current, sp);
-                }}
-                className="h-8 flex-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2 text-xs text-[color:var(--color-one-text)] focus:border-[#2563EB] focus:outline-none"
-              >
-                {SPEED_OPTIONS.map((sp) => (
-                  <option key={sp.id} value={sp.id}>
-                    {isZh ? sp.labelZh : sp.labelEn}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="sm:col-span-2 lg:col-span-4 flex items-center justify-between border-t border-[var(--color-one-border)] pt-3">
-            <div className="flex items-center gap-3">
-              <CompanionAvatar
-                edition={tutorCompanionEdition}
-                size={36}
-                srcOverride={tutorEffectiveAvatarSrc}
-                outfitKey={tutorEffectiveOutfitKey}
-                activity={tutorEffectiveActivity}
-                phase={status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : status === 'listening' ? 'listening' : 'idle'}
-                behavior="normal"
-                working={false}
-                mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
-                mouthLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().output : NaN)}
-                visemeSource={tutorVisemeSourceRef.current}
-                lipSyncSource={tutorLipSyncSourceRef.current}
-                inputLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().input : 0)}
-                prosodyEmotionSource={() => (audioClientRef.current ? audioClientRef.current.getDetectedUserProsody() : null)}
-                emotion={tutorLiveEmotion.emotion}
-                emotionIntensity={tutorLiveEmotion.intensity}
-                livePortrait
-              />
-              <FixedCompanionPicker
-                selectedId={tutorCompanionEdition.id}
-                onSelect={setTutorCompanionId}
-                statusText={statusLabel}
-                isZh={isZh}
-                variant="pill"
-                align="left"
-              />
-            </div>
-            <div className="hidden sm:flex text-[#2563EB]" aria-hidden="true">
-              {status === 'listening' || status === 'speaking'
-                ? <WaveBars live bars={5} />
-                : status === 'connecting' || status === 'thinking'
-                  ? <HeartbeatLine />
-                  : null}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Active Subtle Audio Level Bar when Connected */}
-      {isConnected && (
-        <div className="h-[2px] w-full bg-[var(--color-one-border)]/50 overflow-hidden">
-          <div
-            className="h-full bg-[#2563EB] transition-all duration-150"
-            style={{ width: `${Math.min(100, Math.round(Math.max(4, ...waveBars.map((v) => v * 100))))}%` }}
-          />
-        </div>
-      )}
-
-      {/* Spacious Conversation Stream */}
-      <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-5 min-h-[280px] max-h-[50dvh]">
-        {turns.length === 0 && !liveUserDraft && !liveTutorDraft && (
-          <div className="flex h-full min-h-[220px] flex-col items-center justify-center text-center px-4">
-            <div
-              dir={langPreset.isRtl ? 'rtl' : 'ltr'}
-              className="text-2xl font-medium tracking-tight text-[color:var(--color-one-text)]"
-              style={langPreset.isRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
-            >
-              {langPreset.greetingVocalized}
-            </div>
-            <div className="mt-1.5 text-xs font-medium text-[#2563EB]">
-              {langPreset.greetingRomanization}
-            </div>
-            <div className="mt-1 text-xs text-[color:var(--color-one-text-muted)]">
-              {normalizeChineseText(langPreset.greetingZh)}
-            </div>
-            <p className="mt-4 text-xs text-[color:var(--color-one-text-dim)]">
-              {isZh ? '点击右上角「开始对话」或直接输入文字开始练习' : 'Click Start Call above or type below to practice'}
-            </p>
-          </div>
-        )}
-
-        {turns.map((turn) => (
-          <div
-            key={turn.id}
-            className={`flex flex-col gap-2 ${turn.role === 'user' ? 'items-end' : 'items-start'}`}
-          >
-            <div
-              className={`max-w-[90%] sm:max-w-[78%] rounded-xl px-4 py-3 ${
-                turn.role === 'user'
-                  ? 'bg-[#2563EB] text-white'
-                  : 'border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[color:var(--color-one-text)]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-4 text-[11px] opacity-75">
-                <span>
-                  {turn.role === 'user'
-                    ? isZh
-                      ? '我'
-                      : 'You'
-                    : isZh
-                      ? `${langPreset.nameZh}导师`
-                      : `${langPreset.nativeName} Tutor`}
-                </span>
-                <span className="font-mono tabular-nums">{turn.timestamp}</span>
-              </div>
-
-              <div
-                dir="auto"
-                className="mt-1.5 text-[15.5px] leading-[1.8]"
-                style={
-                  /[\u0600-\u06FF]/.test(turn.vocalizedText || turn.text)
-                    ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
-                    : undefined
-                }
-              >
-                {normalizeChineseText(turn.vocalizedText || turn.text)}
-              </div>
-
-              {turn.role === 'assistant' && turn.romanization && (
-                <div className="mt-1 text-xs text-[#2563EB]">{turn.romanization}</div>
-              )}
-
-              {turn.role === 'assistant' && turn.coachingLoading && (
-                <div className="mt-2 flex items-center gap-1.5 border-t border-[var(--color-one-border)] pt-2 text-xs text-[color:var(--color-one-text-dim)]">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  <span>{isZh ? '翻译中…' : 'Translating...'}</span>
-                </div>
-              )}
-
-              {turn.role === 'assistant' && turn.translationZh && (
-                <div className="mt-2 border-t border-[var(--color-one-border)] pt-2 text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
-                  {normalizeChineseText(turn.translationZh)}
-                </div>
-              )}
-
-              {turn.role === 'assistant' && (
-                <div className="mt-2 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => speakHumanVoice(turn.text)}
-                    className="inline-flex items-center gap-1 rounded-md border border-[var(--color-one-border)] px-2 py-0.5 text-[11px] text-[color:var(--color-one-text-muted)] transition hover:text-[color:var(--color-one-text)] cursor-pointer"
-                  >
-                    <Volume2 className="h-3 w-3" />
-                    <span>{isZh ? '朗读' : 'Replay'}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {turn.role === 'user' && turn.analyzing && (
-              <div className="flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-dim)]">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                <span>{isZh ? '正在分析表达…' : 'Reviewing...'}</span>
-              </div>
-            )}
-
-            {turn.role === 'user' && turn.correction && (
-              <div
-                className={`w-full max-w-[90%] sm:max-w-[78%] rounded-xl border border-[var(--color-one-border)] border-l-2 px-3.5 py-2.5 text-xs ${
-                  turn.correction.hasError
-                    ? 'border-l-amber-500 bg-amber-500/[0.04]'
-                    : 'border-l-emerald-500 bg-emerald-500/[0.04]'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-1.5 font-medium text-[color:var(--color-one-text)]">
-                    {turn.correction.hasError ? (
-                      <Heart className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
-                    ) : (
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                    )}
-                    <span className="leading-relaxed">
-                      {normalizeChineseText(
-                        turn.correction.praiseZh || (isZh ? '表达自然流畅。' : 'Natural expression.'),
-                      )}
-                    </span>
+                  <CompanionAvatar
+                    edition={tutorCompanionEdition}
+                    size={64}
+                    srcOverride={tutorEffectiveAvatarSrc}
+                    outfitKey={tutorEffectiveOutfitKey}
+                    activity={tutorEffectiveActivity}
+                    phase={status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : status === 'listening' ? 'listening' : 'idle'}
+                    behavior="normal"
+                    working={false}
+                    mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
+                    mouthLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().output : NaN)}
+                    visemeSource={tutorVisemeSourceRef.current}
+                    lipSyncSource={tutorLipSyncSourceRef.current}
+                    inputLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().input : 0)}
+                    prosodyEmotionSource={() => (audioClientRef.current ? audioClientRef.current.getDetectedUserProsody() : null)}
+                    emotion={tutorLiveEmotion.emotion}
+                    emotionIntensity={tutorLiveEmotion.intensity}
+                    livePortrait
+                  />
+                  <div className="absolute bottom-2 flex h-5 items-center gap-1">
+                    {waveBars.map((val, idx) => (
+                      <span
+                        key={idx}
+                        className={`w-1.5 rounded-full transition-[height,background-color] duration-150 ${
+                          status === 'speaking'
+                            ? 'bg-[var(--i2-danger)]'
+                            : status === 'listening'
+                            ? 'bg-[var(--i2-brand)]'
+                            : 'bg-[var(--color-one-text-dim)]/45'
+                        }`}
+                        style={{
+                          height: `${Math.round(Math.max(18, Math.min(100, val * 100)))}%`,
+                        }}
+                      />
+                    ))}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => speakHumanVoice(turn.correction!.correctedAr)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--color-one-border)] px-2 py-0.5 text-[11px] text-[color:var(--color-one-text)] hover:bg-[var(--color-one-surface)] cursor-pointer"
-                  >
-                    <Volume2 className="h-3 w-3" />
-                    <span>{isZh ? '示范' : 'Hear'}</span>
-                  </button>
-                </div>
+                </button>
+              </div>
 
+              <div className="min-w-0 flex-1">
+                <div className="flex">
+                  <FixedCompanionPicker
+                    selectedId={tutorCompanionEdition.id}
+                    onSelect={setTutorCompanionId}
+                    statusText={statusLabel}
+                    isZh={isZh}
+                    variant="pill"
+                    align="center"
+                  />
+                </div>
+                {/* Interactions 36 · 06 Wave Bars + 18 Heartbeat：会话状态律动指示 */}
+                <div className="mt-1.5 flex text-[var(--i2-brand)]" aria-hidden="true">
+                  {status === 'listening' || status === 'speaking'
+                    ? <WaveBars live bars={7} />
+                    : status === 'connecting' || status === 'thinking'
+                      ? <HeartbeatLine />
+                      : <WaveBars bars={7} />}
+                </div>
                 <div
-                  dir="auto"
-                  className="mt-1.5 text-sm leading-relaxed text-[color:var(--color-one-text)]"
-                  style={
-                    /[\u0600-\u06FF]/.test(turn.correction.correctedWithHarakat || turn.correction.correctedAr)
-                      ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
-                      : undefined
-                  }
+                  dir={langPreset.isRtl ? 'rtl' : 'ltr'}
+                  className="mt-1 text-base font-medium text-[color:var(--color-one-text-muted)]"
+                  style={langPreset.isRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
                 >
-                  {normalizeChineseText(turn.correction.correctedWithHarakat || turn.correction.correctedAr)}
+                  {langPreset.nativeName}
                 </div>
-
-                {(turn.correction.romanization || turn.correction.meaningZh || turn.correction.gentleTipZh) && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedCorrectionIds((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(turn.id)) next.delete(turn.id);
-                          else next.add(turn.id);
-                          return next;
-                        })
-                      }
-                      aria-expanded={expandedCorrectionIds.has(turn.id)}
-                      className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[color:var(--color-one-text-dim)] transition hover:text-[color:var(--color-one-text)] cursor-pointer"
-                    >
-                      <span>{expandedCorrectionIds.has(turn.id) ? (isZh ? '收起解析' : 'Hide') : isZh ? '查看解析' : 'Details'}</span>
-                      <ChevronDown className={`h-3 w-3 transition-transform ${expandedCorrectionIds.has(turn.id) ? 'rotate-180' : ''}`} />
-                    </button>
-                    {expandedCorrectionIds.has(turn.id) && (
-                      <div className="mt-1.5 space-y-1 border-t border-[var(--color-one-border)] pt-1.5">
-                        {turn.correction.romanization && (
-                          <div className="text-[11px] text-[#2563EB]">{turn.correction.romanization}</div>
-                        )}
-                        {turn.correction.meaningZh && (
-                          <div className="text-[color:var(--color-one-text-muted)]">
-                            {isZh ? '释义：' : 'Meaning: '}
-                            {normalizeChineseText(turn.correction.meaningZh)}
-                          </div>
-                        )}
-                        {turn.correction.gentleTipZh && (
-                          <div className="leading-relaxed text-[color:var(--color-one-text)]">
-                            {turn.correction.hasError ? (isZh ? '建议：' : 'Tip: ') : ''}
-                            {normalizeChineseText(turn.correction.gentleTipZh)}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </>
+                {notice && (
+                  <p className="mt-1 text-xs leading-[1.7] text-[color:var(--color-one-text-muted)]">
+                    {notice}
+                  </p>
                 )}
               </div>
-            )}
-          </div>
-        ))}
+            </div>
 
-        {liveUserDraft && (
-          <div className="flex justify-end">
-            <div className="max-w-[80%] rounded-xl bg-[#2563EB]/80 px-4 py-2.5 text-sm text-white">
-              <div className="text-[11px] opacity-80">{isZh ? '正在识别…' : 'Listening...'}</div>
-              <div dir="auto" className="mt-1">
-                {normalizeChineseText(liveUserDraft)}
+            {/* Primary Controls */}
+            <div className="mt-3 flex flex-wrap items-center gap-2 px-4">
+                {!isConnected ? (
+                  <button
+                    type="button"
+                    onClick={() => void startLiveSession()}
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[var(--i2-brand)] px-5 text-sm font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer whitespace-nowrap"
+                  >
+                    <PhoneCall className="h-4 w-4" />
+                    <span>{isZh ? `开始${langPreset.nameZh}真人对话` : `Start ${langPreset.nativeName} Live`}</span>
+                  </button>
+                ) : (
+                  <>
+                    {liveMode === 'fallback_voice' && (
+                      <button
+                        type="button"
+                        onClick={startBrowserSpeechRecognition}
+                        disabled={sendingText}
+                        className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-sm font-medium text-[var(--i2-on-brand)] transition cursor-pointer whitespace-nowrap ${
+                          fallbackListening ? 'bg-[var(--i2-danger)] hover:opacity-90' : 'bg-[var(--i2-brand)] hover:bg-[var(--i2-brand-hover)]'
+                        }`}
+                      >
+                        {fallbackListening ? <Send className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                        <span>
+                          {fallbackListening
+                            ? isZh
+                              ? '说完了，发送'
+                              : 'Done — Send'
+                            : isZh
+                            ? `开口说${langPreset.nameZh}`
+                            : 'Speak Now'}
+                        </span>
+                      </button>
+                    )}
+
+                    {status === 'speaking' && (
+                      <button
+                        type="button"
+                        onClick={handleInterruptNow}
+                        className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--i2-warning)]/40 bg-[var(--i2-warning)]/10 px-4 text-sm font-medium text-[var(--i2-warning)] transition hover:bg-[var(--i2-warning)]/20 cursor-pointer whitespace-nowrap"
+                      >
+                        <Hand className="h-4 w-4" />
+                        <span>{isZh ? '轻声打断' : 'Interrupt'}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={stopAll}
+                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-4 text-sm font-medium text-[color:var(--color-one-text)] transition hover:bg-[var(--i2-danger)]/10 hover:text-[var(--i2-danger)] cursor-pointer whitespace-nowrap"
+                    >
+                      <PhoneOff className="h-4 w-4" />
+                      <span>{isZh ? '结束对话' : 'End Call'}</span>
+                    </button>
+                  </>
+                )}
+            </div>
+
+            {/* 设置（2026-11-30 删繁就简）：声音/情境/熟练度/发音/语速收进这里，
+                默认收起；不手动改时后台按学员水平自动适配 */}
+            <div className="mt-3 border-t border-[var(--color-one-border)] px-4 pt-3 pb-3">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen((v) => !v)}
+                aria-expanded={settingsOpen}
+                className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-[color:var(--color-one-text-dim)] transition hover:text-[color:var(--color-one-text)] cursor-pointer"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                <span>{isZh ? '设置' : 'Settings'}</span>
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${settingsOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {settingsOpen && (
+            <div className="mt-3 space-y-4">
+              <div>
+                <div className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+                  {isZh ? '声音' : 'Voice'}
+                </div>
+                <select
+                  value={tutorVoice}
+                  onChange={(e) => {
+                    const nextVoice = e.target.value;
+                    setTutorVoice(nextVoice);
+                    tutorVoiceRef.current = nextVoice;
+                    try { localStorage.setItem('eo-tutor-voice-v3', nextVoice); } catch {}
+                    // 实时会话进行中换声：重新 init，让服务端用新声音重连 Gemini Live
+                    const liveWs = wsRef.current;
+                    if (liveWs && liveWs.readyState === WebSocket.OPEN && activeSessionRef.current && liveModeRef.current === 'gemini_live') {
+                      try {
+                        liveWs.send(JSON.stringify({
+                          type: 'init',
+                          sessionMode: 'world-tutor',
+                          tutorLang: langPreset.code,
+                          voiceName: nextVoice,
+                          tutorScenario: scenario.labelZh,
+                          tutorLevel: level,
+                          tutorAccent: tutorAccentRef.current,
+                          tutorSpeed: tutorSpeedRef.current,
+                          lang: langPreset.code,
+                        }));
+                      } catch {}
+                    }
+                  }}
+                  className="rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-3 py-1.5 text-sm"
+                >
+                  <option value="Charon">低沉男声</option>
+                  <option value="Zephyr">清亮声</option>
+                  <option value="Puck">活泼声</option>
+                  <option value="Fenrir">沉稳声</option>
+                </select>
+              </div>
+              <div>
+                <div className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+                  {isZh ? '聊天情境' : 'Conversation Scenario'}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  {SCENARIOS.map((item) => {
+                    const active = item.id === scenarioId;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setScenarioId(item.id)}
+                        className={`rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition cursor-pointer ${
+                          active
+                            ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] text-[color:var(--color-one-text)]'
+                            : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
+                        }`}
+                      >
+                        {isZh ? item.labelZh : item.labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+                  {isZh ? '熟练度' : 'Proficiency'}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {LEVELS.map((lv) => {
+                    const active = lv.id === level;
+                    return (
+                      <button
+                        key={lv.id}
+                        type="button"
+                        onClick={() => { setLevel(lv.id); saveTutorLevel(lv.id); }}
+                        className={`rounded-lg border px-2.5 py-2 text-center text-xs font-medium transition cursor-pointer ${
+                          active
+                            ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] text-[color:var(--color-one-text)]'
+                            : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
+                        }`}
+                      >
+                        {isZh ? lv.labelZh : lv.labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+                  {isZh ? '发音' : 'Pronunciation'}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {accentVariantsFor(targetLangCode).map((v) => {
+                    const active = v.locale === tutorAccent;
+                    return (
+                      <button
+                        key={v.locale}
+                        type="button"
+                        onClick={() => { setTutorAccent(v.locale); saveTutorAccent(targetLangCode, v.locale); tutorAccentRef.current = v.locale; resendTutorInitIfLive(v.locale, tutorSpeedRef.current); }}
+                        className={`rounded-lg border px-2.5 py-2 text-center text-xs font-medium transition cursor-pointer ${
+                          active
+                            ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] text-[color:var(--color-one-text)]'
+                            : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
+                        }`}
+                      >
+                        {isZh ? v.labelZh : v.labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+                  {isZh ? '语速' : 'Speed'}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {SPEED_OPTIONS.map((sp) => {
+                    const active = sp.id === tutorSpeed;
+                    return (
+                      <button
+                        key={sp.id}
+                        type="button"
+                        onClick={() => { setTutorSpeed(sp.id); saveTutorSpeed(sp.id); tutorSpeedRef.current = sp.id; resendTutorInitIfLive(tutorAccentRef.current, sp.id); }}
+                        className={`rounded-lg border px-2.5 py-2 text-center text-xs font-medium transition cursor-pointer ${
+                          active
+                            ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] text-[color:var(--color-one-text)]'
+                            : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
+                        }`}
+                      >
+                        {isZh ? sp.labelZh : sp.labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          </div>
-        )}
-
-        {liveTutorDraft && (
-          <div className="flex justify-start">
-            <div className="max-w-[80%] rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-2.5 text-sm text-[color:var(--color-one-text)]">
-              <div className="text-[11px] text-[#2563EB]">
-                {isZh ? `${langPreset.nameZh}导师回应中…` : 'Replying...'}
-              </div>
-              <div
-                dir="auto"
-                className="mt-1 text-[15px] leading-relaxed"
-                style={
-                  /[\u0600-\u06FF]/.test(liveTutorDraft)
-                    ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
-                    : undefined
-                }
-              >
-                {normalizeChineseText(liveTutorDraft)}
-              </div>
-              {liveTutorPartialZh && (
-                <div className="mt-1.5 border-t border-[var(--color-one-border)] pt-1.5 text-xs text-[color:var(--color-one-text-muted)]">
-                  {normalizeChineseText(liveTutorPartialZh)}
-                </div>
               )}
             </div>
-          </div>
-        )}
-      </div>
 
-      {/* Compact Next-Reply Prompt Strip */}
-      <div className="border-t border-[var(--color-one-border)] bg-[var(--color-one-surface)]/50 px-4 py-3">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--color-one-text-muted)]">
-            <MessageSquareQuote className="h-3.5 w-3.5 text-[#2563EB]" />
-            <span>{isZh ? '参考回复' : 'Suggested replies'}</span>
-          </div>
-          <button
-            type="button"
-            disabled={suggestionsLoading}
-            onClick={() => void handleRefreshSuggestions()}
-            className="inline-flex items-center gap-1 rounded-md border border-[var(--color-one-border)] px-2 py-0.5 text-[11px] text-[color:var(--color-one-text-muted)] transition hover:text-[color:var(--color-one-text)] disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw className={`h-3 w-3 ${suggestionsLoading ? 'animate-spin' : ''}`} />
-            <span>{isZh ? '换一批' : 'Refresh'}</span>
-          </button>
-        </div>
-
-        {suggestionsError && (
-          <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-600 dark:text-amber-400">
-            <span>{normalizeChineseText(suggestionsError)}</span>
-            <button
-              type="button"
-              onClick={() => void handleRefreshSuggestions()}
-              className="shrink-0 font-medium hover:underline cursor-pointer"
-            >
-              {isZh ? '重试' : 'Retry'}
-            </button>
-          </div>
-        )}
-
-        {displayedSuggestions.length > 0 ? (
-          <div className={`grid grid-cols-1 gap-2 sm:grid-cols-2 transition-opacity ${suggestionsLoading ? 'opacity-60' : ''}`}>
-            {displayedSuggestions.slice(0, 2).map((sug, idx) => (
-              <div
-                key={`${sug.targetText}_${idx}`}
-                className="flex flex-col justify-between rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] p-2.5 transition hover:border-[#2563EB]/60"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-[#2563EB]">{normalizeChineseText(sug.toneTagZh)}</span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => speakHumanVoice(sug.targetText)}
-                      className="rounded border border-[var(--color-one-border)] px-1.5 py-0.5 text-[11px] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)] cursor-pointer"
-                    >
-                      {isZh ? '听' : 'Hear'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={sendingText}
-                      onMouseEnter={() => schedulePredictiveSpeculation(sug.targetText, 160)}
-                      onFocus={() => schedulePredictiveSpeculation(sug.targetText, 160)}
-                      onClick={() => void handleSendTextMessage(sug.targetText)}
-                      className="rounded bg-[#2563EB] px-2 py-0.5 text-[11px] font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer"
-                    >
-                      {isZh ? '使用' : 'Use'}
-                    </button>
-                  </div>
-                </div>
+          {/* Conversation Scroll Stream */}
+          <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-3 max-h-[38dvh] min-h-[160px]">
+            {turns.length === 0 && !liveUserDraft && !liveTutorDraft && (
+              <div className="flex h-full min-h-[120px] flex-col items-center justify-center text-center">
                 <div
-                  dir="auto"
-                  className="mt-1 text-sm font-medium leading-relaxed text-[color:var(--color-one-text)]"
-                  style={
-                    /[\u0600-\u06FF]/.test(sug.vocalizedText || sug.targetText)
-                      ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
-                      : undefined
-                  }
+                  dir={langPreset.isRtl ? 'rtl' : 'ltr'}
+                  className="text-2xl font-medium text-[color:var(--color-one-text)]"
+                  style={langPreset.isRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
                 >
-                  {sug.vocalizedText || sug.targetText}
+                  {langPreset.greetingVocalized}
                 </div>
-                {sug.translationZh && (
-                  <div className="mt-0.5 text-xs text-[color:var(--color-one-text-muted)]">
-                    {normalizeChineseText(sug.translationZh)}
+                <div className="mt-1.5 text-xs text-[var(--i2-brand)]">
+                  {langPreset.greetingRomanization}
+                </div>
+                <div className="mt-1 text-xs text-[color:var(--color-one-text-muted)]">
+                  {langPreset.greetingZh}
+                </div>
+              </div>
+            )}
+
+            {turns.map((turn) => (
+              <div
+                key={turn.id}
+                className={`flex flex-col gap-2 ${turn.role === 'user' ? 'items-end' : 'items-start'}`}
+              >
+                <div
+                  className={`max-w-[92%] rounded-2xl px-4 py-3 ${
+                    turn.role === 'user'
+                      ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                      : 'border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/85 text-[color:var(--color-one-text)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-4 text-[11px] opacity-75">
+                    <span>
+                      {turn.role === 'user'
+                        ? isZh
+                          ? '你说'
+                          : 'You'
+                        : isZh
+                        ? `真人级${langPreset.nameZh}语伴`
+                        : `${langPreset.nativeName} Friend`}
+                    </span>
+                    <span className="tabular-nums">{turn.timestamp}</span>
+                  </div>
+
+                  <div
+                    dir="auto"
+                    className="mt-1.5 text-base leading-[1.9]"
+                    style={
+                      /[\u0600-\u06FF]/.test(turn.vocalizedText || turn.text)
+                        ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
+                        : undefined
+                    }
+                  >
+                    {turn.vocalizedText || turn.text}
+                  </div>
+
+                  {/* Romanization / Pronunciation directly below AI speech */}
+                  {turn.role === 'assistant' && turn.romanization && (
+                    <div className="mt-1 text-xs text-[var(--i2-brand)]">{turn.romanization}</div>
+                  )}
+
+                  {/* Chinese Translation directly below AI speech */}
+                  {turn.role === 'assistant' && turn.coachingLoading && (
+                    <div className="mt-2 flex items-center gap-1.5 border-t border-[var(--color-one-border)] pt-2 text-xs text-[color:var(--color-one-text-dim)]">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <span>{isZh ? '翻译中…' : 'Translating...'}</span>
+                    </div>
+                  )}
+
+                  {turn.role === 'assistant' && turn.translationZh && (
+                    <div className="mt-2 border-t border-[var(--color-one-border)] pt-2 text-sm leading-[1.9] text-[color:var(--color-one-text)]">
+                      <span className="mr-1.5 font-medium text-[color:var(--color-one-text-dim)]">
+                        {isZh ? '中文翻译' : 'Chinese'}
+                      </span>
+                      <span>{turn.translationZh}</span>
+                    </div>
+                  )}
+
+                  {turn.role === 'assistant' && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => speakHumanVoice(turn.text)}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--color-one-border)] px-2 py-1 text-[11px] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)] cursor-pointer"
+                      >
+                        <Volume2 className="h-3 w-3" />
+                        <span>{isZh ? '再听真人发音' : 'Replay'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Warm Encouragement + Gentle Correction Card right beneath user's utterance */}
+                {turn.role === 'user' && turn.analyzing && (
+                  <div className="flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-dim)]">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <span>{isZh ? '看一下…' : 'Reviewing...'}</span>
+                  </div>
+                )}
+
+                {turn.role === 'user' && turn.correction && (
+                  <div
+                    className={`w-full max-w-[92%] rounded-xl border border-[var(--color-one-border)] border-l-2 px-4 py-3 text-xs ${
+                      turn.correction.hasError
+                        ? 'border-l-[var(--i2-warning)] bg-[var(--i2-warning)]/[0.06]'
+                        : 'border-l-[var(--i2-success)] bg-[var(--i2-success)]/[0.07]'
+                    }`}
+                  >
+                    {/* Always lead with heartfelt encouragement! */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-1.5 font-medium text-[color:var(--color-one-text)]">
+                        {turn.correction.hasError ? (
+                          <Heart className="mt-0.5 h-3.5 w-3.5 shrink-0 fill-[var(--i2-danger)] text-[var(--i2-danger)]" />
+                        ) : (
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--i2-success)]" />
+                        )}
+                        <span className="leading-[1.9]">
+                          {turn.correction.praiseZh || (isZh ? '说得太棒啦！接话特别自然温柔，给你大大的赞！' : 'Wonderful job!')}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => speakHumanVoice(turn.correction!.correctedAr)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--color-one-border)] px-2 py-0.5 text-[11px] text-[color:var(--color-one-text)] hover:bg-[var(--color-one-surface-elevated)] cursor-pointer"
+                      >
+                        <Volume2 className="h-3 w-3" />
+                        <span>{isZh ? '听示范' : 'Hear'}</span>
+                      </button>
+                    </div>
+
+                    {/* Show vocalized/polished form; 讲解（转写/意思/小建议）默认收起，
+                        点「展开」才看，不往对话流里塞长段（2026-11-30 删繁就简） */}
+                    <div
+                      dir="auto"
+                      className="mt-2 text-base leading-[1.9] text-[color:var(--color-one-text)]"
+                      style={
+                        /[\u0600-\u06FF]/.test(turn.correction.correctedWithHarakat || turn.correction.correctedAr)
+                          ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
+                          : undefined
+                      }
+                    >
+                      {turn.correction.correctedWithHarakat || turn.correction.correctedAr}
+                    </div>
+
+                    {(turn.correction.romanization || turn.correction.meaningZh || turn.correction.gentleTipZh) && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedCorrectionIds((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(turn.id)) next.delete(turn.id);
+                              else next.add(turn.id);
+                              return next;
+                            })
+                          }
+                          aria-expanded={expandedCorrectionIds.has(turn.id)}
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[color:var(--color-one-text-dim)] transition hover:text-[color:var(--color-one-text)] cursor-pointer"
+                        >
+                          <span>{expandedCorrectionIds.has(turn.id) ? (isZh ? '收起' : 'Less') : isZh ? '展开' : 'More'}</span>
+                          <ChevronDown className={`h-3 w-3 transition-transform ${expandedCorrectionIds.has(turn.id) ? 'rotate-180' : ''}`} />
+                        </button>
+                        {expandedCorrectionIds.has(turn.id) && (
+                          <>
+                            {turn.correction.romanization && (
+                              <div className="mt-0.5 text-[11px] text-[var(--i2-brand)]">
+                                {turn.correction.romanization}
+                              </div>
+                            )}
+
+                            {turn.correction.meaningZh && (
+                              <div className="mt-1 text-[color:var(--color-one-text-muted)]">
+                                {isZh ? '中文意思：' : 'Meaning: '}
+                                {turn.correction.meaningZh}
+                              </div>
+                            )}
+
+                            {turn.correction.gentleTipZh && (
+                              <div className="mt-1 leading-[1.9] text-[color:var(--color-one-text)]">
+                                {turn.correction.hasError ? (isZh ? '温柔小建议：' : 'Gentle tip: ') : ''}
+                                {turn.correction.gentleTipZh}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </>
+                    )}
                   </div>
                 )}
               </div>
             ))}
-          </div>
-        ) : (
-          <div className="text-xs text-[color:var(--color-one-text-dim)]">
-            {isZh ? '发送一句话后，这里会提供地道参考回复。' : 'Send a message to see contextual replies.'}
-          </div>
-        )}
-      </div>
 
-      {/* Bottom Input Bar */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void handleSendTextMessage();
-        }}
-        className="flex items-center gap-2 border-t border-[var(--color-one-border)] px-4 py-3"
-      >
-        <button
-          type="button"
-          onClick={
-            isConnected && liveMode === 'gemini_live' ? handleInterruptNow : startBrowserSpeechRecognition
-          }
-          title={isZh ? `语音输入${langPreset.nameZh}` : 'Speak'}
-          className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition cursor-pointer ${
-            fallbackListening
-              ? 'border-[#DC2626] bg-[#DC2626] text-white'
-              : 'border-[var(--color-one-border)] text-[color:var(--color-one-text)] hover:border-[#2563EB]'
-          }`}
-        >
-          <Mic className="h-4 w-4" />
-        </button>
-        <input
-          type="text"
-          dir="auto"
-          value={textInput}
-          onChange={(e) => {
-            const nextVal = e.target.value;
-            setTextInput(nextVal);
-            if (nextVal.trim().length >= 8) {
-              schedulePredictiveSpeculation(nextVal, 360);
-            }
-          }}
-          placeholder={isZh ? `用${langPreset.nameZh}或简体中文输入…` : `Reply in ${langPreset.nativeName} or Chinese...`}
-          className="h-9 flex-1 rounded-lg border border-[var(--color-one-border)] bg-transparent px-3 text-sm text-[color:var(--color-one-text)] placeholder:text-[color:var(--color-one-text-dim)] focus:border-[#2563EB] focus:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={!textInput.trim() || sendingText}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 text-xs font-medium text-white transition hover:bg-[#1D4ED8] disabled:opacity-45 cursor-pointer whitespace-nowrap"
-        >
-          {sendingText ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-          <span>{isZh ? '发送' : 'Send'}</span>
-        </button>
-      </form>
+            {/* Live streaming transcripts */}
+            {liveUserDraft && (
+              <div className="flex justify-end">
+                <div className="max-w-[85%] md:max-w-[72%] lg:max-w-[64%] rounded-2xl bg-[var(--i2-brand)]/75 px-4 py-2.5 text-sm text-[var(--i2-on-brand)]">
+                  <div className="text-[11px] opacity-80">{isZh ? '正在听你说…' : 'Hearing you...'}</div>
+                  <div dir="auto" className="mt-1">
+                    {liveUserDraft}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {liveTutorDraft && (
+              <div className="flex justify-start">
+                <div className="max-w-[85%] md:max-w-[72%] lg:max-w-[64%] rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/70 px-4 py-2.5 text-sm text-[color:var(--color-one-text)]">
+                  <div className="text-[11px] text-[var(--i2-danger)]">
+                    {isZh ? `真人级${langPreset.nameZh}语伴回应中…` : 'Friend replying...'}
+                  </div>
+                  <div
+                    dir="auto"
+                    className="mt-1 text-base leading-[1.9]"
+                    style={
+                      /[\u0600-\u06FF]/.test(liveTutorDraft)
+                        ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
+                        : undefined
+                    }
+                  >
+                    {liveTutorDraft}
+                  </div>
+                  {liveTutorPartialZh && (
+                    <div className="mt-1.5 border-t border-[var(--color-one-border)] pt-1.5 text-xs text-[color:var(--color-one-text-muted)]">
+                      <span className="mr-1.5 font-medium text-[color:var(--color-one-text-dim)]">
+                        {isZh ? '实时中文' : 'Live meaning'}
+                      </span>
+                      <span>{liveTutorPartialZh}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* GUIDED NEXT-SENTENCE COACH STRIP ("下一句你可以这样说") — UPDATES IN PARALLEL WHILE AI IS STILL SPEAKING! */}
+          <div className="border-t border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/45 px-4 py-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--color-one-text)]">
+                <MessageSquareQuote className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
+                <span>{isZh ? '下一句你可以这样说' : 'What you can say next'}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {suggestionsLoading && (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[var(--i2-brand)]">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <span>{isZh ? '备好中…' : 'Preparing...'}</span>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={suggestionsLoading}
+                  onClick={() => void handleRefreshSuggestions()}
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--color-one-border)] px-2 py-0.5 text-[11px] text-[color:var(--color-one-text-muted)] transition hover:border-[var(--i2-brand)] hover:text-[color:var(--color-one-text)] disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw className={`h-3 w-3 ${suggestionsLoading ? 'animate-spin' : ''}`} />
+                  <span>{isZh ? '换一批教我' : 'Refresh'}</span>
+                </button>
+              </div>
+            </div>
+
+            {suggestionsError && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--i2-warning)]/35 bg-[var(--i2-warning)]/10 px-3 py-2 text-xs text-[var(--i2-warning)]">
+                <span>{suggestionsError}</span>
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshSuggestions()}
+                  className="shrink-0 rounded-md border border-[var(--i2-warning)]/40 px-2 py-0.5 text-[11px] font-medium hover:bg-[var(--i2-warning)]/15 cursor-pointer"
+                >
+                  {isZh ? '重试' : 'Retry'}
+                </button>
+              </div>
+            )}
+
+            {displayedSuggestions.length === 0 && suggestionsLoading ? (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {[0, 1].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-24 animate-pulse rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/70 p-3"
+                  />
+                ))}
+              </div>
+            ) : displayedSuggestions.length > 0 ? (
+              <div
+                className={`grid grid-cols-1 gap-2 sm:grid-cols-2 transition-opacity ${
+                  suggestionsLoading ? 'opacity-60' : 'opacity-100'
+                }`}
+              >
+                {displayedSuggestions.slice(0, 3).map((sug, idx) => (
+                  <div
+                    key={`${sug.targetText}_${idx}`}
+                    className="flex flex-col justify-between rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/80 p-3 transition hover:border-[var(--i2-brand)]"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-[var(--i2-brand)]">
+                          {sug.toneTagZh}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => speakHumanVoice(sug.targetText)}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--color-one-border)] px-2 py-0.5 text-[11px] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)] cursor-pointer"
+                          >
+                            <Volume2 className="h-3 w-3" />
+                            <span>{isZh ? '听真人读' : 'Hear'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sendingText}
+                            onMouseEnter={() => schedulePredictiveSpeculation(sug.targetText, 160)}
+                            onFocus={() => schedulePredictiveSpeculation(sug.targetText, 160)}
+                            onClick={() => void handleSendTextMessage(sug.targetText)}
+                            className="inline-flex items-center gap-1 rounded-md bg-[var(--i2-brand)] px-2 py-0.5 text-[11px] font-medium text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] disabled:opacity-50 cursor-pointer"
+                          >
+                            <Mic className="h-3 w-3" />
+                            <span>{isZh ? '我就说这句' : 'Say this'}</span>
+                          </button>
+                        </div>
+                      </div>
+                      <div
+                        dir="auto"
+                        className="mt-1.5 text-sm font-medium leading-[1.9] text-[color:var(--color-one-text)]"
+                        style={
+                          /[\u0600-\u06FF]/.test(sug.vocalizedText || sug.targetText)
+                            ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
+                            : undefined
+                        }
+                      >
+                        {sug.vocalizedText || sug.targetText}
+                      </div>
+                      {sug.romanization && (
+                        <div className="mt-0.5 text-[11px] text-[color:var(--color-one-text-dim)]">
+                          {sug.romanization}
+                        </div>
+                      )}
+                      {sug.translationZh && (
+                        <div className="mt-0.5 text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
+                          {sug.translationZh}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-[var(--color-one-border)] px-3 py-3 text-xs text-[color:var(--color-one-text-muted)]">
+                {isZh ? '说一句，这里会出现下一句提示。' : 'Say a line to get next-reply prompts here.'}
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Voice + Text Input Bar */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleSendTextMessage();
+            }}
+            className="flex items-center gap-2 border-t border-[var(--color-one-border)] px-4 py-3"
+          >
+            <button
+              type="button"
+              onClick={
+                isConnected && liveMode === 'gemini_live' ? handleInterruptNow : startBrowserSpeechRecognition
+              }
+              title={isZh ? `点击说一句${langPreset.nameZh}` : 'Speak'}
+              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
+                fallbackListening
+                  ? 'border-[var(--i2-danger)] bg-[var(--i2-danger)] text-[var(--i2-on-brand)]'
+                  : 'border-[var(--color-one-border)] text-[color:var(--color-one-text)] hover:border-[var(--i2-brand)]'
+              }`}
+            >
+              <Mic className="h-4 w-4" />
+            </button>
+            <input
+              type="text"
+              dir="auto"
+              value={textInput}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setTextInput(nextVal);
+                if (nextVal.trim().length >= 8) {
+                  schedulePredictiveSpeculation(nextVal, 360);
+                }
+              }}
+              placeholder={isZh ? `用${langPreset.nameZh}或中文回复…` : `Reply in ${langPreset.nativeName} or Chinese...`}
+              className="h-10 flex-1 rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-sm text-[color:var(--color-one-text)] placeholder:text-[color:var(--color-one-text-dim)] focus:border-[var(--i2-brand)] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!textInput.trim() || sendingText}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-45 cursor-pointer whitespace-nowrap"
+            >
+              {sendingText ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              <span>{isZh ? '发送' : 'Send'}</span>
+            </button>
+          </form>
+      </div>
     </div>
   );
 };

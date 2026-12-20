@@ -1565,9 +1565,9 @@ export async function fetchBookFullText(textUrl: string): Promise<{ title: strin
   const title = titleMatch?.[1]?.trim() || 'Untitled Book';
   const author = authorMatch?.[1]?.trim() || 'Unknown Author';
 
-  // Match English, Islamic/classical, and Chinese classical/modern chapter headings
-  // (e.g. "Chapter I", "第一回 甄士隐梦幻识通灵", "第12章", "卷三").
-  const headingRe = /^\s*(?:(?:CHAPTER|Chapter|BOOK|Book|SURA|SURAH|Surah|SECTION|Section|PART|Part)\s+[IVXLC0-9]+(?:[.:\]\-\s]+[^\n]{0,60})?|第[一二三四五六七八九十百千万零〇兩两0-9]{1,8}[回章节卷篇部集](?:[\s\u3000：:、.\-]+[^\n]{0,48})?|卷[一二三四五六七八九十百0-9]{1,4}(?:[\s\u3000：:]+[^\n]{0,36})?)\s*$/gm;
+  // Match chapter headings, tolerating Gutenberg artifacts like "Chapter I.]"
+  // and common Islamic/classical section markers (SURA, PART, SECTION, BOOK).
+  const headingRe = /^\s*(?:CHAPTER|Chapter|BOOK|Book|SURA|SURAH|Surah|SECTION|Section|PART|Part)\s+[IVXLC0-9]+[.\]\s]*$/gm;
 
   const chapters: { title: string; content: string }[] = [];
   let lastIndex = 0;

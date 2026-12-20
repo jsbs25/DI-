@@ -174,7 +174,7 @@ pubmed: 'PubMed/PMC 是发现信息；开放获取全文走 Europe PMC 的官方
 const KNOWN_SOURCES: LibrarySource[] = [
 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource',
 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc', 'doaj',
-'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse',
+'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'doab', 'oapen', 'gutendex', 'gallica',
 ];
 
 // SSRF 安全下载：与 server.ts downloadOfficialPdfBuffer 逐字同口径（复制而非引用，
@@ -376,14 +376,17 @@ if (!record.canImport) {
 return { ok: false, error: '这本书没确认是公版或开放许可，不能导入站内，可以去官网读。'};
 }
 
-const pdfOnlySource =!record.textUrl && source!== 'archive' && source!== 'wikisource' && source!== 'ar_wikisource' && source!== 'gutenberg';
-if (record.pdfUrl && pdfOnlySource) {
+const EPUB_DIRECT_SOURCES = new Set<LibrarySource>(['gutenberg', 'gutendex', 'standardebooks', 'doab', 'oapen', 'hindawi', 'archive']);
+const pdfOnlySource =!record.textUrl && source!== 'archive' && source!== 'wikisource' && source!== 'ar_wikisource' && source!== 'gutenberg' && source!== 'gutendex' && source!== 'standardebooks';
+if (record.pdfUrl && (pdfOnlySource || (!record.epubUrl && !record.textUrl))) {
 return await importOfficialPdf(ctx.authUserId, source, record);
 }
 
 let fullText: { title: string; author: string; chapters: { title: string; content: string}[]};
 const hasText =!!record.textUrl || source === 'archive' || source === 'wikisource' || source === 'ar_wikisource';
-if (hasText) {
+if (EPUB_DIRECT_SOURCES.has(source) && record.epubUrl) {
+fullText = { title: record.title, author: record.author, chapters: []};
+} else if (hasText) {
 const textResult = await connector.getFullText(locator);
 if (textResult.status!== 'ok' ||!textResult.data) {
 if (textResult.status === 'unsupported' && record.pdfUrl) {
@@ -392,8 +395,8 @@ return await importOfficialPdf(ctx.authUserId, source, record);
 return { ok: false, error: textResult.reason || '这本书暂时没有可读的全文，可以去官网读。'};
 }
 fullText = textResult.data;
-} else if (source === 'gutenberg' && record.epubUrl) {
-fullText = { title: record.title, author: record.author, chapters: []};
+} else if (record.pdfUrl) {
+return await importOfficialPdf(ctx.authUserId, source, record);
 } else {
 return { ok: false, error: '这本书没有站内能读的全文格式，可以去官网读。'};
 }

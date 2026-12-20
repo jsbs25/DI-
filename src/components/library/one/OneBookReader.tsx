@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ElasticSlider, NotchSlider } from '../../ui/interactions.tsx';
+import { NotchSlider } from '../../ui/interactions.tsx';
 import {
   ArrowLeft,
   Bookmark,
@@ -12,67 +12,40 @@ import {
   Loader2,
   NotebookPen,
   Pause,
-  Play,
-  Rows3,
   Search,
   Share2,
-  Square,
   Trash2,
   Type,
   Volume2,
-  WifiOff,
   X,
-  Clock,
   FileText,
   Languages,
-  SkipBack,
-  SkipForward,
-  Sun,
-  Undo2,
 } from 'lucide-react';
-
-const READER_UI_SANS_FONT =
-  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
-const TTS_RATE_OPTIONS = [0.8, 1.0, 1.25, 1.5, 2.0] as const;
-const TTS_SLEEP_OPTIONS = [0, 15, 30, 60] as const;
 import type {
   Book,
   BookAnnotation,
   BookChapterOutline,
   BookSegmentItem,
-  BookReadingLocation,
-  BookReadingPosition,
   Language,
 } from '../../../types/index.ts';
 import {
-  prefetchExpressiveSpeech,
-  primeExpressiveAudio,
-  speakExpressively,
   splitTextForExpressiveSpeech,
   stopExpressiveSpeech,
-  stripFigureTokensForSpeech,
 } from '../../../utils/expressiveSpeech.ts';
+import { applyTashkeelMode, type TashkeelMode } from '../../learning/arabicMorphology.ts';
+import { LibraryReadAloudBar } from './LibraryReadAloudBar.tsx';
 import { containsArabic, normalizeArabicProse } from '../../../utils/arabicTextNormalize.ts';
 import { extractEpubUrlToChapters } from '../../../utils/epubTextExtractor.ts';
-import { hasEpubFigureTokens, parseEpubFigureToken, type EpubFigurePayload } from '../../../utils/epubFigureUtils.ts';
-import { EpubFigureLightbox } from './EpubFigureLightbox.tsx';
 import {
-  APPLE_READER_THEMES,
-  APPLE_READER_THEME_LIST,
-  estimateReadingMinutesFromChars,
-  normalizeAppleTheme,
-  normalizePageTransition,
-  type AppleReaderThemeId,
-  type ReaderPageTransitionId,
   loadReaderPreferences,
+  normalizeLayoutMode,
   saveReaderPreferences,
-  READER_FONT_FAMILIES,
   resolveFontCss,
+  resolveReaderPalette,
   isArabicReaderFont,
   type ReaderPreferences,
-  type ReaderFontFamilyId,
-  type ReaderWidthMode,
 } from '../../../utils/readerPreferences.ts';
+import { ReaderAppearancePanel } from './ReaderAppearancePanel.tsx';
 import {
   buildLocalSegments,
   chapterIndexForSegment,
@@ -102,19 +75,12 @@ import {
   saveOfflineBookCache,
 } from './libraryStorage.ts';
 import { PdfReader2 } from './PdfReader2.tsx';
-import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
+import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
 import { EpubNativeFallback } from './EpubNativeFallback.tsx';
 import { FoliateReader } from './FoliateReader.tsx';
 import { AiReadingAssistant } from './AiReadingAssistant.tsx';
-import { ReaderChrome } from './ReaderChrome.tsx';
 import { InstantWordCard } from './InstantWordCard.tsx';
 import { extractWordAtPoint } from './wordTapUtils.ts';
-import { extractWordPrefetchCandidates, prefetchWordsBatch } from '../../../utils/wordLookup.ts';
-import { createReaderLocationRecord } from './engine/location.ts';
-import { createTypographyProfile, splitBidiRuns } from './engine/typography.ts';
-import { createReaderQuoteContext } from './engine/annotations.ts';
-import { resolveOneReaderAdapter } from './engine/builtins.ts';
-import type { ReaderAdapterInstance, ReaderRendererHint } from './engine/types.ts';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 
 export interface ReadingProgressDetail {
@@ -124,7 +90,6 @@ export interface ReadingProgressDetail {
   segmentIndex?: number;
   cfi?: string;
   keepalive?: boolean;
-  readerLocation?: BookReadingLocation;
 }
 
 export interface OneBookReaderProps {
@@ -135,7 +100,6 @@ export interface OneBookReaderProps {
   initialScrollRatio?: number;
   initialPageNumber?: number;
   initialEpubCfi?: string;
-  initialReaderLocation?: BookReadingLocation | null;
   initialAnnotations?: BookAnnotation[];
   segmentOutline?: BookChapterOutline[];
   initialSegments?: BookSegmentItem[];
@@ -145,7 +109,6 @@ export interface OneBookReaderProps {
     limit: number
   ) => Promise<{ segments: BookSegmentItem[]; totalSegments: number; hasMore: boolean } | null>;
   onClose: () => void;
-  onBookUpdated?: (updated: Book) => void;
   onSessionExitSummary?: (payload: {
     bookId?: string;
     bookTitle: string;
@@ -170,11 +133,7 @@ export interface OneBookReaderProps {
   companionEdition?: unknown;
 }
 
-type ReaderThemeKey = AppleReaderThemeId;
-type ReaderMarginKey = 'compact' | 'standard' | 'generous';
 type DrawerTab = 'toc' | 'bookmarks' | 'notes' | 'search';
-
-const THEME_STYLES = APPLE_READER_THEMES;
 
 const HIGHLIGHT_TINTS: Record<'yellow' | 'green' | 'blue' | 'pink', { bg: string; dot: string }> = {
   yellow: { bg: 'rgba(234, 198, 108, 0.34)', dot: '#D4A53B' },
@@ -183,10 +142,6 @@ const HIGHLIGHT_TINTS: Record<'yellow' | 'green' | 'blue' | 'pink', { bg: string
   pink: { bg: 'rgba(224, 152, 166, 0.30)', dot: '#C96D80' },
 };
 
-function mapPresetToTheme(preset?: string, appleTheme?: string): ReaderThemeKey {
-  return normalizeAppleTheme(appleTheme, preset);
-}
-
 export const OneBookReader: React.FC<OneBookReaderProps> = ({
   book,
   lang,
@@ -194,7 +149,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   initialSegmentIndex,
   initialPageNumber = 1,
   initialEpubCfi,
-  initialReaderLocation,
   initialAnnotations = [],
   segmentOutline,
   initialSegments,
@@ -203,24 +157,13 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   onClose,
   onSaveProgress,
   onAnnotationsChange,
-  onBookUpdated,
 }) => {
   const locale: LibraryLocale = resolveLibraryLocale(lang);
   const uiRtl = locale === 'ar';
-  const initialLocator = initialReaderLocation?.locator;
-  const readerFormat: 'epub' | 'pdf' | 'text' = isPdfBook(book) ? 'pdf' : isEpubBook(book) ? 'epub' : 'text';
-  const resolvedInitialSegmentIndex =
-    initialLocator?.type === 'segment' ? initialLocator.segmentIndex ?? initialSegmentIndex : initialSegmentIndex;
-  const resolvedInitialPageNumber =
-    initialLocator?.type === 'pdf-page' ? initialLocator.page : initialPageNumber;
-  const resolvedInitialEpubCfi =
-    initialLocator?.type === 'epub-cfi' ? initialLocator.cfi : initialEpubCfi;
 
   const pdfSourceUrl = useMemo(() => {
     if (!isPdfBook(book)) return undefined;
     if (book.externalReadUrl) return book.externalReadUrl;
-    const rawPdf = (book as any).pdfUrl;
-    if (typeof rawPdf === 'string' && rawPdf.trim()) return rawPdf;
     return undefined;
   }, [book]);
 
@@ -236,16 +179,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const [useNativeEpubFallback, setUseNativeEpubFallback] = useState(false);
   // 2026-12-01 foliate-js 接入：EPUB 原生渲染优先走 foliate，失败切回 epubjs 兜底
   const [foliateFailed, setFoliateFailed] = useState(false);
-  const readerRendererHint: ReaderRendererHint =
-    isPdfBook(book) && pdfMode === 'pdf'
-      ? 'pdfjs'
-      : useNativeEpubFallback && epubSourceUrl
-        ? foliateFailed ? 'epubjs-fallback' : 'epub-foliate'
-        : isEpubBook(book) ? 'segmented-epub' : 'segmented-text';
-  const readerAdapterDefinition = useMemo(
-    () => resolveOneReaderAdapter(book, readerFormat, readerRendererHint),
-    [book, readerFormat, readerRendererHint],
-  );
 
   // Loaded segment store & outline
   const [outline, setOutline] = useState<BookChapterOutline[]>(() => segmentOutline || []);
@@ -256,64 +189,20 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   });
   const [totalSegments, setTotalSegments] = useState<number>(propTotalSegments || initialSegments?.length || 0);
   const [loadingContent, setLoadingContent] = useState<boolean>(false);
-  const isShamelaBook = Boolean((book as any).shamelaBookId || String(book.id || '').startsWith('shamela_'));
-  const [shamelaHasMore, setShamelaHasMore] = useState<boolean>(() => Boolean((book as any).shamelaHasMore ?? isShamelaBook));
-  const [loadingMoreShamela, setLoadingMoreShamela] = useState<boolean>(false);
-
-  const handleLoadMoreShamela = useCallback(async () => {
-    if (!isShamelaBook || loadingMoreShamela) return;
-    setLoadingMoreShamela(true);
-    try {
-      const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/load-more-shamela`, {
-        method: 'POST',
-        credentials: 'include',
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.success && data.book) {
-        onBookUpdated?.(data.book as Book);
-        setShamelaHasMore(Boolean(data.hasMore));
-        const nextIdx = outline.length;
-        // Refresh segments from server for the newly appended chapters
-        const segRes = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/segments?start=0&limit=120`, {
-          credentials: 'include',
-        });
-        const segData = await segRes.json().catch(() => null);
-        if (segRes.ok && segData?.success) {
-          if (Array.isArray(segData.outline)) setOutline(segData.outline);
-          if (typeof segData.totalSegments === 'number') setTotalSegments(segData.totalSegments);
-          if (Array.isArray(segData.segments)) {
-            setSegmentsMap((prev) => {
-              const next = new Map(prev);
-              segData.segments.forEach((s: BookSegmentItem) => next.set(s.index, s));
-              return next;
-            });
-          }
-          if (data.addedChapters > 0) {
-            setCurrentChapterIndex(nextIdx);
-            setCurrentPageInChapter(0);
-          }
-        }
-      }
-    } finally {
-      setLoadingMoreShamela(false);
-    }
-  }, [book.id, isShamelaBook, loadingMoreShamela, onBookUpdated, outline.length]);
   const [offlineCached, setOfflineCached] = useState<boolean>(false);
 
-  // Typography & reader prefs
-  const savedPrefs = useMemo<ReaderPreferences>(() => loadReaderPreferences(), []);
-  const [themeKey, setThemeKey] = useState<ReaderThemeKey>(() => mapPresetToTheme(savedPrefs.bgPreset, savedPrefs.appleTheme));
-  const [brightness, setBrightness] = useState<number>(() => Math.min(100, Math.max(45, savedPrefs.brightness ?? 100)));
-  const [pageTransition, setPageTransition] = useState<ReaderPageTransitionId>(() =>
-    normalizePageTransition(savedPrefs.pageTransition, savedPrefs.layoutMode)
-  );
-  const [jumpHistory, setJumpHistory] = useState<Array<{ chapterIndex: number; pageIndex: number; chapterTitle: string; pageLabel: number }>>([]);
-  const [scrubberDragging, setScrubberDragging] = useState<boolean>(false);
-  const scrubberStartRef = useRef<{ chapterIndex: number; pageIndex: number; chapterTitle: string } | null>(null);
-  const [fontSize, setFontSize] = useState<number>(() => Math.min(28, Math.max(14, savedPrefs.fontSize || 18)));
-  const [lineHeight, setLineHeight] = useState<number>(() => Math.min(2.3, Math.max(1.5, savedPrefs.lineHeight || 1.85)));
-  const [marginMode, setMarginMode] = useState<ReaderMarginKey>(() => savedPrefs.marginMode || 'standard');
-  const [widthMode, setWidthMode] = useState<ReaderWidthMode>(() => savedPrefs.widthMode || 'standard');
+  // Apple Books unified typography & layout preferences
+  const [prefs, setPrefs] = useState<ReaderPreferences>(() => loadReaderPreferences());
+  const updatePrefs = useCallback((patch: Partial<ReaderPreferences>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveReaderPreferences(next);
+      return next;
+    });
+  }, []);
+  const tStyle = useMemo(() => resolveReaderPalette(prefs), [prefs]);
+  const normalizedLayout = normalizeLayoutMode(prefs.layoutMode);
+  const layoutMode: 'paged' | 'scroll' = normalizedLayout === 'scroll' ? 'scroll' : 'paged';
   const {
     flip,
     metricsRef: flipMetricsRef,
@@ -323,12 +212,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     settleInteractive,
     done: flipDone,
   } = usePaperFlip();
-  const [layoutMode, setLayoutMode] = useState<'paged' | 'scroll'>(() =>
-    savedPrefs.layoutMode === 'scroll' ? 'scroll' : 'paged'
-  );
-  const [fontFamilyId, setFontFamilyId] = useState<ReaderFontFamilyId>(
-    () => savedPrefs.fontFamily || 'serif_zh'
-  );
 
   // Reading navigation state — auto-hide chrome while reading (reveal on center tap)
   const [currentChapterIndex, setCurrentChapterIndex] = useState<number>(Math.max(0, initialChapterIndex));
@@ -359,7 +242,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     pageNumber?: number;
     contextPassage?: string;
     pageImageBase64?: string;
-    readerLocation?: BookReadingPosition;
     autoAction?: ReadingAiAction;
     autoRunSeq: number;
   }>({
@@ -369,43 +251,13 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     autoRunSeq: 0,
   });
 
-  // Immersive TTS Read-Aloud controller state (speed, chunk navigation, sleep timer, spoken highlight)
-  const [ttsPlaying, setTtsPlaying] = useState<boolean>(false);
-  const [ttsLoading, setTtsLoading] = useState<boolean>(false);
-  const [ttsBarOpen, setTtsBarOpen] = useState<boolean>(false);
-  const [ttsRate, setTtsRate] = useState<number>(() => {
-    try {
-      const saved = Number(window.localStorage.getItem('one_reader_tts_rate'));
-      if (Number.isFinite(saved) && saved >= 0.7 && saved <= 2.2) return saved;
-    } catch {}
-    return 1.0;
-  });
-  const [ttsChunkIndex, setTtsChunkIndex] = useState<number>(0);
-  const [ttsTotalChunks, setTtsTotalChunks] = useState<number>(0);
-  const [ttsActiveSnippet, setTtsActiveSnippet] = useState<string>('');
-  const [ttsActiveSegIndex, setTtsActiveSegIndex] = useState<number | null>(null);
-  const [lightboxFigure, setLightboxFigure] = useState<EpubFigurePayload | null>(null);
-  const [ttsSleepMinutes, setTtsSleepMinutes] = useState<number>(0);
-  const [ttsSleepRemainingSec, setTtsSleepRemainingSec] = useState<number>(0);
-  const ttsActiveRef = useRef<boolean>(false);
-  const ttsAutoContinueRef = useRef<boolean>(false);
-  const ttsChunksRef = useRef<Array<{ text: string; segIndex: number }>>([]);
-  const ttsRateRef = useRef<number>(ttsRate);
-  useEffect(() => {
-    ttsRateRef.current = ttsRate;
-    try { window.localStorage.setItem('one_reader_tts_rate', String(ttsRate)); } catch {}
-  }, [ttsRate]);
+  // TTS Read-Aloud & Arabic tashkeel fading state (unified LibraryReadAloudBar)
+  const [readAloudOpen, setReadAloudOpen] = useState<boolean>(false);
+  const [ttsRate, setTtsRate] = useState<number>(1.0);
+  const [spokenChunkText, setSpokenChunkText] = useState<string>('');
+  const [tashkeelMode, setTashkeelMode] = useState<TashkeelMode>('full');
+  const ttsPlaying = readAloudOpen;
 
-  const activeReaderLocationRef = useRef<BookReadingPosition | null>(initialLocator || null);
-  const activeReaderAdapterRef = useRef<ReaderAdapterInstance | null>(null);
-  const readerRootRef = useRef<HTMLDivElement>(null);
-  const readerChromeSnapshotRef = useRef<ReaderChromeSnapshot>({
-    title: book.title,
-    caption: '',
-    progress: 0,
-    dark: false,
-    direction: locale === 'ar' ? 'rtl' : 'ltr',
-  });
   const stageRef = useRef<HTMLDivElement>(null);
   const articleRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -425,7 +277,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   } | null>(null);
   const suppressNextClickRef = useRef<boolean>(false);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 720, height: 640 });
-  const [articleHeight, setArticleHeight] = useState<number>(0);
   const [pageCapacityFactor, setPageCapacityFactor] = useState<number>(0.985);
 
   // Notify global App shell to suppress floating back button, bottom nav, and AI launcher while reading
@@ -440,28 +291,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   // Broadcast reflowable reader surface palette when Branch 3 is active
   useEffect(() => {
     if ((isPdfBook(book) && pdfMode === 'pdf') || (useNativeEpubFallback && epubSourceUrl)) return;
-    const ts = THEME_STYLES[themeKey];
     window.dispatchEvent(
-      new CustomEvent('one-library-reader-surface', { detail: { bg: ts.bg, isDark: ts.isDark } }),
+      new CustomEvent('one-library-reader-surface', { detail: { bg: tStyle.bg, isDark: tStyle.isDark } }),
     );
-  }, [book, epubSourceUrl, pdfMode, themeKey, useNativeEpubFallback]);
-
-  // Persist preference changes quietly
-  useEffect(() => {
-    saveReaderPreferences({
-      ...savedPrefs,
-      bgPreset: THEME_STYLES[themeKey].bgPreset,
-      appleTheme: themeKey,
-      brightness,
-      pageTransition,
-      fontSize,
-      lineHeight,
-      marginMode,
-      widthMode,
-      layoutMode,
-      fontFamily: fontFamilyId,
-    });
-  }, [brightness, fontFamilyId, fontSize, layoutMode, lineHeight, marginMode, pageTransition, savedPrefs, themeKey, widthMode]);
+  }, [book, epubSourceUrl, pdfMode, tStyle.bg, tStyle.isDark, useNativeEpubFallback]);
 
   // Measure viewport for accurate DOM pagination
   useEffect(() => {
@@ -477,21 +310,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     window.addEventListener('resize', updateSize);
     return () => window.removeEventListener('resize', updateSize);
   }, [drawerTab, aiOpen]);
-
-  // Measure the actual article box (after top/bottom chrome padding) so page
-  // capacity matches the visible text area instead of a guessed reserve.
-  // A wrong reserve left the last line clipped above a large blank band
-  // (2026-12-15 phone screenshot).
-  useEffect(() => {
-    const el = articleRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => {
-      const h = el.clientHeight;
-      setArticleHeight((prev) => (Math.abs(prev - h) > 1 ? h : prev));
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [layoutMode, loadingContent]);
 
   // Fetch annotations from server if available
   useEffect(() => {
@@ -581,33 +399,11 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           return true;
         };
         try {
-          const startSeg = Math.max(0, (resolvedInitialSegmentIndex || 0) - 40);
+          const startSeg = Math.max(0, (initialSegmentIndex || 0) - 40);
           const ok = await fetchWindow(startSeg, 200);
           if (ok) {
+            // Background-prefetch the following window so page turns stay instant
             void fetchWindow(startSeg + 200, 200).catch(() => {});
-            if (epubSourceUrl && isEpubBook(book)) {
-              void (async () => {
-                try {
-                  const extracted = await extractEpubUrlToChapters(epubSourceUrl, {
-                    bookId: book.id,
-                    fallbackTitle: book.title,
-                  });
-                  if (!cancelled && extracted.chapters.length > 0 && (extracted.figureCount || 0) > 0) {
-                    const local = buildLocalSegments({ ...book, chapters: extracted.chapters });
-                    if (local.segments.some((seg) => hasEpubFigureTokens(seg.text))) {
-                      const m = new Map<number, BookSegmentItem>();
-                      local.segments.forEach((seg) => m.set(seg.index, seg));
-                      setSegmentsMap(m);
-                      setOutline(local.outline);
-                      setTotalSegments(local.segments.length);
-                      void saveOfflineBookCache(buildOfflineCachePayload(book, local.outline, local.segments)).then((saved) => {
-                        if (!cancelled && saved) setOfflineCached(true);
-                      });
-                    }
-                  }
-                } catch {}
-              })();
-            }
             return;
           }
         } catch {
@@ -661,7 +457,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [book, epubSourceUrl, resolvedInitialSegmentIndex, pdfMode]);
+  }, [book, epubSourceUrl, initialSegmentIndex, pdfMode]);
 
   // Lazy-load chapter segments from server when jumping to an unloaded chapter
   const ensureChapterLoaded = useCallback(
@@ -701,12 +497,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const initialJumpDoneRef = useRef(false);
   useEffect(() => {
     if (initialJumpDoneRef.current || outline.length === 0) return;
-    if (typeof resolvedInitialSegmentIndex === 'number' && resolvedInitialSegmentIndex > 0) {
-      const ch = chapterIndexForSegment(outline, resolvedInitialSegmentIndex);
+    if (typeof initialSegmentIndex === 'number' && initialSegmentIndex > 0) {
+      const ch = chapterIndexForSegment(outline, initialSegmentIndex);
       setCurrentChapterIndex(ch);
       initialJumpDoneRef.current = true;
     }
-  }, [resolvedInitialSegmentIndex, outline]);
+  }, [initialSegmentIndex, outline]);
 
   // Group loaded segments by chapter
   const segmentsByChapter = useMemo(() => groupSegmentsByChapter(segmentsMap.values()), [segmentsMap]);
@@ -721,182 +517,121 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     [book.title, currentChapterSegments]
   );
   const bookRtl = useMemo(() => isRtlBook(book.language, sampleText), [book.language, sampleText]);
+  const isChineseBook = useMemo(() => {
+    const lang = String(book.language || '').toLowerCase();
+    return lang.startsWith('zh') || lang.includes('chinese') || /[\u4E00-\u9FFF]/.test(sampleText);
+  }, [book.language, sampleText]);
+  const verticalCjk = !bookRtl && isChineseBook && prefs.writingMode === 'vertical';
+  const visualRtl = bookRtl || verticalCjk;
 
-  // Reader-chosen font wins; Arabic books fall back to an Arabic font only when
-  // the reader's pick cannot render Arabic (saved choice is never overwritten).
+  // Reader-chosen font wins (including 'original' skipping font-family override);
+  // Arabic books fall back to Amiri only when reader's pick cannot render Arabic.
   const effectiveFontCss = useMemo(() => {
-    if (bookRtl && !isArabicReaderFont(fontFamilyId) && fontFamilyId !== 'custom') {
+    if (prefs.fontFamily === 'original') return undefined;
+    if (bookRtl && !isArabicReaderFont(prefs.fontFamily) && prefs.fontFamily !== 'custom') {
       return resolveFontCss('amiri_ar');
     }
-    return resolveFontCss(fontFamilyId, savedPrefs.customFontFamily);
-  }, [bookRtl, fontFamilyId, savedPrefs.customFontFamily]);
+    return resolveFontCss(prefs.fontFamily, prefs.customFontFamily) || undefined;
+  }, [bookRtl, prefs.customFontFamily, prefs.fontFamily]);
 
-  // Compute measure width & paginate current chapter deterministically using readerCore.ts
-  // 整页版式（2026-12-01 统一阅读器定版）：文字铺满整页，不收成中间窄栏；
-  // 宽屏横置（≥1024）双栏展开像翻开的书。版心偏好 narrow 时仍尊重窄栏。
-  const horizontalPad = marginMode === 'compact' ? 24 : marginMode === 'generous' ? 32 : 26;
-  const isSpread = layoutMode === 'paged' && stageSize.width >= 1024;
+  // Compute Apple-Books-grade measure width, margins, paragraph gap & vertical/spread pagination
+  const horizontalPad = prefs.marginMode === 'compact' ? 14 : prefs.marginMode === 'generous' ? 36 : 20;
+  const isSpread =
+    layoutMode === 'paged' && !verticalCjk && normalizedLayout === 'spread' && stageSize.width >= 820;
   const spreadGap = 56;
   const fullLineWidth = Math.max(240, stageSize.width - horizontalPad * 2);
-  const activeWidthMode = THEME_STYLES[themeKey].widthOverride || widthMode;
-  const contentMaxWidth = activeWidthMode === 'narrow' ? Math.min(680, fullLineWidth) : fullLineWidth;
+  const contentMaxWidth =
+    prefs.widthMode === 'narrow'
+      ? Math.min(620, fullLineWidth)
+      : prefs.widthMode === 'wide'
+        ? fullLineWidth
+        : isSpread
+          ? fullLineWidth
+          : Math.min(820, fullLineWidth);
   const effectiveLineWidth = contentMaxWidth;
   const columnLineWidth = isSpread ? Math.max(200, (effectiveLineWidth - spreadGap) / 2) : effectiveLineWidth;
-  const effectiveLineHeight = bookRtl ? Math.max(1.95, lineHeight) : lineHeight;
+  const effectiveLineHeight = bookRtl ? Math.max(1.95, prefs.lineHeight) : prefs.lineHeight;
+  const paraGapPx = Math.max(6, Math.round(prefs.fontSize * (prefs.paragraphSpacing * 0.85)));
+  const allowHyphens = prefs.hyphenation && !bookRtl && !isChineseBook;
+  const effectiveLetterSpacing = bookRtl ? 0 : prefs.letterSpacing;
 
   // Reset auto-fit capacity factor whenever layout/font metrics change
   useEffect(() => {
     setPageCapacityFactor(0.985);
-  }, [stageSize.width, stageSize.height, articleHeight, fontSize, effectiveLineHeight, isSpread, currentChapterIndex]);
+  }, [
+    stageSize.width,
+    stageSize.height,
+    prefs.fontSize,
+    effectiveLineHeight,
+    effectiveLetterSpacing,
+    prefs.wordSpacing,
+    prefs.paragraphSpacing,
+    isSpread,
+    verticalCjk,
+    currentChapterIndex,
+  ]);
 
   const chapterPages = useMemo<ReaderPage[]>(() => {
     if (currentChapterSegments.length === 0) return [];
     const blocks = segmentsToBlocks(currentChapterSegments, 820);
-    const avgCharWidth = bookRtl ? fontSize * 0.56 : /[\u4E00-\u9FFF]/.test(sampleText) ? fontSize * 0.99 : fontSize * 0.53;
-    const charsPerLine = Math.max(16, Math.floor(columnLineWidth / avgCharWidth));
-    const paraGap = 16; // Matches Tailwind space-y-4 (16px)
-    const usableHeight = articleHeight > 0 ? Math.max(260, articleHeight) : Math.max(260, stageSize.height - 168);
-    const maxFigureImgHeight = Math.max(160, Math.min(420, Math.round(usableHeight * 0.64)));
+    const usableHeight = Math.max(260, stageSize.height - 32);
+
+    if (verticalCjk) {
+      const charAdvance = prefs.fontSize * (1 + Math.max(0, effectiveLetterSpacing));
+      const charsPerCol = Math.max(10, Math.floor((usableHeight - 16) / Math.max(12, charAdvance)));
+      const colStride = prefs.fontSize * effectiveLineHeight;
+      const measureVerticalWidth = (block: ReaderBlock): number => {
+        const cols = Math.max(1, Math.ceil((block.text.length || 1) / charsPerCol));
+        return cols * colStride;
+      };
+      const pageWidthCap = Math.max(220, effectiveLineWidth - 20) * pageCapacityFactor;
+      return paginateBlocks(blocks, measureVerticalWidth, pageWidthCap, paraGapPx, Math.round(colStride * 2.2));
+    }
+
+    const avgCharWidth = bookRtl
+      ? prefs.fontSize * 0.56
+      : /[\u4E00-\u9FFF]/.test(sampleText)
+        ? prefs.fontSize * (0.99 + Math.max(0, effectiveLetterSpacing))
+        : prefs.fontSize * (0.53 + Math.max(0, effectiveLetterSpacing * 0.5) + Math.max(0, prefs.wordSpacing * 0.12));
+    const charsPerLine = Math.max(16, Math.floor(columnLineWidth / Math.max(6, avgCharWidth)));
     const measure = (block: ReaderBlock): number => {
-      const fig = parseEpubFigureToken(block.text);
-      if (fig) {
-        const aspect =
-          fig.width && fig.height && fig.width > 0 && fig.height > 0
-            ? Math.min(1.6, Math.max(0.32, fig.height / fig.width))
-            : 0.62;
-        const imgH = Math.min(maxFigureImgHeight, Math.max(120, Math.round(columnLineWidth * aspect)));
-        const captionH = fig.caption
-          ? Math.max(1, Math.ceil(fig.caption.length / Math.max(16, Math.floor(columnLineWidth / 13)))) * 20 + 12
-          : 0;
-        return imgH + captionH + 22;
-      }
       const lines = Math.max(1, Math.ceil((block.text.length || 1) / charsPerLine));
-      return lines * fontSize * effectiveLineHeight;
+      return lines * prefs.fontSize * effectiveLineHeight;
     };
-    // 双栏展开按 columnFill: auto 充满左栏底部再流向右栏，搭配溢出保护确保零裁切且底部不留空
     const pageHeight = (isSpread ? usableHeight * 2 : usableHeight) * pageCapacityFactor;
     const firstReserve = isSpread ? 72 : 48;
-    return paginateBlocks(blocks, measure, pageHeight, paraGap, firstReserve);
-  }, [articleHeight, bookRtl, columnLineWidth, currentChapterSegments, effectiveLineHeight, fontSize, isSpread, pageCapacityFactor, sampleText, stageSize.height]);
-
-  const initialOffsetAppliedRef = useRef(false);
-  useEffect(() => {
-    if (initialOffsetAppliedRef.current || !initialLocator || chapterPages.length === 0) return;
-    if (initialLocator.type !== 'segment') {
-      initialOffsetAppliedRef.current = true;
-      return;
-    }
-    const segmentIndex = initialLocator.segmentIndex;
-    if (segmentIndex === undefined) return;
-    const targetPage = chapterPages.findIndex((page) =>
-      page.blocks.some((block) => {
-        if (block.segIndex !== segmentIndex) return false;
-        const start = block.segmentOffset || 0;
-        return initialLocator.offset >= start && initialLocator.offset <= start + block.text.length;
-      })
-    );
-    if (targetPage >= 0) {
-      setCurrentPageInChapter(targetPage);
-      initialOffsetAppliedRef.current = true;
-    } else if (currentChapterSegments.length > 0 && currentChapterSegments.some((segment) => segment.index === segmentIndex)) {
-      // The position is in this loaded chapter, but no split block exactly covers it.
-      // Fall back to the first page containing the source segment; never jump to an unrelated chapter.
-      const fallbackPage = chapterPages.findIndex((page) =>
-        page.blocks.some((block) => block.segIndex === segmentIndex)
-      );
-      if (fallbackPage >= 0) {
-        setCurrentPageInChapter(fallbackPage);
-        initialOffsetAppliedRef.current = true;
-      }
-    }
-  }, [chapterPages, currentChapterSegments, initialLocator, currentChapterIndex]);
+    return paginateBlocks(blocks, measure, pageHeight, paraGapPx, firstReserve);
+  }, [
+    bookRtl,
+    columnLineWidth,
+    currentChapterSegments,
+    effectiveLetterSpacing,
+    effectiveLineHeight,
+    effectiveLineWidth,
+    isSpread,
+    pageCapacityFactor,
+    paraGapPx,
+    prefs.fontSize,
+    prefs.wordSpacing,
+    sampleText,
+    stageSize.height,
+    verticalCjk,
+  ]);
 
   const safePageIndex = Math.min(Math.max(0, currentPageInChapter), Math.max(0, chapterPages.length - 1));
   const activePage = chapterPages[safePageIndex];
 
-  // Quietly prewarm vocabulary for each visible text page. The batched helper
-  // skips cached terms, deduplicates concurrent requests and never blocks turns.
-  const prefetchedVisiblePageKeysRef = useRef<Set<string>>(new Set());
-  const activePageText = useMemo(
-    () => (activePage?.blocks || []).map((block) => stripFigureTokensForSpeech(block.text)).filter(Boolean).join(' '),
-    [activePage],
-  );
-  useEffect(() => {
-    if (isPdfBook(book) || layoutMode !== 'paged' || loadingContent || !activePageText.trim()) return;
-    const words = extractWordPrefetchCandidates(activePageText, 18);
-    if (words.length === 0) return;
-    const pageKey = `${book.id}:${currentChapterIndex}:${safePageIndex}:${locale}`;
-    if (prefetchedVisiblePageKeysRef.current.has(pageKey)) return;
-    prefetchedVisiblePageKeysRef.current.add(pageKey);
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void prefetchWordsBatch(words, {
-        bookTitle: book.title,
-        lang: locale,
-        signal: controller.signal,
-      });
-    }, 120);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [activePageText, book, book.id, book.title, currentChapterIndex, layoutMode, loadingContent, locale, safePageIndex]);
-
-  const remainingChapterChars = useMemo(() => {
-    if (layoutMode === 'paged' && chapterPages.length > 0) {
-      let chars = 0;
-      for (let i = safePageIndex; i < chapterPages.length; i += 1) {
-        for (const blk of chapterPages[i].blocks) chars += blk.text.length;
-      }
-      return chars;
-    }
-    return currentChapterOutline?.charCount || currentChapterSegments.reduce((s, seg) => s + seg.text.length, 0);
-  }, [chapterPages, currentChapterOutline?.charCount, currentChapterSegments, layoutMode, safePageIndex]);
-  const remainingBookChars = useMemo(() => {
-    let chars = remainingChapterChars;
-    for (let i = currentChapterIndex + 1; i < outline.length; i += 1) {
-      chars += outline[i].charCount || Math.max(1200, outline[i].segmentCount * 160);
-    }
-    return chars;
-  }, [currentChapterIndex, outline, remainingChapterChars]);
-  const remainingChapterMinutes = useMemo(
-    () => estimateReadingMinutesFromChars(remainingChapterChars, book.language || (bookRtl ? 'ar' : undefined)),
-    [book.language, bookRtl, remainingChapterChars]
-  );
-  const remainingBookMinutes = useMemo(
-    () => estimateReadingMinutesFromChars(remainingBookChars, book.language || (bookRtl ? 'ar' : undefined)),
-    [book.language, bookRtl, remainingBookChars]
-  );
-  const pushJumpHistory = useCallback(() => {
-    const chTitle = currentChapterOutline?.title || book.title;
-    setJumpHistory((prev) => {
-      const top = prev[prev.length - 1];
-      if (top && top.chapterIndex === currentChapterIndex && top.pageIndex === safePageIndex) return prev;
-      return [
-        ...prev.slice(-7),
-        {
-          chapterIndex: currentChapterIndex,
-          pageIndex: safePageIndex,
-          chapterTitle: chTitle,
-          pageLabel: safePageIndex + 1,
-        },
-      ];
-    });
-  }, [book.title, currentChapterIndex, currentChapterOutline?.title, safePageIndex]);
-
-  // Live DOM overflow guard: if CSS multi-column ever spills horizontally into a 3rd column or clips vertically, nudge capacity down slightly
+  // Live DOM overflow guard: if multi-column or vertical-rl spills outside container, nudge capacity down slightly
   useLayoutEffect(() => {
     if (layoutMode !== 'paged' || loadingContent) return;
     const el = articleRef.current;
-    if (!el || pageCapacityFactor <= 0.84) return;
-    const horizOverflow = isSpread && el.scrollWidth > el.clientWidth + 4;
-    const vertOverflow = !isSpread && el.scrollHeight > el.clientHeight + 6;
+    if (!el || pageCapacityFactor <= 0.82) return;
+    const horizOverflow = (isSpread || verticalCjk) && el.scrollWidth > el.clientWidth + 6;
+    const vertOverflow = !isSpread && !verticalCjk && el.scrollHeight > el.clientHeight + 6;
     if (horizOverflow || vertOverflow) {
-      setPageCapacityFactor((f) => Math.max(0.84, Number((f - 0.03).toFixed(3))));
+      setPageCapacityFactor((f) => Math.max(0.82, Number((f - 0.03).toFixed(3))));
     }
-  }, [activePage, isSpread, layoutMode, loadingContent, pageCapacityFactor]);
+  }, [activePage, isSpread, layoutMode, loadingContent, pageCapacityFactor, verticalCjk]);
 
   // Auto-save reading progress
   const onSaveProgressRef = useRef(onSaveProgress);
@@ -916,34 +651,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     if (lastSavedTextKeyRef.current === saveKey) return;
     const timer = window.setTimeout(() => {
       lastSavedTextKeyRef.current = saveKey;
-      const firstBlock = activePage.blocks[0];
-      const sourceSegment = segmentsMap.get(segIdx);
-      const readerLocation = createReaderLocationRecord(book.id, readerFormat, {
-        type: 'segment',
-        chapterId: chId,
-        segmentId: sourceSegment?.id,
+      onSaveProgressRef.current(pct, chId, chTitle, {
         segmentIndex: segIdx,
-        offset: firstBlock?.segmentOffset || 0,
-        progression: pct / 100,
+        pageNumber: safePageIndex + 1,
+        totalPages: chapterPages.length,
       });
-      if (readerLocation) {
-        activeReaderLocationRef.current = readerLocation.locator;
-        if (activeReaderAdapterRef.current?.reportLocation) {
-          activeReaderAdapterRef.current.reportLocation(readerLocation);
-        } else {
-          onSaveProgressRef.current(pct, chId, chTitle, {
-            segmentIndex: segIdx,
-            pageNumber: safePageIndex + 1,
-            totalPages: chapterPages.length,
-            readerLocation,
-          });
-        }
-      }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [activePage, book.id, book.title, chapterPages.length, currentChapterIndex, currentChapterOutline, pdfMode, readerFormat, safePageIndex, segmentsMap, totalSegments]);
+  }, [activePage, book.id, book.title, chapterPages.length, currentChapterIndex, currentChapterOutline, pdfMode, safePageIndex, totalSegments]);
 
   const jumpToLastPageRef = useRef(false);
+
   const goToChapter = useCallback(
     async (chIdx: number, pageIdx = 0) => {
       const clamped = Math.min(Math.max(0, chIdx), Math.max(0, outline.length - 1));
@@ -972,67 +690,19 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     return () => window.clearTimeout(t);
   }, [currentChapterIndex, ensureChapterLoaded, outline.length]);
 
-  // Seamless Shamela full-book auto-continuation: silently fetch next pages before hitting the end
-  const autoShamelaLastLenRef = useRef<number>(0);
-  useEffect(() => {
-    if (!isShamelaBook || !shamelaHasMore || loadingMoreShamela) return;
-    if (outline.length === 0) return;
-    if (currentChapterIndex < outline.length - 2) return;
-    if (autoShamelaLastLenRef.current === outline.length) return;
-    autoShamelaLastLenRef.current = outline.length;
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/load-more-shamela`, {
-            method: 'POST',
-            credentials: 'include',
-          });
-          const data = await res.json().catch(() => null);
-          if (res.ok && data?.success && data.book) {
-            onBookUpdated?.(data.book as Book);
-            setShamelaHasMore(Boolean(data.hasMore));
-            const segRes = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/segments?start=0&limit=180`, {
-              credentials: 'include',
-            });
-            const segData = await segRes.json().catch(() => null);
-            if (segRes.ok && segData?.success) {
-              if (Array.isArray(segData.outline)) setOutline(segData.outline);
-              if (Array.isArray(segData.segments)) {
-                setSegmentsMap((prev) => {
-                  const next = new Map(prev);
-                  (segData.segments as BookSegmentItem[]).forEach((s) => next.set(s.index, s));
-                  return next;
-                });
-                setTotalSegments(Number(segData.totalSegments || segData.segments.length));
-              }
-            }
-          }
-        } catch {
-          // manual button remains available as fallback
-        }
-      })();
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [book.id, currentChapterIndex, isShamelaBook, loadingMoreShamela, onBookUpdated, outline.length, shamelaHasMore]);
-
   // 3D Conical Paper-Curl snapshot helper (used by both tap & keyboard turns)
   const flipFromCurrentPage = useCallback(
     (dir: 'next' | 'prev', cornerRelY = 0.84) => {
       if (layoutMode !== 'paged') return;
-      if (pageTransition === 'none') return;
       const article = articleRef.current || stageRef.current?.querySelector('article');
       const snapshotNode = article ? (article.cloneNode(true) as HTMLElement) : null;
-      const ts = THEME_STYLES[themeKey];
-      const snapshotCanvas = captureStageSnapshotCanvas(readerRootRef.current || stageRef.current, ts.bg, {
-        readerChrome: readerChromeSnapshotRef.current,
-      });
+      const snapshotCanvas = captureStageSnapshotCanvas(stageRef.current, tStyle.paper);
       triggerFlip({
         dir,
-        mode: pageTransition === 'slide' ? 'cover' : 'curl',
-        rtl: bookRtl,
+        rtl: visualRtl,
         spread: isSpread,
-        paper: ts.bg,
-        paperBack: ts.surface,
+        paper: tStyle.paper,
+        paperBack: tStyle.surface,
         cornerRelY: Math.min(0.9, Math.max(0.1, cornerRelY)),
         snapshotCanvas,
         snapshotNode,
@@ -1041,7 +711,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         snapshotPadY: 14,
       });
     },
-    [bookRtl, contentMaxWidth, horizontalPad, isSpread, layoutMode, pageTransition, themeKey, triggerFlip],
+    [contentMaxWidth, horizontalPad, isSpread, layoutMode, tStyle.paper, tStyle.surface, triggerFlip, visualRtl],
   );
 
   const turnNext = useCallback(
@@ -1076,103 +746,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     [currentChapterIndex, flipFromCurrentPage, goToChapter, safePageIndex]
   );
 
-  // The adapter registry is the shared control/state boundary. Existing renderer
-  // components remain intact, but their location events now flow through one contract.
-  useEffect(() => {
-    if (!readerAdapterDefinition || typeof document === 'undefined') return;
-    const adapter = readerAdapterDefinition.create();
-    activeReaderAdapterRef.current = adapter;
-    const context = {
-      publication: { book, format: readerFormat, rendererHint: readerRendererHint },
-      container: document.body,
-      initialLocation: initialReaderLocation || null,
-      preferences: loadReaderPreferences(),
-      onLocationChange: (record: BookReadingLocation) => {
-        if (record.bookId !== book.id) return;
-        activeReaderLocationRef.current = record.locator;
-        const locator = record.locator;
-        const detail: ReadingProgressDetail = { readerLocation: record };
-        let chapterId = book.title;
-        let chapterTitle = book.title;
-        if (locator.type === 'segment') {
-          chapterId = locator.chapterId || (locator.segmentId || 'reader-segment');
-          chapterTitle = outline.find((chapter) => chapter.id === locator.chapterId)?.title || book.title;
-          detail.segmentIndex = locator.segmentIndex;
-          detail.scrollRatio = locator.scrollRatio;
-        } else if (locator.type === 'epub-cfi') {
-          chapterId = 'epub_cfi';
-          detail.cfi = locator.cfi;
-        } else {
-          chapterId = `page_${locator.page}`;
-          chapterTitle = `Page ${locator.page}`;
-          detail.pageNumber = locator.page;
-          detail.totalPages = locator.pageCount;
-        }
-        onSaveProgressRef.current(
-          Math.min(100, Math.max(0, Math.round(locator.progression * 100))),
-          chapterId,
-          chapterTitle,
-          detail,
-        );
-      },
-      onError: (error: Error) => {
-        console.error('[ONE Reading Engine]', error);
-      },
-    };
-    void adapter.mount(context);
-    return () => {
-      if (activeReaderAdapterRef.current === adapter) activeReaderAdapterRef.current = null;
-      void adapter.destroy();
-    };
-  }, [book.id, book.title, initialReaderLocation, outline, readerAdapterDefinition?.id, readerFormat, readerRendererHint]);
-
-  useEffect(() => {
-    const handleEngineCommand = (event: Event) => {
-      const detail = (event as CustomEvent).detail as { adapterId?: string; type?: string; payload?: unknown } | undefined;
-      if (!detail || detail.adapterId !== readerAdapterDefinition?.id) return;
-      if (detail.type === 'next') {
-        if (readerAdapterDefinition?.id === 'one.reader.pdfjs') {
-          window.dispatchEvent(new CustomEvent('one-pdf-reader-command', { detail: { type: 'next' } }));
-        } else if (readerAdapterDefinition?.id.startsWith('one.reader.epub.')) {
-          window.dispatchEvent(new CustomEvent('one-epub-reader-command', { detail: { type: 'next' } }));
-        } else turnNext();
-      } else if (detail.type === 'previous') {
-        if (readerAdapterDefinition?.id === 'one.reader.pdfjs') {
-          window.dispatchEvent(new CustomEvent('one-pdf-reader-command', { detail: { type: 'previous' } }));
-        } else if (readerAdapterDefinition?.id.startsWith('one.reader.epub.')) {
-          window.dispatchEvent(new CustomEvent('one-epub-reader-command', { detail: { type: 'previous' } }));
-        } else turnPrev();
-      } else if (detail.type === 'setPreferences') {
-        const preferences = detail.payload;
-        window.dispatchEvent(new CustomEvent('one-reading-engine-preferences', { detail: preferences }));
-        const next = preferences as Partial<ReaderPreferences> | undefined;
-        if (!next) return;
-        if (typeof next.fontSize === 'number') setFontSize(Math.min(34, Math.max(14, next.fontSize)));
-        if (typeof next.lineHeight === 'number') setLineHeight(Math.min(2.4, Math.max(1.4, next.lineHeight)));
-        if (next.fontFamily) setFontFamilyId(next.fontFamily);
-        if (next.marginMode) setMarginMode(next.marginMode);
-        if (next.widthMode) setWidthMode(next.widthMode);
-        if (next.layoutMode) setLayoutMode(next.layoutMode === 'scroll' ? 'scroll' : 'paged');
-        if (typeof next.brightness === 'number') setBrightness(Math.min(100, Math.max(45, next.brightness)));
-        if (next.appleTheme || next.bgPreset) setThemeKey(mapPresetToTheme(next.bgPreset, next.appleTheme));
-        saveReaderPreferences({ ...loadReaderPreferences(), ...next });
-      } else if (detail.type === 'goTo') {
-        const locator = detail.payload as BookReadingPosition;
-        if (locator?.type === 'segment') {
-          const index = outline.findIndex((chapter) => chapter.id === locator.chapterId);
-          if (index >= 0) void goToChapter(index, 0);
-        } else if (locator?.type === 'epub-cfi') {
-          window.dispatchEvent(new CustomEvent('one-epub-reader-command', { detail: { type: 'goTo', locator } }));
-        } else if (locator?.type === 'pdf-page') {
-          window.dispatchEvent(new CustomEvent('one-pdf-reader-command', { detail: { type: 'goTo', locator } }));
-        }
-      }
-    };
-    document.body.addEventListener('one-reading-engine-command', handleEngineCommand);
-    return () => document.body.removeEventListener('one-reading-engine-command', handleEngineCommand);
-  }, [goToChapter, outline, readerAdapterDefinition?.id, turnNext, turnPrev]);
-
-  // Keyboard shortcuts (RTL-mirrored arrows + Space / PageUp / PageDown)
+  // Keyboard shortcuts (RTL / Vertical CJK mirrored arrows + Space / PageUp / PageDown)
   useEffect(() => {
     if (pdfMode === 'pdf' && isPdfBook(book)) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1188,10 +762,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         e.preventDefault();
         setDrawerTab('search');
       } else if (layoutMode === 'paged' && e.key === 'ArrowRight') {
-        if (bookRtl) turnPrev();
+        if (visualRtl) turnPrev();
         else turnNext();
       } else if (layoutMode === 'paged' && e.key === 'ArrowLeft') {
-        if (bookRtl) turnNext();
+        if (visualRtl) turnNext();
         else turnPrev();
       } else if (layoutMode === 'paged' && (e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey))) {
         e.preventDefault();
@@ -1203,271 +777,64 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [aiOpen, book, bookRtl, chromeVisible, drawerTab, layoutMode, pdfMode, selectionState, showAppearance, tappedWord, turnNext, turnPrev]);
+  }, [aiOpen, book, chromeVisible, drawerTab, layoutMode, pdfMode, selectionState, showAppearance, tappedWord, turnNext, turnPrev, visualRtl]);
 
   // Stop TTS on unmount
   useEffect(() => {
     return () => {
-      ttsActiveRef.current = false;
       stopExpressiveSpeech();
     };
   }, []);
 
-  const buildPageTtsChunks = useCallback(
-    (blocks: Array<{ segIndex: number; text: string }>): Array<{ text: string; segIndex: number }> => {
-      const result: Array<{ text: string; segIndex: number }> = [];
-      for (const blk of blocks) {
-        const clean = stripFigureTokensForSpeech(blk.text);
-        if (!clean) continue;
-        const maxLen = result.length === 0 ? 96 : 135;
-        const parts = splitTextForExpressiveSpeech(clean, maxLen);
-        for (const p of parts) {
-          if (p.trim()) result.push({ text: p.trim(), segIndex: blk.segIndex });
-        }
-      }
-      return result;
-    },
-    []
-  );
-
-  const getActiveTtsBlocks = useCallback((): Array<{ segIndex: number; text: string }> => {
-    if (layoutMode === 'paged' && activePage) {
-      return activePage.blocks.map((b) => ({ segIndex: b.segIndex, text: b.text }));
-    }
-    return currentChapterSegments.slice(0, 24).map((s) => ({ segIndex: s.index, text: s.text }));
+  const readAloudChunks = useMemo(() => {
+    const rawPageText =
+      layoutMode === 'paged' && activePage
+        ? activePage.blocks.map((b) => b.text).join('\n')
+        : currentChapterSegments.map((s) => s.text).join('\n');
+    return splitTextForExpressiveSpeech(rawPageText);
   }, [activePage, currentChapterSegments, layoutMode]);
 
-  const stopReadAloud = useCallback((closeBar = false) => {
-    ttsActiveRef.current = false;
-    ttsAutoContinueRef.current = false;
-    stopExpressiveSpeech();
-    setTtsLoading(false);
-    setTtsPlaying(false);
-    setTtsActiveSnippet('');
-    setTtsActiveSegIndex(null);
-    if (closeBar) {
-      setTtsBarOpen(false);
-      setTtsSleepMinutes(0);
-      setTtsSleepRemainingSec(0);
-    }
-  }, []);
-
-  const nextPagePrefetchRef = useRef<() => void>(() => {});
-  const autoAdvancePageRef = useRef<() => boolean>(() => false);
-
-  useEffect(() => {
-    nextPagePrefetchRef.current = () => {
-      if (layoutMode !== 'paged') return;
-      const upcomingPage = chapterPages[safePageIndex + 1];
-      if (!upcomingPage) return;
-      const upcomingChunks = buildPageTtsChunks(
-        upcomingPage.blocks.map((b) => ({ segIndex: b.segIndex, text: b.text }))
-      );
-      if (upcomingChunks[0]) {
-        void prefetchExpressiveSpeech({
-          text: upcomingChunks[0].text,
-          lang: book.language || locale,
-          module: 'library',
-          emotion: 'storyteller',
-        });
-      }
-    };
-    autoAdvancePageRef.current = () => {
-      if (layoutMode !== 'paged') return false;
-      const hasNextPage = safePageIndex < chapterPages.length - 1;
-      const hasNextChapter = currentChapterIndex < outline.length - 1;
-      if (!hasNextPage && !hasNextChapter) return false;
-      ttsAutoContinueRef.current = true;
-      turnNext(0.84);
-      return true;
-    };
-  }, [book.language, buildPageTtsChunks, chapterPages, currentChapterIndex, layoutMode, locale, outline.length, safePageIndex, turnNext]);
-
-  const speakChunkAt = useCallback(
-    (chunks: Array<{ text: string; segIndex: number }>, startIdx: number) => {
-      if (!chunks.length || startIdx < 0 || startIdx >= chunks.length) {
-        stopReadAloud(false);
-        return;
-      }
-      primeExpressiveAudio();
-      stopExpressiveSpeech();
-      ttsChunksRef.current = chunks;
-      setTtsTotalChunks(chunks.length);
-      ttsActiveRef.current = true;
-      setTtsLoading(true);
-      setTtsPlaying(false);
-      setTtsBarOpen(true);
-
-      const runIdx = (idx: number) => {
-        if (!ttsActiveRef.current) return;
-        if (idx >= chunks.length) {
-          if (autoAdvancePageRef.current()) {
-            setTtsPlaying(false);
-            setTtsLoading(true);
-            return;
-          }
-          ttsActiveRef.current = false;
-          ttsAutoContinueRef.current = false;
-          setTtsLoading(false);
-          setTtsPlaying(false);
-          setTtsActiveSnippet('');
-          setTtsActiveSegIndex(null);
-          return;
-        }
-        const entry = chunks[idx];
-        setTtsChunkIndex(idx);
-        setTtsActiveSnippet(entry.text);
-        setTtsActiveSegIndex(entry.segIndex);
-        setTtsLoading(true);
-        setTtsPlaying(false);
-        void speakExpressively({
-          text: entry.text,
-          lang: book.language || locale,
-          module: 'library',
-          emotion: 'storyteller',
-          rate: ttsRateRef.current,
-          onStart: () => {
-            if (!ttsActiveRef.current) return;
-            setTtsLoading(false);
-            setTtsPlaying(true);
-            const nextChunk = chunks[idx + 1];
-            if (nextChunk) {
-              void prefetchExpressiveSpeech({
-                text: nextChunk.text,
-                lang: book.language || locale,
-                module: 'library',
-                emotion: 'storyteller',
-              });
-            }
-            if (idx >= chunks.length - 2) {
-              nextPagePrefetchRef.current();
-            }
-          },
-          onEnd: () => {
-            if (ttsActiveRef.current) {
-              setTtsPlaying(false);
-              runIdx(idx + 1);
-            }
-          },
-          onError: () => {
-            ttsActiveRef.current = false;
-            ttsAutoContinueRef.current = false;
-            setTtsLoading(false);
-            setTtsPlaying(false);
-            setTtsActiveSegIndex(null);
-          },
-        });
-      };
-      runIdx(startIdx);
-    },
-    [book.language, locale, stopReadAloud]
-  );
-
-  const prewarmKeyRef = useRef<string>('');
-  useEffect(() => {
-    if (ttsPlaying || ttsLoading || loadingContent) return;
-    const blocks = getActiveTtsBlocks();
-    const chunks = buildPageTtsChunks(blocks);
-    const first = chunks[0]?.text;
-    if (!first) return;
-    const key = `${book.id}:${currentChapterIndex}:${safePageIndex}:${first.slice(0, 32)}`;
-    if (prewarmKeyRef.current === key) return;
-    const timer = window.setTimeout(() => {
-      prewarmKeyRef.current = key;
-      void prefetchExpressiveSpeech({
-        text: first,
-        lang: book.language || locale,
-        module: 'library',
-        emotion: 'storyteller',
-      });
-    }, 260);
-    return () => window.clearTimeout(timer);
-  }, [book.id, book.language, buildPageTtsChunks, currentChapterIndex, getActiveTtsBlocks, loadingContent, locale, safePageIndex, ttsLoading, ttsPlaying]);
-
-  const lastAutoPageKeyRef = useRef<string>('');
-  useEffect(() => {
-    const pageKey = `${currentChapterIndex}:${safePageIndex}:${activePage?.blocks.length || 0}`;
-    if (!ttsAutoContinueRef.current || !ttsActiveRef.current || loadingContent) {
-      lastAutoPageKeyRef.current = pageKey;
-      return;
-    }
-    if (pageKey === lastAutoPageKeyRef.current) return;
-    const blocks = getActiveTtsBlocks();
-    const chunks = buildPageTtsChunks(blocks);
-    if (chunks.length === 0) {
-      if (autoAdvancePageRef.current()) {
-        lastAutoPageKeyRef.current = pageKey;
-        return;
-      }
-      stopReadAloud(false);
-      return;
-    }
-    lastAutoPageKeyRef.current = pageKey;
-    ttsAutoContinueRef.current = false;
-    const timer = window.setTimeout(() => {
-      if (ttsActiveRef.current) {
-        speakChunkAt(chunks, 0);
-      }
-    }, 240);
-    return () => window.clearTimeout(timer);
-  }, [activePage, buildPageTtsChunks, currentChapterIndex, getActiveTtsBlocks, loadingContent, safePageIndex, speakChunkAt, stopReadAloud]);
+  const readAloudPageKey = layoutMode === 'paged' ? `${currentChapterIndex}:${safePageIndex}` : `ch:${currentChapterIndex}`;
 
   const toggleReadAloud = useCallback(() => {
-    if (ttsPlaying || ttsLoading) {
-      stopReadAloud(false);
+    setReadAloudOpen((prev) => {
+      if (prev) {
+        stopExpressiveSpeech();
+        setSpokenChunkText('');
+      }
+      return !prev;
+    });
+  }, []);
+
+  const handleReadAloudFinished = useCallback(() => {
+    if (layoutMode === 'paged') {
+      if (safePageIndex < chapterPages.length - 1 || currentChapterIndex < outline.length - 1) {
+        turnNext();
+        return;
+      }
+    } else if (currentChapterIndex < outline.length - 1) {
+      void goToChapter(currentChapterIndex + 1, 0);
       return;
     }
-    primeExpressiveAudio();
-    const chunks = buildPageTtsChunks(getActiveTtsBlocks());
-    if (chunks.length === 0) return;
-    const samePageChunks =
-      ttsChunksRef.current.length === chunks.length &&
-      ttsChunksRef.current[0]?.text === chunks[0]?.text;
-    const resumeIdx = samePageChunks && ttsChunkIndex < chunks.length ? ttsChunkIndex : 0;
-    speakChunkAt(chunks, resumeIdx);
-  }, [buildPageTtsChunks, getActiveTtsBlocks, speakChunkAt, stopReadAloud, ttsChunkIndex, ttsLoading, ttsPlaying]);
+    setReadAloudOpen(false);
+    setSpokenChunkText('');
+  }, [chapterPages.length, currentChapterIndex, goToChapter, layoutMode, outline.length, safePageIndex, turnNext]);
 
-  const stepReadAloud = useCallback(
-    (delta: number) => {
-      const chunks = ttsChunksRef.current;
-      if (!chunks.length) return;
-      const nextIdx = Math.max(0, Math.min(chunks.length - 1, ttsChunkIndex + delta));
-      speakChunkAt(chunks, nextIdx);
-    },
-    [speakChunkAt, ttsChunkIndex]
+  const formatProseText = useCallback(
+    (text: string) => (bookRtl && tashkeelMode !== 'full' ? applyTashkeelMode(text, tashkeelMode) : text),
+    [bookRtl, tashkeelMode],
   );
 
-  const cycleTtsRate = useCallback(() => {
-    const idx = TTS_RATE_OPTIONS.findIndex((r) => Math.abs(r - ttsRate) < 0.05);
-    const next = TTS_RATE_OPTIONS[(idx + 1) % TTS_RATE_OPTIONS.length];
-    setTtsRate(next);
-    ttsRateRef.current = next;
-    if (ttsPlaying && ttsChunksRef.current.length > 0) {
-      speakChunkAt(ttsChunksRef.current, ttsChunkIndex);
-    }
-  }, [speakChunkAt, ttsChunkIndex, ttsPlaying, ttsRate]);
-
-  const cycleTtsSleepTimer = useCallback(() => {
-    const idx = TTS_SLEEP_OPTIONS.indexOf(ttsSleepMinutes as (typeof TTS_SLEEP_OPTIONS)[number]);
-    const nextMins = TTS_SLEEP_OPTIONS[(idx + 1) % TTS_SLEEP_OPTIONS.length];
-    setTtsSleepMinutes(nextMins);
-    setTtsSleepRemainingSec(nextMins * 60);
-  }, [ttsSleepMinutes]);
-
-  useEffect(() => {
-    if (!ttsPlaying || ttsSleepRemainingSec <= 0) return;
-    const timer = window.setInterval(() => {
-      setTtsSleepRemainingSec((prev) => {
-        if (prev <= 1) {
-          stopReadAloud(false);
-          setTtsSleepMinutes(0);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [stopReadAloud, ttsPlaying, ttsSleepRemainingSec]);
+  const isSpokenBlock = useCallback(
+    (rawText: string) => {
+      if (!readAloudOpen || !spokenChunkText) return false;
+      const a = rawText.trim().slice(0, 28);
+      const b = spokenChunkText.trim().slice(0, 28);
+      if (!a || !b) return false;
+      return spokenChunkText.includes(a) || rawText.includes(b);
+    },
+    [readAloudOpen, spokenChunkText],
+  );
 
   // Save annotation helper (Bookmark / Highlight / Note / AI Note)
   const persistAnnotation = useCallback(
@@ -1479,17 +846,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       color?: BookAnnotation['color'];
       kind: 'highlight' | 'bookmark' | 'note';
       pageIndex?: number;
-      readerLocation?: BookReadingPosition;
-      quoteContext?: BookAnnotation['quoteContext'];
     }) => {
-      const anchoredPayload = {
-        ...payload,
-        readerLocation: payload.readerLocation || activeReaderLocationRef.current || undefined,
-        quoteContext: payload.quoteContext || createReaderQuoteContext(
-          activePage?.blocks.map((block) => block.text).join('\n') || '',
-          payload.selectedText
-        ) || undefined,
-      };
       const optimistic: BookAnnotation = {
         id: `ann_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         bookId: book.id,
@@ -1500,8 +857,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         color: payload.color,
         kind: payload.kind,
         pageIndex: payload.pageIndex,
-        readerLocation: anchoredPayload.readerLocation,
-        quoteContext: anchoredPayload.quoteContext,
         createdAt: new Date().toISOString(),
       };
       try {
@@ -1509,7 +864,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify(anchoredPayload),
+          body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => null);
         const saved: BookAnnotation = res.ok && data?.annotation ? data.annotation : optimistic;
@@ -1528,7 +883,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         });
       }
     },
-    [activePage, book.id, onAnnotationsChange]
+    [book.id, onAnnotationsChange]
   );
 
   const removeAnnotation = useCallback(
@@ -1622,34 +977,23 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
   const renderProseWithHighlights = (rawText: string) => {
     const display = containsArabic(rawText) ? normalizeArabicProse(rawText) : rawText;
-    const renderBidiSafe = (value: string, keyPrefix: string) =>
-      splitBidiRuns(value).map((run, index) => (
-        <bdi
-          key={`${keyPrefix}-${index}`}
-          dir={run.direction}
-          className="one-bidi-isolate"
-          style={{ unicodeBidi: 'isolate', marginInline: run.direction === 'rtl' ? '3px' : undefined, paddingInline: run.direction === 'rtl' ? '3px' : undefined }}
-        >
-          {run.text}
-        </bdi>
-      ));
     const matching = chapterHighlights.find((h) => h.selectedText && display.includes(h.selectedText));
-    if (!matching) return renderBidiSafe(display, 'prose');
+    if (!matching) return display;
     const idx = display.indexOf(matching.selectedText);
     const tint = HIGHLIGHT_TINTS[(matching.color as keyof typeof HIGHLIGHT_TINTS) || 'yellow'] || HIGHLIGHT_TINTS.yellow;
     return (
       <>
-        {renderBidiSafe(display.slice(0, idx), 'prose-before')}
+        {display.slice(0, idx)}
         <mark style={{ backgroundColor: tint.bg, color: 'inherit', borderRadius: '3px', padding: '0 2px' }}>
-          {renderBidiSafe(display.slice(idx, idx + matching.selectedText.length), 'prose-highlight')}
+          {display.slice(idx, idx + matching.selectedText.length)}
         </mark>
-        {renderBidiSafe(display.slice(idx + matching.selectedText.length), 'prose-after')}
+        {display.slice(idx + matching.selectedText.length)}
       </>
     );
   };
 
   // --- Branch 1: Authentic PDF Reader (respects original PDF layout) ---
-  if (readerAdapterDefinition?.id === 'one.reader.pdfjs') {
+  if (isPdfBook(book) && pdfMode === 'pdf') {
     const hasRealTextFallback =
       (Array.isArray(book.chapters) && book.chapters.some((c) => (c.content || '').trim().length > 100)) ||
       outlineHasBodyText(outline);
@@ -1659,55 +1003,19 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
     return (
       <>
-        {brightness < 100 && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none fixed inset-0 z-[260] transition-opacity duration-150"
-            style={{ backgroundColor: `rgba(8, 6, 4, ${((100 - brightness) / 100 * 0.62).toFixed(3)})` }}
-          />
-        )}
         <PdfReader2
           book={book}
           pdfUrl={pdfSourceUrl}
           locale={locale}
-          fontCss={effectiveFontCss}
-          initialTheme={THEME_STYLES[themeKey].isDark ? 'night' : (themeKey === 'paper' || themeKey === 'calm' ? 'paper' : 'day')}
-          initialPage={resolvedInitialPageNumber}
+          fontCss={effectiveFontCss || ''}
+          initialPage={initialPageNumber}
           hasTextFallback={hasRealTextFallback}
           onSwitchToTextView={() => setPdfMode('text')}
           onClose={onClose}
           bookmarkedPages={bookmarkedPages}
           onProgressChange={(page, total) => {
             const pct = Math.min(100, Math.max(1, Math.round((page / Math.max(1, total)) * 100)));
-            const readerLocation = createReaderLocationRecord(book.id, 'pdf', {
-              type: 'pdf-page',
-              page,
-              pageCount: total,
-              progression: total > 1 ? (page - 1) / (total - 1) : 0,
-            });
-            if (readerLocation) {
-              activeReaderLocationRef.current = readerLocation.locator;
-              if (activeReaderAdapterRef.current?.reportLocation) activeReaderAdapterRef.current.reportLocation(readerLocation);
-              else onSaveProgress(pct, `page_${page}`, `Page ${page}`, {
-                pageNumber: page,
-                totalPages: total,
-                readerLocation,
-              });
-            }
-          }}
-          annotations={annotations}
-          onSaveHighlight={(text, page) => {
-            void persistAnnotation({
-              chapterId: `page_${page}`,
-              selectedText: text,
-              note: '',
-              kind: 'highlight',
-              color: 'yellow',
-              pageIndex: page,
-            });
-          }}
-          onDeleteAnnotation={(annId) => {
-            void removeAnnotation(annId);
+            onSaveProgress(pct, `page_${page}`, `Page ${page}`, { pageNumber: page, totalPages: total });
           }}
           onTogglePageBookmark={(page, excerpt) => {
             const existing = annotations.find((a) => a.kind === 'bookmark' && a.pageIndex === page);
@@ -1731,11 +1039,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               pageNumber: page,
               contextPassage: opts?.contextPassage,
               pageImageBase64: opts?.pageImageBase64,
-              readerLocation: activeReaderLocationRef.current || {
-                type: 'pdf-page',
-                page,
-                progression: book.pageCount && book.pageCount > 1 ? (page - 1) / (book.pageCount - 1) : 0,
-              },
               autoAction: opts?.action,
               autoRunSeq: opts?.action ? prev.autoRunSeq + 1 : prev.autoRunSeq,
             }));
@@ -1748,15 +1051,13 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           chapterId={aiPayload.chapterId}
           chapterTitle={aiPayload.chapterTitle}
           pageNumber={aiPayload.pageNumber}
-          readerLocation={aiPayload.readerLocation || activeReaderLocationRef.current || undefined}
-          readerFormat="pdf"
           selectedText={aiPayload.text}
           contextPassage={aiPayload.contextPassage}
           pageImageBase64={aiPayload.pageImageBase64}
           autoAction={aiPayload.autoAction}
           autoRunSeq={aiPayload.autoRunSeq}
           locale={locale}
-          dark={THEME_STYLES[themeKey].isDark}
+          dark={tStyle.isDark}
           onClose={() => setAiOpen(false)}
           onSaveAsNote={async (p) => {
             await persistAnnotation({
@@ -1766,7 +1067,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               aiExplanation: p.aiExplanation,
               kind: 'note',
               pageIndex: aiPayload.pageNumber,
-              readerLocation: aiPayload.readerLocation || activeReaderLocationRef.current || undefined,
             });
           }}
         />
@@ -1777,29 +1077,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   // --- Branch 2: Fixed-layout / Image-only EPUB Native Fallback ---
   // 2026-12-01：优先 foliate-js 渲染（分页/滚动、点词查词、读者字体），
   // 打开失败自动切回 epubjs 兜底（EpubNativeFallback 原样保留）。
-  if (
-    readerAdapterDefinition?.id === 'one.reader.epub.foliate' ||
-    readerAdapterDefinition?.id === 'one.reader.epub.epubjs-fallback'
-  ) {
-    if (readerAdapterDefinition.id === 'one.reader.epub.foliate') {
+  if (useNativeEpubFallback && epubSourceUrl) {
+    if (!foliateFailed) {
       return (
         <FoliateReader
           book={book}
           epubUrl={epubSourceUrl}
           locale={locale}
-          initialCfi={resolvedInitialEpubCfi}
+          initialCfi={initialEpubCfi}
           onClose={onClose}
           onCfiChange={(cfi, pct) => {
-            const readerLocation = cfi ? createReaderLocationRecord(book.id, 'epub', {
-              type: 'epub-cfi',
-              cfi,
-              progression: pct / 100,
-            }) : null;
-            if (readerLocation) {
-              activeReaderLocationRef.current = readerLocation.locator;
-              if (activeReaderAdapterRef.current?.reportLocation) activeReaderAdapterRef.current.reportLocation(readerLocation);
-              else onSaveProgress(pct, 'epub_cfi', book.title, { cfi, readerLocation });
-            }
+            onSaveProgress(pct, 'epub_cfi', book.title, { cfi: cfi || undefined });
           }}
           onFallback={() => setFoliateFailed(true)}
         />
@@ -1813,23 +1101,13 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         initialCfi={initialEpubCfi}
         onClose={onClose}
         onCfiChange={(cfi, pct) => {
-          const readerLocation = cfi ? createReaderLocationRecord(book.id, 'epub', {
-              type: 'epub-cfi',
-              cfi,
-              progression: pct / 100,
-            }) : null;
-            if (readerLocation) {
-              activeReaderLocationRef.current = readerLocation.locator;
-              if (activeReaderAdapterRef.current?.reportLocation) activeReaderAdapterRef.current.reportLocation(readerLocation);
-              else onSaveProgress(pct, 'epub_cfi', book.title, { cfi, readerLocation });
-            }
+          onSaveProgress(pct, 'epub_cfi', book.title, { cfi: cfi || undefined });
         }}
       />
     );
   }
 
   // --- Branch 3: Unified Reflowable EPUB & Ebook Quiet Reader ---
-  const tStyle = THEME_STYLES[themeKey];
   const currentPct =
     activePage && totalSegments > 0
       ? progressPercent(activePage.firstSegIndex, totalSegments)
@@ -1837,99 +1115,131 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         ? Math.round(((currentChapterIndex + 1) / outline.length) * 100)
         : 0;
   const remainingPagesInChapter = Math.max(0, chapterPages.length - 1 - safePageIndex);
-  const readerChromeCaption =
-    layoutMode === 'paged' && chapterPages.length > 0
-      ? locale === 'en'
-        ? `${safePageIndex + 1} / ${chapterPages.length} · ${remainingPagesInChapter} left · ~${remainingChapterMinutes} min`
-        : locale === 'ar'
-          ? `صفحة ${safePageIndex + 1} / ${chapterPages.length} · متبقي ${remainingPagesInChapter} · ~${remainingChapterMinutes} د`
-          : `${safePageIndex + 1} / ${chapterPages.length} 页 · 本章还剩 ${remainingPagesInChapter} 页 · 约 ${remainingChapterMinutes} 分钟`
-      : `${currentPct}%`;
-  readerChromeSnapshotRef.current = {
-    title: book.title,
-    caption: readerChromeCaption,
-    progress: currentPct,
-    dark: tStyle.isDark,
-    direction: locale === 'ar' ? 'rtl' : 'ltr',
-  };
   const glassSurfaceBg = tStyle.isDark ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
   const glassBorder = tStyle.isDark ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
   const controlsActive = chromeVisible || drawerTab !== null || showAppearance;
 
   return (
     <div
-      ref={readerRootRef}
       dir={uiRtl ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[200] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
-      style={{ backgroundColor: tStyle.bg, color: tStyle.ink, fontFamily: READER_UI_SANS_FONT }}
+      style={{ backgroundColor: tStyle.paper, color: tStyle.ink }}
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed top-0 inset-x-0 z-[140] transition-colors duration-200"
-        style={{
-          height: 'max(env(safe-area-inset-top, 0px), var(--one-safe-top, 0px))',
-          backgroundColor: tStyle.bg,
-        }}
-      />
-      <ReaderChrome
-        title={book.title}
-        visible={controlsActive}
-        dark={tStyle.isDark}
-        surfaceColor={tStyle.bg}
-        progress={currentPct}
-        caption={readerChromeCaption}
-        curling={Boolean(flip)}
-        pageIndex={safePageIndex}
-        pageCount={layoutMode === 'paged' ? chapterPages.length : undefined}
-        onSeek={layoutMode === 'paged' ? setCurrentPageInChapter : undefined}
-        bookmarkActive={Boolean(currentBookmark)}
-        onBack={onClose}
-        onBookmark={toggleCurrentBookmark}
-        locale={locale}
-        actions={[
-          {
-            id: 'contents',
-            label: locale === 'en' ? 'Contents' : locale === 'ar' ? 'الفهرس' : '目录',
-            icon: ListTree,
-            onSelect: () => setDrawerTab('toc'),
-          },
-          {
-            id: 'search',
-            label: locale === 'en' ? 'Search in book' : locale === 'ar' ? 'البحث داخل الكتاب' : '全文搜索',
-            icon: Search,
-            onSelect: () => setDrawerTab('search'),
-          },
-          {
-            id: 'appearance',
-            label: locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '字体与主题设置',
-            icon: Type,
-            active: showAppearance,
-            onSelect: () => setShowAppearance(true),
-          },
-          {
-            id: 'read-aloud',
-            label: ttsLoading
-              ? (locale === 'en' ? 'Preparing audio…' : locale === 'ar' ? 'جارٍ تجهيز الصوت…' : '正在准备语音…')
-              : (locale === 'en' ? 'Read aloud' : locale === 'ar' ? 'القراءة الصوتية' : '听书朗读'),
-            icon: ttsLoading ? Loader2 : ttsPlaying ? Pause : Volume2,
-            active: ttsLoading || ttsPlaying,
-            onSelect: toggleReadAloud,
-          },
-          {
-            id: 'notes',
-            label: locale === 'en' ? 'Bookmarks & notes' : locale === 'ar' ? 'الإشارات والملاحظات' : '书签与笔记',
-            icon: NotebookPen,
-            onSelect: () => setDrawerTab('notes'),
-          },
-          {
-            id: 'assistant',
-            label: locale === 'en' ? 'ONE reading assistant' : locale === 'ar' ? 'مساعد القراءة ONE' : 'ONE AI 伴读',
-            icon: BookOpen,
-            onSelect: () => {
+      {/* Crisp Full-Width Top Reader Controls (no status-bar blur/fog, auto-hidden while reading) */}
+      <header
+        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(10px,var(--one-safe-top))] px-3 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
+          controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
+        }`}
+      >
+        <div className="pointer-events-auto flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back to Library"
+            className="w-11 h-11 rounded-full flex items-center justify-center border shadow-[0_4px_14px_rgba(0,0,0,0.08)] transition-transform active:scale-95"
+            style={{ backgroundColor: tStyle.paper, borderColor: glassBorder }}
+          >
+            <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
+          </button>
+
+          <div
+            className="h-11 rounded-full px-1.5 border shadow-[0_4px_14px_rgba(0,0,0,0.08)] flex items-center gap-0.5"
+            style={{ backgroundColor: tStyle.paper, borderColor: glassBorder }}
+          >
+            {isPdfBook(book) && (
+              <button
+                type="button"
+                onClick={() => setPdfMode('pdf')}
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 h-9 rounded-full text-[12px] hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                PDF
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setDrawerTab((prev) => (prev === 'toc' ? null : 'toc'))}
+              aria-label="Contents & Notes"
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                drawerTab === 'toc' || drawerTab === 'bookmarks' || drawerTab === 'notes'
+                  ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]'
+                  : 'hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <ListTree className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawerTab((prev) => (prev === 'search' ? null : 'search'))}
+              aria-label="Search in Book"
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                drawerTab === 'search' ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <Search className="w-4 h-4" />
+            </button>
+            {bookRtl && (
+              <button
+                type="button"
+                onClick={() =>
+                  setTashkeelMode((prev) => (prev === 'full' ? 'partial' : prev === 'partial' ? 'none' : 'full'))
+                }
+                aria-label="Arabic diacritics toggle"
+                title={locale === 'en' ? 'Arabic tashkeel fading' : '切换阿拉伯语标音渐隐（全/半/无）'}
+                className="h-9 px-2 rounded-full text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/10 whitespace-nowrap"
+              >
+                {tashkeelMode === 'full'
+                  ? locale === 'en'
+                    ? 'Full'
+                    : '全标音'
+                  : tashkeelMode === 'partial'
+                    ? locale === 'en'
+                      ? 'Part'
+                      : '半标音'
+                    : locale === 'en'
+                      ? 'Plain'
+                      : '无标音'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleReadAloud}
+              aria-label="Read Aloud"
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                ttsPlaying ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              {ttsPlaying ? <Pause className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        <div className="hidden md:flex items-center justify-center min-w-0 px-3">
+          <span
+            className="text-[12.5px] font-medium truncate max-w-[34vw] px-3 py-1 rounded-full border"
+            style={{ color: tStyle.muted, backgroundColor: tStyle.paper, borderColor: glassBorder }}
+          >
+            {book.title}
+          </span>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSharePosition}
+            aria-label="Share Position"
+            className="hidden sm:flex w-11 h-11 rounded-full items-center justify-center border shadow-[0_4px_14px_rgba(0,0,0,0.08)] transition-transform active:scale-95"
+            style={{ backgroundColor: tStyle.paper, borderColor: glassBorder }}
+          >
+            {copiedPosition ? <Check className="w-4 h-4 text-[#3F6E4A]" /> : <Share2 className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               const passage =
                 selectionState?.text ||
                 activePage?.blocks.map((b) => b.text).join('\n').slice(0, 1400) ||
-                currentChapterSegments.slice(0, 3).map((seg) => seg.text).join('\n').slice(0, 1400);
+                currentChapterSegments.slice(0, 3).map((s) => s.text).join('\n').slice(0, 1400);
               setAiPayload((prev) => ({
                 text: passage,
                 chapterId: currentChapterId,
@@ -1940,295 +1250,56 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 autoRunSeq: prev.autoRunSeq + 1,
               }));
               setAiOpen(true);
-            },
-          },
-          {
-            id: 'offline',
-            label: offlineCached
-              ? (locale === 'en' ? 'Offline copy ready' : locale === 'ar' ? 'متاح دون اتصال' : '已缓存离线版本')
-              : (locale === 'en' ? 'Save for offline' : locale === 'ar' ? 'حفظ دون اتصال' : '保存离线版本'),
-            icon: WifiOff,
-            onSelect: () => void handleSaveOfflineNow(),
-          },
-          {
-            id: 'share',
-            label: locale === 'en' ? 'Copy reading position' : locale === 'ar' ? 'نسخ موضع القراءة' : '复制阅读位置',
-            icon: Share2,
-            onSelect: handleSharePosition,
-          },
-        ]}
-      />
-      {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
-
-      {/* Typography & Reading Mode Popover (anchored cleanly near bottom-right glass button) */}
-      {showAppearance && (
-        <div
-          className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.5rem)] ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-80 max-w-[92vw] max-h-[75dvh] overflow-y-auto rounded-xl p-4  border  space-y-4`}
-          style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-        >
-          {/* Apple Books 6 Curated Themes */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-medium" style={{ color: tStyle.muted }}>
-              <span>{locale === 'en' ? 'Themes' : locale === 'ar' ? 'السمات' : '阅读主题'}</span>
-              <span className="opacity-75">{tStyle.label[locale] || tStyle.label.zh}</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {APPLE_READER_THEME_LIST.map((opt) => {
-                const active = themeKey === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setThemeKey(opt.id)}
-                    className={`flex flex-col items-center justify-center py-2.5 px-1.5 rounded-lg border transition-all ${
-                      active ? 'ring-2 ring-[#9B5B2E] scale-[1.02]' : 'hover:opacity-90'
-                    }`}
-                    style={{
-                      backgroundColor: opt.bg,
-                      color: opt.ink,
-                      borderColor: active ? '#9B5B2E' : 'rgba(128,120,110,0.22)',
-                    }}
-                  >
-                    <span
-                      className="text-[17px] leading-none mb-1"
-                      style={{ fontWeight: opt.fontWeight, fontFamily: effectiveFontCss }}
-                    >
-                      Aa
-                    </span>
-                    <span className="text-[10.5px] opacity-80 tracking-tight">
-                      {opt.label[locale] || opt.label.zh}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Apple Books In-Reader Brightness Slider */}
-          <div className="space-y-1.5 pt-1">
-            <div className="flex items-center justify-between text-[11px] font-medium" style={{ color: tStyle.muted }}>
-              <span>{locale === 'en' ? 'Brightness' : locale === 'ar' ? 'السطوع' : '屏幕亮度'}</span>
-              <span className="tabular-nums opacity-80">{brightness}%</span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <Sun className="w-3.5 h-3.5 opacity-45 shrink-0" />
-              <ElasticSlider
-                min={45}
-                max={100}
-                step={1}
-                value={brightness}
-                onChange={(e) => setBrightness(Number(e.target.value))}
-                className="flex-1"
-              />
-              <Sun className="w-4.5 h-4.5 opacity-85 shrink-0" />
-            </div>
-          </div>
-
-          {/* Apple Books 4 Page Transitions (Curl / Slide / None / Scroll) */}
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-medium block" style={{ color: tStyle.muted }}>
-              {locale === 'en' ? 'Page Turning' : locale === 'ar' ? 'تقليب الصفحات' : '翻页动效'}
-            </span>
-            <div className="grid grid-cols-4 gap-1 rounded-xl p-1 border" style={{ borderColor: tStyle.border, backgroundColor: tStyle.isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)' }}>
-              {(
-                [
-                  { id: 'curl' as const, zh: '卷页', en: 'Curl', ar: 'طي' },
-                  { id: 'slide' as const, zh: '掀开', en: 'Cover', ar: 'كشف' },
-                  { id: 'none' as const, zh: '无动效', en: 'None', ar: 'فوري' },
-                  { id: 'scroll' as const, zh: '滚动', en: 'Scroll', ar: 'تمرير' },
-                ]
-              ).map((mode) => {
-                const active = (layoutMode === 'scroll' ? 'scroll' : pageTransition) === mode.id;
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    onClick={() => {
-                      setPageTransition(mode.id);
-                      setLayoutMode(mode.id === 'scroll' ? 'scroll' : 'paged');
-                    }}
-                    className={`py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
-                      active ? 'bg-[#9B5B2E] text-white ' : 'opacity-75 hover:opacity-100'
-                    }`}
-                  >
-                    {locale === 'en' ? mode.en : locale === 'ar' ? mode.ar : mode.zh}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Font Family — reader picks per language (4+ each), choice persists */}
-          <div className="space-y-2.5">
-            {(
-              [
-                { script: 'system' as const, title: locale === 'en' ? 'System' : locale === 'ar' ? 'النظام' : '系统字体' },
-                { script: 'zh' as const, title: locale === 'en' ? 'Chinese' : locale === 'ar' ? 'الصينية' : '中文字体' },
-                { script: 'ar' as const, title: locale === 'en' ? 'Arabic · العربية' : locale === 'ar' ? 'العربية' : '阿拉伯语字体 · العربية' },
-                { script: 'en' as const, title: locale === 'en' ? 'English' : locale === 'ar' ? 'الإنجليزية' : '英文字体' },
-              ]
-            ).map((group) => (
-              <div key={group.script}>
-                <div className="mb-1 text-[11px] font-medium" style={{ color: tStyle.muted }}>
-                  {group.title}
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {READER_FONT_FAMILIES.filter((f) => f.script === group.script).map((f) => {
-                    const active = fontFamilyId === f.id;
-                    return (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setFontFamilyId(f.id)}
-                        className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[12px] ${
-                          active ? 'border-[#9B5B2E] bg-[#9B5B2E]/15 text-[#9B5B2E] font-medium' : ''
-                        }`}
-                        style={active ? undefined : { borderColor: tStyle.border }}
-                      >
-                        <span className="truncate text-[11px]">{f.label}</span>
-                        <span
-                          dir={group.script === 'ar' ? 'rtl' : 'ltr'}
-                          lang={group.script === 'ar' ? 'ar' : undefined}
-                          className="shrink-0 text-sm leading-none"
-                          style={{ fontFamily: f.css }}
-                        >
-                          {f.sample}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Font Size */}
-          <div className="flex items-center justify-between gap-3 text-[12.5px]">
-            <span style={{ color: tStyle.muted }}>{locale === 'en' ? 'Size' : locale === 'ar' ? 'الحجم' : '字号'}</span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setFontSize((s) => Math.max(14, s - 1))}
-                className="w-8 h-8 rounded-lg border flex items-center justify-center text-[13px]"
-                style={{ borderColor: tStyle.border }}
-              >
-                A-
-              </button>
-              <span className="w-9 text-center tabular-nums text-[12.5px]">{fontSize}</span>
-              <button
-                type="button"
-                onClick={() => setFontSize((s) => Math.min(28, s + 1))}
-                className="w-8 h-8 rounded-lg border flex items-center justify-center text-[14px]"
-                style={{ borderColor: tStyle.border }}
-              >
-                A+
-              </button>
-            </div>
-          </div>
-
-          {/* Line Spacing */}
-          <div className="flex items-center justify-between gap-3 text-[12.5px]">
-            <span style={{ color: tStyle.muted }}>{locale === 'en' ? 'Spacing' : locale === 'ar' ? 'تباعد الأسطر' : '行距'}</span>
-            {/* Interactions 36 · 10 Elastic Slider：行距弹性滑杆 */}
-            <ElasticSlider
-              min={1.5}
-              max={2.3}
-              step={0.05}
-              value={lineHeight}
-              onChange={(e) => setLineHeight(Number(e.target.value))}
-              className="w-36"
-            />
-          </div>
-
-          {/* Margins */}
-          <div className="flex items-center justify-between gap-2 text-[12.5px]">
-            <span style={{ color: tStyle.muted }}>{locale === 'en' ? 'Margins' : locale === 'ar' ? 'الهوامش' : '页边距'}</span>
-            <div className="flex gap-1">
-              {(['compact', 'standard', 'generous'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMarginMode(m)}
-                  className={`px-2.5 py-1 rounded-md text-[11.5px] border ${
-                    marginMode === m ? 'border-[#9B5B2E] bg-[#9B5B2E]/15 text-[#9B5B2E]' : ''
-                  }`}
-                  style={marginMode === m ? undefined : { borderColor: tStyle.border }}
-                >
-                  {m === 'compact'
-                    ? locale === 'en' ? 'Narrow' : locale === 'ar' ? 'ضيق' : '窄'
-                    : m === 'standard'
-                      ? locale === 'en' ? 'Medium' : locale === 'ar' ? 'متوسط' : '适中'
-                      : locale === 'en' ? 'Wide' : locale === 'ar' ? 'واسع' : '宽'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* 版心宽度（2026-12-01 统一阅读器：默认全宽铺满，可选窄栏） */}
-          <div className="flex items-center justify-between gap-2 text-[12.5px]">
-            <span style={{ color: tStyle.muted }}>{locale === 'en' ? 'Text width' : locale === 'ar' ? 'عرض النص' : '版心'}</span>
-            <div className="flex gap-1">
-              {(
-                [
-                  { id: 'narrow', zh: '窄', en: 'Narrow', ar: 'ضيق' },
-                  { id: 'standard', zh: '标准', en: 'Standard', ar: 'قياسي' },
-                  { id: 'wide', zh: '全宽', en: 'Full', ar: 'كامل' },
-                ] as const
-              ).map((o) => (
-                <button
-                  key={o.id}
-                  type="button"
-                  onClick={() => setWidthMode(o.id)}
-                  className={`px-2.5 py-1 rounded-md text-[11.5px] border ${
-                    widthMode === o.id ? 'border-[#9B5B2E] bg-[#9B5B2E]/15 text-[#9B5B2E]' : ''
-                  }`}
-                  style={widthMode === o.id ? undefined : { borderColor: tStyle.border }}
-                >
-                  {locale === 'en' ? o.en : locale === 'ar' ? o.ar : o.zh}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* TTS Speed + Offline Cache */}
-          <div className="pt-2 border-t flex items-center justify-between gap-2 text-[12px]" style={{ borderColor: tStyle.border }}>
-            <div className="flex items-center gap-1.5">
-              <Play className="w-3.5 h-3.5 opacity-60" />
-              {([0.8, 1.0, 1.25, 1.5] as const).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setTtsRate(r)}
-                  className={`px-1.5 py-0.5 rounded text-[11px] ${
-                    ttsRate === r ? 'bg-[#9B5B2E] text-white' : 'opacity-65'
-                  }`}
-                >
-                  {r}x
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleSaveOfflineNow()}
-              className="inline-flex items-center gap-1 text-[11.5px] opacity-80 hover:opacity-100"
-            >
-              <WifiOff className="w-3.5 h-3.5" />
-              {offlineCached
-                ? locale === 'en' ? 'Offline Ready' : locale === 'ar' ? 'متاح محلياً' : '已离线缓存'
-                : locale === 'en' ? 'Cache' : locale === 'ar' ? 'حفظ' : '缓存'}
-            </button>
-          </div>
+            }}
+            aria-label="Reading Companion"
+            className="w-11 h-11 rounded-full flex items-center justify-center border shadow-[0_4px_14px_rgba(0,0,0,0.08)] text-[#9B5B2E] dark:text-[#D8A878] transition-transform active:scale-95 cursor-pointer"
+            style={{ backgroundColor: tStyle.paper, borderColor: glassBorder }}
+          >
+            <BookOpen className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={toggleCurrentBookmark}
+            aria-label="Bookmark"
+            className={`w-11 h-11 rounded-full flex items-center justify-center border shadow-[0_4px_14px_rgba(0,0,0,0.08)] transition-transform active:scale-95 ${
+              currentBookmark ? 'text-[#C23B2B]' : ''
+            }`}
+            style={{ backgroundColor: tStyle.paper, borderColor: glassBorder }}
+          >
+            <Bookmark className={`w-4 h-4 ${currentBookmark ? 'fill-current' : ''}`} />
+          </button>
         </div>
-      )}
+      </header>
+
+      {/* Apple Books Typography, Spacing & Page Layout Panel */}
+      <ReaderAppearancePanel
+        open={showAppearance}
+        locale={locale}
+        prefs={prefs}
+        isArabicBook={bookRtl}
+        isChineseBook={isChineseBook}
+        glassSurfaceBg={glassSurfaceBg}
+        glassBorder={glassBorder}
+        inkColor={tStyle.ink}
+        mutedColor={tStyle.muted}
+        isDark={tStyle.isDark}
+        uiRtl={uiRtl}
+        onUpdate={updatePrefs}
+        onClose={() => setShowAppearance(false)}
+        ttsRate={ttsRate}
+        onTtsRateChange={setTtsRate}
+        offlineCached={offlineCached}
+        onSaveOfflineNow={() => void handleSaveOfflineNow()}
+      />
 
       {/* Main Reading Workspace (100% Full-Canvas Protagonist) */}
       <div className="relative flex-1 flex overflow-hidden">
         {/* Frosted Translucent Floating TOC / Bookmarks / Notes / Search Popover */}
         {drawerTab && (
           <aside
-            className={`fixed top-[max(60px,calc(var(--one-safe-top)+52px))] bottom-[max(4rem,calc(var(--one-safe-bottom)+3rem))] ${
+            className={`fixed top-[max(60px,calc(var(--one-safe-top)+52px))] bottom-[max(4rem,calc(var(--one-safe-bottom)+3.5rem))] ${
               uiRtl ? 'right-3.5 sm:right-6' : 'left-3.5 sm:left-6'
-            } w-80 max-w-[88vw] rounded-xl border   flex flex-col z-[125] overflow-hidden`}
+            } w-80 max-w-[88vw] rounded-[24px] border backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.18)] flex flex-col z-[125] overflow-hidden`}
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
             <div className="px-3.5 pt-3 pb-2.5 border-b flex items-center justify-between gap-2" style={{ borderColor: glassBorder }}>
@@ -2270,7 +1341,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                     type="button"
                     dir={bookRtl ? 'rtl' : 'ltr'}
                     onClick={() => {
-                      if (ch.index !== currentChapterIndex) pushJumpHistory();
                       void goToChapter(ch.index, 0);
                       if (window.innerWidth < 1024) setDrawerTab(null);
                     }}
@@ -2300,7 +1370,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                           type="button"
                           onClick={() => {
                             const idx = outline.findIndex((o) => o.id === bm.chapterId);
-                            if (idx >= 0) { pushJumpHistory(); void goToChapter(idx, bm.pageIndex || 0); }
+                            if (idx >= 0) void goToChapter(idx, bm.pageIndex || 0);
                           }}
                           className="text-start flex-1 min-w-0"
                         >
@@ -2378,7 +1448,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                         type="button"
                         dir={bookRtl ? 'rtl' : 'ltr'}
                         onClick={() => {
-                          pushJumpHistory();
                           void goToChapter(hit.chapterIndex, 0);
                           if (window.innerWidth < 1024) setDrawerTab(null);
                         }}
@@ -2405,15 +1474,16 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const relX = (e.clientX - rect.left) / rect.width;
             const canGoNext = safePageIndex < chapterPages.length - 1 || currentChapterIndex < outline.length - 1;
             const canGoPrev = safePageIndex > 0 || currentChapterIndex > 0;
+            const now = performance.now();
             if (relX > 0.78) {
-              const dir: 'next' | 'prev' = bookRtl ? 'prev' : 'next';
+              const dir: 'next' | 'prev' = visualRtl ? 'prev' : 'next';
               if ((dir === 'next' && !canGoNext) || (dir === 'prev' && !canGoPrev)) return;
               dragFlipRef.current = {
                 dir,
                 startX: e.clientX,
                 startY: e.clientY,
                 lastX: e.clientX,
-                lastTime: performance.now(),
+                lastTime: now,
                 vx: 0,
                 pointerId: e.pointerId,
                 activated: false,
@@ -2422,14 +1492,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 lastProgress: 0,
               };
             } else if (relX < 0.22) {
-              const dir: 'next' | 'prev' = bookRtl ? 'next' : 'prev';
+              const dir: 'next' | 'prev' = visualRtl ? 'next' : 'prev';
               if ((dir === 'next' && !canGoNext) || (dir === 'prev' && !canGoPrev)) return;
               dragFlipRef.current = {
                 dir,
                 startX: e.clientX,
                 startY: e.clientY,
                 lastX: e.clientX,
-                lastTime: performance.now(),
+                lastTime: now,
                 vx: 0,
                 pointerId: e.pointerId,
                 activated: false,
@@ -2445,25 +1515,20 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const rect = stageRef.current?.getBoundingClientRect();
             if (!rect) return;
             const now = performance.now();
-            const dt = Math.max(4, now - st.lastTime);
-            const instVx = (e.clientX - st.lastX) / dt;
-            st.vx = st.vx * 0.55 + instVx * 0.45;
+            const dt = Math.max(1, now - st.lastTime);
+            const instantVx = (e.clientX - st.lastX) / dt;
+            st.vx = st.vx * 0.45 + instantVx * 0.55;
             st.lastX = e.clientX;
             st.lastTime = now;
             const dx = e.clientX - st.startX;
             const dy = e.clientY - st.startY;
             const rawDist = Math.abs(dx);
-            // The WebGL canvas and its texture both use the full-screen reader root as their viewport.
-            const flipRect = readerRootRef.current?.getBoundingClientRect() || rect;
-            const relY = Math.min(0.92, Math.max(0.08, (e.clientY - flipRect.top) / Math.max(1, flipRect.height)));
+            const relY = Math.min(0.92, Math.max(0.08, (e.clientY - rect.top) / Math.max(1, rect.height)));
             if (!st.activated) {
               if (rawDist < 12 || rawDist < Math.abs(dy) * 1.1) return;
               const article = articleRef.current || stageRef.current?.querySelector('article');
               const snapshotNode = article ? (article.cloneNode(true) as HTMLElement) : null;
-              const ts = THEME_STYLES[themeKey];
-              const snapshotCanvas = captureStageSnapshotCanvas(readerRootRef.current || stageRef.current, ts.bg, {
-                readerChrome: readerChromeSnapshotRef.current,
-              });
+              const snapshotCanvas = captureStageSnapshotCanvas(stageRef.current, tStyle.paper);
               st.activated = true;
               suppressNextClickRef.current = true;
               setChromeVisible(false);
@@ -2485,11 +1550,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               beginInteractive(
                 {
                   dir: st.dir,
-                  mode: pageTransition === 'slide' ? 'cover' : 'curl',
-                  rtl: bookRtl,
+                  rtl: visualRtl,
                   spread: isSpread,
-                  paper: ts.bg,
-                  paperBack: ts.surface,
+                  paper: tStyle.paper,
+                  paperBack: tStyle.surface,
                   cornerRelY: relY,
                   snapshotCanvas,
                   snapshotNode,
@@ -2501,32 +1565,36 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 relY,
               );
             }
-            const dragSpan = Math.max(210, rect.width * 0.64);
-            const progress = Math.min(0.98, Math.max(0.02, rawDist / dragSpan));
+            const span = Math.max(200, rect.width * (isSpread ? 0.55 : 0.68));
+            const progress = Math.min(0.98, Math.max(0.02, rawDist / span));
             st.lastProgress = progress;
-            updateInteractive(progress, relY, Math.max(-0.62, Math.min(0.62, Math.atan2(dy, Math.max(1, Math.abs(dx))))));
+            updateInteractive(progress, relY);
           }}
           onPointerUp={(e) => {
             const st = dragFlipRef.current;
             if (!st || e.pointerId !== st.pointerId) return;
             dragFlipRef.current = null;
             if (!st.activated) return;
-            const rect = stageRef.current?.getBoundingClientRect();
-            const dragSpan = Math.max(210, (rect?.width || 400) * 0.64);
-            const forwardDir = (st.dir === 'next') !== bookRtl ? -1 : 1;
-            const directionalSpeed = (st.vx * forwardDir * 1000) / dragSpan;
+            const rectW = stageRef.current?.clientWidth || window.innerWidth || 400;
+            const span = Math.max(200, rectW * (isSpread ? 0.55 : 0.68));
+            const expectedSign = st.dir === 'next' ? (visualRtl ? 1 : -1) : (visualRtl ? -1 : 1);
+            const directionalSpeed = st.vx * expectedSign; // px/ms in turn direction
+            const flickProgressVel = Math.max(0, (directionalSpeed * 1000) / span);
             const complete = st.lastProgress >= 0.22 || (directionalSpeed >= 0.28 && st.lastProgress >= 0.05);
-            const flickVel = Math.max(0.4, Math.min(4.2, Math.abs(directionalSpeed)));
-            settleInteractive(complete, (ok) => {
-              if (!ok) {
-                jumpToLastPageRef.current = false;
-                if (st.prevChapter !== currentChapterIndex) {
-                  void goToChapter(st.prevChapter, st.prevPage);
-                } else {
-                  setCurrentPageInChapter(st.prevPage);
+            settleInteractive(
+              complete,
+              (ok) => {
+                if (!ok) {
+                  jumpToLastPageRef.current = false;
+                  if (st.prevChapter !== currentChapterIndex) {
+                    void goToChapter(st.prevChapter, st.prevPage);
+                  } else {
+                    setCurrentPageInChapter(st.prevPage);
+                  }
                 }
-              }
-            }, flickVel);
+              },
+              flickProgressVel,
+            );
           }}
           onPointerCancel={() => {
             const st = dragFlipRef.current;
@@ -2558,10 +1626,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               touchStartRef.current = null;
               if (Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.3) {
                 if (dx < 0) {
-                  if (bookRtl) turnPrev();
+                  if (visualRtl) turnPrev();
                   else turnNext();
                 } else {
-                  if (bookRtl) turnNext();
+                  if (visualRtl) turnNext();
                   else turnPrev();
                 }
               }
@@ -2586,17 +1654,16 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const rect = stageRef.current?.getBoundingClientRect();
             if (!rect) return;
             const relX = (e.clientX - rect.left) / rect.width;
-            const rootRect = readerRootRef.current?.getBoundingClientRect() || rect;
-            const relY = Math.min(0.92, Math.max(0.08, (e.clientY - rootRect.top) / Math.max(1, rootRect.height)));
+            const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
             if (layoutMode === 'paged' && relX < 0.14) {
               setTappedWord(null);
-              if (bookRtl) turnNext(relY);
+              if (visualRtl) turnNext(relY);
               else turnPrev(relY);
               return;
             }
             if (layoutMode === 'paged' && relX > 0.86) {
               setTappedWord(null);
-              if (bookRtl) turnPrev(relY);
+              if (visualRtl) turnPrev(relY);
               else turnNext(relY);
               return;
             }
@@ -2621,7 +1688,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             // Tap screen center -> smoothly toggle all floating liquid-glass reader controls
             setChromeVisible((v) => !v);
           }}
-          className="one-reader-stage relative flex-1 overflow-hidden flex flex-col"
+          className="relative flex-1 overflow-hidden flex flex-col"
         >
           {loadingContent ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-3 opacity-65">
@@ -2632,210 +1699,120 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             </div>
           ) : layoutMode === 'paged' ? (
             <div
-              className="relative flex-1 flex items-stretch justify-center pt-[max(4.25rem,calc(var(--one-reader-safe-top)_+_3.25rem))] pb-[max(3.75rem,calc(var(--one-reader-safe-bottom)_+_2.75rem))] overflow-hidden"
+              className="relative flex-1 flex items-stretch justify-center pt-[max(14px,var(--one-safe-top))] pb-3 overflow-hidden"
               style={{ paddingInline: horizontalPad }}
             >
+              {/* Subtle center book gutter crease in Two-Page Spread mode */}
+              {isSpread && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-4 left-1/2 -translate-x-1/2 w-8 z-10"
+                  style={{
+                    background: tStyle.isDark
+                      ? 'linear-gradient(90deg, rgba(0,0,0,0), rgba(0,0,0,0.42) 50%, rgba(0,0,0,0))'
+                      : 'linear-gradient(90deg, rgba(0,0,0,0), rgba(50,36,20,0.085) 50%, rgba(0,0,0,0))',
+                  }}
+                />
+              )}
+              {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
               <article
                 ref={articleRef}
                 dir={bookRtl ? 'rtl' : 'ltr'}
                 lang={book.language || undefined}
-                className={`w-full h-full select-text ${isSpread ? 'overflow-hidden' : 'overflow-y-auto'}`}
+                className={`w-full h-full select-text ${isSpread || verticalCjk ? 'overflow-hidden' : 'overflow-y-auto'}`}
                 style={{
                   maxWidth: `${contentMaxWidth}px`,
                   fontFamily: effectiveFontCss,
-                  fontSize: `${fontSize}px`,
-                  fontWeight: tStyle.fontWeight,
+                  fontSize: `${prefs.fontSize}px`,
+                  fontWeight: prefs.boldText ? 600 : 400,
                   lineHeight: effectiveLineHeight,
-                  letterSpacing: bookRtl ? '0' : undefined,
+                  letterSpacing: bookRtl ? '0' : `${effectiveLetterSpacing}em`,
+                  wordSpacing: `${prefs.wordSpacing || 0}em`,
+                  textAlign: prefs.align === 'justify' ? 'justify' : 'start',
+                  hyphens: allowHyphens ? 'auto' : 'none',
+                  WebkitHyphens: allowHyphens ? 'auto' : 'none',
                   unicodeBidi: 'plaintext',
-                  transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease',
-                  transform: 'translateX(0)',
-                  ...(isSpread
-                    ? { columnCount: 2, columnGap: `${spreadGap}px`, columnFill: 'auto' as const }
-                    : {}),
+                  ...(verticalCjk
+                    ? { writingMode: 'vertical-rl' as const, textOrientation: 'mixed' as const }
+                    : isSpread
+                      ? { columnCount: 2, columnGap: `${spreadGap}px`, columnFill: 'auto' as const }
+                      : {}),
                 }}
               >
                 {safePageIndex === 0 && currentChapterOutline && (
                   <h2
                     className="font-semibold mb-6 tracking-tight"
                     style={{
-                      fontSize: `${Math.round(fontSize * 1.32)}px`,
+                      fontSize: `${Math.round(prefs.fontSize * 1.32)}px`,
                       lineHeight: 1.35,
-                      ...(isSpread ? { columnSpan: 'all' as const } : {}),
+                      ...(isSpread && !verticalCjk ? { columnSpan: 'all' as const } : {}),
+                      ...(verticalCjk ? { marginInlineEnd: '1.2em', marginBottom: 0 } : {}),
                     }}
                   >
                     {currentChapterOutline.title}
                   </h2>
                 )}
-                <div className="space-y-4">
-                  {(activePage?.blocks || []).map((blk, i) => {
-                    const fig = parseEpubFigureToken(blk.text);
-                    if (fig) {
-                      const figMaxH = Math.max(160, Math.min(420, Math.round((articleHeight > 0 ? articleHeight : stageSize.height - 168) * 0.64)));
-                      return (
-                        <figure
-                          key={`${blk.segIndex}_${i}`}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onPointerUp={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setLightboxFigure(fig);
-                          }}
-                          className="my-2 flex flex-col items-center break-inside-avoid cursor-zoom-in group"
-                        >
-                          <img
-                            src={fig.src}
-                            alt={fig.alt || fig.caption || ''}
-                            loading="eager"
-                            decoding="async"
-                            style={{ maxHeight: `${figMaxH}px`, borderColor: tStyle.border }}
-                            className={`max-w-full w-auto object-contain rounded-lg border transition-transform duration-200 group-hover:scale-[1.01] ${
-                              tStyle.isDark ? 'brightness-[0.90] contrast-[1.03]' : ''
-                            }`}
-                          />
-                          {fig.caption && (
-                            <figcaption
-                              className="mt-2 max-w-[92%] text-center text-[12.5px] leading-relaxed"
-                              style={{ color: tStyle.muted }}
-                            >
-                              {fig.caption}
-                            </figcaption>
-                          )}
-                        </figure>
-                      );
-                    }
-                    const spokenMatch =
-                      (ttsPlaying || ttsLoading) &&
-                      (ttsActiveSegIndex === blk.segIndex ||
-                        (ttsActiveSnippet.length >= 6 &&
-                          blk.text.includes(ttsActiveSnippet.slice(0, Math.min(24, ttsActiveSnippet.length)))));
-                    return (
-                      <p
-                        key={`${blk.segIndex}_${i}`}
-                        dir={createTypographyProfile({ text: blk.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight }).direction}
-                        lang={book.language || undefined}
-                        style={(() => {
-                          const profile = createTypographyProfile({ text: blk.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight });
-                          return {
-                            textAlign: profile.textAlign,
-                            textAlignLast: 'start' as const,
-                            textJustify: profile.textJustify,
-                            textIndent: profile.textIndent === 'none' ? 0 : profile.textIndent,
-                            lineHeight: profile.lineHeight,
-                            letterSpacing: profile.letterSpacing,
-                            unicodeBidi: 'plaintext' as const,
-                            ...(spokenMatch
-                              ? {
-                                  backgroundColor: tStyle.isDark ? 'rgba(214, 174, 118, 0.14)' : 'rgba(180, 128, 66, 0.10)',
-                                  boxShadow: tStyle.isDark
-                                    ? '0 0 24px rgba(214, 174, 118, 0.12), inset 2px 0 0 rgba(226, 186, 130, 0.55)'
-                                    : '0 0 20px rgba(180, 128, 66, 0.09), inset 2px 0 0 rgba(155, 91, 46, 0.45)',
-                                }
-                              : {}),
-                          };
-                        })()}
-                        className={`text-pretty rounded-xl transition-all duration-500 ${
-                          spokenMatch ? 'px-3 py-1.5 -mx-3' : ''
-                        }`}
-                      >
-                        {renderProseWithHighlights(blk.text)}
-                      </p>
-                    );
-                  })}
+                <div className="flex flex-col" style={{ gap: `${paraGapPx}px` }}>
+                  {(activePage?.blocks || []).map((blk, i) => (
+                    <p
+                      key={`${blk.segIndex}_${i}`}
+                      className={`text-pretty transition-colors duration-300 rounded-md ${
+                        isSpokenBlock(blk.text) ? 'bg-[#9B5B2E]/12 px-2 py-0.5 -mx-2' : ''
+                      }`}
+                    >
+                      {renderProseWithHighlights(formatProseText(blk.text))}
+                    </p>
+                  ))}
                 </div>
               </article>
             </div>
           ) : (
-            <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-10 pt-[max(4.25rem,calc(var(--one-reader-safe-top)_+_3.25rem))] pb-[max(4.5rem,calc(var(--one-reader-safe-bottom)_+_3rem))]">
+            <div
+              ref={scrollRef}
+              className={`flex-1 ${
+                verticalCjk ? 'overflow-x-auto overflow-y-hidden' : 'overflow-y-auto'
+              } px-4 sm:px-10 pt-[max(24px,calc(var(--one-safe-top)+14px))] pb-8`}
+            >
               <article
                 dir={bookRtl ? 'rtl' : 'ltr'}
                 lang={book.language || undefined}
-                className="mx-auto select-text pb-20"
+                className={`mx-auto select-text ${verticalCjk ? 'h-full pl-16' : 'pb-20'}`}
                 style={{
-                  maxWidth: `${contentMaxWidth}px`,
+                  maxWidth: verticalCjk ? 'none' : `${contentMaxWidth}px`,
                   fontFamily: effectiveFontCss,
-                  fontSize: `${fontSize}px`,
-                  fontWeight: tStyle.fontWeight,
+                  fontSize: `${prefs.fontSize}px`,
+                  fontWeight: prefs.boldText ? 600 : 400,
                   lineHeight: effectiveLineHeight,
-                  letterSpacing: bookRtl ? '0' : undefined,
+                  letterSpacing: bookRtl ? '0' : `${effectiveLetterSpacing}em`,
+                  wordSpacing: `${prefs.wordSpacing || 0}em`,
+                  textAlign: prefs.align === 'justify' ? 'justify' : 'start',
+                  hyphens: allowHyphens ? 'auto' : 'none',
+                  WebkitHyphens: allowHyphens ? 'auto' : 'none',
                   unicodeBidi: 'plaintext',
+                  ...(verticalCjk
+                    ? { writingMode: 'vertical-rl' as const, textOrientation: 'mixed' as const }
+                    : {}),
                 }}
               >
                 {currentChapterOutline && (
                   <h2
                     className="font-semibold mb-7"
-                    style={{ fontSize: `${Math.round(fontSize * 1.35)}px`, lineHeight: 1.35 }}
+                    style={{ fontSize: `${Math.round(prefs.fontSize * 1.35)}px`, lineHeight: 1.35 }}
                   >
                     {currentChapterOutline.title}
                   </h2>
                 )}
-                <div className="space-y-4">
-                  {currentChapterSegments.map((seg) => {
-                    const fig = parseEpubFigureToken(seg.text);
-                    if (fig) {
-                      return (
-                        <figure
-                          key={seg.id}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setLightboxFigure(fig);
-                          }}
-                          className="my-4 flex flex-col items-center cursor-zoom-in group"
-                        >
-                          <img
-                            src={fig.src}
-                            alt={fig.alt || fig.caption || ''}
-                            loading="lazy"
-                            decoding="async"
-                            style={{ borderColor: tStyle.border }}
-                            className={`max-w-full max-h-[68vh] w-auto object-contain rounded-lg border transition-transform duration-200 group-hover:scale-[1.01] ${
-                              tStyle.isDark ? 'brightness-[0.90] contrast-[1.03]' : ''
-                            }`}
-                          />
-                          {fig.caption && (
-                            <figcaption
-                              className="mt-2 max-w-[92%] text-center text-[12.5px] leading-relaxed"
-                              style={{ color: tStyle.muted }}
-                            >
-                              {fig.caption}
-                            </figcaption>
-                          )}
-                        </figure>
-                      );
-                    }
-                    const spokenMatch = (ttsPlaying || ttsLoading) && ttsActiveSegIndex === seg.index;
-                    return (
-                      <p
-                        key={seg.id}
-                        className={`text-pretty rounded-xl transition-all duration-500 ${spokenMatch ? 'px-3 py-1.5 -mx-3' : ''}`}
-                        dir={createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight }).direction}
-                        lang={book.language || undefined}
-                        style={(() => {
-                          const profile = createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight });
-                          return {
-                            textAlign: profile.textAlign,
-                            textAlignLast: 'start' as const,
-                            textJustify: profile.textJustify,
-                            textIndent: profile.textIndent === 'none' ? 0 : profile.textIndent,
-                            lineHeight: profile.lineHeight,
-                            letterSpacing: profile.letterSpacing,
-                            unicodeBidi: 'plaintext' as const,
-                            ...(spokenMatch
-                              ? {
-                                  backgroundColor: tStyle.isDark ? 'rgba(214, 174, 118, 0.14)' : 'rgba(180, 128, 66, 0.10)',
-                                  boxShadow: tStyle.isDark
-                                    ? '0 0 24px rgba(214, 174, 118, 0.12), inset 2px 0 0 rgba(226, 186, 130, 0.55)'
-                                    : '0 0 20px rgba(180, 128, 66, 0.09), inset 2px 0 0 rgba(155, 91, 46, 0.45)',
-                                }
-                              : {}),
-                          };
-                        })()}
-                      >
-                        {renderProseWithHighlights(seg.text)}
-                      </p>
-                    );
-                  })}
+                <div className="flex flex-col" style={{ gap: `${paraGapPx}px` }}>
+                  {currentChapterSegments.map((seg) => (
+                    <p
+                      key={seg.id}
+                      className={`text-pretty transition-colors duration-300 rounded-md ${
+                        isSpokenBlock(seg.text) ? 'bg-[#9B5B2E]/12 px-2 py-0.5 -mx-2' : ''
+                      }`}
+                    >
+                      {renderProseWithHighlights(formatProseText(seg.text))}
+                    </p>
+                  ))}
                 </div>
                 <div className="mt-12 pt-6 border-t flex items-center justify-between text-[13px]" style={{ borderColor: tStyle.border }}>
                   <button
@@ -2847,29 +1824,15 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                   >
                     {locale === 'en' ? 'Previous Chapter' : locale === 'ar' ? 'الفصل السابق' : '上一章'}
                   </button>
-                  {currentChapterIndex >= outline.length - 1 && isShamelaBook && shamelaHasMore ? (
-                    <button
-                      type="button"
-                      disabled={loadingMoreShamela}
-                      onClick={() => void handleLoadMoreShamela()}
-                      className="px-4 py-2 rounded-lg border font-medium disabled:opacity-50"
-                      style={{ borderColor: tStyle.border }}
-                    >
-                      {loadingMoreShamela
-                        ? (locale === 'ar' ? 'جارٍ التحميل…' : locale === 'en' ? 'Loading…' : '正在续载…')
-                        : (locale === 'ar' ? 'تحميل الصفحات التالية' : locale === 'en' ? 'Load Next Pages' : '续载后续章节')}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={currentChapterIndex >= outline.length - 1}
-                      onClick={() => void goToChapter(currentChapterIndex + 1, 0)}
-                      className="px-4 py-2 rounded-lg border disabled:opacity-30"
-                      style={{ borderColor: tStyle.border }}
-                    >
-                      {locale === 'en' ? 'Next Chapter' : locale === 'ar' ? 'الفصل التالي' : '下一章'}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={currentChapterIndex >= outline.length - 1}
+                    onClick={() => void goToChapter(currentChapterIndex + 1, 0)}
+                    className="px-4 py-2 rounded-lg border disabled:opacity-30"
+                    style={{ borderColor: tStyle.border }}
+                  >
+                    {locale === 'en' ? 'Next Chapter' : locale === 'ar' ? 'الفصل التالي' : '下一章'}
+                  </button>
                 </div>
               </article>
             </div>
@@ -2877,7 +1840,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
           {/* Contextual Selection Toolbar (Highlight / Note / ONE AI) */}
           {selectionState && (
-            <div className="absolute bottom-[calc(var(--one-reader-safe-bottom)_+_4.5rem)] left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1E1D1B] text-[#FAF8F4]">
+            <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#1E1D1B] text-[#FAF8F4] shadow-2xl">
               {(['yellow', 'green', 'blue', 'pink'] as const).map((color) => (
                 <button
                   key={color}
@@ -2991,87 +1954,20 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         </main>
       </div>
 
-      {/* Immersive Floating Read-Aloud Controller Bar (Play/Pause, Prev/Next, Speed, Sleep Timer) */}
-      {ttsBarOpen && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.75rem)] inset-x-0 z-40 flex justify-center px-3 pointer-events-none"
-        >
-          <div
-            className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-full border max-w-full"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-          >
-            <button
-              type="button"
-              onClick={() => stepReadAloud(-1)}
-              disabled={ttsChunkIndex <= 0}
-              aria-label={locale === 'en' ? 'Previous sentence' : '上一句'}
-              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35"
-            >
-              <SkipBack className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={toggleReadAloud}
-              aria-label={ttsLoading ? 'Preparing audio' : ttsPlaying ? 'Pause' : 'Play'}
-              className="w-9 h-9 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white active:scale-95 transition-transform"
-            >
-              {ttsLoading
-                ? <Loader2 className="w-4 h-4 animate-spin" />
-                : ttsPlaying
-                  ? <Pause className="w-4 h-4" />
-                  : <Play className="w-4 h-4 ms-0.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => stepReadAloud(1)}
-              disabled={ttsTotalChunks === 0 || ttsChunkIndex >= ttsTotalChunks - 1}
-              aria-label={locale === 'en' ? 'Next sentence' : '下一句'}
-              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35"
-            >
-              <SkipForward className="w-3.5 h-3.5" />
-            </button>
-            {ttsTotalChunks > 0 && (
-              <span className="px-1.5 text-[11.5px] opacity-70 tabular-nums">
-                {ttsChunkIndex + 1}/{ttsTotalChunks}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={cycleTtsRate}
-              title={locale === 'en' ? 'Playback speed' : '朗读倍速'}
-              className="px-2.5 h-7 rounded-full text-[11.5px] font-medium tabular-nums border hover:bg-black/5 dark:hover:bg-white/10"
-              style={{ borderColor: glassBorder }}
-            >
-              {ttsRate.toFixed(ttsRate % 1 === 0 ? 1 : 2).replace(/0$/, '')}x
-            </button>
-            <button
-              type="button"
-              onClick={cycleTtsSleepTimer}
-              title={locale === 'en' ? 'Sleep timer' : '定时关闭'}
-              className={`inline-flex items-center gap-1 px-2.5 h-7 rounded-full text-[11.5px] tabular-nums border hover:bg-black/5 dark:hover:bg-white/10 ${
-                ttsSleepRemainingSec > 0 ? 'text-[#9B5B2E] font-medium' : 'opacity-80'
-              }`}
-              style={{ borderColor: glassBorder }}
-            >
-              <Clock className="w-3 h-3" />
-              <span>
-                {ttsSleepRemainingSec > 0
-                  ? `${Math.floor(ttsSleepRemainingSec / 60)}:${String(ttsSleepRemainingSec % 60).padStart(2, '0')}`
-                  : locale === 'en' ? 'Timer' : '定时'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => stopReadAloud(true)}
-              aria-label="Close Read Aloud"
-              className="w-7 h-7 rounded-full flex items-center justify-center opacity-65 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Bottom-Right Translucent Circular Liquid-Glass Button (Aa / Settings) */}
+      <button
+        type="button"
+        onClick={() => setShowAppearance((v) => !v)}
+        aria-label="Typography & Appearance"
+        className={`fixed bottom-[max(18px,calc(var(--one-safe-bottom)+10px))] ${
+          uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
+        } z-40 w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.12)] transition-all duration-300 cursor-pointer active:scale-95 ${
+          controlsActive ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none'
+        } ${showAppearance ? 'ring-2 ring-[#9B5B2E]/60 text-[#9B5B2E]' : ''}`}
+        style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+      >
+        <Type className="w-4 h-4" />
+      </button>
 
       {/* Inline Note Composer Sheet */}
       {noteComposer && (
@@ -3081,7 +1977,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-lg p-4 border space-y-3"
+            className="w-full max-w-md rounded-2xl p-4 shadow-2xl border space-y-3"
             style={{ backgroundColor: tStyle.surface, borderColor: tStyle.border }}
           >
             <div className="flex items-center justify-between">
@@ -3135,55 +2031,76 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       )}
 
       {/* Floating circular scrubber bar when controls are visible */}
-      {/* Apple Books Jump-Back Capsule ("← 返回第 X 页") */}
-      {jumpHistory.length > 0 && (
+      <div
+        className={`fixed bottom-[max(36px,calc(var(--one-safe-bottom)+26px))] inset-x-0 z-30 max-w-md mx-auto px-3 pointer-events-auto transition-all duration-300 ${
+          controlsActive && layoutMode === 'paged' ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
+        }`}
+      >
         <div
-          className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_6rem)] left-1/2 -translate-x-1/2 z-[115] transition-all duration-200 ${
-            controlsActive || jumpHistory.length > 0 ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
-          }`}
+          className="h-10 rounded-full px-2.5 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-2.5"
+          style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
         >
-          <div
-            className="inline-flex items-center gap-1.5 h-8 ps-3 pe-1.5 rounded-full border text-[12px]"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          <button
+            type="button"
+            onClick={() => (visualRtl ? turnNext() : turnPrev())}
+            aria-label="Previous page"
+            className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
           >
-            <button
-              type="button"
-              onClick={() => {
-                const target = jumpHistory[jumpHistory.length - 1];
-                if (!target) return;
-                setJumpHistory((prev) => prev.slice(0, -1));
-                void goToChapter(target.chapterIndex, target.pageIndex);
-              }}
-              className="inline-flex items-center gap-1.5 font-medium hover:opacity-80 transition-opacity max-w-[240px]"
-            >
-              <Undo2 className="w-3.5 h-3.5 text-[#9B5B2E] shrink-0" />
-              <span className="truncate">
-                {locale === 'en'
-                  ? `Back to p.${jumpHistory[jumpHistory.length - 1].pageLabel}`
-                  : locale === 'ar'
-                    ? `العودة إلى صفحة ${jumpHistory[jumpHistory.length - 1].pageLabel}`
-                    : `返回第 ${jumpHistory[jumpHistory.length - 1].pageLabel} 页`}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setJumpHistory([])}
-              aria-label="Dismiss jump back"
-              className="w-5 h-5 rounded-full flex items-center justify-center opacity-55 hover:opacity-100"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <NotchSlider
+            min={0}
+            max={Math.max(0, chapterPages.length - 1)}
+            value={safePageIndex}
+            onChange={(e) => setCurrentPageInChapter(Number(e.target.value))}
+            className="flex-1 cursor-pointer"
+            style={{ flex: 1 }}
+          />
+          <button
+            type="button"
+            onClick={() => (visualRtl ? turnPrev() : turnNext())}
+            aria-label="Next page"
+            className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
-      )}
+      </div>
 
-      {lightboxFigure && (
-        <EpubFigureLightbox
-          figure={lightboxFigure}
-          locale={locale}
-          onClose={() => setLightboxFigure(null)}
-        />
-      )}
+      {/* Minimal Apple Books Bottom Progress Bar (dedicated compact strip — zero text overlap or bottom gap) */}
+      <footer className="shrink-0 z-20 pointer-events-none select-none pb-[var(--one-safe-bottom)]">
+        <div
+          className="px-4 py-1 flex items-center justify-center gap-3 text-[11px] tracking-wide"
+          style={{ color: tStyle.muted }}
+        >
+          <span className="opacity-85">
+            {layoutMode === 'paged' && chapterPages.length > 0
+              ? locale === 'en'
+                ? remainingPagesInChapter === 0
+                  ? 'Last page in chapter'
+                  : `${remainingPagesInChapter} left in chapter`
+                : locale === 'ar'
+                  ? `متبقي ${remainingPagesInChapter} في الفصل`
+                  : remainingPagesInChapter === 0
+                    ? '本章末页'
+                    : `本章还剩 ${remainingPagesInChapter} 页`
+              : currentChapterOutline?.title || ''}
+          </span>
+          <span className="opacity-60 tabular-nums">
+            {layoutMode === 'paged' && chapterPages.length > 0
+              ? `${safePageIndex + 1} / ${chapterPages.length}`
+              : `${currentPct}%`}
+          </span>
+        </div>
+
+        {/* Ultra-thin edge-to-edge bottom hairline progress indicator */}
+        <div className="w-full h-[2px] bg-black/[0.06] dark:bg-white/[0.08]">
+          <div
+            className="h-full bg-[#9B5B2E]/75 transition-[width] duration-300"
+            style={{ width: `${Math.min(100, Math.max(2, currentPct))}%` }}
+          />
+        </div>
+      </footer>
 
       {/* ONE AI Reading Assistant (Hidden by default; contextual) */}
       <AiReadingAssistant
@@ -3192,8 +2109,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         chapterId={aiPayload.chapterId}
         chapterTitle={aiPayload.chapterTitle}
         pageNumber={aiPayload.pageNumber}
-        readerLocation={aiPayload.readerLocation || activeReaderLocationRef.current || undefined}
-        readerFormat={readerFormat}
         selectedText={aiPayload.text}
         contextPassage={aiPayload.contextPassage}
         pageImageBase64={aiPayload.pageImageBase64}
@@ -3210,8 +2125,25 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             aiExplanation: p.aiExplanation,
             kind: 'note',
             pageIndex: aiPayload.pageNumber,
-            readerLocation: aiPayload.readerLocation || activeReaderLocationRef.current || undefined,
           });
+        }}
+      />
+      <LibraryReadAloudBar
+        open={readAloudOpen}
+        bookId={book.id}
+        bookTitle={book.title}
+        chunks={readAloudChunks}
+        lang={book.language || locale}
+        rate={ttsRate}
+        onRateChange={setTtsRate}
+        isDark={tStyle.isDark}
+        uiLocale={locale}
+        pageKey={readAloudPageKey}
+        onActiveChunkChange={(_idx, text) => setSpokenChunkText(text)}
+        onChunksFinished={handleReadAloudFinished}
+        onClose={() => {
+          setReadAloudOpen(false);
+          setSpokenChunkText('');
         }}
       />
     </div>

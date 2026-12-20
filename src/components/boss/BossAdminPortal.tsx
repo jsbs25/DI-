@@ -115,7 +115,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       railBorder: isLight ? 'border-[var(--i2-card-border)]' : 'border-slate-800/90',
       topbar: isLight ? 'border-[var(--i2-card-border)] bg-[var(--i2-glass-bg-strong)]' : 'border-slate-800/90 bg-[#090C12]/95',
       card: isLight
-        ? 'rounded-xl border border-[var(--i2-card-border)] bg-[var(--i2-surface-elevated)] '
+        ? 'rounded-xl border border-[var(--i2-card-border)] bg-[var(--i2-surface-elevated)] shadow-[var(--i2-shadow-xs)]'
         : 'rounded-xl border border-slate-800 bg-[#0D111A]',
       subCard: isLight
         ? 'border-[var(--i2-card-border)] bg-[var(--i2-fill-secondary)]'
@@ -142,7 +142,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
         ? 'border-[var(--i2-card-border)] bg-[var(--i2-fill-secondary)]'
         : 'border-slate-800 bg-[#0D111A]',
       filterActive: isLight
-        ? 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] '
+        ? 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] shadow-xs'
         : 'bg-slate-800 text-white',
       filterIdle: isLight
         ? 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
@@ -1259,7 +1259,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       {/* Main Content Workspace */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Clean 3-Zone Top Bar */}
-        <header className={`sticky top-0 z-30 flex min-h-14 items-center justify-between gap-4 border-b px-4 pt-[var(--one-safe-top)]  sm:px-6 ${t.topbar}`}>
+        <header className={`sticky top-0 z-30 flex min-h-14 items-center justify-between gap-4 border-b px-4 pt-[var(--one-safe-top)] backdrop-blur-md sm:px-6 ${t.topbar}`}>
           <div className="flex h-14 items-center gap-3 min-w-0">
             <button
               type="button"

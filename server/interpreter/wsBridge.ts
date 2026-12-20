@@ -36,15 +36,15 @@ import {
   resolveLiveInputLanguageHints,
 } from './liveVadConfig.ts';
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
-import { claimFirstVisibleTranslationLatencyMs, resolveTurnElapsedMs } from './liveLatency.ts';
+import { resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import { detectSpokenLanguage, isOppositeChannelEcho, isOutOfPairHallucination, isRecentEmittedTranslationEcho, isSameBaseLanguage, resolveBidirectionalRoute, resolveStrictPairSourceLanguage, sanitizeAsrScriptArtifacts } from './languageDetector.ts';
 import {
   getInterpreterLiveAiClient,
   getInterpreterProviderAvailability,
   resolveSessionRoute,
-  LOCKED_INTERPRETER_VOICE,
   synthesizeInterpreterSpeech,
+  synthesizeInterpreterSpeechStream,
   polishFinalizedTurn,
   translateSpeculativePhraseStream,
   translateTextUniversal,
@@ -53,8 +53,7 @@ import {
   type InterpreterTone,
   type InterpreterGlossaryEntry,
 } from './translationEngine.ts';
-import { sanitizeChineseOutput } from './transcriptClean.ts';
-import { normalizeChineseScript } from './chineseScript.ts';
+import { cleanTranscriptRules, sanitizeChineseOutput } from './transcriptClean.ts';
 import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
 import { parseV2AudioFrame } from './v2/types.ts';
 import { endsWithIncompleteConnector, hasClauseBoundary, hasStrongTerminal } from './v2/semanticSegmenter.ts';
@@ -63,20 +62,6 @@ import {
   type LivePipelineMode,
 } from '../live-audio/livePipelineConfig.ts';
 import type { LiveChannelPipeline } from '../live-audio/livePipeline.ts';
-import { companionRoomHub } from './companionRoomHub.ts';
-import { InterpreterEngineV3 } from './v3/engineV3.ts';
-import type { EngineRolloutMode } from './v3/types.ts';
-
-function resolveV3EngineMode(requested?: unknown): EngineRolloutMode {
-  const envRaw = String(process.env.ONE_INTERPRETER_V3_MODE || '').trim().toLowerCase();
-  if (envRaw === 'legacy') return 'legacy';
-  const reqRaw = String(requested ?? '').trim().toLowerCase();
-  if (reqRaw === 'legacy' || reqRaw === 'shadow' || reqRaw === 'v3') {
-    return reqRaw;
-  }
-  if (envRaw === 'v3' || envRaw === 'shadow') return envRaw;
-  return 'v3';
-}
 
 export interface InterpreterWsUser {
   id: string;
@@ -109,7 +94,7 @@ interface ChannelState {
   ready: boolean;
   /** F2：无语音 Key 时的纯文本模式——本通道无实时语音会话，音频直接丢弃不排队。 */
   textOnly: boolean;
-  pendingAudioQueue: Array<{ data: string; rate: number; capturedAtMs: number }>;
+  pendingAudioQueue: Array<{ data: string; rate: number }>;
   connectedAt: number;
   lastAudioAt: number;
   /** First audible input frame in the current utterance; zero means no speech onset recorded yet. */
@@ -122,20 +107,16 @@ interface ChannelState {
   firstInputTranscriptEmitted: boolean;
   firstOutputTranscriptEmitted: boolean;
   firstOutputAudioEmitted: boolean;
-  /** First user-visible translated text, including the speculative live preview. */
-  firstVisibleTranslatedTextEmitted: boolean;
   inputBuffer: string;
   outputBuffer: string;
+  /** Speculative first-words translation track (kept strictly isolated from authoritative outputBuffer) */
+  speculativeOutputBuffer: string;
+  hasAuthoritativeOutput: boolean;
+  speculativeTimer: ReturnType<typeof setTimeout> | null;
+  speculativeSeq: number;
+  speculativeLastSource: string;
   /** Set true when current turn is detected as opposite-channel same-language echo or out-of-pair hallucination */
   suppressedTurn: boolean;
-  /** Timestamp when suppressedTurn was set (auto-resets after 1.8s so missing turnComplete never freezes a channel) */
-  suppressedTurnAt: number;
-  /** Last timestamp upstream Gemini Live sent any message or opened */
-  lastServerMessageAt: number;
-  /** Consecutive sendRealtimeInput failure count (triggers seamless hot-reconnect) */
-  sendErrorCount: number;
-  /** True while seamless hot-reconnect is in flight */
-  reconnecting: boolean;
   /** DeepL-style context-aware live subtitle refiner state (strictly bound to activeSegmentId) */
   liveRefineTimer: ReturnType<typeof setTimeout> | null;
   liveRefineSeq: number;
@@ -147,7 +128,6 @@ interface ChannelState {
   /** Bounded, abortable translation preview for interim ASR on the fallback path. */
   fallbackPreviewTimer: ReturnType<typeof setTimeout> | null;
   fallbackPreviewText: string;
-  fallbackPreviewSourceLanguage: string;
   fallbackPreviewSentText: string;
   fallbackPreviewSentAt: number;
   fallbackPreviewSeq: number;
@@ -172,7 +152,6 @@ interface IncomingWsPacket {
   type:
     | 'session.init'
     | 'session.update'
-    | 'session.activity.wake'
     | 'audio'
     | 'interim.preview'
     | 'text.translate'
@@ -191,10 +170,6 @@ interface IncomingWsPacket {
   preferProvider?: 'auto' | 'openai' | 'gemini' | 'fallback';
   tone?: InterpreterTone;
   glossary?: InterpreterGlossaryEntry[];
-  contextSummary?: string;
-  /** V3 classroom topic & engine rollout mode (legacy | shadow | v3) */
-  classroomTopic?: string;
-  engineMode?: EngineRolloutMode;
   binaryAudio?: boolean;
   /** Base64 16kHz PCM16 mono little-endian audio (legacy JSON uplink) */
   audio?: string;
@@ -328,94 +303,6 @@ export function attachInterpreterWs(
     let speculativeSeq = 0;
     let sessionTone: InterpreterTone = 'natural';
     let sessionGlossary: InterpreterGlossaryEntry[] = [];
-    let sessionContextSummary = '';
-    let sessionClassroomTopic = '';
-    let v3Mode: EngineRolloutMode = resolveV3EngineMode();
-    let v3Engine: InterpreterEngineV3 | null = null;
-    let v3AudioSeq = 0;
-
-    const ensureV3Engine = (sessionId: string, targetA: string, targetB: string) => {
-      if (v3Mode === 'legacy') {
-        if (v3Engine) {
-          v3Engine.close();
-          v3Engine = null;
-        }
-        return;
-      }
-      if (v3Engine && v3Engine.sessionId === sessionId && v3Engine.mode === v3Mode) {
-        v3Engine.updateClassroomPreferences({
-          classroomTopic: sessionClassroomTopic || sessionContextSummary,
-          glossary: sessionGlossary,
-          targetLanguageA: targetA,
-          targetLanguageB: targetB,
-        });
-        return;
-      }
-      if (v3Engine) {
-        v3Engine.close();
-        v3Engine = null;
-      }
-      v3Engine = new InterpreterEngineV3({
-        sessionId,
-        mode: v3Mode,
-        targetLanguageA: targetA,
-        targetLanguageB: targetB,
-        classroomTopic: sessionClassroomTopic || sessionContextSummary,
-        glossary: sessionGlossary,
-        onWireUpdate: (wire) => {
-          if (socketClosed || v3Mode !== 'v3') return;
-          safeSend(ws, wire as unknown as Record<string, unknown>);
-        },
-        onFinalizedSegment: (seg) => {
-          if (socketClosed || v3Mode !== 'v3' || !boundSessionId) return;
-          try {
-            const saved = interpreterDb.appendTranscriptSegment({
-              id: seg.segmentId,
-              sessionId: boundSessionId,
-              direction: seg.channel,
-              speakerId: seg.speakerId,
-              speakerLabel: seg.speakerLabel,
-              sourceLanguage: seg.sourceLanguage,
-              targetLanguage: seg.targetLanguage,
-              sourceText: seg.sourceText,
-              translatedText: seg.translatedText,
-              startMs: seg.startMs,
-              endMs: seg.endMs,
-              status: 'finalized',
-              provider: `v3:${seg.provider}`,
-            });
-            safeSend(ws, {
-              type: 'session.segment.finalized',
-              channel: seg.channel,
-              segment: saved,
-              reason: 'v3_final',
-              subtitleState: seg.subtitleState,
-              detectedDialect: seg.detectedDialect,
-              glossaryHits: seg.glossaryHits.map((g) => ({ source: g.source, target: g.target })),
-            });
-            companionRoomHub.broadcastHostSegment(boundSessionId, saved);
-          } catch {}
-        },
-        onShadowSnapshot: (snapshot) => {
-          if (socketClosed) return;
-          safeSend(ws, {
-            type: 'session.shadow.metrics',
-            snapshot,
-          });
-        },
-        onFallbackToLegacy: (reason) => {
-          v3Mode = 'legacy';
-          if (v3Engine) {
-            v3Engine.close();
-            v3Engine = null;
-          }
-          safeSend(ws, {
-            type: 'session.v3_fallback',
-            reason,
-          });
-        },
-      });
-    };
     const recentTurns: Array<{ dir: 'A' | 'B'; sourceLanguage: string; targetLanguage: string; sourceText: string; translatedText: string }> = [];
     const recentFinalizedFingerprints: Array<{ norm: string; at: number }> = [];
     const recentEmittedOutputs: Array<{ text: string; at: number }> = [];
@@ -478,16 +365,20 @@ export function attachInterpreterWs(
       ch.liveRefineLastSource = '';
     };
 
-    const formatRecentContext = (): string => {
-      const turns = recentTurns
-        .slice(-6)
+    const cancelSpeculativeCaption = (ch: ChannelState) => {
+      ch.speculativeSeq += 1;
+      if (ch.speculativeTimer) {
+        clearTimeout(ch.speculativeTimer);
+        ch.speculativeTimer = null;
+      }
+      ch.speculativeLastSource = '';
+    };
+
+    const formatRecentContext = (): string =>
+      recentTurns
+        .slice(-4)
         .map((t) => `[${t.dir === 'A' ? 'Me' : 'Other'} ${t.sourceLanguage}->${t.targetLanguage}] ${t.sourceText} => ${t.translatedText}`)
         .join('\n');
-      if (sessionContextSummary && turns) {
-        return `Session domain brief: ${sessionContextSummary}\n${turns}`;
-      }
-      return sessionContextSummary ? `Session domain brief: ${sessionContextSummary}` : turns;
-    };
 
     const normalizeFingerprint = (s: string): string =>
       String(s || '')
@@ -569,9 +460,6 @@ export function attachInterpreterWs(
             isRevision: true,
             provider: polished.provider,
           });
-          if (updated) {
-            companionRoomHub.broadcastHostSegment(saved.sessionId, updated, { isRevision: true });
-          }
         } catch {
           // Silent background enhancement: never disrupt live stream on failure
         }
@@ -607,29 +495,35 @@ export function attachInterpreterWs(
      * 声纹确认后，当前通道的 speakerId/speakerLabel 改为声纹标签，
      * 后续字幕与落库段落都按声纹说话人走，不再把两个人的话并成一个。
      */
-    const feedVoiceprint = (ch: ChannelState, pcmBuf: Buffer) => {
-      if (!boundSessionId || pcmBuf.length < 2) return;
-      ch.voiceBuf = Buffer.concat([ch.voiceBuf, pcmBuf]);
-      if (ch.voiceBuf.length > 128 * 1024) ch.voiceBuf = ch.voiceBuf.subarray(ch.voiceBuf.length - 128 * 1024);
-      if (ch.voiceBuf.length < 16000) return; // ~0.5 秒 @16kHz
-      const window = ch.voiceBuf;
-      ch.voiceBuf = Buffer.alloc(0);
+    let sharedVoiceBuf = Buffer.alloc(0);
+    const feedSharedVoiceprint = (pcmBuf: Buffer, targets: ChannelState[]) => {
+      if (!boundSessionId || pcmBuf.length < 2 || targets.length === 0) return;
+      sharedVoiceBuf = Buffer.concat([sharedVoiceBuf, pcmBuf]);
+      if (sharedVoiceBuf.length > 128 * 1024) {
+        sharedVoiceBuf = sharedVoiceBuf.subarray(sharedVoiceBuf.length - 128 * 1024);
+      }
+      if (sharedVoiceBuf.length < 16000) return; // ~0.5 秒 @16kHz
+      const window = sharedVoiceBuf;
+      sharedVoiceBuf = Buffer.alloc(0);
       const features = extractVoiceFeatures(window);
       if (!features) return;
       const speaker = getVoiceRegistry(boundSessionId).identify(features);
-      if (speaker.changed || ch.voiceSpeakerId !== speaker.id) {
-        ch.voiceSpeakerId = speaker.id;
-        ch.speakerId = speaker.id;
-        ch.speakerLabel = speaker.label;
-        safeSend(ws, {
-          type: 'session.speaker_changed',
-          channel: ch.channel,
-          speakerId: speaker.id,
-          speakerLabel: speaker.label,
-          confidence: speaker.confidence,
-          method: speaker.method,
-          voiceprintWindows: speaker.windows,
-        });
+      for (const ch of targets) {
+        if (ch.closing || ch.textOnly) continue;
+        if (speaker.changed || ch.voiceSpeakerId !== speaker.id) {
+          ch.voiceSpeakerId = speaker.id;
+          ch.speakerId = speaker.id;
+          ch.speakerLabel = speaker.label;
+          safeSend(ws, {
+            type: 'session.speaker_changed',
+            channel: ch.channel,
+            speakerId: speaker.id,
+            speakerLabel: speaker.label,
+            confidence: speaker.confidence,
+            method: speaker.method,
+            voiceprintWindows: speaker.windows,
+          });
+        }
       }
     };
 
@@ -721,54 +615,11 @@ export function attachInterpreterWs(
       };
     };
 
-    /**
-     * One per-turn, end-to-end metric for the first translated text the user can see.
-     * It includes speculative previews; provider request time alone is not user latency.
-     */
-    const recordFirstVisibleTranslation = (ch: ChannelState, source: 'speculative' | 'native') => {
-      if (ws.readyState !== 1) return;
-      const latencyMs = claimFirstVisibleTranslationLatencyMs(ch, Date.now());
-      if (latencyMs === null) return;
-      if (boundSessionId) {
-        try {
-          interpreterDb.recordProviderEvent({
-            sessionId: boundSessionId,
-            userId: user.id,
-            provider: ch.providerLabel,
-            eventType: 'metric',
-            metricName: 'first_visible_translated_text_ms',
-            latencyMs,
-            detail: {
-              channel: ch.channel,
-              sourceLanguage: ch.sourceLanguage,
-              targetLanguage: ch.targetLanguage,
-              translationSource: source,
-            },
-          });
-        } catch {}
-      }
-      safeSend(ws, {
-        type: 'session.metrics',
-        channel: ch.channel,
-        metric: 'first_visible_translated_text_ms',
-        latencyMs,
-      });
-    };
-
-    const scheduleFallbackPreview = (
-      ch: ChannelState,
-      text: string,
-      epoch: number,
-      sourceLanguage = ch.sourceLanguage,
-    ) => {
-      if (
-        socketClosed || ch.closing || ch.textOnly ||
-        ch.firstOutputTranscriptEmitted || ch.outputBuffer.trim()
-      ) return;
+    const scheduleFallbackPreview = (ch: ChannelState, text: string, epoch: number) => {
+      if (socketClosed || ch.closing || ch.textOnly || ch.mode !== 'universal_fallback') return;
       const clean = String(text || '').trim().slice(0, 320);
       if (clean.length < 2) return;
       ch.fallbackPreviewText = clean;
-      ch.fallbackPreviewSourceLanguage = sourceLanguage || ch.sourceLanguage;
       if (ch.fallbackPreviewTimer) return;
 
       const delayMs = resolveFallbackPreviewDelay(ch.fallbackPreviewSentAt, Date.now());
@@ -776,26 +627,18 @@ export function attachInterpreterWs(
         ch.fallbackPreviewTimer = null;
         const latest = ch.fallbackPreviewText.trim();
         if (
-          socketClosed || ch.closing || ch.textOnly || ch.firstOutputTranscriptEmitted ||
-          ch.outputBuffer.trim() || channels.get(ch.channel) !== ch ||
+          socketClosed || ch.closing || ch.textOnly || channels.get(ch.channel) !== ch ||
           channelEpoch[ch.channel] !== epoch || latest.length < 2 || latest === ch.fallbackPreviewSentText
         ) return;
 
         const seq = ++ch.fallbackPreviewSeq;
         ch.fallbackPreviewSentAt = Date.now();
         ch.fallbackPreviewSentText = latest;
-        const [langA, langB] = getSessionLanguagePair();
         void translateSpeculativePhraseStream({
           text: latest,
-          langA: langA || ch.sourceLanguage || 'auto',
-          langB: langB || ch.targetLanguage,
-          lockedDir: ch.channel,
+          langA: ch.sourceLanguage || 'auto',
+          langB: ch.targetLanguage,
           lockedTarget: ch.targetLanguage,
-          // Keep the most recent context: useful entity/pronoun continuity without inflating
-          // the first-token prompt with older turns.
-          contextHint: formatRecentContext().slice(-480),
-          tone: sessionTone,
-          glossary: sessionGlossary,
           shouldAbort: () =>
             socketClosed || ch.closing || ch.textOnly || channels.get(ch.channel) !== ch ||
             channelEpoch[ch.channel] !== epoch || seq !== ch.fallbackPreviewSeq ||
@@ -806,12 +649,11 @@ export function attachInterpreterWs(
               channelEpoch[ch.channel] !== epoch || seq !== ch.fallbackPreviewSeq ||
               latest !== ch.fallbackPreviewText.trim()
             ) return;
-            recordFirstVisibleTranslation(ch, 'speculative');
             safeSend(ws, {
               type: 'session.speculative.delta',
               channel: ch.channel,
               segmentId: ch.activeSegmentId,
-              sourceLanguage: ch.fallbackPreviewSourceLanguage || ch.sourceLanguage,
+              sourceLanguage: ch.sourceLanguage,
               sourceText: latest,
               translatedText: translatedSoFar,
               targetLanguage: ch.targetLanguage,
@@ -831,7 +673,6 @@ export function attachInterpreterWs(
         ch.fallbackPreviewTimer = null;
       }
       ch.fallbackPreviewText = '';
-      ch.fallbackPreviewSourceLanguage = ch.sourceLanguage;
       ch.fallbackPreviewSentText = '';
       ch.fallbackPreviewSentAt = 0;
     };
@@ -863,7 +704,13 @@ export function attachInterpreterWs(
         clearTimeout(ch.finalizeTimer);
         ch.finalizeTimer = null;
       }
-      if (ch.firstInputTranscriptEmitted || ch.firstOutputTranscriptEmitted || ch.inputBuffer || ch.outputBuffer) {
+      if (
+        ch.firstInputTranscriptEmitted ||
+        ch.firstOutputTranscriptEmitted ||
+        ch.inputBuffer ||
+        ch.outputBuffer ||
+        ch.speculativeOutputBuffer
+      ) {
         safeSend(ws, {
           type: 'session.segment.cancelled',
           channel: ch.channel,
@@ -874,16 +721,15 @@ export function attachInterpreterWs(
       ch.activeSegmentId = `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
       ch.inputBuffer = '';
       ch.outputBuffer = '';
+      ch.speculativeOutputBuffer = '';
+      ch.hasAuthoritativeOutput = false;
       ch.activeTurnFirstAudioAt = 0;
       ch.firstInputTranscriptEmitted = false;
       ch.firstOutputTranscriptEmitted = false;
       ch.firstOutputAudioEmitted = false;
-      ch.firstVisibleTranslatedTextEmitted = false;
       ch.suppressedTurn = false;
-      ch.suppressedTurnAt = 0;
       cancelLiveRefine(ch);
-      releaseActiveTurn(ch.channel);
-      cancelLiveRefine(ch);
+      cancelSpeculativeCaption(ch);
       releaseActiveTurn(ch.channel);
     };
 
@@ -897,9 +743,11 @@ export function attachInterpreterWs(
       }
 
       invalidateFallbackPreview(ch);
+      cancelSpeculativeCaption(ch);
+      cancelLiveRefine(ch);
       const src = ch.inputBuffer.trim();
       // 目标中文时，译文只出中文：直播路 Gemini 偶尔混入别的语言，这里落库前清理。
-      const tgtRaw = ch.outputBuffer.trim();
+      const tgtRaw = ch.outputBuffer.trim() || ch.speculativeOutputBuffer.trim();
       const tgt = ch.targetLanguage === 'zh' ? sanitizeChineseOutput(tgtRaw).text : tgtRaw;
 
       const [pairA, pairB] = getSessionLanguagePair();
@@ -909,8 +757,9 @@ export function attachInterpreterWs(
         return;
       }
 
-      // Sanitize cross-script ASR glitches (e.g. stray Japanese kana inside Chinese speech) before evaluation
-      const cleanSrc = sanitizeAsrScriptArtifacts(src, ch.sourceLanguage);
+      // Sanitize cross-script ASR glitches and apply zero-latency homophone normalization before persistence
+      const scriptCleanedSrc = sanitizeAsrScriptArtifacts(src, ch.sourceLanguage);
+      const cleanSrc = cleanTranscriptRules(scriptCleanedSrc, ch.sourceLanguage).text || scriptCleanedSrc;
       const cleanTgt = sanitizeAsrScriptArtifacts(tgt, ch.targetLanguage);
 
       // Suppress out-of-pair third-language ASR hallucinations (e.g. Vietnamese "Nhiều hôm" in ZH<->EN session)
@@ -956,11 +805,8 @@ export function attachInterpreterWs(
         ? Math.max(0, Math.min(endMs, ch.activeTurnFirstAudioAt - sessionOriginMs))
         : Math.max(0, Math.min(endMs, ch.turnStartMs));
       const segId = ch.activeSegmentId;
-      invalidateFallbackPreview(ch);
 
-      if (v3Engine && v3Mode === 'v3') {
-        v3Engine.finalizeChannelTurn(ch.channel, Date.now());
-      } else if (boundSessionId) {
+      if (boundSessionId) {
         try {
           const saved = interpreterDb.appendTranscriptSegment({
             id: segId,
@@ -994,11 +840,6 @@ export function attachInterpreterWs(
             segment: saved,
             reason,
           });
-          companionRoomHub.broadcastHostSegment(boundSessionId, saved);
-          if (v3Engine && v3Mode === 'shadow') {
-            v3Engine.observeLegacyFinal(saved.sourceText, saved.translatedText);
-            v3Engine.finalizeChannelTurn(ch.channel, Date.now());
-          }
 
           // Automatically polish punctuation, ASR accuracy, and idiomatic phrasing silently in background
           if (reason !== 'close') {
@@ -1013,13 +854,16 @@ export function attachInterpreterWs(
       ch.activeSegmentId = `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
       ch.inputBuffer = '';
       ch.outputBuffer = '';
+      ch.speculativeOutputBuffer = '';
+      ch.hasAuthoritativeOutput = false;
       ch.turnStartMs = endMs;
       ch.activeTurnFirstAudioAt = 0;
       ch.firstInputTranscriptEmitted = false;
       ch.firstOutputTranscriptEmitted = false;
       ch.firstOutputAudioEmitted = false;
-      ch.firstVisibleTranslatedTextEmitted = false;
       ch.suppressedTurn = false;
+      // Release bidirectional turn lock immediately on finalize so the opposite speaker can cut in cleanly
+      releaseActiveTurn(ch.channel);
     };
 
     /**
@@ -1037,28 +881,122 @@ export function attachInterpreterWs(
 
       // Incomplete discourse connector ("我们应该", "因为", "但是", "and", "because", "we should") -> wait patiently
       if (endsWithIncompleteConnector(primary) || endsWithIncompleteConnector(secondary)) {
-        return isAr ? 2000 : 1550;
+        return isAr ? 2000 : 1600;
       }
       // Strong sentence-final punctuation ("。", "？", "!", ".") -> crisp finalization
       if (hasStrongTerminal(primary) || hasStrongTerminal(secondary)) {
-        return isAr ? 480 : 340;
+        return isAr ? 520 : 340;
+      }
+      // Safety ceiling for long continuous monologues so captions finalize cleanly before buffer bloat
+      if (primary.length >= 160) {
+        return isAr ? 1100 : 850;
       }
       // Clause pause (",", "，", "；") -> balanced clause-boundary window
       if (hasClauseBoundary(primary)) {
-        return isAr ? 1200 : 900;
+        return isAr ? 1150 : 880;
       }
-      return isAr ? 1400 : 1050;
+      return isAr ? 1350 : 1000;
     };
 
     const scheduleAutoFinalize = (ch: ChannelState) => {
       if (ch.finalizeTimer) clearTimeout(ch.finalizeTimer);
-      const delayMs = computeSemanticFinalizeDelayMs(ch.sourceLanguage, ch.inputBuffer, ch.outputBuffer);
+      const delayMs = computeSemanticFinalizeDelayMs(ch.sourceLanguage, ch.inputBuffer, ch.outputBuffer || ch.speculativeOutputBuffer);
       ch.finalizeTimer = setTimeout(() => {
         ch.finalizeTimer = null;
-        if (!ch.closing && !ch.suppressedTurn && ch.outputBuffer.trim()) {
+        if (!ch.closing && !ch.suppressedTurn && (ch.outputBuffer.trim() || ch.speculativeOutputBuffer.trim())) {
           finalizeChannelSegment(ch, 'pause_flush');
         }
       }, delayMs);
+    };
+
+    /**
+     * Sub-second Speculative First-Words Predictor:
+     * Fires as soon as input ASR has >=2 CJK chars / >=5 Latin chars (~140ms first token via Flash Lite),
+     * writing strictly to ch.speculativeOutputBuffer / session.speculative.delta and aborting instantly
+     * the moment authoritative Gemini Live output arrives.
+     */
+    const scheduleSpeculativeFirstWords = (ch: ChannelState, emittedSrcLang: string) => {
+      if (ch.closing || ch.suppressedTurn || ch.hasAuthoritativeOutput || isTurnLockedByOther(ch.channel)) return;
+      const srcSnapshot = ch.inputBuffer.trim();
+      const isCjk = /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(srcSnapshot);
+      const minChars = isCjk ? 2 : 5;
+      if (srcSnapshot.length < minChars) return;
+      if (srcSnapshot === ch.speculativeLastSource) return;
+
+      const debounceMs = ch.speculativeOutputBuffer ? 180 : 65;
+      if (ch.speculativeTimer) clearTimeout(ch.speculativeTimer);
+
+      const segIdAtSchedule = ch.activeSegmentId;
+      const myEpoch = ch.epoch;
+      ch.speculativeTimer = setTimeout(() => {
+        ch.speculativeTimer = null;
+        if (
+          socketClosed ||
+          ch.closing ||
+          ch.suppressedTurn ||
+          ch.hasAuthoritativeOutput ||
+          channelEpoch[ch.channel] !== myEpoch ||
+          ch.activeSegmentId !== segIdAtSchedule ||
+          isTurnLockedByOther(ch.channel)
+        ) {
+          return;
+        }
+        const liveSrc = ch.inputBuffer.trim();
+        if (liveSrc.length < minChars || liveSrc === ch.speculativeLastSource) return;
+
+        ch.speculativeLastSource = liveSrc;
+        const seq = ++ch.speculativeSeq;
+        const [pairA, pairB] = getSessionLanguagePair();
+
+        void translateSpeculativePhraseStream({
+          text: liveSrc,
+          langA: normalizeLangCode(pairA === 'auto' ? emittedSrcLang : pairA),
+          langB: normalizeLangCode(pairB === 'auto' ? ch.targetLanguage : pairB),
+          lockedDir: ch.channel,
+          lockedTarget: ch.targetLanguage,
+          contextHint: formatRecentContext(),
+          tone: sessionTone,
+          glossary: sessionGlossary,
+          shouldAbort: () =>
+            socketClosed ||
+            ch.closing ||
+            ch.suppressedTurn ||
+            ch.hasAuthoritativeOutput ||
+            seq !== ch.speculativeSeq ||
+            ch.activeSegmentId !== segIdAtSchedule,
+          onPartial: (translatedSoFar, latencyMs) => {
+            if (
+              socketClosed ||
+              ch.closing ||
+              ch.suppressedTurn ||
+              ch.hasAuthoritativeOutput ||
+              seq !== ch.speculativeSeq ||
+              ch.activeSegmentId !== segIdAtSchedule
+            ) {
+              return;
+            }
+            const cleaned =
+              ch.targetLanguage === 'zh'
+                ? sanitizeChineseOutput(translatedSoFar).text.trim()
+                : String(translatedSoFar || '').trim();
+            if (!cleaned) return;
+            ch.speculativeOutputBuffer = cleaned;
+            safeSend(ws, {
+              type: 'session.speculative.delta',
+              channel: ch.channel,
+              segmentId: segIdAtSchedule,
+              sourceLanguage: emittedSrcLang,
+              sourceText: ch.inputBuffer,
+              translatedText: cleaned,
+              targetLanguage: ch.targetLanguage,
+              speakerId: ch.speakerId,
+              speakerLabel: ch.speakerLabel,
+              latencyMs,
+            });
+            scheduleAutoFinalize(ch);
+          },
+        }).catch(() => {});
+      }, debounceMs);
     };
 
     /**
@@ -1071,12 +1009,12 @@ export function attachInterpreterWs(
       if (ch.closing || ch.suppressedTurn || isTurnLockedByOther(ch.channel)) return;
       const srcSnapshot = ch.inputBuffer.trim();
       const isCjk = /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(srcSnapshot);
-      const minChars = isCjk ? 4 : 11;
+      const minChars = isCjk ? 5 : 14;
       if (srcSnapshot.length < minChars) return;
       if (srcSnapshot === ch.liveRefineLastSource) return;
 
       const elapsed = Date.now() - ch.liveRefineLastAt;
-      const debounceMs = elapsed >= 850 ? 120 : 360;
+      const debounceMs = elapsed >= 900 ? 180 : 480;
       if (ch.liveRefineTimer) clearTimeout(ch.liveRefineTimer);
 
       const segIdAtSchedule = ch.activeSegmentId;
@@ -1115,14 +1053,16 @@ export function attachInterpreterWs(
             ch.closing ||
             ch.suppressedTurn ||
             seq !== ch.liveRefineSeq ||
-            ch.activeSegmentId !== segIdAtSchedule,
+            ch.activeSegmentId !== segIdAtSchedule ||
+            ch.inputBuffer.trim() !== liveSrc,
           onPartial: (refinedSoFar) => {
             if (
               socketClosed ||
               ch.closing ||
               ch.suppressedTurn ||
               seq !== ch.liveRefineSeq ||
-              ch.activeSegmentId !== segIdAtSchedule
+              ch.activeSegmentId !== segIdAtSchedule ||
+              ch.inputBuffer.trim() !== liveSrc
             ) {
               return;
             }
@@ -1146,17 +1086,6 @@ export function attachInterpreterWs(
               speakerId: ch.speakerId,
               speakerLabel: ch.speakerLabel,
             });
-            if (boundSessionId) {
-              companionRoomHub.broadcastHostPartial(boundSessionId, {
-                segmentId: segIdAtSchedule,
-                channel: ch.channel,
-                speakerLabel: ch.speakerLabel,
-                sourceLanguage: emittedSrcLang,
-                targetLanguage: ch.targetLanguage,
-                sourceText: ch.inputBuffer,
-                translatedText: cleaned,
-              });
-            }
           },
         }).catch(() => {});
       }, debounceMs);
@@ -1176,7 +1105,9 @@ export function attachInterpreterWs(
         ch.fallbackFlushTimer = null;
       }
       invalidateFallbackPreview(ch);
-      if (drainMs > 0 && ch.outputBuffer.trim()) {
+      cancelSpeculativeCaption(ch);
+      cancelLiveRefine(ch);
+      if (drainMs > 0 && (ch.outputBuffer.trim() || ch.speculativeOutputBuffer.trim())) {
         await new Promise((r) => setTimeout(r, Math.min(drainMs, 650)));
       }
       finalizeChannelSegment(ch, 'close');
@@ -1198,130 +1129,68 @@ export function attachInterpreterWs(
       safeSend(ws, { type: 'session.closed', channel: dir, sessionId: boundSessionId });
     };
 
-    const sendAudioToChannel = (ch: ChannelState, audioB64: string, byteLen: number, rate: number) => {
-      if (ch.closing) return;
-      if (ch.textOnly) {
-        // F2：纯文本模式无实时语音会话，音频直接丢弃，不进等待队列、不计用量。
-        return;
-      }
+    const sendAudioToChannel = (
+      ch: ChannelState,
+      payload: {
+        pcmBuf?: Buffer;
+        audioB64?: string;
+        byteLen: number;
+        rate: number;
+        precomputedAudible?: boolean;
+      },
+    ) => {
+      if (ch.closing || ch.textOnly) return;
       const audioReceivedAt = Date.now();
       ch.lastAudioAt = audioReceivedAt;
-      ch.audioBytesReceived += byteLen;
-      const pcmBuf = Buffer.from(audioB64, 'base64');
-      if (ch.activeTurnFirstAudioAt === 0 && hasAudiblePcmBuffer(pcmBuf, 48)) {
-        ch.activeTurnFirstAudioAt = audioReceivedAt;
+      ch.audioBytesReceived += payload.byteLen;
+
+      let decodedPcm = payload.pcmBuf;
+      const ensurePcmBuf = (): Buffer => {
+        if (!decodedPcm && payload.audioB64) {
+          decodedPcm = Buffer.from(payload.audioB64, 'base64');
+        }
+        return decodedPcm || Buffer.alloc(0);
+      };
+
+      if (ch.activeTurnFirstAudioAt === 0) {
+        const audible =
+          payload.precomputedAudible !== undefined
+            ? payload.precomputedAudible
+            : hasAudiblePcmBuffer(ensurePcmBuf(), 48);
+        if (audible) {
+          ch.activeTurnFirstAudioAt = audioReceivedAt;
+        }
       }
-      // 声纹识别：只认 16kHz 音频（24kHz 上行不参与）
-      if (rate === 16000) {
-        try {
-          feedVoiceprint(ch, pcmBuf);
-        } catch {}
-      }
+
       // A4：new 只喂新链路；shadow 喂一份副本给新链路、旧路照常；
       // legacy 不建 pipeline，此处恒不触发，旧行为零变化。
       if (ch.pipeline && ch.pipelineMode !== 'legacy') {
+        const pcmBuf = ensurePcmBuf();
         const samples = new Int16Array(
           pcmBuf.buffer.slice(pcmBuf.byteOffset, pcmBuf.byteOffset + (pcmBuf.length - (pcmBuf.length % 2))),
         );
-        ch.pipeline.pushPcm16(samples, rate);
+        ch.pipeline.pushPcm16(samples, payload.rate);
         if (ch.pipelineMode === 'new') return;
       }
-      // V3 adaptive queue & speech-onset telemetry (runs in both shadow and v3 modes)
-      if (v3Engine && v3Mode !== 'legacy') {
-        v3AudioSeq += 1;
-        const audible = hasAudiblePcmBuffer(pcmBuf, 48);
-        v3Engine.ingestAudioFrame({
-          channel: ch.channel,
-          pcm16: pcmBuf,
-          sampleRate: rate,
-          seq: v3AudioSeq,
-          rms: audible ? 0.04 : 0.002,
-          nowMs: audioReceivedAt,
-        });
-      }
-      const now = Date.now();
-      // Auto-release stale suppressedTurn if upstream never emitted turnComplete (> 1.8s)
-      if (ch.suppressedTurn && ch.suppressedTurnAt > 0 && now - ch.suppressedTurnAt >= 1800) {
-        ch.suppressedTurn = false;
-        ch.suppressedTurnAt = 0;
-        ch.inputBuffer = '';
-        ch.outputBuffer = '';
-        ch.firstInputTranscriptEmitted = false;
-        ch.firstOutputTranscriptEmitted = false;
-        ch.firstOutputAudioEmitted = false;
-        ch.firstVisibleTranslatedTextEmitted = false;
-        ch.activeTurnFirstAudioAt = 0;
-        ch.activeSegmentId = `seg_${now.toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-        releaseActiveTurn(ch.channel);
-      }
 
+      const b64 = payload.audioB64 ?? ensurePcmBuf().toString('base64');
       if (!ch.ready || !ch.liveSession) {
-        // Dual-bounded opening speech buffer: max 30 frames AND TTL <= 1200ms (drop stale audio)
-        ch.pendingAudioQueue.push({ data: audioB64, rate, capturedAtMs: now });
-        while (
-          ch.pendingAudioQueue.length > 30 ||
-          (ch.pendingAudioQueue.length > 0 && now - ch.pendingAudioQueue[0].capturedAtMs > 1200)
-        ) {
+        // Buffer opening speech while live.connect handshakes (~45ms) so zero first syllables are ever lost!
+        ch.pendingAudioQueue.push({ data: b64, rate: payload.rate });
+        if (ch.pendingAudioQueue.length > 50) {
           ch.pendingAudioQueue.shift();
           ch.pendingDropped += 1;
         }
         return;
       }
-
-      // Zombie upstream session watchdog: if audible speech has been flowing for > 8s
-      // with ZERO upstream messages since speech onset, seamlessly rebuild the upstream channel.
-      if (
-        !ch.reconnecting &&
-        ch.activeTurnFirstAudioAt > 0 &&
-        now - ch.activeTurnFirstAudioAt >= 8500 &&
-        ch.lastServerMessageAt < ch.activeTurnFirstAudioAt &&
-        ch.lastInitPkt
-      ) {
-        ch.reconnecting = true;
-        ch.ready = false;
-        const staleSess = ch.liveSession;
-        ch.liveSession = null;
-        ch.activeTurnFirstAudioAt = 0;
-        ch.pendingAudioQueue.length = 0;
-        ch.pendingAudioQueue.push({ data: audioB64, rate, capturedAtMs: now });
-        v3Engine?.handleReconnect(now);
-        try {
-          staleSess?.close();
-        } catch {}
-        void openChannel({ ...ch.lastInitPkt, sessionId: boundSessionId || ch.lastInitPkt.sessionId, channel: ch.channel });
-        return;
-      }
-
       try {
         ch.liveSession.sendRealtimeInput({
           audio: {
-            data: audioB64,
-            mimeType: `audio/pcm;rate=${rate}`,
+            data: b64,
+            mimeType: `audio/pcm;rate=${payload.rate}`,
           },
         });
-        ch.sendErrorCount = 0;
-      } catch {
-        ch.sendErrorCount += 1;
-        ch.pendingAudioQueue.push({ data: audioB64, rate, capturedAtMs: now });
-        while (
-          ch.pendingAudioQueue.length > 30 ||
-          (ch.pendingAudioQueue.length > 0 && now - ch.pendingAudioQueue[0].capturedAtMs > 1200)
-        ) {
-          ch.pendingAudioQueue.shift();
-          ch.pendingDropped += 1;
-        }
-        if (ch.sendErrorCount >= 2 && !ch.reconnecting && ch.lastInitPkt) {
-          ch.reconnecting = true;
-          ch.ready = false;
-          const brokenSess = ch.liveSession;
-          ch.liveSession = null;
-          v3Engine?.handleReconnect(now);
-          try {
-            brokenSess?.close();
-          } catch {}
-          void openChannel({ ...ch.lastInitPkt, sessionId: boundSessionId || ch.lastInitPkt.sessionId, channel: ch.channel });
-        }
-      }
+      } catch {}
     };
 
     const connectDirectLiveTranslate = async (
@@ -1340,14 +1209,13 @@ export function attachInterpreterWs(
       // channels. Either selected language may therefore be spoken into this same stream.
       // Use the BCP-47 language pair, not a single forced source-language guess.
       const langHints = resolveLiveInputLanguageHints(sourceLang, targetLang);
-      const effectiveTargetCode = targetLang === 'zh' ? 'zh-Hans' : targetLang;
 
       const liveConfig: any = {
         responseModalities: [Modality.AUDIO],
         inputAudioTranscription: useEnhancedConfig && langHints.length > 0 ? { languageCodes: langHints } : {},
         outputAudioTranscription: {},
         translationConfig: {
-          targetLanguageCode: effectiveTargetCode,
+          targetLanguageCode: targetLang,
           echoTargetLanguage: false,
         },
       };
@@ -1359,7 +1227,6 @@ export function attachInterpreterWs(
         liveConfig.realtimeInputConfig = {
           automaticActivityDetection: {
             ...activityDetection,
-            prefixPaddingMs: Math.max(260, Number(activityDetection.prefixPaddingMs || 120)),
             startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
             endOfSpeechSensitivity: endSpeechSensitivity === 'low'
               ? EndSensitivity.END_SENSITIVITY_LOW
@@ -1368,13 +1235,11 @@ export function attachInterpreterWs(
         };
       }
 
-      const pinnedVoice =
-        ch.voiceName && /^[A-Za-z]{2,24}$/.test(ch.voiceName)
-          ? ch.voiceName
-          : LOCKED_INTERPRETER_VOICE;
-      liveConfig.speechConfig = {
-        voiceConfig: { prebuiltVoiceConfig: { voiceName: pinnedVoice } },
-      };
+      if (ch.voiceName && /^[A-Za-z]{2,24}$/.test(ch.voiceName)) {
+        liveConfig.speechConfig = {
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: ch.voiceName } },
+        };
+      }
 
       return await liveAi.live.connect({
         model: 'gemini-4-live-translate',
@@ -1382,9 +1247,6 @@ export function attachInterpreterWs(
         callbacks: {
           onopen: () => {
             if (ch.closing || channelEpoch[dir] !== ch.epoch) return;
-            ch.lastServerMessageAt = Date.now();
-            ch.reconnecting = false;
-            ch.sendErrorCount = 0;
             const connectMs = Date.now() - connectStart;
             interpreterDb.recordProviderEvent({
               sessionId: session.id,
@@ -1412,82 +1274,10 @@ export function attachInterpreterWs(
           },
           onmessage: (message: LiveServerMessage) => {
             if (ch.closing || channelEpoch[dir] !== ch.epoch) return;
-            ch.lastServerMessageAt = Date.now();
             const sc: any = message.serverContent;
             if (!sc) return;
 
-            // Release stale suppressedTurn if upstream never sent turnComplete (> 1.8s)
-            if (ch.suppressedTurn && ch.suppressedTurnAt > 0 && Date.now() - ch.suppressedTurnAt >= 1800) {
-              ch.suppressedTurn = false;
-              ch.suppressedTurnAt = 0;
-              ch.inputBuffer = '';
-              ch.outputBuffer = '';
-              ch.activeSegmentId = `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-            }
-
             const [pairA, pairB] = getSessionLanguagePair();
-
-            if (sc.interimInputTranscription?.text && !ch.suppressedTurn) {
-              const interimChunk = normalizeChineseScript(
-                cleanLiveTranscriptDelta(String(sc.interimInputTranscription.text)).trim(),
-                ch.sourceLanguage,
-              );
-              if (interimChunk) {
-                const previewSourceText = sanitizeAsrScriptArtifacts(
-                  [ch.inputBuffer, interimChunk].filter(Boolean).join(' '),
-                  ch.sourceLanguage,
-                ).trim();
-                if (previewSourceText.length >= 2) {
-                  const detPreview = resolveStrictPairSourceLanguage(
-                    previewSourceText,
-                    pairA,
-                    pairB,
-                    ch.sourceLanguage,
-                  );
-                  const previewSourceLanguage =
-                    detPreview.code !== 'auto' && detPreview.confidence >= 0.65
-                      ? detPreview.code
-                      : ch.sourceLanguage;
-                  const previewSameAsTarget =
-                    detPreview.code !== 'auto' &&
-                    detPreview.confidence >= 0.65 &&
-                    isSameBaseLanguage(detPreview.code, ch.targetLanguage);
-                  const directionConfirmed =
-                    detPreview.code !== 'auto' &&
-                    detPreview.confidence >= 0.65 &&
-                    !previewSameAsTarget;
-                  const rejectPreview =
-                    isTurnLockedByOther(dir) ||
-                    previewSameAsTarget ||
-                    isOutOfPairHallucination(previewSourceText, pairA, pairB) ||
-                    isRecentEmittedTranslationEcho(previewSourceText, recentEmittedOutputs);
-
-                  // In AUTO two-channel mode, wait until the spoken language identifies
-                  // which direction owns this utterance. This prevents two provisional bubbles.
-                  if (
-                    !rejectPreview &&
-                    (channels.size === 1 || directionConfirmed)
-                  ) {
-                    safeSend(ws, {
-                      type: 'session.input_transcript.delta',
-                      channel: dir,
-                      segmentId: ch.activeSegmentId,
-                      delta: interimChunk,
-                      fullText: previewSourceText,
-                      sourceLanguage: previewSourceLanguage,
-                      speakerId: ch.speakerId,
-                      speakerLabel: ch.speakerLabel,
-                    });
-                    scheduleFallbackPreview(
-                      ch,
-                      previewSourceText,
-                      ch.epoch,
-                      previewSourceLanguage,
-                    );
-                  }
-                }
-              }
-            }
 
             if (sc.inputTranscription?.text) {
               const rawDelta = String(sc.inputTranscription.text);
@@ -1518,7 +1308,6 @@ export function attachInterpreterWs(
                     });
                   }
                   ch.suppressedTurn = true;
-                  ch.suppressedTurnAt = Date.now();
                 } else if (!ch.suppressedTurn) {
                   if (!ch.firstInputTranscriptEmitted) {
                     ch.firstInputTranscriptEmitted = true;
@@ -1528,56 +1317,40 @@ export function attachInterpreterWs(
                     const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
                     safeSend(ws, { type: 'session.metrics', channel: dir, metric: 'first_source_transcript_ms', latencyMs: lat });
                   }
-                  // Mirror authoritative Gemini Live input transcript into V3 (shadow or active v3 mode)
-                  if (v3Engine && v3Mode !== 'legacy') {
-                    v3Engine.ingestAsrEvent({
-                      sessionId: session.id,
-                      sessionEpoch: v3Engine.subtitles.getEpoch(),
-                      channel: dir,
-                      providerId: ch.modelId || 'gemini-4-live-translate',
-                      providerSegmentId: ch.activeSegmentId,
-                      text: ch.inputBuffer,
-                      isDelta: false,
-                      isFinal: false,
-                      sourceLanguage: detIn.code !== 'auto' ? detIn.code : ch.sourceLanguage,
-                      confidence: detIn.confidence || 0.88,
-                      speakerId: ch.speakerId,
-                      speakerLabel: ch.speakerLabel,
-                      timestampMs: Date.now(),
-                      audioOffsetMs: Math.max(0, Date.now() - sessionOriginMs),
-                    });
+                  const confidentSource =
+                    detIn.code !== 'auto' && detIn.confidence >= 0.72 && !sameAsTarget;
+                  const emittedInputLang = detIn.code !== 'auto' ? detIn.code : ch.sourceLanguage;
+
+                  // When confident language separation fires in bidirectional AUTO mode, acquire arbiter early
+                  // so echo channel yields and user immediately sees what is being heard without an 800ms blind window.
+                  if (channels.size > 1 && detIn.confidence >= 0.80 && !sameAsTarget && next.trim().length >= 2 && activeTurnChannel === null) {
+                    acquireActiveTurn(dir, 1800);
                   }
-                  // In dual-channel AUTO mode, only push input partial immediately if single-channel
-                  // OR once this channel has active translation output (prevents duplicate ghost bubbles!)
-                  if (v3Mode !== 'v3' && (channels.size === 1 || ch.outputBuffer.length > 0)) {
+
+                  if (channels.size === 1 || ch.outputBuffer.length > 0 || ch.hasAuthoritativeOutput || confidentSource) {
                     safeSend(ws, {
                       type: 'session.input_transcript.delta',
                       channel: dir,
                       segmentId: ch.activeSegmentId,
-                      delta: normalizeChineseScript(rawDelta, detIn.code !== 'auto' ? detIn.code : ch.sourceLanguage),
+                      delta: rawDelta,
                       fullText: ch.inputBuffer,
-                      sourceLanguage: detIn.code !== 'auto' ? detIn.code : ch.sourceLanguage,
+                      sourceLanguage: emittedInputLang,
                       speakerId: ch.speakerId,
                       speakerLabel: ch.speakerLabel,
                     });
                   }
-                  // If the provider only emits a finalized input chunk, still start a live
-                  // streamed preview immediately; the authoritative target transcript cancels it.
-                  scheduleFallbackPreview(
-                    ch,
-                    next,
-                    ch.epoch,
-                    detIn.code !== 'auto' ? detIn.code : ch.sourceLanguage,
-                  );
+                  if (!ch.hasAuthoritativeOutput && (channels.size === 1 || confidentSource)) {
+                    scheduleSpeculativeFirstWords(ch, emittedInputLang);
+                  }
                 }
               }
             }
 
             if (sc.outputTranscription?.text && !ch.suppressedTurn) {
-              // 目标中文时字幕只出规范简体中文：流式增量里混入的别的语言/繁体字当场归一化。
+              // 目标中文时字幕只出中文：流式增量里混入的别的语言当场去掉。
               const rawDelta = ch.targetLanguage === 'zh'
                 ? sanitizeChineseOutput(String(sc.outputTranscription.text)).text
-                : normalizeChineseScript(String(sc.outputTranscription.text), ch.targetLanguage);
+                : String(sc.outputTranscription.text);
               const { next, changed } = appendTranscriptDelta(ch.outputBuffer, rawDelta);
               if (changed) {
                 const detSrc = resolveStrictPairSourceLanguage(ch.inputBuffer, pairA, pairB, ch.sourceLanguage);
@@ -1593,7 +1366,7 @@ export function attachInterpreterWs(
                   isOppositeChannelEcho(ch.inputBuffer, next, ch.targetLanguage)
                 ) {
                   ch.suppressedTurn = true;
-                  ch.suppressedTurnAt = Date.now();
+                  cancelSpeculativeCaption(ch);
                   if (ch.firstInputTranscriptEmitted || ch.firstOutputTranscriptEmitted) {
                     safeSend(ws, {
                       type: 'session.segment.cancelled',
@@ -1603,9 +1376,10 @@ export function attachInterpreterWs(
                     });
                   }
                 } else {
+                  ch.hasAuthoritativeOutput = true;
+                  cancelSpeculativeCaption(ch);
                   acquireActiveTurn(dir, 2600);
                   ch.lastOutputAt = Date.now();
-                  invalidateFallbackPreview(ch);
                   ch.outputBuffer = next;
                   recordEmittedOutput(next);
                   const emittedSrcLang =
@@ -1614,9 +1388,6 @@ export function attachInterpreterWs(
                       : !isSameBaseLanguage(ch.sourceLanguage, ch.targetLanguage)
                         ? ch.sourceLanguage
                         : (pairA && !isSameBaseLanguage(pairA, ch.targetLanguage) ? pairA : pairB);
-                  // Record the first visible target text once, whichever path wins:
-                  // native Gemini output or the streamed speculative preview.
-                  recordFirstVisibleTranslation(ch, 'native');
                   if (!ch.firstOutputTranscriptEmitted) {
                     ch.firstOutputTranscriptEmitted = true;
                     const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
@@ -1793,7 +1564,7 @@ export function attachInterpreterWs(
           channel: dir,
           sourceLanguage: effectiveSource,
           targetLanguage: ch.targetLanguage,
-          voiceName: ch.voiceName || LOCKED_INTERPRETER_VOICE,
+          voiceName: ch.voiceName,
           sessionOriginMs,
           emit: (payload) => safeSend(ws, payload),
           onFinalize: (input) => {
@@ -2006,15 +1777,10 @@ export function attachInterpreterWs(
           ch.liveSession = liveSess;
           ch.ready = true;
 
-          // Flush ONLY fresh opening speech (<= 1200ms old) so reconnect never replays stale backlog
+          // Flush opening speech buffered during handshake OR send 20ms warm-up primer to wake VAD immediately
           if (ch.pendingAudioQueue.length > 0) {
-            const flushNow = Date.now();
             const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
             for (const q of queued) {
-              if (flushNow - q.capturedAtMs > 1200) {
-                ch.pendingDropped += 1;
-                continue;
-              }
               try {
                 liveSess.sendRealtimeInput({
                   audio: { data: q.data, mimeType: `audio/pcm;rate=${q.rate}` },
@@ -2096,15 +1862,17 @@ export function attachInterpreterWs(
                   if (ch.fallbackFlushTimer) clearTimeout(ch.fallbackFlushTimer);
                   ch.fallbackFlushTimer = setTimeout(() => {
                     invalidateFallbackPreview(ch);
-      cancelLiveRefine(ch);
-      releaseActiveTurn(ch.channel);
+                    cancelLiveRefine(ch);
+                    cancelSpeculativeCaption(ch);
                     const phrase = ch.inputBuffer.trim();
                     if (!phrase || ch.closing) return;
+                    const segId = ch.activeSegmentId;
                     void (async () => {
                       const tr = await translateTextUniversal({
                         text: phrase,
                         sourceLanguage: ch.sourceLanguage,
                         targetLanguage: ch.targetLanguage,
+                        contextHint: formatRecentContext(),
                       });
                       if (!tr.ok || !tr.translatedText || ch.closing) return;
                       ch.sourceLanguage = tr.detectedSourceLanguage || ch.sourceLanguage;
@@ -2112,7 +1880,7 @@ export function attachInterpreterWs(
                       safeSend(ws, {
                         type: 'session.output_transcript.delta',
                         channel: dir,
-                        segmentId: ch.activeSegmentId,
+                        segmentId: segId,
                         delta: tr.translatedText,
                         fullText: tr.translatedText,
                         sourceText: phrase,
@@ -2121,21 +1889,37 @@ export function attachInterpreterWs(
                         speakerLabel: ch.speakerLabel,
                         provider: tr.provider,
                       });
-                      const tts = await synthesizeInterpreterSpeech({
+                      finalizeChannelSegment(ch, 'flush');
+                      const ttsStream = await synthesizeInterpreterSpeechStream({
                         text: tr.translatedText,
                         targetLanguage: ch.targetLanguage,
-                        voiceName: ch.voiceName || LOCKED_INTERPRETER_VOICE,
+                        voiceName: ch.voiceName,
+                        shouldAbort: () => socketClosed || ch.closing,
+                        onPcmChunk: (pcmBuf) => {
+                          if (socketClosed || ch.closing) return;
+                          if (preferBinaryAudio) {
+                            safeSendBinaryPcm(ws, dir, pcmBuf);
+                          } else {
+                            safeSend(ws, {
+                              type: 'session.output_audio.delta',
+                              channel: dir,
+                              segmentId: segId,
+                              audio: pcmBuf.toString('base64'),
+                              sampleRate: 24000,
+                              format: 'pcm16',
+                            });
+                          }
+                        },
                       });
-                      if (tts.ok && tts.base64Audio && !ch.closing) {
+                      if (ttsStream.streamedPcmBytes === 0 && ttsStream.ok && ttsStream.fallbackBase64Audio && !ch.closing) {
                         safeSend(ws, {
                           type: 'session.output_audio.wav',
                           channel: dir,
-                          segmentId: ch.activeSegmentId,
-                          mimeType: tts.mimeType || 'audio/wav',
-                          audio: tts.base64Audio,
+                          segmentId: segId,
+                          mimeType: ttsStream.fallbackMimeType || 'audio/wav',
+                          audio: ttsStream.fallbackBase64Audio,
                         });
                       }
-                      finalizeChannelSegment(ch, 'flush');
                     })();
                   }, resolveFallbackTranslationFlushDelay(ch.sourceLanguage, ch.inputBuffer));
                 }
@@ -2186,11 +1970,27 @@ export function attachInterpreterWs(
           eventType: 'error',
           detail: { channel: dir, stage: 'connect', error: msg.slice(0, 240) },
         });
+        ch.textOnly = true;
+        ch.ready = false;
+        ch.liveSession = null;
         safeSend(ws, {
           type: 'session.error',
           channel: dir,
-          message: `Realtime stream connection failed: ${msg.slice(0, 180)}`,
+          code: 'live_fallback_text',
+          message: `实时语音流连接受阻，已自动切换为文字/识别双通道模式（${msg.slice(0, 80)}）`,
           availability: getInterpreterProviderAvailability(),
+        });
+        safeSend(ws, {
+          type: 'session.text_only',
+          channel: dir,
+          sessionId: session.id,
+          provider: 'dual-channel-text-fallback',
+          model: 'fast-race-translate + multi-tts',
+          isFallback: true,
+          targetLanguage: targetLang,
+          sourceLanguage: sourceLang,
+          fallbackReason: '实时语音流暂不可用，已切换为高速文字翻译与朗读兜底模式。',
+          ...pipelineFields(ch),
         });
       }
     };
@@ -2225,16 +2025,7 @@ export function attachInterpreterWs(
         preferBinaryAudio = true;
       }
 
-      if (boundSessionId && boundSessionId !== session.id) {
-        companionRoomHub.unregisterHostSocket(boundSessionId, ws);
-      }
       boundSessionId = session.id;
-      companionRoomHub.registerHostSocket(session.id, ws);
-      companionRoomHub.updateRoomPreferences(session.id, {
-        tone: sessionTone,
-        glossary: sessionGlossary,
-        contextSummary: sessionContextSummary,
-      });
       if (channels.has(dir)) {
         await closeChannel(dir, 80);
       }
@@ -2263,7 +2054,7 @@ export function attachInterpreterWs(
         sourceLanguage: sourceLang,
         speakerId,
         speakerLabel,
-        voiceName: pkt.voiceName && /^[A-Za-z]{2,24}$/.test(pkt.voiceName) ? pkt.voiceName : LOCKED_INTERPRETER_VOICE,
+        voiceName: pkt.voiceName,
         mode: useDirectLiveTranslate ? 'gemini_live_translate' : 'universal_fallback',
         providerLabel: useDirectLiveTranslate
           ? route.isFallback
@@ -2287,14 +2078,14 @@ export function attachInterpreterWs(
         firstInputTranscriptEmitted: false,
         firstOutputTranscriptEmitted: false,
         firstOutputAudioEmitted: false,
-        firstVisibleTranslatedTextEmitted: false,
         inputBuffer: '',
         outputBuffer: '',
+        speculativeOutputBuffer: '',
+        hasAuthoritativeOutput: false,
+        speculativeTimer: null,
+        speculativeSeq: 0,
+        speculativeLastSource: '',
         suppressedTurn: false,
-        suppressedTurnAt: 0,
-        lastServerMessageAt: Date.now(),
-        sendErrorCount: 0,
-        reconnecting: false,
         liveRefineTimer: null,
         liveRefineSeq: 0,
         liveRefineLastSource: '',
@@ -2304,7 +2095,6 @@ export function attachInterpreterWs(
         fallbackFlushTimer: null,
         fallbackPreviewTimer: null,
         fallbackPreviewText: '',
-        fallbackPreviewSourceLanguage: sourceLang,
         fallbackPreviewSentText: '',
         fallbackPreviewSentAt: 0,
         fallbackPreviewSeq: 0,
@@ -2334,6 +2124,49 @@ export function attachInterpreterWs(
     ws.on('message', (raw: RawData, isBinary: boolean) => {
       isAlive = true;
 
+      const fanOutAudioFrame = (
+        target: 'AUTO' | 'A' | 'B',
+        pcmPayload: Buffer | undefined,
+        rawAudioB64: string | undefined,
+        byteLen: number,
+        rate: number,
+      ) => {
+        const list =
+          target === 'AUTO'
+            ? [...channels.values()].filter((c) => !c.closing && !c.textOnly)
+            : [channels.get(target)].filter((c): c is ChannelState => Boolean(c && !c.closing && !c.textOnly));
+        if (list.length === 0) return;
+
+        let sharedPcm = pcmPayload;
+        const getPcm = (): Buffer => {
+          if (!sharedPcm && rawAudioB64) sharedPcm = Buffer.from(rawAudioB64, 'base64');
+          return sharedPcm || Buffer.alloc(0);
+        };
+
+        // Shared-mic speaker voiceprint runs at most once per 16kHz frame across active channels
+        if (rate === 16000 && boundSessionId) {
+          try {
+            feedSharedVoiceprint(getPcm(), list);
+          } catch {}
+        }
+
+        const needAudible = list.some((c) => c.activeTurnFirstAudioAt === 0);
+        const precomputedAudible = needAudible ? hasAudiblePcmBuffer(getPcm(), 48) : undefined;
+
+        const needsB64 = list.some((c) => !(c.pipeline && c.pipelineMode === 'new'));
+        const sharedB64 = rawAudioB64 ?? (needsB64 ? getPcm().toString('base64') : undefined);
+
+        for (const ch of list) {
+          sendAudioToChannel(ch, {
+            pcmBuf: sharedPcm,
+            audioB64: sharedB64,
+            byteLen,
+            rate,
+            precomputedAudible,
+          });
+        }
+      };
+
       // Binary PCM16 16kHz uplink supports both:
       // - V2 sequenced frames: [channel][flags][seq:u32][rms:u16][PCM16]
       // - Legacy frames:       [channel][PCM16]
@@ -2346,35 +2179,16 @@ export function attachInterpreterWs(
         if (v2Frame) {
           const pcmPayload = v2Frame.pcm;
           if (pcmPayload.length < 2 || pcmPayload.length % 2 !== 0) return;
-          const audioB64 = pcmPayload.toString('base64');
-          const byteLen = pcmPayload.length;
-          if (v2Frame.header.channel === 'AUTO') {
-            for (const ch of channels.values()) {
-              sendAudioToChannel(ch, audioB64, byteLen, 16000);
-            }
-          } else {
-            const ch = channels.get(v2Frame.header.channel);
-            if (ch) sendAudioToChannel(ch, audioB64, byteLen, 16000);
-          }
+          fanOutAudioFrame(v2Frame.header.channel, pcmPayload, undefined, pcmPayload.length, 16000);
           return;
         }
 
         const chByte = buf[0];
         const pcmPayload = buf.subarray(1);
         if (pcmPayload.length % 2 !== 0) return;
-        const audioB64 = pcmPayload.toString('base64');
-        const byteLen = pcmPayload.length;
-
-        if (chByte === BIN_UP_AUTO) {
-          for (const ch of channels.values()) {
-            sendAudioToChannel(ch, audioB64, byteLen, 16000);
-          }
-        } else if (chByte === BIN_UP_A) {
-          const ch = channels.get('A');
-          if (ch) sendAudioToChannel(ch, audioB64, byteLen, 16000);
-        } else if (chByte === BIN_UP_B) {
-          const ch = channels.get('B');
-          if (ch) sendAudioToChannel(ch, audioB64, byteLen, 16000);
+        const targetDir = chByte === BIN_UP_AUTO ? 'AUTO' : chByte === BIN_UP_A ? 'A' : chByte === BIN_UP_B ? 'B' : null;
+        if (targetDir) {
+          fanOutAudioFrame(targetDir, pcmPayload, undefined, pcmPayload.length, 16000);
         }
         return;
       }
@@ -2391,53 +2205,12 @@ export function attachInterpreterWs(
         return;
       }
 
-      // Smart Silence Standby wake-up: clear any stale suppression/lock and ensure upstream channels are warm & live
-      if (pkt.type === 'session.activity.wake') {
-        const nowWake = Date.now();
-        for (const ch of channels.values()) {
-          if (ch.suppressedTurn) {
-            ch.suppressedTurn = false;
-            ch.suppressedTurnAt = 0;
-            ch.inputBuffer = '';
-            ch.outputBuffer = '';
-            ch.activeSegmentId = `seg_${nowWake.toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-            releaseActiveTurn(ch.channel);
-          }
-          // Proactively hot-refresh upstream channel if it dropped or aged past 9 min while idle
-          const idleExpired =
-            nowWake - ch.connectedAt > 9 * 60 * 1000 &&
-            !ch.inputBuffer.trim() &&
-            !ch.outputBuffer.trim();
-          if (
-            !ch.textOnly &&
-            !ch.reconnecting &&
-            ch.lastInitPkt &&
-            (!ch.ready || !ch.liveSession || idleExpired)
-          ) {
-            ch.reconnecting = true;
-            void openChannel({
-              ...ch.lastInitPkt,
-              sessionId: boundSessionId || ch.lastInitPkt.sessionId,
-              channel: ch.channel,
-            });
-          }
-        }
-        return;
-      }
-
       // Legacy JSON audio uplink (backwards compatible)
       if (pkt.type === 'audio' && typeof pkt.audio === 'string' && pkt.audio.length <= 512 * 1024) {
         const rate = pkt.sampleRate === 24000 ? 24000 : 16000;
         const byteLen = Math.floor((pkt.audio.length * 3) / 4);
-        if (pkt.channel === 'AUTO') {
-          for (const ch of channels.values()) {
-            sendAudioToChannel(ch, pkt.audio, byteLen, rate);
-          }
-        } else {
-          const dir: 'A' | 'B' = pkt.channel === 'B' ? 'B' : 'A';
-          const ch = channels.get(dir);
-          if (ch) sendAudioToChannel(ch, pkt.audio, byteLen, rate);
-        }
+        const targetDir: 'AUTO' | 'A' | 'B' = pkt.channel === 'AUTO' ? 'AUTO' : pkt.channel === 'B' ? 'B' : 'A';
+        fanOutAudioFrame(targetDir, undefined, pkt.audio, byteLen, rate);
         return;
       }
 
@@ -2456,21 +2229,7 @@ export function attachInterpreterWs(
         if (Array.isArray(pkt.glossary)) {
           sessionGlossary = sanitizeGlossaryEntries(pkt.glossary);
         }
-        if (typeof pkt.contextSummary === 'string') {
-          sessionContextSummary = pkt.contextSummary.trim().slice(0, 500);
-        }
-        if (typeof pkt.classroomTopic === 'string') {
-          sessionClassroomTopic = pkt.classroomTopic.trim().slice(0, 200);
-        }
-        if (pkt.engineMode) {
-          v3Mode = resolveV3EngineMode(pkt.engineMode);
-        }
         sessionOriginMs = Date.now();
-        if (pkt.sessionId) {
-          const tA = normalizeLangCode(pkt.targetLanguage || 'zh');
-          const tB = normalizeLangCode(pkt.sourceLanguage === 'auto' ? 'ar' : (pkt.sourceLanguage || 'ar'));
-          ensureV3Engine(String(pkt.sessionId), tA, tB);
-        }
         void openChannel(pkt);
         return;
       }
@@ -2482,29 +2241,6 @@ export function attachInterpreterWs(
         if (Array.isArray(pkt.glossary)) {
           sessionGlossary = sanitizeGlossaryEntries(pkt.glossary);
         }
-        if (typeof pkt.contextSummary === 'string') {
-          sessionContextSummary = pkt.contextSummary.trim().slice(0, 500);
-        }
-        if (typeof pkt.classroomTopic === 'string') {
-          sessionClassroomTopic = pkt.classroomTopic.trim().slice(0, 200);
-        }
-        if (pkt.engineMode) {
-          v3Mode = resolveV3EngineMode(pkt.engineMode);
-        }
-        if (boundSessionId) {
-          const chA = channels.get('A');
-          const chB = channels.get('B');
-          ensureV3Engine(
-            boundSessionId,
-            chA?.targetLanguage || normalizeLangCode(pkt.targetLanguage || 'zh'),
-            chB?.targetLanguage || normalizeLangCode(pkt.sourceLanguage || 'ar'),
-          );
-          companionRoomHub.updateRoomPreferences(boundSessionId, {
-            tone: sessionTone,
-            glossary: sessionGlossary,
-            contextSummary: sessionContextSummary,
-          });
-        }
         const dir: 'A' | 'B' = pkt.channel === 'B' ? 'B' : 'A';
         const ch = channels.get(dir);
         const nextTarget = pkt.targetLanguage ? normalizeLangCode(pkt.targetLanguage) : ch?.targetLanguage;
@@ -2514,13 +2250,7 @@ export function attachInterpreterWs(
         } else if (ch) {
           if (pkt.speakerLabel) ch.speakerLabel = String(pkt.speakerLabel).slice(0, 60);
           if (pkt.speakerId) ch.speakerId = String(pkt.speakerId).slice(0, 64);
-          safeSend(ws, {
-            type: 'session.updated',
-            channel: dir,
-            targetLanguage: ch.targetLanguage,
-            engineMode: v3Mode,
-            classroomTopic: sessionClassroomTopic,
-          });
+          safeSend(ws, { type: 'session.updated', channel: dir, targetLanguage: ch.targetLanguage });
         }
         return;
       }
@@ -2569,7 +2299,6 @@ export function attachInterpreterWs(
               segment: saved,
               latencyMs: tr.latencyMs,
             });
-            companionRoomHub.broadcastHostSegment(boundSessionId!, saved);
             if (pkt.speakAudio && ch?.pipeline && ch.pipelineMode === 'new') {
               // A4/C4：new 模式打字朗读走 TTS 队列（与定稿朗读同一条队，
               // 防重复/回声门/失败明示）；legacy/shadow 保持原直合成不变。
@@ -2579,18 +2308,34 @@ export function attachInterpreterWs(
                 language: targetLang,
               });
             } else if (pkt.speakAudio) {
-              const tts = await synthesizeInterpreterSpeech({
+              const ttsStream = await synthesizeInterpreterSpeechStream({
                 text: tr.translatedText,
                 targetLanguage: targetLang,
-                voiceName: ch?.voiceName || LOCKED_INTERPRETER_VOICE,
+                voiceName: ch?.voiceName,
+                shouldAbort: () => socketClosed,
+                onPcmChunk: (pcmBuf) => {
+                  if (socketClosed) return;
+                  if (preferBinaryAudio) {
+                    safeSendBinaryPcm(ws, dir, pcmBuf);
+                  } else {
+                    safeSend(ws, {
+                      type: 'session.output_audio.delta',
+                      channel: dir,
+                      segmentId: saved.id,
+                      audio: pcmBuf.toString('base64'),
+                      sampleRate: 24000,
+                      format: 'pcm16',
+                    });
+                  }
+                },
               });
-              if (tts.ok && tts.base64Audio) {
+              if (ttsStream.streamedPcmBytes === 0 && ttsStream.ok && ttsStream.fallbackBase64Audio && !socketClosed) {
                 safeSend(ws, {
                   type: 'session.output_audio.wav',
                   channel: dir,
                   segmentId: saved.id,
-                  mimeType: tts.mimeType || 'audio/wav',
-                  audio: tts.base64Audio,
+                  mimeType: ttsStream.fallbackMimeType || 'audio/wav',
+                  audio: ttsStream.fallbackBase64Audio,
                 });
               }
             }
@@ -2637,11 +2382,6 @@ export function attachInterpreterWs(
 
     ws.on('close', () => {
       socketClosed = true;
-      if (v3Engine) {
-        v3Engine.close();
-        v3Engine = null;
-      }
-      companionRoomHub.unregisterHostSocket(boundSessionId, ws);
       clearInterval(heartbeatTimer);
       clearInterval(quotaTimer);
       for (const reg of voiceRegistries.values()) reg.dispose();

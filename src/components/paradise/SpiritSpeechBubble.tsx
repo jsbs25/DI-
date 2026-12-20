@@ -8,7 +8,7 @@ import {
   Maximize2,
   PhoneOff,
   Send,
-  Cpu,
+  Sparkles,
   Volume2,
   VolumeX,
   X,
@@ -70,8 +70,8 @@ export const SpiritSpeechBubble: React.FC<SpiritSpeechBubbleProps> = ({ lang, co
   );
 
   const surfaceCls = isDay
-    ? 'border-sky-900/15 bg-[#f4f9ff]/84  text-slate-900 '
-    : 'border-sky-300/22 bg-[#071326]/82  text-sky-50 ';
+    ? 'border-sky-900/15 bg-[#f4f9ff]/84 backdrop-blur-2xl text-slate-900 shadow-[0_14px_38px_rgba(10,30,64,0.18)]'
+    : 'border-sky-300/22 bg-[#071326]/82 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,23,0.58)]';
 
   const subCardCls = isDay
     ? 'border-sky-900/10 bg-white/75 text-slate-900'
@@ -82,7 +82,7 @@ export const SpiritSpeechBubble: React.FC<SpiritSpeechBubbleProps> = ({ lang, co
     : 'text-sky-100/80 hover:bg-sky-400/15';
 
   const accentBtnCls =
-    'bg-gradient-to-r from-sky-500 to-blue-400 text-slate-950 font-semibold hover:brightness-110';
+    'bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 font-semibold hover:brightness-110';
 
   const handleUseRescueCard = (card: SpokenRescueCard) => {
     if (snap.activeRoleplayContext) {
@@ -199,7 +199,7 @@ export const SpiritSpeechBubble: React.FC<SpiritSpeechBubbleProps> = ({ lang, co
           </div>
         ) : (
         <div
-          className={`w-[min(80vw,280px)] max-h-[46vh] overflow-y-auto rounded-lg border p-2.5 transition-colors ${surfaceCls}`}
+          className={`w-[min(80vw,280px)] max-h-[46vh] overflow-y-auto rounded-2xl border p-2.5 transition-colors ${surfaceCls}`}
         >
           {/* Compact Header Row */}
           <div className={`flex items-center justify-between gap-1.5 pb-1 mb-1 border-b ${isDay ? 'border-black/8' : 'border-white/10'}`}>
@@ -450,7 +450,7 @@ export const SpiritSpeechBubble: React.FC<SpiritSpeechBubbleProps> = ({ lang, co
               {bubble?.rescueExpanded && bubble.rescueCards && bubble.rescueCards.length > 0 && (
                 <div className="mt-2 space-y-1.5">
                   <div className="flex items-center gap-1 text-[10px] font-medium opacity-75">
-                    <Cpu className="h-3 w-3" />
+                    <Sparkles className="h-3 w-3" />
                     <span>{isZh ? '挑一句直接开口说（点小喇叭先听示范）：' : 'Pick a phrase to hear or speak:'}</span>
                   </div>
                   {bubble.rescueCards.map((card, idx) => (

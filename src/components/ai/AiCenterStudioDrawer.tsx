@@ -428,7 +428,7 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[95] flex items-stretch justify-end bg-black/35 -[3px]"
+      className="fixed inset-0 z-[95] flex items-stretch justify-end bg-black/35 backdrop-blur-[3px]"
       role="dialog"
       aria-modal="true"
       aria-label={isZh ? 'ONE AI 中心 2.0 控制台' : 'ONE AI Center 2.0 Studio'}
@@ -436,7 +436,7 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex h-full w-full max-w-[960px] flex-col border-l border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text)]">
+      <div className="flex h-full w-full max-w-[960px] flex-col border-l border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text)] shadow-2xl">
         {/* Top Bar Contract: Breadcrumb/Title on left, Refresh & Close on right */}
         <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[var(--i2-border)] px-5 py-4 sm:px-6">
           <div className="min-w-0">
@@ -489,7 +489,7 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
                   onClick={() => setActiveTab(tab.id)}
                   className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-[var(--i2-bg)] text-[var(--i2-text)] '
+                      ? 'bg-[var(--i2-bg)] text-[var(--i2-text)] shadow-xs'
                       : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                   }`}
                 >
@@ -559,7 +559,7 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
           ) : loading && activeTab === 'tools' && tools.length === 0 ? (
             <div className="space-y-3 py-2">
               {[0, 1, 2, 3, 4, 5].map((i) => (
-                <div key={i} className="h-14 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)]" />
+                <div key={i} className="h-14 animate-pulse rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)]" />
               ))}
             </div>
           ) : activeTab === 'tools' ? (
@@ -612,7 +612,7 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
                         onClick={() => setToolCategory(cat)}
                         className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
                           active
-                            ? 'bg-[var(--i2-bg)] text-[var(--i2-text)] '
+                            ? 'bg-[var(--i2-bg)] text-[var(--i2-text)] shadow-xs'
                             : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                         }`}
                       >
@@ -765,7 +765,7 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
               {loading && traces.length === 0 ? (
                 <div className="space-y-2.5">
                   {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="h-16 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)]" />
+                    <div key={i} className="h-16 animate-pulse rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)]" />
                   ))}
                 </div>
               ) : traces.length === 0 ? (
@@ -980,7 +980,7 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
               {loading && !health ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="h-24 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)]" />
+                    <div key={i} className="h-24 animate-pulse rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)]" />
                   ))}
                 </div>
               ) : health ? (

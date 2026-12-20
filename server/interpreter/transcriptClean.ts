@@ -18,7 +18,6 @@
  * 重口音、方言词、罕见人名、专业术语仍可能纠不准，报告里如实写清。
  */
 import { oneAiRouter } from '../oneAi/router.ts';
-import { normalizeChineseScript, toSimplifiedChinese } from './chineseScript.ts';
 
 export interface CleanResult {
   /** 纠正后的原文（供翻译用；原始 ASR 文本不动，另存） */
@@ -33,11 +32,17 @@ const ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\
 const LATIN_RE = /[A-Za-z]+/g;
 const CJK_RE = /[\u4E00-\u9FFF]/;
 
-/** 去掉译文里混入的其他语言文字，并强制转换为规范简体中文。 */
+/** 中文译文里只允许：汉字、数字、中文/常用标点、%、°、℃、·、—、…、空格 */
+const ZH_ALLOWED = /[^\u4E00-\u9FFFa-zA-Z0-9\u3000-\u303F\uFF00-\uFFEF%°℃·—…\s]/g;
+
+/** 去掉译文里混入的其他语言文字。 */
 export function sanitizeChineseOutput(text: string): { text: string; removedForeign: boolean } {
   const before = String(text || '');
-  let out = before.replace(ARABIC_RE, '').replace(LATIN_RE, () => '');
-  out = toSimplifiedChinese(out);
+  let out = before.replace(ARABIC_RE, '').replace(LATIN_RE, (m) => {
+    // 极少数拉丁缩写放行：WiFi、App、iPhone 等在中文口语里常直接用；
+    // 但用户定版“只翻译中文”，这里一律去掉，不留例外。
+    return '';
+  });
   out = out.replace(/[ \t]{2,}/g, ' ').replace(/\s+([，。！？、；：])/g, '$1').trim();
   return { text: out, removedForeign: out !== before.trim() };
 }
@@ -58,7 +63,7 @@ export function enforceChineseOnly(text: string): {
   return { text: needsRetranslate ? '' : cleaned, removedForeign, needsRetranslate };
 }
 
-/* ---------------- 规则层：中文常见同音/口误 ---------------- */
+/* ---------------- 规则层：中文常见同音/口误/方言口腔音混字 ---------------- */
 const ZH_RULES: Array<{ re: RegExp; to: string; note: string }> = [
   { re: /在次/g, to: '再次', note: '在次→再次' },
   { re: /以经/g, to: '已经', note: '以经→已经' },
@@ -68,18 +73,34 @@ const ZH_RULES: Array<{ re: RegExp; to: string; note: string }> = [
   { re: /名天/g, to: '明天', note: '名天→明天' },
   { re: /他门/g, to: '他们', note: '他门→他们' },
   { re: /我门/g, to: '我们', note: '我门→我们' },
+  { re: /你门/g, to: '你们', note: '你门→你们' },
   { re: /跟据/g, to: '根据', note: '跟据→根据' },
   { re: /做业/g, to: '作业', note: '做业→作业' },
   { re: /什么时后/g, to: '什么时候', note: '什么时后→什么时候' },
-  { re: /(去|来|想|要|准备)意思一下/g, to: '$1试一下', note: '意思一下→试一下（去/来/要后）' },
-  { re: /学系(语言|中文|阿拉伯语|英语|阿语)/g, to: '学习$1', note: '学系→学习' },
-  { re: /发生/g, to: '发生', note: '' },
-  { re: /申情/g, to: '申请', note: '申情→申请' },
-  { re: /因该/g, to: '应该', note: '因该→应该' },
-  { re: /在吗/g, to: '在吗', note: '' },
+  { re: /什莫/g, to: '什么', note: '什莫→什么' },
+  { re: /这末/g, to: '这么', note: '这末→这么' },
   { re: /那摩/g, to: '那么', note: '那摩→那么' },
   { re: /怎末/g, to: '怎么', note: '怎末→怎么' },
-  { re: /以经/g, to: '已经', note: '' },
+  { re: /(去|来|想|要|准备)意思一下/g, to: '$1试一下', note: '意思一下→试一下（去/来/要后）' },
+  { re: /学系(语言|中文|阿拉伯语|英语|阿语)/g, to: '学习$1', note: '学系→学习' },
+  { re: /申情/g, to: '申请', note: '申情→申请' },
+  { re: /因该/g, to: '应该', note: '因该→应该' },
+  { re: /因位/g, to: '因为', note: '因位→因为' },
+  { re: /所依/g, to: '所以', note: '所依→所以' },
+  { re: /但事/g, to: '但是', note: '但事→但是' },
+  { re: /没关西/g, to: '没关系', note: '没关西→没关系' },
+  { re: /对不其/g, to: '对不起', note: '对不其→对不起' },
+  { re: /不好以思/g, to: '不好意思', note: '不好以思→不好意思' },
+  { re: /麻凡/g, to: '麻烦', note: '麻凡→麻烦' },
+  { re: /帮满/g, to: '帮忙', note: '帮满→帮忙' },
+  { re: /介少/g, to: '介绍', note: '介少→介绍' },
+  { re: /建意/g, to: '建议', note: '建意→建议' },
+  { re: /需药/g, to: '需要', note: '需药→需要' },
+  { re: /决得/g, to: '觉得', note: '决得→觉得' },
+  { re: /觉的/g, to: '觉得', note: '觉的→觉得' },
+  { re: /知到/g, to: '知道', note: '知到→知道' },
+  { re: /一会而/g, to: '一会儿', note: '一会而→一会儿' },
+  { re: /有木有/g, to: '有没有', note: '有木有→有没有' },
 ];
 
 /* ---------------- 规则层：英文常见同音 ---------------- */
@@ -87,6 +108,9 @@ const EN_RULES: Array<{ re: RegExp; to: string; note: string }> = [
   { re: /\btheir (is|are|was|were|will|going|coming|here|there)\b/gi, to: "they're $1", note: "their→they're" },
   { re: /\byour (welcome|right|going|coming|here|wrong|late)\b/gi, to: "you're $1", note: "your→you're" },
   { re: /\bto (much|many|late|early|big|small|fast|slow|hard|easy|tired)\b/gi, to: 'too $1', note: 'to→too' },
+  { re: /\bwould of\b/gi, to: 'would have', note: 'would of→would have' },
+  { re: /\bcould of\b/gi, to: 'could have', note: 'could of→could have' },
+  { re: /\bshould of\b/gi, to: 'should have', note: 'should of→should have' },
   { re: /\bthen I (went|said|did|was|am)\b/gi, to: 'than I $1', note: '' },
 ];
 
@@ -112,15 +136,10 @@ export function cleanTranscriptRules(
 
   // 口误重复：同一字连说 3 次以上压成 1 次（我我我→我；但保留哈哈等笑声不压）
   const beforeRepeat = out;
-  out = out.replace(/([\u4E00-\u9FFF])\1{2,}/g, '$1');
+  out = out.replace(/([\u4E00-\u9FFF])\1{2,}/g, (m, ch) => (ch === '哈' || ch === '呵' ? m : ch));
   if (out !== beforeRepeat) corrections.push('去掉口误重复字');
 
-  if (norm.startsWith('zh') || norm === 'auto' || /[\u4E00-\u9FFF]/.test(out)) {
-    const simplified = normalizeChineseScript(out, norm);
-    if (simplified !== out) {
-      out = simplified;
-      corrections.push('繁体转简体');
-    }
+  if (norm.startsWith('zh') || norm.startsWith('yue') || norm === 'auto' || /[\u4E00-\u9FFF]/.test(out)) {
     for (const r of ZH_RULES) {
       if (!r.note) continue;
       if (r.re.test(out)) {
@@ -146,11 +165,11 @@ export function cleanTranscriptRules(
   return { text: out, changed: out !== text, corrections };
 }
 
-/** 是否值得跑 AI 纠错：含高频同音混淆词，或规则层已改过。 */
+/** 是否值得跑 AI 纠错：含高频同音混淆词、跨语种杂音，或规则层已改过。 */
 function needsAiCorrection(text: string, ruleChanged: boolean): boolean {
   if (ruleChanged) return true;
-  if (text.length < 6) return false;
-  return /(意思|试试|在次|以经|做天|名天|他门|我门|跟据|做业|因该|那摩|怎末|申情|学系)/.test(text);
+  if (text.length < 5) return false;
+  return /(意思|试试|在次|以经|做天|名天|他门|我门|跟据|做业|因该|那摩|怎末|申情|学系|没关西|决得|需药|有木有|什么时后|什莫)/.test(text);
 }
 
 /**
@@ -187,8 +206,7 @@ export async function correctTranscriptWithAi(
     const raw = routed.content.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
     const match = raw.match(/\{[\s\S]*\}/);
     const parsed = JSON.parse(match ? match[0] : raw);
-    const rawCorrected = String(parsed?.corrected || '').trim();
-    const corrected = normalizeChineseScript(rawCorrected, lang);
+    const corrected = String(parsed?.corrected || '').trim();
     if (!corrected || corrected === text) return { text, changed: false, note: '无需纠正' };
     // 安全阀：纠正后长度不能差太多（防止模型改写扩写）
     if (corrected.length > text.length * 2 + 10 || corrected.length < text.length * 0.4) {

@@ -11,7 +11,7 @@ export default function ErrorFallback({ resetErrorBoundary }: { resetErrorBounda
       <div
         aria-hidden="true"
         className="flex h-12 w-12 items-center justify-center rounded-md text-base font-semibold text-white"
-        style={{ background: '#1D4ED8' }}
+        style={{ background: '#B8381F' }}
       >
         独一
       </div>
@@ -26,7 +26,7 @@ export default function ErrorFallback({ resetErrorBoundary }: { resetErrorBounda
           type="button"
           onClick={() => window.location.reload()}
           className="min-h-11 cursor-pointer rounded-xl px-5 text-sm font-medium text-white"
-          style={{ background: '#1D4ED8' }}
+          style={{ background: '#B8381F' }}
         >
           重新加载
         </button>

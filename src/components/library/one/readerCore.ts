@@ -7,7 +7,6 @@
 // are built locally from chapter content with the same shape.
 
 import type { Book, BookChapterOutline, BookSegmentItem } from '../../../types/index.ts';
-import { isEpubFigureBlock } from '../../../utils/epubFigureUtils.ts';
 
 export interface ReaderBlock {
   segIndex: number;
@@ -15,8 +14,6 @@ export interface ReaderBlock {
   chapterId: string;
   /** Segment text (may be a sentence-chunk of a longer segment). */
   text: string;
-  /** UTF-16 offset of this chunk within its source segment. */
-  segmentOffset?: number;
   isChapterStart: boolean;
   /** True when this block is a continuation chunk of a split segment. */
   isContinuation: boolean;
@@ -146,31 +143,16 @@ export function segmentsToBlocks(segments: BookSegmentItem[], maxBlockChars = 90
   for (const seg of segments) {
     const text = (seg.text || '').trim();
     if (!text) continue;
-    if (isEpubFigureBlock(text)) {
-      blocks.push({
-        segIndex: seg.index,
-        chapterIndex: seg.chapterIndex,
-        chapterId: seg.chapterId,
-        text,
-        segmentOffset: 0,
-        isChapterStart: seg.isChapterStart,
-        isContinuation: false,
-      });
-      continue;
-    }
     const chunks = splitIntoSentenceChunks(text, maxBlockChars);
-    let segmentOffset = 0;
     chunks.forEach((chunk, i) => {
       blocks.push({
         segIndex: seg.index,
         chapterIndex: seg.chapterIndex,
         chapterId: seg.chapterId,
         text: chunk,
-        segmentOffset,
         isChapterStart: seg.isChapterStart && i === 0,
         isContinuation: i > 0,
       });
-      segmentOffset += chunk.length;
     });
   }
   return blocks;
@@ -219,12 +201,6 @@ export function paginateBlocks(
   const place = (block: ReaderBlock) => {
     const h = Math.max(1, measure(block));
     if (h > capacity() && current.length === 0) {
-      if (isEpubFigureBlock(block.text)) {
-        current.push(block);
-        used = h;
-        flush();
-        return;
-      }
       // Single block taller than a page: hard-split by characters.
       const chunks = splitIntoSentenceChunks(block.text, Math.max(80, Math.floor(block.text.length / 2)));
       if (chunks.length <= 1 || chunks[0] === block.text) {
@@ -235,15 +211,8 @@ export function paginateBlocks(
         flush();
         return;
       }
-      let splitOffset = block.segmentOffset || 0;
       chunks.forEach((chunk, i) => {
-        place({
-          ...block,
-          text: chunk,
-          segmentOffset: splitOffset,
-          isContinuation: block.isContinuation || i > 0,
-        });
-        splitOffset += chunk.length;
+        place({ ...block, text: chunk, isContinuation: block.isContinuation || i > 0 });
       });
       return;
     }

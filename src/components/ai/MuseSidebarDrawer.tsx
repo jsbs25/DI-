@@ -1,11 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  BookMarked,
   ChevronLeft,
   Compass,
   Cpu,
   Download,
-  Eye,
   Globe,
   Laptop,
   LayoutGrid,
@@ -16,6 +14,7 @@ import {
   Search,
   Shield,
   SlidersHorizontal,
+  Sparkles,
   Target,
   Trash2,
   X,
@@ -24,7 +23,7 @@ import type { MuseMode, MusePersonalSpace, MuseSurface, MuseThread } from '../..
 
 interface MuseSidebarDrawerProps {
   open: boolean;
-  /** 'docked' renders as persistent desktop left rail; 'drawer' renders as mobile/overlay slide-in */
+  /** 'docked' renders as persistent desktop left rail; 'drawer' renders as mobile/overlay glass drawer */
   variant?: 'drawer' | 'docked';
   isZh: boolean;
   companionName: string;
@@ -55,8 +54,6 @@ interface MuseSidebarDrawerProps {
   onOpenBrowser: () => void;
   onOpenComputer: () => void;
   onOpenStudio: () => void;
-  onOpenViewport?: () => void;
-  onOpenMemoryLedger?: () => void;
   onExportMarkdown: () => void;
   onOpenAdmin: () => void;
   onBack?: () => void;
@@ -82,6 +79,8 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
   currentSessionId,
   threads,
   spaces,
+  capabilityMode,
+  modes,
   workspaceOpen,
   workspaceTab,
   workspaceFileCount,
@@ -98,11 +97,10 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
   onDeleteThread,
   onOpenSpace,
   onDeleteSpace,
+  onSelectMode,
   onOpenBrowser,
   onOpenComputer,
   onOpenStudio,
-  onOpenViewport,
-  onOpenMemoryLedger,
   onExportMarkdown,
   onOpenAdmin,
   onBack,
@@ -164,42 +162,28 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
 
   const navSurfaces: Array<{
     id: MuseSurface;
-    index: string;
     label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    count?: number;
-    accent?: boolean;
+    icon: React.ComponentType<any>;
+    badge?: number;
+    highlight?: boolean;
   }> = [
-    { id: 'chat', index: '01', label: isZh ? '对话台' : 'Dialogue', icon: MessageSquare },
+    { id: 'chat', label: isZh ? '对话' : 'Chat', icon: MessageSquare },
     {
       id: 'feed',
-      index: '02',
       label: isZh ? '动态与灵感' : 'Feed & Ideas',
       icon: Compass,
-      count: unreadFeedCount,
-      accent: unreadFeedCount > 0,
+      badge: unreadFeedCount,
+      highlight: unreadFeedCount > 0,
     },
     {
       id: 'goals',
-      index: '03',
-      label: isZh ? '目标与协作' : 'Goals & Agents',
+      label: isZh ? '目标与多智能体' : 'Goals & Agents',
       icon: Target,
-      count: activeGoalsCount,
-      accent: activeGoalsCount > 0,
+      badge: activeGoalsCount,
+      highlight: activeGoalsCount > 0,
     },
-    {
-      id: 'spaces',
-      index: '04',
-      label: isZh ? '专属空间' : 'Spaces',
-      icon: LayoutGrid,
-      count: spaces.length,
-    },
-    {
-      id: 'vm',
-      index: '05',
-      label: isZh ? '云端工作区' : 'Cloud Workspace',
-      icon: Shield,
-    },
+    { id: 'spaces', label: isZh ? '专属空间' : 'Spaces', icon: LayoutGrid, badge: spaces.length },
+    { id: 'vm', label: isZh ? '云端电脑与哨兵' : 'Cloud VM & Sentinel', icon: Shield },
   ];
 
   const renderThreadRow = (t: MuseThread) => {
@@ -207,10 +191,10 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
     return (
       <div
         key={t.id}
-        className={`group flex items-center gap-1 border-b border-[#E4E4E0]/60 px-2 py-2 transition-colors ${
+        className={`group flex items-center gap-1 rounded-xl px-2.5 py-1.5 transition-colors ${
           active
-            ? 'bg-[#FFFFFF] text-[#111111]'
-            : 'text-[#6B6B68] hover:bg-[#FFFFFF]/70 hover:text-[#111111]'
+            ? 'bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]'
+            : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]/60 hover:text-[var(--i2-text)]'
         }`}
       >
         <button
@@ -222,14 +206,11 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
           }}
           className="min-w-0 flex-1 text-left cursor-pointer"
         >
-          <div className="flex items-center gap-1.5">
-            {active && <span className="inline-block h-1.5 w-1.5 shrink-0 bg-[#FF4F00]" aria-hidden="true" />}
-            <span className={`truncate text-[12.5px] leading-snug ${active ? 'font-medium text-[#111111]' : 'text-[#111111]/85'}`}>
-              {t.title}
-            </span>
+          <div className="truncate text-[12.5px] font-medium leading-snug text-[var(--i2-text)]">
+            {t.title}
           </div>
           {t.preview && (
-            <div className="mt-0.5 truncate text-[11px] text-[#6B6B68]">
+            <div className="mt-0.5 truncate text-[11px] text-[var(--i2-text-tertiary)]">
               {t.preview}
             </div>
           )}
@@ -239,8 +220,8 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
             type="button"
             onClick={() => onTogglePinThread(t.id)}
             aria-label={t.pinned ? (isZh ? '取消置顶' : 'Unpin') : isZh ? '置顶对话' : 'Pin'}
-            className={`flex h-7 w-7 items-center justify-center transition-colors hover:text-[#111111] cursor-pointer ${
-              t.pinned ? 'text-[#FF4F00]' : 'text-[#6B6B68]'
+            className={`flex h-6 w-6 items-center justify-center rounded-lg hover:bg-[var(--i2-bg)] cursor-pointer ${
+              t.pinned ? 'text-[var(--i2-brand)]' : 'text-[var(--i2-text-tertiary)]'
             }`}
           >
             <Pin className="h-3 w-3" />
@@ -249,7 +230,7 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
             type="button"
             onClick={() => onDeleteThread(t.id)}
             aria-label={isZh ? '删除对话' : 'Delete'}
-            className="flex h-7 w-7 items-center justify-center text-[#6B6B68] transition-colors hover:text-[#FF4F00] cursor-pointer"
+            className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-bg)] hover:text-[var(--i2-danger,#dc2626)] cursor-pointer"
           >
             <Trash2 className="h-3 w-3" />
           </button>
@@ -260,37 +241,37 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
 
   const sidebarContent = (
     <aside
-      className={`flex h-full flex-col border-r border-[#E4E4E0] bg-[#F7F7F5] text-[#111111] ${
-        isDrawer ? 'w-[min(86vw,304px)] bg-[#FFFFFF]' : 'w-[248px] shrink-0'
+      className={`flex h-full flex-col border-r border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text)] ${
+        isDrawer ? 'w-[min(86vw,324px)] shadow-2xl' : 'w-[272px] shrink-0'
       }`}
     >
-      {/* Swiss Top Index Header */}
+      {/* Top Row */}
       <div
-        className={`flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#E4E4E0] px-4 ${
-          isDrawer ? 'pt-[var(--one-safe-top,0px)]' : ''
+        className={`flex shrink-0 items-center justify-between gap-2 px-4 pb-3 ${
+          isDrawer ? 'pt-[calc(1rem+var(--one-safe-top,0px))]' : 'pt-4'
         }`}
       >
-        <div className="flex min-w-0 items-baseline gap-2">
-          <span className="text-[13px] font-semibold tracking-[0.06em] text-[#111111] whitespace-nowrap">
-            ONE AI
-          </span>
-          <span className="text-[11px] text-[#6B6B68] truncate">
+        <div className="min-w-0">
+          <div className="truncate text-[14.5px] font-semibold tracking-tight text-[var(--i2-text)]">
             {companionName}
-          </span>
+          </div>
+          <div className="text-[11px] text-[var(--i2-text-tertiary)]">
+            {isZh ? 'ONE AI 中心' : 'ONE AI Center'}
+          </div>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label={isZh ? '收起侧栏' : 'Collapse sidebar'}
           title={isZh ? '收起侧栏' : 'Collapse sidebar'}
-          className="flex h-8 w-8 shrink-0 items-center justify-center border border-transparent text-[#6B6B68] transition-colors hover:border-[#E4E4E0] hover:bg-[#FFFFFF] hover:text-[#111111] cursor-pointer"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
         >
           {isDrawer ? <X className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
         </button>
       </div>
 
-      {/* Primary Action: New Dialogue */}
-      <div className="shrink-0 border-b border-[#E4E4E0] p-3">
+      {/* Primary CTA: New Chat */}
+      <div className="shrink-0 px-3.5 pb-2.5">
         <button
           type="button"
           onClick={() => {
@@ -298,20 +279,17 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
             onSelectSurface('chat');
             closeIfDrawer();
           }}
-          className="flex h-9 w-full items-center justify-center gap-2 bg-[#111111] px-3 text-[12.5px] font-medium text-[#FFFFFF] transition-colors hover:bg-[#FF4F00] cursor-pointer"
+          className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--i2-gray-900)] px-3 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" />
-          <span>{isZh ? '新建对话' : 'New Dialogue'}</span>
+          <span>{isZh ? '新对话' : 'New Conversation'}</span>
         </button>
       </div>
 
-      {/* Scrollable Swiss Directory */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {/* Section 01: Core Surfaces */}
-        <nav
-          className="border-b border-[#E4E4E0] py-1.5"
-          aria-label={isZh ? 'AI 中心核心模块' : 'AI Center Surfaces'}
-        >
+      {/* Scrollable Body: 5 Core Muse Surfaces + Pinned Spaces + Threads */}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pb-4">
+        {/* Core Muse Surfaces Navigation */}
+        <nav className="space-y-0.5" aria-label={isZh ? 'AI 中心核心模块' : 'AI Center Surfaces'}>
           {navSurfaces.map((item) => {
             const Icon = item.icon;
             const active = activeSurface === item.id && !(item.id === 'spaces' && activeSpaceId);
@@ -323,26 +301,25 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
                   onSelectSurface(item.id);
                   closeIfDrawer();
                 }}
-                className={`flex w-full items-center justify-between px-4 py-2 text-left text-[12.5px] transition-colors cursor-pointer ${
+                className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#FFFFFF] font-medium text-[#111111]'
-                    : 'text-[#6B6B68] hover:bg-[#FFFFFF]/70 hover:text-[#111111]'
+                    ? 'bg-[var(--i2-fill-secondary)] font-medium text-[var(--i2-text)]'
+                    : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]/60 hover:text-[var(--i2-text)]'
                 }`}
               >
-                <span className="inline-flex min-w-0 items-center gap-2.5">
-                  <span className={`font-mono text-[10px] tabular-nums ${active ? 'text-[#FF4F00]' : 'text-[#6B6B68]/70'}`}>
-                    {item.index}
-                  </span>
-                  <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[#FF4F00]' : 'text-[#6B6B68]'}`} />
-                  <span className="truncate">{item.label}</span>
+                <span className="inline-flex items-center gap-2.5">
+                  <Icon className={`h-4 w-4 ${active ? 'text-[var(--i2-brand)]' : 'opacity-75'}`} />
+                  <span>{item.label}</span>
                 </span>
-                {typeof item.count === 'number' && item.count > 0 && (
+                {typeof item.badge === 'number' && item.badge > 0 && (
                   <span
-                    className={`font-mono text-[11px] tabular-nums ${
-                      item.accent ? 'font-medium text-[#FF4F00]' : 'text-[#6B6B68]'
-                    }`}
+                    className={
+                      item.highlight
+                        ? 'rounded-full bg-[var(--i2-brand-soft)] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums text-[var(--i2-brand)]'
+                        : 'font-mono text-[11px] tabular-nums text-[var(--i2-text-tertiary)]'
+                    }
                   >
-                    {item.count > 99 ? '99+' : String(item.count).padStart(2, '0')}
+                    {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 )}
               </button>
@@ -350,11 +327,11 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
           })}
         </nav>
 
-        {/* Section 02: Pinned Spaces */}
-        <section className="border-b border-[#E4E4E0] px-3 py-3">
-          <div className="mb-1.5 flex items-center justify-between px-1">
-            <span className="text-[11px] font-medium text-[#6B6B68]">
-              {isZh ? '固定空间' : 'Pinned Spaces'}
+        {/* Pinned Generative UI Spaces */}
+        <section className="border-t border-[var(--i2-border)] pt-3">
+          <div className="mb-1 flex items-center justify-between px-2">
+            <span className="text-[11px] font-medium text-[var(--i2-text-tertiary)]">
+              {isZh ? '固定空间 · Spaces' : 'Pinned Spaces'}
             </span>
             <button
               type="button"
@@ -362,269 +339,253 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
                 onSelectSurface('spaces');
                 closeIfDrawer();
               }}
-              className="inline-flex items-center gap-0.5 text-[11px] text-[#6B6B68] transition-colors hover:text-[#FF4F00] cursor-pointer"
+              className="inline-flex items-center gap-0.5 text-[11px] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
             >
               <Plus className="h-3 w-3" />
-              <span>{isZh ? '定制' : 'New'}</span>
+              <span>{isZh ? '定制' : 'Build'}</span>
             </button>
           </div>
-          {pinnedSpaces.length === 0 ? (
-            <div className="px-1 py-1 text-[11.5px] text-[#6B6B68]/80">
-              {isZh ? '暂无固定微应用空间' : 'No pinned spaces yet'}
-            </div>
-          ) : (
-            <div className="divide-y divide-[#E4E4E0]/50">
-              {pinnedSpaces.map((sp) => {
-                const isSelectedSpace = activeSurface === 'spaces' && activeSpaceId === sp.id;
-                return (
-                  <div
-                    key={sp.id}
-                    className={`group flex items-center gap-1 px-1.5 py-1.5 transition-colors ${
-                      isSelectedSpace
-                        ? 'bg-[#FFFFFF] text-[#FF4F00]'
-                        : 'text-[#111111]/85 hover:bg-[#FFFFFF]/70 hover:text-[#111111]'
-                    }`}
+          <div className="space-y-0.5">
+            {pinnedSpaces.map((sp) => {
+              const isSelectedSpace = activeSurface === 'spaces' && activeSpaceId === sp.id;
+              return (
+                <div
+                  key={sp.id}
+                  className={`group flex items-center gap-1 rounded-xl px-2.5 py-1.5 transition-colors ${
+                    isSelectedSpace
+                      ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
+                      : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]/60 hover:text-[var(--i2-text)]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenSpace(sp);
+                      closeIfDrawer();
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
                   >
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--i2-brand)] opacity-85" />
+                    <span className="truncate text-[12.5px] font-medium">{sp.title}</span>
+                  </button>
+                  {!sp.builtIn && (
                     <button
                       type="button"
-                      onClick={() => {
-                        onOpenSpace(sp);
-                        closeIfDrawer();
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+                      onClick={() => onDeleteSpace(sp.id)}
+                      aria-label={isZh ? '删除空间' : 'Delete space'}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[var(--i2-text-tertiary)] opacity-0 group-hover:opacity-100 hover:text-rose-600 cursor-pointer"
                     >
-                      <span
-                        className={`inline-block h-1.5 w-1.5 shrink-0 ${
-                          isSelectedSpace ? 'bg-[#FF4F00]' : 'bg-[#111111]/30'
-                        }`}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate text-[12px] font-medium">{sp.title}</span>
+                      <Trash2 className="h-3 w-3" />
                     </button>
-                    {!sp.builtIn && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteSpace(sp.id)}
-                        aria-label={isZh ? '删除空间' : 'Delete space'}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center text-[#6B6B68] opacity-0 group-hover:opacity-100 hover:text-[#FF4F00] cursor-pointer"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </section>
 
-        {/* Section 03: Searchable Dialogue History */}
-        <section className="px-3 py-3">
-          <div className="mb-2 flex items-center border-b border-[#E4E4E0] pb-1.5">
-            <Search className="mr-2 h-3.5 w-3.5 shrink-0 text-[#6B6B68]" />
+        {/* Searchable Multi-Thread History */}
+        <section className="space-y-2.5 border-t border-[var(--i2-border)] pt-3">
+          <div className="relative px-0.5">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--i2-text-tertiary)]" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={isZh ? '检索历史对话…' : 'Search dialogues…'}
-              className="w-full bg-transparent text-[12px] text-[#111111] placeholder:text-[#6B6B68] outline-none"
+              placeholder={isZh ? '搜索历史对话…' : 'Search threads…'}
+              className="h-8 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] pl-8 pr-2.5 text-[12px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none focus:border-[var(--i2-border-strong)]"
             />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                className="ml-1 text-[11px] text-[#6B6B68] hover:text-[#FF4F00] cursor-pointer"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            )}
           </div>
 
           {filteredThreads.length === 0 ? (
-            <div className="px-1 py-3 text-[11.5px] text-[#6B6B68]">
+            <div className="px-2 py-3 text-[11.5px] text-[var(--i2-text-tertiary)]">
               {search.trim()
-                ? isZh ? '未找到匹配对话' : 'No matching dialogues'
-                : isZh ? '历史对话会自动归档于此' : 'Recent dialogues appear here'}
+                ? isZh ? '未找到匹配对话' : 'No matching threads'
+                : isZh ? '历史对话会自动保存在这里' : 'Recent threads appear here'}
             </div>
           ) : (
-            <div className="space-y-3">
+            <>
               {grouped.pinned.length > 0 && (
-                <div>
-                  <div className="mb-1 px-1 text-[10.5px] font-medium text-[#6B6B68]">
+                <div className="space-y-0.5">
+                  <div className="px-2 text-[10.5px] font-medium text-[var(--i2-text-tertiary)]">
                     {isZh ? '置顶' : 'Pinned'}
                   </div>
                   {grouped.pinned.map(renderThreadRow)}
                 </div>
               )}
               {grouped.today.length > 0 && (
-                <div>
-                  <div className="mb-1 px-1 text-[10.5px] font-medium text-[#6B6B68]">
+                <div className="space-y-0.5">
+                  <div className="px-2 text-[10.5px] font-medium text-[var(--i2-text-tertiary)]">
                     {isZh ? '今天' : 'Today'}
                   </div>
                   {grouped.today.map(renderThreadRow)}
                 </div>
               )}
               {grouped.yesterday.length > 0 && (
-                <div>
-                  <div className="mb-1 px-1 text-[10.5px] font-medium text-[#6B6B68]">
+                <div className="space-y-0.5">
+                  <div className="px-2 text-[10.5px] font-medium text-[var(--i2-text-tertiary)]">
                     {isZh ? '昨天' : 'Yesterday'}
                   </div>
                   {grouped.yesterday.map(renderThreadRow)}
                 </div>
               )}
               {grouped.earlier.length > 0 && (
-                <div>
-                  <div className="mb-1 px-1 text-[10.5px] font-medium text-[#6B6B68]">
+                <div className="space-y-0.5">
+                  <div className="px-2 text-[10.5px] font-medium text-[var(--i2-text-tertiary)]">
                     {isZh ? '更早' : 'Earlier'}
                   </div>
                   {grouped.earlier.map(renderThreadRow)}
                 </div>
               )}
-            </div>
+            </>
           )}
         </section>
       </div>
 
-      {/* Section 04: Precision Tools & Drawers Footer */}
+      {/* Bottom Quiet Utility Dock */}
       <div
-        className={`shrink-0 border-t border-[#E4E4E0] bg-[#F7F7F5] py-1.5 text-[12px] ${
-          isDrawer ? 'pb-[calc(0.5rem+var(--one-safe-bottom,0px))]' : ''
+        className={`shrink-0 space-y-2 border-t border-[var(--i2-border)] px-3 py-2.5 ${
+          isDrawer ? 'pb-[calc(0.75rem+var(--one-safe-bottom,0px))]' : ''
         }`}
       >
-        {onOpenViewport && (
+        <div className="flex flex-wrap gap-1 px-0.5">
+          {modes.map((m) => {
+            const active = capabilityMode === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => onSelectMode(m.id)}
+                className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-[var(--i2-gray-900)] text-white'
+                    : 'bg-[var(--i2-fill-secondary)]/70 text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
+                }`}
+              >
+                {m.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="space-y-0.5 border-t border-[var(--i2-border)] pt-2 text-[12px]">
           <button
             type="button"
             onClick={() => {
-              onOpenViewport();
+              onOpenBrowser();
               closeIfDrawer();
             }}
-            className="flex w-full items-center justify-between px-4 py-1.5 text-left text-[#6B6B68] transition-colors hover:bg-[#FFFFFF] hover:text-[#111111] cursor-pointer"
+            className={`flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+              workspaceOpen && workspaceTab === 'browser'
+                ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] font-medium'
+                : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
+            }`}
           >
             <span className="inline-flex items-center gap-2">
-              <Eye className="h-3.5 w-3.5" />
-              <span>{isZh ? '可见浏览器视窗' : 'Computer Use Viewport'}</span>
+              <Globe className="h-3.5 w-3.5 opacity-80" />
+              <span>{isZh ? '云端真浏览器' : 'Live Cloud Browser'}</span>
             </span>
           </button>
-        )}
 
-        {onOpenMemoryLedger && (
           <button
             type="button"
             onClick={() => {
-              onOpenMemoryLedger();
+              onOpenComputer();
               closeIfDrawer();
             }}
-            className="flex w-full items-center justify-between px-4 py-1.5 text-left text-[#6B6B68] transition-colors hover:bg-[#FFFFFF] hover:text-[#111111] cursor-pointer"
+            className={`flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+              workspaceOpen && workspaceTab === 'computer'
+                ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] font-medium'
+                : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
+            }`}
           >
             <span className="inline-flex items-center gap-2">
-              <BookMarked className="h-3.5 w-3.5" />
-              <span>{isZh ? '长期记忆账簿' : 'Memory Ledger'}</span>
+              <Laptop className="h-3.5 w-3.5 opacity-80" />
+              <span>{isZh ? '内置小电脑' : 'Mini Computer'}</span>
             </span>
-            {memoryCount > 0 && (
-              <span className="font-mono text-[10.5px] tabular-nums text-[#6B6B68]">
-                {String(memoryCount).padStart(2, '0')}
+            {workspaceFileCount > 0 && (
+              <span className="font-mono text-[10.5px] tabular-nums text-[var(--i2-text-tertiary)]">
+                {workspaceFileCount}
               </span>
             )}
           </button>
-        )}
 
-        <button
-          type="button"
-          onClick={() => {
-            onOpenBrowser();
-            closeIfDrawer();
-          }}
-          className={`flex w-full items-center justify-between px-4 py-1.5 text-left transition-colors cursor-pointer ${
-            workspaceOpen && workspaceTab === 'browser'
-              ? 'bg-[#FFFFFF] font-medium text-[#FF4F00]'
-              : 'text-[#6B6B68] hover:bg-[#FFFFFF] hover:text-[#111111]'
-          }`}
-        >
-          <span className="inline-flex items-center gap-2">
-            <Globe className="h-3.5 w-3.5" />
-            <span>{isZh ? '云端真浏览器' : 'Cloud Browser'}</span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            onOpenComputer();
-            closeIfDrawer();
-          }}
-          className={`flex w-full items-center justify-between px-4 py-1.5 text-left transition-colors cursor-pointer ${
-            workspaceOpen && workspaceTab === 'computer'
-              ? 'bg-[#FFFFFF] font-medium text-[#FF4F00]'
-              : 'text-[#6B6B68] hover:bg-[#FFFFFF] hover:text-[#111111]'
-          }`}
-        >
-          <span className="inline-flex items-center gap-2">
-            <Laptop className="h-3.5 w-3.5" />
-            <span>{isZh ? '内置小电脑' : 'Mini Computer'}</span>
-          </span>
-          {workspaceFileCount > 0 && (
-            <span className="font-mono text-[10.5px] tabular-nums text-[#6B6B68]">
-              {String(workspaceFileCount).padStart(2, '0')}
+          <button
+            type="button"
+            onClick={() => {
+              onOpenStudio();
+              closeIfDrawer();
+            }}
+            className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Cpu className="h-3.5 w-3.5 opacity-80" />
+              <span>{isZh ? '工具目录与追踪' : 'Tools & Traces'}</span>
             </span>
+            <span className="font-mono text-[10.5px] text-[var(--i2-text-tertiary)]">⌘.</span>
+          </button>
+
+          {memoryCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                onSelectSurface('vm');
+                closeIfDrawer();
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Sparkles className="h-3.5 w-3.5 opacity-80" />
+                <span>{isZh ? '主动记忆库' : 'Active Memory'}</span>
+              </span>
+              <span className="font-mono text-[10.5px] tabular-nums text-[var(--i2-text-tertiary)]">
+                {memoryCount}
+              </span>
+            </button>
           )}
-        </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            onOpenStudio();
-            closeIfDrawer();
-          }}
-          className="flex w-full items-center justify-between px-4 py-1.5 text-left text-[#6B6B68] transition-colors hover:bg-[#FFFFFF] hover:text-[#111111] cursor-pointer"
-        >
-          <span className="inline-flex items-center gap-2">
-            <Cpu className="h-3.5 w-3.5" />
-            <span>{isZh ? '工具目录与追踪' : 'Tools & Traces'}</span>
-          </span>
-          <span className="font-mono text-[10px] text-[#6B6B68]">⌘.</span>
-        </button>
+          {hasMessages && (
+            <button
+              type="button"
+              onClick={() => {
+                onExportMarkdown();
+                closeIfDrawer();
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 opacity-80" />
+              <span>{isZh ? '导出当前对话' : 'Export Markdown'}</span>
+            </button>
+          )}
 
-        {hasMessages && (
-          <button
-            type="button"
-            onClick={() => {
-              onExportMarkdown();
-              closeIfDrawer();
-            }}
-            className="flex w-full items-center gap-2 px-4 py-1.5 text-left text-[#6B6B68] transition-colors hover:bg-[#FFFFFF] hover:text-[#111111] cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>{isZh ? '导出 Markdown' : 'Export Markdown'}</span>
-          </button>
-        )}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenAdmin();
+                closeIfDrawer();
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 opacity-80" />
+              <span>{isZh ? '管理控制台' : 'Admin Console'}</span>
+            </button>
+          )}
 
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={() => {
-              onOpenAdmin();
-              closeIfDrawer();
-            }}
-            className="flex w-full items-center gap-2 px-4 py-1.5 text-left text-[#6B6B68] transition-colors hover:bg-[#FFFFFF] hover:text-[#111111] cursor-pointer"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span>{isZh ? '管理控制台' : 'Admin Console'}</span>
-          </button>
-        )}
-
-        {onBack && (
-          <button
-            type="button"
-            onClick={() => {
-              closeIfDrawer();
-              onBack();
-            }}
-            className="mt-1 flex w-full items-center gap-2 border-t border-[#E4E4E0] px-4 pt-2 pb-1 text-left text-[#6B6B68] transition-colors hover:text-[#111111] cursor-pointer"
-          >
-            <ChevronLeft className="h-3.5 w-3.5" />
-            <span>{isZh ? '返回庭院' : 'Back to Home'}</span>
-          </button>
-        )}
+          {onBack && (
+            <button
+              type="button"
+              onClick={() => {
+                closeIfDrawer();
+                onBack();
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              <span>{isZh ? '返回庭院' : 'Back to Home'}</span>
+            </button>
+          )}
+        </div>
       </div>
     </aside>
   );
@@ -635,7 +596,7 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex bg-black/30"
+      className="fixed inset-0 z-[90] flex bg-black/28 backdrop-blur-[3px]"
       role="dialog"
       aria-modal="true"
       aria-label={isZh ? 'ONE AI 中心导航' : 'ONE AI Center Navigation'}

@@ -14,7 +14,7 @@ import {
   RotateCcw,
   Shield,
   ShieldCheck,
-  Cpu,
+  Sparkles,
   Sun,
 } from 'lucide-react';
 import { getClientDeviceId } from '../../utils/deviceId.ts';
@@ -838,7 +838,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
         {/* Minimal Sovereign Console Top Header */}
         <header
-          className={`relative z-10 flex items-center justify-between gap-3 border-b px-4 pt-[calc(var(--one-safe-top)+0.75rem)] pb-3.5  sm:px-6 ${
+          className={`relative z-10 flex items-center justify-between gap-3 border-b px-4 pt-[calc(var(--one-safe-top)+0.75rem)] pb-3.5 backdrop-blur-md sm:px-6 ${
             isLight
               ? 'border-slate-200 bg-white/88'
               : 'border-slate-800/80 bg-[#0C0B0F]/85'
@@ -899,10 +899,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         {/* Main Authoritative Two-Column Management Access Stage */}
         <main className="relative z-10 mx-auto flex w-full max-w-[920px] lg:max-w-[1080px] flex-1 items-center px-4 py-10 sm:px-6 lg:px-8">
           <div
-            className={`grid w-full overflow-hidden rounded-lg border md:grid-cols-12 ${
+            className={`grid w-full overflow-hidden rounded-2xl border md:grid-cols-12 ${
               isLight
-                ? 'border-slate-200 bg-white '
-                : 'border-amber-500/30 bg-[#141318]/95 '
+                ? 'border-slate-200 bg-white shadow-[0_24px_60px_rgba(15,23,42,0.08)]'
+                : 'border-amber-500/30 bg-[#141318]/95 shadow-[0_28px_80px_rgba(0,0,0,0.85)]'
             }`}
           >
             {/* Left Identity & Governance Architecture Summary */}
@@ -1063,7 +1063,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       className={`rounded-md py-1.5 font-medium transition cursor-pointer ${
                         resetMethod === 'email_otp'
                           ? isLight
-                            ? 'bg-white text-slate-900 '
+                            ? 'bg-white text-slate-900 shadow-xs'
                             : 'bg-slate-800 text-amber-300'
                           : isLight
                             ? 'text-slate-600 hover:text-slate-900'
@@ -1081,7 +1081,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       className={`rounded-md py-1.5 font-medium transition cursor-pointer ${
                         resetMethod === 'recovery_key'
                           ? isLight
-                            ? 'bg-white text-slate-900 '
+                            ? 'bg-white text-slate-900 shadow-xs'
                             : 'bg-slate-800 text-amber-300'
                           : isLight
                             ? 'text-slate-600 hover:text-slate-900'
@@ -1661,7 +1661,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <div className="relative flex items-center justify-center gap-4 sm:gap-7">
               <span
                 aria-hidden="true"
-                className="eo-couple-anim pointer-events-none absolute h-48 w-48 rounded-full border border-slate-300/40"
+                className="eo-couple-anim pointer-events-none absolute h-48 w-48 rounded-full border border-pink-300/40"
                 style={{ animation: 'eoCoupleRingPulse 2s ease-out infinite' }}
               />
               <span
@@ -1673,32 +1673,32 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 className="eo-couple-anim flex flex-col items-center gap-1.5"
                 style={{ animation: 'eoCoupleOrbitLeft 0.9s cubic-bezier(0.22,1,0.36,1) both' }}
               >
-                <div className={`rounded-full p-1 border-2 ${coupleMember === '00001' ? 'border-amber-300 ' : 'border-slate-200/45 opacity-80'}`}>
+                <div className={`rounded-full p-1 border-2 ${coupleMember === '00001' ? 'border-amber-300 shadow-[0_0_24px_rgba(240,205,140,0.55)]' : 'border-pink-200/45 opacity-80'}`}>
                   <CompanionAvatar edition={chengchengEdition} size={76} phase="idle" />
                 </div>
                 <span className="text-[11px] font-mono tracking-wider text-amber-100/90">NO. 00001</span>
               </div>
 
               <div
-                className="eo-couple-anim flex h-12 w-12 items-center justify-center rounded-full border border-slate-300/50 bg-slate-400/20"
+                className="eo-couple-anim flex h-12 w-12 items-center justify-center rounded-full border border-pink-300/50 bg-pink-400/20 shadow-[0_0_32px_rgba(244,114,182,0.55)]"
                 style={{ animation: 'eoCoupleHeartPop 0.95s cubic-bezier(0.22,1,0.36,1) 0.25s both' }}
               >
-                <Heart className="h-6 w-6 fill-slate-300 text-slate-100" />
+                <Heart className="h-6 w-6 fill-pink-300 text-pink-100" />
               </div>
 
               <div
                 className="eo-couple-anim flex flex-col items-center gap-1.5"
                 style={{ animation: 'eoCoupleOrbitRight 0.9s cubic-bezier(0.22,1,0.36,1) both' }}
               >
-                <div className={`rounded-full p-1 border-2 ${coupleMember === '00002' ? 'border-slate-300 ' : 'border-slate-200/45 opacity-80'}`}>
+                <div className={`rounded-full p-1 border-2 ${coupleMember === '00002' ? 'border-pink-300 shadow-[0_0_24px_rgba(244,114,182,0.65)]' : 'border-pink-200/45 opacity-80'}`}>
                   <CompanionAvatar edition={xiaoxiaoEdition} size={76} phase="idle" />
                 </div>
-                <span className="text-[11px] font-mono tracking-wider text-slate-100/90">NO. 00002</span>
+                <span className="text-[11px] font-mono tracking-wider text-pink-100/90">NO. 00002</span>
               </div>
             </div>
 
             <div className="relative space-y-2">
-              <div className="text-xs font-medium tracking-[0.42em] text-slate-200/90">
+              <div className="text-xs font-medium tracking-[0.42em] text-pink-200/90">
                 {L('夫 妻 专 属 永 久 通 道', 'EXCLUSIVE COUPLE PORTAL')}
               </div>
               <h2
@@ -1709,7 +1709,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   ? L('专属全粉浪漫庭院 · 为最爱的你而开', 'For My Beloved · All-Pink Sanctuary Awaits')
                   : L('只属于我们俩的星海庭院 · 欢迎回家', 'Our Shared Universe · Welcome Home')}
               </h2>
-              <p className="text-xs text-slate-100/75">
+              <p className="text-xs text-pink-100/75">
                 {activeEdition
                   ? L('ONE AI 已经在花园里等你，请验证口令进入', 'ONE AI is waiting in the garden')
                   : L('正在开启夫妻专属私密入口…', 'Opening private couple entrance…')}
@@ -1722,7 +1722,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 setCoupleIntroActive(false);
                 window.setTimeout(() => fixedPwdInputRef.current?.focus(), 60);
               }}
-              className="relative inline-flex items-center gap-1.5 rounded-full border border-slate-200/35 bg-white/10 px-5 py-2 text-xs font-medium text-slate-50 transition hover:bg-white/20 cursor-pointer"
+              className="relative inline-flex items-center gap-1.5 rounded-full border border-pink-200/35 bg-white/10 px-5 py-2 text-xs font-medium text-pink-50 backdrop-blur-md transition hover:bg-white/20 cursor-pointer"
             >
               <span>{L('直接输入夫妻口令', 'Enter Password Now')}</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -1731,29 +1731,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         )}
 
         <header
-          className={`relative z-10 flex items-center justify-between gap-3 border-b px-4 pt-[calc(var(--one-safe-top)+0.75rem)] pb-3.5  sm:px-6 ${
+          className={`relative z-10 flex items-center justify-between gap-3 border-b px-4 pt-[calc(var(--one-safe-top)+0.75rem)] pb-3.5 backdrop-blur-md sm:px-6 ${
             isLight
-              ? 'border-slate-200/80 bg-white/75'
-              : 'border-slate-300/18 bg-[#240a17]/75'
+              ? 'border-pink-200/80 bg-white/75'
+              : 'border-pink-300/18 bg-[#240a17]/75'
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <span
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border ${
                 isLight
-                  ? 'border-slate-300 bg-slate-50 text-slate-600'
-                  : 'border-slate-400/40 bg-slate-500/15 text-slate-300'
+                  ? 'border-pink-300 bg-pink-50 text-pink-600'
+                  : 'border-pink-400/40 bg-pink-500/15 text-pink-300'
               }`}
             >
               <Heart className="h-4 w-4 fill-current" />
             </span>
             <div className="min-w-0">
-              <div className={`truncate text-sm font-semibold tracking-tight ${isLight ? 'text-[#4a102a]' : 'text-slate-50'}`}>
+              <div className={`truncate text-sm font-semibold tracking-tight ${isLight ? 'text-[#4a102a]' : 'text-pink-50'}`}>
                 {isWifeCoupleMode
                   ? L('专属全粉夫妻入口 · NO. 00002', 'Wife Sanctuary · NO. 00002')
                   : L('夫妻专属回家入口 · NO. 00001', 'Husband Sanctuary · NO. 00001')}
               </div>
-              <div className={`truncate text-[11px] ${isLight ? 'text-slate-700/75' : 'text-slate-200/70'}`}>
+              <div className={`truncate text-[11px] ${isLight ? 'text-pink-700/75' : 'text-pink-200/70'}`}>
                 {L('永久有效 · 00001 ❤ 00002', 'Permanent · 00001 ❤ 00002')}
               </div>
             </div>
@@ -1768,8 +1768,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               }}
               className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
                 isLight
-                  ? 'border-slate-200 bg-slate-50/90 text-slate-700 hover:bg-slate-100'
-                  : 'border-slate-300/25 bg-slate-500/12 text-slate-100 hover:bg-slate-500/22'
+                  ? 'border-pink-200 bg-pink-50/90 text-pink-700 hover:bg-pink-100'
+                  : 'border-pink-300/25 bg-pink-500/12 text-pink-100 hover:bg-pink-500/22'
               }`}
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -1781,11 +1781,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               onClick={handleToggleTheme}
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                 isLight
-                  ? 'border-slate-200 bg-white/85 text-slate-800 hover:bg-white'
-                  : 'border-slate-300/25 bg-slate-950/60 text-slate-100 hover:bg-slate-900/60'
+                  ? 'border-pink-200 bg-white/85 text-pink-800 hover:bg-white'
+                  : 'border-pink-300/25 bg-pink-950/60 text-pink-100 hover:bg-pink-900/60'
               }`}
             >
-              {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5 text-slate-300" />}
+              {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5 text-pink-300" />}
               <span>{isLight ? L('夜间', 'Night') : L('白天', 'Day')}</span>
             </button>
             <button
@@ -1793,8 +1793,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               onClick={resetToStandardUnlock}
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
                 isLight
-                  ? 'border-slate-200 bg-white/85 text-slate-800 hover:bg-white'
-                  : 'border-slate-300/25 bg-slate-950/60 text-slate-100 hover:bg-slate-900/60'
+                  ? 'border-pink-200 bg-white/85 text-pink-800 hover:bg-white'
+                  : 'border-pink-300/25 bg-pink-950/60 text-pink-100 hover:bg-pink-900/60'
               }`}
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -1806,25 +1806,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
         <main className="relative z-10 mx-auto flex w-full max-w-[460px] flex-1 items-center px-4 py-8">
           <div
-            className={`w-full rounded-xl border p-6 sm:p-7  ${
+            className={`w-full rounded-[30px] border p-6 sm:p-7 backdrop-blur-2xl ${
               isLight
-                ? 'border-slate-200/90 bg-white/88 '
-                : 'border-slate-300/28 bg-[#361124]/78 '
+                ? 'border-pink-200/90 bg-white/88 shadow-[0_24px_60px_rgba(236,72,153,0.16)]'
+                : 'border-pink-300/28 bg-[#361124]/78 shadow-[0_24px_70px_rgba(24,4,15,0.72),inset_0_1px_0_rgba(251,207,232,0.2)]'
             }`}
             style={{ WebkitBackdropFilter: 'blur(24px)' }}
           >
             <div className="mb-6 flex flex-col items-center text-center">
               <div className="relative flex items-center justify-center gap-3">
-                <div className={`rounded-full p-1 border-2 transition ${coupleMember === '00001' ? 'border-amber-300 scale-105 ' : 'border-slate-200/40 opacity-70 scale-95'}`}>
+                <div className={`rounded-full p-1 border-2 transition ${coupleMember === '00001' ? 'border-amber-300 scale-105 shadow-[0_0_20px_rgba(232,200,138,0.45)]' : 'border-pink-200/40 opacity-70 scale-95'}`}>
                   <CompanionAvatar edition={chengchengEdition} size={58} phase={coupleMember === '00001' ? 'speaking' : 'idle'} />
                 </div>
-                <Heart className="h-5 w-5 fill-slate-400 text-slate-400" />
-                <div className={`rounded-full p-1 border-2 transition ${coupleMember === '00002' ? 'border-slate-400 scale-105 ' : 'border-slate-200/40 opacity-70 scale-95'}`}>
+                <Heart className="h-5 w-5 fill-pink-400 text-pink-400 animate-pulse" />
+                <div className={`rounded-full p-1 border-2 transition ${coupleMember === '00002' ? 'border-pink-400 scale-105 shadow-[0_0_20px_rgba(244,114,182,0.55)]' : 'border-pink-200/40 opacity-70 scale-95'}`}>
                   <CompanionAvatar edition={xiaoxiaoEdition} size={58} phase={coupleMember === '00002' ? 'speaking' : 'idle'} />
                 </div>
               </div>
-              <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-slate-300/35 bg-slate-500/12 px-3 py-1 text-[11px] font-medium text-slate-500 dark:text-slate-200">
-                <Cpu className="h-3 w-3" />
+              <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-pink-300/35 bg-pink-500/12 px-3 py-1 text-[11px] font-medium text-pink-500 dark:text-pink-200">
+                <Sparkles className="h-3 w-3" />
                 <span>
                   {isWifeCoupleMode
                     ? L('已识别妻子专属入口 · NO. 00002（全粉庭院）', 'Wife Portal · NO. 00002 (All-Pink Estate)')
@@ -1832,7 +1832,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </span>
               </div>
               <h1
-                className={`mt-3 text-2xl font-semibold tracking-tight ${isLight ? 'text-[#4a102a]' : 'text-slate-50'}`}
+                className={`mt-3 text-2xl font-semibold tracking-tight ${isLight ? 'text-[#4a102a]' : 'text-pink-50'}`}
                 style={{ fontFamily: '"Noto Serif SC", "Songti SC", "SimSun", serif' }}
               >
                 {isWifeCoupleMode
@@ -1857,16 +1857,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <form onSubmit={handleSubmit} className="space-y-4">
               <div
                 className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 ${
-                  isLight ? 'border-slate-200 bg-slate-50/75' : 'border-slate-300/22 bg-slate-950/45'
+                  isLight ? 'border-pink-200 bg-pink-50/75' : 'border-pink-300/22 bg-pink-950/45'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <KeyRound className={`h-4 w-4 shrink-0 ${isLight ? 'text-slate-600' : 'text-slate-300'}`} />
+                  <KeyRound className={`h-4 w-4 shrink-0 ${isLight ? 'text-pink-600' : 'text-pink-300'}`} />
                   <div className="min-w-0">
-                    <div className={`text-[11px] ${isLight ? 'text-slate-700/80' : 'text-slate-200/70'}`}>
+                    <div className={`text-[11px] ${isLight ? 'text-pink-700/80' : 'text-pink-200/70'}`}>
                       {L('已识别固定专属码', 'Recognized Fixed Code')}
                     </div>
-                    <div className={`font-mono text-sm font-semibold tracking-wider truncate ${isLight ? 'text-[#4a102a]' : 'text-slate-50'}`}>
+                    <div className={`font-mono text-sm font-semibold tracking-wider truncate ${isLight ? 'text-[#4a102a]' : 'text-pink-50'}`}>
                       {unlockCode.trim()}
                     </div>
                   </div>
@@ -1875,7 +1875,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   type="button"
                   onClick={resetToStandardUnlock}
                   className={`shrink-0 text-xs font-medium underline underline-offset-2 cursor-pointer ${
-                    isLight ? 'text-slate-600 hover:text-slate-800' : 'text-slate-300 hover:text-slate-100'
+                    isLight ? 'text-pink-600 hover:text-pink-800' : 'text-pink-300 hover:text-pink-100'
                   }`}
                 >
                   {L('更换', 'Change')}
@@ -1883,12 +1883,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </div>
 
               <label className="block space-y-1.5">
-                <span className={`text-xs font-medium flex items-center justify-between ${isLight ? 'text-[#4a102a]' : 'text-slate-100'}`}>
+                <span className={`text-xs font-medium flex items-center justify-between ${isLight ? 'text-[#4a102a]' : 'text-pink-100'}`}>
                   <span className="inline-flex items-center gap-1.5">
-                    <Lock className={`w-3.5 h-3.5 ${isLight ? 'text-slate-600' : 'text-slate-300'}`} />
+                    <Lock className={`w-3.5 h-3.5 ${isLight ? 'text-pink-600' : 'text-pink-300'}`} />
                     <span>{L('夫妻专属私密口令', 'Couple Private Password')}</span>
                   </span>
-                  <span className={`text-[11px] font-normal ${isLight ? 'text-slate-600/80' : 'text-slate-200/65'}`}>
+                  <span className={`text-[11px] font-normal ${isLight ? 'text-pink-600/80' : 'text-pink-200/65'}`}>
                     {L('验证后进入告白庭院', 'Unlocks romantic welcome')}
                   </span>
                 </span>
@@ -1903,8 +1903,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     placeholder={L('请输入我们的专属密码', 'Enter our private password')}
                     className={`w-full h-12 rounded-xl border pl-3.5 pr-10 text-sm outline-none transition disabled:opacity-50 ${
                       isLight
-                        ? 'border-slate-200 bg-white text-[#4a102a] placeholder:text-slate-300 focus:border-slate-400 focus:ring-2 focus:ring-slate-400/20'
-                        : 'border-slate-300/28 bg-[#240a17]/75 text-slate-50 placeholder:text-slate-200/45 focus:border-slate-400 focus:ring-2 focus:ring-slate-400/25'
+                        ? 'border-pink-200 bg-white text-[#4a102a] placeholder:text-pink-300 focus:border-pink-400 focus:ring-2 focus:ring-pink-400/20'
+                        : 'border-pink-300/28 bg-[#240a17]/75 text-pink-50 placeholder:text-pink-200/45 focus:border-pink-400 focus:ring-2 focus:ring-pink-400/25'
                     }`}
                   />
                   <button
@@ -1912,7 +1912,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     onClick={() => setShowFixedPassword((v) => !v)}
                     aria-label={showFixedPassword ? L('隐藏密码', 'Hide password') : L('显示密码', 'Show password')}
                     className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 cursor-pointer ${
-                      isLight ? 'text-slate-400 hover:text-slate-700' : 'text-slate-300/70 hover:text-slate-100'
+                      isLight ? 'text-pink-400 hover:text-pink-700' : 'text-pink-300/70 hover:text-pink-100'
                     }`}
                   >
                     {showFixedPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -1952,8 +1952,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         <footer
           className={`relative z-10 border-t px-6 pt-3 pb-[calc(var(--one-safe-bottom)+0.75rem)] text-center text-[11px] ${
             isLight
-              ? 'border-slate-200/70 text-slate-700/70 bg-white/65'
-              : 'border-slate-300/15 text-slate-200/55'
+              ? 'border-pink-200/70 text-pink-700/70 bg-white/65'
+              : 'border-pink-300/15 text-pink-200/55'
           }`}
         >
           {L('ONE · 00001 ❤ 00002 夫妻专属永久定制空间', 'ONE · 00001 ❤ 00002 Permanent Couple Sanctuary')}
@@ -1988,10 +1988,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       <div className="relative z-10 w-full max-w-[420px]">
         <div>
         <div
-          className={`rounded-xl border p-6 sm:p-7  ${
+          className={`rounded-[28px] border p-6 sm:p-7 backdrop-blur-2xl ${
             isLight
-              ? 'border-sky-200/90 bg-white/88 '
-              : 'border-sky-300/22 bg-[#081326]/68 '
+              ? 'border-sky-200/90 bg-white/88 shadow-[0_24px_60px_rgba(14,116,144,0.12)]'
+              : 'border-sky-300/22 bg-[#081326]/68 shadow-[0_24px_70px_rgba(1,6,18,0.68),inset_0_1px_0_rgba(186,230,253,0.18)]'
           }`}
           style={{ WebkitBackdropFilter: 'blur(24px)' }}
         >
@@ -2061,8 +2061,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               disabled={!canSubmit}
               className={`w-full h-11 mt-1 rounded-xl text-sm font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
                 isLight
-                  ? 'bg-sky-600 hover:bg-sky-500 text-white '
-                  : 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]  hover:brightness-110'
+                  ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-[0_8px_24px_rgba(178,58,38,0.28)]'
+                  : 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-[0_8px_28px_rgba(198,204,213,0.34)] hover:brightness-110'
               }`}
             >
               {(loading || isTransitioning) && <Loader2 className="w-4 h-4 animate-spin" />}

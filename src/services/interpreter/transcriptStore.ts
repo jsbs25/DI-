@@ -17,20 +17,8 @@ import type {
   LivePartialState,
   ReconciledTranscriptSegment,
   SegmentProcessingState,
-  SubtitleLifecycleState,
 } from './types';
 import { advanceLocalAgreement } from './localAgreement.ts';
-
-function inferSubtitleLifecycle(
-  partial: LivePartialState,
-  stableSourcePrefix: string,
-  isFinal: boolean,
-): SubtitleLifecycleState {
-  if (partial.subtitleState) return partial.subtitleState;
-  if (isFinal) return 'FINAL';
-  if (stableSourcePrefix && stableSourcePrefix.trim().length >= 3) return 'STABLE';
-  return 'PROVISIONAL';
-}
 
 export interface TranscriptStoreState {
   byId: Record<string, ReconciledTranscriptSegment>;
@@ -89,7 +77,6 @@ export function hydrateFromHistorySegments(
       targetLanguage: seg.targetLanguage,
       sourceText: seg.sourceText,
       translatedText: seg.translatedText,
-      subtitleState: 'FINAL',
       state: 'finalized',
       startMs: seg.startMs,
       endMs: seg.endMs,
@@ -147,18 +134,7 @@ export function applyPartialUpdate(
     };
   }
 
-  // HARD INVARIANT 2: Reject out-of-order / stale sessionEpoch or stale versions for the same segmentId
-  if (
-    existing &&
-    typeof partial.sessionEpoch === 'number' &&
-    typeof existing.sessionEpoch === 'number' &&
-    partial.sessionEpoch < existing.sessionEpoch
-  ) {
-    return {
-      ...state,
-      staleUpdatesBlocked: state.staleUpdatesBlocked + 1,
-    };
-  }
+  // HARD INVARIANT 2: Reject out-of-order / stale versions for the same segmentId
   if (
     existing &&
     typeof partial.version === 'number' &&
@@ -185,6 +161,7 @@ export function applyPartialUpdate(
 
   const nextById = { ...state.byId };
   let nextLocalSeq = state.nextLocalSeq;
+  let orderMutated = !existing;
 
   // When a brand-new live segment starts streaming, settle any older stale unfinalized partials
   // so two bubbles can never remain stuck in "Translating..." simultaneously.
@@ -196,6 +173,7 @@ export function applyPartialUpdate(
       if (!Number.isFinite(oUpdated) || nowMs - oUpdated >= 1500) {
         if (!oseg.sourceText.trim() && !oseg.translatedText.trim()) {
           delete nextById[oid];
+          orderMutated = true;
         } else {
           nextById[oid] = {
             ...oseg,
@@ -211,8 +189,14 @@ export function applyPartialUpdate(
 
   // When an authoritative non-speculative segment arrives, cleanly drop any legacy spec_live placeholder
   if (!isSpeculative) {
-    delete nextById['spec_live'];
-    delete nextById['speculative_live'];
+    if (nextById['spec_live']) {
+      delete nextById['spec_live'];
+      orderMutated = true;
+    }
+    if (nextById['speculative_live']) {
+      delete nextById['speculative_live'];
+      orderMutated = true;
+    }
   }
 
   const assignedSeq =
@@ -247,20 +231,15 @@ export function applyPartialUpdate(
     incomingIsFinal,
   );
 
-  const resolvedStableSrc =
-    typeof partial.stableSourcePrefix === 'string' && partial.stableSourcePrefix.length > 0
-      ? partial.stableSourcePrefix
-      : stabilizedSrc.stable;
-  const resolvedStableTr =
-    typeof partial.stableTranslatedPrefix === 'string' && partial.stableTranslatedPrefix.length > 0
-      ? partial.stableTranslatedPrefix
-      : stabilizedTr.stable;
-  const resolvedSubtitleState = inferSubtitleLifecycle(partial, resolvedStableSrc, incomingIsFinal);
+  const nextStartMs = typeof partial.startMs === 'number' ? partial.startMs : existing?.startMs ?? 0;
+  const orderKeyChanged =
+    orderMutated ||
+    !existing ||
+    existing.sequenceNumber !== assignedSeq ||
+    existing.startMs !== nextStartMs;
 
   nextById[segId] = {
     segmentId: segId,
-    sessionEpoch:
-      typeof partial.sessionEpoch === 'number' ? partial.sessionEpoch : existing?.sessionEpoch,
     sequenceNumber: assignedSeq,
     version: nextVersion,
     channel: partial.channel === 'B' ? 'B' : 'A',
@@ -271,13 +250,10 @@ export function applyPartialUpdate(
     targetLanguage: partial.targetLanguage || existing?.targetLanguage || 'zh',
     sourceText: nextSourceText,
     translatedText: nextTranslatedText,
-    stableSourcePrefix: resolvedStableSrc,
-    stableTranslatedPrefix: resolvedStableTr,
-    subtitleState: resolvedSubtitleState,
-    detectedDialect: partial.detectedDialect || existing?.detectedDialect,
-    glossaryHits: Array.isArray(partial.glossaryHits) ? partial.glossaryHits : existing?.glossaryHits,
+    stableSourcePrefix: stabilizedSrc.stable,
+    stableTranslatedPrefix: stabilizedTr.stable,
     state: incomingState,
-    startMs: typeof partial.startMs === 'number' ? partial.startMs : existing?.startMs ?? 0,
+    startMs: nextStartMs,
     endMs: typeof partial.endMs === 'number' ? partial.endMs : existing?.endMs ?? 0,
     isFinalized: incomingIsFinal,
     isRevision: incomingIsRevision || Boolean(existing?.isRevision && incomingIsFinal),
@@ -291,7 +267,7 @@ export function applyPartialUpdate(
 
   return {
     byId: nextById,
-    orderedIds: sortIds(nextById),
+    orderedIds: orderKeyChanged ? sortIds(nextById) : state.orderedIds,
     nextLocalSeq,
     duplicatesBlocked: state.duplicatesBlocked,
     staleUpdatesBlocked: state.staleUpdatesBlocked,
@@ -360,8 +336,15 @@ export function applyFinalizedSegment(
   }
 
   const nextById = { ...state.byId };
-  delete nextById['spec_live'];
-  delete nextById['speculative_live'];
+  let removedSpec = false;
+  if (nextById['spec_live']) {
+    delete nextById['spec_live'];
+    removedSpec = true;
+  }
+  if (nextById['speculative_live']) {
+    delete nextById['speculative_live'];
+    removedSpec = true;
+  }
 
   let nextLocalSeq = state.nextLocalSeq;
   const metaSeq = typeof meta?.sequenceNumber === 'number' && meta.sequenceNumber > 0 ? meta.sequenceNumber : undefined;
@@ -376,6 +359,12 @@ export function applyFinalizedSegment(
     typeof meta?.version === 'number'
       ? Math.max(meta.version, (existing?.version ?? 0) + 1)
       : (existing?.version ?? 0) + 1;
+
+  const orderKeyChanged =
+    removedSpec ||
+    !existing ||
+    existing.sequenceNumber !== seq ||
+    existing.startMs !== seg.startMs;
 
   nextById[segId] = {
     segmentId: segId,
@@ -405,7 +394,7 @@ export function applyFinalizedSegment(
 
   return {
     byId: nextById,
-    orderedIds: sortIds(nextById),
+    orderedIds: orderKeyChanged ? sortIds(nextById) : state.orderedIds,
     nextLocalSeq,
     duplicatesBlocked: state.duplicatesBlocked,
     staleUpdatesBlocked: state.staleUpdatesBlocked,

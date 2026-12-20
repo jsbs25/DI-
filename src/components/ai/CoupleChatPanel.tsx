@@ -165,7 +165,7 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
 
   return (
     <div className="mx-auto mb-3 w-full max-w-[620px] shrink-0 px-5">
-      <div className="rounded-xl bg-[#fdf2f8] p-4 ring-1 ring-slate-200/60">
+      <div className="rounded-[22px] bg-[#fdf2f8] p-4 ring-1 ring-pink-200/60">
         <div className="mb-2 flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-[#9d174d]">
             {isZh ? `夫妻聊天 · ${partnerLabel}` : 'Couple chat'}
@@ -184,7 +184,7 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
         {/* 视频画面：对方做主画面，自己右下角小窗（画中画，静音预览）；
             对方未开摄像头时主画面只显示等待提示，不拿自己的画面顶替。 */}
         {callPhase !== 'idle' && callPhase !== 'ringing' && (voice.videoOn || voice.remoteVideoOn) && (
-          <div className="relative mb-2 overflow-hidden rounded-lg bg-black aspect-[16/9]">
+          <div className="relative mb-2 overflow-hidden rounded-2xl bg-black aspect-[16/9]">
             {voice.remoteVideoOn ? (
               <video ref={remoteVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
             ) : (
@@ -206,7 +206,7 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
 
         {/* 来电（全局弹框也会同时出现，这里接听也一样原地接通） */}
         {callPhase === 'ringing' && (
-          <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2.5 ring-1 ring-slate-200">
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-white px-3 py-2.5 ring-1 ring-pink-200">
             <span className="text-[13px] font-medium text-[#111827]">
               {isZh
                 ? voice.incomingVideo ? `${partnerLabel}想跟你视频聊天` : `${partnerLabel}想跟你语音聊天`
@@ -233,7 +233,7 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
 
         {/* 聊天邀请 */}
         {incomingInvite && !chatActive && (
-          <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2.5 ring-1 ring-slate-200">
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-white px-3 py-2.5 ring-1 ring-pink-200">
             <span className="text-[13px] font-medium text-[#111827]">
               {isZh ? `${partnerLabel}想跟你聊天，你想聊吗？` : 'Chat invitation'}
             </span>
@@ -274,8 +274,8 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
             {messages.map((m) => (
               <div key={m.id} className={`flex ${m.fromMe ? 'justify-end' : 'justify-start'}`}>
                 <span
-                  className={`max-w-[80%] rounded-lg px-3 py-1.5 text-[13px] leading-snug ${
-                    m.fromMe ? 'bg-sky-500 text-white' : 'bg-slate-200 text-[#831843]'
+                  className={`max-w-[80%] rounded-2xl px-3 py-1.5 text-[13px] leading-snug ${
+                    m.fromMe ? 'bg-sky-500 text-white' : 'bg-pink-200 text-[#831843]'
                   }`}
                 >
                   {m.text}
@@ -319,7 +319,7 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
                 setInviteSent(true);
                 setNote(isZh ? `已邀请${partnerLabel}，等她同意…` : 'Invitation sent…');
               }}
-              className="rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-[#9d174d] ring-1 ring-slate-200 disabled:opacity-50 cursor-pointer"
+              className="rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-[#9d174d] ring-1 ring-pink-200 disabled:opacity-50 cursor-pointer"
             >
               {inviteSent ? (isZh ? '等待同意…' : 'Waiting…') : isZh ? `邀请${partnerLabel}聊天` : 'Invite to chat'}
             </button>

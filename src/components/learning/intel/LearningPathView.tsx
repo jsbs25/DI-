@@ -291,7 +291,7 @@ export const LearningPathView: React.FC<LearningPathViewProps> = ({ lang, target
             type="button"
             disabled={generating}
             onClick={() => void generate()}
-            className="mt-5 inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
+            className="mt-5 inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
           >
             {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Compass className="h-4 w-4" />}
             {zh ? '生成我的路线' : 'Generate my path'}

@@ -595,7 +595,7 @@ export const SaturnSpace: React.FC<SaturnSpaceProps> = ({ lang, onBack, quickAct
             </div>
 
             <div
-              className="flex shrink-0 items-center gap-4 rounded-lg border px-4 py-3.5"
+              className="flex shrink-0 items-center gap-4 rounded-2xl border px-4 py-3.5"
               style={{ borderColor: 'var(--color-one-border)', background: 'rgba(244,243,238,0.03)' }}
             >
               <div
@@ -841,11 +841,11 @@ export const SaturnSpace: React.FC<SaturnSpaceProps> = ({ lang, onBack, quickAct
         {loading && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="overflow-hidden rounded-lg border" style={{ borderColor: 'var(--color-one-border)', background: 'rgba(14,19,27,0.45)' }}>
-                <div className="aspect-video w-full" style={{ background: 'rgba(244,243,238,0.06)' }} />
+              <div key={i} className="overflow-hidden rounded-2xl border" style={{ borderColor: 'var(--color-one-border)', background: 'rgba(14,19,27,0.45)' }}>
+                <div className="aspect-video w-full animate-pulse" style={{ background: 'rgba(244,243,238,0.06)' }} />
                 <div className="space-y-2 p-4">
-                  <div className="h-3.5 w-4/5 rounded" style={{ background: 'rgba(244,243,238,0.08)' }} />
-                  <div className="h-3 w-2/3 rounded" style={{ background: 'rgba(244,243,238,0.05)' }} />
+                  <div className="h-3.5 w-4/5 animate-pulse rounded" style={{ background: 'rgba(244,243,238,0.08)' }} />
+                  <div className="h-3 w-2/3 animate-pulse rounded" style={{ background: 'rgba(244,243,238,0.05)' }} />
                 </div>
               </div>
             ))}
@@ -864,7 +864,7 @@ export const SaturnSpace: React.FC<SaturnSpaceProps> = ({ lang, onBack, quickAct
 
         {!loading && !error && displayVideos.length === 0 && (
           <div className="one-surface flex flex-col items-center justify-center px-6 py-14 text-center">
-            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-lg border" style={{ borderColor: 'var(--color-one-border)', background: 'rgba(244,243,238,0.03)' }}>
+            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border" style={{ borderColor: 'var(--color-one-border)', background: 'rgba(244,243,238,0.03)' }}>
               <Film className="h-7 w-7 text-[color:var(--color-one-text-dim)]" />
             </div>
             <h3 className="text-base font-semibold text-[color:var(--color-one-text)]">
@@ -884,7 +884,7 @@ export const SaturnSpace: React.FC<SaturnSpaceProps> = ({ lang, onBack, quickAct
               return (
                 <article
                   key={`${video.platform}:${video.videoId}`}
-                  className="group flex flex-col overflow-hidden rounded-lg border transition-all"
+                  className="group flex flex-col overflow-hidden rounded-2xl border transition-all"
                   style={{ borderColor: 'var(--color-one-border)', background: 'rgba(14,19,27,0.55)' }}
                 >
                   <button
@@ -911,7 +911,7 @@ export const SaturnSpace: React.FC<SaturnSpaceProps> = ({ lang, onBack, quickAct
                     </div>
                     <div className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                       <span
-                        className="flex h-12 w-12 items-center justify-center rounded-full border"
+                        className="flex h-12 w-12 items-center justify-center rounded-full border backdrop-blur-sm"
                         style={{ borderColor: 'rgba(244,243,238,0.3)', background: 'rgba(5,7,11,0.45)', color: 'var(--color-one-text)' }}
                       >
                         <Play className="ml-0.5 h-5 w-5 fill-current" />

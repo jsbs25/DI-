@@ -1,13 +1,12 @@
-import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem, BookReadingLocation } from '../../../types/index.ts';
+import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem } from '../../../types/index.ts';
 import type { CustomCollection, OfflineBookCacheRecord, ShelfMetaFallback } from './libraryTypes.ts';
 
 const DB_NAME = 'one-library-2.0-offline';
-const DB_VERSION = 3;
+const DB_VERSION = 2;
 const STORE_OFFLINE_CACHE = 'books_cache';
 const STORE_LOCAL_IMPORTS = 'local_imports';
 const STORE_LOCAL_BINARIES = 'local_binaries';
 const STORE_PENDING_IMPORTS = 'pending_imports';
-const STORE_READER_LOCATIONS = 'reader_locations';
 
 const COLLECTIONS_KEY = 'one_library_v2_collections';
 const SHELF_META_KEY = 'one_library_v2_shelf_meta';
@@ -67,10 +66,6 @@ function openLibraryDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_PENDING_IMPORTS)) {
         db.createObjectStore(STORE_PENDING_IMPORTS, { keyPath: 'bookId' });
       }
-      // Additive v3 store: prior book/import/cache stores and their contents remain untouched.
-      if (!db.objectStoreNames.contains(STORE_READER_LOCATIONS)) {
-        db.createObjectStore(STORE_READER_LOCATIONS, { keyPath: 'key' });
-      }
     };
     req.onsuccess = () => {
       const db = req.result;
@@ -89,72 +84,6 @@ function openLibraryDb(): Promise<IDBDatabase> {
     };
   });
   return sharedDbPromise;
-}
-
-interface StoredReaderLocation {
-  key: string;
-  ownerId: string;
-  bookId: string;
-  record: BookReadingLocation;
-}
-
-function readerLocationKey(bookId: string, ownerId = 'guest'): string {
-  return `${String(ownerId || 'guest').trim() || 'guest'}::${String(bookId || '').trim()}`;
-}
-
-/** Offline-first mirror of the current account's format-aware reading position. */
-export async function saveBookReaderLocation(
-  record: BookReadingLocation,
-  ownerId = 'guest'
-): Promise<boolean> {
-  if (!record?.bookId || !canUseIndexedDb()) return false;
-  try {
-    const db = await openLibraryDb();
-    const normalizedOwner = String(ownerId || 'guest').trim() || 'guest';
-    const key = readerLocationKey(record.bookId, normalizedOwner);
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_READER_LOCATIONS, 'readwrite');
-      const store = tx.objectStore(STORE_READER_LOCATIONS);
-      const req = store.get(key);
-      req.onsuccess = () => {
-        const existing = req.result as StoredReaderLocation | undefined;
-        const existingTime = Date.parse(existing?.record?.updatedAt || '');
-        const incomingTime = Date.parse(record.updatedAt);
-        if (!existing || !Number.isFinite(existingTime) || !Number.isFinite(incomingTime) || incomingTime >= existingTime) {
-          store.put({ key, ownerId: normalizedOwner, bookId: record.bookId, record } satisfies StoredReaderLocation);
-        }
-      };
-      req.onerror = () => reject(req.error);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error || new Error('Reader location transaction aborted'));
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export async function loadBookReaderLocation(
-  bookId: string,
-  ownerId = 'guest'
-): Promise<BookReadingLocation | null> {
-  if (!bookId || !canUseIndexedDb()) return null;
-  try {
-    const db = await openLibraryDb();
-    const key = readerLocationKey(bookId, ownerId);
-    return await new Promise<BookReadingLocation | null>((resolve, reject) => {
-      const tx = db.transaction(STORE_READER_LOCATIONS, 'readonly');
-      const req = tx.objectStore(STORE_READER_LOCATIONS).get(key);
-      req.onsuccess = () => {
-        const row = req.result as StoredReaderLocation | undefined;
-        resolve(row?.record?.bookId === bookId ? row.record : null);
-      };
-      req.onerror = () => reject(req.error);
-    });
-  } catch {
-    return null;
-  }
 }
 
 // Fast in-memory LRU cache for recently imported/opened PDF & EPUB binaries (0ms reopen)
@@ -524,31 +453,6 @@ export function loadLocalAnnotations(bookId: string, ownerId = 'shared'): BookAn
   return Array.isArray(list) ? list : [];
 }
 
-export function loadAllLocalAnnotations(ownerId = 'shared'): Record<string, BookAnnotation[]> {
-  const merged: Record<string, BookAnnotation[]> = {};
-  const sources: Array<Record<string, BookAnnotation[]>> = [];
-  if (ownerId && ownerId !== 'shared') {
-    sources.push(safeReadJson<Record<string, BookAnnotation[]>>(annotationStorageKey(ownerId), {}));
-  }
-  sources.push(safeReadJson<Record<string, BookAnnotation[]>>(annotationStorageKey('shared'), {}));
-  sources.push(safeReadJson<Record<string, BookAnnotation[]>>(LOCAL_ANNOTATIONS_KEY, {}));
-  for (const map of sources) {
-    if (!map || typeof map !== 'object') continue;
-    for (const [bookId, list] of Object.entries(map)) {
-      if (!Array.isArray(list) || list.length === 0) continue;
-      const existing = merged[bookId] || [];
-      const seen = new Set(existing.map((a) => a.id));
-      for (const ann of list) {
-        if (!ann || !ann.id || seen.has(ann.id)) continue;
-        seen.add(ann.id);
-        existing.push(ann);
-      }
-      merged[bookId] = existing;
-    }
-  }
-  return merged;
-}
-
 export function saveLocalAnnotation(bookId: string, ann: BookAnnotation, ownerId = 'shared'): BookAnnotation[] {
   const key = annotationStorageKey(ownerId);
   const all = safeReadJson<Record<string, BookAnnotation[]>>(
@@ -614,17 +518,8 @@ export function getLocalDateKey(now = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
-const DAILY_READING_LOG_KEY = 'one_library_v2_daily_log';
-
-export interface ReadingHistorySummary {
-  streakDays: number;
-  weeklyMinutes: number;
-  todayMinutes: number;
-  dailyLog: Record<string, number>;
-}
-
-export function loadDailyReadingGoalState(ownerId = 'guest', now = new Date()): DailyReadingGoalState {
-  const today = getLocalDateKey(now);
+export function loadDailyReadingGoalState(ownerId = 'guest'): DailyReadingGoalState {
+  const today = getLocalDateKey();
   const key = accountStorageKey(DAILY_GOAL_KEY, ownerId);
   const saved = safeReadJson<Partial<DailyReadingGoalState>>(key, {});
   const goalMinutes =
@@ -638,12 +533,8 @@ export function loadDailyReadingGoalState(ownerId = 'guest', now = new Date()): 
   return { dateKey: today, secondsToday, goalMinutes };
 }
 
-export function addDailyReadingSeconds(
-  ownerId = 'guest',
-  deltaSeconds: number,
-  now = new Date()
-): DailyReadingGoalState {
-  const current = loadDailyReadingGoalState(ownerId, now);
+export function addDailyReadingSeconds(ownerId = 'guest', deltaSeconds: number): DailyReadingGoalState {
+  const current = loadDailyReadingGoalState(ownerId);
   const delta = Math.max(0, Math.round(deltaSeconds));
   const next: DailyReadingGoalState = {
     dateKey: current.dateKey,
@@ -651,55 +542,7 @@ export function addDailyReadingSeconds(
     goalMinutes: current.goalMinutes,
   };
   safeWriteJson(accountStorageKey(DAILY_GOAL_KEY, ownerId), next);
-
-  // Maintain a rolling 45-day daily reading seconds log for streak & weekly stats
-  const logKey = accountStorageKey(DAILY_READING_LOG_KEY, ownerId);
-  const log = safeReadJson<Record<string, number>>(logKey, {});
-  const prevSecs = typeof log[current.dateKey] === 'number' ? log[current.dateKey] : 0;
-  log[current.dateKey] = Math.min(86_400, Math.max(prevSecs + delta, next.secondsToday));
-  const sortedKeys = Object.keys(log).sort();
-  if (sortedKeys.length > 45) {
-    for (const k of sortedKeys.slice(0, sortedKeys.length - 45)) delete log[k];
-  }
-  safeWriteJson(logKey, log);
   return next;
-}
-
-export function loadReadingHistorySummary(ownerId = 'guest', now = new Date()): ReadingHistorySummary {
-  const goal = loadDailyReadingGoalState(ownerId, now);
-  const logKey = accountStorageKey(DAILY_READING_LOG_KEY, ownerId);
-  const rawLog = safeReadJson<Record<string, number>>(logKey, {});
-  const dailyLog: Record<string, number> = { ...rawLog };
-  const todayKey = getLocalDateKey(now);
-  if (goal.secondsToday > (dailyLog[todayKey] || 0)) {
-    dailyLog[todayKey] = goal.secondsToday;
-  }
-
-  // Weekly minutes (last 7 local calendar days including today)
-  let weeklySeconds = 0;
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    weeklySeconds += Math.max(0, Number(dailyLog[getLocalDateKey(d)] || 0));
-  }
-
-  // Streak days: consecutive days with >= 60s reading ending today (or yesterday if today not started yet)
-  let streakDays = 0;
-  const startOffset = (dailyLog[todayKey] || 0) >= 60 ? 0 : 1;
-  for (let i = startOffset; i < 45; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    if ((dailyLog[getLocalDateKey(d)] || 0) >= 60) {
-      streakDays += 1;
-    } else {
-      break;
-    }
-  }
-
-  return {
-    streakDays,
-    weeklyMinutes: Math.round(weeklySeconds / 60),
-    todayMinutes: Math.round((dailyLog[todayKey] || 0) / 60),
-    dailyLog,
-  };
 }
 
 export function saveDailyReadingGoalMinutes(ownerId = 'guest', goalMinutes: number): DailyReadingGoalState {

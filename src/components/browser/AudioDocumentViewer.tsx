@@ -42,14 +42,14 @@ export const AudioDocumentViewer: React.FC<AudioDocumentViewerProps> = ({ source
       </header>
 
       {error ? (
-        <div role="alert" className="rounded-lg border border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] p-6 text-sm text-[var(--i2-text)]">
+        <div role="alert" className="rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] p-6 text-sm text-[var(--i2-text)]">
           <p>{isChinese ? '无法从原始来源播放此音频。来源可能不可用或拒绝访问。' : 'This audio could not be played from its original source. The source may be unavailable or deny access.'}</p>
           <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-2 underline underline-offset-4">
             {isChinese ? '在来源网站打开' : 'Open at source'} <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
       ) : (
-        <div className="space-y-4 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-4 sm:p-6">
+        <div className="space-y-4 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-4 sm:p-6">
           <audio
             ref={audioRef}
             src={sourceUrl}

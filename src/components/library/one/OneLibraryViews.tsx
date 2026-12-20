@@ -68,7 +68,7 @@ export const ReadNowSection: React.FC<{
                 onClick={() => item.book && onOpenBook(item.book)}
                 className="group w-[240px] shrink-0 cursor-pointer text-left sm:w-[280px]"
               >
-                <div className="flex gap-3.5 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] p-3.5 transition group-hover:-translate-y-0.5">
+                <div className="flex gap-3.5 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] p-3.5 transition group-hover:-translate-y-0.5">
                   <BookCoverThumb src={item.coverImage} title={item.title} author={item.author} size="sm" />
                   <div className="min-w-0 flex-1">
                     <h3 className="line-clamp-2 font-serif text-[14px] font-semibold leading-snug text-[var(--color-one-text)]">
@@ -174,7 +174,7 @@ export const ReadNowSection: React.FC<{
           </button>
         </div>
         {libraryBooks.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-[var(--color-one-border-strong)] px-6 py-10 text-center">
+          <div className="rounded-2xl border border-dashed border-[var(--color-one-border-strong)] px-6 py-10 text-center">
             <p className={`text-[14px] ${mutedCls}`}>{isZh ? '书库还是空的，导入第一本书开始阅读。' : 'Your library is empty. Import your first book.'}</p>
             <button
               type="button"
@@ -362,7 +362,7 @@ export const MyLibraryView: React.FC<{
             return (
               /* Interactions 36 · 16 Swipe Actions：书架列表左滑快捷操作 */
               <SwipeRow key={item.id} actions={[
-                { label: isZh ? '阅读' : 'Read', color: '#1D4ED8', onClick: () => onOpenBook(item.book) },
+                { label: isZh ? '阅读' : 'Read', color: '#B8381F', onClick: () => onOpenBook(item.book) },
                 { label: isZh ? '详情' : 'Detail', color: '#4A4F57', onClick: () => onOpenDetail(item.book) },
               ]}>
               <div className="flex items-center gap-4 py-3.5">
@@ -434,7 +434,7 @@ export const BookProgressBlock: React.FC<{
   const estPages = totalPages || (totalChars > 0 ? Math.max(1, Math.round(totalChars / 380)) : 0);
   if (progress <= 0 && chapterCount === 0 && estPages === 0) return null;
   return (
-    <div className="mt-5 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] p-4">
+    <div className="mt-5 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] p-4">
       <div className="flex items-center justify-between text-[12px]">
         <span className="font-medium text-[var(--color-one-text)]">{isZh ? '阅读进度' : 'Reading Progress'}</span>
         <span className={`tabular-nums ${mutedCls}`}>

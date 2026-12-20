@@ -25,7 +25,7 @@ export const ImageDocumentViewer: React.FC<ImageDocumentViewerProps> = ({ source
 
   return (
     <section data-jupiter-image-viewer aria-label={isChinese ? '图片查看器' : 'Image viewer'} className="mx-auto w-full max-w-6xl">
-      <header className="mb-4 flex flex-wrap items-start justify-between gap-3 i2-glass rounded-lg p-4 sm:p-5">
+      <header className="mb-4 flex flex-wrap items-start justify-between gap-3 i2-glass rounded-2xl p-4 sm:p-5">
         <div className="min-w-0">
           <p className="qh-label">JUPITER · IMAGE</p>
           <h1 className="mt-1 break-words qh-serif text-lg font-semibold text-[var(--i2-text)] sm:text-xl">{title}</h1>
@@ -53,14 +53,14 @@ export const ImageDocumentViewer: React.FC<ImageDocumentViewerProps> = ({ source
 
       {fullscreenError && <p role="status" className="mb-3 text-xs text-[var(--i2-text-secondary)]">{fullscreenError}</p>}
       {error ? (
-        <div role="alert" className="rounded-lg border border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] p-6 text-sm text-[var(--i2-text)]">
+        <div role="alert" className="rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] p-6 text-sm text-[var(--i2-text)]">
           <p>{isChinese ? '无法从原始来源加载此图片。来源可能不可用或拒绝访问。' : 'This image could not be loaded from its original source. The source may be unavailable or deny access.'}</p>
           <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-2 underline underline-offset-4">
             {isChinese ? '在来源网站打开' : 'Open at source'} <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
       ) : (
-        <div className="max-h-[75vh] overflow-auto rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-3 text-center sm:p-5">
+        <div className="max-h-[75vh] overflow-auto rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-3 text-center sm:p-5">
           <img
             src={sourceUrl}
             alt={title}

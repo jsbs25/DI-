@@ -10,18 +10,7 @@ import { getGeminiClient } from './geminiClient.ts';
 import { runLibraryAiRace, runLibraryAiStreamRace, runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
 import { createConfidentialityStreamGuard, filterConfidentialityLeak } from './ai/confidentialityLock.ts';
 import { buildLibraryAiCacheKey, libraryAiResponseCache } from './libraryAiCache.ts';
-import {
-  lookupAuthoritativeDictionary,
-  lookupBatchWordsFast,
-  lookupContextMeaningFast,
-  streamFastSentenceTranslation,
-  type AuthoritativeDictionaryEntry,
-} from './dictionaryService.ts';
-import {
-  refineOcrTextStage2,
-  runFastVisionOcrStage1,
-  streamFastVisionOcrStage1,
-} from './library/fastDualStageOcr.ts';
+import { lookupAuthoritativeDictionary, lookupBatchWordsFast, type AuthoritativeDictionaryEntry } from './dictionaryService.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
 import {
   AI_LOOKUP_EXCEEDED_MESSAGE,
@@ -57,8 +46,6 @@ import { recordReadingEvent } from './learningLoop/db.ts';
 import { detectWordStudyLang } from './learningLoop/index.ts';
 import { ocrPageViaTesseract, tesseractGatePasses, tesseractOcrEnabled } from './ai/tesseractOcr.ts';
 import { ownerScopedBookId } from '../src/utils/libraryBookIdentity.ts';
-import { runLibraryFactCheck } from './libraryFactCheck.ts';
-import { normalizeChineseScript } from './interpreter/chineseScript.ts';
 
 type DataStore = typeof appStore;
 
@@ -3452,22 +3439,12 @@ export function registerNoorIslamicLibraryRoutes(
   // 7. Instant Tap-Any-Word Authoritative Dictionary Lookup (剑桥/牛津双解 · 真人英美音标发音 · CEFR · 语境义 · 例句)
   // 2026-12-11 Item 7：对游客开放（无需登录）。词典命中不限；只有词典查不到、
   // 走 AI 兜底生成的那次才记 AI 查词次数（001/002 不限，其余每天 40 次）。
-  const aiWordLookupHotCache = new Map<string, Record<string, any>>();
-  const AI_WORD_HOT_CACHE_LIMIT = 1200;
-
   app.post('/api/library/ai/lookup-word', async (req: Request, res: Response) => {
     optionalLibrarySessionUser(req);
     const { word, contextSentence, bookTitle, lang } = req.body || {};
     const cleanWord = typeof word === 'string' ? word.trim().slice(0, 80) : '';
     if (!cleanWord) {
       return res.status(400).json({ success: false, error: '请选择要查询的单词。' });
-    }
-    const aiHotKey = `${lang === 'en' ? 'en' : 'zh'}:${cleanWord.toLowerCase()}:${String(contextSentence || '').trim().slice(0, 80)}`;
-    const hotHit = aiWordLookupHotCache.get(aiHotKey);
-    if (hotHit) {
-      aiWordLookupHotCache.delete(aiHotKey);
-      aiWordLookupHotCache.set(aiHotKey, hotHit);
-      return res.json({ success: true, entry: hotHit });
     }
 
     try {
@@ -3490,12 +3467,14 @@ export function registerNoorIslamicLibraryRoutes(
     }
 
     const replyZh = lang !== 'en';
+    const isZhWord = /[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]/.test(cleanWord);
+    const isArWord = /[\u0600-\u06FF]/.test(cleanWord);
     const systemInstruction = replyZh
-      ? '你是 ONE AI 权威词典与多语阅读助教（精通英语、阿拉伯语、汉语及古典文献）。请仅返回严格 JSON（不要加 markdown 代码块），包含以下字段：{"word":"原词","lemma":"单词原形/词典形","reading":"发音（阿语完全标音 Tashkeel+拉丁读音 或 国际音标 IPA / 汉语拼音）","partOfSpeech":"词性","root":"词根或词源（无则留空）","meaning":"精准简洁的中文核心释义","usage":"常见搭配与典型用法","contextMeaning":"结合当前句子的确切语境含义","example":"1句自然实用例句及中文翻译","synonyms":["近义词，最多6个"],"antonyms":["反义词，最多4个，没有合适的给空数组不要硬凑"],"wordForms":["词形变化/变位，最多4个"]}。'
-      : 'You are ONE AI multilingual dictionary (Arabic/English/Chinese). Return ONLY strict JSON (no markdown fences): {"word":"...","lemma":"...","reading":"...","partOfSpeech":"...","root":"...","meaning":"...","usage":"...","contextMeaning":"...","example":"...","synonyms":["..."],"antonyms":["..."],"wordForms":["..."]}.';
+      ? '你是 ONE AI 权威词典与多语识字助教（精通汉语、阿拉伯语、英语及古典文献）。请仅返回严格 JSON（不要加 markdown 代码块），包含以下字段：{"word":"原词","lemma":"单词原形/词典形","reading":"发音（汉语带调拼音 / 阿语完全标音+拉丁读音 / 英语IPA）","partOfSpeech":"词性","root":"词根或词源","pinyinWithTone":"汉字带调拼音（非汉语留空）","radical":"汉字偏旁部首（非汉语留空）","strokeCount":0,"simplifiedTraditional":"简繁对照（非汉语留空）","compounds":["常见组词，最多6个，非汉语给空数组"],"vocalizedForm":"阿语完全标音形式（含完整 Tashkeel，非阿语留空）","rootLetters":"阿语三母/四母词根如 ك-ت-ب（非阿语留空）","morphForm":"阿语词型/词法权重如 فَعَلَ·动词（非阿语留空）","meaning":"精准简洁的中文核心释义","usage":"常见搭配与典型用法","contextMeaning":"结合当前句子的确切语境含义","example":"1句自然实用例句及中文翻译","synonyms":["近义词，最多6个"],"antonyms":["反义词，最多4个，没有给空数组"],"wordForms":["词形变化/变位，最多4个"]}。'
+      : 'You are ONE AI multilingual literacy dictionary (Arabic/Chinese/English). Return ONLY strict JSON (no markdown fences): {"word":"...","lemma":"...","reading":"...","partOfSpeech":"...","root":"...","pinyinWithTone":"...","radical":"...","strokeCount":0,"simplifiedTraditional":"...","compounds":["..."],"vocalizedForm":"...","rootLetters":"...","morphForm":"...","meaning":"...","usage":"...","contextMeaning":"...","example":"...","synonyms":["..."],"antonyms":["..."],"wordForms":["..."]}.';
 
     const prompt = [
-      `查询单词：${cleanWord}`,
+      `查询词条：${cleanWord}${isZhWord ? '（汉语字词，请务必给出带调拼音 pinyinWithTone、部首 radical、笔画数 strokeCount、简繁对照与常用组词 compounds）' : isArWord ? '（阿拉伯语词汇，请务必给出完整标音 vocalizedForm、三母词根 rootLetters 与词型 morphForm）' : ''}`,
       bookTitle ? `所在书籍：${String(bookTitle).slice(0, 120)}` : '',
       contextSentence ? `所在上下文：${String(contextSentence).slice(0, 320)}` : '',
     ]
@@ -3517,8 +3496,8 @@ export function registerNoorIslamicLibraryRoutes(
     recordAiLookup(lookupSubjectKey);
 
     try {
-      const raw = await runFastLibraryAiText(req, systemInstruction, prompt, 800, undefined, 'fast');
-      let parsed: Record<string, string> | null = null;
+      const raw = await runFastLibraryAiText(req, systemInstruction, prompt, 850, undefined, 'fast');
+      let parsed: Record<string, any> | null = null;
       try {
         const cleanedRaw = raw.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
         const jsonMatch = cleanedRaw.match(/\{[\s\S]*\}/);
@@ -3529,30 +3508,34 @@ export function registerNoorIslamicLibraryRoutes(
         const p: any = parsed;
         const toStrArr = (v: unknown, cap: number): string[] =>
           Array.isArray(v) ? v.map((x) => String(x || '').trim()).filter(Boolean).slice(0, cap) : [];
-        const zhNorm = (v: unknown) => {
-          const s = String(v || '').trim();
-          return replyZh && s ? normalizeChineseScript(s) : s;
-        };
-        const entryObj = {
-          word: parsed.word || cleanWord,
-          lemma: parsed.lemma || parsed.word || cleanWord,
-          reading: parsed.reading || '',
-          partOfSpeech: zhNorm(parsed.partOfSpeech),
-          root: zhNorm(parsed.root),
-          meaning: zhNorm(parsed.meaning),
-          usage: zhNorm(parsed.usage),
-          contextMeaning: zhNorm(parsed.contextMeaning),
-          example: zhNorm(parsed.example),
-          synonyms: toStrArr(p.synonyms, 6),
-          antonyms: toStrArr(p.antonyms, 4),
-          wordForms: toStrArr(p.wordForms, 5),
-        };
-        if (aiWordLookupHotCache.size >= AI_WORD_HOT_CACHE_LIMIT) {
-          const oldestKey = aiWordLookupHotCache.keys().next().value;
-          if (oldestKey) aiWordLookupHotCache.delete(oldestKey);
-        }
-        aiWordLookupHotCache.set(aiHotKey, entryObj);
-        return res.json({ success: true, entry: entryObj });
+        const strokeNum = typeof p.strokeCount === 'number' && Number.isFinite(p.strokeCount) && p.strokeCount > 0
+          ? Math.round(p.strokeCount)
+          : undefined;
+        return res.json({
+          success: true,
+          entry: {
+            word: parsed.word || cleanWord,
+            lemma: parsed.lemma || parsed.word || cleanWord,
+            reading: parsed.reading || '',
+            partOfSpeech: parsed.partOfSpeech || '',
+            root: parsed.root || '',
+            pinyinWithTone: typeof p.pinyinWithTone === 'string' && p.pinyinWithTone.trim() ? p.pinyinWithTone.trim() : undefined,
+            radical: typeof p.radical === 'string' && p.radical.trim() ? p.radical.trim() : undefined,
+            strokeCount: strokeNum,
+            simplifiedTraditional: typeof p.simplifiedTraditional === 'string' && p.simplifiedTraditional.trim() ? p.simplifiedTraditional.trim() : undefined,
+            compounds: toStrArr(p.compounds, 6),
+            vocalizedForm: typeof p.vocalizedForm === 'string' && p.vocalizedForm.trim() ? p.vocalizedForm.trim() : undefined,
+            rootLetters: typeof p.rootLetters === 'string' && p.rootLetters.trim() ? p.rootLetters.trim() : undefined,
+            morphForm: typeof p.morphForm === 'string' && p.morphForm.trim() ? p.morphForm.trim() : undefined,
+            meaning: parsed.meaning || '',
+            usage: parsed.usage || '',
+            contextMeaning: parsed.contextMeaning || '',
+            example: parsed.example || '',
+            synonyms: toStrArr(p.synonyms, 6),
+            antonyms: toStrArr(p.antonyms, 4),
+            wordForms: toStrArr(p.wordForms, 5),
+          },
+        });
       }
 
       return res.json({
@@ -3577,7 +3560,7 @@ export function registerNoorIslamicLibraryRoutes(
     }
   });
 
-  // 7b. Ultra-Fast Single-Call Page Vocabulary Batch Prewarm (1 次请求预热本页最多 20 个生词 -> 点词 0ms 瞬开)
+  // 7b. Ultra-Fast Single-Call Page Vocabulary Batch Prewarm (1 次请求预热本页最多 12 个生词 -> 点词 0ms 瞬开)
   // 2026-12-11 Item 7：对游客开放（无需登录）。纯词典批量预热，不走 AI，不限。
   app.post('/api/library/ai/lookup-batch', async (req: Request, res: Response) => {
     optionalLibrarySessionUser(req);
@@ -3588,7 +3571,7 @@ export function registerNoorIslamicLibraryRoutes(
     const cleanWords = words
       .map((w) => (typeof w === 'string' ? w.trim().slice(0, 64) : ''))
       .filter((w) => w.length >= 2)
-      .slice(0, 20);
+      .slice(0, 12);
     if (cleanWords.length === 0) {
       return res.json({ success: true, entries: {} });
     }
@@ -3604,84 +3587,6 @@ export function registerNoorIslamicLibraryRoutes(
       return res.json({ success: true, entries });
     } catch {
       return res.json({ success: true, entries: {} });
-    }
-  });
-
-  // 7c. Lightweight Contextual Meaning Upgrade (~350-650ms) for 0ms Offline / Batch-Prewarmed Cards
-  app.post('/api/library/ai/lookup-context', async (req: Request, res: Response) => {
-    optionalLibrarySessionUser(req);
-    const { word, contextSentence, bookTitle, lang } = req.body || {};
-    const cleanWord = typeof word === 'string' ? word.trim().slice(0, 80) : '';
-    const cleanCtx = typeof contextSentence === 'string' ? contextSentence.trim().slice(0, 320) : '';
-    if (!cleanWord || !cleanCtx) {
-      return res.json({ success: true, contextMeaning: '' });
-    }
-    try {
-      const contextMeaning = await lookupContextMeaningFast({
-        word: cleanWord,
-        contextSentence: cleanCtx,
-        bookTitle: typeof bookTitle === 'string' ? bookTitle.slice(0, 100) : undefined,
-        lang: typeof lang === 'string' ? lang : 'zh',
-      });
-      return res.json({ success: true, contextMeaning });
-    } catch {
-      return res.json({ success: true, contextMeaning: '' });
-    }
-  });
-
-  // 7d. SSE Streaming Fast Sentence Translation (Long-Press / Drag-Select Popover)
-  app.post('/api/library/ai/translate-sentence-stream', async (req: Request, res: Response) => {
-    if (!requireLibraryAiGuest(req, res)) return;
-    const { text, bookTitle, targetLang } = req.body || {};
-    const cleanText = typeof text === 'string' ? text.trim().slice(0, 1500) : '';
-    if (!cleanText || cleanText.length < 2) {
-      return res.status(400).json({ success: false, error: '请选择需要翻译的句子。' });
-    }
-
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders?.();
-
-    const sendEvent = (payload: Record<string, unknown>) => {
-      if (!res.writableEnded) {
-        res.write(`data: ${JSON.stringify(payload)}\n\n`);
-      }
-    };
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 18_000);
-    const onClose = () => {
-      if (!res.writableEnded) controller.abort();
-    };
-    res.once('close', onClose);
-
-    try {
-      const outcome = await streamFastSentenceTranslation({
-        text: cleanText,
-        bookTitle: typeof bookTitle === 'string' ? bookTitle.slice(0, 100) : undefined,
-        targetLang: typeof targetLang === 'string' ? targetLang : 'zh',
-        signal: controller.signal,
-        onDelta: (delta) => {
-          if (delta) sendEvent({ delta });
-        },
-      });
-      if (!controller.signal.aborted) {
-        if (outcome.text) {
-          sendEvent({ done: true, cached: outcome.cached, text: outcome.text });
-        } else {
-          sendEvent({ error: '极速译句暂时不可用，请重试。' });
-        }
-      }
-    } catch {
-      if (!controller.signal.aborted) {
-        sendEvent({ error: '极速译句暂时不可用，请重试。' });
-      }
-    } finally {
-      clearTimeout(timer);
-      res.off('close', onClose);
-      if (!res.writableEnded) res.end();
     }
   });
 
@@ -3894,82 +3799,83 @@ export function registerNoorIslamicLibraryRoutes(
         bookId,
         pageNumber,
         pdfUrl,
-        timeoutMs: 7_000,
+        timeoutMs: 8_000,
       });
 
-      // 0ms 并行起跑：不再空等 450ms！直连低延迟视觉引擎与本地 Tesseract 同时竞速
+      // Give Tesseract a tiny 450ms head start; if it doesn't return instantly, start Vision OCR in parallel!
+      const fastTess = await Promise.race([
+        tessPromise,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 450)),
+      ]);
+      if (fastTess?.gatePassed) {
+        setOcrCache(cacheKey, fastTess.text);
+        console.info(`[OCR] ocr-page done source=tesseract-fast page=${String(pageNumber ?? '')}`);
+        return { text: fastTess.text };
+      }
+
       const visionPromise = (async (): Promise<{ ok: boolean; text?: string; error?: string }> => {
-        const fastRes = await runFastVisionOcrStage1({
-          imageBase64: resolvedImage,
-          systemInstruction: buildOcrSystemPrompt(effectiveLanguage),
-          prompt,
-          signal: visionController.signal,
-        });
-        const fastClean = cleanOcrPageText(fastRes.text || '', effectiveLanguage);
-        if (fastRes.ok && fastClean && !isBogusOcrText(fastClean)) {
-          return { ok: true, text: fastClean };
-        }
-        if (visionController.signal.aborted) return { ok: false };
-        // Fallback to unified router if primary fast lane unavailable
-        try {
-          const result = await runUnifiedAiTurn({
-            prompt,
-            systemInstruction: buildOcrSystemPrompt(effectiveLanguage),
-            imageBase64: resolvedImage,
-            maxTokens: 1600,
-            temperature: 0,
-            speed: 'fast',
-            mode: 'library-ocr',
-            subjectKey: libraryAiSubjectKey(req),
-            signal: visionController.signal,
-          });
-          const clean = cleanOcrPageText(result.content || '', effectiveLanguage);
-          if (result.success && clean && !isBogusOcrText(clean)) {
+        let lastError: any = null;
+        const attemptTimeoutsMs = [14_000, 32_000];
+        for (let attempt = 0; attempt < attemptTimeoutsMs.length; attempt++) {
+          if (visionController.signal.aborted) return { ok: false };
+          if (attempt > 0) await new Promise((r) => setTimeout(r, 700));
+          const attemptCtrl = new AbortController();
+          const onParentAbort = () => attemptCtrl.abort();
+          visionController.signal.addEventListener('abort', onParentAbort, { once: true });
+          const timer = setTimeout(() => attemptCtrl.abort(), attemptTimeoutsMs[attempt]);
+          try {
+            const result = await runUnifiedAiTurn({
+              prompt,
+              systemInstruction: buildOcrSystemPrompt(effectiveLanguage),
+              imageBase64: resolvedImage,
+              maxTokens: 1600,
+              temperature: 0,
+              speed: 'fast',
+              mode: 'library-ocr',
+              subjectKey: libraryAiSubjectKey(req),
+              signal: attemptCtrl.signal,
+            });
+            const clean = cleanOcrPageText(result.content || '', effectiveLanguage);
+            if (!result.success || !clean || isBogusOcrText(clean)) {
+              throw new Error(result.errorMessage || 'OCR 识别暂时不可用。');
+            }
             return { ok: true, text: clean };
+          } catch (err: any) {
+            lastError = err;
+          } finally {
+            clearTimeout(timer);
+            visionController.signal.removeEventListener('abort', onParentAbort);
           }
-          return { ok: false, error: result.errorMessage || 'OCR 识别暂时不可用。' };
-        } catch (err: any) {
-          return { ok: false, error: err?.message || 'OCR 识别暂时不可用。' };
         }
+        return { ok: false, error: lastError?.message || 'OCR 识别暂时不可用。' };
       })();
 
+      // Race Tesseract (if passing confidence gate) vs Vision OCR
       const winner = await Promise.race([
         tessPromise.then((t) => (t?.gatePassed ? { source: 'tesseract' as const, text: t.text } : null)),
         visionPromise.then((v) => (v.ok && v.text ? { source: 'vision' as const, text: v.text } : null)),
       ]);
 
-      const persistAndBackgroundRefine = (draft: string, source: string) => {
-        setOcrCache(cacheKey, draft);
-        setOcrDiskCache(fileHash || bookId, pageNumber, draft);
-        triggerAdjacentPreOcr({ pdfUrl, bookId, fileHash, pageNumber, language: effectiveLanguage });
-        console.info(`[OCR] ocr-page done source=${source} page=${String(pageNumber ?? '')}`);
-        // Silent Stage-2 background refinement updates cache for future opens
-        void refineOcrTextStage2({
-          draftText: draft,
-          language: effectiveLanguage,
-          bookTitle: typeof bookTitle === 'string' ? bookTitle : undefined,
-        }).then((refined) => {
-          const cleanRefined = refined ? cleanOcrPageText(refined, effectiveLanguage) : '';
-          if (cleanRefined && !isBogusOcrText(cleanRefined)) {
-            setOcrCache(cacheKey, cleanRefined);
-            setOcrDiskCache(fileHash || bookId, pageNumber, cleanRefined, 'dual-stage-refined');
-          }
-        });
-      };
-
       if (winner?.text) {
         if (winner.source === 'tesseract') visionController.abort();
-        persistAndBackgroundRefine(winner.text, winner.source);
+        setOcrCache(cacheKey, winner.text);
+        setOcrDiskCache(fileHash || bookId, pageNumber, winner.text);
+        triggerAdjacentPreOcr({ pdfUrl, bookId, fileHash, pageNumber, language: effectiveLanguage });
+        console.info(`[OCR] ocr-page done source=${winner.source} page=${String(pageNumber ?? '')}`);
         return { text: winner.text };
       }
 
+      // First settled lane missed — wait for the other lane
       const [tessFinal, visionFinal] = await Promise.all([tessPromise, visionPromise]);
       if (tessFinal?.gatePassed) {
-        persistAndBackgroundRefine(tessFinal.text, 'tesseract-second');
+        setOcrCache(cacheKey, tessFinal.text);
         return { text: tessFinal.text };
       }
       if (visionFinal.ok && visionFinal.text) {
-        persistAndBackgroundRefine(visionFinal.text, 'vision-second');
+        setOcrCache(cacheKey, visionFinal.text);
+        setOcrDiskCache(fileHash || bookId, pageNumber, visionFinal.text);
+        triggerAdjacentPreOcr({ pdfUrl, bookId, fileHash, pageNumber, language: effectiveLanguage });
+        console.info(`[OCR] ocr-page done source=vision-second page=${String(pageNumber ?? '')}`);
         return { text: visionFinal.text };
       }
       if (tessFinal && tessFinal.wordCount >= 35 && tessFinal.text.length >= 160 && !isBogusOcrText(tessFinal.text)) {
@@ -4072,9 +3978,10 @@ export function registerNoorIslamicLibraryRoutes(
       return;
     }
 
-    // 0ms 零空等双阶段起跑（彻底消除旧 1.2s 串行死等！）：
-    // Stage 1: 直连低延迟视觉流式接口与 VPS Tesseract 0ms 同时竞速，首段文字亚秒级上屏即可点词；
-    // Stage 2: 首屏出字完成立刻触发静默精校（修复古典阿语形近字/断行/标音）并落盘持久化。
+    // 并行竞速（不再串行干等 25s！）：
+    // 先启动本地 Tesseract（8s 超时），给它 1.2s 零成本抢跑窗口；
+    // 若 1.2s 内未出结果，立即并行启动流式视觉 OCR，首段文字 <1s 上屏；
+    // 若 Tesseract 在流式视觉首字输出前达标完成，立刻秒回整页并中止视觉请求。
     const tessPromise = tryTesseractOcrPage({
       language: effectiveLanguage,
       resolvedImage,
@@ -4082,11 +3989,23 @@ export function registerNoorIslamicLibraryRoutes(
       bookId,
       pageNumber,
       pdfUrl,
-      timeoutMs: 7_000,
+      timeoutMs: 8_000,
     });
 
+    const earlyTess = await Promise.race([
+      tessPromise,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
+    ]);
+    if (earlyTess?.gatePassed) {
+      setOcrCache(cacheKey, earlyTess.text);
+      console.info(`[OCR] ocr-page-stream done source=tesseract-fast page=${String(pageNumber ?? '')}`);
+      sendEvent({ done: true, text: earlyTess.text });
+      res.end();
+      return;
+    }
+
     const controller = new AbortController();
-    const timeoutTimer = setTimeout(() => controller.abort(), 45_000);
+    const timeoutTimer = setTimeout(() => controller.abort(), 55_000);
     const onClose = () => {
       if (!res.writableEnded) controller.abort();
     };
@@ -4096,69 +4015,25 @@ export function registerNoorIslamicLibraryRoutes(
     let sentAnyDelta = false;
     let finishedByTess = false;
 
-    const finishWithStage2Refine = async (draftClean: string, sourceTag: string) => {
-      setOcrCache(cacheKey, draftClean);
-      setOcrDiskCache(fileHash || bookId, pageNumber, draftClean);
-      triggerAdjacentPreOcr({ pdfUrl, bookId, fileHash, pageNumber, language: effectiveLanguage });
-      // Stage 1 立即交付可阅读/可点词文本，前端零阻塞解锁
-      sendEvent({ stage: 'draft', refining: true, text: draftClean });
-
-      // Stage 2 后台静默精校（保留滚动焦点，精校完推送最终版并写磁盘缓存）
-      let finalClean = draftClean;
-      if (!controller.signal.aborted && draftClean.length >= 50) {
-        const refinedRaw = await refineOcrTextStage2({
-          draftText: draftClean,
-          language: effectiveLanguage,
-          bookTitle: typeof bookTitle === 'string' ? bookTitle : undefined,
-          signal: controller.signal,
-        });
-        const refinedClean = refinedRaw ? cleanOcrPageText(refinedRaw, effectiveLanguage) : '';
-        if (refinedClean && !isBogusOcrText(refinedClean)) {
-          finalClean = refinedClean;
-          setOcrCache(cacheKey, finalClean);
-          setOcrDiskCache(fileHash || bookId, pageNumber, finalClean, 'dual-stage-refined');
-        }
-      }
-      console.info(`[OCR] ocr-page-stream done source=${sourceTag} page=${String(pageNumber ?? '')}`);
-      if (!controller.signal.aborted) {
-        sendEvent({ done: true, stage: 'refined', text: finalClean });
-      }
-    };
-
-    // If VPS Tesseract finishes cleanly BEFORE Vision emits any delta, deliver immediately and abort Vision
+    // If Tesseract finishes cleanly BEFORE Vision emits any delta, deliver immediately and abort Vision!
     void tessPromise.then((t) => {
       if (t?.gatePassed && !sentAnyDelta && !controller.signal.aborted && !res.writableEnded) {
         finishedByTess = true;
         setOcrCache(cacheKey, t.text);
         console.info(`[OCR] ocr-page-stream done source=tesseract-race page=${String(pageNumber ?? '')}`);
-        sendEvent({ done: true, stage: 'refined', text: t.text });
+        sendEvent({ done: true, text: t.text });
         controller.abort();
       }
     });
 
     try {
-      // Primary 0ms Stage-1 Streaming Vision OCR (Interactions API, thinking_level: minimal)
-      const primaryStream = await streamFastVisionOcrStage1({
-        imageBase64: resolvedImage,
-        systemInstruction: buildOcrSystemPrompt(effectiveLanguage),
-        prompt,
-        signal: controller.signal,
-        onDelta: (delta) => {
-          if (delta && !finishedByTess) {
-            sentAnyDelta = true;
-            sendEvent({ delta, stage: 'draft' });
-          }
-        },
-      });
-      if (finishedByTess) return;
-      const primaryClean = cleanOcrPageText(primaryStream.text || '', effectiveLanguage);
-      if (primaryStream.ok && primaryClean && !isBogusOcrText(primaryClean)) {
-        await finishWithStage2Refine(primaryClean, 'vision-dual-stage');
-        return;
-      }
-
-      // Secondary Fallback: unified router if primary fast stream did not yield text
-      if (!controller.signal.aborted && !finishedByTess) {
+      let lastErrorMessage = '';
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (finishedByTess || controller.signal.aborted) break;
+        if (attempt > 0) {
+          if (sentAnyDelta || controller.signal.aborted) break;
+          await new Promise((r) => setTimeout(r, 700));
+        }
         try {
           const result = await runUnifiedAiTurn({
             prompt,
@@ -4173,25 +4048,31 @@ export function registerNoorIslamicLibraryRoutes(
             onDelta: (delta) => {
               if (delta && !finishedByTess) {
                 sentAnyDelta = true;
-                sendEvent({ delta, stage: 'draft' });
+                sendEvent({ delta });
               }
             },
           });
           if (finishedByTess) return;
           const clean = cleanOcrPageText(result.content || '', effectiveLanguage);
           if (result.success && clean && !isBogusOcrText(clean)) {
-            await finishWithStage2Refine(clean, 'vision-fallback');
+            setOcrCache(cacheKey, clean);
+            setOcrDiskCache(fileHash || bookId, pageNumber, clean);
+            triggerAdjacentPreOcr({ pdfUrl, bookId, fileHash, pageNumber, language: effectiveLanguage });
+            console.info(`[OCR] ocr-page-stream done source=vision page=${String(pageNumber ?? '')} attempt=${attempt}`);
+            sendEvent({ done: true, text: clean });
             return;
           }
+          lastErrorMessage = 'OCR 识别暂时不可用。';
         } catch {
-          if (controller.signal.aborted || finishedByTess) return;
+          lastErrorMessage = 'OCR 识别暂时不可用。';
+          if (controller.signal.aborted || finishedByTess) break;
         }
       }
-
       if (finishedByTess) return;
+      // 视觉链全挂：若 Tesseract 有成段识别文字就立即兜底交付
       const tessSettled = await Promise.race([
         tessPromise,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
       ]);
       if (
         !controller.signal.aborted &&
@@ -4202,12 +4083,12 @@ export function registerNoorIslamicLibraryRoutes(
       ) {
         setOcrCache(cacheKey, tessSettled.text);
         console.info(`[OCR] ocr-page-stream done source=tesseract-fallback page=${String(pageNumber ?? '')}`);
-        sendEvent({ done: true, stage: 'refined', text: tessSettled.text });
+        sendEvent({ done: true, text: tessSettled.text });
         return;
       }
       if (!controller.signal.aborted) {
         console.info(`[OCR] ocr-page-stream failed page=${String(pageNumber ?? '')}`);
-        sendEvent({ error: 'OCR 识别暂时不可用，请点击重试。' });
+        sendEvent({ error: lastErrorMessage || 'OCR 识别暂时不可用。' });
       }
     } finally {
       clearTimeout(timeoutTimer);
@@ -4343,65 +4224,6 @@ export function registerNoorIslamicLibraryRoutes(
       });
     } catch (err: any) {
       return res.status(503).json({ success: false, error: '段落精确翻译暂时不可用。' });
-    }
-  });
-
-  // 9c. Dual-Layer AI Fact-Check (Book-Internal Evidence + Live Google Search Grounding)
-  const factCheckCache = new Map<string, { result: Awaited<ReturnType<typeof runLibraryFactCheck>>; at: number }>();
-  app.post('/api/library/ai/fact-check', async (req: Request, res: Response) => {
-    if (!requireLibraryAiGuest(req, res)) return;
-    const {
-      passage,
-      selectedText,
-      context,
-      contextText,
-      bookTitle,
-      author,
-      chapterTitle,
-      pageNumber,
-      question,
-      lang = 'zh',
-    } = req.body || {};
-
-    const cleanPassage = String(passage || selectedText || '').trim().slice(0, 2600);
-    if (!cleanPassage) {
-      return res.status(400).json({ success: false, error: '请先选中需要查证的原文内容。' });
-    }
-    const cleanContext = String(context || contextText || '').trim().slice(0, 2200);
-    const resolvedLang: 'zh' | 'en' | 'ar' = lang === 'en' ? 'en' : lang === 'ar' ? 'ar' : 'zh';
-    const cleanQuestion = typeof question === 'string' ? question.trim().slice(0, 400) : '';
-    const cacheKey = crypto
-      .createHash('sha1')
-      .update(`${resolvedLang}|${String(bookTitle || '').slice(0, 80)}|${cleanPassage.slice(0, 500)}|${cleanQuestion}`)
-      .digest('hex');
-
-    const cached = factCheckCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < 30 * 60 * 1000) {
-      return res.json({ success: true, cached: true, result: cached.result });
-    }
-
-    try {
-      const result = await runLibraryFactCheck({
-        passage: cleanPassage,
-        context: cleanContext || undefined,
-        bookTitle: typeof bookTitle === 'string' ? bookTitle : undefined,
-        author: typeof author === 'string' ? author : undefined,
-        chapterTitle: typeof chapterTitle === 'string' ? chapterTitle : undefined,
-        pageNumber: typeof pageNumber === 'number' ? pageNumber : Number(pageNumber) || undefined,
-        question: cleanQuestion || undefined,
-        lang: resolvedLang,
-        subjectKey: libraryAiSubjectKey(req),
-      });
-      if (result.summary) {
-        if (factCheckCache.size >= 160) {
-          const oldestKey = factCheckCache.keys().next().value;
-          if (oldestKey) factCheckCache.delete(oldestKey);
-        }
-        factCheckCache.set(cacheKey, { result, at: Date.now() });
-      }
-      return res.json({ success: true, cached: false, result });
-    } catch {
-      return res.status(503).json({ success: false, error: 'AI 查证服务暂时繁忙，请稍后重试。' });
     }
   });
 
@@ -5403,5 +5225,128 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({ success: false, error: 'AI 搜索解析暂时不可用。' });
     }
+  });
+
+  // 15. Camera / Photo Book-Page Recognition & Book Identification (拍照识页 + 识别书中文字/标题以全网搜书)
+  app.post('/api/library/ai/recognize-page', async (req: Request, res: Response) => {
+    if (!requireLibraryAiGuest(req, res)) return;
+    const { imageBase64, languageHint } = req.body || {};
+    if (typeof imageBase64 !== 'string' || imageBase64.trim().length < 80) {
+      return res.status(400).json({ success: false, error: '请先拍摄或上传清晰的书页图片。' });
+    }
+
+    const trimmed = imageBase64.trim();
+    const dataUrlMatch = trimmed.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+    const mimeType = dataUrlMatch ? dataUrlMatch[1].toLowerCase().replace('image/jpg', 'image/jpeg') : 'image/jpeg';
+    const rawBase64 = (dataUrlMatch ? dataUrlMatch[2] : trimmed).replace(/\s+/g, '');
+
+    if (!/^[A-Za-z0-9+/=]+$/.test(rawBase64)) {
+      return res.status(400).json({ success: false, error: '图片编码格式无效，请重新选择图片。' });
+    }
+    const approxBytes = Math.floor((rawBase64.length * 3) / 4);
+    if (approxBytes > 6 * 1024 * 1024 || approxBytes < 64) {
+      return res.status(413).json({ success: false, error: '图片大小请控制在 6 MB 以内。' });
+    }
+
+    const buildTokens = (text: string): string[] => {
+      const matches = text.match(/[\u4E00-\u9FFF\u3400-\u4DBF]|[\u0600-\u06FF\u064B-\u065F\u0670]+|[A-Za-z0-9'’-]{2,}/g);
+      return Array.from(new Set(matches || [])).slice(0, 120);
+    };
+
+    const hintStr = typeof languageHint === 'string' && languageHint.trim() ? languageHint.trim().slice(0, 32) : 'auto';
+    const ai = getGeminiClient();
+    if (ai) {
+      try {
+        const interaction = await ai.interactions.create({
+          model: 'gemini-4-hydrogen',
+          input: [
+            {
+              type: 'image',
+              mime_type: mimeType,
+              data: rawBase64,
+            },
+            {
+              type: 'text',
+              text: `请高精度逐行识别这张书页/封面照片中的所有可见正文、页眉书名、章节名与作者信息（语言提示：${hintStr}）。保持原有自然分段；若页面或封面可见书名/作者，请准确提取 inferredTitle 与 inferredAuthor。`,
+            },
+          ],
+          system_instruction:
+            '你是图书馆高清书页 OCR 与文献编目识别引擎。精确转录图片中全部真实文字，不编造不存在的内容；若有竖排或从右到左排版（古籍繁体/阿拉伯语），按正常阅读顺序输出。仅返回严格 JSON。',
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                plainText: { type: 'string' },
+                lines: { type: 'array', items: { type: 'string' } },
+                language: { type: 'string' },
+                inferredTitle: { type: 'string' },
+                inferredAuthor: { type: 'string' },
+              },
+              required: ['plainText', 'lines', 'language'],
+            },
+          },
+        });
+
+        const rawJson = interaction.output_text?.trim() || '';
+        if (rawJson) {
+          const parsed = JSON.parse(rawJson.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, ''));
+          const plainText = typeof parsed?.plainText === 'string' ? parsed.plainText.trim() : '';
+          if (plainText.length >= 2) {
+            const lines = Array.isArray(parsed?.lines)
+              ? parsed.lines.map((l: unknown) => String(l || '').trim()).filter(Boolean)
+              : plainText.split(/\r?\n/).map((l: string) => l.trim()).filter(Boolean);
+            return res.json({
+              success: true,
+              plainText,
+              lines,
+              tokens: buildTokens(plainText),
+              language: typeof parsed?.language === 'string' ? parsed.language.trim() : hintStr,
+              inferredTitle: typeof parsed?.inferredTitle === 'string' ? parsed.inferredTitle.trim() : '',
+              inferredAuthor: typeof parsed?.inferredAuthor === 'string' ? parsed.inferredAuthor.trim() : '',
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('Gemini page recognition fell back to Tesseract:', err instanceof Error ? err.message : err);
+      }
+    }
+
+    // Server Tesseract fallback when Gemini is unavailable or fails
+    if (tesseractOcrEnabled()) {
+      try {
+        const cfg = remoteContainerConfig();
+        if (cfg.configured) {
+          const tessResult = await ocrPageViaTesseract({
+            imageBase64: `data:${mimeType};base64,${rawBase64}`,
+            lang: hintStr.startsWith('ar') ? 'ara+eng' : 'eng',
+            vpsAgentUrl: cfg.url,
+            secret: cfg.secret,
+          });
+          if (tessResult && tesseractGatePasses(tessResult)) {
+            const clean = tessResult.text.trim();
+            const lines = clean.split(/\r?\n/).map((l: string) => l.trim()).filter(Boolean);
+            return res.json({
+              success: true,
+              plainText: clean,
+              lines,
+              tokens: buildTokens(clean),
+              language: /[\u0600-\u06FF]/.test(clean) ? 'ar' : /[\u4E00-\u9FFF]/.test(clean) ? 'zh' : 'en',
+              inferredTitle: lines[0]?.slice(0, 80) || '',
+              inferredAuthor: '',
+            });
+          }
+        }
+      } catch {
+        // Fall through cleanly
+      }
+    }
+
+    return res.status(503).json({
+      success: false,
+      error: '书页识别服务暂时繁忙，请稍后重试或改用清晰图片。',
+    });
   });
 }

@@ -317,7 +317,7 @@ export const SolarSystemDirectory: React.FC<SolarSystemDirectoryProps> = ({ onSe
                 type="button"
                 onClick={() => setActivePlanetId(body.id)}
                 aria-label={`${body.chineseName} ${ecosystem ? ecosystem.titleZh : ''}`}
-                className="group rounded-lg border p-4 text-left transition-all"
+                className="group rounded-2xl border p-4 text-left transition-all"
                 style={
                   isCurrent
                     ? { borderColor: 'rgba(127,212,255,0.35)', background: 'rgba(127,212,255,0.08)', boxShadow: '0 8px 24px rgba(0,0,0,0.18)' }

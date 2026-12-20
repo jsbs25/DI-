@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronRight, Clapperboard, Loader2, Cpu, Star, Tv } from 'lucide-react';
+import { ChevronRight, Clapperboard, Loader2, Sparkles, Star, Tv } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 
 export interface MediaQuickSuggestItem {
@@ -211,11 +211,11 @@ export const MediaQuickSuggestPopover: React.FC<PopoverProps> = ({
     <div
       role="listbox"
       aria-label={isZh ? '实时影视推荐结果' : 'Live movie & TV matches'}
-      className="i2-card-elevated i2-fade-in absolute left-0 right-0 top-[calc(100%+8px)] z-50 overflow-hidden rounded-xl border border-[var(--i2-border-strong)]"
+      className="i2-card-elevated i2-fade-in absolute left-0 right-0 top-[calc(100%+8px)] z-50 overflow-hidden rounded-[20px] border border-[var(--i2-border-strong)] shadow-2xl backdrop-blur-xl"
     >
       <div className="flex items-center justify-between border-b border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3.5 py-2 text-[11px] font-medium text-[var(--i2-text-secondary)]">
         <span className="inline-flex items-center gap-1.5">
-          <Cpu className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
+          <Sparkles className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
           <span>{isZh ? 'TMDB 实时匹配（前 3 条）' : 'TMDB Live Matches (Top 3)'}</span>
         </span>
         {loading && <Loader2 className="h-3 w-3 animate-spin text-[var(--i2-brand)]" />}

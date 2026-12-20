@@ -102,9 +102,9 @@ export const BrowserPrivacyPanel: React.FC<BrowserPrivacyPanelProps> = ({ counts
     .filter((key): key is Category => key !== 'localData' && Object.prototype.hasOwnProperty.call(result?.results, key));
 
   return (
-    <div className="fixed inset-0 z-[100] flex justify-end bg-[rgba(20,17,12,0.55)]" role="dialog" aria-modal="true" aria-label="隐私与清除浏览数据" data-browser-privacy-panel>
+    <div className="fixed inset-0 z-[100] flex justify-end bg-[rgba(20,17,12,0.55)] backdrop-blur-md" role="dialog" aria-modal="true" aria-label="隐私与清除浏览数据" data-browser-privacy-panel>
       <button type="button" aria-label="关闭隐私面板背景" onClick={onClose} disabled={pending} className="absolute inset-0 cursor-default disabled:cursor-wait" />
-      <section className="relative z-[1] flex h-full w-full max-w-2xl flex-col border-l border-[var(--i2-border)] i2-glass-strong">
+      <section className="relative z-[1] flex h-full w-full max-w-2xl flex-col border-l border-[var(--i2-border)] i2-glass-strong shadow-[var(--i2-shadow-lg)]">
         <header className="flex items-start justify-between gap-4 border-b border-[var(--i2-border)] px-5 py-5 sm:px-7 bg-[var(--i2-fill-secondary)]">
           <div>
             <div className="flex items-center gap-2 text-[var(--i2-brand)]">
@@ -178,7 +178,7 @@ export const BrowserPrivacyPanel: React.FC<BrowserPrivacyPanelProps> = ({ counts
               </section>
             </>
           ) : (
-            <section role="alertdialog" aria-modal="true" aria-label="确认清除浏览数据" data-browser-privacy-confirmation className="rounded-lg border border-rose-300/20 bg-rose-950/20 p-5">
+            <section role="alertdialog" aria-modal="true" aria-label="确认清除浏览数据" data-browser-privacy-confirmation className="rounded-2xl border border-rose-300/20 bg-rose-950/20 p-5">
               <h3 className="text-base font-semibold text-[var(--i2-text)]">确认清除所选数据？</h3>
               <p className="mt-2 text-xs leading-relaxed text-[var(--i2-text-secondary)]">将清除以下项目。{TIME_RANGE_LABELS[timeRange]}仅应用于浏览历史和下载历史记录；其他选中类别按其完整范围清除。</p>
               <ul className="mt-3 space-y-2">

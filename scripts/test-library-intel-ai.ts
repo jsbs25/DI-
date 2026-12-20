@@ -523,13 +523,7 @@ async function main(): Promise<void> {
     const base = `http://127.0.0.1:${addr.port}`;
     try {
       const noAuth = await fetch(`${base}/api/library-intel/documents`);
-      const guestList = (await noAuth.json()) as { documents?: Array<{ id: string }> };
-      check('游客可读取公开/共享文档清单', noAuth.status === 200);
-      check(
-        '游客清单不泄露私密书，只包含共享书',
-        !guestList.documents?.some((d) => d.id === book1.docId) &&
-          Boolean(guestList.documents?.some((d) => d.id === book3.docId)),
-      );
+      check('未登录 → 401', noAuth.status === 401);
       const bGetDoc = await fetch(`${base}/api/library-intel/documents/${book1.docId}`, {
         headers: { 'x-test-user': userB },
       });

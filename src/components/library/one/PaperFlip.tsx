@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * PaperFlip (2026-12-14 New-Book Spine-Fulcrum WebGL 3D Conical Page-Curl Engine):
@@ -21,8 +21,6 @@ export interface PaperFlipState {
   snapshotCanvas?: HTMLCanvasElement | null;
   /** Optional normalized Y (0=top .. 1=bottom) where the user started/dragged the curl */
   cornerRelY?: number;
-  /** Dynamic diagonal curl-axis angle derived from the user's pointer vector (radians). */
-  dragAngle?: number;
   /** Safe cloned DOM element fallback when WebGL is unavailable */
   snapshotNode?: HTMLElement | null;
   snapshotMaxWidth?: number;
@@ -34,16 +32,6 @@ export interface PaperFlipState {
   snapshot?: React.ReactNode | null;
   /** Interactive drag mode: controlled externally by progressRef until released */
   interactive?: boolean;
-  /** 'curl' = conical WebGL curl; 'cover' = Cover Reveal slide (outgoing sheet slides away). */
-  mode?: 'curl' | 'cover';
-}
-
-export interface ReaderChromeSnapshot {
-  title: string;
-  caption: string;
-  progress: number;
-  dark: boolean;
-  direction?: 'ltr' | 'rtl';
 }
 
 export const PAPER_FLIP_MS = 560;
@@ -52,7 +40,6 @@ const FALLBACK_STRIP_COUNT = 18;
 interface FlipMetrics {
   progress: number;
   cornerRelY: number;
-  dragAngle: number;
   mode: 'idle' | 'dragging' | 'settling';
   targetProgress: number;
   releaseVelocity?: number; // progress units per second
@@ -64,7 +51,6 @@ export function usePaperFlip() {
   const metricsRef = useRef<FlipMetrics>({
     progress: 0,
     cornerRelY: 0.84,
-    dragAngle: 0,
     mode: 'idle',
     targetProgress: 1,
     releaseVelocity: 0,
@@ -74,7 +60,6 @@ export function usePaperFlip() {
     metricsRef.current = {
       progress: 0,
       cornerRelY: typeof f.cornerRelY === 'number' ? f.cornerRelY : 0.84,
-      dragAngle: typeof f.dragAngle === 'number' ? f.dragAngle : 0,
       mode: 'settling',
       targetProgress: 1,
       releaseVelocity: 0,
@@ -87,7 +72,6 @@ export function usePaperFlip() {
       metricsRef.current = {
         progress: Math.min(0.98, Math.max(0.01, initialProgress)),
         cornerRelY: Math.min(0.92, Math.max(0.08, cornerRelY)),
-        dragAngle: typeof f.dragAngle === 'number' ? f.dragAngle : 0,
         mode: 'dragging',
         targetProgress: 1,
         releaseVelocity: 0,
@@ -97,14 +81,11 @@ export function usePaperFlip() {
     [],
   );
 
-  const updateInteractive = useCallback((progress: number, cornerRelY?: number, dragAngle?: number) => {
+  const updateInteractive = useCallback((progress: number, cornerRelY?: number) => {
     if (metricsRef.current.mode !== 'dragging') return;
     metricsRef.current.progress = Math.min(0.99, Math.max(0.01, progress));
     if (typeof cornerRelY === 'number') {
       metricsRef.current.cornerRelY = Math.min(0.92, Math.max(0.08, cornerRelY));
-    }
-    if (typeof dragAngle === 'number') {
-      metricsRef.current.dragAngle = Math.min(0.62, Math.max(-0.62, dragAngle));
     }
   }, []);
 
@@ -140,9 +121,9 @@ export function usePaperFlip() {
  */
 function bookLeafEase(t: number): number {
   const x = Math.min(1, Math.max(0, t));
-  const fastLift = 1 - Math.pow(1 - x, 2.65);
-  const springArc = x < 0.44 ? 2.45 * x * x : 1 - Math.pow(-2 * x + 2, 3.1) / 2;
-  return 0.32 * fastLift + 0.68 * springArc;
+  const fastLift = 1 - Math.pow(1 - x, 2.35);
+  const springArc = x < 0.48 ? 2.15 * x * x : 1 - Math.pow(-2 * x + 2, 2.75) / 2;
+  return 0.36 * fastLift + 0.64 * springArc;
 }
 
 /**
@@ -247,15 +228,13 @@ export function captureStageSnapshotCanvas(
     canvasFilter?: string;
     documentBody?: HTMLElement | null;
     documentOffset?: { left: number; top: number };
-    /** Reader title/footer painted into the same bitmap as the page before it curls. */
-    readerChrome?: ReaderChromeSnapshot;
   },
 ): HTMLCanvasElement | null {
   if (!stageEl || typeof document === 'undefined') return null;
   const stageRect = stageEl.getBoundingClientRect();
   if (stageRect.width < 20 || stageRect.height < 20) return null;
 
-  const dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 600 ? 1.5 : 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(2, Math.round(stageRect.width * dpr));
   canvas.height = Math.max(2, Math.round(stageRect.height * dpr));
@@ -268,74 +247,7 @@ export function captureStageSnapshotCanvas(
   ctx.fillStyle = paperBg || '#FAF6EE';
   ctx.fillRect(0, 0, stageRect.width, stageRect.height);
 
-  const drawReaderChrome = () => {
-    const snapshot = options?.readerChrome;
-    if (!snapshot) return;
-    const header = stageEl.querySelector<HTMLElement>('.one-reader-chrome__top');
-    const titleNode = header?.querySelector<HTMLElement>('.one-reader-chrome__title');
-    const subtitleNode = header?.querySelector<HTMLElement>('.one-reader-chrome__subtitle');
-    const footer = stageEl.querySelector<HTMLElement>('.one-reader-chrome__footer');
-    const captionNode = footer?.querySelector<HTMLElement>('.one-reader-chrome__caption');
-    const progressTrack = footer?.querySelector<HTMLElement>('.one-reader-chrome__progress');
-    const progressFill = footer?.querySelector<HTMLElement>('.one-reader-chrome__progress-fill');
-
-    const paintText = (node: HTMLElement | null | undefined, fallback: string, parent: HTMLElement | null | undefined, direction: 'ltr' | 'rtl') => {
-      if (!node) return;
-      const rect = node.getBoundingClientRect();
-      if (rect.width < 1 || rect.height < 1) return;
-      const style = window.getComputedStyle(node);
-      const parentStyle = parent ? window.getComputedStyle(parent) : null;
-      const ownOpacity = Number.parseFloat(style.opacity || '1');
-      const parentOpacity = Number.parseFloat(parentStyle?.opacity || '1');
-      if (style.display === 'none' || style.visibility === 'hidden' || ownOpacity * parentOpacity < 0.02) return;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, ownOpacity * parentOpacity));
-      ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-      ctx.fillStyle = style.color || (snapshot.dark ? '#E5E5EA' : '#1D1D1F');
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      if ('direction' in ctx) (ctx as CanvasRenderingContext2D).direction = direction;
-      const text = (node.textContent || fallback).replace(/\s+/g, ' ').trim();
-      if (text) {
-        ctx.fillText(
-          text,
-          rect.left - stageRect.left + rect.width / 2,
-          rect.top - stageRect.top + rect.height / 2,
-          Math.max(1, rect.width),
-        );
-      }
-      ctx.restore();
-    };
-
-    const direction = snapshot.direction || 'ltr';
-    paintText(titleNode, snapshot.title, header, direction);
-    paintText(subtitleNode, '', header, direction);
-    paintText(captionNode, snapshot.caption, footer, direction);
-
-    if (progressTrack) {
-      const trackRect = progressTrack.getBoundingClientRect();
-      const trackStyle = window.getComputedStyle(progressTrack);
-      const x = trackRect.left - stageRect.left;
-      const y = trackRect.top - stageRect.top;
-      if (trackRect.width > 0 && trackRect.height > 0) {
-        ctx.save();
-        ctx.fillStyle = trackStyle.backgroundColor || (snapshot.dark ? 'rgba(255,255,255,.16)' : 'rgba(75,72,66,.12)');
-        ctx.fillRect(x, y, trackRect.width, trackRect.height);
-        if (progressFill) {
-          const fillRect = progressFill.getBoundingClientRect();
-          const fillStyle = window.getComputedStyle(progressFill);
-          ctx.fillStyle = fillStyle.backgroundColor || (snapshot.dark ? 'rgba(229,229,234,.72)' : 'rgba(153,112,76,.78)');
-          ctx.fillRect(fillRect.left - stageRect.left, fillRect.top - stageRect.top, fillRect.width, fillRect.height);
-        } else {
-          ctx.fillStyle = snapshot.dark ? 'rgba(229,229,234,.72)' : 'rgba(153,112,76,.78)';
-          ctx.fillRect(x, y, trackRect.width * Math.max(0, Math.min(100, snapshot.progress)) / 100, trackRect.height);
-        }
-        ctx.restore();
-      }
-    }
-  };
-
-  // 1. Direct PDF page canvas composite (then add the shared chrome to the same texture).
+  // 1. Direct PDF page canvas fast composite (pixel-perfect, <0.5ms)
   if (options?.canvases && options.canvases.length > 0) {
     let drewAny = false;
     for (const srcCanvas of options.canvases) {
@@ -361,10 +273,7 @@ export function captureStageSnapshotCanvas(
         drewAny = true;
       } catch {}
     }
-    if (drewAny) {
-      drawReaderChrome();
-      return canvas;
-    }
+    if (drewAny) return canvas;
   }
 
   // 2. DOM prose / same-origin EPUB iframe body snapshot
@@ -440,7 +349,6 @@ export function captureStageSnapshotCanvas(
     cur = walker.nextNode();
   }
 
-  drawReaderChrome();
   return canvas;
 }
 
@@ -468,7 +376,6 @@ uniform float uProgress;
 uniform float uSpread;
 uniform float uHingeLeft;
 uniform float uCornerY;
-uniform float uDragAngle;
 uniform vec3 uPaper;
 uniform vec3 uPaperBack;
 uniform float uIsDark;
@@ -488,15 +395,9 @@ vec2 texFromQ(vec2 Q, float aspect) {
 
 // Signed distance inside sheet bounds [0..sheetW] x [0..1]
 float sheetEdgeDist(vec2 Q, float sheetW) {
-  // Rounded rectangle signed distance: positive inside, negative outside.
-  // This keeps the lower/free corner anti-aliased instead of exposing a square flap.
-  float cornerRadius = min(0.012, max(3.0 / max(1.0, uRes.y), 0.008 * min(sheetW, 1.0)));
-  vec2 center = vec2(sheetW * 0.5, 0.5);
-  vec2 halfSize = center - vec2(cornerRadius);
-  vec2 local = abs(Q - center) - halfSize;
-  float outsideDistance = length(max(local, vec2(0.0)));
-  float insideDistance = min(max(local.x, local.y), 0.0);
-  return cornerRadius - (outsideDistance + insideDistance);
+  float dx = min(Q.x, sheetW - Q.x);
+  float dy = min(Q.y, 1.0 - Q.y);
+  return min(dx, dy);
 }
 
 // Fine cotton/linen paper micro-fiber grain on curled stock
@@ -516,18 +417,15 @@ vec3 sampleBackface(vec2 Q, float aspect) {
   vec3 f3 = texture2D(uFrontTex, clamp(buv + vec2(-d * 0.4, d), 0.001, 0.999)).rgb;
   vec3 f4 = texture2D(uFrontTex, clamp(buv - vec2(-d * 0.4, d), 0.001, 0.999)).rgb;
   vec3 avgFront = (f0 * 2.4 + f1 + f2 + f3 + f4) / 6.4;
-  // Dark paper uses a restrained 18% optical show-through; light/sepia retain the existing 12%.
-  float bleedWeight = uIsDark > 0.5 ? 0.18 : 0.12;
+  float bleedWeight = uIsDark > 0.5 ? 0.14 : 0.21;
   return mix(uPaperBack, avgFront, bleedWeight) + vec3(paperFiberGrain(buv));
 }
 
-// Crisp cut-paper edge bevel + micro-shadow rim so the turning sheet shows authentic cotton stock thickness
+// Subtle cut-paper edge highlight rim so the turning sheet shows real stock thickness
 vec3 applyPaperEdgeRim(vec3 col, float dEdge, float px, float arc) {
-  float rimBand = smoothstep(px * 2.4, 0.0, abs(dEdge)) * step(-px * 0.8, dEdge);
-  float innerBevel = smoothstep(px * 4.2, px * 1.1, dEdge) * (1.0 - smoothstep(px * 1.1, 0.0, dEdge));
-  vec3 rimTint = uIsDark > 0.5 ? vec3(0.026, 0.023, 0.020) : vec3(0.095, 0.084, 0.066);
-  float bevelShade = uIsDark > 0.5 ? 0.04 : 0.055;
-  return col * (1.0 - innerBevel * bevelShade * arc) + rimTint * rimBand * (0.50 + 0.50 * arc);
+  float rimBand = smoothstep(px * 2.2, 0.0, abs(dEdge)) * step(-px * 0.8, dEdge);
+  vec3 rimTint = uIsDark > 0.5 ? vec3(0.055, 0.048, 0.040) : vec3(0.068, 0.058, 0.044);
+  return col + rimTint * rimBand * (0.45 + 0.55 * arc);
 }
 
 // Premultiplied alpha over blend: top over bottom
@@ -563,8 +461,7 @@ void main() {
   float cornerBias = clamp((0.5 - glCornerY) * 2.0, -0.84, 0.84);
   float tiltStart = clamp(cornerBias * 0.54, -0.46, 0.46);
   float pivotCurve = pow(clamp(1.0 - arcP * 1.08, 0.0, 1.0), 1.35);
-  float pointerTilt = clamp(uDragAngle, -0.62, 0.62);
-  float tilt = (tiltStart * 0.52 + pointerTilt * 0.72) * pivotCurve;
+  float tilt = tiltStart * pivotCurve;
   vec2 n = normalize(vec2(1.0, -tilt));
 
   float dMax = max(dot(vec2(sheetW, 0.0), n), dot(vec2(sheetW, 1.0), n));
@@ -584,20 +481,15 @@ void main() {
   float s = dot(q, n) - dFold;
   float spreadSettleAlpha = uSpread > 0.5 ? (1.0 - smoothstep(0.89, 1.0, p)) : 1.0;
 
-  // Dual-zone physical cast shadow: tight dark contact umbra near the roll tangent + wide soft ambient penumbra
+  // Multi-bounce cast drop shadow onto the revealed page underneath
   float dropShadow = 0.0;
   if (s > R) {
     float sd = s - R;
-    if (uIsDark > 0.5) {
-      dropShadow = (0.28 * exp(-sd / (R * 0.75)) + 0.17 * exp(-sd / (R * 2.6)) + 0.08 * exp(-sd / (R * 7.0))) * (0.32 + 0.68 * arc);
-    } else {
-      dropShadow = (0.34 * exp(-sd / (R * 0.62)) + 0.19 * exp(-sd / (R * 2.1)) + 0.08 * exp(-sd / (R * 5.8))) * (0.32 + 0.68 * arc);
-    }
+    dropShadow = (0.36 * exp(-sd / (R * 1.05)) + 0.12 * exp(-sd / (R * 3.6))) * (0.28 + 0.72 * arc);
   } else if (s > 0.0) {
-    dropShadow = (uIsDark > 0.5 ? 0.22 : 0.29) * arc;
+    dropShadow = 0.24 * arc;
   }
-  vec3 shadowTint = uIsDark > 0.5 ? vec3(0.0) : vec3(0.048, 0.034, 0.018);
-  vec4 revealShadow = vec4(shadowTint, clamp(dropShadow * spreadSettleAlpha, 0.0, uIsDark > 0.5 ? 0.42 : 0.54));
+  vec4 revealShadow = vec4(vec3(0.055, 0.038, 0.020), clamp(dropShadow * spreadSettleAlpha, 0.0, 0.46));
 
   // Subtle stacked fore-edge book-block depth lines on the newly revealed outer edge (single-page feel)
   if (s > R && q.x <= sheetW && q.x > sheetW - 0.011 && q.y >= 0.0 && q.y <= 1.0 && arc > 0.04) {
@@ -629,9 +521,7 @@ void main() {
     if (cov1 > 0.001) {
       vec2 fuv = texFromQ(Q1, aspect);
       vec3 frontCol = texture2D(uFrontTex, clamp(fuv, 0.001, 0.999)).rgb;
-      float liftShade = uIsDark > 0.5
-        ? mix(0.88, 0.68, clamp(a1 / (PI * 0.5), 0.0, 1.0))
-        : mix(0.96, 0.72, clamp(a1 / (PI * 0.5), 0.0, 1.0));
+      float liftShade = mix(0.96, 0.72, clamp(a1 / (PI * 0.5), 0.0, 1.0));
       vec3 lit1 = applyPaperEdgeRim(frontCol * liftShade, d1, px, arc);
       botLayer = overPremul(vec4(lit1, cov1 * spreadSettleAlpha), botLayer);
     }
@@ -639,13 +529,10 @@ void main() {
     // Top layer: curved backface rolling over the crest
     if (cov2 > 0.001) {
       vec3 backCol = sampleBackface(Q2, aspect);
-      float crestBroad = pow(clamp(sin(a2), 0.0, 1.0), 1.75);
-      float crestSpec = pow(clamp(sin(a2 - 0.14), 0.0, 1.0), 5.5);
-      float rimShade = smoothstep(PI, 1.78, a2);
-      vec3 crestSheen = uIsDark > 0.5 ? vec3(0.022, 0.021, 0.019) : vec3(0.105, 0.098, 0.085);
-      vec3 specTint = uIsDark > 0.5 ? vec3(0.018, 0.017, 0.016) : vec3(0.072, 0.068, 0.060);
-      float diffuse = uIsDark > 0.5 ? mix(0.24, 0.31, rimShade) : mix(0.82, 1.02, rimShade);
-      vec3 lit2 = backCol * diffuse + (crestSheen * crestBroad + specTint * crestSpec) * (0.45 + 0.55 * arc);
+      float crest = pow(clamp(sin(a2), 0.0, 1.0), 1.85);
+      float rimShade = smoothstep(PI, 1.82, a2);
+      vec3 crestSheen = uIsDark > 0.5 ? vec3(0.055, 0.050, 0.044) : vec3(0.095, 0.088, 0.076);
+      vec3 lit2 = backCol * mix(0.84, 1.01, rimShade) + crestSheen * crest * (0.42 + 0.58 * arc);
       lit2 = applyPaperEdgeRim(lit2, d2, px, arc);
       outCol = overPremul(vec4(lit2, cov2 * spreadSettleAlpha), botLayer);
     } else {
@@ -679,10 +566,9 @@ void main() {
     if (cov3 > 0.001) {
       vec3 backCol = sampleBackface(Q3, aspect);
       // Pocket crease depth right beside fold line + subtle satin paper bounce
-      float crease = 1.0 - (uIsDark > 0.5 ? 0.10 : 0.16) * exp(s / (R * 1.12)) * arc;
-      float bowSheen = 0.022 * exp(-abs(s) / (R * 4.5)) * arc * (uIsDark > 0.5 ? 0.16 : 1.0);
-      float backfaceDiffuse = uIsDark > 0.5 ? 0.32 : 1.0;
-      vec3 lit3 = applyPaperEdgeRim(backCol * crease * backfaceDiffuse + vec3(bowSheen), d3, px, arc);
+      float crease = 1.0 - 0.16 * exp(s / (R * 1.12)) * arc;
+      float bowSheen = 0.022 * exp(-abs(s) / (R * 4.5)) * arc * (uIsDark > 0.5 ? 0.5 : 1.0);
+      vec3 lit3 = applyPaperEdgeRim(backCol * crease + vec3(bowSheen), d3, px, arc);
       outCol = overPremul(vec4(lit3, cov3 * spreadSettleAlpha), baseUnder);
     } else {
       outCol = baseUnder;
@@ -789,17 +675,6 @@ const CssStripFallback: React.FC<{
 }> = ({ flip, metricsRef, onDone }) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const stripRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const snapshotDataUrl = useMemo(() => {
-    if (!flip.snapshotCanvas || flip.snapshotCanvas.width < 2 || flip.snapshotCanvas.height < 2) return null;
-    try {
-      return flip.snapshotCanvas.toDataURL('image/png');
-    } catch {
-      return null;
-    }
-  }, [flip.id, flip.snapshotCanvas]);
-  const paperRgb = hexToRgbNorm(flip.paper);
-  const isDarkPaper = (paperRgb[0] + paperRgb[1] + paperRgb[2]) / 3 < 0.35;
-  const backfaceInkOpacity = isDarkPaper ? 0.18 : 0.12;
   const geo = geometryFor(flip);
 
   useEffect(() => {
@@ -827,9 +702,7 @@ const CssStripFallback: React.FC<{
         const deg = Math.min(180, Math.max(0, baseDeg));
         const rad = (deg * Math.PI) / 180;
         const ox = geo.hingeLeft ? xAcc : sheetW - xAcc - stripW;
-        const stripRatio = si / Math.max(1, FALLBACK_STRIP_COUNT - 1) - 0.5;
-        const diagonal = stripRatio * (m?.dragAngle || 0) * 16;
-        el.style.transform = `translate3d(${ox.toFixed(1)}px, 0, ${zAcc.toFixed(1)}px) rotateZ(${diagonal.toFixed(2)}deg) rotateY(${(sign * deg).toFixed(1)}deg)`;
+        el.style.transform = `translate3d(${ox.toFixed(1)}px, 0, ${zAcc.toFixed(1)}px) rotateY(${(sign * deg).toFixed(1)}deg)`;
         xAcc += Math.cos(rad) * stripW;
         zAcc += Math.sin(rad) * stripW;
       }
@@ -890,214 +763,19 @@ const CssStripFallback: React.FC<{
                 className="absolute top-0 bottom-0"
                 style={{ left: `${-(idx * 100)}%`, width: `${FALLBACK_STRIP_COUNT * 100}%` }}
               >
-                {snapshotDataUrl || flip.snapshotNode ? (
-                  <div
-                    style={{ width: geo.side === 'full' ? '100%' : '200%', transform: `translateX(${geo.innerShift})` }}
-                    className="h-full"
-                  >
-                    {snapshotDataUrl ? (
-                      <img
-                        src={snapshotDataUrl}
-                        alt=""
-                        aria-hidden="true"
-                        draggable={false}
-                        className="block h-full w-full select-none"
-                        style={{ objectFit: 'fill' }}
-                      />
-                    ) : flip.snapshotNode ? (
-                      <ClonedDomSlice
-                        source={flip.snapshotNode}
-                        maxWidth={flip.snapshotMaxWidth}
-                        padX={flip.snapshotPadX}
-                        padY={flip.snapshotPadY}
-                      />
-                    ) : null}
+                {flip.snapshotNode ? (
+                  <div style={{ width: geo.side === 'full' ? '100%' : '200%', transform: `translateX(${geo.innerShift})` }} className="h-full">
+                    <ClonedDomSlice source={flip.snapshotNode} maxWidth={flip.snapshotMaxWidth} padX={flip.snapshotPadX} padY={flip.snapshotPadY} />
                   </div>
                 ) : null}
               </div>
             </div>
             <div
-              className="absolute inset-0 overflow-hidden"
+              className="absolute inset-0"
               style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)', backgroundColor: flip.paperBack }}
-            >
-              {snapshotDataUrl && (
-                <div
-                  className="absolute top-0 bottom-0"
-                  style={{ left: `-${idx * 100}%`, width: `${FALLBACK_STRIP_COUNT * 100}%` }}
-                >
-                  <div
-                    style={{ width: geo.side === 'full' ? '100%' : '200%', transform: `translateX(${geo.innerShift})` }}
-                    className="h-full"
-                  >
-                    <img
-                      src={snapshotDataUrl}
-                      alt=""
-                      aria-hidden="true"
-                      draggable={false}
-                      className="block h-full w-full select-none"
-                      style={{
-                        objectFit: 'fill',
-                        opacity: backfaceInkOpacity,
-                        filter: 'grayscale(1) contrast(.82) brightness(.92)',
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
+            />
           </div>
         ))}
-      </div>
-    </div>
-  );
-};
-
-
-// =============================================================================
-// COVER REVEAL OVERLAY (Apple Books slide: outgoing sheet slides away,
-// incoming page stays still underneath and is revealed)
-// =============================================================================
-
-export const COVER_REVEAL_MS = 320;
-
-/** cubic-bezier(0.22, 1, 0.36, 1) — Apple damping curve. */
-function coverRevealEase(t: number): number {
-  const x = Math.min(1, Math.max(0, t));
-  // Solve bezier x(u)=x for u (Newton), then return y(u).
-  let u = x;
-  for (let i = 0; i < 5; i++) {
-    const xu = 3 * (1 - u) * (1 - u) * u * 0.22 + 3 * (1 - u) * u * u * 0.36 + u * u * u;
-    const dxu = 3 * (1 - u) * (1 - u) * 0.22 + 6 * (1 - u) * u * (0.36 - 0.22) + 3 * u * u * (1 - 0.36);
-    if (Math.abs(dxu) < 1e-6) break;
-    u = Math.min(1, Math.max(0, u - (xu - x) / dxu));
-  }
-  return 3 * (1 - u) * u * u + u * u * u;
-}
-
-const CoverRevealOverlay: React.FC<{
-  flip: PaperFlipState;
-  metricsRef?: React.MutableRefObject<FlipMetrics>;
-  onDone: () => void;
-}> = ({ flip, metricsRef, onDone }) => {
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  // Travel direction of the outgoing sheet: next slides toward the spine side
-  // (left in LTR, right in RTL); prev slides back the opposite way.
-  const sign = (flip.dir === 'next') !== flip.rtl ? -1 : 1;
-  const paperRgb = hexToRgbNorm(flip.paper);
-  const isDark = (paperRgb[0] + paperRgb[1] + paperRgb[2]) / 3 < 0.35;
-
-  // Mount the outgoing page snapshot (header/footer already baked in) as the sheet.
-  useEffect(() => {
-    const host = contentRef.current;
-    if (!host) return;
-    host.innerHTML = '';
-    if (flip.snapshotCanvas && flip.snapshotCanvas.width > 0) {
-      const c = document.createElement('canvas');
-      c.width = flip.snapshotCanvas.width;
-      c.height = flip.snapshotCanvas.height;
-      c.style.width = '100%';
-      c.style.height = '100%';
-      c.style.display = 'block';
-      c.getContext('2d')?.drawImage(flip.snapshotCanvas, 0, 0);
-      host.appendChild(c);
-    } else if (flip.snapshotImages?.some(Boolean)) {
-      const img = document.createElement('img');
-      img.src = flip.snapshotImages.find(Boolean) as string;
-      img.alt = '';
-      img.style.width = '100%';
-      img.style.height = '100%';
-      img.style.objectFit = 'contain';
-      host.appendChild(img);
-    } else if (flip.snapshotNode) {
-      host.appendChild(flip.snapshotNode.cloneNode(true));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flip.id]);
-
-  useEffect(() => {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      if (metricsRef?.current?.onSettled) {
-        metricsRef.current.onSettled(metricsRef.current.targetProgress >= 0.5);
-      }
-      onDone();
-      return;
-    }
-    let rafId = 0;
-    let disposed = false;
-    const startTime = performance.now();
-    let lastFrac = 0;
-    let settleStartFrac = 0;
-    let settleStartTime = startTime;
-    let settleDuration = COVER_REVEAL_MS;
-    let prevMode: FlipMetrics['mode'] = metricsRef?.current?.mode || 'settling';
-
-    const apply = (frac: number) => {
-      lastFrac = frac;
-      const el = sheetRef.current;
-      if (el) el.style.transform = `translateX(${sign * frac * 100}%)`;
-    };
-
-    const tick = (now: number) => {
-      if (disposed) return;
-      const m = metricsRef?.current;
-      if (!m || !flip.interactive) {
-        const t = Math.min(1, (now - startTime) / COVER_REVEAL_MS);
-        apply(coverRevealEase(t));
-        if (t >= 1) { onDone(); return; }
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
-      if (m.mode === 'dragging') {
-        prevMode = 'dragging';
-        // Drag span in callers is ~0.64 of width for progress=1; map back so
-        // the sheet tracks the finger 1:1.
-        apply(Math.min(1, m.progress * 0.64));
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
-      if (m.mode === 'settling') {
-        if (prevMode !== 'settling') {
-          prevMode = 'settling';
-          settleStartFrac = lastFrac;
-          settleStartTime = now;
-          const target = m.targetProgress >= 0.5 ? 1 : 0;
-          const remain = Math.abs(target - settleStartFrac);
-          settleDuration = Math.max(120, Math.min(COVER_REVEAL_MS, remain * COVER_REVEAL_MS * 1.4));
-        }
-        const target = m.targetProgress >= 0.5 ? 1 : 0;
-        const t = Math.min(1, (now - settleStartTime) / settleDuration);
-        apply(settleStartFrac + (target - settleStartFrac) * coverRevealEase(t));
-        if (t >= 1) {
-          const cb = m.onSettled;
-          m.onSettled = undefined;
-          cb?.(target >= 0.5);
-          onDone();
-          return;
-        }
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => { disposed = true; cancelAnimationFrame(rafId); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flip.id]);
-
-  return (
-    <div aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none select-none" style={{ zIndex: 32 }}>
-      <div
-        ref={sheetRef}
-        className="absolute inset-0 will-change-transform"
-        style={{
-          zIndex: 2,
-          backgroundColor: flip.paper,
-          // Only a whisper of paper-edge shadow on the reveal edge.
-          boxShadow: sign < 0
-            ? `6px 0 16px rgba(0,0,0,${isDark ? 0.35 : 0.06})`
-            : `-6px 0 16px rgba(0,0,0,${isDark ? 0.35 : 0.06})`,
-        }}
-      >
-        <div ref={contentRef} className="absolute inset-0 overflow-hidden" />
       </div>
     </div>
   );
@@ -1107,7 +785,7 @@ const CoverRevealOverlay: React.FC<{
 // PRIMARY OVERLAY COMPONENT (WebGL Shader + Auto Canvas Synthesis)
 // =============================================================================
 
-const CurlPaperFlipOverlay: React.FC<{
+export const PaperFlipOverlay: React.FC<{
   flip: PaperFlipState;
   metricsRef?: React.MutableRefObject<FlipMetrics>;
   onDone: () => void;
@@ -1128,25 +806,17 @@ const CurlPaperFlipOverlay: React.FC<{
     const glCanvas = canvasRef.current;
     if (!glCanvas) return;
 
-    const onContextLost = (event: Event) => {
-      event.preventDefault();
-      setWebglUnsupported(true);
-    };
-    glCanvas.addEventListener('webglcontextlost', onContextLost, { once: true });
-
     const parent = glCanvas.parentElement;
     const width = Math.max(2, parent?.clientWidth || window.innerWidth || 800);
     const height = Math.max(2, parent?.clientHeight || window.innerHeight || 600);
-    const mobileViewport = window.innerWidth < 600;
-    const dpr = Math.min(window.devicePixelRatio || 1, mobileViewport ? 1.5 : 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     glCanvas.width = Math.round(width * dpr);
     glCanvas.height = Math.round(height * dpr);
 
     const gl = glCanvas.getContext('webgl', {
       alpha: true,
       premultipliedAlpha: true,
-      antialias: !mobileViewport,
-      powerPreference: 'high-performance',
+      antialias: true,
       depth: false,
       stencil: false,
     });
@@ -1241,7 +911,6 @@ const CurlPaperFlipOverlay: React.FC<{
     const uSpread = gl.getUniformLocation(prog, 'uSpread');
     const uHingeLeft = gl.getUniformLocation(prog, 'uHingeLeft');
     const uCornerY = gl.getUniformLocation(prog, 'uCornerY');
-    const uDragAngle = gl.getUniformLocation(prog, 'uDragAngle');
     const uPaper = gl.getUniformLocation(prog, 'uPaper');
     const uPaperBack = gl.getUniformLocation(prog, 'uPaperBack');
     const uIsDark = gl.getUniformLocation(prog, 'uIsDark');
@@ -1261,11 +930,10 @@ const CurlPaperFlipOverlay: React.FC<{
     gl.viewport(0, 0, glCanvas.width, glCanvas.height);
     gl.clearColor(0, 0, 0, 0);
 
-    const drawFrame = (p: number, cornerY: number, dragAngle = 0) => {
+    const drawFrame = (p: number, cornerY: number) => {
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform1f(uProgress, Math.min(1, Math.max(0, p)));
       gl.uniform1f(uCornerY, Math.min(0.92, Math.max(0.08, cornerY)));
-      gl.uniform1f(uDragAngle, Math.min(0.62, Math.max(-0.62, dragAngle)));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     };
 
@@ -1296,7 +964,7 @@ const CurlPaperFlipOverlay: React.FC<{
       if (m.mode === 'dragging') {
         lastProgress = m.progress;
         prevMode = 'dragging';
-        drawFrame(m.progress, cornerY, m.dragAngle);
+        drawFrame(m.progress, cornerY);
         rafId = requestAnimationFrame(tick);
         return;
       }
@@ -1315,7 +983,7 @@ const CurlPaperFlipOverlay: React.FC<{
         const easeOut = 1 - Math.pow(1 - t, 3);
         const p = settleStartProgress + (m.targetProgress - settleStartProgress) * easeOut;
         lastProgress = p;
-        drawFrame(p, cornerY, m.dragAngle);
+        drawFrame(p, cornerY);
         if (t >= 1) {
           const completed = m.targetProgress >= 0.5;
           const cb = m.onSettled;
@@ -1333,10 +1001,9 @@ const CurlPaperFlipOverlay: React.FC<{
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
-      glCanvas.removeEventListener('webglcontextlost', onContextLost);
-      try { gl.deleteTexture(tex); } catch {}
-      try { gl.deleteBuffer(buf); } catch {}
-      try { gl.deleteProgram(prog); } catch {}
+      gl.deleteTexture(tex);
+      gl.deleteBuffer(buf);
+      gl.deleteProgram(prog);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flip.id]);
@@ -1350,18 +1017,7 @@ const CurlPaperFlipOverlay: React.FC<{
       ref={canvasRef}
       aria-hidden
       className="absolute inset-0 w-full h-full pointer-events-none select-none"
-      style={{ zIndex: 32, clipPath: 'inset(0)', contain: 'paint' }}
+      style={{ zIndex: 32 }}
     />
   );
-};
-
-export const PaperFlipOverlay: React.FC<{
-  flip: PaperFlipState;
-  metricsRef?: React.MutableRefObject<FlipMetrics>;
-  onDone: () => void;
-}> = ({ flip, metricsRef, onDone }) => {
-  if (flip.mode === 'cover') {
-    return <CoverRevealOverlay flip={flip} metricsRef={metricsRef} onDone={onDone} />;
-  }
-  return <CurlPaperFlipOverlay flip={flip} metricsRef={metricsRef} onDone={onDone} />;
 };

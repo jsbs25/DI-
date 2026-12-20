@@ -102,8 +102,8 @@ export const ALLOWED_EMOTION_STYLES = new Set<ExpressiveEmotionStyle>([
 const DEFAULT_CONFIG: BossAiModulesConfig = {
   library: {
     provider: 'auto',
-    primaryModel: 'gemini-3.5-flash-lite',
-    deepModel: 'gemini-3.5-flash-lite',
+    primaryModel: 'gemini-3.1-flash-lite',
+    deepModel: 'gemini-3.1-flash-lite',
     fallbackModel: 'gemini-4-hydrogen',
     readingVoice: 'Charon',
     readingEmotion: 'storyteller',
@@ -111,7 +111,7 @@ const DEFAULT_CONFIG: BossAiModulesConfig = {
   },
   language: {
     provider: 'auto',
-    primaryModel: 'gemini-3.5-flash-lite',
+    primaryModel: 'gemini-3.1-flash-lite',
     fallbackModel: 'gemini-4-hydrogen',
     expressiveVoiceEnabled: true,
     // 语言中心陪练默认低沉男声 Charon（用户 2026-11-27 定版，与前端默认一致）
@@ -121,7 +121,7 @@ const DEFAULT_CONFIG: BossAiModulesConfig = {
   floating: {
     liveVoiceModel: 'gemini-3.8-live',
     textProvider: 'auto',
-    textModel: 'gemini-3.5-flash-lite',
+    textModel: 'gemini-3.1-flash-lite',
     fallbackModel: 'gemini-4-hydrogen',
     voiceName: 'Charon',
     emotionMirroring: 'high',
@@ -180,7 +180,6 @@ function sanitizeProvider(val: unknown, fallback: 'auto' | 'gemini' | 'one-ai-ro
 function sanitizeModel(val: unknown, fallback: string): string {
   const s = String(val || '').trim();
   if (!s || s.length > 80 || s === 'gemini-3-flash-preview') return fallback;
-  if (s === 'gemini-3.1-flash-lite') return 'gemini-3.5-flash-lite';
   return s;
 }
 
@@ -471,7 +470,7 @@ export function buildExpressiveTtsStyle(params: {
   const styleMap: Record<ExpressiveEmotionStyle, string> = {
     heartfelt: `Speak like a real, living close friend sitting right beside the listener — deeply genuine, warm, softly breathing between clauses, with natural human inflection, gentle micro-pauses, and sincere emotional presence. Never sound like AI, an announcer, or a textbook. ${langHint}`,
     warm_tutor: `Speak like a real, deeply gentle, affectionate native language friend chatting face-to-face in a cozy cafe — warm smile audible in the voice, soft natural breaths, unhurried conversational rhythm, sincere delight when encouraging the listener, zero robotic or lecturing tone. ${langHint}`,
-    storyteller: `Perform this passage like an acclaimed, deeply feeling human audiobook narrator reading aloud by warm lamplight — let genuine emotion breathe through every sentence: soften on tender or reflective lines, lean in with quiet wonder or tension when drama rises, give dialogue subtle living human inflection, take organic unhurried micro-breaths at commas, dashes, and paragraph turns, and let the cadence rise and settle naturally with the literary rhythm. Never sound mechanical, flat, hurried, or broadcast-like. ${langHint}`,
+    storyteller: `Read like an accomplished, deeply expressive human audiobook narrator by warm lamplight — natural conversational breath, sincere warmth, delicate pauses at commas and clauses, subtle emotional rises and falls matching the literary mood, never stiff or mechanical. ${langHint}`,
     lively: `Speak with bright, genuine enthusiasm, radiant smile, and vivid conversational energy — lively, natural, uplifting, and emotionally engaging like a real friend. ${langHint}`,
     gentle: `Speak in a soft, soothing, deeply empathetic real human voice — calm, tender, softly smiling, reassuring, with natural breathing rhythm and sincere warmth. ${langHint}`,
   };
@@ -501,7 +500,7 @@ export function getBossAiModulesSnapshot(): BossAiModuleSnapshot {
     availableOptions: {
       textModels: [
         { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (旗舰深度)', provider: 'Gemini', desc: '旗舰推理、典籍精讲与深度阅读理解' },
-        { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (极速响应)', provider: 'Gemini', desc: '超低延迟查词、翻译与口语陪练' },
+        { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite (极速响应)', provider: 'Gemini', desc: '超低延迟查词、翻译与口语陪练' },
         { id: 'one-ai-router', label: 'ONE AI 多模型路由池', provider: 'ONE AI Router', desc: '自动调度 DeepSeek / Qwen / Groq 等已配置通道' },
       ],
       liveModels: [

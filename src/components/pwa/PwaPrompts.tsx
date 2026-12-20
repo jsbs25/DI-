@@ -41,7 +41,7 @@ export const SwUpdatePrompt: React.FC<{ lang?: Language }> = ({ lang = 'zh' }) =
 
   return (
     <div
-      className="i2-glass-strong fixed inset-x-3 bottom-[calc(var(--one-safe-bottom,0px)+0.75rem)] z-[115] mx-auto flex max-w-[520px] items-center gap-3 rounded-lg border px-4 py-3"
+      className="i2-glass-strong fixed inset-x-3 bottom-[calc(var(--one-safe-bottom,0px)+0.75rem)] z-[115] mx-auto flex max-w-[520px] items-center gap-3 rounded-2xl border px-4 py-3 shadow-[0_12px_36px_rgba(3,12,28,0.22)]"
       role="status"
       aria-live="polite"
     >
@@ -108,7 +108,7 @@ export const IosInstallGuide: React.FC<{ lang?: Language }> = ({ lang = 'zh' }) 
 
   return (
     <div
-      className="i2-glass-strong fixed inset-x-3 bottom-[calc(var(--one-safe-bottom,0px)+0.75rem)] z-[114] mx-auto max-w-[520px] rounded-lg border px-4 py-3.5"
+      className="i2-glass-strong fixed inset-x-3 bottom-[calc(var(--one-safe-bottom,0px)+0.75rem)] z-[114] mx-auto max-w-[520px] rounded-2xl border px-4 py-3.5 shadow-[0_12px_36px_rgba(3,12,28,0.22)]"
       role="dialog"
       aria-label={isZh ? '添加到主屏幕引导' : 'Add to Home Screen guide'}
     >

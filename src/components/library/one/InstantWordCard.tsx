@@ -6,7 +6,6 @@ import {
   GraduationCap,
   Languages,
   Loader2,
-  ShieldCheck,
   Volume2,
   X,
 } from 'lucide-react';
@@ -18,7 +17,6 @@ import type { LibraryLocale } from './libraryTypes.ts';
 import { oneToast, RingDots, Skeleton, WaveBars } from '../../ui/interactions.tsx';
 import { buildLanguageCenterVocabPayload } from './AiReadingAssistant.tsx';
 import {
-  fetchWordContextMeaningFast,
   fetchWordLookupEntry,
   getCachedWordLookupWithBaseFallback,
   normalizeLookupWordKey,
@@ -26,7 +24,7 @@ import {
   setCachedWordLookup,
   wordLookupCacheKey,
 } from '../../../utils/wordLookup.ts';
-import { createKnowledgeLink, oneCoreBus, recordPerfMetric } from '../../../core/unifiedCore.ts';
+import { analyzeWordLiteracyLocally } from '../../../utils/localLiteracyLookup.ts';
 
 export interface WordLookupEntry {
   word: string;
@@ -43,10 +41,16 @@ export interface WordLookupEntry {
   antonyms?: string[];
   wordForms?: string[];
   related?: string[];
-  /** true = 仅极端兜底时标记；常规单次直出恒为 false */
+  pinyinWithTone?: string;
+  radical?: string;
+  strokeCount?: number;
+  simplifiedTraditional?: string;
+  compounds?: string[];
+  vocalizedForm?: string;
+  rootLetters?: string;
+  morphForm?: string;
+  /** true = 快速通道先行结果，中文富集稍后升级 */
   partial?: boolean;
-  /** true = 0ms 命中本地内置核心词库（零网络请求） */
-  fromOfflineLexicon?: boolean;
   /** 客户端轮询耗尽仍未等到富集：停转圈、提示稍后重试（不伪装完整） */
   enrichTimedOut?: boolean;
   audioUrl?: string;
@@ -82,10 +86,11 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
   onDeepDive,
 }) => {
   const uiRtl = locale === 'ar';
-  const wordIsArabic = useMemo(() => /[\u0600-\u06FF]/.test(word), [word]);
+  const localHint = useMemo(() => analyzeWordLiteracyLocally(word), [word]);
+  const wordIsArabic = localHint.isArabic;
+  const wordIsChinese = localHint.isChinese;
 
   const [loading, setLoading] = useState(true);
-  const [contextLoading, setContextLoading] = useState(false);
   const [entry, setEntry] = useState<WordLookupEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savingVocab, setSavingVocab] = useState(false);
@@ -97,7 +102,6 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
     let cancelled = false;
     setError(null);
     setVocabSaved(false);
-    setContextLoading(false);
 
     const cacheKey = wordLookupCacheKey(word, contextSentence, locale);
     const payload = { word, contextSentence, bookTitle: book.title, lang: locale };
@@ -114,32 +118,34 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         },
       );
     };
-    const lookupStartedAt = performance.now();
     const cachedHit = getCachedWordLookupWithBaseFallback<WordLookupEntry>(word, contextSentence, locale);
     if (cachedHit) {
-      recordPerfMetric('library.dict.lookup', Math.max(0.1, performance.now() - lookupStartedAt), true);
       setEntry(cachedHit.entry);
       setLoading(false);
       if (cachedHit.isExact) {
+        // 缓存命中 partial 时必须重启升级轮询（此前直接 return，词卡转圈永不升级）
         if (cachedHit.entry.partial && !cachedHit.entry.enrichTimedOut) startPolling();
         return;
       }
-      // L0 离线核心词库或 L1 翻页预热词条 0ms 秒出：仅在存在句子语境且缺少本句语境义时，静默补一次轻量单句语境精解（~400ms）
-      if (contextSentence && contextSentence.trim().length >= 8 && !cachedHit.entry.contextMeaning) {
-        setContextLoading(true);
-        void fetchWordContextMeaningFast(payload).then((ctxMeaning) => {
-          if (cancelled) return;
-          setContextLoading(false);
-          if (!ctxMeaning) return;
-          const merged: WordLookupEntry = {
-            ...cachedHit.entry,
-            contextMeaning: ctxMeaning,
-            partial: false,
-          };
-          setCachedWordLookup(cacheKey, merged);
-          setEntry(merged);
-        });
-      }
+      // 命中了页面预热/跨句基础词条：0ms 立即出卡，同时静默在后台补全本句语境义
+      void fetchWordLookupEntry<WordLookupEntry>(payload).then(({ entry: ctxEntry }) => {
+        if (cancelled || !ctxEntry) return;
+        const merged: WordLookupEntry = {
+          ...cachedHit.entry,
+          ...ctxEntry,
+          meaning: ctxEntry.meaning || cachedHit.entry.meaning,
+          reading: ctxEntry.reading || cachedHit.entry.reading,
+          root: ctxEntry.root || cachedHit.entry.root,
+          usage: ctxEntry.usage || cachedHit.entry.usage,
+          example: ctxEntry.example || cachedHit.entry.example,
+          synonyms: ctxEntry.synonyms?.length ? ctxEntry.synonyms : cachedHit.entry.synonyms,
+          antonyms: ctxEntry.antonyms?.length ? ctxEntry.antonyms : cachedHit.entry.antonyms,
+          wordForms: ctxEntry.wordForms?.length ? ctxEntry.wordForms : cachedHit.entry.wordForms,
+        };
+        setCachedWordLookup(cacheKey, merged);
+        setEntry(merged);
+        if (merged.partial) startPolling();
+      });
       return;
     }
 
@@ -148,10 +154,10 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
 
     (async () => {
       try {
-        // 1. Primary: Ultra-Fast Single-Lane Dictionary + Contextual Meaning endpoint
+        // 1. Primary: Instant Authoritative Dictionary + Contextual Meaning endpoint
+        // 共享链路（9s 硬超时 + partial 退避重取 + 会话缓存），见 utils/wordLookup。
         const { entry: firstEntry } = await fetchWordLookupEntry<WordLookupEntry>(payload);
-        if (!cancelled && firstEntry && firstEntry.meaning) {
-          recordPerfMetric('library.dict.lookup', performance.now() - lookupStartedAt, false);
+        if (!cancelled && firstEntry) {
           setCachedWordLookup(cacheKey, firstEntry);
           setEntry(firstEntry);
           setLoading(false);
@@ -272,23 +278,6 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
       if (res.ok && data?.success) {
         setVocabSaved(true);
         oneToast(locale === 'en' ? 'Saved to vocabulary' : locale === 'ar' ? 'تم حفظ المفردة' : '已加入生词本');
-        oneCoreBus.emit('one:vocab:captured', {
-          word: entry?.lemma || word,
-          meaning: entry?.meaning || entry?.contextMeaning,
-          root: entry?.root,
-          sourceModule: 'library',
-          sourceId: book.id,
-        });
-        void createKnowledgeLink({
-          sourceType: 'book',
-          sourceId: book.id,
-          sourceLabel: book.title,
-          targetType: 'vocab',
-          targetId: `vocab_${entry?.lemma || word}`,
-          targetLabel: `${entry?.lemma || word}${entry?.meaning ? ` · ${entry.meaning.slice(0, 60)}` : ''}`,
-          relation: 'extracted_from',
-          note: contextSentence ? contextSentence.slice(0, 140) : undefined,
-        });
         void fetch('/api/learning-loop/reading-event', {
           method: 'POST',
           credentials: 'include',
@@ -327,7 +316,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
       onClick={(e) => e.stopPropagation()}
-      className={`fixed bottom-[calc(env(safe-area-inset-bottom)+58px)] sm:bottom-6 left-1/2 -translate-x-1/2 z-[215] w-[calc(100%-24px)] max-w-[460px] max-h-[62dvh] flex flex-col rounded-lg border   overflow-hidden ${surface}`}
+      className={`fixed bottom-[calc(env(safe-area-inset-bottom)+58px)] sm:bottom-6 left-1/2 -translate-x-1/2 z-[215] w-[calc(100%-24px)] max-w-[460px] max-h-[62dvh] flex flex-col rounded-2xl border shadow-[0_14px_44px_rgba(0,0,0,0.24)] backdrop-blur-md overflow-hidden ${surface}`}
     >
       {/* Header: Word + Reading + Audio + Close */}
       <div className="px-4 pt-3.5 pb-2.5 border-b border-current/10 flex items-start justify-between gap-3 shrink-0">
@@ -355,28 +344,65 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
               {speaking ? <WaveBars live bars={3} /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
             {entry?.partOfSpeech && (
-              <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--i2-seal)]/12 text-[var(--i2-seal)] font-medium">
-                {entry.partOfSpeech}
+              <span className="text-[11.5px] font-medium text-[var(--i2-seal)]">
+                · {entry.partOfSpeech}
               </span>
             )}
             {entry?.cefrLevel && (
-              <span className="text-[10.5px] px-1.5 py-0.5 rounded border border-current/15 opacity-75 font-medium">
-                {entry.cefrLevel}
+              <span className="text-[11px] opacity-70 font-medium tabular-nums">
+                · {entry.cefrLevel}
               </span>
             )}
           </div>
-          {(entry?.reading || entry?.root || (entry?.lemma && normalizeLookupWordKey(entry.lemma) !== normalizeLookupWordKey(entry.word || word))) && (
-            <div className="mt-1 flex items-center gap-2 flex-wrap text-[12px] opacity-70">
-              {entry.lemma && normalizeLookupWordKey(entry.lemma) !== normalizeLookupWordKey(entry.word || word) && (
+          {(entry?.pinyinWithTone ||
+            entry?.reading ||
+            entry?.vocalizedForm ||
+            entry?.root ||
+            entry?.rootLetters ||
+            localHint.simplifiedTraditional ||
+            (entry?.lemma && normalizeLookupWordKey(entry.lemma) !== normalizeLookupWordKey(entry.word || word))) && (
+            <div className="mt-1 flex items-center gap-x-2.5 gap-y-1 flex-wrap text-[12.5px] opacity-80">
+              {entry?.vocalizedForm && (
+                <span
+                  dir="rtl"
+                  className="font-semibold text-[16px] text-[var(--i2-text)]"
+                  style={{ fontFamily: '"Amiri", "Noto Naskh Arabic", serif', letterSpacing: 0 }}
+                >
+                  {entry.vocalizedForm}
+                </span>
+              )}
+              {(entry?.pinyinWithTone || entry?.reading) && (
+                <span className="font-medium text-[var(--i2-seal)]">
+                  {entry.pinyinWithTone || entry.reading}
+                </span>
+              )}
+              {entry?.lemma && normalizeLookupWordKey(entry.lemma) !== normalizeLookupWordKey(entry.word || word) && (
                 <span dir={wordIsArabic ? 'rtl' : 'ltr'} className="font-medium opacity-90">
                   {locale === 'en' ? `Base: ${entry.lemma}` : locale === 'ar' ? `الأصل: ${entry.lemma}` : `原形: ${entry.lemma}`}
                 </span>
               )}
-              {entry.reading && <span>{entry.reading}</span>}
-              {entry.root && (
-                <span className="text-[var(--i2-seal)]">
-                  {wordIsArabic ? `الجذر: ${entry.root}` : `词根: ${entry.root}`}
+              {(entry?.rootLetters || entry?.root) && (
+                <span className="text-[var(--i2-seal)]" style={wordIsArabic ? { letterSpacing: 0 } : undefined}>
+                  {wordIsArabic
+                    ? `الجذر: ${entry.rootLetters || entry.root}`
+                    : `词根: ${entry.rootLetters || entry.root}`}
                 </span>
+              )}
+              {entry?.morphForm && (
+                <span className="opacity-85">· {entry.morphForm}</span>
+              )}
+            </div>
+          )}
+          {(wordIsChinese || entry?.radical || entry?.strokeCount || entry?.simplifiedTraditional) && (
+            <div className="mt-1 flex items-center gap-x-2.5 gap-y-0.5 flex-wrap text-[12px] text-[var(--i2-text-secondary)]">
+              {entry?.radical && (
+                <span>部首：{entry.radical}</span>
+              )}
+              {typeof entry?.strokeCount === 'number' && entry.strokeCount > 0 && (
+                <span className="tabular-nums">笔画：{entry.strokeCount}</span>
+              )}
+              {(entry?.simplifiedTraditional || localHint.simplifiedTraditional) && (
+                <span>{entry?.simplifiedTraditional || localHint.simplifiedTraditional}</span>
               )}
             </div>
           )}
@@ -414,19 +440,14 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
               </div>
             ) : null}
 
-            {entry.contextMeaning ? (
+            {entry.contextMeaning && (
               <div className="rounded-xl px-3 py-2 bg-[var(--i2-seal)]/[0.06] border border-[var(--i2-seal)]/20 text-[12.5px]">
                 <span className="font-medium text-[var(--i2-seal)] me-1.5">
                   {locale === 'en' ? 'In this sentence:' : locale === 'ar' ? 'في هذا السياق:' : '本句语境义：'}
                 </span>
                 <span>{entry.contextMeaning}</span>
               </div>
-            ) : contextLoading ? (
-              <div className="rounded-xl px-3 py-1.5 bg-[var(--i2-seal)]/[0.04] border border-[var(--i2-seal)]/12 text-[11.5px] opacity-65 flex items-center gap-1.5">
-                <RingDots />
-                <span>{locale === 'en' ? 'Refining contextual meaning…' : locale === 'ar' ? 'جارٍ تحديد المعنى السياقي…' : '语境精解补全中…'}</span>
-              </div>
-            ) : null}
+            )}
 
             {entry.usage && (
               <p className="text-[12.5px] opacity-80">
@@ -443,43 +464,43 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
               </p>
             )}
 
-            {(entry.synonyms?.length || entry.antonyms?.length || entry.wordForms?.length) ? (
-              <div className="border-t border-current/10 pt-2.5 space-y-1.5">
+            {(entry.compounds?.length || entry.synonyms?.length || entry.antonyms?.length || entry.wordForms?.length) ? (
+              <div className="border-t border-current/10 pt-2.5 space-y-1.5 text-[12px]">
+                {entry.compounds && entry.compounds.length > 0 && (
+                  <p>
+                    <span className="font-medium text-[var(--i2-seal)] me-1.5">常见组词：</span>
+                    <span className="opacity-90">{entry.compounds.slice(0, 6).join(' · ')}</span>
+                  </p>
+                )}
                 {entry.synonyms && entry.synonyms.length > 0 && (
-                  <div className="flex items-start gap-1.5 flex-wrap">
-                    <span className="text-[11px] font-medium text-[var(--i2-success)] shrink-0 pt-0.5">
-                      {locale === 'en' ? 'Synonyms' : locale === 'ar' ? 'مرادفات' : '近义词'}
+                  <p>
+                    <span className="font-medium text-[var(--i2-success)] me-1.5">
+                      {locale === 'en' ? 'Synonyms:' : locale === 'ar' ? 'مرادفات:' : '近义词：'}
                     </span>
-                    {entry.synonyms.slice(0, 6).map((s) => (
-                      <span key={`syn-${s}`} dir={/[\u0600-\u06FF]/.test(s) ? 'rtl' : 'ltr'} className="text-[11.5px] px-1.5 py-0.5 rounded-full bg-[var(--i2-success)]/10 text-[var(--i2-success)]">
-                        {s}
-                      </span>
-                    ))}
-                  </div>
+                    <span dir={wordIsArabic ? 'rtl' : 'ltr'} style={wordIsArabic ? { letterSpacing: 0 } : undefined}>
+                      {entry.synonyms.slice(0, 6).join(' · ')}
+                    </span>
+                  </p>
                 )}
                 {entry.antonyms && entry.antonyms.length > 0 && (
-                  <div className="flex items-start gap-1.5 flex-wrap">
-                    <span className="text-[11px] font-medium text-[var(--i2-danger)] shrink-0 pt-0.5">
-                      {locale === 'en' ? 'Antonyms' : locale === 'ar' ? 'أضداد' : '反义词'}
+                  <p>
+                    <span className="font-medium text-[var(--i2-danger)] me-1.5">
+                      {locale === 'en' ? 'Antonyms:' : locale === 'ar' ? 'أضداد:' : '反义词：'}
                     </span>
-                    {entry.antonyms.slice(0, 4).map((s) => (
-                      <span key={`ant-${s}`} dir={/[\u0600-\u06FF]/.test(s) ? 'rtl' : 'ltr'} className="text-[11.5px] px-1.5 py-0.5 rounded-full bg-[var(--i2-danger)]/10 text-[var(--i2-danger)]">
-                        {s}
-                      </span>
-                    ))}
-                  </div>
+                    <span dir={wordIsArabic ? 'rtl' : 'ltr'} style={wordIsArabic ? { letterSpacing: 0 } : undefined}>
+                      {entry.antonyms.slice(0, 4).join(' · ')}
+                    </span>
+                  </p>
                 )}
                 {entry.wordForms && entry.wordForms.length > 0 && (
-                  <div className="flex items-start gap-1.5 flex-wrap">
-                    <span className="text-[11px] font-medium opacity-70 shrink-0 pt-0.5">
-                      {locale === 'en' ? 'Forms' : locale === 'ar' ? 'الصيغ' : '词形变化'}
+                  <p>
+                    <span className="font-medium opacity-75 me-1.5">
+                      {locale === 'en' ? 'Forms:' : locale === 'ar' ? 'الصيغ:' : '词形变化：'}
                     </span>
-                    {entry.wordForms.slice(0, 5).map((s) => (
-                      <span key={`wf-${s}`} dir={/[\u0600-\u06FF]/.test(s) ? 'rtl' : 'ltr'} className="text-[11.5px] px-1.5 py-0.5 rounded-full border border-current/15 opacity-85">
-                        {s}
-                      </span>
-                    ))}
-                  </div>
+                    <span dir={wordIsArabic ? 'rtl' : 'ltr'} style={wordIsArabic ? { letterSpacing: 0 } : undefined}>
+                      {entry.wordForms.slice(0, 5).join(' · ')}
+                    </span>
+                  </p>
                 )}
               </div>
             ) : null}
@@ -500,32 +521,32 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         ) : null}
       </div>
 
-      {/* Direct Action Footer: Fact-Check, Translate Sentence, Deep Explain, Save Word */}
+      {/* Direct Action Footer: Instant Deep-Dive, Translate Sentence, Grammar/Root, Save Word */}
       <div className="px-3.5 py-2.5 border-t border-current/10 bg-black/[0.025] dark:bg-white/[0.03] flex items-center flex-wrap gap-1.5 shrink-0">
         <button
           type="button"
-          onClick={() => onDeepDive('fact_check', word, contextSentence)}
-          className="i2-pressable inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[12px] font-medium bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer"
+          onClick={() => onDeepDive('explain', word, contextSentence)}
+          className="i2-pressable inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg text-[12px] font-medium bg-[var(--i2-text)] text-[var(--i2-on-brand)] dark:bg-[var(--i2-brand)] hover:opacity-90 cursor-pointer"
         >
-          <ShieldCheck className="w-3.5 h-3.5" />
-          {locale === 'en' ? 'Fact-Check' : locale === 'ar' ? 'تحقق' : 'AI 查证'}
+          <BookOpen className="w-3.5 h-3.5" />
+          {locale === 'en' ? 'Deep Explain' : locale === 'ar' ? 'شرح مفصّل' : '深度精讲'}
         </button>
 
         <button
           type="button"
           onClick={() => onDeepDive('translate', contextSentence || word, contextSentence)}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+          className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[36px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
         >
           <Languages className="w-3.5 h-3.5" />
-          {locale === 'en' ? 'Translate' : locale === 'ar' ? 'ترجمة' : '译全句'}
+          {locale === 'en' ? 'Translate Sentence' : locale === 'ar' ? 'ترجمة الجملة' : '翻译全句'}
         </button>
 
         <button
           type="button"
-          onClick={() => onDeepDive(wordIsArabic ? 'arabic_grammar' : 'explain', word, contextSentence)}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+          onClick={() => onDeepDive(wordIsArabic ? 'arabic_grammar' : 'grammar', word, contextSentence)}
+          className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[36px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
         >
-          {wordIsArabic ? <GraduationCap className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
+          <GraduationCap className="w-3.5 h-3.5" />
           {wordIsArabic
             ? locale === 'en'
               ? 'Root & I‘rāb'
@@ -533,17 +554,17 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
                 ? 'الجذر والإعراب'
                 : '词根语法'
             : locale === 'en'
-              ? 'Deep Explain'
+              ? 'Grammar'
               : locale === 'ar'
-                ? 'شرح'
-                : '精讲'}
+                ? 'النحو'
+                : '语法精讲'}
         </button>
 
         <button
           type="button"
           disabled={savingVocab || vocabSaved}
           onClick={() => void handleSaveVocab()}
-          className="ms-auto inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-65 cursor-pointer"
+          className="ms-auto inline-flex items-center gap-1 px-2.5 py-2 min-h-[36px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-65"
         >
           {savingVocab ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -559,7 +580,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
                 ? 'محفوظ'
                 : '已收藏'
             : locale === 'en'
-              ? 'Save'
+              ? 'Save Word'
               : locale === 'ar'
                 ? 'حفظ'
                 : '生词本'}

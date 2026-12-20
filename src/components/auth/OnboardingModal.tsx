@@ -119,11 +119,11 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   };
 
   const fieldCls =
-    'w-full px-3.5 py-2.5 rounded-xl bg-white/65 dark:bg-slate-900/60  border border-sky-900/15 dark:border-sky-300/18 text-slate-900 dark:text-sky-50 focus:outline-none focus:border-sky-500 dark:focus:border-sky-400 transition-colors';
+    'w-full px-3.5 py-2.5 rounded-xl bg-white/65 dark:bg-slate-900/60 backdrop-blur-md border border-sky-900/15 dark:border-sky-300/18 text-slate-900 dark:text-sky-50 focus:outline-none focus:border-sky-500 dark:focus:border-sky-400 transition-colors';
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#030916]/72 flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
-      <div className="w-full max-w-xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain bg-[#f4f9ff]/84 dark:bg-[#081326]/82 border border-sky-900/15 dark:border-sky-300/22 rounded-xl space-y-5 sm:space-y-6 p-5 sm:p-8 animate-in fade-in duration-300">
+    <div className="fixed inset-0 z-50 bg-[#030916]/72 backdrop-blur-xl flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
+      <div className="w-full max-w-xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain bg-[#f4f9ff]/84 dark:bg-[#081326]/82 backdrop-blur-2xl border border-sky-900/15 dark:border-sky-300/22 rounded-[28px] shadow-[0_24px_80px_rgba(2,8,23,0.52)] space-y-5 sm:space-y-6 p-5 sm:p-8 animate-in fade-in duration-300">
         {/* Top Progress Indicator */}
         <div className="space-y-3">
           <div className="flex items-center justify-between text-xs text-sky-600 dark:text-sky-300">
@@ -177,7 +177,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 <img
                   src={avatar}
                   alt="Selected avatar"
-                  className="w-16 h-16 rounded-lg object-cover border-2 border-sky-500 dark:border-sky-400 shrink-0"
+                  className="w-16 h-16 rounded-2xl object-cover border-2 border-sky-500 dark:border-sky-400 shadow-md shrink-0"
                 />
                 <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 flex-1">
                   {PRESET_AVATARS.map((av, idx) => (
@@ -267,7 +267,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 type="button"
                 disabled={!displayName.trim() || !username.trim()}
                 onClick={() => setStep(2)}
-                className="flex items-center space-x-1.5 px-5 py-2.5 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 disabled:opacity-40 text-[var(--i2-on-brand)] font-semibold text-xs transition-[filter,opacity,scale] duration-150 ease-out enabled:active:scale-[0.96] cursor-pointer"
+                className="flex items-center space-x-1.5 px-5 py-2.5 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 disabled:opacity-40 text-[var(--i2-on-brand)] font-semibold text-xs shadow-md transition-[filter,opacity,scale] duration-150 ease-out enabled:active:scale-[0.96] cursor-pointer"
               >
                 <span>{isZh ? '下一步：所在城市' : 'Continue to Location'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -330,7 +330,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               </div>
             </div>
 
-            <div className="p-4 rounded-lg bg-white/55 dark:bg-slate-900/55 border border-sky-900/12 dark:border-sky-300/16 space-y-3">
+            <div className="p-4 rounded-2xl bg-white/55 dark:bg-slate-900/55 backdrop-blur-md border border-sky-900/12 dark:border-sky-300/16 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center space-x-2.5">
                   {isPublic ? (
@@ -388,7 +388,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               <button
                 type="button"
                 onClick={() => setStep(3)}
-                className="flex items-center space-x-1.5 px-5 py-2.5 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 text-[var(--i2-on-brand)] font-semibold text-xs transition-[filter,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
+                className="flex items-center space-x-1.5 px-5 py-2.5 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 text-[var(--i2-on-brand)] font-semibold text-xs shadow-md transition-[filter,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
               >
                 <span>{isZh ? '下一步：兴趣与简介' : 'Continue to Bio'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -432,7 +432,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                       onClick={() => toggleInterest(item)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-medium border cursor-pointer transition-[background-color,border-color,color,box-shadow] ${
                         isSelected
-                          ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] border-[var(--i2-brand)] font-semibold '
+                          ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] border-[var(--i2-brand)] font-semibold shadow-sm'
                           : 'bg-white/55 dark:bg-slate-900/55 text-slate-700 dark:text-slate-300 border-sky-900/12 dark:border-sky-300/15 hover:border-sky-400/50'
                       }`}
                     >
@@ -457,7 +457,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 type="button"
                 disabled={isLoading}
                 onClick={handleFinalSubmit}
-                className="flex items-center space-x-1.5 px-6 py-2.5 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 text-[var(--i2-on-brand)] font-semibold text-xs transition-[filter,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
+                className="flex items-center space-x-1.5 px-6 py-2.5 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 text-[var(--i2-on-brand)] font-semibold text-xs shadow-md transition-[filter,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>{isLoading ? (isZh ? '正在进入…' : 'Entering…') : (isZh ? '步入 ONE' : 'Enter ONE')}</span>

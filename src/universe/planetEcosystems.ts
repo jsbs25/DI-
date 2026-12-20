@@ -29,7 +29,7 @@ export const PLANET_ECOSYSTEMS: Record<string, PlanetEcosystem> = {
     titleZh: '书库',
     titleEn: "Library",
     available: true,
-    buttonClass: 'bg-[#1D4ED8] text-white hover:bg-[#1E40AF]',
+    buttonClass: 'from-amber-500 to-yellow-600 hover:from-amber-400 hover:to-yellow-500',
     descriptionZh: '全球数字图书馆与知识中心'
   },
   mercury: {
@@ -38,7 +38,7 @@ export const PLANET_ECOSYSTEMS: Record<string, PlanetEcosystem> = {
     titleZh: '全球搜索',
     titleEn: 'World Search',
     available: true,
-    buttonClass: 'bg-[#1D4ED8] text-white hover:bg-[#1E40AF]',
+    buttonClass: 'from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500',
     descriptionZh: '全球搜索与信息发现中心'
   },
   venus: {
@@ -47,7 +47,7 @@ export const PLANET_ECOSYSTEMS: Record<string, PlanetEcosystem> = {
     titleZh: '音乐馆',
     titleEn: 'Music Station',
     available: true,
-    buttonClass: 'bg-[#1D4ED8] text-white hover:bg-[#1E40AF]',
+    buttonClass: 'from-pink-500 via-rose-600 to-purple-600 hover:from-pink-400 hover:to-rose-500',
     descriptionZh: '全球音乐宇宙、电台原声与实时音频可视化'
   },
   earth: {
@@ -56,7 +56,7 @@ export const PLANET_ECOSYSTEMS: Record<string, PlanetEcosystem> = {
     titleZh: '人类世界',
     titleEn: 'Humanity',
     available: true,
-    buttonClass: 'bg-[#1D4ED8] text-white hover:bg-[#1E40AF]',
+    buttonClass: 'from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500',
     descriptionZh: '全球社交与人类连接'
   },
   moon: {
@@ -65,7 +65,7 @@ export const PLANET_ECOSYSTEMS: Record<string, PlanetEcosystem> = {
     titleZh: '深空天文图库',
     titleEn: 'Astro Imagery Hub',
     available: true,
-    buttonClass: 'bg-[#1D4ED8] text-white hover:bg-[#1E40AF]',
+    buttonClass: 'from-slate-400 via-sky-500 to-indigo-600 hover:from-slate-300 hover:to-sky-500',
     descriptionZh: 'NASA 官方深空与行星开放图像库 · 维基共享天文档案'
   },
   mars: {
@@ -74,7 +74,7 @@ export const PLANET_ECOSYSTEMS: Record<string, PlanetEcosystem> = {
     titleZh: '游戏宇宙',
     titleEn: 'Game Universe',
     available: true,
-    buttonClass: 'bg-[#1D4ED8] text-white hover:bg-[#1E40AF]',
+    buttonClass: 'from-orange-600 to-red-600 hover:from-orange-500 hover:to-red-500',
     descriptionZh: '全球游戏与互动娱乐中心'
   },
   jupiter: {
@@ -83,7 +83,7 @@ export const PLANET_ECOSYSTEMS: Record<string, PlanetEcosystem> = {
     titleZh: '宇宙浏览器',
     titleEn: 'Cosmic Browser',
     available: false,
-    buttonClass: 'bg-[#1D4ED8] text-white hover:bg-[#1E40AF]',
+    buttonClass: 'from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500',
     descriptionZh: '全球智能浏览器'
   },
   saturn: {
@@ -92,7 +92,7 @@ export const PLANET_ECOSYSTEMS: Record<string, PlanetEcosystem> = {
     titleZh: '影视宇宙',
     titleEn: 'Cinema Universe',
     available: true,
-    buttonClass: 'bg-[#1D4ED8] text-white hover:bg-[#1E40AF]',
+    buttonClass: 'from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500',
     descriptionZh: '全球影视娱乐中心'
   },
   uranus: {
@@ -101,7 +101,7 @@ export const PLANET_ECOSYSTEMS: Record<string, PlanetEcosystem> = {
     titleZh: '人工智能中心',
     titleEn: 'AI Intelligence',
     available: true,
-    buttonClass: 'bg-[#1D4ED8] text-white hover:bg-[#1E40AF]',
+    buttonClass: 'from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500',
     descriptionZh: '全球人工智能中枢'
   },
   neptune: {
@@ -110,7 +110,7 @@ export const PLANET_ECOSYSTEMS: Record<string, PlanetEcosystem> = {
     titleZh: '创作者宇宙',
     titleEn: 'Creator Universe',
     available: true,
-    buttonClass: 'bg-[#1D4ED8] text-white hover:bg-[#1E40AF]',
+    buttonClass: 'from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500',
     descriptionZh: '全球创作者与数字媒体中心'
   }
 };

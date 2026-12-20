@@ -700,9 +700,9 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
   return (
     <div className="w-full max-w-4xl mx-auto flex flex-col items-center space-y-4">
       {/* HUD Info Bar */}
-      <div className="w-full flex items-center justify-between p-3.5 rounded-lg bg-slate-900/90 border border-slate-800 text-xs">
+      <div className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs shadow-lg">
         <div className="flex items-center space-x-4">
-          <div className="flex items-center space-x-1.5 text-blue-400 font-mono">
+          <div className="flex items-center space-x-1.5 text-cyan-400 font-mono">
             <Rocket className="w-4 h-4" />
             <span className="font-bold">STARFIGHTER</span>
           </div>
@@ -716,11 +716,11 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
 
         {/* Shield bar */}
         <div className="flex items-center space-x-2">
-          <Shield className="w-3.5 h-3.5 text-blue-400" />
+          <Shield className="w-3.5 h-3.5 text-cyan-400" />
           <div className="w-24 h-2.5 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
             <div
               className={`h-full transition-all ${
-                shieldHp > 50 ? 'bg-blue-500' : shieldHp > 25 ? 'bg-amber-500' : 'bg-rose-500'
+                shieldHp > 50 ? 'bg-cyan-500' : shieldHp > 25 ? 'bg-amber-500' : 'bg-rose-500'
               }`}
               style={{ width: `${Math.max(0, shieldHp)}%` }}
             />
@@ -756,7 +756,7 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
 
       {/* Main Canvas Viewport */}
       <div
-        className="relative rounded-lg overflow-hidden border-2 border-slate-800 bg-black"
+        className="relative rounded-2xl overflow-hidden border-2 border-slate-800 shadow-2xl bg-black"
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
       >
@@ -769,16 +769,16 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
 
         {/* Start / Game Over Overlay */}
         {(!isPlaying || gameOver) && (
-          <div className="absolute inset-0 bg-slate-950/85 flex flex-col items-center justify-center p-6 text-center space-y-4">
-            <div className="w-16 h-16 rounded-lg bg-blue-950/80 border border-blue-500/50 flex items-center justify-center">
-              <Rocket className="w-8 h-8 text-blue-400" />
+          <div className="absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-cyan-950/80 border border-cyan-500/50 flex items-center justify-center shadow-cyan-500/20 shadow-xl">
+              <Rocket className="w-8 h-8 text-cyan-400" />
             </div>
 
             {gameOver ? (
               <div className="space-y-1">
                 <h3 className="text-2xl font-bold text-rose-400">Interception Failed</h3>
                 <p className="text-xs text-slate-400">
-                  Mission Score: <span className="font-mono text-blue-300 font-bold">{score}</span> | Wave: <span className="font-mono text-slate-200">{wave}</span>
+                  Mission Score: <span className="font-mono text-cyan-300 font-bold">{score}</span> | Wave: <span className="font-mono text-slate-200">{wave}</span>
                 </p>
                 {score >= highScore && score > 0 && (
                   <div className="text-amber-400 text-xs font-bold flex items-center justify-center space-x-1 pt-1">
@@ -798,7 +798,7 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
 
             <button
               onClick={startGame}
-              className="px-6 py-2.5 rounded-xl bg-blue-500 hover:bg-blue-400 text-slate-950 font-bold text-sm transition-transform hover:scale-105 cursor-pointer flex items-center space-x-2"
+              className="px-6 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm shadow-lg shadow-cyan-500/25 transition-transform hover:scale-105 cursor-pointer flex items-center space-x-2"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>{gameOver ? 'Launch Again' : 'Start Mission'}</span>

@@ -1,4 +1,4 @@
-import type { Book, BookReadingPosition, Chapter } from '../src/types/index.ts';
+import type { Book, Chapter } from '../src/types/index.ts';
 import { buildClockPromptSection } from '../src/utils/clockContext.ts';
 import { IDENTITY_LOCK_PROMPT_EN } from './ai/identityLock.ts';
 import { CONFIDENTIALITY_LOCK_PROMPT_EN } from './ai/confidentialityLock.ts';
@@ -177,7 +177,6 @@ export function resolveReadingEvidence(
 export type ReadingAiAction =
   | 'explain'
   | 'translate'
-  | 'fact_check'
   | 'vocabulary'
   | 'grammar'
   | 'arabic_grammar'
@@ -186,16 +185,11 @@ export type ReadingAiAction =
   | 'ask'
   | 'study_material';
 
-export type LibraryTranslationStyle = 'idiomatic' | 'literal' | 'academic';
-
 export interface BuildReadingPromptOptions {
   action?: ReadingAiAction;
   question?: string;
   targetLanguage?: string;
-  translationStyle?: LibraryTranslationStyle;
   pageNumber?: number;
-  readerLocation?: BookReadingPosition;
-  readerFormat?: 'epub' | 'pdf' | 'text';
 }
 
 export function buildReadingPrompt(
@@ -205,24 +199,12 @@ export function buildReadingPrompt(
 ): { prompt: string; systemInstruction: string } {
   const replyLanguage = SUPPORTED_REPLY_LANGUAGES[replyLanguageCode] || 'Chinese';
   const action: ReadingAiAction = options?.action || 'explain';
-  const targetCode = options?.targetLanguage || replyLanguageCode || 'zh';
   const targetLang = options?.targetLanguage
     ? (SUPPORTED_REPLY_LANGUAGES[options.targetLanguage] || options.targetLanguage)
     : replyLanguage;
-  const translationStyle: LibraryTranslationStyle =
-    options?.translationStyle === 'literal' || options?.translationStyle === 'academic'
-      ? options.translationStyle
-      : 'idiomatic';
   const userQuestion = typeof options?.question === 'string' ? options.question.trim().slice(0, 800) : '';
   const pageHint = typeof options?.pageNumber === 'number' && options.pageNumber > 0
     ? ` · 第 ${options.pageNumber} 页`
-    : '';
-  const locationHint = options?.readerLocation
-    ? options.readerLocation.type === 'epub-cfi'
-      ? ` · EPUB CFI ${options.readerLocation.cfi.slice(0, 180)}`
-      : options.readerLocation.type === 'pdf-page'
-        ? ` · PDF 第 ${options.readerLocation.page}${options.readerLocation.pageCount ? ` / ${options.readerLocation.pageCount}` : ''} 页`
-        : ` · 段落 ${options.readerLocation.segmentId || options.readerLocation.segmentIndex || '未知'}，字符偏移 ${options.readerLocation.offset}`
     : '';
 
   let taskDirective = [
@@ -231,27 +213,17 @@ export function buildReadingPrompt(
   ].join('\n');
 
   switch (action) {
-    case 'translate': {
-      const styleDirective =
-        translationStyle === 'literal'
-          ? '采用「逐句直译对照」方式：保留原文语序与核心词义，每句先给原文关键片段再给精准直译，帮助读者看懂语言结构。'
-          : translationStyle === 'academic'
-            ? '采用「学术严谨」译风：术语规范统一、逻辑严密，首次出现的重要专名或古典术语可在括号内保留原文词形。'
-            : '采用出版级「信、达、雅」精译标准：彻底杜绝生硬直译与翻译腔，忠实还原语气张力、修辞意象与深层语境。';
-      taskDirective = `请将所选原文精准翻译为${targetLang}。${styleDirective}\n先直接输出完整译文正文；若涉及典故、习语、专有名词或经典术语，另起一段用简明注脚点出出处与真实含义。`;
-      break;
-    }
-    case 'fact_check':
-      taskDirective = `请用${replyLanguage}对所选原文进行严谨的「AI 查证与出处核验」：\n1）先给出一句明确核验结论（区分：可证史实 / 存在争议或出入 / 属作者个人观点或修辞 / 证据不足）；\n2）梳理这段话在当前书内上下文里的原意，严格区分「书内原话」与「书外背景知识」；\n3）对涉及的年代、人名、典故、引文或数据逐点查证，拿不准的明确标注待考，绝不编造页码或虚假出处。`;
+    case 'translate':
+      taskDirective = `请将所选原文准确、自然、优美地翻译为${targetLang}。保留原作者的语气、修辞与文化意象，并在必要时用一两句话简明说明关键译法。`;
       break;
     case 'vocabulary':
-      taskDirective = `请用${replyLanguage}为所选原文中的核心生词、专有名词或经典表达做精炼词汇解析：列出词条、读音/词根（若为阿拉伯语请标注完整标音 Tashkeel、词根 الجذر 与词性）、在本句中的确切含义、高频搭配及一个简短双语例句。`;
+      taskDirective = `请用${replyLanguage}为所选原文中的核心生词、专有名词或经典表达做精炼词汇解析：列出词条、读音/词根（若为阿拉伯语请标注词根 الجذر 与词性）、在本句中的确切含义，以及一个简短例句。`;
       break;
     case 'grammar':
       taskDirective = `请用${replyLanguage}清晰解析所选句子的语法结构、句式成分与修辞逻辑，让读者既看懂主谓宾/从句关系，也体会作者为何这样组织句子。`;
       break;
     case 'arabic_grammar':
-      taskDirective = `请用${replyLanguage}对所选阿拉伯语文本进行专业而易懂的语言学解析：1）地道意译；2）重点词的完整标音（التشكيل）、词根（الجذر）与词形变化（الصرف）；3）关键句法成分与格位分析（الإعراب）；4）如有古典修辞或语境细微差别，简要点明。`;
+      taskDirective = `请用${replyLanguage}对所选阿拉伯语文本进行专业而易懂的语言学解析：1）地道意译；2）重点词的词根（الجذر）与词形变化（الصرف）；3）关键句法成分与格位分析（الإعراب）；4）如有古典修辞或语境细微差别，简要点明。`;
       break;
     case 'background':
       taskDirective = `请用${replyLanguage}结合所选原文与邻近上下文，阐释这段内容背后的思想脉络、历史或文化语境，以及作者的立场与用意。凡涉及原文之外的背景常识，请明确区分哪些来自当前文本、哪些是一般历史文化背景。`;
@@ -275,16 +247,12 @@ export function buildReadingPrompt(
     taskDirective,
     '所有结论严格忠于下面提供的原文与邻近上下文；如果片段信息不足，坦诚温柔说明即可，不要编造页码、未读章节或引文。',
     `书名：《${evidence.book.title}》 · 作者：${evidence.book.author}`,
-    `章节定位：${evidence.chapter.title}${pageHint}${locationHint}`,
-    `阅读格式：${options?.readerFormat || 'unknown'}`,
-    '定位信息仅用于指明当前阅读位置；不得据此推断未提供的正文内容。',
+    `章节定位：${evidence.chapter.title}${pageHint}`,
     '所选原文（来自已核验的正文）：',
     JSON.stringify(evidence.selectedPassage),
     '邻近上下文（同一章节）：',
     JSON.stringify(evidence.context),
   ].join('\n');
-
-  const needsSimplifiedZh = replyLanguageCode === 'zh' || (action === 'translate' && targetCode === 'zh');
 
   const systemInstruction = [
     'You are a deeply warm, insightful, real human reading companion and scholar-friend sitting beside the reader by lamplight.',
@@ -293,13 +261,10 @@ export function buildReadingPrompt(
     'Do not claim to have read the whole book. Do not infer missing text, page numbers, editions, or citations.',
     'Output clean, readable prose without stiff AI clichés.',
     `Answer in ${replyLanguage}.`,
-    needsSimplifiedZh ? 'Strictly output Simplified Chinese (简体中文) only; never output Traditional Chinese characters.' : '',
     // 时钟段（2026-12-01 日期说错修复）：涉及今天/日期的问题以系统时钟为准
     buildClockPromptSection(new Date(), undefined, 'en'),
     IDENTITY_LOCK_PROMPT_EN,
     CONFIDENTIALITY_LOCK_PROMPT_EN,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  ].join(' ');
   return { prompt, systemInstruction };
 }

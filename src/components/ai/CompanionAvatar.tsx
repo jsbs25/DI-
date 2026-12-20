@@ -102,7 +102,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         ...(showCircularFrame
           ? {
               // 单层圆圈清透玻璃底：只留一层极淡中性描边和柔和投影，安静稳定。
-              boxShadow: '0 0 0 2px var(--i2-glass-highlight), var(--i2-), inset 0 0 0 1px var(--i2-border)',
+              boxShadow: '0 0 0 2px var(--i2-glass-highlight), var(--i2-shadow-md), inset 0 0 0 1px var(--i2-border)',
               background: 'var(--i2-glass-bg-strong)',
             }
           : {}),

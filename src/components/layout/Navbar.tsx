@@ -10,7 +10,7 @@ import {
   EyeOff,
   LogOut,
   ChevronDown,
-  Cpu,
+  Sparkles,
   Sun,
   Moon,
   BatteryCharging,
@@ -21,11 +21,8 @@ import {
   BellRing,
   KeyRound,
   Crown,
-  Search,
-  CalendarCheck2,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
-import { SupportButton } from './SupportButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { getCompanionEdition, getMemberCompanionEdition } from '../ai/companionEditions.ts';
@@ -61,15 +58,15 @@ interface NavbarProps {
   onOpenKnowledge?: (nodeId: string) => void;
   onReplayIntro?: () => void;
   onOpenCommand?: () => void;
-  onOpenPersonalOs?: () => void;
 }
 
 const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
-  library: { zh: '书库', en: 'Library', ar: 'المكتبة' },
+  library: { zh: '图书馆', en: 'Library', ar: 'المكتبة' },
   'arabic-learning': { zh: '语言中心', en: 'Language Center', ar: 'مركز اللغات' },
   interpreter: { zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية' },
   aihub: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' },
   chat: { zh: '通讯中心', en: 'Messages', ar: 'التواصل' },
+  venus: { zh: '音乐中心', en: 'Music', ar: 'الموسيقى' },
   knowledge: { zh: '知识星图', en: 'Knowledge', ar: 'المعرفة' },
   browser: { zh: '浏览器', en: 'Browser', ar: 'المتصفح' },
   'one-search': { zh: '搜索中心', en: 'Search', ar: 'البحث' },
@@ -104,8 +101,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenOnboarding,
   onToggleLocationPrivacy,
   onReplayIntro,
-  onOpenCommand,
-  onOpenPersonalOs,
 }) => {
   const isGardenHome = currentTab === 'globe';
   // 002 粉色范围定版：最上面顶栏（时间/温度/个人账号）不要粉色，恢复原来的颜色
@@ -219,39 +214,62 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, []);
 
-  const languages: { code: Language; label: string }[] = [
-    { code: 'zh', label: '中文' },
-    { code: 'en', label: 'English' },
-    { code: 'ar', label: 'العربية' },
-    { code: 'es', label: 'Español' },
-    { code: 'fr', label: 'Français' },
-    { code: 'ru', label: 'Русский' },
+  const languages: { code: Language; label: string; flag: string }[] = [
+    { code: 'zh', label: '中文', flag: '🇨🇳' },
+    { code: 'en', label: 'English', flag: '🇺🇸' },
+    { code: 'ar', label: 'العربية', flag: '🇯🇴' },
+    { code: 'es', label: 'Español', flag: '🇪🇸' },
+    { code: 'fr', label: 'Français', flag: '🇫🇷' },
+    { code: 'ru', label: 'Русский', flag: '🇷🇺' },
   ];
 
   if (isGardenHome && immersive) {
     return null;
   }
 
-  const headerSurface = 'border-b border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)]';
+  // Boss 2026-12-01 更正：顶栏玻璃必须保留（不要去玻璃色），且玻璃要与朱砂融合。
+  // 顶部清晰靠状态栏跟主题+安全区统一解决，不靠改实色；顶栏恢复 i2-glass 玻璃，
+  // 朱砂融合由 .one-topbar 的朱砂微洗+朱砂发丝边实现（见 index.css）。粉色分支不变。
+  const headerSurface = pinkTheme
+    ? 'border-b border-pink-300/35 bg-[#5c1f3d] text-pink-50'
+    : 'border-b text-[var(--i2-text)]';
 
-  const navItemHover = 'hover:bg-[var(--nh-surface-muted)] text-[var(--nh-ink)]';
+  const navItemHover = pinkTheme
+    ? 'hover:bg-pink-300/[0.18] text-pink-50'
+    : 'hover:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]';
 
-  const subtleBorderBtn = 'border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] hover:border-[var(--nh-border-strong)]';
+  const subtleBorderBtn = pinkTheme
+    ? 'border-pink-300/35 bg-pink-400/18 text-pink-50 hover:bg-pink-400/28'
+    : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] hover:bg-[var(--i2-fill)]';
 
   return (
     <>
       {pushToast && (
-        <div className="i2-glass-strong fixed top-[calc(var(--one-topbar-h)+0.25rem+var(--one-safe-top))] right-4 z-[70] max-w-xs rounded-lg border px-3.5 py-2.5 text-xs text-[var(--i2-text)]">
+        <div className="i2-glass-strong fixed top-[calc(var(--one-topbar-h)+0.25rem+var(--one-safe-top))] right-4 z-[70] max-w-xs rounded-2xl border px-3.5 py-2.5 text-xs text-[var(--i2-text)]">
           {pushToast}
         </div>
       )}
-      {/* Unified Floating Clear-Glass Top Header Bar — single-row 3-zone grid */}
+      {/* Unified Crisp Top Header Bar — zero backdrop blur, single-row 3-zone grid */}
       <header
         className={`one-topbar eo-original-vars i2-vars-original fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[calc(var(--one-safe-top)+6px)] ${headerSurface}`}
       >
         <div className="mx-auto grid h-12 sm:h-[52px] lg:h-[56px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] sm:pl-[max(1.25rem,var(--one-safe-left))] sm:pr-[max(1.25rem,var(--one-safe-right))] lg:pl-[max(2rem,var(--one-safe-left))] lg:pr-[max(2rem,var(--one-safe-right))]">
-          {/* Column 1 (Left): Brand Medallion + Clear Back to ONE Home on Subpages */}
-          <div className="flex min-w-0 items-center gap-2 justify-self-start">
+          {/* Column 1 (Left): Inline Back on subpages (phone/tablet) + Brand Medallion */}
+          <div className="flex min-w-0 items-center justify-self-start gap-1">
+              {!isGardenHome && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(new Event('one-close-live-companion'));
+                    onSelectTab('globe');
+                  }}
+                  aria-label={lang === 'zh' ? '返回主页' : 'Back to home'}
+                  title={lang === 'zh' ? '返回主页' : 'Back to home'}
+                  className={`lg:hidden flex h-10 w-10 items-center justify-center rounded-xl transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer shrink-0 ${navItemHover}`}
+                >
+                  <ArrowLeft className={`h-4 w-4 ${lang === 'ar' ? 'rotate-180' : ''}`} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -259,7 +277,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   else { onSelectTab('globe'); window.dispatchEvent(new Event('one-garden-reset-view')); }
                 }}
                 title={lang === 'zh' ? '私人空间' : 'Private Space'}
-                className={`flex h-9 items-center gap-2 rounded-lg px-1.5 sm:px-2 transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''} ${navItemHover}`}
+                className={`flex h-10 items-center gap-2 rounded-lg px-1.5 sm:px-2 transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer shrink-0 whitespace-nowrap ${desktopSidebarVisible ? 'lg:hidden' : ''} ${navItemHover}`}
               >
                 <ParadiseBrandEmblem
                   surface="garden-night"
@@ -271,19 +289,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </span>
                 <span className="qh-sealmark hidden sm:inline-flex" aria-hidden="true">独一</span>
               </button>
-              {!isGardenHome && (
-                <button
-                  type="button"
-                  onClick={() => onSelectTab('globe')}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${subtleBorderBtn}`}
-                  aria-label={lang === 'ar' ? 'العودة إلى الرئيسية ONE' : lang === 'en' ? 'Back to ONE Hub' : '返回神经中枢'}
-                >
-                  <ArrowLeft className="h-3.5 w-3.5 qi-flip-rtl shrink-0" />
-                  <span className="hidden xs:inline sm:inline">
-                    {lang === 'ar' ? 'المحور ONE' : lang === 'en' ? 'Neural Hub' : '返回中枢'}
-                  </span>
-                </button>
-              )}
           </div>
 
           {/* Column 2 (Center): Live Clock/Weather Slot on Home; Crisp Title inside Sub-Modules */}
@@ -296,12 +301,14 @@ export const Navbar: React.FC<NavbarProps> = ({
             ) : (
               <>
                 {SUBPAGE_TITLES[currentTab] && (
-                  <h1 className="truncate max-w-[10rem] sm:max-w-[16rem] lg:max-w-[24rem] text-center text-[13.5px] sm:text-sm font-semibold tracking-tight text-[var(--nh-ink)]">
+                  <h1 className="qh-serif truncate max-w-[10rem] sm:max-w-[16rem] lg:max-w-[24rem] text-center text-[13.5px] sm:text-sm font-semibold tracking-tight text-[var(--i2-text)]">
                     {lang === 'ar'
                       ? SUBPAGE_TITLES[currentTab].ar
                       : lang === 'en'
                         ? SUBPAGE_TITLES[currentTab].en
-                        : SUBPAGE_TITLES[currentTab].zh}
+                        : isWife002
+                          ? ({ library: '图书馆', 'arabic-learning': '语言中心', chat: '通讯中心', venus: '音乐中心', } as Record<string, string>)[currentTab] || SUBPAGE_TITLES[currentTab].zh
+                          : SUBPAGE_TITLES[currentTab].zh}
                   </h1>
                 )}
               </>
@@ -310,34 +317,31 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Column 3 (Right): Clean Integrated Utilities & Profile Avatar */}
           <div className="flex shrink-0 items-center justify-self-end gap-1 sm:gap-1.5">
-            {onOpenPersonalOs && (
-              <button
-                type="button"
-                onClick={onOpenPersonalOs}
-                title={lang === 'zh' ? '个人日程与待办' : 'Schedule & Tasks'}
-                aria-label={lang === 'zh' ? '个人日程' : 'Schedule & Tasks'}
-                className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors cursor-pointer shrink-0 ${subtleBorderBtn}`}
+            {batteryState && (
+              <div
+                title={
+                  batteryState.charging
+                    ? lang === 'zh'
+                      ? `正在充电 · ${batteryState.level}%`
+                      : `Charging · ${batteryState.level}%`
+                    : lang === 'zh'
+                      ? `设备电量 ${batteryState.level}%`
+                      : `Battery ${batteryState.level}%`
+                }
+                aria-label={`Battery ${batteryState.level}%${batteryState.charging ? ' charging' : ''}`}
+                className={`${isGardenHome ? 'hidden lg:flex' : 'hidden sm:flex'} h-8 items-center gap-1 px-2 text-[11px] font-medium tabular-nums opacity-85`}
               >
-                <CalendarCheck2 className="h-3.5 w-3.5 text-[var(--nh-signal)] shrink-0" />
-                <span className="hidden md:inline whitespace-nowrap">
-                  {lang === 'ar' ? 'الجدول' : lang === 'en' ? 'Schedule' : '日程'}
-                </span>
-              </button>
-            )}
-            {onOpenCommand && (
-              <button
-                type="button"
-                onClick={onOpenCommand}
-                title={lang === 'zh' ? '全站统一搜索 (⌘K)' : 'Unified Search (⌘K)'}
-                aria-label={lang === 'zh' ? '全站搜索' : 'Unified Search'}
-                className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors cursor-pointer shrink-0 ${subtleBorderBtn}`}
-              >
-                <Search className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden md:inline whitespace-nowrap">
-                  {lang === 'ar' ? 'بحث' : lang === 'en' ? 'Search' : '搜索'}
-                </span>
-                <kbd className="hidden lg:inline font-mono text-[10px] opacity-65">⌘K</kbd>
-              </button>
+                {batteryState.charging ? (
+                  <BatteryCharging className="h-4 w-4 text-[var(--i2-success)]" />
+                ) : batteryState.level >= 70 ? (
+                  <BatteryFull className="h-4 w-4 text-[var(--i2-text-secondary)]" />
+                ) : batteryState.level >= 25 ? (
+                  <BatteryMedium className="h-4 w-4 opacity-80" />
+                ) : (
+                  <BatteryLow className="h-4 w-4 text-[var(--i2-danger)]" />
+                )}
+                <span className="hidden md:inline">{batteryState.level}%</span>
+              </div>
             )}
 
             {currentUser?.isBoss && onOpenBossKeys && (
@@ -373,20 +377,17 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {onToggleTheme && currentTab === 'library' && (
+            {onToggleTheme && (
               <button
                 type="button"
                 onClick={onToggleTheme}
-                title={theme === 'dark' ? (lang === 'zh' ? '切换浅色' : 'Switch to light') : (lang === 'zh' ? '切换深色' : 'Switch to dark')}
+                title={theme === 'dark' ? (lang === 'zh' ? '切换冰晶亮色玻璃' : 'Switch to Arctic Light Glass') : (lang === 'zh' ? '切换深空暗色玻璃' : 'Switch to Obsidian Glass')}
                 aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-                className={`flex h-9 w-9 items-center justify-center rounded-lg transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
+                className={`${isGardenHome ? 'hidden md:flex' : 'flex'} h-9 w-9 items-center justify-center rounded-lg transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
               >
                 {theme === 'dark' ? <Sun className="h-4 w-4 text-[var(--color-one-gold)]" /> : <Moon className="h-4 w-4 text-[var(--i2-text-secondary)]" />}
               </button>
             )}
-
-            {/* 支持：深浅切换旁边，点开赞赏码（2026-12-15 定版） */}
-            <SupportButton lang={lang} />
 
             <div ref={langMenuRef} className="relative">
               <button
@@ -400,7 +401,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <ChevronDown className="h-3 w-3 opacity-70" />
               </button>
               {langMenuOpen && (
-                <div role="menu" className="i2-glass-strong absolute right-0 z-[60] mt-2 w-40 rounded-lg border py-1.5 text-[var(--i2-text)]">
+                <div role="menu" className="i2-glass-strong absolute right-0 z-[60] mt-2 w-40 rounded-2xl border py-1.5 text-[var(--i2-text)]">
                   {languages.map(l => (
                     <button
                       key={l.code}
@@ -412,6 +413,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           : 'text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)]'
                       }`}
                     >
+                      <span>{l.flag}</span>
                       <span>{l.label}</span>
                     </button>
                   ))}
@@ -442,7 +444,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <ChevronDown className={`${isGardenHome ? 'hidden lg:inline' : 'hidden md:inline'} h-3 w-3 opacity-65`} />
                 </button>
                 {userDropdownOpen && (
-                  <div role="menu" className="i2-glass-strong absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-lg border py-2 text-xs text-[var(--i2-text)]">
+                  <div role="menu" className="i2-glass-strong absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl border py-2 text-xs text-[var(--i2-text)]">
                     <div className="mb-1 flex items-center gap-2.5 border-b border-[var(--i2-separator)] px-3.5 py-2.5">
                       {companionEdition && !customAvatar ? (
                         <CompanionAvatar edition={companionEdition} size={36} phase="idle" />
@@ -490,7 +492,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {onToggleTheme && (
                       <button type="button" onClick={() => { onToggleTheme(); setUserDropdownOpen(false); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
                         {theme === 'dark' ? <Sun className="h-4 w-4 text-[var(--color-one-gold)]" /> : <Moon className="h-4 w-4 text-[var(--i2-text-secondary)]" />}
-                        <span>{theme === 'dark' ? (lang === 'zh' ? '切换浅色' : 'Arctic Light Glass') : (lang === 'zh' ? '切换深色' : 'Obsidian Dark Glass')}</span>
+                        <span>{theme === 'dark' ? (lang === 'zh' ? '切换冰晶亮色玻璃' : 'Arctic Light Glass') : (lang === 'zh' ? '切换深空暗色玻璃' : 'Obsidian Dark Glass')}</span>
                       </button>
                     )}
                     <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">

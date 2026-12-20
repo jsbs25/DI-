@@ -78,7 +78,7 @@ export function TaskTimeline({
 
   return (
     <div
-      className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-glass-bg,var(--i2-surface))] px-3.5 py-2.5 -[var(--i2-blur-md,16px)]"
+      className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg,var(--i2-surface))] px-3.5 py-2.5 backdrop-blur-[var(--i2-blur-md,16px)]"
       role="region"
       aria-label={isZh ? '任务执行进度' : 'Task progress'}
     >

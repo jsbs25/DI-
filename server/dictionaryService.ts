@@ -2,42 +2,9 @@ import type { Express, Request, Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
-import { GoogleGenAI } from '@google/genai';
 import { runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
 import { oneAiRouter } from './oneAi/router.ts';
 import { CONFIDENTIALITY_LOCK_PROMPT, scrubStructuredStrings } from './ai/confidentialityLock.ts';
-import { normalizeChineseScript } from './interpreter/chineseScript.ts';
-
-function simplifyZhOptional(v?: string): string | undefined {
-  if (!v) return v;
-  const trimmed = v.trim();
-  return trimmed ? normalizeChineseScript(trimmed) : undefined;
-}
-
-export function simplifyDictionaryEntry(entry: AuthoritativeDictionaryEntry): AuthoritativeDictionaryEntry {
-  return {
-    ...entry,
-    root: simplifyZhOptional(entry.root),
-    etymology: simplifyZhOptional(entry.etymology),
-    usageNote: simplifyZhOptional(entry.usageNote),
-    contextMeaning: simplifyZhOptional(entry.contextMeaning),
-    senses: (entry.senses || []).map((s) => ({
-      ...s,
-      partOfSpeech: s.partOfSpeech ? normalizeChineseScript(s.partOfSpeech) : s.partOfSpeech,
-      guideword: simplifyZhOptional(s.guideword),
-      definitionZh: simplifyZhOptional(s.definitionZh),
-      examples: (s.examples || []).map((ex) => ({
-        en: ex.en ? normalizeChineseScript(ex.en) : ex.en,
-        zh: simplifyZhOptional(ex.zh),
-      })),
-    })),
-    collocations: (entry.collocations || []).map((c) => ({
-      phrase: c.phrase,
-      zh: simplifyZhOptional(c.zh),
-    })),
-  };
-}
 
 export interface DictionaryExample {
   en: string;
@@ -80,7 +47,7 @@ export interface AuthoritativeDictionaryEntry {
   antonyms: string[];
   related: string[];
   sources: string[];
-  /** true = 仅在极少数无释义兜底时标记；常规单次直出恒为 false */
+  /** true = 快速通道先行结果（AI 中文富集还在后台跑，客户端稍后重取升级） */
   partial?: boolean;
 }
 
@@ -90,438 +57,83 @@ interface CacheEntry {
 }
 
 /**
- * 词典持久化缓存（SQLite WAL + 6000 条内存 LRU）：
- * - 100% 参数化 SQL 读写，毫秒级命中且不整文件覆写；
- * - 首次启动自动平滑迁移旧 dict-cache.json 里的未过期词条；
- * - 同步提供句译持久化缓存表 `sentence_translations`（重复译句 < 2ms）。
+ * 词典缓存（2026-11-30 提速轮）：
+ * - 内存 Map + 磁盘 JSON 持久化（重启不冷，重复查词近乎 0ms）；
+ * - 双键：精确键（词+语境哈希，含语境义）与基础键（仅词，无语境义）；
+ *   精确未命中但基础命中 → 立即返回基础条目（partial），后台补语境富集写精确键；
+ * - TTL 30 天（词典条目不变），上限 2000 条 LRU。
  */
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_CACHE_ITEMS = 6000;
 const dictCache = new Map<string, CacheEntry>();
 
-const DATA_DIR = path.resolve(
+const DICT_CACHE_FILE = path.resolve(
   process.env.EARTH_ONE_DATA_DIR || path.join(process.cwd(), 'server_data'),
+  'dict-cache.json',
 );
-const DICT_SQLITE_FILE = path.join(DATA_DIR, 'one_lexicon_cache.db');
-const LEGACY_DICT_JSON_FILE = path.join(DATA_DIR, 'dict-cache.json');
+let dictCacheLoaded = false;
+let dictCacheFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
-let lexiconDb: DatabaseSync | null = null;
-let lexiconDbInitAttempted = false;
-
-function getLexiconDb(): DatabaseSync | null {
-  if (lexiconDb) return lexiconDb;
-  if (lexiconDbInitAttempted) return null;
-  lexiconDbInitAttempted = true;
+function ensureDictCacheLoaded(): void {
+  if (dictCacheLoaded) return;
+  dictCacheLoaded = true;
   try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const db = new DatabaseSync(DICT_SQLITE_FILE);
-    db.exec(`
-      PRAGMA journal_mode = WAL;
-      PRAGMA synchronous = NORMAL;
-      CREATE TABLE IF NOT EXISTS lexicon_entries (
-        cache_key TEXT PRIMARY KEY,
-        lang TEXT NOT NULL,
-        key_word TEXT NOT NULL,
-        ctx_hash TEXT NOT NULL,
-        entry_json TEXT NOT NULL,
-        expires_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_lexicon_expires ON lexicon_entries (expires_at);
-      CREATE TABLE IF NOT EXISTS sentence_translations (
-        cache_key TEXT PRIMARY KEY,
-        translation TEXT NOT NULL,
-        expires_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-    `);
-    lexiconDb = db;
-
-    // One-time migration from legacy dict-cache.json if SQLite table is empty
-    const countRow = db.prepare('SELECT COUNT(*) AS cnt FROM lexicon_entries').get() as { cnt?: number } | undefined;
-    if ((countRow?.cnt || 0) === 0 && fs.existsSync(LEGACY_DICT_JSON_FILE)) {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(LEGACY_DICT_JSON_FILE, 'utf-8'));
-        const items = Array.isArray(parsed?.items) ? parsed.items : [];
-        const now = Date.now();
-        const insertStmt = db.prepare(
-          `INSERT OR IGNORE INTO lexicon_entries (cache_key, lang, key_word, ctx_hash, entry_json, expires_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        );
-        for (const item of items.slice(0, MAX_CACHE_ITEMS)) {
-          if (item && typeof item.key === 'string' && item.data && Number(item.expiresAt) > now) {
-            const parts = item.key.split(':');
-            insertStmt.run(
-              item.key,
-              parts[0] || 'other',
-              parts[1] || '',
-              parts[2] || '',
-              JSON.stringify(item.data),
-              Number(item.expiresAt),
-              now,
-            );
-          }
-        }
-      } catch {
-        // Ignore corrupt legacy JSON
+    if (!fs.existsSync(DICT_CACHE_FILE)) return;
+    const parsed = JSON.parse(fs.readFileSync(DICT_CACHE_FILE, 'utf-8'));
+    const items = Array.isArray(parsed?.items) ? parsed.items : [];
+    const now = Date.now();
+    for (const item of items) {
+      if (item && typeof item.key === 'string' && item.data && Number(item.expiresAt) > now) {
+        dictCache.set(item.key, { data: item.data, expiresAt: Number(item.expiresAt) });
       }
     }
-    return lexiconDb;
-  } catch (err) {
-    console.warn('[Dictionary] SQLite WAL init fallback to memory:', err);
-    return null;
+  } catch {
+    // 缓存文件损坏则忽略，下次写入覆盖
   }
+}
+
+function scheduleDictCacheFlush(): void {
+  if (dictCacheFlushTimer) return;
+  dictCacheFlushTimer = setTimeout(() => {
+    dictCacheFlushTimer = null;
+    try {
+      fs.mkdirSync(path.dirname(DICT_CACHE_FILE), { recursive: true });
+      const items = Array.from(dictCache.entries()).map(([key, v]) => ({
+        key,
+        data: v.data,
+        expiresAt: v.expiresAt,
+      }));
+      fs.writeFileSync(DICT_CACHE_FILE, JSON.stringify({ items }), 'utf-8');
+    } catch (err) {
+      console.warn('[Dictionary] failed to persist cache:', err);
+    }
+  }, 2000);
 }
 
 function getCached(key: string): AuthoritativeDictionaryEntry | null {
-  const now = Date.now();
-  const memHit = dictCache.get(key);
-  if (memHit) {
-    if (now > memHit.expiresAt) {
-      dictCache.delete(key);
-    } else {
-      dictCache.delete(key);
-      dictCache.set(key, memHit);
-      return memHit.data;
-    }
-  }
-  const db = getLexiconDb();
-  if (!db) return null;
-  try {
-    const row = db
-      .prepare('SELECT entry_json, expires_at FROM lexicon_entries WHERE cache_key = ?')
-      .get(key) as { entry_json?: string; expires_at?: number } | undefined;
-    if (!row || !row.entry_json) return null;
-    if (Number(row.expires_at || 0) <= now) {
-      db.prepare('DELETE FROM lexicon_entries WHERE cache_key = ?').run(key);
-      return null;
-    }
-    const parsed = JSON.parse(row.entry_json) as AuthoritativeDictionaryEntry;
-    dictCache.set(key, { data: parsed, expiresAt: Number(row.expires_at) });
-    while (dictCache.size > MAX_CACHE_ITEMS) {
-      const oldest = dictCache.keys().next().value;
-      if (!oldest) break;
-      dictCache.delete(oldest);
-    }
-    return parsed;
-  } catch {
+  ensureDictCacheLoaded();
+  const hit = dictCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    dictCache.delete(key);
     return null;
   }
+  // LRU 刷新
+  dictCache.delete(key);
+  dictCache.set(key, hit);
+  return hit.data;
 }
 
 function setCached(key: string, data: AuthoritativeDictionaryEntry) {
-  const normalized = simplifyDictionaryEntry(data);
-  const now = Date.now();
-  const expiresAt = now + CACHE_TTL_MS;
+  ensureDictCacheLoaded();
   if (dictCache.has(key)) dictCache.delete(key);
-  dictCache.set(key, { data: normalized, expiresAt });
+  dictCache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
   while (dictCache.size > MAX_CACHE_ITEMS) {
     const firstKey = dictCache.keys().next().value;
     if (!firstKey) break;
     dictCache.delete(firstKey);
   }
-  const db = getLexiconDb();
-  if (db) {
-    try {
-      const parts = key.split(':');
-      db.prepare(
-        `INSERT INTO lexicon_entries (cache_key, lang, key_word, ctx_hash, entry_json, expires_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(cache_key) DO UPDATE SET
-           entry_json = excluded.entry_json,
-           expires_at = excluded.expires_at,
-           updated_at = excluded.updated_at`,
-      ).run(
-        key,
-        parts[0] || normalized.language || 'other',
-        parts[1] || normalized.word.toLowerCase(),
-        parts[2] || '',
-        JSON.stringify(normalized),
-        expiresAt,
-        now,
-      );
-    } catch {
-      // Non-fatal persistence error; memory cache remains intact
-    }
-  }
-}
-
-function getCachedSentenceTranslation(cacheKey: string): string | null {
-  const db = getLexiconDb();
-  if (!db) return null;
-  try {
-    const row = db
-      .prepare('SELECT translation, expires_at FROM sentence_translations WHERE cache_key = ?')
-      .get(cacheKey) as { translation?: string; expires_at?: number } | undefined;
-    if (!row || !row.translation) return null;
-    if (Number(row.expires_at || 0) <= Date.now()) {
-      db.prepare('DELETE FROM sentence_translations WHERE cache_key = ?').run(cacheKey);
-      return null;
-    }
-    return row.translation;
-  } catch {
-    return null;
-  }
-}
-
-function setCachedSentenceTranslation(cacheKey: string, translation: string): void {
-  const db = getLexiconDb();
-  if (!db || !translation.trim()) return;
-  try {
-    const now = Date.now();
-    db.prepare(
-      `INSERT INTO sentence_translations (cache_key, translation, expires_at, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(cache_key) DO UPDATE SET
-         translation = excluded.translation,
-         expires_at = excluded.expires_at,
-         updated_at = excluded.updated_at`,
-    ).run(cacheKey, translation, now + CACHE_TTL_MS, now);
-  } catch {
-    // Non-fatal
-  }
-}
-
-const FAST_LEXICON_MODEL = 'gemini-3.5-flash-lite';
-const FAST_GATEWAY_URL = 'https://api.kilo.ai/api/gateway/v1/chat/completions';
-const FAST_GATEWAY_TEXT_MODEL = 'nvidia/nemotron-3.5-lightning:free';
-const FAST_GATEWAY_BACKUP_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
-
-let geminiLexiconCooldownUntil = 0;
-let fastLexiconGenAiClient: GoogleGenAI | null = null;
-
-function getFastLexiconGenAi(): GoogleGenAI | null {
-  if (Date.now() < geminiLexiconCooldownUntil) return null;
-  if (fastLexiconGenAiClient) return fastLexiconGenAiClient;
-  const apiKey = (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
-  if (!apiKey) return null;
-  fastLexiconGenAiClient = new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
-  return fastLexiconGenAiClient;
-}
-
-function recordGeminiQuotaError(err: any): void {
-  const msg = String(err?.message || '');
-  if (err?.status === 429 || /429|rate limit|quota/i.test(msg)) {
-    const isDaily = /per day|daily|rpd/i.test(msg);
-    geminiLexiconCooldownUntil = Date.now() + (isDaily ? 15 * 60_000 : 60_000);
-  }
-}
-
-function extractInteractionText(interaction: any): string {
-  const outputs = Array.isArray(interaction?.outputs) ? interaction.outputs : [];
-  for (let i = outputs.length - 1; i >= 0; i--) {
-    if (outputs[i]?.type === 'text' && typeof outputs[i]?.text === 'string') {
-      return outputs[i].text.trim();
-    }
-  }
-  return '';
-}
-
-async function callFastFreeGatewayText(args: {
-  systemInstruction: string;
-  prompt: string;
-  maxTokens: number;
-  temperature?: number;
-  timeoutMs?: number;
-  signal?: AbortSignal;
-}): Promise<string | null> {
-  const models = [FAST_GATEWAY_TEXT_MODEL, FAST_GATEWAY_BACKUP_MODEL];
-  const timeoutMs = args.timeoutMs ?? 6500;
-  const runModel = async (model: string): Promise<string | null> => {
-    try {
-      const sig = args.signal
-        ? AbortSignal.any([args.signal, AbortSignal.timeout(timeoutMs)])
-        : AbortSignal.timeout(timeoutMs);
-      const res = await fetch(FAST_GATEWAY_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: sig,
-        body: JSON.stringify({
-          model,
-          max_tokens: args.maxTokens,
-          temperature: args.temperature ?? 0.1,
-          reasoning: { effort: 'none' },
-          include_reasoning: false,
-          messages: [
-            { role: 'system', content: args.systemInstruction },
-            { role: 'user', content: args.prompt },
-          ],
-        }),
-      });
-      if (!res.ok) return null;
-      const json: any = await res.json().catch(() => null);
-      const text = String(json?.choices?.[0]?.message?.content || '').trim();
-      return text || null;
-    } catch {
-      return null;
-    }
-  };
-  const first = await runModel(models[0]);
-  if (first) return first;
-  if (args.signal?.aborted) return null;
-  return await runModel(models[1]);
-}
-
-async function streamFastFreeGatewayText(args: {
-  systemInstruction: string;
-  prompt: string;
-  maxTokens: number;
-  temperature?: number;
-  targetLang: 'zh' | 'en' | 'ar';
-  onDelta: (delta: string) => void;
-  signal?: AbortSignal;
-}): Promise<string> {
-  const models = [FAST_GATEWAY_TEXT_MODEL, FAST_GATEWAY_BACKUP_MODEL];
-  for (const model of models) {
-    if (args.signal?.aborted) return '';
-    try {
-      const sig = args.signal
-        ? AbortSignal.any([args.signal, AbortSignal.timeout(12_000)])
-        : AbortSignal.timeout(12_000);
-      const res = await fetch(FAST_GATEWAY_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: sig,
-        body: JSON.stringify({
-          model,
-          max_tokens: args.maxTokens,
-          temperature: args.temperature ?? 0.15,
-          reasoning: { effort: 'none' },
-          include_reasoning: false,
-          stream: true,
-          messages: [
-            { role: 'system', content: args.systemInstruction },
-            { role: 'user', content: args.prompt },
-          ],
-        }),
-      });
-      if (!res.ok || !res.body) continue;
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      let full = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (args.signal?.aborted) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop() || '';
-        for (const line of lines) {
-          const s = line.trim();
-          if (!s.startsWith('data:') || s === 'data: [DONE]') continue;
-          try {
-            const j = JSON.parse(s.slice(5).trim());
-            const delta = j?.choices?.[0]?.delta?.content;
-            if (typeof delta === 'string' && delta) {
-              const norm = args.targetLang === 'zh' ? normalizeChineseScript(delta) : delta;
-              full += norm;
-              args.onDelta(norm);
-            }
-          } catch {}
-        }
-      }
-      if (full.trim()) return full.trim();
-    } catch {
-      continue;
-    }
-  }
-  return '';
-}
-
-async function runFastLexiconInteraction(args: {
-  systemInstruction: string;
-  prompt: string;
-  maxOutputTokens: number;
-  jsonMode?: boolean;
-  temperature?: number;
-  timeoutMs?: number;
-  signal?: AbortSignal;
-}): Promise<string | null> {
-  const ai = getFastLexiconGenAi();
-  const timeoutMs = args.timeoutMs ?? 5500;
-
-  // Lane A: Gemini Interactions API (skipped in 0ms when 429 cooldown active)
-  const geminiLane = async (): Promise<string | null> => {
-    if (!ai) return null;
-    try {
-      const p = ai.interactions.create({
-        model: FAST_LEXICON_MODEL,
-        input: args.prompt,
-        system_instruction: args.systemInstruction,
-        generation_config: {
-          thinking_level: 'minimal',
-          temperature: args.temperature ?? 0.1,
-          max_output_tokens: args.maxOutputTokens,
-        },
-        ...(args.jsonMode ? { response_format: { type: 'text', mime_type: 'application/json' } } : {}),
-        store: false,
-      } as any);
-      // Attach catch to record 429 even if timeout wins the race first
-      p.catch((err) => recordGeminiQuotaError(err));
-      const raceRes = await Promise.race([
-        p,
-        new Promise<null>((resolve) => {
-          const t = setTimeout(() => resolve(null), Math.min(timeoutMs, 3500));
-          args.signal?.addEventListener('abort', () => { clearTimeout(t); resolve(null); }, { once: true });
-        }),
-      ]);
-      if (!raceRes) return null;
-      const text = extractInteractionText(raceRes);
-      return text || null;
-    } catch (err: any) {
-      recordGeminiQuotaError(err);
-      return null;
-    }
-  };
-
-  // Lane B: Fast Free Gateway (400–900ms live verified!)
-  const gatewayLane = () =>
-    callFastFreeGatewayText({
-      systemInstruction: args.systemInstruction,
-      prompt: args.prompt,
-      maxTokens: args.maxOutputTokens,
-      temperature: args.temperature ?? 0.1,
-      timeoutMs,
-      signal: args.signal,
-    });
-
-  // If Gemini is cooled down (429), jump straight to fast gateway with 0ms overhead!
-  if (!ai) {
-    return await gatewayLane();
-  }
-
-  // Otherwise race Gemini vs Fast Gateway — whichever returns first wins immediately!
-  const raceCtrl = new AbortController();
-  const onParentAbort = () => raceCtrl.abort();
-  args.signal?.addEventListener('abort', onParentAbort, { once: true });
-  try {
-    return await new Promise<string | null>((resolve) => {
-      let remaining = 2;
-      const done = (val: string | null) => {
-        if (val) {
-          resolve(val);
-        } else if (--remaining === 0) {
-          resolve(null);
-        }
-      };
-      void geminiLane().then(done);
-      void callFastFreeGatewayText({
-        systemInstruction: args.systemInstruction,
-        prompt: args.prompt,
-        maxTokens: args.maxOutputTokens,
-        temperature: args.temperature ?? 0.1,
-        timeoutMs,
-        signal: raceCtrl.signal,
-      }).then(done);
-    });
-  } finally {
-    raceCtrl.abort();
-    args.signal?.removeEventListener('abort', onParentAbort);
-  }
+  scheduleDictCacheFlush();
 }
 
 function contextHash(contextSentence?: string): string {
@@ -769,30 +381,30 @@ async function fetchAiCambridgeEnrichment(
   "etymology": "简明词根词源（中文，25字内）",
   "contextMeaning": "若提供上下文，说明该词在语境中的确切含义，否则留空"
 }
-要求：senses 返回 2-4 条最核心义项，每条附 1-2 个自然双语例句；collocations 返回 3-5 个高频搭配；synonyms/antonyms 只给确有把握的，没有合适的反义词就给空数组，不要硬凑。所有中文内容必须严格使用简体中文（禁止繁体字）。`
+要求：senses 返回 2-4 条最核心义项，每条附 1-2 个自然双语例句；collocations 返回 3-5 个高频搭配；synonyms/antonyms 只给确有把握的，没有合适的反义词就给空数组，不要硬凑。`
       : `你是权威多语双解词典引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。请对输入词条返回严格 JSON（不要加 markdown 代码块）：
 {
-  "lemma": "词典原形（阿语附完整标音）",
+  "lemma": "词典原形",
   "reading": "完整发音（阿语须带完整标音 Tashkeel + 拉丁转写；汉语给拼音；其他给 IPA）",
-  "root": "词根与词型（如阿语三母词根 ك-ت-ب · 词型 فَعَلَ）或留空",
+  "root": "词根（如阿语三母词根 ك-ت-ب）或留空",
   "wordForms": ["常见词形变化/复数/变位，最多4个"],
   "senses": [
     {
       "partOfSpeech": "词性",
       "guideword": "核心义项标签",
       "definitionEn": "concise English gloss",
-      "definitionZh": "精准简体中文释义",
-      "examples": [{"en": "原语自然例句", "zh": "简体中文翻译"}]
+      "definitionZh": "精准中文释义",
+      "examples": [{"en": "原语自然例句", "zh": "中文翻译"}]
     }
   ],
-  "collocations": [{"phrase": "常见搭配", "zh": "简体中文释义"}],
+  "collocations": [{"phrase": "常见搭配", "zh": "中文释义"}],
   "synonyms": ["近义词"],
   "antonyms": ["反义词"],
-  "usageNote": "用法、格位与语法要点（简体中文）",
-  "etymology": "词源简注（简体中文）",
-  "contextMeaning": "若提供上下文，说明在此语境下的确切含义（简体中文）"
+  "usageNote": "用法与语法要点（中文）",
+  "etymology": "词源简注（中文）",
+  "contextMeaning": "若提供上下文，说明在此语境下的确切含义"
 }
-要求：senses 最多 3 条核心义项，每条 1 个例句；collocations 最多 4 个；synonyms 最多 6 个、antonyms 最多 4 个，没有合适的反义词就给空数组，不要硬凑。所有中文内容必须严格使用简体中文（禁止繁体字）。`
+要求：senses 最多 3 条核心义项，每条 1 个例句；collocations 最多 4 个；synonyms 最多 6 个、antonyms 最多 4 个，没有合适的反义词就给空数组，不要硬凑。`
   ) + '\n' + CONFIDENTIALITY_LOCK_PROMPT;
 
   const prompt = [
@@ -849,7 +461,7 @@ interface SlimDictionaryResult {
   wordForms?: string[];
 }
 
-const SLIM_SYSTEM_INSTRUCTION = `你是权威多语双解词典引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。所有中文必须严格使用简体中文，只返回严格 JSON（不要 markdown 代码块）：{"lemma":"词典原形","reading":"完整发音（阿语带完整标音Tashkeel+拉丁转写；英语给IPA音标；汉语给拼音）","root":"词根/词源（如阿语三母词根 ك-ت-ب 或英语词根，无则留空）","partOfSpeech":"词性","meaningZh":"精准核心简体中文释义（1-2个最常用义项，分号隔开）","meaningEn":"concise English gloss","contextMeaning":"结合原句语境的确切含义（简体中文一句，无语境留空）","usage":"1条高频搭配或语法用法提示（简短简体中文）","example":"1句简短自然例句及简体中文翻译","synonyms":["近义词，最多4个"],"antonyms":["反义词，最多3个，无则空数组"],"wordForms":["常见词形变化/复数/变位，最多3个"]}` + '\n' + CONFIDENTIALITY_LOCK_PROMPT;
+const SLIM_SYSTEM_INSTRUCTION = `你是权威多语双解词典引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。只返回严格 JSON（不要 markdown 代码块）：{"lemma":"词典原形","reading":"完整发音（阿语带完整标音Tashkeel+拉丁转写；英语给IPA音标；汉语给拼音）","root":"词根/词源（如阿语三母词根 ك-ت-ب 或英语词根，无则留空）","partOfSpeech":"词性","meaningZh":"精准核心中文释义（1-2个最常用义项，分号隔开）","meaningEn":"concise English gloss","contextMeaning":"结合原句语境的确切含义（中文一句，无语境留空）","usage":"1条高频搭配或语法用法提示（简短中文）","example":"1句简短自然例句及中文翻译","synonyms":["近义词，最多4个"],"antonyms":["反义词，最多3个，无则空数组"],"wordForms":["常见词形变化/复数/变位，最多3个"]}` + '\n' + CONFIDENTIALITY_LOCK_PROMPT;
 
 function parseSlimDictionaryJson(raw: string): SlimDictionaryResult | null {
   const cleaned = (raw || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
@@ -873,21 +485,45 @@ async function fetchSlimViaKilo(
   contextSentence: string | undefined,
   signal: AbortSignal,
 ): Promise<SlimDictionaryResult | null> {
+  const models = ['nvidia/nemotron-3.5-super-vl:free', 'baidu/ernie-5.5-flash-preview:free'];
   const prompt = [
     `查询词条：${word}`,
     contextSentence ? `语境句子：${contextSentence.slice(0, 320)}` : '',
   ]
     .filter(Boolean)
     .join('\n');
-  const raw = await callFastFreeGatewayText({
-    systemInstruction: SLIM_SYSTEM_INSTRUCTION,
-    prompt,
-    maxTokens: 540,
-    temperature: 0.1,
-    timeoutMs: 6500,
-    signal,
-  });
-  return raw ? parseSlimDictionaryJson(raw) : null;
+  // 两模型并行竞速（单模型 429/尖峰时不串行干等；均为 :free 免费模型）
+  const lane = async (model: string): Promise<SlimDictionaryResult | null> => {
+    try {
+      const res = await fetch('https://api.kilo.ai/api/gateway/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]),
+        body: JSON.stringify({
+          model,
+          max_tokens: 600,
+          temperature: 0.2,
+          reasoning: { effort: 'none' },
+          include_reasoning: false,
+          messages: [
+            { role: 'system', content: SLIM_SYSTEM_INSTRUCTION },
+            { role: 'user', content: prompt },
+          ],
+        }),
+      });
+      if (!res.ok) return null;
+      const json: any = await res.json().catch(() => null);
+      const text = String(json?.choices?.[0]?.message?.content || '');
+      return parseSlimDictionaryJson(text);
+    } catch {
+      return null;
+    }
+  };
+  const lanes = models.map((m) => lane(m));
+  return Promise.race([
+    lanes[0].then((r) => r ?? lanes[1]),
+    lanes[1].then((r) => r ?? lanes[0]),
+  ]);
 }
 
 async function fetchSlimViaFastRouter(
@@ -943,27 +579,38 @@ async function fetchSlimDictionaryEntry(
   ]
     .filter(Boolean)
     .join('\n');
-
+  const geminiLane = (async (): Promise<SlimDictionaryResult | null> => {
+    try {
+      const result = await runUnifiedAiTurn({
+        systemInstruction: SLIM_SYSTEM_INSTRUCTION,
+        prompt,
+        speed: 'fast',
+        mode: 'library-fast',
+        responseMimeType: 'application/json',
+        maxTokens: 600,
+        temperature: 0.15,
+        signal: controller.signal,
+      });
+      return parseSlimDictionaryJson(result.content || '');
+    } catch {
+      return null;
+    }
+  })();
+  const fastRouterLane = fetchSlimViaFastRouter(prompt, SLIM_SYSTEM_INSTRUCTION, 600, controller.signal)
+    .then((raw) => (raw ? parseSlimDictionaryJson(raw) : null))
+    .catch(() => null);
+  const kiloLane = fetchSlimViaKilo(word, contextSentence, controller.signal).catch(() => null);
   try {
-    // 主通道：单路低延迟 Interactions API（thinking_level: minimal，避免 5 路并发撞限频）
-    const directText = await runFastLexiconInteraction({
-      systemInstruction: SLIM_SYSTEM_INSTRUCTION,
-      prompt,
-      maxOutputTokens: 520,
-      jsonMode: true,
-      temperature: 0.1,
-      timeoutMs: 5200,
-      signal: controller.signal,
+    const winner = await new Promise<SlimDictionaryResult | null>((resolve) => {
+      let remaining = 3;
+      for (const lane of [fastRouterLane, geminiLane, kiloLane]) {
+        void lane.then((r) => {
+          if (r) resolve(r);
+          else if (--remaining === 0) resolve(null);
+        });
+      }
     });
-    const directParsed = directText ? parseSlimDictionaryJson(directText) : null;
-    if (directParsed) return directParsed;
-
-    // 兜底：若主通道不可用，按需回退快速路由器（Groq/Cerebras）或 Kilo 免费模型
-    const routerRaw = await fetchSlimViaFastRouter(prompt, SLIM_SYSTEM_INSTRUCTION, 550, controller.signal);
-    const routerParsed = routerRaw ? parseSlimDictionaryJson(routerRaw) : null;
-    if (routerParsed) return routerParsed;
-
-    return await fetchSlimViaKilo(word, contextSentence, controller.signal);
+    return winner;
   } finally {
     controller.abort();
   }
@@ -973,7 +620,6 @@ function buildEntryFromSlim(
   normalizedWord: string,
   detectedLang: 'en' | 'ar' | 'zh' | 'other',
   slim: SlimDictionaryResult,
-  partial = false,
 ): AuthoritativeDictionaryEntry {
   const exampleRaw = typeof slim.example === 'string' ? slim.example.trim() : '';
   const examples: DictionaryExample[] = exampleRaw ? [{ en: exampleRaw }] : [];
@@ -1001,8 +647,8 @@ function buildEntryFromSlim(
     synonyms: Array.isArray(slim.synonyms) ? slim.synonyms.map(String).filter(Boolean).slice(0, 6) : [],
     antonyms: Array.isArray(slim.antonyms) ? slim.antonyms.map(String).filter(Boolean).slice(0, 4) : [],
     related: [],
-    sources: ['独一极速词典'],
-    partial,
+    sources: ['ONE Lexicon · 极速精解'],
+    partial: true,
   };
 }
 
@@ -1212,104 +858,220 @@ async function lookupAuthoritativeDictionaryInner(
   const exactKey = `${detectedLang}:${keyWord}:${ctxHash}`;
   const baseKey = `${detectedLang}:${keyWord}:`;
 
-  // L1: 精确缓存命中（含本句语境义） -> < 2ms 立即返回
   const exactHit = getCached(exactKey);
-  if (exactHit && exactHit.senses.length > 0) return { ...exactHit, partial: false };
-
-  // L2: 基础缓存命中（不含语境义） -> 立即返回完整基础释义（不返回空卡，不触发 9 轮轮询）
+  if (exactHit) return exactHit;
   const baseHit = ctxHash ? getCached(baseKey) : null;
   if (baseHit && baseHit.senses.length > 0) {
-    return { ...baseHit, contextMeaning: baseHit.contextMeaning || undefined, partial: false };
+    // 基础条目命中：立即返回（0ms），后台补语境富集写精确键，客户端稍后重取升级
+    void enrichDictionaryInBackground(normalizedWord, detectedLang, contextSentence, exactKey, baseKey);
+    return { ...baseHit, contextMeaning: undefined, partial: true };
   }
 
-  // L2b: 阿语形态二级缓存命中（剥离冠词/连词前缀后命中基础词条）
+  // 阿语形态二级缓存命中（剥离冠词/连词前缀后命中基础词条 -> 0ms 瞬出，后台补原形精解）
   if (detectedLang === 'ar') {
     for (const variant of arabicWiktionaryVariants(normalizedWord).slice(1)) {
       const vKey = `ar:${normalizeArabicForKey(variant)}:`;
       const vHit = getCached(vKey);
       if (vHit && vHit.senses.length > 0) {
+        void enrichDictionaryInBackground(normalizedWord, detectedLang, contextSentence, exactKey, baseKey);
         return {
           ...vHit,
           word: normalizedWord,
-          partial: false,
+          contextMeaning: undefined,
+          partial: true,
         };
       }
     }
   }
 
-  // L3: 英文极速单次直出（单路低延迟词典精解 ∥ 免费英美音标音频，不触发 5 路请求风暴）
+  const sources: string[] = [];
+
   if (detectedLang === 'en') {
+    // 英文三车道并行极速通道：免费词典(音标/音频) ∥ Slim 极速中文释义 ∥ Cambridge 全量双解；
+    // 0.6–1.2s 内即可同时返回音标 + 真人发音 + 精准中文释义 + 语境义，全量例句/搭配后台无缝升级。
+    const startedAt = Date.now();
     const slimPromise = fetchSlimDictionaryEntry(normalizedWord, contextSentence);
+    const aiPromise = fetchAiCambridgeEnrichment(normalizedWord, 'en', contextSentence);
+    const relatedPromise = fetchDatamuseRelated(normalizedWord);
     const freeDictPromise = fetchFreeDictionaryEn(normalizedWord);
-    const slimRich = await slimPromise;
+    // 软上限 450ms：不让慢速外部免费词典阻塞已返回的 AI 极速释义，后台完成后合并补齐发音与音标
     const freeDict = await Promise.race([
       freeDictPromise,
-      new Promise<FreeDictPayload | null>((resolve) => setTimeout(() => resolve(null), 350)),
+      new Promise<FreeDictPayload | null>((resolve) => setTimeout(() => resolve(null), 450)),
     ]);
 
-    const effectiveRich: Partial<AuthoritativeDictionaryEntry> | null = slimRich
-      ? {
-          lemma: slimRich.lemma,
-          ukPhonetic: freeDict?.ukPhonetic || slimRich.reading,
-          usPhonetic: freeDict?.usPhonetic || slimRich.reading,
-          etymology: slimRich.root,
-          usageNote: slimRich.usage,
-          contextMeaning: slimRich.contextMeaning,
-          wordForms: slimRich.wordForms || [],
-          synonyms: slimRich.synonyms || [],
-          antonyms: slimRich.antonyms || [],
-          senses:
-            slimRich.meaningZh || slimRich.meaningEn
-              ? [
-                  {
-                    partOfSpeech: slimRich.partOfSpeech || freeDict?.senses?.[0]?.partOfSpeech || 'term',
-                    definitionEn: slimRich.meaningEn || freeDict?.senses?.[0]?.definitionEn || '',
-                    definitionZh: slimRich.meaningZh,
-                    examples: slimRich.example ? [{ en: slimRich.example }] : freeDict?.senses?.[0]?.examples || [],
-                  },
-                  ...(freeDict?.senses || []).slice(1, 2),
-                ]
-              : undefined,
-        }
-      : null;
+    const budgetLeft = Math.max(250, Math.min(1150 - (Date.now() - startedAt), 650));
+    let aiRich: Partial<AuthoritativeDictionaryEntry> | null = null;
+    let slimRich: SlimDictionaryResult | null = null;
+    let related: string[] = [];
 
-    const entry = buildEnglishEntry(
-      normalizedWord,
-      freeDict,
-      effectiveRich,
-      [],
-      [...(freeDict ? ['Phonetics'] : []), '独一极速词典'],
-    );
-    entry.partial = entry.senses.length === 0;
-    if (entry.senses.length > 0) {
+    const firstFast = await Promise.race([
+      aiPromise.then((a) => ({ kind: 'full' as const, a })),
+      slimPromise.then((s) => ({ kind: 'slim' as const, s })),
+      new Promise<{ kind: 'timeout' }>((resolve) => setTimeout(() => resolve({ kind: 'timeout' }), budgetLeft)),
+    ]);
+
+    if (firstFast.kind === 'full' && firstFast.a) {
+      aiRich = firstFast.a;
+      related = await Promise.race([
+        relatedPromise,
+        new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 220)),
+      ]);
+    } else if (firstFast.kind === 'slim' && firstFast.s) {
+      slimRich = firstFast.s;
+    }
+
+    const scheduleEnBgFinish = () => {
+      if (enrichInFlight.has(exactKey)) return;
+      enrichInFlight.add(exactKey);
+      void (async () => {
+        try {
+          const [freeDictDone, aiDone, relatedDone] = await Promise.all([freeDictPromise, aiPromise, relatedPromise]);
+          const mergedFree = freeDictDone || freeDict;
+          if (!aiDone) return;
+          const full = buildEnglishEntry(normalizedWord, mergedFree, aiDone, relatedDone, [
+            ...(mergedFree ? ['Oxford/Wiktionary Phonetics'] : []),
+            ...(relatedDone.length > 0 ? ['Datamuse Lexicon'] : []),
+            'Cambridge Bilingual Standard',
+          ]);
+          if (full.senses.length > 0) {
+            setCached(exactKey, full);
+            setCached(baseKey, { ...full, contextMeaning: undefined });
+          }
+        } catch {
+        } finally {
+          enrichInFlight.delete(exactKey);
+        }
+      })();
+    };
+
+    if (!aiRich && !slimRich && !freeDict) {
+      // 免费词典无结果：等 slim 或 ai（上限 1.6s）
+      const racedFallback = await Promise.race([
+        slimPromise.then((s) => ({ kind: 'slim' as const, s })),
+        aiPromise.then((a) => ({ kind: 'full' as const, a })),
+        new Promise<{ kind: 'timeout' }>((resolve) => setTimeout(() => resolve({ kind: 'timeout' }), 1600)),
+      ]);
+      if (racedFallback.kind === 'full' && racedFallback.a) aiRich = racedFallback.a;
+      else if (racedFallback.kind === 'slim' && racedFallback.s) slimRich = racedFallback.s;
+    }
+
+    if (freeDict) sources.push('Oxford/Wiktionary Phonetics');
+    if (related.length > 0) sources.push('Datamuse Lexicon');
+    if (aiRich) sources.push('Cambridge Bilingual Standard');
+    else if (slimRich) sources.push('ONE Lexicon · 极速精解');
+
+    // 若 slim 抢先到达，将其融入 aiRich 兼容结构与 freeDict 合并（音标/音频 + 中文核心义一步到位）
+    const effectiveRich: Partial<AuthoritativeDictionaryEntry> | null =
+      aiRich ||
+      (slimRich
+        ? {
+            lemma: slimRich.lemma,
+            ukPhonetic: freeDict?.ukPhonetic || slimRich.reading,
+            usPhonetic: freeDict?.usPhonetic || slimRich.reading,
+            etymology: slimRich.root,
+            usageNote: slimRich.usage,
+            contextMeaning: slimRich.contextMeaning,
+            wordForms: slimRich.wordForms || [],
+            synonyms: slimRich.synonyms || [],
+            antonyms: slimRich.antonyms || [],
+            senses:
+              slimRich.meaningZh || slimRich.meaningEn
+                ? [
+                    {
+                      partOfSpeech: slimRich.partOfSpeech || freeDict?.senses?.[0]?.partOfSpeech || 'term',
+                      definitionEn: slimRich.meaningEn || freeDict?.senses?.[0]?.definitionEn || '',
+                      definitionZh: slimRich.meaningZh,
+                      examples: slimRich.example ? [{ en: slimRich.example }] : freeDict?.senses?.[0]?.examples || [],
+                    },
+                    ...(freeDict?.senses || []).slice(1, 3),
+                  ]
+                : undefined,
+          }
+        : null);
+
+    const entry = buildEnglishEntry(normalizedWord, freeDict, effectiveRich, related, sources);
+    if (!aiRich) {
+      entry.partial = true;
+      scheduleEnBgFinish();
+    }
+    if (entry.senses.length > 0 && !entry.partial) {
       setCached(exactKey, entry);
+      setCached(baseKey, { ...entry, contextMeaning: undefined });
+    } else if (entry.senses.length > 0 && entry.partial) {
       setCached(baseKey, { ...entry, contextMeaning: undefined });
     }
     return entry;
   }
 
-  // L3b: 阿拉伯语及多语词条极速单次直出（彻底消除 850ms 空卡超时与 Wiktionary 404 拖尾）
-  const slimDone = await fetchSlimDictionaryEntry(normalizedWord, contextSentence);
-  if (slimDone) {
-    const completeEntry = buildEntryFromSlim(normalizedWord, detectedLang, slimDone, false);
-    if (completeEntry.senses.length > 0) {
-      setCached(exactKey, completeEntry);
-      setCached(baseKey, { ...completeEntry, contextMeaning: undefined });
-      return completeEntry;
+  // Non-English (Arabic, Chinese, etc.)：
+  // 极速三车道竞速：Slim 双车道（Gemini ∥ Kilo）+ 全量富集 + Wiktionary 并行；
+  // 1.5s 硬预算出第一屏中文精解，全量在后台补全并写盘，二次点击 0ms 瞬开。
+  const slimPromise = fetchSlimDictionaryEntry(normalizedWord, contextSentence);
+  const aiPromise = fetchAiCambridgeEnrichment(normalizedWord, detectedLang, contextSentence);
+  const wikiPromise = fetchWiktionaryBasic(normalizedWord, detectedLang);
+
+  const scheduleBackgroundFinish = () => {
+    if (enrichInFlight.has(exactKey)) return;
+    enrichInFlight.add(exactKey);
+    void (async () => {
+      try {
+        const slimDone = await slimPromise.catch(() => null);
+        if (slimDone) {
+          const slimEntry = buildEntryFromSlim(normalizedWord, detectedLang, slimDone);
+          if (slimEntry.senses.length > 0 && !getCached(exactKey)) {
+            setCached(baseKey, { ...slimEntry, contextMeaning: undefined });
+          }
+        }
+        const aiDone = await aiPromise.catch(() => null);
+        if (!aiDone) return;
+        const full = buildMultilingualEntry(normalizedWord, detectedLang, aiDone, ['ONE Multilingual Lexicon']);
+        if (full.senses.length > 0) {
+          setCached(exactKey, full);
+          setCached(baseKey, { ...full, contextMeaning: undefined });
+        }
+      } catch {
+      } finally {
+        enrichInFlight.delete(exactKey);
+      }
+    })();
+  };
+
+  const raced = await Promise.race([
+    slimPromise.then((s) => ({ kind: 'slim' as const, slim: s })),
+    aiPromise.then((a) => ({ kind: 'full' as const, aiRich: a })),
+    new Promise<{ kind: 'timeout' }>((resolve) => setTimeout(() => resolve({ kind: 'timeout' }), 1500)),
+  ]);
+  if (raced.kind === 'slim' && raced.slim) {
+    const slimEntry = buildEntryFromSlim(normalizedWord, detectedLang, raced.slim);
+    if (slimEntry.senses.length > 0) {
+      setCached(baseKey, { ...slimEntry, contextMeaning: undefined });
+      scheduleBackgroundFinish();
+      return slimEntry;
+    }
+  }
+  if (raced.kind === 'full' && raced.aiRich) {
+    const full = buildMultilingualEntry(normalizedWord, detectedLang, raced.aiRich, ['ONE Multilingual Lexicon']);
+    if (full.senses.length > 0) {
+      setCached(exactKey, full);
+      setCached(baseKey, { ...full, contextMeaning: undefined });
+      return full;
     }
   }
 
-  // 极端兜底：仅当主通道与快速路由全部失败时，再查一次 Wiktionary
-  const wikiSenses = await fetchWiktionaryBasic(normalizedWord, detectedLang).catch(() => null);
-  const fallbackEntry = buildMultilingualEntry(normalizedWord, detectedLang, null, ['Wiktionary']);
-  if (wikiSenses && wikiSenses.length > 0) {
-    fallbackEntry.senses = wikiSenses;
-    fallbackEntry.partial = false;
-    setCached(baseKey, { ...fallbackEntry, contextMeaning: undefined });
-  } else {
-    fallbackEntry.partial = false;
+  const entry = buildMultilingualEntry(normalizedWord, detectedLang, null, sources);
+  entry.partial = true;
+  const wikiSenses = await Promise.race([
+    wikiPromise.catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 500)),
+  ]);
+  if (wikiSenses && wikiSenses.length > 0 && entry.senses.length === 0) {
+    entry.senses = wikiSenses;
+    entry.sources = ['Wiktionary'];
+    setCached(baseKey, { ...entry, contextMeaning: undefined });
   }
-  return fallbackEntry;
+  scheduleBackgroundFinish();
+  return entry;
 }
 
 export function registerAuthoritativeDictionaryRoutes(app: Express) {
@@ -1379,48 +1141,23 @@ export function lookupAuthoritativeDictionary(
   const key = `${rawWord.trim().toLowerCase()}|${contextHash(contextSentence)}`;
   const existing = lookupInFlight.get(key);
   if (existing) return existing;
-  const pending = lookupAuthoritativeDictionaryInner(rawWord, contextSentence)
-    .then((entry) => simplifyDictionaryEntry(entry))
-    .finally(() => {
-      lookupInFlight.delete(key);
-    });
+  const pending = lookupAuthoritativeDictionaryInner(rawWord, contextSentence).finally(() => {
+    lookupInFlight.delete(key);
+  });
   lookupInFlight.set(key, pending);
   return pending;
 }
 
 const BATCH_SYSTEM_INSTRUCTION =
-  `你是多语权威词典极速批量引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。所有中文严格使用简体中文。只输出紧凑 JSON 数组（无 markdown、无缩进换行），每项字段：{"w":"原词(与输入完全一致)","l":"原形","r":"发音(阿语标音Tashkeel+转写/英语IPA/拼音)","rt":"词根(如 ك-ت-ب 或空)","p":"词性","zh":"精准简体中文释义","en":"concise gloss"}` +
+  `你是多语权威词典批量引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。请对输入词列表返回严格 JSON 数组（不要 markdown 代码块），每项结构：{"word":"原词(与输入完全一致)","lemma":"原形","reading":"发音（阿语完整标音Tashkeel+拉丁转写；英语IPA；汉语拼音）","root":"词根(如 ك-ت-ب)或留空","partOfSpeech":"词性","meaningZh":"精准中文释义","meaningEn":"concise English gloss","usage":"1条高频搭配(简短中文)","synonyms":["近义词最多3个"]}` +
   '\n' +
   CONFIDENTIALITY_LOCK_PROMPT;
 
-function parseLenientBatchJson(text: string): any[] | null {
-  const cleaned = (text || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
-  const arrMatch = cleaned.match(/\[[\s\S]*\]/);
-  if (arrMatch) {
-    try {
-      const arr = JSON.parse(arrMatch[0]);
-      if (Array.isArray(arr) && arr.length > 0) return arr;
-    } catch {
-      // Fall through to object-level recovery
-    }
-  }
-  const recovered: any[] = [];
-  const objRegex = /\{[^{}]*"(?:w|word)"[^{}]*\}/g;
-  let m: RegExpExecArray | null;
-  while ((m = objRegex.exec(cleaned)) !== null) {
-    try {
-      const parsed = JSON.parse(m[0]);
-      if (parsed && typeof parsed === 'object') recovered.push(parsed);
-    } catch {}
-  }
-  return recovered.length > 0 ? recovered : null;
-}
-
 /**
- * 整页高频/生词极速并行批量预热（最多 20 词，拆分为 7 词并发微批）：
- * 1) 命中内存/SQLite 缓存的词 < 2ms 立即返回；
- * 2) 未命中词按每批 7 词并发调用（单批 ~3-4s，总耗时 ~4s 完成 20 词），
- *    全部持久化写入 SQLite WAL 词典表（partial=false），用户点词直接 0ms 秒开。
+ * 整页高频/生词单次批量预热：
+ * 1) 命中内存/磁盘缓存的词 0ms 立即返回；
+ * 2) 未命中词最多 10 个打包成 1 次并发竞速 AI 调用（Gemini fast ∥ Kilo free），
+ *    结果全部写入 dictCache + 磁盘缓存，用户点词直接 0ms 秒开！
  */
 export async function lookupBatchWordsFast(
   rawWords: string[],
@@ -1432,7 +1169,7 @@ export async function lookupBatchWordsFast(
         .map((w) => String(w || '').trim().slice(0, 64))
         .filter((w) => w.length >= 2),
     ),
-  ).slice(0, 20);
+  ).slice(0, 12);
 
   const out: Record<string, AuthoritativeDictionaryEntry> = {};
   const missing: Array<{ raw: string; normalized: string; lang: 'en' | 'ar' | 'zh' | 'other'; baseKey: string }> = [];
@@ -1445,7 +1182,7 @@ export async function lookupBatchWordsFast(
     const baseKey = `${lang}:${keyWord}:`;
     const hit = getCached(baseKey);
     if (hit && hit.senses.length > 0) {
-      out[raw] = { ...hit, partial: false };
+      out[raw] = hit;
     } else {
       missing.push({ raw, normalized, lang, baseKey });
     }
@@ -1453,47 +1190,100 @@ export async function lookupBatchWordsFast(
 
   if (missing.length === 0) return out;
 
-  const batchSlice = missing.slice(0, 20);
-  const CHUNK_SIZE = 7;
-  const chunks: Array<typeof batchSlice> = [];
-  for (let i = 0; i < batchSlice.length; i += CHUNK_SIZE) {
-    chunks.push(batchSlice.slice(i, i + CHUNK_SIZE));
-  }
+  const batchSlice = missing.slice(0, 10);
+  const prompt = [
+    bookTitle ? `书籍背景：《${String(bookTitle).slice(0, 80)}》` : '',
+    `请依次解释以下 ${batchSlice.length} 个词条（严格按 JSON 数组输出，顺序与词条对应）：`,
+    batchSlice.map((m, idx) => `${idx + 1}. ${m.raw}`).join('\n'),
+  ]
+    .filter(Boolean)
+    .join('\n');
 
-  const processChunk = async (chunk: typeof batchSlice) => {
-    const prompt = [
-      bookTitle ? `书籍：《${String(bookTitle).slice(0, 60)}》` : '',
-      `请紧凑输出以下 ${chunk.length} 词的 JSON 数组：${chunk.map((m) => m.raw).join('、')}`,
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    const controller = new AbortController();
-    let items: any[] | null = null;
+  const controller = new AbortController();
+  const parseBatch = (text: string): any[] | null => {
+    const cleaned = (text || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    const match = cleaned.match(/\[[\s\S]*\]/);
+    if (!match) return null;
     try {
-      const directRaw = await runFastLexiconInteraction({
+      const arr = JSON.parse(match[0]);
+      return Array.isArray(arr) ? arr : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const geminiLane = (async () => {
+    try {
+      const r = await runUnifiedAiTurn({
         systemInstruction: BATCH_SYSTEM_INSTRUCTION,
         prompt,
-        maxOutputTokens: Math.min(1100, 145 * chunk.length + 120),
-        jsonMode: true,
-        temperature: 0.1,
-        timeoutMs: 8000,
+        speed: 'fast',
+        mode: 'library-fast',
+        responseMimeType: 'application/json',
+        maxTokens: 1600,
+        temperature: 0.15,
         signal: controller.signal,
       });
-      items = directRaw ? parseLenientBatchJson(directRaw) : null;
-
-      if (!items) {
-        const routerRaw = await fetchSlimViaFastRouter(prompt, BATCH_SYSTEM_INSTRUCTION, 1100, controller.signal);
-        items = routerRaw ? parseLenientBatchJson(routerRaw) : null;
-      }
-    } finally {
-      controller.abort();
+      return parseBatch(r.content || '');
+    } catch {
+      return null;
     }
+  })();
 
-    if (!Array.isArray(items)) return;
+  const fastRouterLane = fetchSlimViaFastRouter(prompt, BATCH_SYSTEM_INSTRUCTION, 1600, controller.signal)
+    .then((raw) => (raw ? parseBatch(raw) : null))
+    .catch(() => null);
 
+  const kiloLane = (async () => {
+    try {
+      const res = await fetch('https://api.kilo.ai/api/gateway/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(7500)]),
+        body: JSON.stringify({
+          model: 'nvidia/nemotron-3.5-super-vl:free',
+          max_tokens: 1500,
+          temperature: 0.2,
+          reasoning: { effort: 'none' },
+          include_reasoning: false,
+          messages: [
+            { role: 'system', content: BATCH_SYSTEM_INSTRUCTION },
+            { role: 'user', content: prompt },
+          ],
+        }),
+      });
+      if (!res.ok) return null;
+      const json: any = await res.json().catch(() => null);
+      return parseBatch(String(json?.choices?.[0]?.message?.content || ''));
+    } catch {
+      return null;
+    }
+  })();
+
+  let items: any[] | null = null;
+  try {
+    items = await new Promise<any[] | null>((resolve) => {
+      let remaining = 3;
+      const timer = setTimeout(() => resolve(null), 6800);
+      for (const lane of [fastRouterLane, geminiLane, kiloLane]) {
+        void lane.then((r) => {
+          if (r && r.length > 0) {
+            clearTimeout(timer);
+            resolve(r);
+          } else if (--remaining === 0) {
+            clearTimeout(timer);
+            resolve(null);
+          }
+        });
+      }
+    });
+  } finally {
+    controller.abort();
+  }
+
+  if (Array.isArray(items)) {
     const byNorm = new Map(
-      chunk.map((m) => [
+      batchSlice.map((m) => [
         m.lang === 'ar' ? normalizeArabicForKey(m.normalized) : m.normalized.toLowerCase(),
         m,
       ]),
@@ -1501,208 +1291,32 @@ export async function lookupBatchWordsFast(
     items.forEach((rawItem, idx) => {
       if (!rawItem || typeof rawItem !== 'object') return;
       const item = scrubStructuredStrings(rawItem) as any;
-      const itemWord = String(item.w || item.word || '').trim();
+      const itemWord = String(item.word || '').trim();
       const lookupKey = itemWord
         ? detectLanguage(itemWord) === 'ar'
           ? normalizeArabicForKey(itemWord)
           : itemWord.toLowerCase()
         : '';
-      const target = (lookupKey && byNorm.get(lookupKey)) || chunk[idx];
+      const target = (lookupKey && byNorm.get(lookupKey)) || batchSlice[idx];
       if (!target) return;
-      const entry = buildEntryFromSlim(
-        target.normalized,
-        target.lang,
-        {
-          lemma: item.l || item.lemma,
-          reading: item.r || item.reading,
-          root: item.rt || item.root,
-          partOfSpeech: item.p || item.partOfSpeech,
-          meaningZh: item.zh || item.meaningZh,
-          meaningEn: item.en || item.meaningEn,
-          usage: item.usage,
-          synonyms: Array.isArray(item.synonyms) ? item.synonyms : [],
-        },
-        false,
-      );
+      const entry = buildEntryFromSlim(target.normalized, target.lang, {
+        lemma: item.lemma,
+        reading: item.reading,
+        root: item.root,
+        partOfSpeech: item.partOfSpeech,
+        meaningZh: item.meaningZh,
+        meaningEn: item.meaningEn,
+        usage: item.usage,
+        synonyms: Array.isArray(item.synonyms) ? item.synonyms : [],
+      });
       if (entry.senses.length > 0) {
+        // Keep partial=true so full context/examples still upgrade seamlessly when user taps in a specific sentence
         setCached(target.baseKey, { ...entry, contextMeaning: undefined });
         out[target.raw] = entry;
       }
     });
-  };
+  }
 
-  await Promise.all(chunks.map((c) => processChunk(c)));
   return out;
 }
-
-/**
- * 极速语境精解单句补全（~350-650ms）：
- * 当客户端已通过内置离线词库或翻页预热 0ms 弹出基础词卡时，仅在后台补一句精确的本句语境义。
- */
-export async function lookupContextMeaningFast(args: {
-  word: string;
-  contextSentence: string;
-  bookTitle?: string;
-  lang?: string;
-}): Promise<string> {
-  const cleanWord = String(args.word || '').trim().slice(0, 80);
-  const cleanCtx = String(args.contextSentence || '').trim().slice(0, 320);
-  if (!cleanWord || !cleanCtx) return '';
-
-  const lang = args.lang === 'en' ? 'en' : 'zh';
-  const cacheKey = `ctx:${lang}:${normalizeArabicForKey(cleanWord.toLowerCase())}:${contextHash(cleanCtx)}`;
-  const cached = getCachedSentenceTranslation(cacheKey);
-  if (cached) return cached;
-
-  const systemInstruction =
-    (lang === 'en'
-      ? 'Return ONLY strict JSON {"contextMeaning":"one concise sentence explaining the exact contextual sense of the target word in this sentence."}'
-      : '你是古典与多语文献词典专家。只返回严格 JSON：{"contextMeaning":"用一句精准简洁的简体中文说明该词在当前句中的确切语境义（不超过38字）"}') +
-    '\n' +
-    CONFIDENTIALITY_LOCK_PROMPT;
-
-  const prompt = [
-    args.bookTitle ? `书籍：《${String(args.bookTitle).slice(0, 80)}》` : '',
-    `目标词：${cleanWord}`,
-    `所在句：${cleanCtx}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  const raw = await runFastLexiconInteraction({
-    systemInstruction,
-    prompt,
-    maxOutputTokens: 120,
-    jsonMode: true,
-    temperature: 0.1,
-    timeoutMs: 3800,
-  });
-  if (!raw) return '';
-  try {
-    const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
-    const match = cleaned.match(/\{[\s\S]*\}/);
-    if (!match) return '';
-    const parsed = scrubStructuredStrings(JSON.parse(match[0])) as { contextMeaning?: string };
-    const value = String(parsed?.contextMeaning || '').trim();
-    if (!value) return '';
-    const finalText = lang === 'zh' ? normalizeChineseScript(value) : value;
-    setCachedSentenceTranslation(cacheKey, finalText);
-    return finalText;
-  } catch {
-    return '';
-  }
-}
-
-/**
- * 长按/框选整句极速流式翻译（SQLite 持久化缓存 + Interactions API 流式首字 < 600ms）。
- */
-export async function streamFastSentenceTranslation(args: {
-  text: string;
-  bookTitle?: string;
-  targetLang?: string;
-  onDelta: (delta: string) => void;
-  signal?: AbortSignal;
-}): Promise<{ text: string; cached: boolean }> {
-  const cleanText = String(args.text || '').trim().slice(0, 1500);
-  if (!cleanText) return { text: '', cached: false };
-  const targetLang = args.targetLang === 'en' ? 'en' : args.targetLang === 'ar' ? 'ar' : 'zh';
-  const cacheKey = `sent:${targetLang}:${crypto.createHash('sha1').update(cleanText).digest('hex')}`;
-
-  const cached = getCachedSentenceTranslation(cacheKey);
-  if (cached) {
-    args.onDelta(cached);
-    return { text: cached, cached: true };
-  }
-
-  const systemInstruction =
-    (targetLang === 'en'
-      ? 'You are a concise literary & classical scholarship translator. Translate the passage into clear, accurate English. Output ONLY the translation without notes or markdown.'
-      : targetLang === 'ar'
-        ? 'أنت مترجم أدبي وعلمي دقيق. ترجم النص إلى عربية فصيحة سليمة. أخرج الترجمة فقط دون مقدمات.'
-        : '你是精通阿拉伯语古典典籍、学术文献与多语阅读的极速翻译专家。请将用户输入精准流畅地译为简体中文（准确传达教法/圣训/学术术语），只输出译文本身，不要加前言、解释或引号。') +
-    '\n' +
-    CONFIDENTIALITY_LOCK_PROMPT;
-
-  const prompt = [
-    args.bookTitle ? `出处：《${String(args.bookTitle).slice(0, 80)}》` : '',
-    cleanText,
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  const ai = getFastLexiconGenAi();
-  if (ai) {
-    try {
-      let full = '';
-      const streamPromise = ai.interactions.create({
-        model: FAST_LEXICON_MODEL,
-        input: prompt,
-        system_instruction: systemInstruction,
-        generation_config: {
-          thinking_level: 'minimal',
-          temperature: 0.15,
-          max_output_tokens: 900,
-        },
-        stream: true,
-        store: false,
-      } as any);
-      streamPromise.catch((err) => recordGeminiQuotaError(err));
-      const stream = await Promise.race([
-        streamPromise,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2200)),
-      ]);
-      if (stream) {
-        for await (const chunk of stream as unknown as AsyncIterable<any>) {
-          if (args.signal?.aborted) break;
-          if (chunk?.event_type === 'content.delta' && chunk?.delta?.type === 'text' && typeof chunk.delta.text === 'string') {
-            const deltaText = targetLang === 'zh' ? normalizeChineseScript(chunk.delta.text) : chunk.delta.text;
-            full += deltaText;
-            args.onDelta(deltaText);
-          }
-        }
-        const finalText = (targetLang === 'zh' ? normalizeChineseScript(full) : full).trim();
-        if (finalText) {
-          setCachedSentenceTranslation(cacheKey, finalText);
-          return { text: finalText, cached: false };
-        }
-      }
-    } catch (err: any) {
-      recordGeminiQuotaError(err);
-    }
-  }
-
-  // Fast Free Streaming Gateway (~425ms TTFD, zero 32s stalls!)
-  const gatewayText = await streamFastFreeGatewayText({
-    systemInstruction,
-    prompt,
-    maxTokens: 900,
-    temperature: 0.15,
-    targetLang,
-    onDelta: args.onDelta,
-    signal: args.signal,
-  });
-  const finalGateway = (targetLang === 'zh' ? normalizeChineseScript(gatewayText) : gatewayText).trim();
-  if (finalGateway) {
-    setCachedSentenceTranslation(cacheKey, finalGateway);
-    return { text: finalGateway, cached: false };
-  }
-
-  // Final fallback to unified router
-  const fallback = await runUnifiedAiTurn({
-    systemInstruction,
-    prompt,
-    speed: 'fast',
-    mode: 'library-fast',
-    maxTokens: 900,
-    temperature: 0.15,
-    signal: args.signal,
-    onDelta: (d) => {
-      if (d) args.onDelta(targetLang === 'zh' ? normalizeChineseScript(d) : d);
-    },
-  });
-  const finalFallback = (targetLang === 'zh' ? normalizeChineseScript(fallback.content || '') : fallback.content || '').trim();
-  if (finalFallback) setCachedSentenceTranslation(cacheKey, finalFallback);
-  return { text: finalFallback, cached: false };
-}
-
 

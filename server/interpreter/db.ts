@@ -21,31 +21,12 @@ export type InterpreterMode =
 
 export type InterpreterSessionStatus = 'created' | 'active' | 'paused' | 'ended' | 'error';
 
-export type PdfLayoutType =
-  | 'vertical'
-  | 'reverse_vertical'
-  | 'parallel'
-  | 'multilingual'
-  | 'executive_minutes'
-  | 'clean_transcript';
-
-export type InterpreterBookmarkKind = 'highlight' | 'action' | 'question';
-
-export interface InterpreterBookmarkRow {
-  id: string;
-  sessionId: string;
-  segmentId: string | null;
-  timestampMs: number;
-  kind: InterpreterBookmarkKind;
-  note: string;
-  createdAt: string;
-}
+export type PdfLayoutType = 'vertical' | 'reverse_vertical' | 'parallel' | 'multilingual';
 
 export interface InterpreterSessionRow {
   id: string;
   ownerUserId: string;
   title: string;
-  folderName: string;
   mode: InterpreterMode;
   myLanguage: string;
   otherLanguage: string;
@@ -331,7 +312,6 @@ class InterpreterDatabase {
     { bundle: InterpreterRefinementBundleRow | null; segments: InterpreterRefinedSegmentRow[] }
   >();
   private guestDocuments = new Map<string, { row: InterpreterDocumentRow; buffer: Buffer }>();
-  private guestBookmarks = new Map<string, InterpreterBookmarkRow[]>();
 
   private dropGuestSession(sessionId: string): void {
     this.guestSessions.delete(sessionId);
@@ -339,7 +319,6 @@ class InterpreterDatabase {
     this.guestParticipants.delete(sessionId);
     this.guestSegments.delete(sessionId);
     this.guestRefinements.delete(sessionId);
-    this.guestBookmarks.delete(sessionId);
     for (const [docId, doc] of this.guestDocuments) {
       if (doc.row.sessionId === sessionId) this.guestDocuments.delete(docId);
     }
@@ -740,17 +719,6 @@ class InterpreterDatabase {
       );
       CREATE INDEX IF NOT EXISTS idx_interp_docs_session ON interpreter_documents(session_id, created_at DESC);
 
-      CREATE TABLE IF NOT EXISTS interpreter_bookmarks (
-        id TEXT PRIMARY KEY,
-        session_id TEXT NOT NULL REFERENCES interpreter_sessions(id) ON DELETE CASCADE,
-        segment_id TEXT,
-        timestamp_ms INTEGER NOT NULL DEFAULT 0,
-        kind TEXT NOT NULL DEFAULT 'highlight',
-        note TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_interp_bookmarks_session ON interpreter_bookmarks(session_id, timestamp_ms ASC);
-
       CREATE TABLE IF NOT EXISTS interpreter_usage (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
@@ -807,11 +775,6 @@ class InterpreterDatabase {
         created_at TEXT NOT NULL
       );
     `);
-    try {
-      this.db.exec(`ALTER TABLE interpreter_sessions ADD COLUMN folder_name TEXT NOT NULL DEFAULT '未分类'`);
-    } catch {
-      // Column already exists
-    }
   }
 
   private mapSession(r: any): InterpreterSessionRow {
@@ -819,7 +782,6 @@ class InterpreterDatabase {
       id: r.id,
       ownerUserId: r.owner_user_id,
       title: r.title,
-      folderName: String(r.folder_name || '未分类').trim() || '未分类',
       mode: r.mode,
       myLanguage: r.my_language,
       otherLanguage: r.other_language,
@@ -845,7 +807,6 @@ class InterpreterDatabase {
   public createSession(input: {
     ownerUserId: string;
     title?: string;
-    folderName?: string;
     mode?: InterpreterMode;
     myLanguage: string;
     otherLanguage: string;
@@ -869,7 +830,6 @@ class InterpreterDatabase {
         title:
           (input.title || '').trim().slice(0, 120) ||
           `Interpreter Session ${now.slice(0, 16).replace('T', ' ')}`,
-        folderName: String(input.folderName || '未分类').trim().slice(0, 48) || '未分类',
         mode: input.mode || 'face_to_face',
         myLanguage: input.myLanguage,
         otherLanguage: input.otherLanguage,
@@ -923,17 +883,16 @@ class InterpreterDatabase {
     this.db
       .prepare(
         `INSERT INTO interpreter_sessions (
-          id, owner_user_id, title, folder_name, mode, my_language, other_language,
+          id, owner_user_id, title, mode, my_language, other_language,
           source_language, target_language, bidirectional, provider, model_id,
           is_fallback_provider, status, recording_consent_confirmed, livekit_room_name,
           started_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`
       )
       .run(
         id,
         input.ownerUserId,
         title,
-        String(input.folderName || '未分类').trim().slice(0, 48) || '未分类',
         mode,
         input.myLanguage,
         input.otherLanguage,
@@ -975,30 +934,9 @@ class InterpreterDatabase {
     }
   }
 
-  public listFoldersForUser(userId: string): string[] {
-    const defaults = ['未分类', '上课', '会议'];
-    const set = new Set<string>(defaults);
-    if (isGuestInterpreterUser(userId)) {
-      for (const s of this.guestSessions.values()) {
-        if (s.ownerUserId === userId && s.folderName) set.add(s.folderName);
-      }
-      return [...set];
-    }
-    try {
-      const rows = this.db
-        .prepare(`SELECT DISTINCT folder_name FROM interpreter_sessions WHERE owner_user_id = ? AND folder_name != ''`)
-        .all(userId) as Array<{ folder_name: string }>;
-      for (const r of rows) {
-        const clean = String(r.folder_name || '').trim();
-        if (clean) set.add(clean);
-      }
-    } catch {}
-    return [...set];
-  }
-
   public listSessionsForUser(
     userId: string,
-    opts?: { search?: string; mode?: string; folder?: string; limit?: number; offset?: number },
+    opts?: { search?: string; mode?: string; limit?: number; offset?: number },
   ): Array<
     InterpreterSessionRow & {
       segmentCount: number;
@@ -1014,10 +952,8 @@ class InterpreterDatabase {
       const offset = Math.max(0, Number(opts?.offset || 0));
       const search = String(opts?.search || '').trim().toLowerCase();
       const mode = String(opts?.mode || '').trim();
-      const folder = String(opts?.folder || '').trim();
       let list = [...this.guestSessions.values()].filter((s) => s.ownerUserId === userId);
       if (mode && mode !== 'all') list = list.filter((s) => s.mode === mode);
-      if (folder && folder !== 'all') list = list.filter((s) => (s.folderName || '未分类') === folder);
       if (search) {
         list = list.filter((s) => {
           if (s.title.toLowerCase().includes(search)) return true;
@@ -1047,7 +983,6 @@ class InterpreterDatabase {
     const offset = Math.max(0, Number(opts?.offset || 0));
     const search = String(opts?.search || '').trim();
     const mode = String(opts?.mode || '').trim();
-    const folder = String(opts?.folder || '').trim();
 
     let sql = `
       SELECT s.*,
@@ -1062,10 +997,6 @@ class InterpreterDatabase {
     if (mode && mode !== 'all') {
       sql += ` AND s.mode = ?`;
       params.push(mode);
-    }
-    if (folder && folder !== 'all') {
-      sql += ` AND COALESCE(NULLIF(s.folder_name, ''), '未分类') = ?`;
-      params.push(folder);
     }
     if (search) {
       sql += ` AND (s.title LIKE ? OR EXISTS (SELECT 1 FROM interpreter_transcript_segments ts WHERE ts.session_id = s.id AND (ts.source_text LIKE ? OR ts.translated_text LIKE ?)))`;
@@ -1089,7 +1020,6 @@ class InterpreterDatabase {
     sessionId: string,
     patch: Partial<{
       title: string;
-      folderName: string;
       mode: InterpreterMode;
       myLanguage: string;
       otherLanguage: string;
@@ -1111,7 +1041,6 @@ class InterpreterDatabase {
       const cur = this.guestSessions.get(clean)!;
       const next: InterpreterSessionRow = { ...cur };
       if (patch.title !== undefined) next.title = String(patch.title).trim().slice(0, 120);
-      if (patch.folderName !== undefined) next.folderName = String(patch.folderName).trim().slice(0, 48) || '未分类';
       if (patch.mode !== undefined) next.mode = patch.mode;
       if (patch.myLanguage !== undefined) next.myLanguage = patch.myLanguage;
       if (patch.otherLanguage !== undefined) next.otherLanguage = patch.otherLanguage;
@@ -1138,7 +1067,6 @@ class InterpreterDatabase {
       vals.push(val);
     };
     if (patch.title !== undefined) mapField('title', String(patch.title).trim().slice(0, 120));
-    if (patch.folderName !== undefined) mapField('folder_name', String(patch.folderName).trim().slice(0, 48) || '未分类');
     if (patch.mode !== undefined) mapField('mode', patch.mode);
     if (patch.myLanguage !== undefined) mapField('my_language', patch.myLanguage);
     if (patch.otherLanguage !== undefined) mapField('other_language', patch.otherLanguage);
@@ -2334,77 +2262,6 @@ class InterpreterDatabase {
       latencyBreakdown: byMetric,
       dailyTrend,
     };
-  }
-
-  public addBookmark(input: {
-    sessionId: string;
-    segmentId?: string | null;
-    timestampMs?: number;
-    kind?: InterpreterBookmarkKind;
-    note?: string;
-  }): InterpreterBookmarkRow {
-    const cleanSessionId = assertSafeId(input.sessionId, 'sessionId');
-    const kind: InterpreterBookmarkKind =
-      input.kind === 'action' || input.kind === 'question' ? input.kind : 'highlight';
-    const row: InterpreterBookmarkRow = {
-      id: `bm_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
-      sessionId: cleanSessionId,
-      segmentId: input.segmentId ? String(input.segmentId).slice(0, 80) : null,
-      timestampMs: Math.max(0, Math.round(Number(input.timestampMs || 0))),
-      kind,
-      note: String(input.note || '').trim().slice(0, 240),
-      createdAt: new Date().toISOString(),
-    };
-    if (this.guestSessions.has(cleanSessionId)) {
-      const list = this.guestBookmarks.get(cleanSessionId) || [];
-      list.push(row);
-      this.guestBookmarks.set(cleanSessionId, list);
-      return row;
-    }
-    this.db
-      .prepare(
-        `INSERT INTO interpreter_bookmarks (id, session_id, segment_id, timestamp_ms, kind, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(row.id, row.sessionId, row.segmentId, row.timestampMs, row.kind, row.note, row.createdAt);
-    return row;
-  }
-
-  public listBookmarks(sessionId: string): InterpreterBookmarkRow[] {
-    const cleanSessionId = assertSafeId(sessionId, 'sessionId');
-    if (this.guestSessions.has(cleanSessionId)) {
-      return [...(this.guestBookmarks.get(cleanSessionId) || [])].sort((a, b) => a.timestampMs - b.timestampMs);
-    }
-    const rows = this.db
-      .prepare(
-        `SELECT id, session_id, segment_id, timestamp_ms, kind, note, created_at
-         FROM interpreter_bookmarks WHERE session_id = ? ORDER BY timestamp_ms ASC, created_at ASC`,
-      )
-      .all(cleanSessionId) as any[];
-    return rows.map((r) => ({
-      id: String(r.id),
-      sessionId: String(r.session_id),
-      segmentId: r.segment_id ? String(r.segment_id) : null,
-      timestampMs: Number(r.timestamp_ms || 0),
-      kind: r.kind === 'action' || r.kind === 'question' ? r.kind : 'highlight',
-      note: String(r.note || ''),
-      createdAt: String(r.created_at),
-    }));
-  }
-
-  public deleteBookmark(sessionId: string, bookmarkId: string): boolean {
-    const cleanSessionId = assertSafeId(sessionId, 'sessionId');
-    const cleanId = assertSafeId(bookmarkId, 'bookmarkId');
-    if (this.guestSessions.has(cleanSessionId)) {
-      const list = this.guestBookmarks.get(cleanSessionId) || [];
-      const next = list.filter((b) => b.id !== cleanId);
-      this.guestBookmarks.set(cleanSessionId, next);
-      return next.length !== list.length;
-    }
-    const info = this.db
-      .prepare(`DELETE FROM interpreter_bookmarks WHERE id = ? AND session_id = ?`)
-      .run(cleanId, cleanSessionId);
-    return Number(info.changes || 0) > 0;
   }
 }
 

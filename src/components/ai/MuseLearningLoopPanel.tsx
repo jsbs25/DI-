@@ -9,7 +9,7 @@ import {
   Loader2,
   MessageSquare,
   RefreshCw,
-  Cpu,
+  Sparkles,
   X,
   XCircle,
 } from 'lucide-react';
@@ -247,7 +247,7 @@ export const MuseLearningLoopPanel: React.FC<MuseLearningLoopPanelProps> = ({
 
   if (authNeeded) {
     return (
-      <section className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
+      <section className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
         <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--i2-text)]">
           <ClipboardCheck className="h-4 w-4 text-[var(--i2-brand)]" />
           <span>{isZh ? '学习闭环 · 图书馆 × 语言中心 × AI 定时复习卷' : 'Learning Loop · Library × Language × Review Papers'}</span>
@@ -262,12 +262,12 @@ export const MuseLearningLoopPanel: React.FC<MuseLearningLoopPanelProps> = ({
   }
 
   return (
-    <section className="space-y-4 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
+    <section className="space-y-4 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--i2-border)] pb-4">
         <div>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--i2-brand)]">
-            <Cpu className="h-3.5 w-3.5" />
+            <Sparkles className="h-3.5 w-3.5" />
             <span>{isZh ? '三方学习闭环 · 图书馆 ↔ 语言中心 ↔ AI 中心' : 'Unified Learning Loop · Library ↔ Language ↔ AI'}</span>
           </div>
           <h2 className="mt-1 text-[16px] font-semibold tracking-tight text-[var(--i2-text)]">
@@ -467,7 +467,7 @@ export const MuseLearningLoopPanel: React.FC<MuseLearningLoopPanelProps> = ({
 
       {/* Interactive Exam Sheet View */}
       {activePaper ? (
-        <div className="space-y-4 rounded-lg border border-[var(--i2-border-strong)] bg-[var(--i2-bg)] p-4 sm:p-5">
+        <div className="space-y-4 rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-bg)] p-4 sm:p-5">
           <div className="flex items-start justify-between gap-3 border-b border-[var(--i2-border)] pb-3">
             <div>
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -695,7 +695,7 @@ export const MuseLearningLoopPanel: React.FC<MuseLearningLoopPanelProps> = ({
                     key={p.id}
                     type="button"
                     onClick={() => openPaper(p)}
-                    className="group flex flex-col justify-between rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] p-3.5 text-left transition-all hover:border-[var(--i2-border-strong)] hover: cursor-pointer"
+                    className="group flex flex-col justify-between rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] p-3.5 text-left transition-all hover:border-[var(--i2-border-strong)] hover:shadow-[var(--i2-shadow-xs)] cursor-pointer"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2 text-[10.5px]">

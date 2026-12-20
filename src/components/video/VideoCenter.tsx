@@ -371,7 +371,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
             <div
               key={vid.id}
               data-testid={`video-card-${vid.id}`}
-              className="i2-card group flex cursor-pointer flex-col overflow-hidden rounded-xl transition hover:border-[var(--i2-border-strong)]"
+              className="i2-card group flex cursor-pointer flex-col overflow-hidden rounded-[24px] transition hover:border-[var(--i2-border-strong)]"
               onClick={() => openVideo(vid)}
             >
               <div className="relative aspect-video overflow-hidden bg-[var(--i2-surface-sunken)]">
@@ -390,14 +390,14 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
                   className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                 />
                 <div className="absolute inset-0 flex items-center justify-center bg-black/20 transition-colors group-hover:bg-black/10">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/95 text-slate-900 transition-transform group-hover:scale-105">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/95 text-slate-900 shadow-lg transition-transform group-hover:scale-105">
                     <Play className="ml-0.5 h-5 w-5 fill-current" />
                   </div>
                 </div>
-                <span className="absolute bottom-2.5 right-2.5 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[11px] text-white">
+                <span className="absolute bottom-2.5 right-2.5 rounded-md bg-black/70 px-2 py-0.5 font-mono text-[11px] text-white backdrop-blur-sm">
                   {vid.duration}
                 </span>
-                <span className="absolute left-2.5 top-2.5 rounded-md border border-white/20 bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white">
+                <span className="absolute left-2.5 top-2.5 rounded-md border border-white/20 bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
                   {vid.source || vid.countryName}
                 </span>
               </div>
@@ -464,7 +464,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
       </div>
 
       {videos.length === 0 && (
-        <div className="rounded-xl border border-dashed border-[var(--i2-border-strong)] bg-[var(--i2-surface)] py-16 text-center text-sm text-[var(--i2-text-secondary)]">
+        <div className="rounded-[24px] border border-dashed border-[var(--i2-border-strong)] bg-[var(--i2-surface)] py-16 text-center text-sm text-[var(--i2-text-secondary)]">
           {isZh ? '暂无匹配视频内容，可尝试搜索关键词。' : 'No videos matched your query.'}
         </div>
       )}
@@ -473,10 +473,10 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
 
       {selectedVideo && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(24,20,15,0.6)] p-3 sm:p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(24,20,15,0.6)] p-3 sm:p-4 backdrop-blur-md"
           data-testid="video-player-modal"
         >
-          <div className="i2-card-elevated max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-xl">
+          <div className="i2-card-elevated max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-[24px] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--i2-border)] p-4">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--i2-text-secondary)]">

@@ -32,28 +32,16 @@ import {
   getInterpreterProviderAvailability,
   mintOpenAiRealtimeTranslationSecret,
   optimizeSessionTranscript,
-  answerLiveSessionQuestion,
-  extractContextGlossaryFromMaterial,
-  autoCategorizeSession,
-  synthesizeMultiSessions,
-  type SyncAiIntent,
   resolveSessionRoute,
   synthesizeInterpreterSpeech,
   sanitizeGlossaryEntries,
   translateTextUniversal,
   type InterpreterTone,
 } from './translationEngine.ts';
-import { companionRoomHub, type CompanionRoomMode } from './companionRoomHub.ts';
 import { generateBilingualPdf, renderBilingualDocumentHtml } from './pdfEngine.ts';
 import { guestBreaker } from './guestBreaker.ts';
 import { saveWord } from '../languageIntel/vocabulary.ts';
 import { GUEST_TEMP_NOTICE_ZH, GUEST_TEMP_RECORDING_CAP_BYTES, guestTempUserId, isGuestTempUserId } from '../guestTemp.ts';
-import path from 'node:path';
-import { compareAudioFrameStrategies } from './v3/adaptiveAudioQueue.ts';
-import { UnifiedAsrRouter } from './v3/asrProviderRouter.ts';
-import { evaluateRealAudioRecording, MAX_REAL_AUDIO_EVAL_BYTES } from './v3/eval/realAudioHarness.ts';
-import type { EvaluationDirection } from './v3/types.ts';
-import { mountSovereignInterpreterRoutes } from './sovereign/routes.ts';
 
 export interface InterpreterRouteDeps {
   getSessionUser: (req: Request) => any;
@@ -74,8 +62,6 @@ const VALID_LAYOUTS = new Set<PdfLayoutType>([
   'reverse_vertical',
   'parallel',
   'multilingual',
-  'executive_minutes',
-  'clean_transcript',
 ]);
 
 const ALLOWED_AUDIO_MIMES = new Map<string, string>([
@@ -150,8 +136,6 @@ function cleanupStaleSidecars() {
 
 export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps) {
   const { getSessionUser, verifyMutationOrigin, isBossUser } = deps;
-  // Mount Sovereign 3-Mode Voice Engine & Publication PDF Dossier routes
-  mountSovereignInterpreterRoutes(app, deps);
   // C9：登录会话自动过期 sweep（首次 dry-run，之后每小时真删已结束超期会话）
   interpreterDb.startRetentionSweep();
 
@@ -257,7 +241,6 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     const session = interpreterDb.createSession({
       ownerUserId: user.id,
       title: typeof body.title === 'string' ? body.title : undefined,
-      folderName: typeof body.folderName === 'string' ? body.folderName : undefined,
       mode,
       myLanguage: myLanguage === 'auto' ? 'zh' : myLanguage,
       otherLanguage: otherLanguage === 'auto' ? 'en' : otherLanguage,
@@ -286,12 +269,10 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     const sessions = interpreterDb.listSessionsForUser(user.id, {
       search: typeof req.query.search === 'string' ? req.query.search : undefined,
       mode: typeof req.query.mode === 'string' ? req.query.mode : undefined,
-      folder: typeof req.query.folder === 'string' ? req.query.folder : undefined,
       limit: Number(req.query.limit || 50),
       offset: Number(req.query.offset || 0),
     });
-    const folders = interpreterDb.listFoldersForUser(user.id);
-    res.json({ sessions, folders });
+    res.json({ sessions });
   });
 
   // 4. Get full session detail
@@ -305,7 +286,20 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     const segments = interpreterDb.listSegments(session.id);
     const refinement = interpreterDb.getRefinement(session.id);
     const recordings = interpreterDb.listRecordingsForSession(session.id);
-    const documents = interpreterDb.listDocumentsForSession(session.id);
+    const rawDocuments = interpreterDb.listDocumentsForSession(session.id);
+    const documents = rawDocuments.map((d) => {
+      const signed = createSignedDownloadToken({
+        resourceType: 'document',
+        resourceId: d.id,
+        userId: user.id,
+        isBoss: isBossUser(user),
+        ttlSec: 3600,
+      });
+      return {
+        ...d,
+        downloadUrl: `/api/interpreter/documents/${encodeURIComponent(d.id)}/download?token=${encodeURIComponent(signed.token)}`,
+      };
+    });
     const route = resolveSessionRoute(session.targetLanguage);
 
     res.json({
@@ -330,7 +324,6 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     const body = req.body || {};
     const patch: any = {};
     if (typeof body.title === 'string' && body.title.trim()) patch.title = body.title.trim();
-    if (typeof body.folderName === 'string' && body.folderName.trim()) patch.folderName = body.folderName.trim();
     if (VALID_MODES.has(body.mode)) patch.mode = body.mode;
     if (typeof body.myLanguage === 'string') patch.myLanguage = normalizeLangCode(body.myLanguage);
     if (typeof body.otherLanguage === 'string') patch.otherLanguage = normalizeLangCode(body.otherLanguage);
@@ -582,18 +575,13 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     res.json({ segment: updated, provider: tr.provider, latencyMs: tr.latencyMs });
   });
 
-  // 9c. Cross-Device QR Companion Share — issue HMAC companion token & initialize room mode
+  // 9c. Cross-Device QR Companion Share — issue read-only HMAC companion token
   app.post('/api/interpreter/sessions/:id/companion-token', (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
     const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
-
-    const reqMode = req.body?.roomMode;
-    const roomMode: CompanionRoomMode =
-      reqMode === 'broadcast_multilingual' ? 'broadcast_multilingual' : 'pair_bidirectional';
-    const roomState = companionRoomHub.setRoomMode(session.id, roomMode);
 
     const { token, expiresAt } = createCompanionShareToken({
       sessionId: session.id,
@@ -604,27 +592,11 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       token,
       expiresAt,
       sessionId: session.id,
-      roomMode: roomState.roomMode,
-      guestCount: roomState.guestCount,
       sharePath: `/?module=interpreter&companion=${encodeURIComponent(token)}`,
     });
   });
 
-  // 9c-2. Switch live QR companion room mode (pair_bidirectional <-> broadcast_multilingual)
-  app.patch('/api/interpreter/sessions/:id/companion-mode', (req, res) => {
-    if (!verifyMutationOrigin(req, res)) return;
-    const user = requireInterpreterGuest(req, res);
-    if (!user) return;
-    const session = requireOwnedSession(req, res, user);
-    if (!session) return;
-
-    const nextMode: CompanionRoomMode =
-      req.body?.roomMode === 'broadcast_multilingual' ? 'broadcast_multilingual' : 'pair_bidirectional';
-    const state = companionRoomHub.setRoomMode(session.id, nextMode);
-    res.json({ ok: true, ...state });
-  });
-
-  // 9d. Cross-Device QR Companion Live Feed (HTTP fallback, HMAC-verified)
+  // 9d. Cross-Device QR Companion Live Feed (zero-login, strictly read-only, HMAC-verified)
   app.get('/api/interpreter/companion/:token/stream', (req, res) => {
     const token = String(req.params.token || '').trim();
     const verified = verifyCompanionShareToken(token);
@@ -636,7 +608,6 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       return res.status(404).json({ error: 'Session ended or unavailable.' });
     }
     const segments = interpreterDb.listSegments(session.id);
-    const presence = companionRoomHub.getRoomPresence(session.id);
     res.json({
       session: {
         id: session.id,
@@ -646,30 +617,8 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
         status: session.status,
       },
       segments,
-      roomMode: presence.roomMode,
-      guestCount: presence.guestCount,
       expiresAt: verified.expiresAt,
     });
-  });
-
-  // 9e. Cross-Device QR Companion Guest Utterance REST fallback (Pair Bi-Directional Mode)
-  app.post('/api/interpreter/companion/:token/utterance', async (req, res) => {
-    const token = String(req.params.token || '').trim();
-    const verified = verifyCompanionShareToken(token);
-    if (!verified.valid || !verified.sessionId) {
-      return res.status(401).json({ error: '扫码链接已失效，请重新扫码。' });
-    }
-    const b = req.body || {};
-    const result = await companionRoomHub.handleGuestUtterance({
-      sessionId: verified.sessionId,
-      sourceText: String(b.text || ''),
-      sourceLanguage: typeof b.sourceLanguage === 'string' ? b.sourceLanguage : undefined,
-      guestLabel: typeof b.guestLabel === 'string' ? b.guestLabel : undefined,
-    });
-    if (!result.ok) {
-      return res.status(400).json({ error: result.error || '发送失败，请重试。' });
-    }
-    res.status(201).json({ ok: true, segment: result.segment });
   });
 
   // 10. Idempotent chunked audio recording upload (Part 6.3)
@@ -871,7 +820,6 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       sessionTitle: session.title,
       sourceLanguage: session.sourceLanguage,
       targetLanguage: session.targetLanguage,
-      mode: session.mode,
       segments,
     });
 
@@ -905,102 +853,6 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     });
   });
 
-  // 14b. Sync AI Live & Archive Transcript Q&A ("问 AI..." / "没听懂" / "要干嘛" / "要点")
-  app.post('/api/interpreter/ask-ai', async (req, res) => {
-    if (!verifyMutationOrigin(req, res)) return;
-    const user = requireInterpreterGuest(req, res);
-    if (!user) return;
-    if (!isAnyGuest(user) && !checkRateLimit(`syncai:${user.id}`, 40)) {
-      return res.status(429).json({ error: '提问过于频繁，请稍候片刻再试。' });
-    }
-    const body = req.body || {};
-    const validIntents = new Set<SyncAiIntent>(['custom', 'explain_missed', 'action_items', 'summarize']);
-    const intent: SyncAiIntent = validIntents.has(body.intent) ? body.intent : 'custom';
-    const question = typeof body.question === 'string' ? body.question.trim().slice(0, 1000) : '';
-    const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
-
-    let sessionTitle = typeof body.sessionTitle === 'string' ? body.sessionTitle.slice(0, 120) : '';
-    let mode = VALID_MODES.has(body.mode) ? body.mode : 'classroom';
-    let myLanguage = typeof body.myLanguage === 'string' ? normalizeLangCode(body.myLanguage) : 'zh';
-    let otherLanguage = typeof body.otherLanguage === 'string' ? normalizeLangCode(body.otherLanguage) : 'en';
-
-    let segments: Array<{
-      speakerLabel?: string;
-      sourceLanguage?: string;
-      targetLanguage?: string;
-      sourceText: string;
-      translatedText: string;
-    }> = [];
-
-    if (Array.isArray(body.segments) && body.segments.length > 0) {
-      segments = body.segments.slice(-80).map((s: any) => ({
-        speakerLabel: typeof s?.speakerLabel === 'string' ? s.speakerLabel.slice(0, 40) : undefined,
-        sourceLanguage: typeof s?.sourceLanguage === 'string' ? s.sourceLanguage : undefined,
-        targetLanguage: typeof s?.targetLanguage === 'string' ? s.targetLanguage : undefined,
-        sourceText: String(s?.sourceText || '').slice(0, 2000),
-        translatedText: String(s?.translatedText || '').slice(0, 2000),
-      }));
-    }
-
-    if (sessionId) {
-      const owned = interpreterDb.getSessionById(sessionId);
-      if (owned && (owned.ownerUserId === user.id || isBossUser(user))) {
-        if (!sessionTitle) sessionTitle = owned.title;
-        mode = owned.mode;
-        myLanguage = owned.myLanguage;
-        otherLanguage = owned.otherLanguage;
-        if (segments.length === 0) {
-          segments = interpreterDb.listSegments(owned.id).map((s) => ({
-            speakerLabel: s.speakerLabel,
-            sourceLanguage: s.sourceLanguage,
-            targetLanguage: s.targetLanguage,
-            sourceText: s.sourceText,
-            translatedText: s.translatedText,
-          }));
-        }
-      }
-    }
-
-    const livePartial =
-      body.livePartial && typeof body.livePartial === 'object'
-        ? {
-            sourceText: String(body.livePartial.sourceText || '').slice(0, 1200),
-            translatedText: String(body.livePartial.translatedText || '').slice(0, 1200),
-          }
-        : null;
-
-    const history = Array.isArray(body.history)
-      ? body.history
-          .slice(-8)
-          .filter((h: any) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string')
-          .map((h: any) => ({ role: h.role as 'user' | 'assistant', content: String(h.content).slice(0, 800) }))
-      : [];
-
-    const started = Date.now();
-    const result = await answerLiveSessionQuestion({
-      question,
-      intent,
-      mode,
-      sessionTitle,
-      myLanguage,
-      otherLanguage,
-      uiLanguage: typeof body.uiLanguage === 'string' ? body.uiLanguage : myLanguage,
-      segments,
-      livePartial,
-      history,
-    });
-
-    if (!result.ok) {
-      return res.status(503).json({ error: result.error || 'Sync AI 暂时不可用。' });
-    }
-    res.json({
-      ok: true,
-      answer: result.answer,
-      provider: result.provider,
-      latencyMs: Date.now() - started,
-    });
-  });
-
   // 15. Generate Bilingual PDF (Part 8 — all 4 layouts)
   app.post('/api/interpreter/sessions/:id/pdf', async (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
@@ -1026,8 +878,6 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       return res.status(400).json({ error: 'Cannot generate PDF for an empty transcript.' });
     }
     const refinement = interpreterDb.getRefinement(session.id);
-    const bookmarks = interpreterDb.listBookmarks(session.id);
-    const includeBookmarks = b.includeBookmarks !== false;
 
     const started = Date.now();
     try {
@@ -1036,7 +886,6 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
         segments,
         refinedSegments: refinement.segments,
         refinementBundle: refinement.bundle,
-        bookmarks: includeBookmarks ? bookmarks : [],
         layout,
         includeRefined,
         includeAiSummary,
@@ -1063,8 +912,9 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
         resourceId: docRow.id,
         userId: user.id,
         isBoss: isBossUser(user),
-        ttlSec: 900,
+        ttlSec: 3600,
       });
+      const downloadUrl = `/api/interpreter/documents/${encodeURIComponent(docRow.id)}/download?token=${encodeURIComponent(signed.token)}`;
 
       interpreterDb.recordProviderEvent({
         sessionId: session.id,
@@ -1077,8 +927,8 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       });
 
       res.status(201).json({
-        document: docRow,
-        downloadUrl: `/api/interpreter/documents/${encodeURIComponent(docRow.id)}/download?token=${encodeURIComponent(signed.token)}`,
+        document: { ...docRow, downloadUrl },
+        downloadUrl,
         expiresAt: signed.expiresAt,
       });
     } catch (err: any) {
@@ -1099,7 +949,9 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!doc) return res.status(404).json({ error: 'Document not found.' });
 
     const token = typeof req.query.token === 'string' ? req.query.token : '';
-    const user = getSessionUser(req) || (guestTempUserId(req) ? { id: guestTempUserId(req) } : null);
+    const user =
+      getSessionUser(req) ||
+      (guestTempUserId(req) ? { id: guestTempUserId(req) } : { id: `guest:${req.ip || ''}` });
     const tokenCheck = token ? verifySignedDownloadToken(token, 'document', doc.id) : { valid: false };
 
     const authorized =
@@ -1162,13 +1014,11 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
 
     const segments = interpreterDb.listSegments(session.id);
     const refinement = interpreterDb.getRefinement(session.id);
-    const bookmarks = interpreterDb.listBookmarks(session.id);
     const html = renderBilingualDocumentHtml({
       session,
       segments,
       refinedSegments: refinement.segments,
       refinementBundle: refinement.bundle,
-      bookmarks,
       layout,
       includeRefined,
       includeAiSummary,
@@ -1487,246 +1337,4 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     const dryRun = body.dryRun !== false;
     res.json(interpreterDb.purgeEndedSessionsOlderThan(olderThanDays, { dryRun }));
   });
-
-  // 28. Real-time Session Bookmarks (Highlight / Action / Question timestamps)
-  app.get('/api/interpreter/sessions/:id/bookmarks', (req, res) => {
-    const user = requireInterpreterGuest(req, res);
-    if (!user) return;
-    const session = requireOwnedSession(req, res, user);
-    if (!session) return;
-    res.json({ bookmarks: interpreterDb.listBookmarks(session.id) });
-  });
-
-  app.post('/api/interpreter/sessions/:id/bookmarks', (req, res) => {
-    if (!verifyMutationOrigin(req, res)) return;
-    const user = requireInterpreterGuest(req, res);
-    if (!user) return;
-    const session = requireOwnedSession(req, res, user);
-    if (!session) return;
-    const b = req.body || {};
-    const kind = b.kind === 'action' || b.kind === 'question' ? b.kind : 'highlight';
-    const bookmark = interpreterDb.addBookmark({
-      sessionId: session.id,
-      segmentId: typeof b.segmentId === 'string' ? b.segmentId : null,
-      timestampMs: Number(b.timestampMs || 0),
-      kind,
-      note: typeof b.note === 'string' ? b.note : '',
-    });
-    res.status(201).json({ bookmark });
-  });
-
-  app.delete('/api/interpreter/sessions/:id/bookmarks/:bookmarkId', (req, res) => {
-    if (!verifyMutationOrigin(req, res)) return;
-    const user = requireInterpreterGuest(req, res);
-    if (!user) return;
-    const session = requireOwnedSession(req, res, user);
-    if (!session) return;
-    const deleted = interpreterDb.deleteBookmark(session.id, String(req.params.bookmarkId || ''));
-    res.json({ ok: true, deleted });
-  });
-
-  // 29. LecSync-style Pre-Session Material Context & Glossary Extractor
-  app.post('/api/interpreter/extract-glossary', express.json({ limit: '4mb' }), async (req, res) => {
-    if (!verifyMutationOrigin(req, res)) return;
-    const user = requireInterpreterGuest(req, res);
-    if (!user) return;
-    if (!isAnyGuest(user) && !checkRateLimit(`glossary:${user.id}`, 20)) {
-      return res.status(429).json({ error: '请求过于频繁，请稍后再试。' });
-    }
-    const b = req.body || {};
-    const result = await extractContextGlossaryFromMaterial({
-      text: String(b.text || ''),
-      filename: typeof b.filename === 'string' ? b.filename.slice(0, 120) : undefined,
-      sourceLanguage: typeof b.sourceLanguage === 'string' ? b.sourceLanguage : 'en',
-      targetLanguage: typeof b.targetLanguage === 'string' ? b.targetLanguage : 'zh',
-    });
-    if (!result.ok) {
-      return res.status(400).json({ error: result.error || '未能从材料中提取术语。' });
-    }
-    res.json(result);
-  });
-
-  // 30. Sync AI Automatic Session Categorization (Smart Folder + Clean Title)
-  app.post('/api/interpreter/sessions/:id/auto-categorize', async (req, res) => {
-    if (!verifyMutationOrigin(req, res)) return;
-    const user = requireInterpreterGuest(req, res);
-    if (!user) return;
-    const session = requireOwnedSession(req, res, user);
-    if (!session) return;
-    const segments = interpreterDb.listSegments(session.id);
-    const existingFolders = Array.isArray(req.body?.existingFolders)
-      ? req.body.existingFolders.map((x: any) => String(x || '').trim()).filter(Boolean)
-      : undefined;
-    const result = await autoCategorizeSession({
-      title: session.title,
-      mode: session.mode,
-      existingFolders,
-      segments: segments.map((s) => ({ sourceText: s.sourceText, translatedText: s.translatedText })),
-    });
-    if (result.ok) {
-      interpreterDb.updateSession(session.id, {
-        folderName: result.folderName,
-        title: req.body?.applyTitle === true && result.suggestedTitle ? result.suggestedTitle : undefined,
-      });
-    }
-    res.json(result);
-  });
-
-  // 31. Multi-Session Cross-Synthesis (LecSync-style Review / Exam / Project Digest)
-  app.post('/api/interpreter/sessions/synthesize', async (req, res) => {
-    if (!verifyMutationOrigin(req, res)) return;
-    const user = requireInterpreterGuest(req, res);
-    if (!user) return;
-    if (!isAnyGuest(user) && !checkRateLimit(`synth:${user.id}`, 15)) {
-      return res.status(429).json({ error: '跨场汇总请求过于频繁，请稍后再试。' });
-    }
-    const b = req.body || {};
-    const ids: string[] = Array.isArray(b.sessionIds)
-      ? b.sessionIds.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 8)
-      : [];
-    if (ids.length === 0) {
-      return res.status(400).json({ error: '请至少选择 1 个需要汇总的场次。' });
-    }
-    const ownedSessions = ids
-      .map((sid) => interpreterDb.getSessionById(sid))
-      .filter((s): s is NonNullable<typeof s> => Boolean(s && (s.ownerUserId === user.id || isBossUser(user))));
-    if (ownedSessions.length === 0) {
-      return res.status(404).json({ error: '未找到可访问的翻译场次。' });
-    }
-    const goal =
-      b.goal === 'exam' || b.goal === 'project' || b.goal === 'custom' ? b.goal : 'review';
-    const result = await synthesizeMultiSessions({
-      sessions: ownedSessions.map((s) => ({
-        id: s.id,
-        title: s.title,
-        startedAt: s.startedAt,
-        segments: interpreterDb.listSegments(s.id).map((seg) => ({
-          startMs: seg.startMs,
-          speakerLabel: seg.speakerLabel,
-          sourceText: seg.sourceText,
-          translatedText: seg.translatedText,
-        })),
-      })),
-      goal,
-      customPrompt: typeof b.customPrompt === 'string' ? b.customPrompt.slice(0, 400) : undefined,
-    });
-    if (!result.ok) {
-      return res.status(400).json({ error: result.error || '汇总失败，请稍后重试。' });
-    }
-    res.json(result);
-  });
-
-  // 32. ONE Interpreter V3 — Engine Status, ASR Adapter Health & Audio Frame Matrix
-  app.get('/api/interpreter/v3/status', async (req, res) => {
-    const user = requireInterpreterGuest(req, res);
-    if (!user) return;
-
-    const router = new UnifiedAsrRouter();
-    const providers = await router.inspectAllProviders();
-    const audioFrameComparison = compareAudioFrameStrategies();
-    const envRolloutMode = (process.env.ONE_INTERPRETER_V3_MODE || 'shadow').trim().toLowerCase();
-
-    let latestSyntheticSummary: Record<string, unknown> | null = null;
-    try {
-      const reportPath = path.resolve(
-        process.cwd(),
-        'server/interpreter/v3/eval/latest-synthetic-benchmark.json',
-      );
-      if (fs.existsSync(reportPath)) {
-        const parsed = JSON.parse(fs.readFileSync(reportPath, 'utf-8'));
-        if (parsed?.report) {
-          latestSyntheticSummary = {
-            reportId: parsed.report.reportId,
-            generatedAtIso: parsed.report.generatedAtIso,
-            datasetKind: parsed.report.datasetKind,
-            realAudioVerified: parsed.report.realAudioVerified,
-            scenarioCount: parsed.report.scenarioCount,
-            passedCount: parsed.report.passedCount,
-            quality: parsed.report.quality,
-            latencies: parsed.report.latencies,
-            shadowDeltaVsLegacy: parsed.report.shadowDeltaVsLegacy,
-          };
-        }
-      }
-    } catch {
-      latestSyntheticSummary = null;
-    }
-
-    res.json({
-      engineVersion: 'ONE-Interpreter-V3.0',
-      globalEnvMode: envRolloutMode === 'legacy' || envRolloutMode === 'v3' ? envRolloutMode : 'shadow',
-      providers,
-      audioFrameComparison,
-      latestSyntheticSummary,
-    });
-  });
-
-  // 33. ONE Interpreter V3 — Real Classroom Recording Evaluation (Strictly Separated from Synthetic Benchmarks)
-  const VALID_EVAL_DIRECTIONS = new Set<EvaluationDirection>([
-    'ar->zh',
-    'zh->ar',
-    'ar-JO->zh',
-    'ar-LEV->zh',
-    'ar-MSA->zh',
-    'en->zh',
-    'en->ar',
-    'mixed',
-  ]);
-
-  app.post(
-    '/api/interpreter/v3/evaluate-audio',
-    express.json({ limit: '22mb' }),
-    async (req, res) => {
-      if (!verifyMutationOrigin(req, res)) return;
-      const user = requireInterpreterGuest(req, res);
-      if (!user) return;
-      if (!checkRateLimit(`v3eval:${user.id}`, 8)) {
-        return res.status(429).json({ error: '真实录音评测请求过于频繁，请稍候再试。' });
-      }
-
-      const b = req.body || {};
-      const audioBase64 = typeof b.audioBase64 === 'string' ? b.audioBase64.trim() : '';
-      if (!audioBase64) {
-        return res.status(400).json({ error: '请上传有效的 WAV 录音文件。' });
-      }
-      if (audioBase64.length > Math.ceil((MAX_REAL_AUDIO_EVAL_BYTES * 4) / 3) + 128) {
-        return res.status(413).json({ error: '音频文件超过 15MB 上限。' });
-      }
-
-      const wavBuffer = Buffer.from(audioBase64, 'base64');
-      if (wavBuffer.length === 0 || wavBuffer.length > MAX_REAL_AUDIO_EVAL_BYTES) {
-        return res.status(400).json({ error: '音频内容无效或超过 15MB 上限。' });
-      }
-
-      const direction: EvaluationDirection = VALID_EVAL_DIRECTIONS.has(b.direction)
-        ? b.direction
-        : 'ar-JO->zh';
-      const glossary = sanitizeGlossaryEntries(b.glossary).slice(0, 48);
-      const classroomTopic =
-        typeof b.classroomTopic === 'string' ? b.classroomTopic.trim().slice(0, 200) : '';
-      const referenceSourceText =
-        typeof b.referenceSourceText === 'string' ? b.referenceSourceText.trim().slice(0, 4000) : '';
-      const referenceTargetText =
-        typeof b.referenceTargetText === 'string' ? b.referenceTargetText.trim().slice(0, 4000) : '';
-      const filename =
-        typeof b.filename === 'string'
-          ? b.filename.replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff\u0600-\u06ff ]+/g, '_').slice(0, 100)
-          : 'classroom.wav';
-
-      const result = await evaluateRealAudioRecording({
-        filename,
-        direction,
-        wavBuffer,
-        referenceSourceText,
-        referenceTargetText,
-        classroomTopic,
-        glossary,
-      });
-
-      if (!result.ok) {
-        return res.status(422).json({ ok: false, error: result.error || '真实录音评测失败。' });
-      }
-      res.json(result);
-    },
-  );
 }

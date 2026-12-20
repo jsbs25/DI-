@@ -24,16 +24,13 @@ import {
   Plus,
   Type,
   Columns2,
-  Highlighter,
-  StickyNote,
-  Trash2,
+  Volume2,
 } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import type { Book, BookAnnotation } from '../../../types/index.ts';
-
-const PDF_UI_SANS_FONT =
-  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
+import type { Book } from '../../../types/index.ts';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
+import { splitTextForExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
+import { LibraryReadAloudBar } from './LibraryReadAloudBar.tsx';
 import { containsArabic, normalizeArabicProse } from '../../../utils/arabicTextNormalize.ts';
 import { isBookRtl, type LibraryLocale } from './libraryTypes.ts';
 import { loadLocalBookBinary } from './libraryStorage.ts';
@@ -53,8 +50,7 @@ import {
   tokenizeInteractiveWords,
 } from './wordTapUtils.ts';
 import { InstantWordCard } from './InstantWordCard.tsx';
-import { SentenceTranslatePopover } from './SentenceTranslatePopover.tsx';
-import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
+import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
 import {
   loadReaderPreferences,
   saveReaderPreferences,
@@ -63,14 +59,8 @@ import {
   READER_FONT_FAMILIES,
   type ReaderFontFamilyId,
 } from '../../../utils/readerPreferences.ts';
-import { extractWordPrefetchCandidates, prefetchWordsBatch } from '../../../utils/wordLookup.ts';
-import {
-  getMemoryCachedPdfPage,
-  hydrateBookCachedPages,
-  loadCachedPdfPage,
-  saveCachedPdfPage,
-} from '../../../utils/pdfPageCacheDb.ts';
-import { ReaderChrome } from './ReaderChrome.tsx';
+import { prefetchWordsBatch } from '../../../utils/wordLookup.ts';
+import { runClientOcrFallback, type OcrWordBox } from '../../../utils/clientOcrFallback.ts';
 
 if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
@@ -109,7 +99,6 @@ export interface PdfReader2Props {
   locale: LibraryLocale;
   /** Reader-chosen text font (CSS stack) from OneBookReader prefs; falls back to built-in stacks. */
   fontCss?: string;
-  initialTheme?: PdfThemeMode;
   initialPage?: number;
   hasTextFallback?: boolean;
   onSwitchToTextView?: () => void;
@@ -118,9 +107,6 @@ export interface PdfReader2Props {
   onOpenAiWithSelection: (selectedText: string, pageNumber: number, options?: PdfAiSelectionOptions) => void;
   onTogglePageBookmark?: (pageNumber: number, excerpt: string) => void;
   bookmarkedPages?: number[];
-  annotations?: BookAnnotation[];
-  onSaveHighlight?: (text: string, pageNumber: number) => void;
-  onDeleteAnnotation?: (annotationId: string) => void;
 }
 
 interface CachedPageBitmap {
@@ -143,6 +129,8 @@ interface PdfPageCanvasProps {
   bitmapCache: Map<string, CachedPageBitmap>;
   pageTextCache: Map<number, string>;
   pageCanvasMap: Map<number, HTMLCanvasElement>;
+  ocrWordBoxMap: Map<number, OcrWordBox[]>;
+  bookLanguage?: string;
   onPageRendered?: (pageNumber: number) => void;
   onPageMeasured?: (w: number, h: number) => void;
   onTextSelected: (text: string, pageNumber: number) => void;
@@ -156,26 +144,26 @@ const PDF_THEME_TOKENS: Record<
   day: {
     bg: '#FCFBF9',
     surface: '#F6F4EF',
-    ink: '#1D1D1F',
+    ink: '#1E1D1B',
     muted: '#736E66',
     border: 'rgba(30,29,27,0.10)',
-    chrome: 'bg-[#FCFBF9]/82  border-[#E8E4DC]/80 text-[#1E1D1B]',
+    chrome: 'bg-[#FCFBF9]/95 border-[#E8E4DC] text-[#1E1D1B]',
   },
   paper: {
     bg: '#FAF6EE',
     surface: '#F1EAD9',
-    ink: '#2B2623',
+    ink: '#211C16',
     muted: '#756857',
     border: 'rgba(33,28,22,0.10)',
-    chrome: 'bg-[#FAF6EE]/82  border-[#E5DEC9]/80 text-[#211C16]',
+    chrome: 'bg-[#FAF6EE]/95 border-[#E5DEC9] text-[#211C16]',
   },
   night: {
-    bg: '#080809',
-    surface: '#141416',
-    ink: '#E5E5EA',
-    muted: '#9898A0',
-    border: 'rgba(229,229,234,0.14)',
-    chrome: 'bg-[#141416]/88  border-white/10 text-[#E5E5EA]',
+    bg: '#151412',
+    surface: '#1E1D1A',
+    ink: '#E4DFD6',
+    muted: '#948D82',
+    border: 'rgba(228,223,214,0.11)',
+    chrome: 'bg-[#191816]/95 border-[#2C2A25] text-[#E4DFD6]',
   },
 };
 
@@ -410,6 +398,8 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
     bitmapCache,
     pageTextCache,
     pageCanvasMap,
+    ocrWordBoxMap,
+    bookLanguage,
     onPageRendered,
     onPageMeasured,
     onTextSelected,
@@ -421,6 +411,8 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
       h: Math.round(842 * scale),
     });
     const [textSpans, setTextSpans] = useState<PdfTextSpan[]>([]);
+    const [textLayerLoaded, setTextLayerLoaded] = useState(false);
+    const [ocrWords, setOcrWords] = useState<OcrWordBox[]>(() => ocrWordBoxMap.get(pageNumber) || []);
     const [rendered, setRendered] = useState(false);
     const [renderError, setRenderError] = useState<string | null>(null);
     const [retryTick, setRetryTick] = useState(0);
@@ -439,6 +431,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
       if (!shouldRender || (!workerDocId && !pdfDoc)) {
         setRendered(false);
         setTextSpans([]);
+        setTextLayerLoaded(false);
         return;
       }
 
@@ -447,6 +440,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
       let idleTimer: number | null = null;
 
       setRenderError(null);
+      setTextLayerLoaded(false);
 
       const scheduleWorkerTextLayer = (docId: string) => {
         idleTimer = window.setTimeout(async () => {
@@ -462,8 +456,12 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
               pageTextCache.set(pageNumber, plainText);
             }
             setTextSpans(spans);
+            setTextLayerLoaded(true);
           } catch {
-            if (!cancelled) setTextSpans([]);
+            if (!cancelled) {
+              setTextSpans([]);
+              setTextLayerLoaded(true);
+            }
           }
         }, 35);
       };
@@ -478,9 +476,15 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
             if (plainText && !pageTextCache.has(pageNumber)) {
               pageTextCache.set(pageNumber, plainText);
             }
-            if (!cancelled) setTextSpans(spans);
+            if (!cancelled) {
+              setTextSpans(spans);
+              setTextLayerLoaded(true);
+            }
           } catch {
-            if (!cancelled) setTextSpans([]);
+            if (!cancelled) {
+              setTextSpans([]);
+              setTextLayerLoaded(true);
+            }
           }
         }, 45);
       };
@@ -639,6 +643,42 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
       };
     }, [bitmapCache, locale, onPageMeasured, onPageRendered, pageNumber, pageTextCache, pdfDoc, retryTick, scale, shouldRender, workerDocId]);
 
+    // When a rendered PDF page has no embedded PDF text layer (scanned page), build a clickable OCR word overlay
+    useEffect(() => {
+      if (!rendered || !shouldRender || !textLayerLoaded || textSpans.length > 0) {
+        return;
+      }
+      const existing = ocrWordBoxMap.get(pageNumber);
+      if (existing && existing.length > 0) {
+        setOcrWords(existing);
+        return;
+      }
+      let cancelled = false;
+      const controller = new AbortController();
+      const timer = window.setTimeout(async () => {
+        const canvas = canvasRef.current;
+        if (!canvas || cancelled) return;
+        try {
+          const ocr = await runClientOcrFallback(canvas, bookLanguage, { signal: controller.signal });
+          if (cancelled) return;
+          if (ocr.text && !pageTextCache.has(pageNumber)) {
+            pageTextCache.set(pageNumber, ocr.text);
+          }
+          if (ocr.words.length > 0) {
+            ocrWordBoxMap.set(pageNumber, ocr.words);
+            setOcrWords(ocr.words);
+          }
+        } catch {
+          // Ignore transient client OCR errors on background scanned pages
+        }
+      }, 240);
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timer);
+        controller.abort();
+      };
+    }, [bookLanguage, ocrWordBoxMap, pageNumber, pageTextCache, rendered, shouldRender, textLayerLoaded, textSpans.length]);
+
     const handleMouseUp = () => {
       const sel = window.getSelection?.()?.toString()?.trim();
       if (sel && sel.length >= 2) {
@@ -661,7 +701,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
       <div
         onMouseUp={handleMouseUp}
         onTouchEnd={handleMouseUp}
-        className="relative mx-auto my-1.5 sm:my-3 select-text overflow-hidden rounded-[4px] bg-white"
+        className="relative mx-auto my-1.5 sm:my-3 select-text overflow-hidden rounded-[4px] bg-white shadow-[0_2px_16px_rgba(0,0,0,0.10)]"
         style={{
           width: `${Math.round(dimensions.w)}px`,
           height: `${Math.round(dimensions.h)}px`,
@@ -713,6 +753,38 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
             })}
           </div>
         )}
+        {rendered && textSpans.length === 0 && ocrWords.length > 0 && (
+          <div className="absolute inset-0 overflow-hidden" aria-label={`Page ${pageNumber} scanned OCR text layer`}>
+            {ocrWords.map((w, idx) => {
+              const cleaned = cleanTappedWord(w.text);
+              if (!cleaned) return null;
+              const isHighlighted =
+                Boolean(activeWord) &&
+                cleaned.toLowerCase() === activeWord!.toLowerCase();
+              return (
+                <span
+                  key={idx}
+                  role="button"
+                  tabIndex={-1}
+                  onClick={(e) => handleWordClick(e, w.text, pageTextCache.get(pageNumber) || w.text)}
+                  className={`absolute cursor-pointer rounded-[2px] text-transparent selection:bg-[#D9A76A]/40 transition-colors hover:bg-[#D9A76A]/25 ${
+                    isHighlighted ? 'bg-[#D9A76A]/45 ring-1 ring-[#9B5B2E]/50' : ''
+                  }`}
+                  style={{
+                    left: `${w.leftPct}%`,
+                    top: `${w.topPct}%`,
+                    width: `${Math.max(0.8, w.widthPct)}%`,
+                    height: `${Math.max(1.0, w.heightPct)}%`,
+                    fontSize: `${Math.max(10, Math.round((dimensions.h * w.heightPct) / 100))}px`,
+                    lineHeight: 1,
+                  }}
+                >
+                  {w.text}
+                </span>
+              );
+            })}
+          </div>
+        )}
         {renderError && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[#FAF6EE] px-4 text-center text-[#5A4E3F]">
             <p className="text-[13px]">{renderError}</p>
@@ -741,7 +813,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   pdfUrl,
   locale,
   fontCss,
-  initialTheme = 'paper',
   initialPage = 1,
   hasTextFallback = false,
   onSwitchToTextView,
@@ -750,9 +821,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   onOpenAiWithSelection,
   onTogglePageBookmark,
   bookmarkedPages = [],
-  annotations = [],
-  onSaveHighlight,
-  onDeleteAnnotation,
 }) => {
   const rtl = isBookRtl(book);
   const uiRtl = locale === 'ar';
@@ -763,6 +831,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   const [error, setError] = useState<string | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(Math.max(1, initialPage));
+  const [readAloudOpen, setReadAloudOpen] = useState(false);
+  const [ttsRate, setTtsRate] = useState(1.0);
   const [pageInput, setPageInput] = useState(String(Math.max(1, initialPage)));
 
   // Default to Native Platform Typography Mode ('reader') so every PDF renders as crisp,
@@ -771,7 +841,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   const [viewMode, setViewMode] = useState<'single' | 'spread' | 'scroll'>('single');
   const [fitMode, setFitMode] = useState<PdfFitMode>('auto');
   const [zoom, setZoom] = useState(1.0);
-  const [theme, setTheme] = useState<PdfThemeMode>(initialTheme);
+  const [theme, setTheme] = useState<PdfThemeMode>('paper');
   const [isScannedNotice, setIsScannedNotice] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(false);
 
@@ -821,11 +891,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   });
   const [basePageSize, setBasePageSize] = useState<{ w: number; h: number }>({ w: 595, h: 842 });
 
-  // Native Reader Mode per-page text & dual-stage streaming OCR state
+  // Native Reader Mode per-page text & streaming OCR state
   const [pageTextMap, setPageTextMap] = useState<Record<number, string>>({});
   const [pageImagePreviewMap, setPageImagePreviewMap] = useState<Record<number, string>>({});
   const [readerLoadingPage, setReaderLoadingPage] = useState<number | null>(null);
-  const [readerRefiningPage, setReaderRefiningPage] = useState<number | null>(null);
   const [readerStreamingText, setReaderStreamingText] = useState<string>('');
   const [readerPageError, setReaderPageError] = useState<string | null>(null);
   const [readerRetryTick, setReaderRetryTick] = useState(0);
@@ -833,13 +902,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   const [outline, setOutline] = useState<PdfOutlineNode[]>([]);
   const [showToc, setShowToc] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
-  const [showNotes, setShowNotes] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchHits, setSearchHits] = useState<PdfSearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [selectedSnippet, setSelectedSnippet] = useState<{ text: string; page: number } | null>(null);
-  const [fastTranslateTarget, setFastTranslateTarget] = useState<{ text: string; page: number } | null>(null);
-  const longPressTimerRef = useRef<number | null>(null);
 
   // Instant Tap-Any-Word Card state
   const [tappedWord, setTappedWord] = useState<{
@@ -848,39 +914,11 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     pageNumber: number;
   } | null>(null);
 
-  // Pre-hydrate all IndexedDB cached OCR pages for this book into memory (0ms page turns)
-  useEffect(() => {
-    let active = true;
-    void hydrateBookCachedPages(book.id).then((map) => {
-      if (!active || map.size === 0) return;
-      const patch: Record<number, string> = {};
-      map.forEach((rec, pg) => {
-        if (rec.text) {
-          pageTextCacheRef.current.set(pg, rec.text);
-          patch[pg] = rec.text;
-        }
-      });
-      if (Object.keys(patch).length > 0) {
-        setPageTextMap((prev) => ({ ...patch, ...prev }));
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [book.id]);
-
-  const readerRootRef = useRef<HTMLDivElement>(null);
-  const readerChromeSnapshotRef = useRef<ReaderChromeSnapshot>({
-    title: book.title,
-    caption: '',
-    progress: 0,
-    dark: false,
-    direction: locale === 'ar' ? 'rtl' : 'ltr',
-  });
   const containerRef = useRef<HTMLDivElement>(null);
   const pageTextCacheRef = useRef<Map<number, string>>(new Map());
   const bitmapCacheRef = useRef<Map<string, CachedPageBitmap>>(new Map());
   const pageCanvasMapRef = useRef<Map<number, HTMLCanvasElement>>(new Map());
+  const ocrWordBoxMapRef = useRef<Map<number, OcrWordBox[]>>(new Map());
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrPrefetchedPagesRef = useRef<Set<number>>(new Set());
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -903,19 +941,19 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   const lastReportedRef = useRef<{ page: number; total: number } | null>(null);
 
   useEffect(() => {
+    const ts = PDF_THEME_TOKENS[theme];
+    window.dispatchEvent(
+      new CustomEvent('one-library-reader-surface', { detail: { bg: ts.bg, isDark: theme === 'night' } }),
+    );
+  }, [theme]);
+
+  useEffect(() => {
     localeRef.current = locale;
   }, [locale]);
 
   useEffect(() => {
     onProgressChangeRef.current = onProgressChange;
   }, [onProgressChange]);
-
-  useEffect(() => {
-    const ts = PDF_THEME_TOKENS[theme];
-    window.dispatchEvent(
-      new CustomEvent('one-library-reader-surface', { detail: { bg: ts.bg, isDark: theme === 'night' } }),
-    );
-  }, [theme]);
 
   useEffect(() => {
     try {
@@ -994,6 +1032,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     setReaderPageError(null);
     ocrPrefetchedPagesRef.current.clear();
     pageTextCacheRef.current.clear();
+    ocrWordBoxMapRef.current.clear();
     for (const entry of bitmapCacheRef.current.values()) {
       releaseCachedBitmap(entry);
     }
@@ -1246,19 +1285,16 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       } catch {}
     }
 
-    // 2. Render offscreen directly inside Web Worker -> fast-pass 960px JPEG (2.5-3x smaller upload & faster vision OCR!)
+    // 2. Render offscreen directly inside Web Worker -> JPEG dataURL (zero main-thread canvas memory!)
     const wId = activeWorkerDocIdRef.current || workerDocId;
     if (wId) {
-      for (const [maxEdge, quality] of [
-        [960, 0.68],
-        [760, 0.64],
-      ] as const) {
+      for (const maxEdge of [1200, 820]) {
         try {
           const res = await renderPdfPageJpegInWorker({
             docId: wId,
             pageNumber: pageNum,
             maxEdge,
-            quality,
+            quality: 0.78,
           });
           if (isValidPageImageDataUrl(res?.dataUrl)) {
             return res.dataUrl;
@@ -1268,7 +1304,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       // Fallback via Worker ImageBitmap -> temporary canvas
       try {
         const longestBase = Math.max(1, basePageSize.w, basePageSize.h);
-        const safeScale = Math.min(1.5, 960 / longestBase);
+        const safeScale = Math.min(1.6, 1100 / longestBase);
         const result = await renderPdfPageInWorker({
           docId: wId,
           pageNumber: pageNum,
@@ -1276,7 +1312,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           dpr: 1,
         });
         try {
-          const maxEdge = 960;
+          const maxEdge = 1100;
           const longest = Math.max(result.bitmap.width, result.bitmap.height, 1);
           const ratio = longest > maxEdge ? maxEdge / longest : 1;
           const tmp = document.createElement('canvas');
@@ -1287,7 +1323,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             ctx.fillStyle = '#FFFFFF';
             ctx.fillRect(0, 0, tmp.width, tmp.height);
             ctx.drawImage(result.bitmap, 0, 0, tmp.width, tmp.height);
-            const dataUrl = await canvasToSafeImageDataUrl(tmp, 0.68);
+            const dataUrl = await canvasToSafeImageDataUrl(tmp, 0.78);
             tmp.width = 0;
             tmp.height = 0;
             if (isValidPageImageDataUrl(dataUrl)) return dataUrl;
@@ -1300,18 +1336,19 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       } catch {}
     }
 
-    // 3. Render offscreen via Main-thread PDF.js (Apple iOS/iPadOS/Safari path) with fast-pass safe cap
+    // 3. Render offscreen via Main-thread PDF.js (Apple iOS/iPadOS/Safari path) with 2-stage safe cap
     const doc = activePdfDocRef.current || pdfDoc;
     if (!doc) return undefined;
     for (const [maxEdge, maxArea, quality] of [
-      [960, 960_000, 0.68],
-      [760, 580_000, 0.64],
+      [1200, 1_350_000, 0.78],
+      [820, 680_000, 0.72],
     ] as const) {
       try {
         const page = await doc.getPage(pageNum);
         const baseVp = page.getViewport({ scale: 1 });
         const longest = Math.max(1, baseVp.width, baseVp.height);
-        let scale = Math.min(1.6, maxEdge / longest);
+        // Never enforce a 0.75 floor: huge 300-DPI scans must scale down cleanly to fit maxEdge & maxArea!
+        let scale = Math.min(1.8, maxEdge / longest);
         const estArea = baseVp.width * scale * (baseVp.height * scale);
         if (estArea > maxArea) {
           scale *= Math.sqrt(maxArea / estArea);
@@ -1373,31 +1410,27 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   }, []);
 
   /**
-   * Dual-Stage Streaming Vision OCR for a scanned PDF page:
-   * - Stage 1 ('draft'): streams first Arabic/multilingual paragraphs in < 1s and unlocks immediately for reading & word tap;
-   * - Stage 2 ('refined'): silently upgrades text in place once Classical Arabic proofreading finishes.
+   * Stream Vision OCR for a scanned PDF page -> renders platform native text in < 1s!
    */
   const runStreamingOcrForPage = useCallback(
     async (
       pageNum: number,
       pageImageBase64: string,
-      opts?: {
-        signal?: AbortSignal;
-        onDelta?: (fullTextSoFar: string) => void;
-        onDraftReady?: (draftText: string) => void;
-      }
-    ): Promise<{ text?: string; stage?: 'draft' | 'refined'; error?: string }> => {
+      opts?: { signal?: AbortSignal; onDelta?: (fullTextSoFar: string) => void }
+    ): Promise<{ text?: string; error?: string }> => {
       const payload = JSON.stringify({
         pageImageBase64,
         pageNumber: pageNum,
         bookTitle: book.title,
         language: book.language || (rtl ? 'ar' : 'auto'),
         fileHash: book.id,
+        // 2026-12-03 转文字修复：带上 bookId 与 pdfUrl，前端渲染失败时
+        // 服务端能直接定位本地 PDF 渲染兜底，不再只靠 fileHash 反查。
         bookId: book.id,
         pdfUrl: book.externalReadUrl || undefined,
       });
 
-      // 1. Primary: Dual-Stage SSE streaming endpoint (/api/library/ai/ocr-page-stream)
+      // 1. Primary: SSE streaming endpoint (/api/library/ai/ocr-page-stream)
       try {
         const res = await fetch('/api/library/ai/ocr-page-stream', {
           method: 'POST',
@@ -1412,7 +1445,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           const decoder = new TextDecoder();
           let buffer = '';
           let accumulated = '';
-          let finalStage: 'draft' | 'refined' = 'draft';
 
           while (true) {
             const { value, done } = await reader.read();
@@ -1433,12 +1465,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 if (typeof evt.delta === 'string' && evt.delta) {
                   accumulated += evt.delta;
                   opts?.onDelta?.(accumulated);
-                } else if (evt.stage === 'draft' && typeof evt.text === 'string' && evt.text.trim()) {
-                  accumulated = evt.text.trim();
-                  opts?.onDraftReady?.(accumulated);
                 } else if (evt.done && typeof evt.text === 'string') {
-                  accumulated = evt.text.trim();
-                  finalStage = evt.stage === 'refined' || evt.cached ? 'refined' : 'draft';
+                  accumulated = evt.text;
                   opts?.onDelta?.(accumulated);
                 } else if (evt.error) {
                   return { error: String(evt.error) };
@@ -1448,7 +1476,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           }
 
           if (accumulated.trim()) {
-            return { text: accumulated.trim(), stage: finalStage };
+            return { text: accumulated.trim() };
           }
         } else if (res.status === 401) {
           return {
@@ -1475,7 +1503,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         });
         const data = await res.json().catch(() => null);
         if (res.ok && data?.success && typeof data.text === 'string' && data.text.trim()) {
-          return { text: data.text.trim(), stage: 'draft' };
+          return { text: data.text.trim() };
         }
         return {
           error:
@@ -1496,7 +1524,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     [book.id, book.language, book.title, rtl]
   );
 
-  // Hydrate Native Platform Typography Mode whenever page changes
+  // Hydrate Native Platform Typography Mode whenever page changes (instant for digital PDFs & cached scans; streaming OCR for uncached scans)
   useEffect(() => {
     if (displayMode !== 'reader' || loading || (!workerDocId && !pdfDoc) || numPages <= 0) return;
 
@@ -1509,31 +1537,19 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
     setReaderPageError(null);
     setReaderStreamingText('');
-    setReaderRefiningPage(null);
 
     const hydrateReaderPage = async () => {
       const targetPage = currentPage;
 
-      // 并行前瞻预读后续 3 页（+1/+2/+3）+ 顺带静默预热下一页高频难词
-      const prefetchOnePage = async (nextPage: number, warmWords: boolean) => {
+      // 滚动预取后续 3 页（即使当前页命中缓存或为数字 PDF，也持续保持前方 3 页 0ms 热缓冲）
+      // 后台预取走轻量非流式 `/api/library/ai/ocr-page`（服务端已启用 Tesseract ∥ Vision 竞速 + 磁盘落盘）
+      const prefetchOnePage = async (nextPage: number) => {
         if (cancelled) return;
         try {
-          const idbHit = await loadCachedPdfPage(book.id, nextPage);
-          if (idbHit?.text && idbHit.text.length >= 12) {
-            pageTextCacheRef.current.set(nextPage, idbHit.text);
-            setPageTextMap((prev) => (prev[nextPage] === idbHit.text ? prev : { ...prev, [nextPage]: idbHit.text }));
-            return;
-          }
           const nextEmb = await extractEmbeddedPageText(nextPage);
           if (nextEmb.length >= 25) {
             pageTextCacheRef.current.set(nextPage, nextEmb);
             setPageTextMap((prev) => (prev[nextPage] === nextEmb ? prev : { ...prev, [nextPage]: nextEmb }));
-            if (warmWords) {
-              const nextCandidates = extractWordPrefetchCandidates(nextEmb, 12);
-              if (nextCandidates.length > 0) {
-                void prefetchWordsBatch(nextCandidates, { bookTitle: book.title, lang: localeRef.current });
-              }
-            }
             return;
           }
           const nextJpeg = await renderPageToSafeJpeg(nextPage);
@@ -1542,7 +1558,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
-            signal: controller.signal,
             body: JSON.stringify({
               pageImageBase64: nextJpeg,
               pageNumber: nextPage,
@@ -1558,52 +1573,33 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             const nextClean = data.text.trim();
             pageTextCacheRef.current.set(nextPage, nextClean);
             writeCachedPageText(book.id, nextPage, nextClean);
-            void saveCachedPdfPage(book.id, nextPage, nextClean, 'draft');
             setPageTextMap((prev) => ({ ...prev, [nextPage]: nextClean }));
-            if (warmWords && !cancelled) {
-              const nextCandidates = extractWordPrefetchCandidates(nextClean, 12);
-              if (nextCandidates.length > 0) {
-                void prefetchWordsBatch(nextCandidates, { bookTitle: book.title, lang: localeRef.current });
-              }
-            }
           }
         } catch {}
       };
 
       const scheduleRollingPrefetch = () => {
-        [80, 320, 750].forEach((delay, i) => {
+        [250, 1000, 2100].forEach((delay, i) => {
           const nextPage = targetPage + 1 + i;
           if (
             nextPage <= numPages &&
             !pageTextCacheRef.current.has(nextPage) &&
-            !getMemoryCachedPdfPage(book.id, nextPage) &&
             !readCachedPageText(book.id, nextPage) &&
             !ocrPrefetchedPagesRef.current.has(nextPage)
           ) {
             ocrPrefetchedPagesRef.current.add(nextPage);
-            window.setTimeout(() => void prefetchOnePage(nextPage, i === 0), delay);
+            window.setTimeout(() => void prefetchOnePage(nextPage), delay);
           }
         });
       };
 
-      // 1. Check 0ms in-memory / IndexedDB / localStorage cache first
-      const memOrLocal =
+      // 1. Check in-memory cache / localStorage cache first (0ms!)
+      const existingText =
         pageTextCacheRef.current.get(targetPage) ||
-        getMemoryCachedPdfPage(book.id, targetPage)?.text ||
         readCachedPageText(book.id, targetPage);
-      if (memOrLocal && memOrLocal.trim().length >= 12) {
-        pageTextCacheRef.current.set(targetPage, memOrLocal);
-        setPageTextMap((prev) => (prev[targetPage] === memOrLocal ? prev : { ...prev, [targetPage]: memOrLocal }));
-        setReaderLoadingPage(null);
-        scheduleRollingPrefetch();
-        return;
-      }
-
-      const idbRec = await loadCachedPdfPage(book.id, targetPage);
-      if (cancelled) return;
-      if (idbRec?.text && idbRec.text.trim().length >= 12) {
-        pageTextCacheRef.current.set(targetPage, idbRec.text);
-        setPageTextMap((prev) => ({ ...prev, [targetPage]: idbRec.text }));
+      if (existingText && existingText.trim().length >= 12) {
+        pageTextCacheRef.current.set(targetPage, existingText);
+        setPageTextMap((prev) => (prev[targetPage] === existingText ? prev : { ...prev, [targetPage]: existingText }));
         setReaderLoadingPage(null);
         scheduleRollingPrefetch();
         return;
@@ -1611,7 +1607,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
       setReaderLoadingPage(targetPage);
 
-      // 2. Try fast embedded PDF text extraction (0–30ms for digital PDFs)
+      // 2. Try fast embedded PDF text extraction (0–30ms for digital PDFs!)
       const embedded = await extractEmbeddedPageText(targetPage);
       if (cancelled) return;
       if (embedded.length >= 25) {
@@ -1622,20 +1618,20 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         return;
       }
 
-      // 3. Scanned PDF page -> fast 960px JPEG -> Dual-Stage Streaming OCR!
+      // 3. Scanned PDF page -> render validated preview JPEG offscreen, then stream Vision OCR into native platform typography!
       setIsScannedNotice(true);
       const jpeg = await renderPageToSafeJpeg(targetPage);
       if (cancelled) return;
       if (isValidPageImageDataUrl(jpeg)) {
         setPageImagePreviewMap((prev) => ({ ...prev, [targetPage]: jpeg }));
       } else {
+        // Still attempt server disk-cache lookup (server now checks disk cache before requiring image!)
         const cacheProbe = await runStreamingOcrForPage(targetPage, '', { signal: controller.signal });
         if (cancelled) return;
         if (cacheProbe.text && cacheProbe.text.trim().length >= 4) {
           const clean = cacheProbe.text.trim();
           pageTextCacheRef.current.set(targetPage, clean);
           writeCachedPageText(book.id, targetPage, clean);
-          void saveCachedPdfPage(book.id, targetPage, clean, cacheProbe.stage || 'refined');
           setPageTextMap((prev) => ({ ...prev, [targetPage]: clean }));
           setReaderLoadingPage(null);
           scheduleRollingPrefetch();
@@ -1652,41 +1648,49 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         return;
       }
 
-      let draftUnlocked = false;
       const ocrResult = await runStreamingOcrForPage(targetPage, jpeg, {
         signal: controller.signal,
         onDelta: (partial) => {
-          if (!cancelled && !draftUnlocked) {
+          if (!cancelled) {
             setReaderStreamingText(partial);
           }
-        },
-        onDraftReady: (draftText) => {
-          if (cancelled || !draftText) return;
-          // Stage 1 秒出即解锁页面：用户可立刻阅读和点词查词，同时后台静默精校
-          draftUnlocked = true;
-          pageTextCacheRef.current.set(targetPage, draftText);
-          writeCachedPageText(book.id, targetPage, draftText);
-          void saveCachedPdfPage(book.id, targetPage, draftText, 'draft');
-          setPageTextMap((prev) => ({ ...prev, [targetPage]: draftText }));
-          setReaderStreamingText('');
-          setReaderLoadingPage(null);
-          setReaderRefiningPage(targetPage);
-          scheduleRollingPrefetch();
         },
       });
       if (cancelled) return;
 
-      setReaderRefiningPage(null);
       if (ocrResult.text && ocrResult.text.trim().length >= 4) {
         const clean = ocrResult.text.trim();
         pageTextCacheRef.current.set(targetPage, clean);
         writeCachedPageText(book.id, targetPage, clean);
-        void saveCachedPdfPage(book.id, targetPage, clean, ocrResult.stage || 'refined');
-        setPageTextMap((prev) => (prev[targetPage] === clean ? prev : { ...prev, [targetPage]: clean }));
+        setPageTextMap((prev) => ({ ...prev, [targetPage]: clean }));
         setReaderStreamingText('');
         setReaderLoadingPage(null);
-        if (!draftUnlocked) scheduleRollingPrefetch();
-      } else if (!draftUnlocked) {
+        scheduleRollingPrefetch();
+      } else {
+        // Offline / server-OCR fallback via local tesseract.js directly on the page image
+        try {
+          const clientOcr = await runClientOcrFallback(
+            jpeg,
+            book.language || (rtl ? 'ar' : undefined),
+            { signal: controller.signal },
+          );
+          if (cancelled) return;
+          if (clientOcr.words.length > 0) {
+            ocrWordBoxMapRef.current.set(targetPage, clientOcr.words);
+          }
+          if (clientOcr.text && clientOcr.text.trim().length >= 4) {
+            const clean = clientOcr.text.trim();
+            pageTextCacheRef.current.set(targetPage, clean);
+            writeCachedPageText(book.id, targetPage, clean);
+            setPageTextMap((prev) => ({ ...prev, [targetPage]: clean }));
+            setReaderStreamingText('');
+            setReaderLoadingPage(null);
+            scheduleRollingPrefetch();
+            return;
+          }
+        } catch {
+          if (cancelled) return;
+        }
         setReaderLoadingPage(null);
         setReaderStreamingText('');
         setReaderPageError(
@@ -1833,9 +1837,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       const article = containerRef.current?.querySelector('article');
       return {
         spread: false,
-        snapshotCanvas: captureStageSnapshotCanvas(readerRootRef.current, ts.bg, {
-          readerChrome: readerChromeSnapshotRef.current,
-        }),
+        snapshotCanvas: captureStageSnapshotCanvas(containerRef.current, ts.bg),
         snapshotNode: article ? (article.cloneNode(true) as HTMLElement) : null,
       };
     }
@@ -1858,10 +1860,9 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       ) as HTMLCanvasElement[];
       return {
         spread: true,
-        snapshotCanvas: captureStageSnapshotCanvas(readerRootRef.current, ts.bg, {
+        snapshotCanvas: captureStageSnapshotCanvas(containerRef.current, ts.bg, {
           canvases,
           canvasFilter: nightFilter,
-          readerChrome: readerChromeSnapshotRef.current,
         }),
         snapshotNode: null,
         snapshotImages: [grabCanvasImg(p1), p2 ? grabCanvasImg(p2) : undefined],
@@ -1870,10 +1871,9 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     const singleCanvas = pageCanvasMapRef.current.get(currentPage);
     return {
       spread: false,
-      snapshotCanvas: captureStageSnapshotCanvas(readerRootRef.current, ts.bg, {
+      snapshotCanvas: captureStageSnapshotCanvas(containerRef.current, ts.bg, {
         canvases: singleCanvas ? [singleCanvas] : [],
         canvasFilter: nightFilter,
-        readerChrome: readerChromeSnapshotRef.current,
       }),
       snapshotNode: null,
       snapshotImages: [grabCanvasImg(currentPage)],
@@ -1897,7 +1897,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         const snap = capturePdfCurlPayload();
         triggerFlip({
           dir: clamped > currentPage ? 'next' : 'prev',
-          mode: loadReaderPreferences().pageTransition === 'slide' ? 'cover' : 'curl',
           rtl,
           spread: snap.spread,
           paper: ts.bg,
@@ -1922,25 +1921,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     },
     [capturePdfCurlPayload, currentPage, displayMode, isSpreadActive, numPages, rtl, theme, triggerFlip, viewMode]
   );
-
-  // Shared preferences are applied without replacing the authentic PDF page renderer.
-  useEffect(() => {
-    const handlePreferences = (event: Event) => {
-      const patch = (event as CustomEvent<Record<string, unknown>>).detail;
-      if (!patch || typeof patch !== 'object') return;
-      if (typeof patch.fontSize === 'number') {
-        const size = Math.min(34, Math.max(14, patch.fontSize));
-        setReaderFontSize(size);
-        try { window.localStorage.setItem(READER_FONT_STORAGE_KEY, String(size)); } catch {}
-      }
-      const themeName = String(patch.appleTheme || patch.bgPreset || '');
-      if (/night|dark/i.test(themeName)) setTheme('night');
-      else if (/paper|sepia|calm/i.test(themeName)) setTheme('paper');
-      else if (/day|light|white/i.test(themeName)) setTheme('day');
-    };
-    window.addEventListener('one-reading-engine-preferences', handlePreferences);
-    return () => window.removeEventListener('one-reading-engine-preferences', handlePreferences);
-  }, []);
 
   // Keyboard navigation (RTL-aware, spread-step-aware)
   useEffect(() => {
@@ -1976,25 +1956,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [chromeVisible, currentPage, displayMode, goToPage, isSpreadActive, rtl, selectedSnippet, showReaderSettings, showSearch, showToc, tappedWord, viewMode]);
 
-  // The unified reader engine can drive the authentic PDF renderer without owning its canvas.
-  useEffect(() => {
-    const handleEngineCommand = (event: Event) => {
-      const detail = (event as CustomEvent).detail as {
-        type?: string;
-        locator?: { type?: string; page?: number };
-      } | undefined;
-      if (!detail) return;
-      if (detail.type === 'next') goToPage(currentPage + 1);
-      else if (detail.type === 'previous') goToPage(currentPage - 1);
-      else if (detail.type === 'goTo' && detail.locator?.type === 'pdf-page' && detail.locator.page) {
-        goToPage(detail.locator.page);
-      }
-    };
-    window.addEventListener('one-pdf-reader-command', handleEngineCommand);
-    return () => window.removeEventListener('one-pdf-reader-command', handleEngineCommand);
-  }, [currentPage, goToPage]);
-
-  // In-PDF full-text search
+  // In-PDF full-text search (includes embedded PDF text + locally cached OCR pages)
   const runPdfSearch = useCallback(async () => {
     if ((!workerDocId && !pdfDoc) || !searchQuery.trim()) {
       setSearchHits([]);
@@ -2002,18 +1964,21 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     }
     setSearching(true);
     try {
-      if (workerDocId) {
-        const { hits } = await searchPdfDocInWorker(workerDocId, searchQuery, 180);
-        setSearchHits(hits);
-        return;
-      }
-      if (!pdfDoc) return;
       const q = searchQuery.trim().toLowerCase();
       const hits: PdfSearchHit[] = [];
+      const hitPages = new Set<number>();
+      if (workerDocId) {
+        const res = await searchPdfDocInWorker(workerDocId, searchQuery, 180);
+        for (const h of res.hits) {
+          hits.push(h);
+          hitPages.add(h.pageNumber);
+        }
+      }
       const maxScan = Math.min(numPages, 180);
       for (let p = 1; p <= maxScan && hits.length < 40; p += 1) {
-        let txt = pageTextCacheRef.current.get(p);
-        if (txt === undefined) {
+        if (hitPages.has(p)) continue;
+        let txt = pageTextCacheRef.current.get(p) ?? readCachedPageText(book.id, p);
+        if (txt === undefined && !workerDocId && pdfDoc) {
           try {
             const pg = await pdfDoc.getPage(p);
             const tc = await pg.getTextContent();
@@ -2023,6 +1988,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             txt = '';
           }
         }
+        if (!txt) continue;
         const idx = txt.toLowerCase().indexOf(q);
         if (idx >= 0) {
           const start = Math.max(0, idx - 32);
@@ -2033,11 +1999,12 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           });
         }
       }
+      hits.sort((a, b) => a.pageNumber - b.pageNumber);
       setSearchHits(hits);
     } finally {
       setSearching(false);
     }
-  }, [numPages, pdfDoc, searchQuery, workerDocId]);
+  }, [book.id, numPages, pdfDoc, searchQuery, workerDocId]);
 
   const tStyle = PDF_THEME_TOKENS[theme];
   const visibleScrollPages = useMemo(() => {
@@ -2053,24 +2020,11 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     return [currentPage];
   }, [currentPage, isSpreadActive, numPages, rtl, spreadBasePage, viewMode]);
 
-  const controlsActive = chromeVisible || showToc || showSearch || showNotes || showReaderSettings;
+  const controlsActive = chromeVisible || showToc || showSearch || showReaderSettings;
   const glassSurfaceBg = theme === 'night' ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
   const glassBorder = theme === 'night' ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
   const remainingPdfPages = Math.max(0, numPages - (isSpreadActive && spreadBasePage + 1 <= numPages ? spreadBasePage + 1 : currentPage));
   const pdfProgressPct = numPages > 0 ? Math.min(100, Math.max(2, Math.round((currentPage / numPages) * 100))) : 0;
-  const readerChromeCaption =
-    locale === 'en'
-      ? `${currentPage} / ${numPages} · ${remainingPdfPages} pages left`
-      : locale === 'ar'
-        ? `صفحة ${currentPage} / ${numPages} · متبقي ${remainingPdfPages} صفحة`
-        : `第 ${currentPage} / ${numPages} 页 · 全书还剩 ${remainingPdfPages} 页`;
-  readerChromeSnapshotRef.current = {
-    title: book.title,
-    caption: readerChromeCaption,
-    progress: pdfProgressPct,
-    dark: theme === 'night',
-    direction: locale === 'ar' ? 'rtl' : 'ltr',
-  };
 
   const isBookmarked = bookmarkedPages.includes(currentPage);
   const activeReaderText = (pageTextMap[currentPage] || readerStreamingText || '').trim();
@@ -2088,41 +2042,66 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       .filter(Boolean);
   }, [activeReaderText]);
 
-  // 翻页自动静默预查本页 Top 20 高频难词（双模式支持：排版阅读模式 + 原版 PDF 文字层）：
-  // 自动跳过内置离线核心词库与已缓存词，把 20 词配额 100% 留给生僻/专业古籍难词，点词 0ms 瞬开！
+  // 本页高频词单次批量后台预热（2026-12-04 查词四轮）：
+  // 支持阿语 + 英语双语！把原先 8 次串行请求合并为 1 次 `/api/library/ai/lookup-batch`
+  // 批量预热（最多 12 个实词，跳过常见虚词/停用词与已缓存词），结果直接落入内存 + localStorage；
+  // 用户点开任意预热词 0ms 秒出词卡，并在后台静默补全本句语境义。
   const prefetchedPagesRef = useRef<Set<string>>(new Set());
-  const prefetchingPagesRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    const pageTxt =
-      displayMode === 'reader'
-        ? activeReaderText
-        : pageTextCacheRef.current.get(currentPage) || pageTextMap[currentPage] || '';
-    if (!pageTxt || pageTxt.length < 24) return;
-    if (displayMode === 'reader' && readerLoadingPage === currentPage && !pageTextMap[currentPage]) return;
-
+    if (displayMode !== 'reader' || !activeReaderText || activeReaderText.length < 24) return;
+    // 仍在流式识别时等待全文就绪后再预热，避免半截词
+    if (readerLoadingPage === currentPage && !pageTextMap[currentPage]) return;
     const pageKey = `${book.id}:${currentPage}`;
-    if (prefetchedPagesRef.current.has(pageKey) || prefetchingPagesRef.current.has(pageKey)) return;
+    if (prefetchedPagesRef.current.has(pageKey)) return;
+    prefetchedPagesRef.current.add(pageKey);
 
-    const topWords = extractWordPrefetchCandidates(pageTxt, 20);
-    if (topWords.length === 0) {
-      prefetchedPagesRef.current.add(pageKey);
-      return;
+    const EN_STOP_WORDS = new Set([
+      'that', 'this', 'with', 'from', 'they', 'have', 'were', 'been', 'will', 'would',
+      'there', 'their', 'about', 'which', 'when', 'what', 'where', 'your', 'more', 'also',
+      'some', 'into', 'than', 'then', 'them', 'these', 'those', 'only', 'very', 'just',
+      'like', 'over', 'such', 'most', 'many', 'much', 'even', 'made', 'make', 'could',
+      'should', 'after', 'before', 'other', 'first', 'through', 'because', 'between',
+    ]);
+    const AR_STOP_WORDS = new Set([
+      'من', 'في', 'على', 'إلى', 'الى', 'عن', 'مع', 'هذا', 'هذه', 'ذلك', 'تلك', 'الذي',
+      'التي', 'الذين', 'كان', 'كانت', 'يكون', 'ليس', 'كما', 'بين', 'عند', 'بعد', 'قبل',
+      'حتى', 'وقد', 'فإن', 'فان', 'لأن', 'لان', 'وهو', 'وهي', 'وهم', 'على', 'منه', 'منها',
+    ]);
+
+    const freq = new Map<string, number>();
+    for (const tok of tokenizeInteractiveWords(activeReaderText)) {
+      if (!tok.isWord) continue;
+      const w = cleanTappedWord(tok.text);
+      if (!w) continue;
+      if (/[\u0600-\u06FF]/.test(w)) {
+        const bare = w.replace(/[\u064B-\u065F\u0670\u0640]/g, '');
+        if (bare.length < 3 || AR_STOP_WORDS.has(bare)) continue;
+        freq.set(w, (freq.get(w) || 0) + 1);
+      } else if (/^[a-zA-Z][a-zA-Z'-]{3,}$/.test(w)) {
+        const lower = w.toLowerCase();
+        if (EN_STOP_WORDS.has(lower)) continue;
+        freq.set(lower, (freq.get(lower) || 0) + 1);
+      }
     }
 
-    prefetchingPagesRef.current.add(pageKey);
+    const topWords = Array.from(freq.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
+      .map(([w]) => w);
+    if (topWords.length === 0) return;
+
     const controller = new AbortController();
-    void prefetchWordsBatch(topWords, {
-      bookTitle: book.title,
-      lang: locale,
-      signal: controller.signal,
-    }).finally(() => {
-      prefetchingPagesRef.current.delete(pageKey);
-      if (!controller.signal.aborted) prefetchedPagesRef.current.add(pageKey);
-    });
+    const timer = window.setTimeout(() => {
+      void prefetchWordsBatch(topWords, {
+        bookTitle: book.title,
+        lang: locale,
+        signal: controller.signal,
+      });
+    }, 350);
 
     return () => {
+      window.clearTimeout(timer);
       controller.abort();
-      prefetchingPagesRef.current.delete(pageKey);
     };
   }, [activeReaderText, book.id, book.title, currentPage, displayMode, locale, pageTextMap, readerLoadingPage]);
 
@@ -2140,118 +2119,170 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
   return (
     <div
-      ref={readerRootRef}
       dir={uiRtl ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[200] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
-      style={{ backgroundColor: tStyle.bg, color: tStyle.ink, fontFamily: PDF_UI_SANS_FONT }}
+      style={{ backgroundColor: tStyle.bg, color: tStyle.ink }}
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed top-0 inset-x-0 z-[140] transition-colors duration-200"
-        style={{
-          height: 'max(env(safe-area-inset-top, 0px), var(--one-safe-top, 0px))',
-          backgroundColor: tStyle.bg,
-        }}
-      />
-      <ReaderChrome
-        title={book.title}
-        visible={controlsActive}
-        dark={theme === 'night'}
-        surfaceColor={tStyle.bg}
-        progress={pdfProgressPct}
-        caption={readerChromeCaption}
-        curling={Boolean(flip)}
-        pageIndex={currentPage - 1}
-        pageCount={numPages}
-        onSeek={(index) => goToPage(index + 1)}
-        bookmarkActive={Boolean(bookmarkedPages?.includes(currentPage))}
-        onBack={onClose}
-        onBookmark={() => onTogglePageBookmark?.(
-          currentPage,
-          (pageTextCacheRef.current.get(currentPage) || `Page ${currentPage}`).slice(0, 120),
-        )}
-        locale={locale}
-        actions={[
-          {
-            id: 'contents',
-            label: locale === 'en' ? 'Contents' : locale === 'ar' ? 'الفهرس' : '目录',
-            icon: ListTree,
-            active: showToc,
-            disabled: outline.length === 0,
-            onSelect: () => {
-              setShowToc(true);
-              setShowSearch(false);
-              setShowNotes(false);
-            },
-          },
-          {
-            id: 'search',
-            label: locale === 'en' ? 'Search in PDF' : locale === 'ar' ? 'البحث في PDF' : '全文搜索',
-            icon: Search,
-            active: showSearch,
-            onSelect: () => {
-              setShowSearch(true);
-              setShowToc(false);
-              setShowNotes(false);
-            },
-          },
-          {
-            id: 'notes',
-            label: locale === 'en' ? 'Bookmarks & notes' : locale === 'ar' ? 'الإشارات والملاحظات' : '书签与笔记',
-            icon: StickyNote,
-            active: showNotes,
-            onSelect: () => {
-              setShowNotes(true);
-              setShowToc(false);
-              setShowSearch(false);
-            },
-          },
-          {
-            id: 'appearance',
-            label: locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '字体与主题设置',
-            icon: Type,
-            active: showReaderSettings,
-            onSelect: () => setShowReaderSettings(true),
-          },
-          {
-            id: 'theme',
-            label: theme === 'night'
-              ? (locale === 'en' ? 'Warm paper theme' : locale === 'ar' ? 'المظهر الورقي' : '切换暖纸主题')
-              : (locale === 'en' ? 'Night theme' : locale === 'ar' ? 'المظهر الليلي' : '切换夜间主题'),
-            icon: theme === 'night' ? Sun : Moon,
-            onSelect: () => setTheme((value) => value === 'night' ? 'paper' : 'night'),
-          },
-          {
-            id: 'pdf-mode',
-            label: displayMode === 'original'
-              ? (locale === 'en' ? 'Switch to text view' : locale === 'ar' ? 'التبديل إلى عرض النص' : '切换文字阅读')
-              : (locale === 'en' ? 'Switch to original PDF' : locale === 'ar' ? 'عرض PDF الأصلي' : '切换 PDF 原版'),
-            icon: FileText,
-            onSelect: () => setDisplayMode((value) => value === 'original' ? 'reader' : 'original'),
-          },
-          {
-            id: 'page-layout',
-            label: locale === 'en'
-              ? `Page layout · ${viewMode}`
-              : locale === 'ar'
-                ? `تخطيط الصفحة · ${viewMode}`
-                : `页面布局 · ${viewMode === 'single' ? '单页' : viewMode === 'spread' ? '双页' : '滚动'}`,
-            icon: viewMode === 'spread' ? Columns2 : viewMode === 'scroll' ? Rows3 : Square,
-            onSelect: () => setViewMode((value) => value === 'single' ? 'spread' : value === 'spread' ? 'scroll' : 'single'),
-          },
-          {
-            id: 'assistant',
-            label: locale === 'en' ? 'ONE reading assistant' : locale === 'ar' ? 'مساعد القراءة ONE' : 'ONE AI 伴读',
-            icon: BookOpen,
-            onSelect: () => void openAiForCurrentPage('explain'),
-          },
-        ]}
-      />
+      {/* Crisp Apple-Books Top Controls (zero top-bar blur, solid matched background) */}
+      <header
+        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,var(--one-safe-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
+          controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
+        }`}
+      >
+        <div className="pointer-events-auto flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-11 h-11 rounded-full flex items-center justify-center border shadow-[0_6px_18px_rgba(0,0,0,0.09)] transition-transform active:scale-95"
+            style={{ backgroundColor: tStyle.bg, borderColor: tStyle.border }}
+            aria-label="Back"
+          >
+            <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
+          </button>
+
+          <div
+            className="h-11 rounded-full px-1.5 border shadow-[0_6px_18px_rgba(0,0,0,0.09)] flex items-center gap-0.5"
+            style={{ backgroundColor: tStyle.bg, borderColor: tStyle.border }}
+          >
+            {/* Mode Toggle: Text / Original PDF */}
+            <button
+              type="button"
+              onClick={() => setDisplayMode('reader')}
+              className={`inline-flex items-center gap-1 px-3 h-8 rounded-full text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                displayMode === 'reader' ? 'bg-[#9B5B2E] text-white' : 'opacity-75 hover:opacity-100'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>{locale === 'en' ? 'Text' : locale === 'ar' ? 'نص' : '文字'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDisplayMode('original')}
+              className={`inline-flex items-center gap-1 px-3 h-8 rounded-full text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                displayMode === 'original' ? 'bg-[#9B5B2E] text-white' : 'opacity-75 hover:opacity-100'
+              }`}
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>{locale === 'en' ? 'PDF' : locale === 'ar' ? 'أصلي' : '原版'}</span>
+            </button>
+
+            {displayMode === 'original' && (
+              <>
+                <div className="w-px h-4 bg-current/12 mx-0.5" />
+                <button
+                  type="button"
+                  onClick={() => setViewMode((m) => (m === 'single' ? 'spread' : m === 'spread' ? 'scroll' : 'single'))}
+                  title={
+                    viewMode === 'single'
+                      ? '单页 · 点击切换双页'
+                      : viewMode === 'spread'
+                        ? '双页 · 点击切换滚动'
+                        : '滚动 · 点击切换单页'
+                  }
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                    viewMode === 'spread' ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+                  }`}
+                >
+                  {viewMode === 'spread' ? (
+                    <Columns2 className="w-4 h-4" />
+                  ) : viewMode === 'scroll' ? (
+                    <Rows3 className="w-4 h-4" />
+                  ) : (
+                    <Square className="w-4 h-4" />
+                  )}
+                </button>
+              </>
+            )}
+
+            {outline.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowToc((v) => !v);
+                  setShowSearch(false);
+                }}
+                aria-label="Contents"
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                  showToc ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+                }`}
+              >
+                <ListTree className="w-4 h-4" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowSearch((v) => !v);
+                setShowToc(false);
+              }}
+              aria-label="Search PDF"
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                showSearch ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="hidden md:flex items-center justify-center min-w-0 px-3">
+          <span
+            className="text-[12.5px] font-medium truncate max-w-[32vw] px-3.5 py-1.5 rounded-full border"
+            style={{ color: tStyle.muted, backgroundColor: tStyle.bg, borderColor: tStyle.border }}
+          >
+            {book.title}
+          </span>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setReadAloudOpen((v) => !v)}
+            aria-label={locale === 'en' ? 'Read page aloud' : '朗读本页'}
+            className={`w-11 h-11 rounded-full flex items-center justify-center border shadow-[0_6px_18px_rgba(0,0,0,0.09)] transition-transform active:scale-95 ${
+              readAloudOpen ? 'text-[#9B5B2E] border-[#9B5B2E]' : ''
+            }`}
+            style={{ backgroundColor: tStyle.bg, borderColor: readAloudOpen ? '#9B5B2E' : tStyle.border }}
+          >
+            <Volume2 className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void openAiForCurrentPage('explain')}
+            aria-label="Reading Companion"
+            className="w-11 h-11 rounded-full flex items-center justify-center border shadow-[0_6px_18px_rgba(0,0,0,0.09)] text-[#9B5B2E] dark:text-[#D8A878] transition-transform active:scale-95"
+            style={{ backgroundColor: tStyle.bg, borderColor: tStyle.border }}
+          >
+            <BookOpen className="w-4 h-4" />
+          </button>
+
+          {onTogglePageBookmark && (
+            <button
+              type="button"
+              onClick={() =>
+                onTogglePageBookmark(
+                  currentPage,
+                  (pageTextCacheRef.current.get(currentPage) || `Page ${currentPage}`).slice(0, 120)
+                )
+              }
+              aria-label="Bookmark page"
+              className={`w-11 h-11 rounded-full flex items-center justify-center border shadow-[0_6px_18px_rgba(0,0,0,0.09)] transition-transform active:scale-95 ${
+                isBookmarked ? 'text-[#C23B2B]' : ''
+              }`}
+              style={{ backgroundColor: tStyle.bg, borderColor: tStyle.border }}
+            >
+              <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
+            </button>
+          )}
+        </div>
+      </header>
 
       {/* Typography, Layout & Appearance Popover (anchored near bottom-right glass button) */}
       {showReaderSettings && (
         <div
-          className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.5rem)] ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-[min(340px,92vw)] max-h-[75dvh] overflow-y-auto rounded-xl border p-4  `}
+          className={`fixed bottom-18 ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-[min(340px,92vw)] max-h-[75dvh] overflow-y-auto rounded-[24px] border p-4 shadow-[0_24px_60px_rgba(0,0,0,0.22)] backdrop-blur-2xl`}
           style={{
             backgroundColor: glassSurfaceBg,
             borderColor: glassBorder,
@@ -2418,12 +2449,12 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
       {/* Main Content Area (100% Full-Canvas Protagonist) */}
       <div className="relative flex-1 flex overflow-hidden">
-        {/* Frosted Translucent Floating TOC / Notes / Search Popover */}
-        {(showToc || showSearch || showNotes) && (
+        {/* Frosted Translucent Floating TOC / Search Popover */}
+        {(showToc || showSearch) && (
           <aside
-            className={`fixed top-[max(60px,calc(var(--one-safe-top)+52px))] bottom-[max(4rem,calc(var(--one-safe-bottom)+3rem))] ${
+            className={`fixed top-[max(60px,calc(var(--one-safe-top)+52px))] bottom-[max(4rem,calc(var(--one-safe-bottom)+3.5rem))] ${
               uiRtl ? 'right-3.5 sm:right-6' : 'left-3.5 sm:left-6'
-            } w-80 max-w-[88vw] rounded-xl border   flex flex-col z-[125] overflow-hidden`}
+            } w-80 max-w-[88vw] rounded-[24px] border backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.18)] flex flex-col z-[125] overflow-hidden`}
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder, color: tStyle.ink }}
           >
             <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: glassBorder }}>
@@ -2434,90 +2465,24 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                     : locale === 'ar'
                       ? 'البحث في المستند'
                       : 'PDF 全文搜索'
-                  : showNotes
-                    ? locale === 'en'
-                      ? `Bookmarks & Notes (${annotations.length})`
-                      : locale === 'ar'
-                        ? `الإشارات والملاحظات (${annotations.length})`
-                        : `书签与划线 (${annotations.length})`
-                    : locale === 'en'
-                      ? 'Contents'
-                      : locale === 'ar'
-                        ? 'الفهرس'
-                        : '目录'}
+                  : locale === 'en'
+                    ? 'Contents'
+                    : locale === 'ar'
+                      ? 'الفهرس'
+                      : '目录'}
               </span>
               <button
                 type="button"
                 onClick={() => {
                   setShowSearch(false);
                   setShowToc(false);
-                  setShowNotes(false);
                 }}
                 className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {showNotes ? (
-              <div className="flex-1 overflow-y-auto p-3 space-y-2">
-                {annotations.length === 0 ? (
-                  <p className="py-8 px-2 text-center text-[12.5px] opacity-65 leading-relaxed">
-                    {locale === 'en'
-                      ? 'Highlight passages or bookmark pages — they will appear here.'
-                      : '在正文划选划线或点击右上角书签，记录都会显示在这里。'}
-                  </p>
-                ) : (
-                  annotations.map((ann) => (
-                    <div
-                      key={ann.id}
-                      className="rounded-xl p-2.5 border hover:border-[#9B5B2E]/50 transition-colors flex items-start justify-between gap-2"
-                      style={{ borderColor: glassBorder }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (typeof ann.pageIndex === 'number' && ann.pageIndex >= 1) {
-                            goToPage(ann.pageIndex);
-                          }
-                          setShowNotes(false);
-                        }}
-                        className="flex-1 text-start min-w-0"
-                      >
-                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#9B5B2E] mb-0.5">
-                          {ann.kind === 'bookmark' ? <Bookmark className="w-3 h-3" /> : <Highlighter className="w-3 h-3" />}
-                          <span>
-                            {ann.kind === 'bookmark'
-                              ? locale === 'en' ? 'Bookmark' : '书签'
-                              : ann.note
-                                ? locale === 'en' ? 'Note' : '批注'
-                                : locale === 'en' ? 'Highlight' : '划线'}
-                          </span>
-                          {typeof ann.pageIndex === 'number' && ann.pageIndex > 0 && (
-                            <span className="tabular-nums">· P.{ann.pageIndex}</span>
-                          )}
-                        </div>
-                        {ann.selectedText && (
-                          <p className="text-[12.5px] line-clamp-3 opacity-85 leading-relaxed">{ann.selectedText}</p>
-                        )}
-                        {ann.note && (
-                          <p className="mt-1 text-[11.5px] opacity-70 line-clamp-2">{ann.note}</p>
-                        )}
-                      </button>
-                      {onDeleteAnnotation && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteAnnotation(ann.id)}
-                          aria-label="Delete"
-                          className="w-6 h-6 rounded-lg flex items-center justify-center opacity-50 hover:opacity-100 hover:text-[#A8382B] shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            ) : showSearch ? (
+            {showSearch ? (
               <div className="flex-1 flex flex-col overflow-hidden p-3 gap-3">
                 <form
                   onSubmit={(e) => {
@@ -2607,6 +2572,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             const pageStep = isSpreadActive ? 2 : 1;
             const canGoNext = currentPage + pageStep <= numPages || (isSpreadActive && spreadBasePage + 2 <= numPages);
             const canGoPrev = currentPage > 1;
+            const now = performance.now();
             if (relX > 0.78) {
               const dir: 'next' | 'prev' = rtl ? 'prev' : 'next';
               if ((dir === 'next' && !canGoNext) || (dir === 'prev' && !canGoPrev)) return;
@@ -2615,7 +2581,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 startX: e.clientX,
                 startY: e.clientY,
                 lastX: e.clientX,
-                lastTime: performance.now(),
+                lastTime: now,
                 vx: 0,
                 pointerId: e.pointerId,
                 activated: false,
@@ -2630,7 +2596,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 startX: e.clientX,
                 startY: e.clientY,
                 lastX: e.clientX,
-                lastTime: performance.now(),
+                lastTime: now,
                 vx: 0,
                 pointerId: e.pointerId,
                 activated: false,
@@ -2645,16 +2611,15 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             const rect = containerRef.current?.getBoundingClientRect();
             if (!rect) return;
             const now = performance.now();
-            const dt = Math.max(4, now - st.lastTime);
-            const instVx = (e.clientX - st.lastX) / dt;
-            st.vx = st.vx * 0.55 + instVx * 0.45;
+            const dt = Math.max(1, now - st.lastTime);
+            const instantVx = (e.clientX - st.lastX) / dt;
+            st.vx = st.vx * 0.45 + instantVx * 0.55;
             st.lastX = e.clientX;
             st.lastTime = now;
             const dx = e.clientX - st.startX;
             const dy = e.clientY - st.startY;
             const rawDist = Math.abs(dx);
-            const curlRect = readerRootRef.current?.getBoundingClientRect() || rect;
-            const relY = Math.min(0.9, Math.max(0.1, (e.clientY - curlRect.top) / Math.max(1, curlRect.height)));
+            const relY = Math.min(0.92, Math.max(0.08, (e.clientY - rect.top) / Math.max(1, rect.height)));
             if (!st.activated) {
               if (rawDist < 12 || rawDist < Math.abs(dy) * 1.1) return;
               const snap = capturePdfCurlPayload();
@@ -2672,7 +2637,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
               beginInteractive(
                 {
                   dir: st.dir,
-                  mode: loadReaderPreferences().pageTransition === 'slide' ? 'cover' : 'curl',
                   rtl,
                   spread: snap.spread,
                   paper: tStyle.bg,
@@ -2688,25 +2652,29 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 relY,
               );
             }
-            const dragSpan = Math.max(210, rect.width * 0.64);
-            const progress = Math.min(0.98, Math.max(0.02, rawDist / dragSpan));
+            const span = Math.max(200, rect.width * (isSpreadActive ? 0.55 : 0.68));
+            const progress = Math.min(0.98, Math.max(0.02, rawDist / span));
             st.lastProgress = progress;
-            updateInteractive(progress, relY, Math.max(-0.62, Math.min(0.62, Math.atan2(dy, Math.max(1, Math.abs(dx))))));
+            updateInteractive(progress, relY);
           }}
           onPointerUp={(e) => {
             const st = dragFlipRef.current;
             if (!st || e.pointerId !== st.pointerId) return;
             dragFlipRef.current = null;
             if (!st.activated) return;
-            const rect = containerRef.current?.getBoundingClientRect();
-            const dragSpan = Math.max(210, (rect?.width || 400) * 0.64);
-            const forwardDir = (st.dir === 'next') !== rtl ? -1 : 1;
-            const directionalSpeed = (st.vx * forwardDir * 1000) / dragSpan;
+            const rectW = containerRef.current?.clientWidth || window.innerWidth || 400;
+            const span = Math.max(200, rectW * (isSpreadActive ? 0.55 : 0.68));
+            const expectedSign = st.dir === 'next' ? (rtl ? 1 : -1) : (rtl ? -1 : 1);
+            const directionalSpeed = st.vx * expectedSign;
+            const flickProgressVel = Math.max(0, (directionalSpeed * 1000) / span);
             const complete = st.lastProgress >= 0.22 || (directionalSpeed >= 0.28 && st.lastProgress >= 0.05);
-            const flickVel = Math.max(0.4, Math.min(4.2, Math.abs(directionalSpeed)));
-            settleInteractive(complete, (ok) => {
-              if (!ok) setCurrentPage(st.prevPage);
-            }, flickVel);
+            settleInteractive(
+              complete,
+              (ok) => {
+                if (!ok) setCurrentPage(st.prevPage);
+              },
+              flickProgressVel,
+            );
           }}
           onPointerCancel={() => {
             const st = dragFlipRef.current;
@@ -2735,16 +2703,11 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
               setTappedWord(null);
               return;
             }
-            if (fastTranslateTarget) {
-              setFastTranslateTarget(null);
-              return;
-            }
             const rect = containerRef.current?.getBoundingClientRect();
             const isPagedPdf = displayMode === 'reader' || viewMode !== 'scroll';
             if (rect && isPagedPdf) {
               const relX = (e.clientX - rect.left) / rect.width;
-              const curlRect = readerRootRef.current?.getBoundingClientRect() || rect;
-              const relY = (e.clientY - curlRect.top) / Math.max(1, curlRect.height);
+              const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
               const pageStep = isSpreadActive ? 2 : 1;
               if (relX < 0.14) {
                 goToPage(rtl ? currentPage + pageStep : currentPage - pageStep, relY);
@@ -2785,8 +2748,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           }}
           className={`flex-1 overflow-auto overscroll-contain ${
             displayMode === 'reader'
-              ? 'px-6 sm:px-10 md:px-14 pt-[max(4.5rem,calc(var(--one-reader-safe-top)_+_3.25rem))] pb-[max(5rem,calc(var(--one-reader-safe-bottom)_+_3.5rem))]'
-              : 'px-2 sm:px-6 pt-[max(4.25rem,calc(var(--one-reader-safe-top)_+_3rem))] pb-[max(4.5rem,calc(var(--one-reader-safe-bottom)_+_3rem))]'
+              ? 'px-6 sm:px-10 md:px-14 pt-[max(20px,calc(var(--one-safe-top)+12px))] pb-[max(44px,calc(var(--one-safe-bottom)+32px))]'
+              : 'px-2 sm:px-6 pt-[max(14px,var(--one-safe-top))] pb-[max(40px,calc(var(--one-safe-bottom)+28px))]'
           }`}
         >
           {loading ? (
@@ -2844,7 +2807,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 </div>
               ) : activeParagraphs.length > 0 ? (
                 <article
-                  dir={rtl ? 'rtl' : 'ltr'}
+                  dir={activeTextIsArabic ? 'rtl' : 'ltr'}
                   onMouseUp={() => {
                     const sel = window.getSelection?.()?.toString()?.trim();
                     if (sel && sel.length >= 2) {
@@ -2923,64 +2886,16 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                       );
                     }
                     return (
-                      <p
-                        key={pIdx}
-                        onTouchStart={(e) => {
-                          if (e.touches.length !== 1 || displayPara.length < 10) return;
-                          if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
-                          const paraSnippet = displayPara.slice(0, 1400);
-                          longPressTimerRef.current = window.setTimeout(() => {
-                            longPressTimerRef.current = null;
-                            suppressNextClickRef.current = true;
-                            setTappedWord(null);
-                            setSelectedSnippet(null);
-                            setFastTranslateTarget({ text: paraSnippet, page: currentPage });
-                          }, 520);
-                        }}
-                        onTouchMove={() => {
-                          if (longPressTimerRef.current) {
-                            window.clearTimeout(longPressTimerRef.current);
-                            longPressTimerRef.current = null;
-                          }
-                        }}
-                        onTouchEnd={() => {
-                          if (longPressTimerRef.current) {
-                            window.clearTimeout(longPressTimerRef.current);
-                            longPressTimerRef.current = null;
-                          }
-                        }}
-                        onTouchCancel={() => {
-                          if (longPressTimerRef.current) {
-                            window.clearTimeout(longPressTimerRef.current);
-                            longPressTimerRef.current = null;
-                          }
-                        }}
-                        style={!rtl && /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(displayPara)
-                          ? { textAlign: 'justify', textAlignLast: 'start', textJustify: 'inter-character', unicodeBidi: 'plaintext' }
-                          : undefined}
-                        className="text-pretty"
-                      >
+                      <p key={pIdx} className="text-pretty">
                         {content}
                       </p>
                     );
                   })}
 
-                  {(readerLoadingPage === currentPage || readerRefiningPage === currentPage) && (
+                  {readerLoadingPage === currentPage && (
                     <div className="flex items-center gap-2 pt-2 text-[12px] opacity-60">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-[#9B5B2E]" />
-                      <span>
-                        {readerRefiningPage === currentPage
-                          ? locale === 'en'
-                            ? 'Refining typography in background…'
-                            : locale === 'ar'
-                              ? 'جارٍ التدقيق الدقيق في الخلفية…'
-                              : '已可点词阅读 · 后台自动精校中…'
-                          : locale === 'en'
-                            ? 'Continuing page…'
-                            : locale === 'ar'
-                              ? 'جارٍ إكمال الصفحة…'
-                              : '正在继续排版本页…'}
-                      </span>
+                      <span>{locale === 'en' ? 'Continuing page…' : locale === 'ar' ? 'جارٍ إكمال الصفحة…' : '正在继续排版本页…'}</span>
                     </div>
                   )}
                 </article>
@@ -2991,7 +2906,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                     <img
                       src={activePagePreview}
                       alt={`${book.title} P.${currentPage}`}
-                      className="w-full max-w-[520px] max-h-[64dvh] object-contain rounded-lg bg-white"
+                      className="w-full max-w-[520px] max-h-[64dvh] object-contain rounded-lg shadow-[0_4px_20px_rgba(0,0,0,0.12)] bg-white"
                     />
                   )}
                   {readerPageError && (
@@ -3069,6 +2984,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                       bitmapCache={bitmapCacheRef.current}
                       pageTextCache={pageTextCacheRef.current}
                       pageCanvasMap={pageCanvasMapRef.current}
+                      ocrWordBoxMap={ocrWordBoxMapRef.current}
+                      bookLanguage={book.language || (rtl ? 'ar' : undefined)}
                       onPageRendered={prefetchAdjacentPages}
                       onPageMeasured={handlePageMeasured}
                       onTextSelected={handleTextSelected}
@@ -3081,32 +2998,22 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           ) : null}
         </div>
 
-        {/* Contextual multi-word selection bar (Highlight / Instant Sentence Translate / Deep Explain) */}
-        {selectedSnippet && !tappedWord && !fastTranslateTarget && (
-          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1E1D1B] text-[#FAF8F4]">
-            {onSaveHighlight && (
-              <button
-                type="button"
-                onClick={() => {
-                  onSaveHighlight(selectedSnippet.text, selectedSnippet.page);
-                  setSelectedSnippet(null);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-lg text-[12px] font-medium hover:bg-white/10 cursor-pointer"
-              >
-                <Highlighter className="w-3.5 h-3.5 text-[#F0C84B]" />
-                {locale === 'en' ? 'Highlight' : locale === 'ar' ? 'تظليل' : '划线'}
-              </button>
-            )}
+        {/* Contextual multi-word selection bar (Direct Translate / Deep Explain) */}
+        {selectedSnippet && !tappedWord && (
+          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1E1D1B] text-[#FAF8F4] shadow-xl">
             <button
               type="button"
               onClick={() => {
-                setFastTranslateTarget({ text: selectedSnippet.text, page: selectedSnippet.page });
+                onOpenAiWithSelection(selectedSnippet.text, selectedSnippet.page, {
+                  action: 'translate',
+                  contextPassage: pageTextCacheRef.current.get(selectedSnippet.page),
+                });
                 setSelectedSnippet(null);
               }}
-              className="inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-lg text-[12px] font-medium bg-[#9B5B2E] text-white hover:bg-[#864D26] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] font-medium hover:bg-white/10"
             >
-              <Languages className="w-3.5 h-3.5" />
-              {locale === 'en' ? 'Fast Translate' : locale === 'ar' ? 'ترجمة فورية' : '极速译句'}
+              <Languages className="w-3.5 h-3.5 text-[#E3B783]" />
+              {locale === 'en' ? 'Translate' : locale === 'ar' ? 'ترجمة' : '翻译'}
             </button>
             <button
               type="button"
@@ -3117,7 +3024,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 });
                 setSelectedSnippet(null);
               }}
-              className="inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-lg text-[12px] font-medium hover:bg-white/10 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-medium bg-[#9B5B2E] text-white"
             >
               <BookOpen className="w-3.5 h-3.5" />
               {locale === 'en' ? 'Deep Explain' : locale === 'ar' ? 'شرح مفصّل' : '深度精讲'}
@@ -3125,42 +3032,14 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             <button
               type="button"
               onClick={() => setSelectedSnippet(null)}
-              className="w-8 h-8 flex items-center justify-center rounded-lg opacity-65 hover:opacity-100 hover:bg-white/10 cursor-pointer"
+              className="p-1 opacity-60 hover:opacity-100"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
-        {/* Long-Press / Drag-Select Floating Fast Sentence Translation Popover */}
-        {fastTranslateTarget && !tappedWord && (
-          <SentenceTranslatePopover
-            text={fastTranslateTarget.text}
-            bookTitle={book.title}
-            bookLanguage={book.language}
-            pageNumber={fastTranslateTarget.page}
-            locale={locale}
-            dark={theme === 'night'}
-            onClose={() => setFastTranslateTarget(null)}
-            onHighlight={
-              onSaveHighlight
-                ? () => {
-                    onSaveHighlight(fastTranslateTarget.text, fastTranslateTarget.page);
-                    setFastTranslateTarget(null);
-                  }
-                : undefined
-            }
-            onDeepExplain={() => {
-              onOpenAiWithSelection(fastTranslateTarget.text, fastTranslateTarget.page, {
-                action: 'explain',
-                contextPassage: pageTextCacheRef.current.get(fastTranslateTarget.page),
-              });
-              setFastTranslateTarget(null);
-            }}
-          />
-        )}
-
-        {/* Instant Tap-Any-Word Card (0ms Offline/Prewarm + Fast Context + Deep-Dive) */}
+        {/* Instant Tap-Any-Word Card (Translation + Pronunciation + Root + Context + Deep-Dive) */}
         {tappedWord && (
           <InstantWordCard
             book={book}
@@ -3172,11 +3051,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             dark={theme === 'night'}
             onClose={() => setTappedWord(null)}
             onDeepDive={(action, w, ctx) => {
-              if (action === 'translate' && ctx) {
-                setTappedWord(null);
-                setFastTranslateTarget({ text: ctx, page: tappedWord.pageNumber });
-                return;
-              }
               const target = action === 'translate' ? ctx || w : w;
               onOpenAiWithSelection(target, tappedWord.pageNumber, {
                 action,
@@ -3190,6 +3064,142 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
         </div>
 
+      {/* Bottom-Right Translucent Circular Liquid-Glass Button (Aa / Layout / Theme) */}
+      <button
+        type="button"
+        onClick={() => setShowReaderSettings((v) => !v)}
+        aria-label={locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '阅读外观与排版'}
+        className={`fixed bottom-[max(18px,calc(var(--one-safe-bottom)+10px))] ${
+          uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
+        } z-40 w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.12)] transition-all duration-300 cursor-pointer active:scale-95 ${
+          controlsActive ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none'
+        } ${showReaderSettings ? 'ring-2 ring-[#9B5B2E]/60 text-[#9B5B2E]' : ''}`}
+        style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+      >
+        <Type className="w-4 h-4" />
+      </button>
+
+      {/* Minimal Apple Books Bottom Progress: centered remaining pages + page counter + ultra-thin hairline */}
+      {numPages > 0 && (
+        <div className="fixed bottom-0 inset-x-0 z-30 pointer-events-none">
+          {/* Expanded floating circular scrubber bar when controls are visible */}
+          <div
+            className={`max-w-md mx-auto mb-3 px-3 pointer-events-auto transition-all duration-300 ${
+              controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
+            }`}
+          >
+            <div
+              className="h-10 rounded-full px-2.5 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-2"
+              style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+            >
+              <button
+                type="button"
+                onClick={() => goToPage(rtl ? currentPage + (isSpreadActive ? 2 : 1) : currentPage - (isSpreadActive ? 2 : 1))}
+                disabled={rtl ? currentPage >= numPages : currentPage <= 1}
+                aria-label="Previous page"
+                className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <input
+                type="range"
+                min={1}
+                max={numPages}
+                value={currentPage}
+                onChange={(e) => goToPage(Number(e.target.value))}
+                className="flex-1 accent-[#9B5B2E] cursor-pointer"
+              />
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const parsed = parseInt(pageInput, 10);
+                  if (Number.isFinite(parsed)) goToPage(parsed);
+                }}
+                className="flex items-center gap-1 text-[11.5px] shrink-0"
+              >
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  className="w-9 px-1 py-0.5 rounded-full bg-black/5 dark:bg-white/10 text-center text-[11.5px] outline-none tabular-nums"
+                />
+                <span className="opacity-60 tabular-nums">/ {numPages}</span>
+              </form>
+              <button
+                type="button"
+                onClick={() => goToPage(rtl ? currentPage - (isSpreadActive ? 2 : 1) : currentPage + (isSpreadActive ? 2 : 1))}
+                disabled={rtl ? currentPage <= 1 : currentPage >= numPages}
+                aria-label="Next page"
+                className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="px-4 pb-[max(6px,var(--one-safe-bottom))] flex items-center justify-center gap-3 text-[11px] tracking-wide"
+            style={{ color: tStyle.muted }}
+          >
+            <span className="opacity-85">
+              {locale === 'en'
+                ? remainingPdfPages === 0
+                  ? 'Last page'
+                  : `${remainingPdfPages} pages left`
+                : locale === 'ar'
+                  ? `متبقي ${remainingPdfPages} صفحة`
+                  : remainingPdfPages === 0
+                    ? '全书末页'
+                    : `本书还剩 ${remainingPdfPages} 页`}
+            </span>
+            <span className="opacity-60 tabular-nums">
+              {isSpreadActive && spreadBasePage + 1 <= numPages
+                ? `${spreadBasePage}–${spreadBasePage + 1} / ${numPages}`
+                : `${currentPage} / ${numPages}`}
+            </span>
+          </div>
+
+          <div className="w-full h-[2px] bg-black/[0.06] dark:bg-white/[0.08]">
+            <div
+              className="h-full bg-[#9B5B2E]/75 transition-[width] duration-300"
+              style={{ width: `${pdfProgressPct}%` }}
+            />
+          </div>
+        </div>
+      )}
+      <LibraryReadAloudBar
+        open={readAloudOpen}
+        bookId={book.id}
+        bookTitle={book.title}
+        chunks={
+          readAloudOpen
+            ? splitTextForExpressiveSpeech(
+                pageTextCacheRef.current.get(currentPage) ||
+                  (ocrWordBoxMapRef.current.get(currentPage) || []).map((w) => w.text).join(' '),
+              )
+            : []
+        }
+        lang={book.language || locale}
+        rate={ttsRate}
+        onRateChange={setTtsRate}
+        isDark={theme === 'night'}
+        uiLocale={locale}
+        pageKey={currentPage}
+        emptyNotice={
+          locale === 'en'
+            ? 'No readable text layer on this scanned page yet. Switch to Native/OCR mode to recognize it first.'
+            : '当前扫描页尚未提取文字，请先切换为阅读/OCR 模式识别后再朗读。'
+        }
+        onChunksFinished={() => {
+          if (currentPage < numPages) {
+            goToPage(currentPage + 1);
+          } else {
+            setReadAloudOpen(false);
+          }
+        }}
+        onClose={() => setReadAloudOpen(false)}
+      />
     </div>
   );
 };

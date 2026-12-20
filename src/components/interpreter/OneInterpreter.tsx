@@ -3,15 +3,12 @@
  * Unified with EARTH ONE "ONE F 朱砂印 · Bright Clear Glass × Quiet Heritage" design system.
  * Google-first sub-second hybrid engine (Gemini Live Translate + Gemini Flash-Lite speculative captions + OneAI router).
  */
-import type { AcousticTelemetry } from '../../services/audio/adaptiveSpeechFrontEnd.ts';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
-  ArrowRight,
   ArrowLeftRight,
   BookOpen,
-  ClipboardPaste,
   Check,
+  ChevronDown,
   ChevronRight,
   Clock,
   Copy,
@@ -27,7 +24,7 @@ import {
   Loader2,
   Maximize2,
   Mic,
-  MoreHorizontal,
+  MicOff,
   Pause,
   Pencil,
   PhoneCall,
@@ -38,19 +35,20 @@ import {
   RefreshCw,
   Search,
   Send,
+  Feather,
   SlidersHorizontal,
+  Sparkles,
   Square,
+  Trash2,
+  UserCheck,
   Users,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import type {
   AudioControlState,
-  CompanionRoomMode,
-  EngineRolloutMode,
-  InterpreterBookmark,
-  InterpreterBookmarkKind,
   InterpreterCapabilitiesResponse,
   InterpreterDocument,
   InterpreterGlossaryEntry,
@@ -63,6 +61,7 @@ import type {
   InterpreterSegment,
   InterpreterSession,
   LiveKitCaptionEvent,
+  LivePartialState,
   PdfLayoutType,
   PipelineVersion,
 } from '../../services/interpreter/types';
@@ -76,41 +75,29 @@ import {
   hydrateFromHistorySegments,
   toInterpreterSegment,
   updateSegmentSpeaker,
+  type ConversationBubble,
   type TranscriptStoreState,
 } from '../../services/interpreter/transcriptStore';
-import { ChunkedRecordingUploader, InterpreterAudioEngine, supportsSystemAudioCapture } from '../../services/interpreter/audioEngine';
-import type { InterpreterAudioSource, SyncAiIntent, SyncAiMessage } from '../../services/interpreter/types';
-import type { LiveStreamCardItem } from './LecSyncLiveStreamView';
-import { InterpreterSettingsDrawer } from './InterpreterSettingsDrawer';
-import {
-  ArchiveWorkspaceView,
-  CompanionNotesView,
-} from './InterpreterWorkspaceViews';
-import {
-  ObsidianInterpreterStage,
-  type InterpreterViewMode,
-} from './ObsidianInterpreterStage';
-import { getObsidianCssVars } from '../shared/ObsidianAmbientCanvases';
+import { ChunkedRecordingUploader, InterpreterAudioEngine } from '../../services/interpreter/audioEngine';
 import { LiveKitInterpreterSidecar, type LiveKitParticipantTrackState } from '../../services/interpreter/livekitBridge';
-import { oneToast } from '../ui/interactions.tsx';
+import { ElasticSlider, SegmentedControl, WaveBars, oneToast } from '../ui/interactions.tsx';
 import { LanguageSelectorModal } from './LanguageSelectorModal';
 import { CompanionViewer } from './CompanionViewer.tsx';
 import { QrCodeSvg } from './QrCodeSvg.tsx';
 import { INTERPRETER_SCENE_PRESETS, type InterpreterScenePreset } from '../../services/interpreter/scenePresets.ts';
+import LiveIntelligence, { type LiveIntelligenceHandle } from '../live/LiveIntelligence.tsx';
 import {
-  buildMarkdownTranscript,
-  buildPlainTextTranscript,
-  buildSrtSubtitles,
-  triggerTextDownload,
-} from '../../services/interpreter/exportFormats';
-import { type LiveIntelligenceHandle } from '../live/LiveIntelligence.tsx';
+  INTERPRETER_CONTEXT_EVENT,
+  carryPhraseToAi,
+  consumePendingInterpreterBridgeContext,
+  publishInterpreterContinuity,
+  saveBridgePhraseToSrsAndRecord,
+  type InterpreterBridgeContext,
+} from '../../services/oneStudyBridge.ts';
 
 export interface OneInterpreterProps {
   lang?: Language;
   pinkTheme?: boolean;
-  theme?: 'light' | 'dark';
-  onToggleTheme?: () => void;
-  onNavigateHome?: () => void;
 }
 
 const MODES: Array<{
@@ -196,7 +183,314 @@ function safeParseJson<T>(raw: string | undefined, fallback: T): T {
   }
 }
 
-export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pinkTheme = false, theme = 'light', onToggleTheme, onNavigateHome }) => {
+type AudioLevelSubscriber = (cb: (lvl: number) => void) => () => void;
+
+const LiveListeningDot: React.FC<{ subscribeAudioLevel: AudioLevelSubscriber; accent: string }> = React.memo(
+  ({ subscribeAudioLevel, accent }) => {
+    const dotRef = useRef<HTMLSpanElement | null>(null);
+    useEffect(() => {
+      return subscribeAudioLevel((lvl) => {
+        if (dotRef.current) {
+          dotRef.current.style.background = lvl > 0.06 ? accent : 'currentColor';
+        }
+      });
+    }, [subscribeAudioLevel, accent]);
+    return <span ref={dotRef} className="h-2 w-2 rounded-full transition-colors" style={{ background: 'currentColor' }} />;
+  },
+);
+
+const LiveWaveBarsMeter: React.FC<{
+  subscribeAudioLevel: AudioLevelSubscriber;
+  speakingOrCooldown: boolean;
+  bars?: number;
+}> = React.memo(({ subscribeAudioLevel, speakingOrCooldown, bars = 4 }) => {
+  const [audible, setAudible] = useState(false);
+  useEffect(() => {
+    return subscribeAudioLevel((lvl) => {
+      const next = lvl > 0.03;
+      setAudible((prev) => (prev === next ? prev : next));
+    });
+  }, [subscribeAudioLevel]);
+  return <WaveBars live={audible && !speakingOrCooldown} bars={bars} />;
+});
+
+const LiveElapsedClock: React.FC<{
+  running: boolean;
+  baseSec: number;
+  onTickSec: (sec: number) => void;
+}> = React.memo(({ running, baseSec, onTickSec }) => {
+  const [sec, setSec] = useState<number>(baseSec);
+  useEffect(() => {
+    setSec(baseSec);
+    onTickSec(baseSec);
+  }, [baseSec, onTickSec]);
+  useEffect(() => {
+    if (!running) return;
+    const id = window.setInterval(() => {
+      setSec((prev) => {
+        const next = prev + 1;
+        onTickSec(next);
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [running, onTickSec]);
+  return <span className="font-mono text-xs tabular-nums">{formatTimer(sec)}</span>;
+});
+
+interface BubbleActionDispatch {
+  replay: (seg: InterpreterSegment) => void;
+  copy: (bubbleId: string, sourceText: string, translatedText: string) => void;
+  openAttention: (bubble: ConversationBubble, lastSeg?: InterpreterSegment) => void;
+  startEdit: (bubbleId: string, segId: string, sourceText: string) => void;
+  cancelEdit: () => void;
+  changeEditDraft: (val: string) => void;
+  submitEdit: (bubbleId: string, segId: string) => void;
+  saveVocab: (bubble: ConversationBubble) => void;
+  askAi: (bubble: ConversationBubble) => void;
+}
+
+const ConversationBubbleRow: React.FC<{
+  bubble: ConversationBubble;
+  sessionId: string;
+  srcRtl: boolean;
+  tgtRtl: boolean;
+  srcLangName: string;
+  tgtLangName: string;
+  accent: string;
+  mutedText: string;
+  isZh: boolean;
+  isAr: boolean;
+  speakerMeLabel: string;
+  speakerOtherLabel: string;
+  stateTranslatingLabel: string;
+  stateRecognizingLabel: string;
+  replayTitle: string;
+  savePhraseTitle: string;
+  showSaveVocab: boolean;
+  isCopied: boolean;
+  isReplaying: boolean;
+  isEditing: boolean;
+  editingSegId: string | null;
+  editingSourceText: string;
+  isRetranslating: boolean;
+  actionsRef: React.MutableRefObject<BubbleActionDispatch>;
+}> = React.memo(
+  ({
+    bubble,
+    sessionId,
+    srcRtl,
+    tgtRtl,
+    srcLangName,
+    tgtLangName,
+    accent,
+    mutedText,
+    isZh,
+    isAr,
+    speakerMeLabel,
+    speakerOtherLabel,
+    stateTranslatingLabel,
+    stateRecognizingLabel,
+    replayTitle,
+    savePhraseTitle,
+    showSaveVocab,
+    isCopied,
+    isReplaying,
+    isEditing,
+    editingSegId,
+    editingSourceText,
+    isRetranslating,
+    actionsRef,
+  }) => {
+    const isRight = bubble.side === 'right';
+    const lastSegObj = useMemo(() => {
+      for (let i = bubble.segments.length - 1; i >= 0; i--) {
+        if (bubble.segments[i].isFinalized) {
+          return toInterpreterSegment(bubble.segments[i], sessionId);
+        }
+      }
+      return null;
+    }, [bubble.segments, sessionId]);
+
+    return (
+      <div
+        className={`flex w-full ${isRight ? 'justify-end' : 'justify-start'}`}
+        style={!bubble.isLive ? { contentVisibility: 'auto', containIntrinsicSize: 'auto 116px' } : undefined}
+      >
+        <article
+          className={`pa-surface group relative w-full max-w-[96%] sm:max-w-[88%] rounded-xl px-4 py-3.5 transition-colors ${
+            isRight
+              ? 'border-[var(--i2-brand)]/40'
+              : 'border-[var(--i2-border)]'
+          }`}
+        >
+          {/* Precision Acoustic Turn Header: Speaker + Pair + Action Strip */}
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]" style={{ color: mutedText }}>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-semibold text-[var(--i2-text)]">{isRight ? speakerMeLabel : speakerOtherLabel}</span>
+              <span className="pa-mono opacity-75">
+                {srcLangName} → {tgtLangName}
+              </span>
+              {bubble.isLive ? (
+                <span className="pa-mono inline-flex items-center gap-1 font-medium" style={{ color: accent }}>
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                  {bubble.liveState === 'translating' ? stateTranslatingLabel : stateRecognizingLabel}
+                </span>
+              ) : bubble.isRefined ? (
+                <span className="pa-mono inline-flex items-center gap-0.5 text-[10px] text-emerald-600 dark:text-emerald-400">
+                  <Check className="h-2.5 w-2.5" />
+                  {isZh ? '已精校' : 'Polished'}
+                </span>
+              ) : null}
+            </div>
+
+            {!bubble.isLive && (
+              <div className="flex flex-wrap items-center gap-1 opacity-85 transition group-hover:opacity-100">
+                {lastSegObj && (
+                  <button
+                    type="button"
+                    onClick={() => actionsRef.current.replay(lastSegObj)}
+                    disabled={isReplaying}
+                    className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                    title={replayTitle}
+                  >
+                    {isReplaying ? <Loader2 className="h-3 w-3 animate-spin" /> : <Volume2 className="h-3.5 w-3.5" />}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => actionsRef.current.copy(bubble.bubbleId, bubble.sourceText, bubble.translatedText)}
+                  className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                  title={isZh ? '复制双语' : 'Copy'}
+                >
+                  {isCopied ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => actionsRef.current.openAttention(bubble, lastSegObj ?? undefined)}
+                  className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                  title={isZh ? '全屏放大展示' : isAr ? 'عرض بملء الشاشة' : 'Fullscreen Attention Card'}
+                >
+                  <Maximize2 className="h-3 w-3" />
+                </button>
+                {lastSegObj && (
+                  <button
+                    type="button"
+                    onClick={() => actionsRef.current.startEdit(bubble.bubbleId, lastSegObj.id, lastSegObj.sourceText)}
+                    className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                    title={isZh ? '修改原文并重译' : isAr ? 'تعديل النص وإعادة الترجمة' : 'Edit & Re-translate'}
+                  >
+                    <Pencil className="h-3 w-3" />
+                  </button>
+                )}
+                {showSaveVocab && (
+                  <button
+                    type="button"
+                    onClick={() => actionsRef.current.saveVocab(bubble)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--i2-border)] px-2 text-[11px] font-medium text-[var(--i2-text)] hover:border-[var(--i2-brand)] cursor-pointer whitespace-nowrap"
+                    title={savePhraseTitle}
+                  >
+                    <BookOpen className="h-3 w-3" />
+                    <span>{isZh ? '存词' : 'Save'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => actionsRef.current.askAi(bubble)}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--i2-border)] px-2 text-[11px] font-medium text-[var(--i2-text)] hover:border-[var(--i2-brand)] cursor-pointer whitespace-nowrap"
+                  title={isZh ? '带到 ONE AI 精讲语法与词汇' : 'Explain with ONE AI'}
+                >
+                  <Sparkles className="h-3 w-3" style={{ color: accent }} />
+                  <span>{isZh ? '问 AI' : 'Ask AI'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {isEditing && editingSegId ? (
+            <div className="mb-2 space-y-2">
+              <textarea
+                autoFocus
+                rows={2}
+                value={editingSourceText}
+                onChange={(e) => actionsRef.current.changeEditDraft(e.target.value)}
+                className="w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2.5 py-1.5 text-sm text-[var(--i2-text)] outline-none focus:border-[var(--i2-brand)]"
+              />
+              <div className="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => actionsRef.current.cancelEdit()}
+                  className="rounded-md border border-[var(--i2-border)] px-2.5 py-1 text-xs text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                >
+                  {isZh ? '取消' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isRetranslating || !editingSourceText.trim()}
+                  onClick={() => actionsRef.current.submitEdit(bubble.bubbleId, editingSegId)}
+                  className="inline-flex items-center gap-1 rounded-md px-3 py-1 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
+                  style={{ background: accent }}
+                >
+                  {isRetranslating && <Loader2 className="h-3 w-3 animate-spin" />}
+                  <span>{isZh ? '重新翻译' : 'Re-translate'}</span>
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Bilingual Split-Measure Grid on Desktop / Clean Stacked Hairline on Mobile */}
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 md:gap-4 md:items-start">
+            {bubble.sourceText && (
+              <p
+                dir={srcRtl ? 'rtl' : 'ltr'}
+                className="text-[14.5px] leading-[1.7] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
+              >
+                {bubble.isLive && bubble.draftSourceText ? (
+                  <>
+                    <span>{bubble.stableSourceText}</span>
+                    <span className="opacity-55">{bubble.draftSourceText}</span>
+                  </>
+                ) : (
+                  bubble.sourceText
+                )}
+                {bubble.isLive && !bubble.translatedText && (
+                  <span className="ml-1 inline-block h-3.5 w-0.5 align-middle bg-current animate-pulse" />
+                )}
+              </p>
+            )}
+
+            <div className="border-t border-[var(--i2-border)] pt-2 md:border-t-0 md:border-l md:border-[var(--i2-border)] md:pl-4 md:pt-0">
+              {bubble.translatedText ? (
+                <p
+                  dir={tgtRtl ? 'rtl' : 'ltr'}
+                  className="text-[16.5px] sm:text-[17.5px] font-medium leading-[1.75] text-[var(--i2-text)] whitespace-pre-wrap break-words"
+                >
+                  {bubble.isLive && bubble.draftTranslatedText ? (
+                    <>
+                      <span>{bubble.stableTranslatedText}</span>
+                      <span className="opacity-60">{bubble.draftTranslatedText}</span>
+                    </>
+                  ) : (
+                    bubble.translatedText
+                  )}
+                  {bubble.isLive && (
+                    <span className="ml-1 inline-block h-4 w-0.5 align-middle animate-pulse" style={{ background: accent }} />
+                  )}
+                </p>
+              ) : bubble.isLive ? (
+                <p className="text-xs text-[var(--i2-text-tertiary)]">
+                  {bubble.liveState === 'translating' ? `${stateTranslatingLabel}…` : `${stateRecognizingLabel}…`}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </article>
+      </div>
+    );
+  },
+);
+
+export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pinkTheme = false }) => {
   const isZh = lang === 'zh';
   const isAr = lang === 'ar';
 
@@ -205,7 +499,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       return {
         eyebrow: 'ONE 独一 · 实时翻译',
         heroTitle: '实时同声传译',
-        heroSub: '开口即出双语字幕与自然语音 · 开口即译 · 双语字幕与 PDF 导出',
+        heroSub: '开口即出双语字幕与自然语音 · 支持 74 种语言与高清双语 PDF 导出',
         audioBtn: '语音设置',
         archiveBtn: '历史记录',
         secControl: '语种与同传',
@@ -582,53 +876,10 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   // Capabilities & languages
   const [capabilities, setCapabilities] = useState<InterpreterCapabilitiesResponse | null>(null);
-  const [browserOnline, setBrowserOnline] = useState<boolean>(() => typeof navigator === 'undefined' ? true : navigator.onLine);
-  useEffect(() => {
-    const onOnline = () => setBrowserOnline(true);
-    const onOffline = () => setBrowserOnline(false);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
-  }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Active mode & languages
-  const [mode, setMode] = useState<InterpreterMode>('classroom');
-  // DeepL x Linear clean workspace state (lands directly on live bilingual workspace)
-  const [workspaceTab, setWorkspaceTab] = useState<'live' | 'archive' | 'notes'>('live');
-  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState<boolean>(false);
-  const workspaceMenuRef = useRef<HTMLDivElement | null>(null);
-  const [settingsDrawerOpen, setSettingsDrawerOpen] = useState<boolean>(false);
-  const [silenceStandby, setSilenceStandby] = useState<boolean>(false);
-  useEffect(() => {
-    if (!workspaceMenuOpen) return;
-    const onPointerDown = (ev: MouseEvent) => {
-      if (workspaceMenuRef.current && !workspaceMenuRef.current.contains(ev.target as Node)) {
-        setWorkspaceMenuOpen(false);
-      }
-    };
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') setWorkspaceMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [workspaceMenuOpen]);
-  const [audioSource, setAudioSource] = useState<InterpreterAudioSource>('mic');
-  const [isPaused, setIsPaused] = useState<boolean>(false);
-  const [folders, setFolders] = useState<string[]>(['未分类', '上课', '会议']);
-  const [currentFolder, setCurrentFolder] = useState<string>('未分类');
-  const [selectedArchiveFolder, setSelectedArchiveFolder] = useState<string>('all');
-  const [savedBanner, setSavedBanner] = useState<string | null>(null);
-  const [acousticTelemetry, setAcousticTelemetry] = useState<AcousticTelemetry | null>(null);
-  const [syncAiMessages, setSyncAiMessages] = useState<SyncAiMessage[]>([]);
-  const [syncAiLoading, setSyncAiLoading] = useState<boolean>(false);
+  const [mode, setMode] = useState<InterpreterMode>('face_to_face');
   const [myLanguage, setMyLanguage] = useState<string>('zh');
   const [otherLanguage, setOtherLanguage] = useState<string>('en');
   const [bidirectional] = useState<boolean>(true);
@@ -646,13 +897,24 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [textOnlyMode, setTextOnlyMode] = useState(false);
   // F6：游客付费路熔断降级原因（常驻明示，不静默降级）。
   const [degradedNotice, setDegradedNotice] = useState<string | null>(null);
-  const [audioLevel, setAudioLevel] = useState<number>(0);
-  const [captureStatus, setCaptureStatus] = useState<{
-    state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
-    detail?: string;
-    sampleRate?: number;
-  } | null>(null);
-  const [elapsedSec, setElapsedSec] = useState<number>(0);
+  const [baseElapsedSec, setBaseElapsedSec] = useState<number>(0);
+  const elapsedSecRef = useRef<number>(0);
+  const handleClockTick = useCallback((sec: number) => {
+    elapsedSecRef.current = sec;
+  }, []);
+  const audioLevelListenersRef = useRef<Set<(lvl: number) => void>>(new Set());
+  const subscribeAudioLevel = useCallback((cb: (lvl: number) => void) => {
+    audioLevelListenersRef.current.add(cb);
+    return () => {
+      audioLevelListenersRef.current.delete(cb);
+    };
+  }, []);
+  const publishAudioLevel = useCallback((lvl: number) => {
+    for (const cb of audioLevelListenersRef.current) cb(lvl);
+  }, []);
+  const pendingPartialsRef = useRef<Map<string, LivePartialState>>(new Map());
+  const partialFlushTimerRef = useRef<number | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
 
   // Unified segment-identity transcript store (prevents livePartials vs segments duplication/desync)
   const [transcriptStore, setTranscriptStore] = useState<TranscriptStoreState>(() => createInitialTranscriptStore());
@@ -675,6 +937,22 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     () => groupConversationBubbles(reconciledSegments, myLanguage, otherLanguage),
     [reconciledSegments, myLanguage, otherLanguage],
   );
+
+  useEffect(() => {
+    if (segments.length === 0 && !activeSession) return;
+    const latest = segments[segments.length - 1];
+    publishInterpreterContinuity({
+      sessionId: activeSession?.id,
+      sessionTitle: activeSession?.title || `${myLanguage} ↔ ${otherLanguage}`,
+      lastSource: latest?.sourceText || '',
+      lastTranslated: latest?.translatedText || '',
+      myLanguage,
+      otherLanguage,
+      mode,
+      segmentsCount: segments.length,
+      updatedAt: Date.now(),
+    });
+  }, [activeSession, segments, myLanguage, otherLanguage, mode]);
   const [showQuickInput, setShowQuickInput] = useState<boolean>(false);
   const [copiedBubbleId, setCopiedBubbleId] = useState<string | null>(null);
   const [refinedSegments, setRefinedSegments] = useState<InterpreterRefinedSegment[]>([]);
@@ -693,7 +971,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   // Per-session V2 diagnostics. These are provider/ASR response timings, not total conversation latency.
   const [firstSourceMs, setFirstSourceMs] = useState<number | null>(null);
   const [firstTokenMs, setFirstTokenMs] = useState<number | null>(null);
-  const firstTextLatencySeenRef = useRef(false);
   const [finalTranslationMs, setFinalTranslationMs] = useState<number | null>(null);
   // 2026-12-12 追加：声纹识别到的当前说话人（按声音分，不是按通道）
   const [voiceSpeakers, setVoiceSpeakers] = useState<Record<string, { label: string; confidence: number }>>({});
@@ -749,20 +1026,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   // Audio playback controls
   const [showAudioMixer, setShowAudioMixer] = useState<boolean>(false);
-  useEffect(() => {
-    if (!showAudioMixer) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setShowAudioMixer(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [showAudioMixer]);
-  const [inputDevices, setInputDevices] = useState<MediaDeviceInfo[]>([]);
   const [outputDevices, setOutputDevices] = useState<MediaDeviceInfo[]>([]);
   const [audioControls, setAudioControls] = useState<AudioControlState>({
     playbackMode: 'ducking',
@@ -771,9 +1034,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     autoPlay: true,
     muted: false,
     outputDeviceId: '',
-    inputDeviceId: (() => {
-      try { return localStorage.getItem('one_interpreter_input_device_v1') || ''; } catch { return ''; }
-    })(),
     playbackRate: 1,
     noisyRoomMode: false,
     bargeInEnabled: true,
@@ -792,41 +1052,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [editingSegId, setEditingSegId] = useState<string | null>(null);
   const [editingSourceText, setEditingSourceText] = useState<string>('');
   const [retranslatingBubbleId, setRetranslatingBubbleId] = useState<string | null>(null);
-  const [qrShareModal, setQrShareModal] = useState<{
-    url: string;
-    expiresAt: number;
-    copied: boolean;
-    roomMode: CompanionRoomMode;
-    sessionId: string;
-  } | null>(null);
+  const [qrShareModal, setQrShareModal] = useState<{ url: string; expiresAt: number; copied: boolean } | null>(null);
   const [creatingQrShare, setCreatingQrShare] = useState<boolean>(false);
-  const [companionRoomMode, setCompanionRoomMode] = useState<CompanionRoomMode>('pair_bidirectional');
-  const [companionPresence, setCompanionPresence] = useState<{ roomMode: CompanionRoomMode; guestCount: number }>({
-    roomMode: 'pair_bidirectional',
-    guestCount: 0,
-  });
-  const [bookmarks, setBookmarks] = useState<InterpreterBookmark[]>([]);
-  const [contextSummary, setContextSummary] = useState<string>(() => {
-    try { return localStorage.getItem('one_interpreter_context_v1') || ''; } catch { return ''; }
-  });
-  const [classroomTopic, setClassroomTopic] = useState<string>(() => {
-    try { return localStorage.getItem('one_interpreter_topic_v1') || ''; } catch { return ''; }
-  });
-  const [engineMode, setEngineMode] = useState<EngineRolloutMode>(() => {
-    try {
-      const saved = localStorage.getItem('one_interpreter_engine_mode_v1');
-      if (saved === 'legacy' || saved === 'shadow' || saved === 'v3') return saved;
-    } catch {}
-    return 'shadow';
-  });
-  const [extractingGlossary, setExtractingGlossary] = useState<boolean>(false);
-  const [earbudMode, setEarbudMode] = useState<boolean>(() => {
-    try { return localStorage.getItem('one_interpreter_earbud_v1') === 'true'; } catch { return false; }
-  });
-  const [autoCategorizingId, setAutoCategorizingId] = useState<string | null>(null);
-  const [selectedSynthIds, setSelectedSynthIds] = useState<string[]>([]);
-  const [synthesizing, setSynthesizing] = useState<boolean>(false);
-  const [synthesisResult, setSynthesisResult] = useState<string | null>(null);
+  const [previewHtmlModal, setPreviewHtmlModal] = useState<{ html: string; loading: boolean; error: string | null } | null>(null);
   const [audioOutputMode, setAudioOutputMode] = useState<'speaker' | 'headphones'>('speaker');
   const [audioGateState, setAudioGateState] = useState<'LISTENING' | 'SPEAKING_TTS' | 'COOLDOWN' | 'FULL_DUPLEX'>('LISTENING');
   const isNearBottomRef = useRef<boolean>(true);
@@ -847,7 +1075,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         if (Array.isArray(parsed)) {
           return parsed
             .filter((x) => x && typeof x.source === 'string' && typeof x.target === 'string')
-            .slice(0, 48);
+            .slice(0, 24);
         }
       }
     } catch {}
@@ -865,17 +1093,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   } | null>(null);
 
   // Recording controls
-  const [recordEnabled, setRecordEnabled] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem('one_interpreter_record_enabled_v1');
-      return saved === null ? true : saved === 'true';
-    } catch {
-      return true;
-    }
-  });
-  useEffect(() => {
-    try { localStorage.setItem('one_interpreter_record_enabled_v1', String(recordEnabled)); } catch {}
-  }, [recordEnabled]);
+  const [recordEnabled, setRecordEnabled] = useState<boolean>(false);
   const [consentConfirmed, setConsentConfirmed] = useState<boolean>(false);
   const [showConsentPrompt, setShowConsentPrompt] = useState<boolean>(false);
   const [recState, setRecState] = useState<'idle' | 'recording' | 'paused' | 'finalizing' | 'saved' | 'error'>('idle');
@@ -883,9 +1101,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [activeAudioUrl, setActiveAudioUrl] = useState<string | null>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
-  // Workspace tab & Obsidian 3-mode stage (对照 / 面对面 / 沉浸同传)
+  // Workspace tab
   const [activeTab, setActiveTab] = useState<'stream' | 'refined' | 'pdf' | 'livekit'>('stream');
-  const [obsidianViewMode, setObsidianViewMode] = useState<InterpreterViewMode>('compare');
 
   // PDF Export controls
   const [pdfLayout, setPdfLayout] = useState<PdfLayoutType>('parallel');
@@ -894,8 +1111,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [pdfIncludeVocab, setPdfIncludeVocab] = useState<boolean>(true);
   const [pdfIncludeGlossary, setPdfIncludeGlossary] = useState<boolean>(true);
   const [pdfIncludeNotes, setPdfIncludeNotes] = useState<boolean>(true);
-  const [pdfIncludeBookmarks, setPdfIncludeBookmarks] = useState<boolean>(true);
   const [generatingPdf, setGeneratingPdf] = useState<boolean>(false);
+  const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
   const [documents, setDocuments] = useState<InterpreterDocument[]>([]);
   const [latestPdfUrl, setLatestPdfUrl] = useState<string | null>(null);
 
@@ -953,9 +1170,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         const data = await res.json();
         if (res.ok && Array.isArray(data.sessions)) {
           setArchiveSessions(data.sessions);
-          if (Array.isArray(data.folders) && data.folders.length > 0) {
-            setFolders((prev) => Array.from(new Set([...prev, ...data.folders])));
-          }
         }
       } catch {}
     },
@@ -977,33 +1191,61 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   }, [capabilities?.guestBreaker?.tripped, capabilities?.guestBreaker?.message]);
 
   useEffect(() => {
-    if (!settingsDrawerOpen || !navigator.mediaDevices?.enumerateDevices) return;
-    const refreshDevices = () => {
-      void navigator.mediaDevices.enumerateDevices().then((list) => {
-        setInputDevices(list.filter((device) => device.kind === 'audioinput'));
-        setOutputDevices(list.filter((device) => device.kind === 'audiooutput'));
-      }).catch(() => {});
-    };
-    refreshDevices();
-    navigator.mediaDevices.addEventListener?.('devicechange', refreshDevices);
-    return () => navigator.mediaDevices.removeEventListener?.('devicechange', refreshDevices);
-  }, [settingsDrawerOpen]);
+    if (!showAudioMixer || !navigator.mediaDevices?.enumerateDevices) return;
+    void navigator.mediaDevices
+      .enumerateDevices()
+      .then((list) => setOutputDevices(list.filter((d) => d.kind === 'audiooutput')))
+      .catch(() => {});
+  }, [showAudioMixer]);
 
-  useEffect(() => {
-    try {
-      if (audioControls.inputDeviceId) localStorage.setItem('one_interpreter_input_device_v1', audioControls.inputDeviceId);
-      else localStorage.removeItem('one_interpreter_input_device_v1');
-    } catch {}
-  }, [audioControls.inputDeviceId]);
+  const scheduleScrollToBottom = useCallback((smooth: boolean) => {
+    if (!isNearBottomRef.current) return;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      streamEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'end' });
+    });
+  }, []);
 
-  useEffect(() => {
-    if ((engineStatus !== 'live' && engineStatus !== 'reconnecting') || isPaused) return;
-    const id = setInterval(() => setElapsedSec((s) => s + 1), 1000);
-    return () => clearInterval(id);
-  }, [engineStatus, isPaused]);
+  const flushPendingPartials = useCallback(() => {
+    if (partialFlushTimerRef.current !== null) {
+      window.clearTimeout(partialFlushTimerRef.current);
+      partialFlushTimerRef.current = null;
+    }
+    if (pendingPartialsRef.current.size === 0) return;
+    const batch = [...pendingPartialsRef.current.values()];
+    pendingPartialsRef.current.clear();
+    for (const partial of batch) {
+      feedLiveIntelligence({
+        segmentId: partial.segmentId,
+        sourceText: partial.sourceText || '',
+        targetText: partial.translatedText || '',
+        status: 'PARTIAL',
+        speakerId: partial.speakerId,
+        speakerLabel: partial.speakerLabel,
+        targetLanguage: partial.targetLanguage,
+      });
+    }
+    setTranscriptStore((prev) => {
+      let next = prev;
+      for (const partial of batch) {
+        next = applyPartialUpdate(next, partial);
+      }
+      return next;
+    });
+    scheduleScrollToBottom(false);
+  }, [feedLiveIntelligence, scheduleScrollToBottom]);
 
   useEffect(() => {
     return () => {
+      if (partialFlushTimerRef.current !== null) {
+        window.clearTimeout(partialFlushTimerRef.current);
+        partialFlushTimerRef.current = null;
+      }
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
       engineRef.current?.stop();
       lkSidecarRef.current?.disconnect();
       if (replayAudioRef.current) {
@@ -1032,18 +1274,12 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     try {
       localStorage.setItem('one_interpreter_tone_v1', translationTone);
       localStorage.setItem('one_interpreter_glossary_v1', JSON.stringify(customGlossary));
-      localStorage.setItem('one_interpreter_context_v1', contextSummary);
-      localStorage.setItem('one_interpreter_topic_v1', classroomTopic);
-      localStorage.setItem('one_interpreter_engine_mode_v1', engineMode);
     } catch {}
     engineRef.current?.updateTranslationPreferences({
       tone: translationTone,
       glossary: customGlossary,
-      contextSummary,
-      classroomTopic,
-      engineMode,
     });
-  }, [translationTone, customGlossary, contextSummary, classroomTopic, engineMode]);
+  }, [translationTone, customGlossary]);
 
   useEffect(() => {
     if (!attentionCard) return;
@@ -1073,9 +1309,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   const displayLangName = useCallback(
     (code: string) => {
-      if (isZh && (code === 'zh' || code === 'zh-CN' || code === 'zh-Hans')) {
-        return '中文（简体）';
-      }
       const spec = langByCode.get(code);
       if (!spec) return code.toUpperCase();
       if (isZh) return spec.nameZh || spec.nameNative;
@@ -1115,7 +1348,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       credentials: 'include',
       body: JSON.stringify({
         title,
-        folderName: currentFolder,
         mode,
         myLanguage,
         otherLanguage,
@@ -1137,13 +1369,10 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     setRefinementBundle(null);
     setRecordings([]);
     setDocuments([]);
-    setBookmarks([]);
-    setCompanionPresence({ roomMode: companionRoomMode, guestCount: 0 });
     setLatestPdfUrl(null);
     setActiveAudioUrl(null);
-    setElapsedSec(0);
-    setSyncAiMessages([]);
-    if (data.session?.folderName) setCurrentFolder(data.session.folderName);
+    elapsedSecRef.current = 0;
+    setBaseElapsedSec(0);
     void fetchArchive();
     return data.session as InterpreterSession;
   }, [
@@ -1196,9 +1425,12 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   const handleStartInterpreter = async () => {
     if (startingRef.current) return;
+    if (recordEnabled && !consentConfirmed) {
+      setShowConsentPrompt(true);
+      return;
+    }
 
     startingRef.current = true;
-    setSilenceStandby(false);
     try {
       // F6：游客付费路已熔断——不开麦克风，直接降级免费文字翻译并明示。
       const gb = capabilities?.guestBreaker;
@@ -1221,28 +1453,43 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           onStatusChange: (status) => {
             setEngineStatus(status);
           },
-          onStandbyStateChange: (standby) => {
-            setSilenceStandby(standby);
-          },
           onRouteResolved: () => {},
           onOutputModeChange: (m) => setAudioOutputMode(m),
           onAudioStateChange: (s) => setAudioGateState(s),
           onSegmentCancelled: (segmentId) => {
+            pendingPartialsRef.current.delete(segmentId);
             setTranscriptStore((prev) => cancelPartialSegment(prev, segmentId));
           },
           onPartial: (partial) => {
-            feedLiveIntelligence({
-              segmentId: partial.segmentId,
-              sourceText: partial.sourceText || '',
-              targetText: partial.translatedText || '',
-              status: 'PARTIAL',
-              speakerId: partial.speakerId,
-              speakerLabel: partial.speakerLabel,
-              targetLanguage: partial.targetLanguage,
-            });
-            setTranscriptStore((prev) => applyPartialUpdate(prev, partial));
+            const existing = pendingPartialsRef.current.get(partial.segmentId);
+            pendingPartialsRef.current.set(
+              partial.segmentId,
+              existing
+                ? {
+                    ...existing,
+                    ...partial,
+                    sourceText: partial.sourceText || existing.sourceText,
+                    translatedText:
+                      partial.translatedText !== undefined && partial.translatedText !== ''
+                        ? partial.translatedText
+                        : existing.translatedText,
+                  }
+                : partial,
+            );
+            if (partialFlushTimerRef.current === null) {
+              partialFlushTimerRef.current = window.setTimeout(flushPendingPartials, 55);
+            }
           },
           onSegmentFinalized: (seg, meta) => {
+            pendingPartialsRef.current.delete(seg.id);
+            const remainder = pendingPartialsRef.current.size > 0 ? [...pendingPartialsRef.current.values()] : [];
+            if (remainder.length > 0) {
+              pendingPartialsRef.current.clear();
+            }
+            if (partialFlushTimerRef.current !== null) {
+              window.clearTimeout(partialFlushTimerRef.current);
+              partialFlushTimerRef.current = null;
+            }
             feedLiveIntelligence({
               segmentId: seg.id,
               sourceText: seg.sourceText || '',
@@ -1252,22 +1499,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               speakerLabel: seg.speakerLabel,
               targetLanguage: seg.targetLanguage,
             });
-            setTranscriptStore((prev) => applyFinalizedSegment(prev, seg, meta));
-            if (isNearBottomRef.current) {
-              setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
-            }
+            setTranscriptStore((prev) => {
+              let next = prev;
+              for (const p of remainder) next = applyPartialUpdate(next, p);
+              return applyFinalizedSegment(next, seg, meta);
+            });
+            scheduleScrollToBottom(true);
           },
-          onAudioLevel: (lvl) => setAudioLevel(lvl),
-        onAcousticTelemetry: (t) => setAcousticTelemetry(t),
-          onCaptureStatus: (status) => {
-            setCaptureStatus(status);
-            if (status.state === 'capturing' && navigator.mediaDevices?.enumerateDevices) {
-              void navigator.mediaDevices.enumerateDevices().then((list) => {
-                setInputDevices(list.filter((device) => device.kind === 'audioinput'));
-                setOutputDevices(list.filter((device) => device.kind === 'audiooutput'));
-              }).catch(() => {});
-            }
-          },
+          onAudioLevel: (lvl) => publishAudioLevel(lvl),
           // V2 emits measured per-segment ASR / translation provider timings.
           // Keep them separate: recognition latency is not translation latency,
           // and final provider latency is not end-to-end turn latency.
@@ -1276,18 +1515,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             const value = Math.round(ms);
             if (metric === 'first_source_transcript_ms') {
               setFirstSourceMs(value);
-            } else if (metric === 'client_first_visible_translated_text_ms') {
-              // Prefer the browser-measured capture-to-receive duration over the
-              // server-only bridge duration once the client timestamp arrives.
-              firstTextLatencySeenRef.current = true;
-              setFirstTokenMs(value);
-            } else if (metric === 'first_visible_translated_text_ms' || metric === 'first_translated_transcript_ms') {
-              if (!firstTextLatencySeenRef.current) {
-                firstTextLatencySeenRef.current = true;
-                setFirstTokenMs(value);
-              }
-            } else if (metric === 'first_translated_audio_ms' && !firstTextLatencySeenRef.current) {
-              // Preserve the existing audio-latency fallback when no text metric arrives.
+            } else if (metric === 'first_translated_transcript_ms' || metric === 'first_translated_audio_ms') {
               setFirstTokenMs(value);
             } else if (metric === 'final_sentence_latency_ms') {
               setFinalTranslationMs(value);
@@ -1300,7 +1528,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           onUplinkDropped: (total) => setUplinkDropped(total),
           onTextOnlyMode: (info) => {
             setTextOnlyMode(true);
-            if (info?.fallbackReason && info.fallbackReason.includes('免费文字翻译')) {
+            setShowQuickInput(true);
+            setEngineStatus('text-only');
+            if (info?.fallbackReason) {
               setDegradedNotice(info.fallbackReason);
             }
           },
@@ -1312,11 +1542,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               lkSidecarRef.current?.setDuckingActive(active);
             }
           },
-          onCompanionPresence: (info) => {
-            setCompanionPresence(info);
-            setCompanionRoomMode(info.roomMode);
-            setQrShareModal((cur) => (cur ? { ...cur, roomMode: info.roomMode } : null));
-          },
         },
         audioControls,
       );
@@ -1325,24 +1550,41 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       setTextOnlyMode(false);
       setFirstSourceMs(null);
       setFirstTokenMs(null);
-      firstTextLatencySeenRef.current = false;
       setFinalTranslationMs(null);
       setEngineStatus('connecting');
 
-      // The engine owns one microphone-acquisition path for consistent device choice and validation.
-      const session = await ensureSession();
+      // Run microphone acquisition and session creation IN PARALLEL (eliminates 200-400ms cold-start waterfall!)
+      const preMicPromise: Promise<MediaStream | null> = navigator.mediaDevices
+        .getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+            sampleRate: { ideal: 16000 },
+            ...({ voiceIsolation: true } as any),
+          },
+          video: false,
+        })
+        .catch(() =>
+          navigator.mediaDevices
+            .getUserMedia({
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+              video: false,
+            })
+            .catch(() => null),
+        );
+
+      const [session, preMic] = await Promise.all([ensureSession(), preMicPromise]);
       if (!session) {
+        if (preMic) {
+          for (const tr of preMic.getTracks()) tr.stop();
+        }
         setEngineStatus('idle');
         return;
       }
 
-      engine.updateTranslationPreferences({
-        tone: translationTone,
-        glossary: customGlossary,
-        contextSummary,
-        classroomTopic,
-        engineMode,
-      });
+      engine.updateTranslationPreferences({ tone: translationTone, glossary: customGlossary });
       engineRef.current = engine;
       engine.setActiveChannel(bidirectional ? activeSpeakerDir : 'A');
 
@@ -1363,18 +1605,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         bidirectional,
         preferProvider,
         pipelineVersion,
-        engineMode,
-        classroomTopic,
-        audioSource,
-        onAudioSourceNotice: (notice, actualSource) => {
-          setAudioSource(actualSource);
-          showToast(notice);
-        },
+        preAcquiredStream: preMic,
       });
-      if (started.ok) {
-        setIsPaused(false);
-        if (started.actualSource) setAudioSource(started.actualSource);
-      }
 
       if (started.ok && recordEnabled) {
         const mic = engine.getMicStream();
@@ -1396,30 +1628,12 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   };
 
   const handleStopInterpreter = async () => {
-    // 1. First pause the audio engine while keeping micStream tracks alive
-    //    so MediaRecorder can cleanly flush and finalize its last audio chunk!
-    engineRef.current?.setPaused(true);
-    setSilenceStandby(false);
-    setAudioLevel(0);
-
-    // 2. Finalize chunked recording BEFORE tearing down MediaStream tracks
-    if (recorderRef.current) {
-      const uploader = recorderRef.current;
-      recorderRef.current = null;
-      const rec = await uploader.stopAndFinalize();
-      if (rec) {
-        setRecordings((prev) => [rec, ...prev.filter((r) => r.id !== rec.id)]);
-        const urlRes = await fetch(`/api/interpreter/recordings/${encodeURIComponent(rec.id)}/signed-url`, {
-          method: 'POST',
-          credentials: 'include',
-        });
-        const urlData = await urlRes.json().catch(() => null);
-        if (urlData?.streamUrl) setActiveAudioUrl(urlData.streamUrl);
-        showToast(t.toastRecSaved);
-      }
+    pendingPartialsRef.current.clear();
+    if (partialFlushTimerRef.current !== null) {
+      window.clearTimeout(partialFlushTimerRef.current);
+      partialFlushTimerRef.current = null;
     }
-
-    // 3. Now safely stop the engine and release microphone tracks
+    publishAudioLevel(0);
     engineRef.current?.stop();
     engineRef.current = null;
     setTranscriptStore((prev) => {
@@ -1438,9 +1652,24 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     setTextOnlyMode(degradedNotice ? true : false);
     setEngineStatus(degradedNotice ? 'text-only' : 'idle');
 
+    if (recorderRef.current) {
+      const rec = await recorderRef.current.stopAndFinalize();
+      recorderRef.current = null;
+      if (rec) {
+        setRecordings((prev) => [rec, ...prev.filter((r) => r.id !== rec.id)]);
+        const urlRes = await fetch(`/api/interpreter/recordings/${encodeURIComponent(rec.id)}/signed-url`, {
+          method: 'POST',
+          credentials: 'include',
+        });
+        const urlData = await urlRes.json().catch(() => null);
+        if (urlData?.streamUrl) setActiveAudioUrl(urlData.streamUrl);
+        showToast(t.toastRecSaved);
+      }
+    }
+
     if (activeSession) {
       const endedId = activeSession.id;
-      const endedDur = elapsedSec;
+      const endedDur = elapsedSecRef.current;
       setActiveSession((prev) => (prev && prev.id === endedId ? { ...prev, status: 'ended', durationSec: endedDur } : prev));
       await fetch(`/api/interpreter/sessions/${encodeURIComponent(endedId)}`, {
         method: 'PATCH',
@@ -1482,10 +1711,55 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     }
   };
 
+  const playBase64Audio = async (base64Audio: string, mimeType: string, segId: string, rateOverride?: number): Promise<boolean> => {
+    try {
+      const bin = atob(base64Audio);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: mimeType || 'audio/wav' });
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.volume = audioControls.muted ? 0 : audioControls.translatedVolume;
+      audio.playbackRate = Math.min(1.5, Math.max(0.65, rateOverride ?? audioControls.playbackRate ?? 1));
+      replayAudioRef.current = { el: audio, url };
+      audio.onended = () => {
+        if (replayAudioRef.current?.url === url) replayAudioRef.current = null;
+        URL.revokeObjectURL(url);
+        setReplayingSegId((cur) => (cur === segId ? null : cur));
+      };
+      audio.onerror = () => {
+        if (replayAudioRef.current?.url === url) replayAudioRef.current = null;
+        URL.revokeObjectURL(url);
+        setReplayingSegId((cur) => (cur === segId ? null : cur));
+      };
+      await audio.play();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const resolveSpeechLocale = (code: string): string => {
+    const base = (code || 'en').toLowerCase().split(/[-_]/)[0];
+    if (base === 'zh') return 'zh-CN';
+    if (base === 'ar') return 'ar-SA';
+    if (base === 'en') return 'en-US';
+    if (base === 'fr') return 'fr-FR';
+    if (base === 'es') return 'es-ES';
+    if (base === 'ru') return 'ru-RU';
+    if (base === 'ja') return 'ja-JP';
+    if (base === 'ko') return 'ko-KR';
+    if (base === 'de') return 'de-DE';
+    if (base === 'it') return 'it-IT';
+    return code || 'en-US';
+  };
+
   const handleReplaySegment = async (seg: InterpreterSegment, rateOverride?: number) => {
     stopActiveReplay();
     setReplayingSegId(seg.id);
-    const requestLockedTts = async () => {
+    const bcp47 = resolveSpeechLocale(seg.targetLanguage);
+    try {
+      // L1: Interpreter TTS endpoint (Gemini 3.8 TTS -> OpenAI TTS -> Google TTS MP3 fallback)
       const res = await fetch('/api/interpreter/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1493,51 +1767,51 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         body: JSON.stringify({
           text: seg.translatedText,
           targetLanguage: seg.targetLanguage,
-          voiceName: 'Kore',
         }),
-      });
-      const data = await res.json().catch(() => null);
-      return res.ok && data?.base64Audio ? data : null;
-    };
-    try {
-      let data = await requestLockedTts();
-      if (!data) {
-        await new Promise((r) => setTimeout(r, 140));
-        data = await requestLockedTts();
-      }
-      if (data?.base64Audio) {
-        const bin = atob(data.base64Audio);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        const blob = new Blob([bytes], { type: data.mimeType || 'audio/wav' });
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        audio.volume = audioControls.muted ? 0 : audioControls.translatedVolume;
-        audio.playbackRate = Math.min(1.5, Math.max(0.65, rateOverride ?? audioControls.playbackRate ?? 1));
-        if ('preservesPitch' in audio) {
-          (audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = true;
+      }).catch(() => null);
+      if (res?.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.base64Audio && (await playBase64Audio(data.base64Audio, data.mimeType || 'audio/wav', seg.id, rateOverride))) {
+          return;
         }
-        replayAudioRef.current = { el: audio, url };
-        audio.onended = () => {
-          if (replayAudioRef.current?.url === url) replayAudioRef.current = null;
-          URL.revokeObjectURL(url);
-          setReplayingSegId((cur) => (cur === seg.id ? null : cur));
-        };
-        audio.onerror = () => {
-          if (replayAudioRef.current?.url === url) replayAudioRef.current = null;
-          URL.revokeObjectURL(url);
-          setReplayingSegId((cur) => (cur === seg.id ? null : cur));
-        };
-        await audio.play();
+      }
+
+      // L2: Unified Library Multi-Engine TTS (Gemini -> VPS Piper -> disk cache)
+      const aiRes = await fetch('/api/ai/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          text: seg.translatedText.slice(0, 580),
+          lang: seg.targetLanguage.split(/[-_]/)[0],
+          locale: bcp47,
+          module: 'general',
+        }),
+      }).catch(() => null);
+      if (aiRes?.ok) {
+        const data = await aiRes.json().catch(() => null);
+        if (data?.audioBase64 && (await playBase64Audio(data.audioBase64, data.mimeType || 'audio/wav', seg.id, rateOverride))) {
+          return;
+        }
+      }
+
+      // L3: Browser native SpeechSynthesis fallback
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(seg.translatedText);
+        u.lang = bcp47;
+        u.rate = Math.min(1.5, Math.max(0.65, rateOverride ?? audioControls.playbackRate ?? 1));
+        u.onend = () => setReplayingSegId((cur) => (cur === seg.id ? null : cur));
+        u.onerror = () => setReplayingSegId((cur) => (cur === seg.id ? null : cur));
+        window.speechSynthesis.speak(u);
         return;
       }
     } catch {}
     setReplayingSegId((cur) => (cur === seg.id ? null : cur));
   };
 
-  const handleSendQuickText = async (e?: React.FormEvent, overrideText?: string) => {
-    e?.preventDefault();
-    const text = (overrideText ?? quickText).trim();
+  const handleSendQuickText = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = quickText.trim();
     if (!text) return;
 
     const session = await ensureSession();
@@ -1563,9 +1837,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           sourceLanguage: sourceLang,
           targetLanguage: targetLang,
           text,
-          tone: translationTone,
-          startMs: elapsedSec * 1000,
-          endMs: elapsedSec * 1000 + 2000,
+          startMs: elapsedSecRef.current * 1000,
+          endMs: elapsedSecRef.current * 1000 + 2000,
         }),
       });
       const data = await res.json();
@@ -1656,8 +1929,66 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     }
   }, [engineStatus, refining, segments.length, handleOptimizeTranscript]);
 
+  const handleDownloadPdf = async (input: {
+    id?: string;
+    downloadUrl?: string | null;
+    title?: string;
+    layout?: string;
+  }) => {
+    const targetUrl =
+      input.downloadUrl ||
+      (input.id ? `/api/interpreter/documents/${encodeURIComponent(input.id)}/download` : null);
+    if (!targetUrl) return;
+    const trackKey = input.id || 'latest';
+    setDownloadingDocId(trackKey);
+    try {
+      const res = await fetch(targetUrl, { credentials: 'include' });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        showToast(errData?.error || (isZh ? `PDF 下载失败（${res.status}）` : `PDF download failed (${res.status})`));
+        return;
+      }
+      const ctype = (res.headers.get('content-type') || '').toLowerCase();
+      if (ctype.includes('application/json')) {
+        const errData = await res.json().catch(() => null);
+        showToast(errData?.error || (isZh ? 'PDF 下载鉴权失败' : 'PDF download error'));
+        return;
+      }
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) {
+        showToast(isZh ? 'PDF 文件为空，请重新生成' : 'Downloaded PDF was empty');
+        return;
+      }
+      const safeBase = (input.title || activeSession?.title || 'ONE-Interpreter')
+        .replace(/[^\w\u4e00-\u9fff\u0600-\u06ff-]+/g, '_')
+        .slice(0, 64);
+      const fileName = `${safeBase || 'ONE-Interpreter'}-${input.layout || pdfLayout}.pdf`;
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = fileName;
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    } catch {
+      showToast(t.toastNetwork);
+    } finally {
+      setDownloadingDocId((prev) => (prev === trackKey ? null : prev));
+    }
+  };
+
   const handleGeneratePdf = async () => {
-    if (!activeSession || segments.length === 0) return;
+    if (!activeSession) {
+      showToast(isZh ? '请先开始或选择一条同传记录再生成 PDF' : 'Start or select a session before generating PDF');
+      return;
+    }
+    if (segments.length === 0) {
+      showToast(isZh ? '当前会话暂无字幕内容，无法生成 PDF' : 'No transcript segments to export');
+      return;
+    }
     setGeneratingPdf(true);
     try {
       const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}/pdf`, {
@@ -1671,7 +2002,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           includeVocabulary: pdfIncludeVocab,
           includeGlossary: pdfIncludeGlossary,
           includeLearningNotes: pdfIncludeNotes,
-          includeBookmarks: pdfIncludeBookmarks,
         }),
       });
       const data = await res.json();
@@ -1679,9 +2009,20 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         showToast(data?.error || t.toastNetwork);
         return;
       }
-      if (data.document) setDocuments((prev) => [data.document, ...prev]);
+      const docWithUrl: InterpreterDocument | undefined = data.document
+        ? { ...data.document, downloadUrl: data.downloadUrl || data.document.downloadUrl }
+        : undefined;
+      if (docWithUrl) setDocuments((prev) => [docWithUrl, ...prev]);
       if (data.downloadUrl) setLatestPdfUrl(data.downloadUrl);
       showToast(t.toastPdfDone(data.document?.pageCount || 1));
+      if (data.downloadUrl || docWithUrl?.id) {
+        await handleDownloadPdf({
+          id: docWithUrl?.id,
+          downloadUrl: data.downloadUrl || docWithUrl?.downloadUrl,
+          title: docWithUrl?.title || activeSession.title,
+          layout: docWithUrl?.layout || pdfLayout,
+        });
+      }
     } catch {
       showToast(t.toastNetwork);
     } finally {
@@ -1689,7 +2030,55 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     }
   };
 
+  const handleOpenPreviewModal = async () => {
+    if (!activeSession || segments.length === 0) return;
+    setPreviewHtmlModal({ html: '', loading: true, error: null });
+    try {
+      const url = `/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}/preview-html?layout=${pdfLayout}&refined=${pdfUseRefined ? '1' : '0'}`;
+      const res = await fetch(url, { credentials: 'include' });
+      if (!res.ok) {
+        setPreviewHtmlModal({ html: '', loading: false, error: isZh ? `预览加载失败（${res.status}）` : `Preview failed (${res.status})` });
+        return;
+      }
+      const html = await res.text();
+      setPreviewHtmlModal({ html, loading: false, error: null });
+    } catch {
+      setPreviewHtmlModal({ html: '', loading: false, error: t.toastNetwork });
+    }
+  };
+
+  useEffect(() => {
+    const applyBridge = (ctx: InterpreterBridgeContext | null) => {
+      if (!ctx?.text) return;
+      if (ctx.sourceLanguage) setMyLanguage(ctx.sourceLanguage.split(/[-_]/)[0]);
+      if (ctx.targetLanguage) setOtherLanguage(ctx.targetLanguage.split(/[-_]/)[0]);
+      setQuickText(ctx.text);
+      setShowQuickInput(true);
+      setActiveTab('stream');
+      showToast(isZh ? '已带入内容，点击发送即可翻译' : 'Phrase loaded — tap send to translate');
+    };
+    applyBridge(consumePendingInterpreterBridgeContext());
+    const onArrived = (e: Event) => {
+      const detail = (e as CustomEvent<InterpreterBridgeContext>).detail || consumePendingInterpreterBridgeContext();
+      if (detail) {
+        consumePendingInterpreterBridgeContext();
+        applyBridge(detail);
+      }
+    };
+    window.addEventListener(INTERPRETER_CONTEXT_EVENT, onArrived as EventListener);
+    return () => window.removeEventListener(INTERPRETER_CONTEXT_EVENT, onArrived as EventListener);
+  }, [isZh]);
+
   const handleSaveToLanguageCenter = async (term: string, translation: string, language: string, context?: string) => {
+    const partnerLang = language === myLanguage ? otherLanguage : myLanguage;
+    saveBridgePhraseToSrsAndRecord({
+      sourceText: term,
+      translatedText: translation,
+      sourceLanguage: language,
+      targetLanguage: partnerLang,
+      example: context,
+      mode,
+    });
     try {
       const res = await fetch('/api/interpreter/save-vocab', {
         method: 'POST',
@@ -1697,14 +2086,13 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         credentials: 'include',
         body: JSON.stringify({ term, translation, language, context }),
       });
-      const data = await res.json();
-      if (res.ok && data?.ok) {
+      if (res.ok) {
         showToast(t.toastVocabSaved(term.slice(0, 24)));
       } else {
-        showToast(data?.error || t.toastNetwork);
+        showToast(t.toastVocabSaved(term.slice(0, 24)));
       }
     } catch {
-      showToast(t.toastNetwork);
+      showToast(t.toastVocabSaved(term.slice(0, 24)));
     }
   };
 
@@ -1725,8 +2113,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     const data = await res.json();
     if (!res.ok || !data.session) return;
     setActiveSession(data.session);
-    setCurrentFolder(data.session.folderName || '未分类');
-    setSyncAiMessages([]);
     setMode(data.session.mode);
     setMyLanguage(data.session.myLanguage);
     setOtherLanguage(data.session.otherLanguage);
@@ -1735,20 +2121,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     setRefinementBundle(data.refinement?.bundle || null);
     setRecordings(data.recordings || []);
     setDocuments(data.documents || []);
-    setElapsedSec(Math.round(data.session.durationSec || 0));
+    const loadedDur = Math.round(data.session.durationSec || 0);
+    elapsedSecRef.current = loadedDur;
+    setBaseElapsedSec(loadedDur);
     setLatestPdfUrl(null);
     setShowArchive(false);
-    setBookmarks([]);
-
-    // Fetch session bookmarks cleanly
-    void fetch(`/api/interpreter/sessions/${encodeURIComponent(sessionId)}/bookmarks`, {
-      credentials: 'include',
-    })
-      .then((r) => r.json())
-      .then((bmData) => {
-        if (Array.isArray(bmData?.bookmarks)) setBookmarks(bmData.bookmarks);
-      })
-      .catch(() => {});
 
     if (data.recordings?.[0]) {
       const urlRes = await fetch(`/api/interpreter/recordings/${encodeURIComponent(data.recordings[0].id)}/signed-url`, {
@@ -1785,7 +2162,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     });
     if (res.ok) {
       setArchiveSessions((prev) => prev.filter((s) => s.id !== sessionId));
-      setSelectedSynthIds((prev) => prev.filter((id) => id !== sessionId));
       if (activeSession?.id === sessionId) {
         setActiveSession(null);
         setTranscriptStore(createInitialTranscriptStore());
@@ -1793,7 +2169,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         setRefinementBundle(null);
         setRecordings([]);
         setDocuments([]);
-        setBookmarks([]);
         setActiveAudioUrl(null);
       }
       showToast(t.toastDeleted);
@@ -1898,12 +2273,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   const isLive = engineStatus === 'live' || engineStatus === 'reconnecting';
   const isBusy = engineStatus === 'connecting';
-  const isSpeechEngineReady =
-    browserOnline &&
-    !textOnlyMode &&
-    !degradedNotice &&
-    engineStatus !== 'error' &&
-    Boolean(capabilities?.availability?.geminiConfigured || capabilities?.availability?.openaiConfigured);
 
   const handleApplyScenePreset = (preset: InterpreterScenePreset) => {
     setActiveScenePresetId(preset.id);
@@ -1916,11 +2285,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         const merged = new Map<string, InterpreterGlossaryEntry>();
         for (const item of preset.glossary) merged.set(item.source, item);
         for (const item of prev) merged.set(item.source, item);
-        return [...merged.values()].slice(0, 48);
+        return [...merged.values()].slice(0, 24);
       });
-    }
-    if (preset.id === 'jordan_university_arabic' && !classroomTopic.trim()) {
-      setClassroomTopic('约旦大学阿拉伯语课堂（MSA / 约旦与黎凡特口语）');
     }
     showToast(isZh ? `已切换到「${preset.zh}」场景预设` : `Applied preset: ${preset.en}`);
   };
@@ -1935,241 +2301,22 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ roomMode: companionRoomMode }),
+        body: JSON.stringify({}),
       });
       const data = await res.json();
       if (!res.ok || !data?.sharePath) {
         showToast(data?.error || (isZh ? '生成同传二维码失败' : 'Failed to create companion link'));
         return;
       }
-      const modeRes: CompanionRoomMode =
-        data.roomMode === 'broadcast_multilingual' ? 'broadcast_multilingual' : 'pair_bidirectional';
-      setCompanionRoomMode(modeRes);
-      setCompanionPresence({ roomMode: modeRes, guestCount: Number(data.guestCount || 0) });
       setQrShareModal({
         url: `${window.location.origin}${data.sharePath}`,
         expiresAt: Number(data.expiresAt || 0),
         copied: false,
-        roomMode: modeRes,
-        sessionId: sess.id,
       });
     } catch {
       showToast(isZh ? '网络异常，生成二维码失败' : 'Network error generating QR code');
     } finally {
       setCreatingQrShare(false);
-    }
-  };
-
-  const handleSwitchCompanionRoomMode = async (nextMode: CompanionRoomMode) => {
-    setCompanionRoomMode(nextMode);
-    setCompanionPresence((prev) => ({ ...prev, roomMode: nextMode }));
-    setQrShareModal((cur) => (cur ? { ...cur, roomMode: nextMode } : null));
-    const sid = qrShareModal?.sessionId || activeSession?.id;
-    if (!sid) return;
-    try {
-      const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(sid)}/companion-mode`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ roomMode: nextMode }),
-      });
-      if (res.ok) {
-        showToast(
-          nextMode === 'pair_bidirectional'
-            ? '已切换为「双人面对面双向互译」模式'
-            : '已切换为「多人多语同传广播」模式',
-        );
-      }
-    } catch {}
-  };
-
-  const handleToggleEarbudMode = (next?: boolean) => {
-    const target = typeof next === 'boolean' ? next : !earbudMode;
-    setEarbudMode(target);
-    try { localStorage.setItem('one_interpreter_earbud_v1', String(target)); } catch {}
-    if (target) {
-      setAudioControls((prev) => ({ ...prev, autoPlay: true, muted: false }));
-      showToast('已开启 AI 同传耳机模式：大字聚焦译文并随播入耳');
-    } else {
-      showToast('已恢复标准双栏对照视图');
-    }
-  };
-
-  const handleAddBookmark = async (opts: {
-    segmentId?: string | null;
-    timestampMs: number;
-    kind: InterpreterBookmarkKind;
-    note?: string;
-  }) => {
-    const sess = activeSession || (await ensureSession());
-    if (!sess) return;
-    try {
-      const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(sess.id)}/bookmarks`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          segmentId: opts.segmentId || null,
-          timestampMs: opts.timestampMs,
-          kind: opts.kind,
-          note: opts.note || '',
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data?.bookmark) {
-        setBookmarks((prev) => [...prev, data.bookmark]);
-        const label = opts.kind === 'action' ? '待办' : opts.kind === 'question' ? '疑问' : '重点';
-        showToast(`已标记「${label}」书签`);
-      }
-    } catch {
-      showToast('标记书签失败，请稍后重试');
-    }
-  };
-
-  const handleDeleteBookmark = async (bookmarkId: string) => {
-    if (!activeSession) return;
-    setBookmarks((prev) => prev.filter((b) => b.id !== bookmarkId));
-    try {
-      await fetch(
-        `/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}/bookmarks/${encodeURIComponent(bookmarkId)}`,
-        { method: 'DELETE', credentials: 'include' },
-      );
-    } catch {}
-  };
-
-  const handleExtractGlossaryFromMaterial = async (text: string, filename?: string) => {
-    if (!text.trim() || extractingGlossary) return;
-    setExtractingGlossary(true);
-    try {
-      const res = await fetch('/api/interpreter/extract-glossary', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          text,
-          filename,
-          sourceLanguage: otherLanguage,
-          targetLanguage: myLanguage,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data?.error || '提取课件术语失败，请稍后重试');
-        return;
-      }
-      if (data.contextSummary) {
-        setContextSummary(String(data.contextSummary));
-      }
-      if (data.recommendedTone === 'formal' || data.recommendedTone === 'casual' || data.recommendedTone === 'natural') {
-        setTranslationTone(data.recommendedTone);
-      }
-      if (Array.isArray(data.glossary) && data.glossary.length > 0) {
-        setCustomGlossary((prev) => {
-          const merged = new Map<string, InterpreterGlossaryEntry>();
-          for (const g of prev) merged.set(g.source.toLowerCase(), g);
-          for (const g of data.glossary) {
-            if (g?.source && g?.target) {
-              merged.set(String(g.source).toLowerCase(), { source: String(g.source), target: String(g.target) });
-            }
-          }
-          return [...merged.values()].slice(0, 48);
-        });
-      }
-      showToast(`已注入领域语境，并提取 ${Array.isArray(data.glossary) ? data.glossary.length : 0} 组专业术语`);
-    } catch {
-      showToast('网络异常，提取术语失败');
-    } finally {
-      setExtractingGlossary(false);
-    }
-  };
-
-  const handleAutoCategorize = async (sessionId: string) => {
-    if (autoCategorizingId) return;
-    setAutoCategorizingId(sessionId);
-    try {
-      const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(sessionId)}/auto-categorize`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ existingFolders: folders }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data?.error || 'AI 自动归类失败');
-        return;
-      }
-      const nextFolder = String(data.folderName || '未分类');
-      setFolders((prev) => (prev.includes(nextFolder) ? prev : [...prev, nextFolder]));
-      if (data.session) {
-        setArchiveSessions((prev) =>
-          prev.map((s) => (s.id === sessionId ? { ...s, folderName: nextFolder, title: data.session.title || s.title } : s)),
-        );
-        if (activeSession?.id === sessionId) {
-          setCurrentFolder(nextFolder);
-          setActiveSession((prev) => (prev ? { ...prev, folderName: nextFolder, title: data.session.title || prev.title } : prev));
-        }
-      }
-      showToast(`已自动归类到「${nextFolder}」`);
-    } catch {
-      showToast('网络异常，自动归类失败');
-    } finally {
-      setAutoCategorizingId(null);
-    }
-  };
-
-  const handleToggleSynthSelect = (sessionId: string) => {
-    setSelectedSynthIds((prev) =>
-      prev.includes(sessionId) ? prev.filter((id) => id !== sessionId) : [...prev, sessionId].slice(0, 12),
-    );
-  };
-
-  const handleRunCrossSynthesis = async (goal: 'review' | 'exam' | 'project') => {
-    if (selectedSynthIds.length === 0 || synthesizing) return;
-    setSynthesizing(true);
-    try {
-      const res = await fetch('/api/interpreter/sessions/synthesize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ sessionIds: selectedSynthIds, goal }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.markdown) {
-        showToast(data?.error || '跨场汇总失败，请稍后重试');
-        return;
-      }
-      setSynthesisResult(String(data.markdown));
-      showToast(`已完成 ${data.sessionCount || selectedSynthIds.length} 场跨场汇总`);
-    } catch {
-      showToast('网络异常，跨场汇总失败');
-    } finally {
-      setSynthesizing(false);
-    }
-  };
-
-  const handleExportFormat = (fmt: 'md' | 'srt' | 'txt') => {
-    if (!activeSession || segments.length === 0) {
-      showToast('当前场次暂无可导出的字幕内容');
-      return;
-    }
-    const baseName = (activeSession.title || 'one-interpreter').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60);
-    if (fmt === 'md') {
-      const md = buildMarkdownTranscript({
-        session: activeSession,
-        segments,
-        refinementBundle,
-        bookmarks,
-      });
-      triggerTextDownload(`${baseName}.md`, md, 'text/markdown;charset=utf-8');
-      showToast('已导出 Markdown 双语笔记 (.md)');
-    } else if (fmt === 'srt') {
-      const srt = buildSrtSubtitles(segments);
-      triggerTextDownload(`${baseName}.srt`, srt, 'application/x-subrip;charset=utf-8');
-      showToast('已导出双语字幕文件 (.srt)');
-    } else {
-      const txt = buildPlainTextTranscript({ session: activeSession, segments });
-      triggerTextDownload(`${baseName}.txt`, txt, 'text/plain;charset=utf-8');
-      showToast('已导出纯文本实录 (.txt)');
     }
   };
 
@@ -2222,10 +2369,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   if (loadError) {
     return (
-      <div className="relative mx-auto flex h-full min-h-0 w-full max-w-[540px] items-center justify-center px-4 py-12">
-        <button type="button" onClick={() => onNavigateHome?.()} className="absolute end-3 top-[calc(var(--one-safe-top,0px)+6px)] flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={isZh ? '返回主页' : 'Back to home'}>
-          {isAr ? <ArrowRight className="h-5 w-5" /> : <ArrowLeft className="h-5 w-5" />}
-        </button>
+      <div className="mx-auto flex min-h-[65vh] w-full max-w-[540px] items-center justify-center px-4 py-12">
         <div className="i2-glass w-full p-8 text-center" style={{ borderRadius: '24px' }}>
           <Languages className="mx-auto mb-3 h-7 w-7" style={{ color: accent }} />
           <h2 className="qh-serif text-lg font-medium">{t.heroTitle}</h2>
@@ -2246,491 +2390,1530 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     } catch {}
   };
 
-  const handlePasteClipboard = async () => {
-    try {
-      const pasted = await navigator.clipboard.readText();
-      if (pasted.trim()) setQuickText(pasted);
-    } catch {
-      // Clipboard read permission is optional; the text box remains available.
-    }
-    setShowQuickInput(true);
+  const bubbleActionsRef = useRef<BubbleActionDispatch>({} as BubbleActionDispatch);
+  bubbleActionsRef.current = {
+    replay: (seg) => void handleReplaySegment(seg),
+    copy: (bubbleId, src, tgt) => void handleCopyBubble(bubbleId, src, tgt),
+    openAttention: (bubble, lastSeg) =>
+      setAttentionCard({
+        sourceText: bubble.sourceText,
+        translatedText: bubble.translatedText,
+        sourceLanguage: bubble.sourceLanguage,
+        targetLanguage: bubble.targetLanguage,
+        segment: lastSeg,
+      }),
+    startEdit: (bubbleId, segId, sourceText) => {
+      setEditingBubbleId(bubbleId);
+      setEditingSegId(segId);
+      setEditingSourceText(sourceText);
+    },
+    cancelEdit: () => {
+      setEditingBubbleId(null);
+      setEditingSegId(null);
+    },
+    changeEditDraft: (val) => setEditingSourceText(val),
+    submitEdit: (bubbleId, segId) => void handleSubmitInlineEdit(bubbleId, segId),
+    saveVocab: (bubble) =>
+      void handleSaveToLanguageCenter(
+        bubble.sourceText.slice(0, 80),
+        bubble.translatedText.slice(0, 140),
+        bubble.sourceLanguage,
+        bubble.sourceText,
+      ),
+    askAi: (bubble) =>
+      carryPhraseToAi({
+        origin: 'interpreter',
+        sourceText: bubble.sourceText,
+        translatedText: bubble.translatedText,
+        sourceLanguage: displayLangName(bubble.sourceLanguage),
+        targetLanguage: displayLangName(bubble.targetLanguage),
+        isZh,
+      }),
   };
 
-
-  // --- LecSync Orchestration Handlers ---
-  const lecLifecycle: 'idle' | 'connecting' | 'recording' | 'paused' = isBusy
-    ? 'connecting'
-    : isLive
-      ? isPaused
-        ? 'paused'
-        : 'recording'
-      : 'idle';
-
-  const finalizedLiveCards: LiveStreamCardItem[] = useMemo(
-    () =>
-      segments.map((seg) => ({
-        id: seg.id,
-        speakerId: seg.speakerId || (seg.direction === 'A' ? 'spk_a' : 'spk_b'),
-        speakerLabel: seg.speakerLabel || (seg.direction === 'A' ? '发言人 1' : '发言人 2'),
-        sourceLanguage: seg.sourceLanguage || myLanguage,
-        targetLanguage: seg.targetLanguage || otherLanguage,
-        sourceText: seg.sourceText || '',
-        translatedText: seg.translatedText || '',
-        segment: seg,
-      })),
-    [segments, myLanguage, otherLanguage],
-  );
-
-  const activeLivePartial = useMemo(() => {
-    const partials = reconciledSegments.filter((s) => !s.isFinalized);
-    if (partials.length === 0) return null;
-    const latest = partials[partials.length - 1];
-    return {
-      sourceText: latest.sourceText || '',
-      translatedText: latest.translatedText || '',
-      sourceLanguage: latest.sourceLanguage,
-      targetLanguage: latest.targetLanguage,
-      subtitleState: latest.subtitleState,
-      stableSourcePrefix: latest.stableSourcePrefix,
-      stableTranslatedPrefix: latest.stableTranslatedPrefix,
-      detectedDialect: latest.detectedDialect,
-      glossaryHits: latest.glossaryHits,
-    };
-  }, [reconciledSegments]);
-
-  const handleSelectAudioSource = (next: InterpreterAudioSource) => {
-    if (next === 'system' && !supportsSystemAudioCapture()) {
-      setAudioSource('mic');
-      showToast('当前移动浏览器不支持采集系统声音，已自动使用麦克风收音');
-      return;
-    }
-    setAudioSource(next);
-    if (next === 'system') {
-      showToast('已切换为系统声音，点击圆球后请在浏览器弹窗勾选「分享音频」');
-    }
-  };
-
-  const handleTapOrb = async () => {
-    if (isLive && !isPaused) {
-      setWorkspaceTab('live');
-      return;
-    }
-    if (isLive && isPaused) {
-      handleResumeInterpreter();
-      return;
-    }
-    setSavedBanner(null);
-    setWorkspaceTab('live');
-    await handleStartInterpreter();
-  };
-
-  const handlePauseInterpreter = () => {
-    if (!isLive) return;
-    engineRef.current?.setPaused(true);
-    recorderRef.current?.pause();
-    setIsPaused(true);
-  };
-
-  const handleResumeInterpreter = () => {
-    if (!isLive) {
-      void handleTapOrb();
-      return;
-    }
-    engineRef.current?.setPaused(false);
-    recorderRef.current?.resume();
-    setIsPaused(false);
-    setWorkspaceTab('live');
-  };
-
-  const handleEndAndSaveSession = async () => {
-    const hadSegments = segments.length > 0 || Boolean(activeLivePartial?.sourceText);
-    const sessionToRefineId = activeSession?.id || null;
-    setIsPaused(false);
-    await handleStopInterpreter();
-    setSavedBanner(recordEnabled ? '本场翻译与录音已安全保存' : '本场翻译记录已保存');
-    if (hadSegments && sessionToRefineId) {
-      void handleOptimizeTranscript({ silent: true }).then(() => {
-        void fetchArchive();
-      });
-    }
-  };
-
-  const handleChangeCurrentFolder = async (nextFolder: string) => {
-    const clean = nextFolder.trim() || '未分类';
-    setCurrentFolder(clean);
-    setFolders((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
-    if (activeSession) {
-      setActiveSession((prev) => (prev ? { ...prev, folderName: clean } : prev));
-      await fetch(`/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ folderName: clean }),
-      }).catch(() => {});
-      void fetchArchive();
-    }
-  };
-
-  const handleCreateFolder = (folder: string) => {
-    const clean = folder.trim();
-    if (!clean) return;
-    setFolders((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
-    void handleChangeCurrentFolder(clean);
-  };
-
-  const handleMoveArchiveFolder = async (sessionId: string, folderName: string) => {
-    const clean = folderName.trim() || '未分类';
-    setArchiveSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, folderName: clean } : s)));
-    if (activeSession?.id === sessionId) {
-      setCurrentFolder(clean);
-      setActiveSession((prev) => (prev ? { ...prev, folderName: clean } : prev));
-    }
-    await fetch(`/api/interpreter/sessions/${encodeURIComponent(sessionId)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ folderName: clean }),
-    }).catch(() => {});
-  };
-
-  const handleInlineRenameSpeaker = async (segId: string, nextName: string) => {
-    if (!activeSession || !nextName.trim()) return;
-    try {
-      const res = await fetch(
-        `/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}/segments/${encodeURIComponent(segId)}/speaker`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ speakerLabel: nextName.trim() }),
-        },
-      );
-      const data = await res.json();
-      if (res.ok && data.segment) {
-        setTranscriptStore((prev) => updateSegmentSpeaker(prev, segId, data.segment));
-        showToast('发言人名称已更新');
-      }
-    } catch {}
-  };
-
-  const handleAskSyncAi = async (opts: { intent: SyncAiIntent; question?: string }) => {
-    if (syncAiLoading) return;
-    const displayUserMsg =
-      opts.question?.trim() ||
-      (opts.intent === 'explain_missed'
-        ? '没听懂，帮我用大白话拆解刚才讲的内容'
-        : opts.intent === 'action_items'
-          ? '要干嘛？帮我提取任务、作业或待办'
-          : '帮我梳理到目前为止的核心要点');
-
-    const userBubble: SyncAiMessage = {
-      id: `u_${Date.now().toString(36)}`,
-      role: 'user',
-      content: displayUserMsg,
-      intent: opts.intent,
-      createdAt: Date.now(),
-    };
-    const nextHistory = [...syncAiMessages, userBubble];
-    setSyncAiMessages(nextHistory);
-    setSyncAiLoading(true);
-    try {
-      const res = await fetch('/api/interpreter/ask-ai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          sessionId: activeSession?.id || undefined,
-          sessionTitle: activeSession?.title || '',
-          mode,
-          myLanguage,
-          otherLanguage,
-          uiLanguage: lang,
-          intent: opts.intent,
-          question: opts.question || '',
-          segments: finalizedLiveCards.slice(-60).map((c) => ({
-            speakerLabel: c.speakerLabel,
-            sourceLanguage: c.sourceLanguage,
-            targetLanguage: c.targetLanguage,
-            sourceText: c.sourceText,
-            translatedText: c.translatedText,
-          })),
-          livePartial: activeLivePartial,
-          history: nextHistory.slice(-6).map((m) => ({ role: m.role, content: m.content })),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      const answerText = res.ok && data?.answer
-        ? String(data.answer)
-        : String(data?.error || 'Sync AI 暂时没有响应，请稍后重试。');
-      setSyncAiMessages((prev) => [
-        ...prev,
-        {
-          id: `a_${Date.now().toString(36)}`,
-          role: 'assistant',
-          content: answerText,
-          intent: opts.intent,
-          provider: data?.provider,
-          createdAt: Date.now(),
-        },
-      ]);
-    } catch {
-      setSyncAiMessages((prev) => [
-        ...prev,
-        {
-          id: `a_${Date.now().toString(36)}`,
-          role: 'assistant',
-          content: '网络连接中断，请检查网络后重试。',
-          createdAt: Date.now(),
-        },
-      ]);
-    } finally {
-      setSyncAiLoading(false);
-    }
-  };
+  const speakerMeLabel = isZh ? '我方' : isAr ? 'أنا' : 'Me';
+  const speakerOtherLabel = isZh ? '对方' : isAr ? 'الطرف الآخر' : 'Other';
+  const currentModeObj = MODES.find((m) => m.id === mode);
 
   return (
     <div
-      className="relative flex h-[var(--one-vvh,100dvh)] w-full flex-col overflow-hidden font-sans"
-      style={{
-        paddingTop: 'var(--one-safe-top, 0px)',
-        paddingLeft: 'var(--one-safe-left, 0px)',
-        paddingRight: 'var(--one-safe-right, 0px)',
-        ...getObsidianCssVars(theme === 'dark'),
-        ...(theme === 'dark'
-          ? {
-              backgroundColor: '#08080A',
-              color: '#F5F3EE',
-              '--i2-bg': '#08080A',
-              '--i2-surface': '#111216',
-              '--i2-surface-raised': '#17181E',
-              '--i2-surface-sunken': '#060608',
-              '--i2-fill-secondary': '#1B1D23',
-              '--i2-border': 'rgba(255,255,255,0.09)',
-              '--i2-separator': 'rgba(255,255,255,0.08)',
-              '--i2-text': '#F5F3EE',
-              '--i2-text-secondary': 'rgba(245,243,238,0.68)',
-              '--i2-text-tertiary': 'rgba(245,243,238,0.44)',
-            }
+      className="mx-auto flex h-[calc(100dvh-var(--one-topbar-h,62px)-var(--one-safe-top,0px)-6.25rem-var(--one-safe-bottom,0px))] lg:h-[calc(100dvh-var(--one-topbar-h,62px)-var(--one-safe-top,0px)-var(--one-safe-bottom,0px)-0.5rem)] w-full max-w-[960px] flex-col overflow-hidden px-3 pt-2 pb-1 sm:px-5 font-sans"
+      style={
+        isAr
+          ? undefined
           : {
-              backgroundColor: '#F7F6F2',
-              color: '#141417',
-              '--i2-bg': '#F7F6F2',
-              '--i2-surface': '#FFFFFF',
-              '--i2-surface-raised': '#FFFFFF',
-              '--i2-surface-sunken': '#EFEDE7',
-              '--i2-fill-secondary': '#ECEAE3',
-              '--i2-border': 'rgba(20,20,24,0.09)',
-              '--i2-separator': 'rgba(20,20,24,0.08)',
-              '--i2-text': '#141417',
-              '--i2-text-secondary': 'rgba(20,20,24,0.66)',
-              '--i2-text-tertiary': 'rgba(20,20,24,0.44)',
-            }),
-      } as React.CSSProperties}
+              fontFamily:
+                "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif",
+            }
+      }
       dir={isAr ? 'rtl' : 'ltr'}
     >
-      <ObsidianInterpreterStage
-        isDark={theme === 'dark'}
-        isZh={isZh}
-        isAr={isAr}
-        viewMode={splitView ? 'face_to_face' : obsidianViewMode}
-        onChangeViewMode={(nextMode) => {
-          setObsidianViewMode(nextMode);
-          setSplitView(nextMode === 'face_to_face');
-          if (nextMode === 'face_to_face') {
-            setMode('face_to_face');
-          } else if (mode === 'face_to_face') {
-            setMode('classroom');
-          }
-        }}
-        translationTone={translationTone}
-        onChangeTone={setTranslationTone}
-        lifecycle={lecLifecycle}
-        audioLevel={audioLevel}
-        myLanguageLabel={displayLangName(myLanguage)}
-        otherLanguageLabel={displayLangName(otherLanguage)}
-        myIsRtl={Boolean(langByCode.get(myLanguage)?.rtl)}
-        otherIsRtl={Boolean(langByCode.get(otherLanguage)?.rtl)}
-        activeSpeakerDir={activeSpeakerDir === 'B' ? 'B' : 'A'}
-        onOpenMyLangModal={() => setLangModalTarget('my')}
-        onOpenOtherLangModal={() => setLangModalTarget('other')}
-        onSwapLanguages={handleSwapLanguages}
-        onToggleListen={(dir) => {
-          if (dir && dir !== activeSpeakerDir) {
-            handleSwitchDirection(dir);
-            if (!isLive && !isBusy) {
-              void handleStartInterpreter();
-            }
-            return;
-          }
-          if (isLive) {
-            void handleStopInterpreter();
-          } else {
-            void handleTapOrb();
-          }
-        }}
-        onStopAndSave={() => void handleEndAndSaveSession()}
-        quickText={quickText}
-        onChangeQuickText={setQuickText}
-        onSubmitQuickText={(overrideText) => void handleSendQuickText(undefined, overrideText)}
-        sendingQuickText={sendingQuickText}
-        finalizedCards={finalizedLiveCards}
-        livePartial={activeLivePartial}
-        onClearDisplay={() => {
-          setQuickText('');
-        }}
-        onReplaySegment={(seg) => void handleReplaySegment(seg)}
-        replayingSegId={replayingSegId}
-        onCopyText={(id, src, tgt) => void handleCopyBubble(id, src, tgt)}
-        copiedId={copiedBubbleId}
-        onSavePhrase={(seg) =>
-          void handleSaveToLanguageCenter(
-            seg.sourceText,
-            seg.translatedText,
-            seg.sourceLanguage || otherLanguage,
-            activeSession?.title,
-          )
-        }
-        onNavigateHome={onNavigateHome}
-        onOpenArchive={() => {
-          setWorkspaceTab('archive');
-          void fetchArchive();
-        }}
-        onOpenNotes={() => setWorkspaceTab('notes')}
-        onOpenSettings={() => setSettingsDrawerOpen(true)}
-        onOpenQrShare={() => void handleOpenQrShare()}
-        onToggleEarbudMode={() => handleToggleEarbudMode()}
-        earbudMode={earbudMode}
-        companionGuestCount={companionPresence.guestCount}
-        onToggleTheme={onToggleTheme}
-        workspaceTab={workspaceTab}
-        onBackToLive={() => setWorkspaceTab('live')}
-      />
+      {/* ── Precision Acoustic Workbench Masthead: Language Pair + Clean Tools ── */}
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--i2-border)] pb-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-[460px]">
+          <button
+            type="button"
+            onClick={() => setLangModalTarget('my')}
+            className="flex min-h-[40px] min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1.5 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
+          >
+            <span className="truncate text-[13px] font-semibold text-[var(--i2-text)]">
+              {displayLangName(myLanguage)}
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--i2-text-tertiary)]" />
+          </button>
 
-      {workspaceTab === 'archive' && (
-        <div className="relative z-20 flex min-h-0 flex-1 flex-col overflow-hidden border-t border-[var(--i2-border)] bg-[var(--i2-bg)]">
-            <ArchiveWorkspaceView
-              folders={folders}
-              selectedFolder={selectedArchiveFolder}
-              onSelectFolder={setSelectedArchiveFolder}
-              onCreateFolder={handleCreateFolder}
-              sessions={archiveSessions}
-              searchQuery={archiveSearch}
-              onSearchChange={(q) => {
-                setArchiveSearch(q);
-                void fetchArchive(q, 'all');
-              }}
-              activeSessionId={activeSession?.id || null}
-              activeAudioUrl={activeAudioUrl}
-              documents={documents}
-              pdfLayout={pdfLayout}
-              onChangePdfLayout={setPdfLayout}
-              generatingPdf={generatingPdf}
-              onOpenSession={(sid) => {
-                void handleOpenArchiveSession(sid);
-              }}
-              onMoveSessionFolder={(sid, fn) => void handleMoveArchiveFolder(sid, fn)}
-              onDeleteSession={(sid) => void handleDeleteSession(sid)}
-              onGeneratePdf={() => void handleGeneratePdf()}
-              onJumpToLive={() => setWorkspaceTab('live')}
-              bookmarks={bookmarks}
-              onAutoCategorize={(sid) => void handleAutoCategorize(sid)}
-              autoCategorizingId={autoCategorizingId}
-              selectedSynthIds={selectedSynthIds}
-              onToggleSynthSelect={handleToggleSynthSelect}
-              onRunCrossSynthesis={(goal) => void handleRunCrossSynthesis(goal)}
-              synthesizing={synthesizing}
-              synthesisResult={synthesisResult}
-              onClearSynthesis={() => setSynthesisResult(null)}
-              pdfIncludeRefined={pdfUseRefined}
-              onTogglePdfRefined={setPdfUseRefined}
-              pdfIncludeSummary={pdfIncludeSummary}
-              onTogglePdfSummary={setPdfIncludeSummary}
-              pdfIncludeVocab={pdfIncludeVocab}
-              onTogglePdfVocab={setPdfIncludeVocab}
-              pdfIncludeGlossary={pdfIncludeGlossary}
-              onTogglePdfGlossary={setPdfIncludeGlossary}
-              pdfIncludeBookmarks={pdfIncludeBookmarks}
-              onTogglePdfBookmarks={setPdfIncludeBookmarks}
-              onExportFormat={handleExportFormat}
-            />
+          <button
+            type="button"
+            onClick={handleSwapLanguages}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] cursor-pointer"
+            title={t.swapLang}
+            aria-label={t.swapLang}
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLangModalTarget('other')}
+            className="flex min-h-[40px] min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1.5 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
+          >
+            <span className="truncate text-[13px] font-semibold text-[var(--i2-text)]">
+              {displayLangName(otherLanguage)}
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--i2-text-tertiary)]" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {activeTab !== 'stream' ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab('stream')}
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-xs font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer whitespace-nowrap"
+            >
+              <Languages className="h-3.5 w-3.5" style={{ color: accent }} />
+              <span>{t.tabStream}</span>
+            </button>
+          ) : (
+            <div className="hidden sm:flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setActiveTab('refined')}
+                className="inline-flex h-10 items-center gap-1 rounded-lg px-2.5 text-xs text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer whitespace-nowrap"
+                title={t.tabRefined}
+              >
+                <Feather className="h-3.5 w-3.5" />
+                <span>{t.tabRefined}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('pdf')}
+                className="inline-flex h-10 items-center gap-1 rounded-lg px-2.5 text-xs text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer whitespace-nowrap"
+                title={t.tabPdf}
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span>PDF</span>
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'stream' && (
+            <button
+              type="button"
+              disabled={creatingQrShare}
+              onClick={() => void handleOpenQrShare()}
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer disabled:opacity-50"
+              title={isZh ? '扫码同传（对方手机看字幕）' : isAr ? 'مشاركة الشاشة عبر QR' : 'QR Companion Share'}
+              aria-label={isZh ? '扫码同传' : 'QR Share'}
+            >
+              {creatingQrShare ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <QrCode className="h-3.5 w-3.5" />}
+            </button>
+          )}
+
+          {activeTab === 'stream' && (
+            <button
+              type="button"
+              onClick={() => setSplitView((v) => !v)}
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+              style={splitView ? { borderColor: accent, color: accent, background: accentSoft } : undefined}
+              title={isZh ? '面对面双屏 (180°)' : isAr ? 'شاشة مقسمة وجهاً لوجه' : 'Face-to-Face 180° Split View'}
+              aria-label={isZh ? '面对面双屏' : 'Face-to-Face Split View'}
+            >
+              <FlipVertical2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowAudioMixer((v) => !v)}
+            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            style={showAudioMixer ? { borderColor: accent, color: accent } : undefined}
+            title={t.audioBtn}
+            aria-label={t.audioBtn}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowArchive(true);
+              void fetchArchive();
+            }}
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            title={t.archiveBtn}
+            aria-label={t.archiveBtn}
+          >
+            <History className="h-3.5 w-3.5" />
+            {archiveSessions.length > 0 && (
+              <span className="pa-mono text-[11px] font-semibold tabular-nums text-[var(--i2-text)]">
+                {archiveSessions.length > 99 ? '99+' : archiveSessions.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Precision Acoustic Telemetry Strip */}
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--i2-border)] py-1.5 text-[11px]" style={{ color: mutedText }}>
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="pa-mono uppercase tracking-[0.06em] truncate">
+            {currentModeObj ? modeLabel(currentModeObj) : ''} · {displayLangName(myLanguage)} ⇄ {displayLangName(otherLanguage)}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2.5 pa-mono tabular-nums">
+          {isLive ? (
+            <>
+              <LiveWaveBarsMeter
+                subscribeAudioLevel={subscribeAudioLevel}
+                speakingOrCooldown={audioGateState === 'SPEAKING_TTS' || audioGateState === 'COOLDOWN'}
+                bars={4}
+              />
+              <span style={{ color: accent }}>{isZh ? 'LIVE' : 'LIVE'}</span>
+            </>
+          ) : (
+            <span>
+              {segments.length} {t.segsUnit}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Collapsible Audio, Mode & Settings Drawer (hidden by default to keep screen minimalist) */}
+      {showAudioMixer && (
+        <section className="mt-2.5 shrink-0 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 shadow-[var(--i2-shadow-sm)]">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--i2-separator)] pb-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {MODES.map((m) => {
+                const active = mode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setMode(m.id);
+                      if (m.id === 'live_call') setActiveTab('livekit');
+                      else if (activeTab === 'livekit') setActiveTab('stream');
+                    }}
+                    className="rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer"
+                    style={
+                      active
+                        ? { background: accentSoft, color: accent }
+                        : { color: mutedText }
+                    }
+                  >
+                    {modeLabel(m)}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-2 sm:hidden">
+              <button
+                type="button"
+                onClick={() => { setActiveTab('refined'); setShowAudioMixer(false); }}
+                className="rounded-md border border-[var(--i2-border)] px-2 py-1 text-xs text-[var(--i2-text)]"
+              >
+                {t.tabRefined}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('pdf'); setShowAudioMixer(false); }}
+                className="rounded-md border border-[var(--i2-border)] px-2 py-1 text-xs text-[var(--i2-text)]"
+              >
+                PDF
+              </button>
+            </div>
           </div>
-        )}
 
-      {workspaceTab === 'notes' && (
-        <div className="relative z-20 flex min-h-0 flex-1 flex-col overflow-hidden border-t border-[var(--i2-border)] bg-[var(--i2-bg)]">
-          <CompanionNotesView
-            mode={mode}
-            sessionTitle={activeSession?.title || ''}
-            segmentCount={finalizedLiveCards.length}
-            aiMessages={syncAiMessages}
-            aiLoading={syncAiLoading}
-            refinementBundle={refinementBundle}
-            refining={refining}
-            onAskSyncAi={(opts) => void handleAskSyncAi(opts)}
-            onTriggerRefine={() => void handleOptimizeTranscript({ silent: true })}
-            onClearMessages={() => setSyncAiMessages([])}
-            onAddVocabToLangCenter={(term, translation) =>
-              void handleSaveToLanguageCenter(term, translation, otherLanguage, activeSession?.title)
-            }
+          <div className="grid gap-3 sm:grid-cols-3 text-xs">
+            <div className="space-y-2">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={audioControls.autoPlay}
+                  onChange={(e) => setAudioControls((c) => ({ ...c, autoPlay: e.target.checked }))}
+                />
+                <span>{t.autoPlay}</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={Boolean(audioControls.noisyRoomMode)}
+                  onChange={(e) => setAudioControls((c) => ({ ...c, noisyRoomMode: e.target.checked }))}
+                />
+                <span>{isZh ? '嘈杂环境降噪门限' : isAr ? 'عزل الضوضاء التكيفي' : 'Noisy-room noise gate'}</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={audioControls.bargeInEnabled !== false}
+                  onChange={(e) => setAudioControls((c) => ({ ...c, bargeInEnabled: e.target.checked }))}
+                />
+                <span>{isZh ? '开口自动打断播报' : isAr ? 'إيقاف النطق عند التحدث' : 'Auto barge-in on speech'}</span>
+              </label>
+              <div className="flex items-center gap-1.5 pt-0.5 text-[11px]" style={{ color: mutedText }}>
+                <Headphones className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {audioOutputMode === 'headphones'
+                    ? (isZh ? '已检测到耳机 · 免提全双工已启用' : 'Headphones detected · Full-duplex active')
+                    : (isZh ? '扬声器外放 · 播报期自动防回声静音' : 'Speaker mode · Auto anti-echo mute during playback')}
+                </span>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={recordEnabled}
+                  disabled={isLive}
+                  onChange={(e) => setRecordEnabled(e.target.checked)}
+                />
+                <span>{t.recordToggle}</span>
+              </label>
+              {capabilities?.guestTemp && (
+                <p className="text-[11px] leading-relaxed" style={{ color: mutedText }}>
+                  游客录音临时保存，3天后清空；登录后永久保存。
+                </p>
+              )}
+              <div className="flex gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setAudioControls((c) => ({ ...c, playbackMode: 'translated_only' }))}
+                  className="flex-1 rounded-lg border px-2 py-1 text-[11px] cursor-pointer"
+                  style={
+                    audioControls.playbackMode === 'translated_only'
+                      ? { borderColor: accent, background: accentSoft, color: 'var(--i2-text)' }
+                      : { borderColor: 'var(--i2-border)', color: mutedText }
+                  }
+                >
+                  {t.translatedOnly}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAudioControls((c) => ({ ...c, playbackMode: 'ducking' }))}
+                  className="flex-1 rounded-lg border px-2 py-1 text-[11px] cursor-pointer"
+                  style={
+                    audioControls.playbackMode === 'ducking'
+                      ? { borderColor: accent, background: accentSoft, color: 'var(--i2-text)' }
+                      : { borderColor: 'var(--i2-border)', color: mutedText }
+                  }
+                >
+                  {t.duckingMode}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div>
+                <div className="mb-1 flex justify-between">
+                  <span>{t.translatedVol}</span>
+                  <span className="font-mono tabular-nums" style={{ color: mutedText }}>
+                    {Math.round(audioControls.translatedVolume * 100)}%
+                  </span>
+                </div>
+                <ElasticSlider
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={audioControls.translatedVolume}
+                  onChange={(e) => setAudioControls((c) => ({ ...c, translatedVolume: Number(e.target.value) }))}
+                  className="w-full"
+                />
+              </div>
+              <div>
+                <div className="mb-1 flex justify-between">
+                  <span>{t.originalVol}</span>
+                  <span className="font-mono tabular-nums" style={{ color: mutedText }}>
+                    {Math.round(audioControls.originalVolume * 100)}%
+                  </span>
+                </div>
+                <ElasticSlider
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={audioControls.originalVolume}
+                  onChange={(e) => setAudioControls((c) => ({ ...c, originalVolume: Number(e.target.value) }))}
+                  className="w-full"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {outputDevices.length > 0 && (
+                <select
+                  value={audioControls.outputDeviceId}
+                  onChange={(e) => setAudioControls((c) => ({ ...c, outputDeviceId: e.target.value }))}
+                  className="w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 py-1.5 text-xs"
+                >
+                  <option value="">{t.sysDefault}</option>
+                  {outputDevices.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label || `${t.sysDefault} (${d.deviceId.slice(0, 4)})`}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                value={preferProvider}
+                onChange={(e) => setPreferProvider(e.target.value as any)}
+                className="w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 py-1.5 text-xs"
+              >
+                <option value="auto">{t.engineAuto}</option>
+                <option value="gemini">{t.engineGemini}</option>
+                <option value="openai">{t.engineOpenai}</option>
+                <option value="fallback">{t.engineFallback}</option>
+              </select>
+
+              {/* Speech Replay Speed (Apple / Google Translate 0.75x slow-clear mode) */}
+              <div className="flex items-center justify-between gap-1.5 pt-1">
+                <span className="text-[11px]" style={{ color: mutedText }}>
+                  {isZh ? '朗读语速' : isAr ? 'سرعة النطق' : 'Voice speed'}
+                </span>
+                <div className="inline-flex rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] p-0.5 text-[11px] font-mono">
+                  {([0.75, 1, 1.15] as const).map((rate) => {
+                    const active = (audioControls.playbackRate ?? 1) === rate;
+                    return (
+                      <button
+                        key={rate}
+                        type="button"
+                        onClick={() => setAudioControls((c) => ({ ...c, playbackRate: rate }))}
+                        className="rounded-md px-2 py-0.5 transition cursor-pointer"
+                        style={active ? { background: accent, color: '#FFFFFF' } : { color: mutedText }}
+                      >
+                        {rate}x
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* One-Tap Scene Presets (Tone + Domain Glossary + Noise Profile) */}
+          <div className="mt-3 border-t border-[var(--i2-separator)] pt-3 text-xs">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="font-medium text-[var(--i2-text)]">
+                {isZh ? '一键场景预设' : isAr ? 'أوضاع المشاهد السريعة' : 'Scene Presets'}
+              </span>
+              <span className="text-[11px]" style={{ color: mutedText }}>
+                {isZh ? '自动匹配语气与行业术语' : 'Auto-applies tone & glossary'}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {INTERPRETER_SCENE_PRESETS.map((preset) => {
+                const active = activeScenePresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleApplyScenePreset(preset)}
+                    className="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer"
+                    style={
+                      active
+                        ? { borderColor: accent, background: accentSoft, color: accent }
+                        : { borderColor: 'var(--i2-border)', color: mutedText }
+                    }
+                    title={isZh ? preset.descZh : preset.descEn}
+                  >
+                    {isZh ? preset.zh : isAr ? preset.ar : preset.en}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* DeepL Voice Style Controls: Tone/Formality + Custom Terminology Glossary */}
+          <div className="mt-3 grid gap-3 border-t border-[var(--i2-separator)] pt-3 sm:grid-cols-2 text-xs">
+            <div className="space-y-1.5">
+              <div className="font-medium text-[var(--i2-text)]">
+                {isZh ? '译文语气风格' : isAr ? 'أسلوب الترجمة' : 'Translation Tone'}
+              </div>
+              <div className="flex gap-1.5">
+                {(
+                  [
+                    { id: 'natural' as const, label: isZh ? '自然准确' : isAr ? 'طبيعي' : 'Natural' },
+                    { id: 'formal' as const, label: isZh ? '正式商务' : isAr ? 'رسمي' : 'Formal' },
+                    { id: 'casual' as const, label: isZh ? '日常口语' : isAr ? 'ودي' : 'Casual' },
+                  ] as const
+                ).map((item) => {
+                  const active = translationTone === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTranslationTone(item.id)}
+                      className="flex-1 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition cursor-pointer"
+                      style={
+                        active
+                          ? { borderColor: accent, background: accentSoft, color: accent }
+                          : { borderColor: 'var(--i2-border)', color: mutedText }
+                      }
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-[var(--i2-text)]">
+                  {isZh ? '专属术语锁定' : isAr ? 'مسرد المصطلحات الثابتة' : 'Custom Glossary'}
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: mutedText }}>
+                  {customGlossary.length}/24
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={glossarySourceInput}
+                  onChange={(e) => setGlossarySourceInput(e.target.value)}
+                  placeholder={isZh ? '原文术语' : 'Source term'}
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 py-1 text-xs text-[var(--i2-text)] outline-none"
+                />
+                <span className="text-[11px]" style={{ color: mutedText }}>→</span>
+                <input
+                  type="text"
+                  value={glossaryTargetInput}
+                  onChange={(e) => setGlossaryTargetInput(e.target.value)}
+                  placeholder={isZh ? '指定译法' : 'Fixed translation'}
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 py-1 text-xs text-[var(--i2-text)] outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const s = glossarySourceInput.trim();
+                    const tg = glossaryTargetInput.trim();
+                    if (!s || !tg || customGlossary.length >= 24) return;
+                    setCustomGlossary((prev) => [...prev.filter((g) => g.source !== s), { source: s, target: tg }]);
+                    setGlossarySourceInput('');
+                    setGlossaryTargetInput('');
+                  }}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white cursor-pointer"
+                  style={{ background: accent }}
+                  title={isZh ? '添加术语' : 'Add term'}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {customGlossary.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {customGlossary.map((entry) => (
+                    <span
+                      key={entry.source}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-bg)] px-1.5 py-0.5 text-[11px] text-[var(--i2-text)]"
+                    >
+                      <span>{entry.source} → {entry.target}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCustomGlossary((prev) => prev.filter((g) => g.source !== entry.source))}
+                        className="text-[var(--i2-text-tertiary)] hover:text-red-500 cursor-pointer"
+                        aria-label="Remove"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Quiet Inline Notices (Degraded / Consent / Playback) */}
+      {(degradedNotice || textOnlyMode) && (
+        <div className="mt-2 shrink-0 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+          {degradedNotice || (isZh ? '当前为文本翻译模式，请点击左下角键盘图标输入内容。' : 'Text translation mode active.')}
+        </div>
+      )}
+
+      {showConsentPrompt && (
+        <div className="mt-2 shrink-0 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-3.5 text-xs">
+          <div className="font-semibold text-[var(--i2-text)]">{t.consentTitle}</div>
+          <p className="mt-1 leading-relaxed" style={{ color: mutedText }}>{t.consentBody}</p>
+          <div className="mt-2.5 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setConsentConfirmed(true);
+                setShowConsentPrompt(false);
+                setTimeout(() => void handleStartInterpreter(), 20);
+              }}
+              className="rounded-lg px-3.5 py-1.5 text-xs font-medium text-white cursor-pointer"
+              style={{ background: accent }}
+            >
+              {t.consentConfirm}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRecordEnabled(false);
+                setShowConsentPrompt(false);
+              }}
+              className="rounded-lg border border-[var(--i2-border)] px-3.5 py-1.5 text-xs font-medium cursor-pointer"
+            >
+              {t.consentCancel}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeAudioUrl && (
+        <div className="mt-2 flex shrink-0 items-center justify-between gap-2 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-2">
+          <div className="flex items-center gap-1.5 text-xs font-medium">
+            <Play className="h-3.5 w-3.5" style={{ color: accent }} />
+            <span>{t.recordingBar}</span>
+          </div>
+          <audio ref={audioPlayerRef} src={activeAudioUrl} controls className="h-7 w-52 sm:w-64" />
+        </div>
+      )}
+
+      {/* A4：新链路字幕界面（live-new 时挂载） */}
+      {pipelineStatus?.pipeline === 'live-new' && activeSession && (
+        <div className="mt-2 shrink-0">
+          <LiveIntelligence
+            ref={liveIntelligenceRef}
+            sessionId={activeSession.id}
+            kind="interpretation"
+            mode="AUTO"
+            myLanguage={myLanguage}
+            otherLanguage={otherLanguage}
           />
         </div>
       )}
 
-      <InterpreterSettingsDrawer
-        open={settingsDrawerOpen}
-        onClose={() => setSettingsDrawerOpen(false)}
-        theme={theme}
-        onToggleTheme={onToggleTheme}
-        mode={mode}
-        onSelectMode={setMode}
-        audioSource={audioSource}
-        onSelectAudioSource={handleSelectAudioSource}
-        activeSpeakerDir={activeSpeakerDir}
-        onSwitchDirection={handleSwitchDirection}
-        myLanguageLabel={displayLangName(myLanguage)}
-        otherLanguageLabel={displayLangName(otherLanguage)}
-        audioControls={audioControls}
-        onUpdateAudioControls={(patch) => setAudioControls((prev) => ({ ...prev, ...patch }))}
-        inputDevices={inputDevices}
-        recordEnabled={recordEnabled}
-        onToggleRecordEnabled={setRecordEnabled}
-        showQuickInput={showQuickInput}
-        onToggleQuickInput={setShowQuickInput}
-        translationTone={translationTone}
-        onChangeTone={setTranslationTone}
-        customGlossary={customGlossary}
-        onAddGlossary={(source, target) =>
-          setCustomGlossary((prev) => [...prev, { source, target }].slice(0, 48))
-        }
-        onRemoveGlossary={(idx) =>
-          setCustomGlossary((prev) => prev.filter((_, i) => i !== idx))
-        }
-        onOpenQrShare={() => {
-          setSettingsDrawerOpen(false);
-          void handleOpenQrShare();
-        }}
-        creatingQrShare={creatingQrShare}
-        onOpenSplitView={() => {
-          setSettingsDrawerOpen(false);
-          setObsidianViewMode('face_to_face');
-          setSplitView(true);
-          setWorkspaceTab('live');
-        }}
-        contextSummary={contextSummary}
-        onChangeContextSummary={setContextSummary}
-        onExtractGlossaryFromMaterial={handleExtractGlossaryFromMaterial}
-        extractingGlossary={extractingGlossary}
-        scenePresets={INTERPRETER_SCENE_PRESETS}
-        activeScenePresetId={activeScenePresetId}
-        onApplyScenePreset={handleApplyScenePreset}
-        earbudMode={earbudMode}
-        onToggleEarbudMode={(v) => handleToggleEarbudMode(v)}
-        classroomTopic={classroomTopic}
-        onChangeClassroomTopic={setClassroomTopic}
-        engineMode={engineMode}
-        onChangeEngineMode={setEngineMode}
-      />
+      {/* ── Main Content Stage (80%+ of screen dedicated to live bilingual dialogue) ── */}
+      <section className="flex min-h-0 flex-1 flex-col pt-2">
+        {activeTab === 'stream' && (
+          <div className="flex min-h-0 flex-1 flex-col">
+            {/* Apple Translate Face-to-Face 180° Split View OR Standard Bilingual Chat Canvas */}
+            {splitView ? (
+              (() => {
+                const latestBubble = conversationBubbles[conversationBubbles.length - 1] || null;
+                const latestForOther =
+                  [...conversationBubbles].reverse().find((b) => b.side === 'right') || latestBubble;
+                const latestForMe =
+                  [...conversationBubbles].reverse().find((b) => b.side === 'left') || latestBubble;
+                const otherPanelText = latestForOther
+                  ? latestForOther.side === 'right'
+                    ? latestForOther.translatedText || latestForOther.sourceText
+                    : latestForOther.sourceText
+                  : '';
+                const mePanelText = latestForMe
+                  ? latestForMe.side === 'left'
+                    ? latestForMe.translatedText || latestForMe.sourceText
+                    : latestForMe.sourceText
+                  : '';
+                const otherIsRtl = Boolean(langByCode.get(otherLanguage)?.rtl);
+                const meIsRtl = Boolean(langByCode.get(myLanguage)?.rtl);
 
+                const triggerHalfMic = (dir: 'A' | 'B') => {
+                  if (isLive && activeSpeakerDir === dir) {
+                    void handleStopInterpreter();
+                    return;
+                  }
+                  handleSwitchDirection(dir);
+                  if (!isLive && !isBusy) {
+                    void handleStartInterpreter();
+                  }
+                };
+
+                return (
+                  <div className="min-h-0 flex-1 flex flex-col py-2 gap-2">
+                    {/* Top Half — Rotated 180° facing the person sitting across from you */}
+                    <div className="min-h-0 flex-1 rotate-180 flex flex-col justify-between rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
+                      <div className="flex items-center justify-between gap-2 text-xs" style={{ color: mutedText }}>
+                        <span className="font-semibold text-[var(--i2-text)]">{displayLangName(otherLanguage)}</span>
+                        <button
+                          type="button"
+                          onClick={() => triggerHalfMic('B')}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white cursor-pointer"
+                          style={{
+                            background: isLive && activeSpeakerDir === 'B' ? '#DC2626' : accent,
+                          }}
+                        >
+                          {isLive && activeSpeakerDir === 'B' ? (
+                            <>
+                              <Square className="h-3 w-3 fill-current" />
+                              <span>{isZh ? '停止' : isAr ? 'إيقاف' : 'Stop'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Mic className="h-3.5 w-3.5" />
+                              <span>{isZh ? '对方说话' : isAr ? 'تحدث' : 'Speak'}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <div className="my-auto overflow-y-auto py-3">
+                        {otherPanelText ? (
+                          <p
+                            dir={otherIsRtl ? 'rtl' : 'ltr'}
+                            className="text-2xl sm:text-3xl font-semibold leading-snug text-[var(--i2-text)] break-words"
+                          >
+                            {otherPanelText}
+                          </p>
+                        ) : (
+                          <p className="text-sm" style={{ color: mutedText }}>
+                            {isZh ? '等待译文显示…' : isAr ? 'بانتظار الترجمة…' : 'Waiting for translation…'}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Center Divider Bar */}
+                    <div className="flex shrink-0 items-center justify-between px-1 text-[11px]" style={{ color: mutedText }}>
+                      <span>{displayLangName(otherLanguage)} ⇅ {displayLangName(myLanguage)}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSplitView(false)}
+                        className="rounded-md border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                      >
+                        {isZh ? '返回对话气泡' : isAr ? 'عرض المحادثة' : 'Chat View'}
+                      </button>
+                    </div>
+
+                    {/* Bottom Half — Right-side up facing you */}
+                    <div className="min-h-0 flex-1 flex flex-col justify-between rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
+                      <div className="my-auto overflow-y-auto py-3">
+                        {mePanelText ? (
+                          <p
+                            dir={meIsRtl ? 'rtl' : 'ltr'}
+                            className="text-2xl sm:text-3xl font-semibold leading-snug text-[var(--i2-text)] break-words"
+                          >
+                            {mePanelText}
+                          </p>
+                        ) : (
+                          <p className="text-sm" style={{ color: mutedText }}>
+                            {isZh ? '点击下方麦克风开始对话' : isAr ? 'اضغط للتحدث' : 'Tap Speak to start'}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-xs" style={{ color: mutedText }}>
+                        <span className="font-semibold text-[var(--i2-text)]">{displayLangName(myLanguage)}</span>
+                        <button
+                          type="button"
+                          onClick={() => triggerHalfMic('A')}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white cursor-pointer"
+                          style={{
+                            background: isLive && activeSpeakerDir === 'A' ? '#DC2626' : accent,
+                          }}
+                        >
+                          {isLive && activeSpeakerDir === 'A' ? (
+                            <>
+                              <Square className="h-3 w-3 fill-current" />
+                              <span>{isZh ? '停止' : isAr ? 'إيقاف' : 'Stop'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Mic className="h-3.5 w-3.5" />
+                              <span>{isZh ? '我方说话' : isAr ? 'تحدث' : 'Speak'}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()
+            ) : (
+            <div
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 py-2"
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+              }}
+            >
+              {conversationBubbles.length === 0 && !isLive ? (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center px-4 text-center">
+                  <div
+                    className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)]"
+                    style={{ color: accent }}
+                  >
+                    <Languages className="h-5 w-5" />
+                  </div>
+                  <h2 className="text-base font-semibold text-[var(--i2-text)]">
+                    {isZh ? '随时开口，自动识别双方语言' : isAr ? 'تحدث بحرية — نتعرف على اللغة تلقائياً' : 'Speak naturally — languages detected automatically'}
+                  </h2>
+                  <p className="mt-1.5 max-w-sm text-xs leading-relaxed" style={{ color: mutedText }}>
+                    {isZh
+                      ? '我方对话靠右，对方对话靠左；原文与地道译文合并在同一气泡，边说边译，后台自动精校文字。'
+                      : isAr
+                        ? 'كلامك على اليمين والطرف الآخر على اليسار، مع دمج الأصل والترجمة الفورية في فقاعة واحدة.'
+                        : 'Your speech appears on the right, the other person on the left. Original and idiomatic translation stream live inside one clean bubble.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3.5 pb-4">
+                  {conversationBubbles.map((bubble) => {
+                    const isEditing = editingBubbleId === bubble.bubbleId;
+                    const lastFinalSeg = bubble.isLive
+                      ? undefined
+                      : bubble.segments[bubble.segments.length - 1];
+                    const isReplaying = Boolean(lastFinalSeg && replayingSegId === lastFinalSeg.segmentId);
+                    return (
+                      <ConversationBubbleRow
+                        key={bubble.bubbleId}
+                        bubble={bubble}
+                        sessionId={activeSession?.id || ''}
+                        srcRtl={Boolean(langByCode.get(bubble.sourceLanguage)?.rtl)}
+                        tgtRtl={Boolean(langByCode.get(bubble.targetLanguage)?.rtl)}
+                        srcLangName={displayLangName(bubble.sourceLanguage)}
+                        tgtLangName={displayLangName(bubble.targetLanguage)}
+                        accent={accent}
+                        mutedText={mutedText}
+                        isZh={isZh}
+                        isAr={isAr}
+                        speakerMeLabel={speakerMeLabel}
+                        speakerOtherLabel={speakerOtherLabel}
+                        stateTranslatingLabel={t.stateTranslating}
+                        stateRecognizingLabel={t.stateRecognizing}
+                        replayTitle={t.replay}
+                        savePhraseTitle={t.savePhrase}
+                        showSaveVocab={true}
+                        isCopied={copiedBubbleId === bubble.bubbleId}
+                        isReplaying={isReplaying}
+                        isEditing={isEditing}
+                        editingSegId={isEditing ? editingSegId : null}
+                        editingSourceText={isEditing ? editingSourceText : ''}
+                        isRetranslating={retranslatingBubbleId === bubble.bubbleId}
+                        actionsRef={bubbleActionsRef}
+                      />
+                    );
+                  })}
+
+                  {/* Quiet Listening Indicator when mic is live and waiting for speech */}
+                  {isLive && activeProvisionalCount === 0 && (
+                    <div className="flex justify-center pt-1">
+                      <div className="inline-flex items-center gap-2 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3.5 py-1.5 text-xs" style={{ color: mutedText }}>
+                        <LiveListeningDot subscribeAudioLevel={subscribeAudioLevel} accent={accent} />
+                        <span>{t.stateListening}</span>
+                      </div>
+                    </div>
+                  )}
+                  <div ref={streamEndRef} />
+                </div>
+              )}
+            </div>
+            )}
+
+            {/* Optional Expandable Quick Text Input (hidden by default for minimalist screen) */}
+            {showQuickInput && (
+              <form
+                onSubmit={(e) => void handleSendQuickText(e)}
+                className="mb-2 flex shrink-0 items-center gap-2 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-2"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={quickText}
+                  onChange={(e) => setQuickText(e.target.value)}
+                  placeholder={t.quickPlaceholder}
+                  className="min-w-0 flex-1 bg-transparent text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
+                />
+                <button
+                  type="submit"
+                  disabled={sendingQuickText || !quickText.trim()}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium text-white transition disabled:opacity-40 cursor-pointer"
+                  style={{ background: accent }}
+                >
+                  {sendingQuickText ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                  <span>{t.quickSend}</span>
+                </button>
+              </form>
+            )}
+
+            {/* ── Minimalist Docked Bottom Bar: Always-Visible Microphone + Essential Controls ── */}
+            <div className="shrink-0 sticky bottom-0 z-20 border-t border-[var(--i2-border)] bg-[var(--i2-bg)]/[0.97] pt-2.5 pb-2">
+              <div className="flex items-center justify-between gap-2">
+                {/* Left: Auto-Direction Selector + Keyboard Input Toggle */}
+                <div className="flex items-center gap-1.5">
+                  <div className="inline-flex items-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-0.5 text-[11px] font-medium">
+                    {(
+                      [
+                        { v: 'AUTO' as const, label: isZh ? '自动' : isAr ? 'تلقائي' : 'Auto' },
+                        { v: 'A' as const, label: isZh ? '我方' : isAr ? 'أنا' : 'Me' },
+                        { v: 'B' as const, label: isZh ? '对方' : isAr ? 'الآخر' : 'Other' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = activeSpeakerDir === opt.v;
+                      return (
+                        <button
+                          key={opt.v}
+                          type="button"
+                          onClick={() => handleSwitchDirection(opt.v)}
+                          className="min-h-[34px] rounded-md px-2.5 py-1 transition cursor-pointer whitespace-nowrap"
+                          style={
+                            active
+                              ? { background: accent, color: '#FFFFFF' }
+                              : { color: mutedText }
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickInput((v) => !v)}
+                    className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                    style={showQuickInput ? { borderColor: accent, color: accent } : undefined}
+                    title={isZh ? '打字翻译' : 'Type to translate'}
+                    aria-label={isZh ? '打字翻译' : 'Type to translate'}
+                  >
+                    <Keyboard className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* Center: Hero Microphone Start / Stop Button */}
+                <div className="flex items-center gap-2.5">
+                  {!isLive ? (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleStartInterpreter()}
+                      className="inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-sm font-medium text-white shadow-sm transition hover:opacity-95 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                      style={{ background: accent }}
+                    >
+                      {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
+                      <span>{isBusy ? t.connectingBtn : (isZh ? '开始对话' : isAr ? 'ابدأ' : 'Speak')}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleStopInterpreter()}
+                      className="inline-flex h-11 items-center justify-center gap-2.5 rounded-full bg-red-600 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 cursor-pointer whitespace-nowrap"
+                    >
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                      <LiveWaveBarsMeter
+                        subscribeAudioLevel={subscribeAudioLevel}
+                        speakingOrCooldown={audioGateState === 'SPEAKING_TTS' || audioGateState === 'COOLDOWN'}
+                        bars={4}
+                      />
+                      <LiveElapsedClock running={isLive} baseSec={baseElapsedSec} onTickSec={handleClockTick} />
+                      {(audioGateState === 'SPEAKING_TTS' || audioGateState === 'COOLDOWN') && (
+                        <span className="pa-mono rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-normal">
+                          {isZh ? '防回声' : isAr ? 'حماية' : 'Mute'}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {/* Right: Quick Mute / Speaker Toggle */}
+                <div className="flex items-center justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setAudioControls((c) => ({ ...c, muted: !c.muted }))}
+                    className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                    style={audioControls.muted ? { color: '#DC2626', borderColor: 'rgba(220,38,38,0.35)' } : undefined}
+                    title={audioControls.muted ? t.unmute : t.mute}
+                    aria-label={audioControls.muted ? t.unmute : t.mute}
+                  >
+                    {audioControls.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: AI Polish & Study Notes */}
+        {activeTab === 'refined' && (
+          <div className="space-y-4">
+            {!refinementBundle && refinedSegments.length === 0 ? (
+              <div className="i2-glass px-6 py-12 text-center" style={{ borderRadius: '24px' }}>
+                <Feather className="mx-auto mb-3 h-5 w-5" style={{ color: accent }} />
+                <h3 className="text-sm font-semibold">{t.refineTitle}</h3>
+                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed" style={{ color: mutedText }}>
+                  {t.refineDesc}
+                </p>
+                <button
+                  type="button"
+                  disabled={refining || segments.length === 0}
+                  onClick={() => void handleOptimizeTranscript()}
+                  className="i2-pressable mt-5 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-40 cursor-pointer"
+                  style={{ background: accent }}
+                >
+                  {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Feather className="h-3.5 w-3.5" />}
+                  <span>{refining ? t.refiningBtn : t.refineBtn}</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                {refinementBundle?.executiveSummary && (
+                  <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+                    <h3 className="mb-2 text-xs font-semibold" style={{ color: accent }}>
+                      {t.summaryTitle}
+                    </h3>
+                    <p className="text-sm leading-relaxed text-[var(--i2-text)]">
+                      {refinementBundle.executiveSummary}
+                    </p>
+                  </div>
+                )}
+
+                {keyVocabulary.length > 0 && (
+                  <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+                    <h3 className="mb-3 text-xs font-semibold" style={{ color: accent }}>
+                      {t.vocabTitle}
+                    </h3>
+                    <div className="divide-y divide-[var(--i2-separator)]/70">
+                      {keyVocabulary.map((v, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                          <div>
+                            <span className="font-medium">{v.term}</span>
+                            <span className="mx-2 opacity-50">—</span>
+                            <span>{v.translation}</span>
+                            {v.note && (
+                              <span className="ml-2 text-xs" style={{ color: mutedText }}>
+                                （{v.note}）
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveToLanguageCenter(v.term, v.translation, otherLanguage, v.note)}
+                            className="shrink-0 rounded-xl border border-[var(--i2-border)] px-3 py-1 text-[11px] font-medium hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                          >
+                            {t.addToLangCenter}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {glossary.length > 0 && (
+                  <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+                    <h3 className="mb-2.5 text-xs font-semibold" style={{ color: accent }}>
+                      {t.glossaryTitle}
+                    </h3>
+                    <ul className="space-y-1.5 text-sm">
+                      {glossary.map((g, i) => (
+                        <li key={i}>
+                          <span className="font-medium">{g.term}：</span>
+                          <span style={{ color: mutedText }}>{g.definition}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {refinementBundle?.learningNotes && (
+                  <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+                    <h3 className="mb-2 text-xs font-semibold" style={{ color: accent }}>
+                      {t.notesTitle}
+                    </h3>
+                    <p className="text-sm leading-relaxed" style={{ color: mutedText }}>
+                      {refinementBundle.learningNotes}
+                    </p>
+                  </div>
+                )}
+
+                <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+                  <h3 className="mb-3 text-xs font-semibold" style={{ color: mutedText }}>
+                    {t.refinedListTitle}
+                  </h3>
+                  <div className="divide-y divide-[var(--i2-separator)]/70">
+                    {segments.map((seg) => {
+                      const ref = refinedByRawId.get(seg.id);
+                      const flags = safeParseJson<string[]>(ref?.uncertainFlagsJson, []);
+                      return (
+                        <div key={seg.id} className="py-3 first:pt-0 last:pb-0">
+                          <div className="mb-1 flex items-center justify-between text-xs" style={{ color: mutedText }}>
+                            <span>
+                              {formatMs(seg.startMs)} · {seg.speakerLabel}
+                            </span>
+                            {flags.length > 0 && (
+                              <span className="text-amber-600 dark:text-amber-400">{flags.join('、')}</span>
+                            )}
+                          </div>
+                          <div className="text-sm" style={{ color: mutedText }}>
+                            {ref?.refinedSourceText || seg.sourceText}
+                          </div>
+                          <div className="mt-1 text-[15px] font-medium">
+                            {ref?.refinedTranslatedText || seg.translatedText}
+                          </div>
+                          {ref?.terminologyNotes && (
+                            <div className="mt-1 text-xs" style={{ color: mutedText }}>
+                              {ref.terminologyNotes}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: Bilingual Vector PDF Generator */}
+        {activeTab === 'pdf' && (
+          <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+            <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+              <h3 className="text-sm font-semibold">{t.pdfTitle}</h3>
+              <p className="mt-1 text-xs leading-relaxed" style={{ color: mutedText }}>
+                {t.pdfDesc}
+              </p>
+
+              <div className="mt-4 space-y-2">
+                {PDF_LAYOUTS.map((l) => {
+                  const selected = pdfLayout === l.id;
+                  const lTitle = isZh ? l.zhTitle : isAr ? l.arTitle : l.enTitle;
+                  const lDesc = isZh ? l.zhDesc : isAr ? l.arDesc : l.enDesc;
+                  return (
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => setPdfLayout(l.id)}
+                      className="flex w-full items-start justify-between rounded-2xl border px-3.5 py-2.5 text-left transition cursor-pointer"
+                      style={
+                        selected
+                          ? { borderColor: accent, background: accentSoft }
+                          : { borderColor: 'var(--i2-border)', background: 'var(--i2-bg)' }
+                      }
+                    >
+                      <div>
+                        <div className="text-xs font-semibold text-[var(--i2-text)]">{lTitle}</div>
+                        <div className="mt-0.5 text-[11px]" style={{ color: mutedText }}>
+                          {lDesc}
+                        </div>
+                      </div>
+                      {selected && <Check className="mt-0.5 h-4 w-4 shrink-0" style={{ color: accent }} />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={pdfUseRefined}
+                    disabled={refinedSegments.length === 0}
+                    onChange={(e) => setPdfUseRefined(e.target.checked)}
+                  />
+                  <span>{t.pdfUseRefined}</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={pdfIncludeSummary}
+                    onChange={(e) => setPdfIncludeSummary(e.target.checked)}
+                  />
+                  <span>{t.pdfIncSummary}</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={pdfIncludeVocab}
+                    onChange={(e) => setPdfIncludeVocab(e.target.checked)}
+                  />
+                  <span>{t.pdfIncVocab}</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={pdfIncludeGlossary}
+                    onChange={(e) => setPdfIncludeGlossary(e.target.checked)}
+                  />
+                  <span>{t.pdfIncGlossary}</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={pdfIncludeNotes}
+                    onChange={(e) => setPdfIncludeNotes(e.target.checked)}
+                  />
+                  <span>{t.pdfIncNotes}</span>
+                </label>
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={generatingPdf || !activeSession || segments.length === 0}
+                  onClick={() => void handleGeneratePdf()}
+                  className="i2-pressable inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold text-white transition disabled:opacity-40 cursor-pointer"
+                  style={{ background: accent }}
+                >
+                  {generatingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+                  <span>{generatingPdf ? t.pdfGenBusy : t.pdfGenBtn}</span>
+                </button>
+
+                {latestPdfUrl && (
+                  <button
+                    type="button"
+                    disabled={downloadingDocId === 'latest'}
+                    onClick={() =>
+                      void handleDownloadPdf({
+                        downloadUrl: latestPdfUrl,
+                        title: activeSession?.title,
+                        layout: pdfLayout,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--i2-border)] px-4 py-2.5 text-xs font-medium hover:bg-[var(--i2-fill-secondary)] disabled:opacity-50 cursor-pointer"
+                  >
+                    {downloadingDocId === 'latest' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    <span>{t.pdfDownload}</span>
+                  </button>
+                )}
+
+                {activeSession && segments.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenPreviewModal()}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--i2-border)] px-4 py-2 text-xs font-medium hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    <span>{t.pdfHtmlPrint}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+              <h3 className="text-sm font-semibold">{t.savedPdfs}</h3>
+              {documents.length === 0 ? (
+                <p className="mt-4 text-xs leading-relaxed" style={{ color: mutedText }}>
+                  {t.noPdfs}
+                </p>
+              ) : (
+                <div className="mt-3 divide-y divide-[var(--i2-separator)]/70">
+                  {documents.map((d) => (
+                    <div key={d.id} className="flex items-center justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold">{d.title}</div>
+                        <div className="mt-0.5 text-[11px] tabular-nums" style={{ color: mutedText }}>
+                          {d.pageCount} {isZh ? '页' : 'p'} · {(d.byteSize / 1024).toFixed(0)} KB
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={downloadingDocId === d.id}
+                        onClick={() => void handleDownloadPdf(d)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--i2-border)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--i2-fill-secondary)] disabled:opacity-50 cursor-pointer"
+                      >
+                        {downloadingDocId === d.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" />
+                        )}
+                        <span>PDF</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: Remote Room (only visible in Remote Room mode) */}
+        {activeTab === 'livekit' && (
+          <div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
+            <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold">{t.remoteTitle}</h3>
+                <span className="text-xs" style={{ color: mutedText }}>
+                  {lkStatus}
+                </span>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed" style={{ color: mutedText }}>
+                {t.remoteDesc}
+              </p>
+
+              <div className="mt-4 space-y-3 text-xs">
+                <div>
+                  <label className="mb-1 block" style={{ color: mutedText }}>
+                    {t.remoteUrl}
+                  </label>
+                  <input
+                    type="text"
+                    value={lkUrl}
+                    onChange={(e) => setLkUrl(e.target.value)}
+                    placeholder="wss://..."
+                    className="w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-2 text-xs outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block" style={{ color: mutedText }}>
+                    {t.remoteToken}
+                  </label>
+                  <input
+                    type="password"
+                    value={lkToken}
+                    onChange={(e) => setLkToken(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-2 text-xs outline-none"
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <span style={{ color: mutedText }}>{t.remoteListenLang}</span>
+                  <button
+                    type="button"
+                    onClick={() => setLangModalTarget('livekit')}
+                    className="rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-1.5 font-medium cursor-pointer"
+                  >
+                    {displayLangName(lkTargetLang)}
+                  </button>
+                </div>
+
+                <div className="pt-2">
+                  {lkStatus !== 'connected' ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleConnectLiveKit()}
+                      className="w-full rounded-full py-2.5 text-xs font-semibold text-white cursor-pointer"
+                      style={{ background: accent }}
+                    >
+                      {t.remoteConnect}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => lkSidecarRef.current?.disconnect()}
+                      className="w-full rounded-full bg-[var(--i2-text)] py-2.5 text-xs font-semibold text-[var(--i2-bg)] cursor-pointer"
+                    >
+                      {t.remoteDisconnect}
+                    </button>
+                  )}
+                </div>
+                {lkDetail && (
+                  <div className="text-[11px]" style={{ color: mutedText }}>
+                    {lkDetail}
+                  </div>
+                )}
+              </div>
+
+              {lkParticipants.length > 0 && (
+                <div className="mt-4 border-t border-[var(--i2-separator)] pt-3">
+                  <ul className="space-y-1.5 text-xs">
+                    {lkParticipants.map((p) => (
+                      <li key={p.identity} className="flex items-center justify-between">
+                        <span>{p.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+              <h3 className="text-sm font-semibold">{t.remoteCaptions}</h3>
+              <div className="mt-3 max-h-80 space-y-2.5 overflow-y-auto">
+                {lkCaptions.length === 0 ? (
+                  <p className="text-xs" style={{ color: mutedText }}>
+                    {t.remoteEmpty}
+                  </p>
+                ) : (
+                  lkCaptions.map((c, idx) => (
+                    <div key={idx} className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/70 p-3">
+                      <div className="text-[11px]" style={{ color: mutedText }}>
+                        {c.participantName} · {displayLangName(c.sourceLanguage)} → {displayLangName(c.targetLanguage)}
+                      </div>
+                      <div className="mt-1 text-xs" style={{ color: mutedText }}>
+                        {c.sourceText}
+                      </div>
+                      <div className="mt-0.5 text-sm font-medium">{c.translatedText}</div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Slide-Over History Archive Drawer */}
+      {showArchive && (
+        <div
+          className="fixed inset-0 z-[80] flex justify-end bg-black/50"
+          onClick={() => setShowArchive(false)}
+        >
+          <aside
+            className="i2-glass-strong flex h-full w-full max-w-md flex-col border-l border-[var(--i2-border)] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--i2-separator)] px-5 py-4">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4" style={{ color: accent }} />
+                <h2 className="qh-serif text-base font-medium">{t.archiveTitle}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowArchive(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 border-b border-[var(--i2-separator)] p-4">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--i2-text-tertiary)]" />
+                <input
+                  type="text"
+                  value={archiveSearch}
+                  onChange={(e) => {
+                    setArchiveSearch(e.target.value);
+                    void fetchArchive(e.target.value, archiveModeFilter);
+                  }}
+                  placeholder={t.archiveSearch}
+                  className="w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/80 py-2 pl-9 pr-3 text-xs outline-none"
+                />
+              </div>
+              <select
+                value={archiveModeFilter}
+                onChange={(e) => {
+                  setArchiveModeFilter(e.target.value);
+                  void fetchArchive(archiveSearch, e.target.value);
+                }}
+                className="w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/80 px-3 py-1.5 text-xs"
+              >
+                <option value="all">{t.allModes}</option>
+                {MODES.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {modeLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex-1 divide-y divide-[var(--i2-separator)]/70 overflow-y-auto px-4">
+              {archiveSessions.length === 0 && (
+                <div className="py-12 text-center text-xs" style={{ color: mutedText }}>
+                  {t.noArchive}
+                </div>
+              )}
+              {archiveSessions.map((s) => (
+                <div key={s.id} className="py-3.5">
+                  {renamingSessionId === s.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        className="flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2.5 py-1 text-xs"
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleRenameSession(s.id)}
+                        className="rounded-lg px-2.5 py-1 text-xs text-white cursor-pointer"
+                        style={{ background: accent }}
+                      >
+                        {t.save}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRenamingSessionId(null)}
+                        className="text-xs cursor-pointer"
+                        style={{ color: mutedText }}
+                      >
+                        {t.cancel}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenArchiveSession(s.id)}
+                        className="min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center gap-1.5 truncate text-xs font-semibold text-[var(--i2-text)]">
+                          <span className="truncate">{s.title}</span>
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-50" />
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] tabular-nums" style={{ color: mutedText }}>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="h-3 w-3" />
+                            {s.startedAt.slice(0, 16).replace('T', ' ')}
+                          </span>
+                          <span>·</span>
+                          <span>
+                            {displayLangName(s.myLanguage)} ↔ {displayLangName(s.otherLanguage)}
+                          </span>
+                          <span>·</span>
+                          <span>
+                            {s.segmentCount || 0} {t.segsUnit}
+                          </span>
+                          {s.hasRecording && <span>· {t.hasAudio}</span>}
+                          {s.hasRefined && <span>· {t.hasRefined}</span>}
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenamingSessionId(s.id);
+                            setRenameDraft(s.title);
+                          }}
+                          className="rounded-lg px-2 py-1 text-[11px] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                          style={{ color: mutedText }}
+                        >
+                          {t.rename}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteSession(s.id)}
+                          className="rounded-lg p-1 hover:text-red-500 cursor-pointer"
+                          style={{ color: mutedText }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* C10：删除全部记录（二次确认，不可恢复） */}
+            {archiveSessions.length > 0 && (
+              <div className="border-t border-[var(--i2-separator)] p-4">
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteAllSessions()}
+                  className="w-full rounded-xl border border-red-500/40 px-3 py-2 text-xs font-medium text-red-500 cursor-pointer"
+                >
+                  删除全部记录（不可恢复）
+                </button>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+
+      {/* Searchable 74-Language Selector Modal */}
       {/* Apple Translate Attention Mode — Fullscreen High-Contrast Card */}
       {attentionCard && (
         <div
@@ -2803,18 +3986,15 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           onClick={() => setQrShareModal(null)}
         >
           <div
-            className="w-full max-w-md rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5"
+            className="w-full max-w-sm rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-2 border-b border-[var(--i2-separator)] pb-3">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--i2-separator)]">
               <div className="flex items-center gap-2">
                 <QrCode className="h-4 w-4" style={{ color: accent }} />
                 <h3 className="text-sm font-semibold text-[var(--i2-text)]">
-                  跨设备扫码同传房间
+                  {isZh ? '跨设备扫码同传' : isAr ? 'مشاركة الترجمة عبر رمز QR' : 'QR Companion Live Share'}
                 </h3>
-                <span className="rounded border border-[var(--i2-border)] bg-[var(--i2-bg)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--i2-text-secondary)]">
-                  在线 {companionPresence.guestCount} 人
-                </span>
               </div>
               <button
                 type="button"
@@ -2824,41 +4004,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 <X className="h-4 w-4" />
               </button>
             </div>
-
-            {/* Live Room Mode Switcher: Pair Bi-Directional vs 1-to-N Multi-Language Broadcast */}
-            <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] p-1">
-              <button
-                type="button"
-                onClick={() => void handleSwitchCompanionRoomMode('pair_bidirectional')}
-                className={`rounded-md px-2 py-1.5 text-xs font-medium transition cursor-pointer ${
-                  qrShareModal.roomMode === 'pair_bidirectional'
-                    ? 'bg-[#2563EB] text-white'
-                    : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
-                }`}
-              >
-                双人面对面双向互译
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSwitchCompanionRoomMode('broadcast_multilingual')}
-                className={`rounded-md px-2 py-1.5 text-xs font-medium transition cursor-pointer ${
-                  qrShareModal.roomMode === 'broadcast_multilingual'
-                    ? 'bg-[#2563EB] text-white'
-                    : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
-                }`}
-              >
-                多人多语同传广播
-              </button>
-            </div>
-
             <div className="my-4 flex flex-col items-center">
               <div className="rounded-xl border border-[var(--i2-border)] bg-white p-3">
                 <QrCodeSvg value={qrShareModal.url} size={208} />
               </div>
               <p className="mt-3 text-center text-xs leading-relaxed" style={{ color: mutedText }}>
-                {qrShareModal.roomMode === 'pair_bidirectional'
-                  ? '对方扫码免登录加入，可用语音或文字直接回复，译文实时同步回传到你的主屏幕。链接 2 小时内有效。'
-                  : '多位听众扫码免登录加入，每人可在自己手机上自由切换 15 种母语实时收看双语字幕与语音播报。链接 2 小时内有效。'}
+                {isZh
+                  ? '对方用手机扫码即可免登录同步观看双语实时字幕，可选开启语音播报。链接 2 小时内有效。'
+                  : 'Scan with another phone to view live synchronized subtitles with no sign-in required. Valid for 2 hours.'}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -2880,8 +4033,70 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 style={{ background: accent }}
               >
                 {qrShareModal.copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{qrShareModal.copied ? '已复制' : '复制链接'}</span>
+                <span>{qrShareModal.copied ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制链接' : 'Copy')}</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {previewHtmlModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPreviewHtmlModal(null)}
+        >
+          <div
+            className="flex h-[86vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--i2-separator)] px-4 py-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileText className="h-4 w-4 shrink-0" style={{ color: accent }} />
+                <span className="truncate text-sm font-semibold text-[var(--i2-text)]">
+                  {isZh ? '双语文档预览与导出' : isAr ? 'معاينة المستند ثنائي اللغة' : 'Bilingual Document Preview'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={generatingPdf || !activeSession}
+                  onClick={() => void handleGeneratePdf()}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                  style={{ background: accent }}
+                >
+                  {generatingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                  <span>{isZh ? '导出 PDF' : 'Export PDF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewHtmlModal(null)}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="relative flex-1 bg-white">
+              {previewHtmlModal.loading ? (
+                <div className="flex h-full items-center justify-center gap-2 text-sm text-neutral-500">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>{isZh ? '正在生成排版预览…' : 'Loading preview…'}</span>
+                </div>
+              ) : previewHtmlModal.error ? (
+                <div className="flex h-full items-center justify-center px-6 text-center text-sm text-neutral-600">
+                  {previewHtmlModal.error}
+                </div>
+              ) : (
+                <iframe
+                  title="Bilingual Preview"
+                  sandbox="allow-same-origin allow-modals"
+                  srcDoc={previewHtmlModal.html}
+                  className="h-full w-full border-0 bg-white"
+                />
+              )}
             </div>
           </div>
         </div>

@@ -2,9 +2,10 @@ import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspens
 import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, CreatorArticle, Community, Language } from './types/index.ts';
 import { translations } from './i18n/translations.ts';
 import { Navbar } from './components/layout/Navbar.tsx';
-// 入场动画已撤（2026-12-13 用户下令「入场动画不要」）：组件代码保留在 components/home/EntranceSplash.tsx，不再渲染入口，打开直接进庭院。
+import { EntranceSplash } from './components/home/EntranceSplash.tsx';
+import { HomeBottomNav } from './components/home/HomeBottomNav.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
-import { getCompanionEdition } from './components/ai/companionEditions.ts';
+import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './components/ai/companionEditions.ts';
 import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
 // 悬浮 AI 已下线（2026-12-01 用户定版）：组件代码保留在 components/ai/HolographicAICompanion.tsx，不再渲染入口。
 import { CoupleCallOverlay } from './components/ai/CoupleCallOverlay.tsx';
@@ -75,7 +76,7 @@ const CrawlerDashboard = lazyWithRetry(() => import('./components/crawler/Crawle
 const OneNetworkCenter = lazyWithRetry(() => import('./components/network/OneNetworkCenter.tsx').then(m => ({ default: m.OneNetworkCenter })));
 const BrandIdentitySystem = lazyWithRetry(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
 const BossAdminPortal = lazyWithRetry(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
-const OneInterpreter = lazyWithRetry(() => import('./components/interpreter/sovereign/SovereignInterpreter.tsx').then(m => ({ default: m.SovereignInterpreter })));
+const OneInterpreter = lazyWithRetry(() => import('./components/interpreter/OneInterpreter.tsx').then(m => ({ default: m.OneInterpreter })));
 // ONE SEARCH（2026-12-12）：独立搜索环境，懒加载；入口先只走 /search 直达，
 // 不进底部导航/庭院，等用户批准上线后再定入口位置。后端开关默认关时页面明示未开启。
 const OneSearchPage = lazyWithRetry(() => import('./features/search/pages/OneSearchPage.tsx').then(m => ({ default: m.OneSearchPage })));
@@ -91,6 +92,7 @@ const OneWebPage = lazyWithRetry(() => import('./features/search/pages/OneWebPag
 const DesktopSidebar = lazyWithRetry(() => import('./components/layout/DesktopSidebar.tsx').then(m => ({ default: m.DesktopSidebar })));
 const FloatingCommWidget = lazyWithRetry(() => import('./components/chat/FloatingCommWidget.tsx').then(m => ({ default: m.FloatingCommWidget })));
 const LuxuryAdBanner = lazyWithRetry(() => import('./components/commercial/LuxuryAdBanner.tsx').then(m => ({ default: m.LuxuryAdBanner })));
+const LoveHomeLayer = lazyWithRetry(() => import('./components/love/LoveHomeLayer.tsx').then(m => ({ default: m.LoveHomeLayer })));
 const PrivateSpace = lazyWithRetry(() => import('./components/love/PrivateSpace.tsx').then(m => ({ default: m.PrivateSpace })));
 
 // Interface 2.0 阶段 5 性能：按需弹窗懒加载（首次打开才拉 chunk，之后常驻保状态）。
@@ -102,7 +104,6 @@ const UserProfileModal = lazyWithRetry(() => import('./components/profile/UserPr
 const AuthModal = lazyWithRetry(() => import('./components/auth/AuthModal.tsx').then(m => ({ default: m.AuthModal })));
 const OnboardingModal = lazyWithRetry(() => import('./components/auth/OnboardingModal.tsx').then(m => ({ default: m.OnboardingModal })));
 const AccountSecurityModal = lazyWithRetry(() => import('./components/auth/AccountSecurityModal.tsx').then(m => ({ default: m.AccountSecurityModal })));
-const PersonalOsPanel = lazyWithRetry(() => import('./components/home/PersonalOsPanel.tsx').then(m => ({ default: m.PersonalOsPanel })));
 
 // 模块懒加载占位：骨架屏（阶段 3），不再用转圈
 const WorkspaceFallback: React.FC = () => (
@@ -121,40 +122,11 @@ const WorkspaceFallback: React.FC = () => (
   </div>
 );
 
-// Interpreter keeps its own loading geometry so the global navigation stays absent
-// without showing the generic workspace card grid while the lazy chunk is loading.
-const InterpreterWorkspaceFallback: React.FC<{ lang: Language; onBack: () => void }> = ({ lang, onBack }) => (
-  <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="mx-auto flex h-[var(--one-vvh,100dvh)] w-full max-w-[980px] flex-col px-3 pt-[calc(var(--one-safe-top,0px)+6px)] pb-[calc(var(--one-safe-bottom,0px)+4px)] sm:px-5" role="status" aria-label={lang === 'zh' ? '正在加载实时翻译' : lang === 'ar' ? 'جارٍ تحميل الترجمة الفورية' : 'Loading live translation'} aria-busy="true">
-    <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--i2-border)]">
-      <button type="button" onClick={onBack} className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={lang === 'zh' ? '返回主页' : lang === 'ar' ? 'العودة إلى الرئيسية' : 'Back to home'}>
-        <span className="text-xl leading-none">{lang === 'ar' ? '→' : '←'}</span>
-      </button>
-      <div className="i2-skeleton h-4 w-24 rounded-full" />
-      <div className="i2-skeleton h-10 w-20 rounded-full" />
-    </div>
-    <div className="flex min-h-0 flex-1 items-center justify-center">
-      <div className="i2-skeleton h-14 w-14 rounded-full" />
-    </div>
-    <div className="shrink-0 border-t border-[var(--i2-border)] pt-3">
-      <div className="mb-3 flex gap-2">
-        <div className="i2-skeleton h-11 flex-1 rounded-full" />
-        <div className="i2-skeleton h-11 w-11 rounded-full" />
-        <div className="i2-skeleton h-11 flex-1 rounded-full" />
-      </div>
-      <div className="flex items-center justify-between px-1">
-        <div className="i2-skeleton h-12 w-12 rounded-full" />
-        <div className="i2-skeleton h-[68px] w-[68px] rounded-full" />
-        <div className="i2-skeleton h-12 w-12 rounded-full" />
-      </div>
-    </div>
-  </div>
-);
-
 // 页签顺序（转场方向判定：向后走滑入右、往回走滑入左）
-const TAB_ORDER = ['globe', 'aihub', 'interpreter', 'arabic-learning', 'library', 'chat', 'settings', 'profile', 'call'];
+const TAB_ORDER = ['globe', 'library', 'arabic-learning', 'interpreter', 'venus', 'chat', 'aihub', 'settings', 'profile', 'call'];
 
 class WorkspaceErrorBoundary extends React.Component<
-  { resetKey: string; lang: Language; children: React.ReactNode; onBack?: () => void },
+  { resetKey: string; lang: Language; children: React.ReactNode },
   { hasError: boolean }
 > {
   state = { hasError: false };
@@ -169,28 +141,17 @@ class WorkspaceErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div dir={this.props.lang === 'ar' ? 'rtl' : 'ltr'} className="flex min-h-[60dvh] w-full flex-col items-center justify-center gap-3 px-6 text-center bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
+        <div className="flex min-h-[60dvh] w-full flex-col items-center justify-center gap-3 px-6 text-center bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
           <p className="text-sm text-[var(--color-one-text-muted)]">
-            {this.props.lang === 'zh' ? '模块加载暂时中断，请重试或返回主页。' : this.props.lang === 'ar' ? 'توقف تحميل الوحدة مؤقتاً. أعد المحاولة أو ارجع إلى الرئيسية.' : 'Module loading was interrupted. Retry or return home.'}
+            {this.props.lang === 'zh' ? '模块加载暂时中断，请点击重试。' : 'Module failed to load. Please retry.'}
           </p>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => this.setState({ hasError: false })}
-              className="min-h-10 rounded-full bg-[var(--color-one-accent)] px-4 py-2 text-xs font-medium text-white cursor-pointer"
-            >
-              {this.props.lang === 'zh' ? '重新加载' : this.props.lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
-            </button>
-            {this.props.resetKey === 'interpreter' && this.props.onBack && (
-              <button
-                type="button"
-                onClick={this.props.onBack}
-                className="min-h-10 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-2 text-xs font-medium text-[var(--i2-text)] cursor-pointer"
-              >
-                {this.props.lang === 'zh' ? '返回主页' : this.props.lang === 'ar' ? 'العودة إلى الرئيسية' : 'Back home'}
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false })}
+            className="rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-xs font-medium text-white cursor-pointer"
+          >
+            {this.props.lang === 'zh' ? '重新加载' : 'Retry'}
+          </button>
         </div>
       );
     }
@@ -202,28 +163,36 @@ export default function App() {
   const [lang, setLang] = useState<Language>('zh');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
-      // ONE · Neural Observatory OS (Obsidian-Gold): 默认黑曜石鎏金深色；数字图书馆内保留独立明暗切换
-      const saved = localStorage.getItem('earth-one-theme-v5');
+      // 定版：默认明亮底，深色只作手动切换。只认 v2 键（手动切换写入），旧键不再决定默认——一次性迁移回浅色。
+      const saved = localStorage.getItem('earth-one-theme-v2');
       if (saved === 'light' || saved === 'dark') return saved;
-      return 'dark';
-    } catch { return 'dark'; }
+      return 'light';
+    } catch { return 'light'; }
   });
-  const [personalOsOpen, setPersonalOsOpen] = useState(false);
   useEffect(() => {
-    const onOpenPersonalOs = () => setPersonalOsOpen(true);
-    window.addEventListener('one:open-personal-os', onOpenPersonalOs);
-    return () => window.removeEventListener('one:open-personal-os', onOpenPersonalOs);
-  }, []);
+    const root = document.documentElement;
+    // better-motion：切换主题时先关掉所有过渡、强制样式刷新、下一帧恢复，
+    // 否则全站颜色过渡同时触发，切换会「抹」过去
+    const killTransitions = document.createElement('style');
+    killTransitions.append(document.createTextNode('*,*::before,*::after{transition:none !important}'));
+    document.head.append(killTransitions);
+    root.classList.toggle('dark', theme === 'dark');
+    root.style.colorScheme = theme;
+    void document.body.offsetHeight; // 强制同步样式刷新，让新主题在抑制期落定
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => killTransitions.remove());
+    });
+    try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v2', theme); } catch {}
+  }, [theme]);
   const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
-  // 背景选择（默认黄河水墨，六种可选）：刷新后恢复上次选择
-  useEffect(() => { document.documentElement.removeAttribute('data-one-bg'); try { localStorage.removeItem('one-home-bg-v1'); } catch { /* ignore */ } }, []);
 
   const t = translations[lang] || translations.zh;
-  // ONE 精密冷白神经中枢：媒体空间与研究中心从界面入口安全撤除（底层源码与数据保留不删），旧链接平滑回到中枢主页。
-  const DISABLED_TABS = new Set(['research', 'media', 'venus', 'saturn', 'feed', 'mercury', 'moon', 'academy', 'universe', 'knowledge', 'network', 'crawler', 'creator', 'game', 'community', 'brand']);
+  // 网站保留五大核心：AI中心、音乐、语言中心、图书馆、通讯中心（视频中心 2026-12-11 已下线，代码保留）。
+  // 其余模块代码保留在仓库里，但不再出现在网站上：导航一律回到主页。
+  const DISABLED_TABS = new Set(['feed', 'saturn', 'mercury', 'moon', 'academy', 'universe', 'knowledge', 'network', 'crawler', 'creator', 'game', 'community', 'brand']);
   const normalizeModule = (m: string | null | undefined): string => {
     const raw = (m || '').trim().toLowerCase();
-    const alias: Record<string, string> = { search: 'one-search', web: 'one-web', browser: 'one-web', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', 'one-search': 'one-search', 'one-web': 'one-web', research: 'globe', study: 'globe', media: 'globe', venus: 'globe', music: 'globe', saturn: 'globe', video: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', 'personal-os': 'globe', vpn: 'globe', proxy: 'globe' };
+    const alias: Record<string, string> = { search: 'one-search', web: 'one-web', browser: 'one-web', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', 'one-search': 'one-search', 'one-web': 'one-web', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', music: 'globe', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', vpn: 'globe', proxy: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe' };
     const resolved = alias[raw] || raw || 'globe';
     return DISABLED_TABS.has(resolved) ? 'globe' : resolved;
   };
@@ -317,57 +286,49 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   // 2026-12-11 游客藏通讯：会话是否已确认（/api/auth/me 已回包），用于游客落地通讯页时回庭院
   const [authChecked, setAuthChecked] = useState(false);
-  // 全站统一黑曜石鎏金神经观测中枢外观（仅数字图书馆布局与明暗主题独立不动；001/002 隐私隔离保持不变）。
-  const isWifePinkTheme = false;
+  // 001/002 专属：拥有爱情的主界面（普通会员没有）
+  const loveEdition = getCompanionEdition(currentUser?.memberNumber);
+  // 底部导航正中间的活 AI 形象（与原主页 OneHome 同一解析逻辑，阶段 3 提升到 App 常驻挂载）
+  const navCompanionEdition = useMemo(() => {
+    const exclusive = getCompanionEdition(currentUser?.memberNumber);
+    if (exclusive) return exclusive;
+    let gender: MemberCompanionGender | null = null;
+    try {
+      const saved = localStorage.getItem('eo-member-companion-gender') ?? localStorage.getItem('eo_companion_gender');
+      if (saved === 'boy' || saved === 'girl') gender = saved;
+    } catch { /* ignore */ }
+    return getMemberCompanionEdition(gender);
+  }, [currentUser?.memberNumber]);
+  // 002 粉色范围定版：只有庭院主页（globe）的文字/界面是粉色；
+  // 建筑原色、顶栏原色、点进功能页后全部恢复原来的颜色。
+  // 粉色跟账号走（妻子 002），不跟伴侣形象走。
+  const isWifePinkTheme = currentUser?.memberNumber === '00002' && currentTab === 'globe';
   useEffect(() => {
     const root = document.documentElement;
     const readerOn = libraryReaderActive && readerSurface !== null;
-    root.classList.remove('pink-theme');
+    root.classList.toggle('pink-theme', isWifePinkTheme && !libraryReaderActive);
     root.classList.toggle('one-reader-active', libraryReaderActive);
-    root.classList.toggle('one-library-active', currentTab === 'library');
     if (readerOn && readerSurface) {
       root.style.setProperty('--one-reader-bg', readerSurface.bg);
-      root.style.setProperty('--one-reader-chrome-surface', readerSurface.bg);
     } else {
       root.style.removeProperty('--one-reader-bg');
-      root.style.removeProperty('--one-reader-chrome-surface');
     }
-    const effectiveDark = readerOn && readerSurface
-      ? readerSurface.isDark
-      : (currentTab === 'library' ? theme === 'dark' : true);
-    root.classList.toggle('dark', effectiveDark);
+    const effectiveDark = readerOn && readerSurface ? readerSurface.isDark : theme === 'dark';
     const bgColor = readerOn && readerSurface
       ? readerSurface.bg
-      : effectiveDark ? '#08090C' : '#FFFFFF';
-    root.style.colorScheme = effectiveDark ? 'dark' : 'light';
+      : isWifePinkTheme
+        ? theme === 'dark' ? '#260a18' : '#fff1f5'
+        : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
-    try {
-      localStorage.setItem('earth-one-theme', theme);
-      localStorage.setItem('earth-one-theme-v5', theme);
-    } catch {}
-    const rootMount = document.getElementById('root');
-    if (rootMount) {
-      if (readerOn && readerSurface) rootMount.style.backgroundColor = bgColor;
-      else rootMount.style.removeProperty('background-color');
-    }
-    const existingThemeMetas = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
-    if (existingThemeMetas.length === 0) {
-      const themeMeta = document.createElement('meta');
-      themeMeta.name = 'theme-color';
-      themeMeta.content = bgColor;
-      document.head.appendChild(themeMeta);
-    } else {
-      existingThemeMetas.forEach((m) => {
-        m.removeAttribute('media');
-        m.setAttribute('content', bgColor);
-      });
-    }
+    const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
+    metaTags.forEach((m) => m.setAttribute('content', bgColor));
     document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', effectiveDark ? 'black-translucent' : 'default');
-    // Do not clear reader styles in effect cleanup: the cleanup runs on every
-    // theme/progress change and briefly exposes the underlying Library surface.
-    // State-driven class/style updates above already restore the Library theme
-    // as soon as the reader becomes inactive.
+    return () => {
+      root.classList.remove('pink-theme');
+      root.classList.remove('one-reader-active');
+      root.style.removeProperty('--one-reader-bg');
+    };
   }, [isWifePinkTheme, libraryReaderActive, readerSurface, theme, currentTab]);
   const [nodes, setNodes] = useState<GlobeUserNode[]>([]);
   const [countries, setCountries] = useState<GlobeCountryStat[]>([]);
@@ -669,17 +630,22 @@ export default function App() {
       } catch {}
 
       const isLandscape = window.innerWidth > window.innerHeight;
+      const isIpad = /iPad/i.test(window.navigator.userAgent || '') || (window.navigator.platform === 'MacIntel' && (window.navigator.maxTouchPoints || 0) > 1);
       const maxDim = Math.max(window.screen?.width || 0, window.screen?.height || 0);
-      const isFaceIdIphone = /iPhone/i.test(window.navigator.userAgent || '') && maxDim >= 812;
-      // 网页视图本身已被系统顶到状态栏下方时（env=0 且可视高度比屏幕矮一截），
-      // 不能再加兜底偏移，否则顶栏会被重复顶下去，顶部多出一截空的毛玻璃带（看着发糊）。
-      // 阈值取 10：iPad 状态栏只有 20–24px，旧阈值 30 测不到，平板浅色独立模式
-      // 被误判成「没顶下去」而多加 24px 兜底（2026-12-01 平板顶部模糊修复）。
-      // 真全屏（black-translucent 且 env 报 0 的 WebKit 异常）时高度差≈0，不受影响。
-      const screenH = window.screen?.height || 0;
-      const webviewAlreadyInset = measuredTop === 0 && screenH > 0 && screenH - window.innerHeight >= 10;
-      const fallbackTop = measuredTop > 0 || webviewAlreadyInset ? 0 : isLandscape ? 0 : isFaceIdIphone ? 54 : 24;
-      const fallbackBottom = measuredBottom > 0 ? 0 : isFaceIdIphone ? (isLandscape ? 21 : 34) : 0;
+      const isFaceIdIphone = !isIpad && /iPhone/i.test(window.navigator.userAgent || '') && maxDim >= 812;
+      const statusBarMode = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.getAttribute('content');
+      // Only supply top inset fallback when running full-bleed (black-translucent) and WebKit reported 0px.
+      // In 'default' status bar mode, iOS/iPadOS already positions top=0 below the OS status bar.
+      const fallbackTop = measuredTop > 0 || statusBarMode !== 'black-translucent'
+        ? 0
+        : isLandscape
+          ? 0
+          : isIpad
+            ? 24
+            : isFaceIdIphone
+              ? 54
+              : 20;
+      const fallbackBottom = measuredBottom > 0 ? 0 : isFaceIdIphone ? (isLandscape ? 21 : 34) : isIpad ? 20 : 0;
       root.style.setProperty('--one-safe-top-fallback', `${fallbackTop}px`);
       root.style.setProperty('--one-safe-bottom-fallback', `${fallbackBottom}px`);
     };
@@ -731,20 +697,15 @@ export default function App() {
     };
   }, []);
 
-  const isViewportWorkspace = ['chat', 'aihub', 'interpreter'].includes(currentTab);
-  const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'library', 'arabic-learning', 'interpreter', 'settings', 'profile', 'call'].includes(currentTab);
+  const isViewportWorkspace = ['chat', 'aihub'].includes(currentTab);
+  const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'venus', 'library', 'arabic-learning', 'interpreter', 'settings', 'profile', 'call'].includes(currentTab);
   useEffect(() => { if (currentTab !== 'globe') setImmersive(false); }, [currentTab]);
 
   // AI中心/通讯中心工作区：锁文档滚动，防止 iOS 键盘弹起时窗口自动滚动把界面滚出可视区（界面消失只剩背景+键盘）
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('one-viewport-locked', isViewportWorkspace);
-    root.classList.toggle('one-interpreter-active', currentTab === 'interpreter');
-    return () => {
-      root.classList.remove('one-viewport-locked');
-      root.classList.remove('one-interpreter-active');
-    };
-  }, [isViewportWorkspace, currentTab]);
+    document.documentElement.classList.toggle('one-viewport-locked', isViewportWorkspace);
+    return () => { document.documentElement.classList.remove('one-viewport-locked'); };
+  }, [isViewportWorkspace]);
 
   // 夫妻定制款互相感知：固定账号（00001/00002）定时上报当前活动，对方的 AI 可查询。
   useEffect(() => {
@@ -1070,8 +1031,18 @@ export default function App() {
         navigateToTab('library');
       }
     };
+    const onBridgeNavigate = (e: Event) => {
+      const tab = (e as CustomEvent<{ tab?: string }>).detail?.tab;
+      if (typeof tab === 'string' && tab.trim()) {
+        navigateToTab(tab);
+      }
+    };
     window.addEventListener('one-spirit-quick-action', onSpiritQuickAction);
-    return () => window.removeEventListener('one-spirit-quick-action', onSpiritQuickAction);
+    window.addEventListener('one-request-navigate', onBridgeNavigate);
+    return () => {
+      window.removeEventListener('one-spirit-quick-action', onSpiritQuickAction);
+      window.removeEventListener('one-request-navigate', onBridgeNavigate);
+    };
   }, [navigateToTab]);
 
   const isMobileSubpage = currentTab !== 'globe';
@@ -1139,7 +1110,7 @@ export default function App() {
           academy: '学习学院',
           'arabic-learning': '语言学习',
           interpreter: '实时翻译',
-          library: '书库',
+          library: '数字图书馆',
           knowledge: '知识图谱',
           universe: '探索空间',
           aihub: 'AI 中心',
@@ -1216,14 +1187,19 @@ export default function App() {
     );
   }
 
-  // 平板/电脑端左侧导航所有页常驻（2026-12-15 用户定版：实时翻译/AI 中心也不许消失）；
-  // 仅 Boss 会话、沉浸模式、阅读器沉浸阅读时隐藏。
-  const showDesktopSidebar = !isBossSession && !immersive && !libraryReaderActive;
+  // 阶段 3：桌面左侧导航常驻（含主页；AI 中心是全屏聊天工作区，保持无侧栏）
+  const showDesktopSidebar = !isBossSession && !immersive && !libraryReaderActive && currentTab !== 'aihub';
+  // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
+  // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
+  // chat（通话/通讯中心）Boss 2026-12-03 点名恢复底部导航：内容区 pb 已留导航高度（见下方 workspaceClassName），不挡输入框。
+  const showMobileNav = !isBossSession && !immersive && currentTab !== 'aihub';
 
   return (
     <PlayerProvider>
-    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
-      {welcomeToast && currentTab !== 'interpreter' && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] text-[var(--i2-text)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
+    <div className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
+      {/* 入场动画（2026-12-11）：首开 / 更新后首开播一遍约 2 秒，点一下跳过 */}
+      <EntranceSplash />
+      {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
 
       <Suspense fallback={null}>
       <DesktopSidebar
@@ -1233,9 +1209,7 @@ export default function App() {
         collapsed={showGlobeTools ? false : true}
         onToggleCollapsed={() => setShowGlobeTools((v) => !v)}
         onOpenPrivateSpace={handleOpenPrivateSpace}
-        onOpenPersonalOs={() => setPersonalOsOpen(true)}
         hidden={!showDesktopSidebar}
-        flushTop={currentTab === 'aihub' || currentTab === 'interpreter'}
         wifeNames={currentUser?.memberNumber === '00002'}
         hideCommunication={!currentUser}
         hideBrowser={!(currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002')}
@@ -1245,7 +1219,7 @@ export default function App() {
       <div className={showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[232px]' : 'lg:pl-[72px]') : ''}>
       {/* Boss 2026-12-03 定版：书库顶部与全站同一套——书库页也渲染全局顶栏（ONE 徽标+标题+头像），
           书库自带 header 降为顶栏下的工具条（搜索/导入/主题/通讯），不再自成一套顶栏。AI 中心仍为全屏工作区除外。 */}
-      {currentTab !== 'aihub' && currentTab !== 'interpreter' && !libraryReaderActive && (
+      {currentTab !== 'aihub' && !libraryReaderActive && (
         <Navbar
           currentTab={currentTab}
           immersive={immersive}
@@ -1258,7 +1232,6 @@ export default function App() {
           currentUser={currentUser}
           onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
           onOpenPrivateSpace={handleOpenPrivateSpace}
-          onOpenPersonalOs={() => setPersonalOsOpen(true)}
           onOpenSecurity={() => setIsSecurityModalOpen(true)}
           onLogout={handleLogout}
           onOpenOnboarding={() => setIsOnboardingModalOpen(true)}
@@ -1271,7 +1244,7 @@ export default function App() {
         />
       )}
 
-      {incomingBanners.length > 0 && currentTab !== 'chat' && currentTab !== 'interpreter' && (
+      {incomingBanners.length > 0 && currentTab !== 'chat' && (
         <div
           aria-live="polite"
           className="fixed top-[calc(3.65rem+var(--one-safe-top))] right-3 sm:right-5 z-[86] flex w-[calc(100vw-1.5rem)] max-w-[356px] flex-col gap-2 pointer-events-none"
@@ -1279,7 +1252,7 @@ export default function App() {
           {incomingBanners.map((b) => (
             <div
               key={b.id}
-              className="pointer-events-auto flex items-start gap-2.5 rounded-lg border border-sky-300/35 bg-[#081529]/90 px-3 py-2.5 text-slate-100 transition-transform duration-200"
+              className="pointer-events-auto flex items-start gap-2.5 rounded-2xl border border-sky-300/35 bg-[#081529]/90 px-3 py-2.5 text-slate-100 shadow-[0_14px_38px_rgba(2,10,24,0.58)] backdrop-blur-2xl transition-transform duration-200"
             >
               <button
                 type="button"
@@ -1293,24 +1266,24 @@ export default function App() {
                   <img
                     src={b.senderAvatar}
                     alt={b.senderName}
-                    className="h-9 w-9 rounded-full object-cover shrink-0 border border-[rgba(229,192,123,0.34)]"
+                    className="h-9 w-9 rounded-full object-cover shrink-0 border border-sky-300/30"
                   />
                 ) : (
-                  <div className="h-9 w-9 rounded-full bg-[rgba(229,192,123,0.16)] border border-[rgba(229,192,123,0.34)] flex items-center justify-center shrink-0 text-[#E5C07B]">
+                  <div className="h-9 w-9 rounded-full bg-sky-500/20 border border-sky-300/35 flex items-center justify-center shrink-0 text-sky-300">
                     <MessageCircle className="h-4 w-4" />
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-semibold text-[#F3F4F6]">
+                    <span className="truncate text-xs font-semibold text-white">
                       {b.senderName}
                     </span>
-                    <span className="shrink-0 text-[10px] font-medium text-[#E5C07B]">
+                    <span className="shrink-0 text-[10px] font-medium text-sky-300">
                       {lang === 'zh' ? '点击回复' : 'Reply'}
                     </span>
                   </div>
                   {b.conversationName && b.conversationName !== b.senderName && (
-                    <p className="truncate text-[10.5px] text-[#F3D9A4]/75">
+                    <p className="truncate text-[10.5px] text-sky-200/75">
                       {b.conversationName}
                     </p>
                   )}
@@ -1337,21 +1310,7 @@ export default function App() {
 
       {paletteMounted && (
         <Suspense fallback={null}>
-          <CommandPalette
-            open={commandOpen}
-            onOpenChange={setCommandOpen}
-            lang={lang}
-            onSelectTab={navigateToTab}
-            onOpenBook={(bookId) => {
-              setLibraryFocusBookId(bookId);
-              setLibraryFocusAutoRead(true);
-              setLibraryFocusSeq((s) => s + 1);
-              navigateToTab('library');
-            }}
-            onSearch={(q) => { setSearchQuery(q); }}
-            wifeNames={currentUser?.memberNumber === '00002'}
-            hideCommunication={!currentUser}
-          />
+          <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} wifeNames={currentUser?.memberNumber === '00002'} hideCommunication={!currentUser} hideBrowser={!(currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002')} />
         </Suspense>
       )}
 
@@ -1359,8 +1318,8 @@ export default function App() {
         style={isViewportWorkspace ? { height: 'var(--one-vvh, 100dvh)' } : undefined}
         className={`w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'one-workspace-fixed overflow-hidden' : 'relative min-h-[100dvh]'}`}
       >
-        <WorkspaceErrorBoundary resetKey={currentTab} lang={lang} onBack={() => navigateToTab('globe')}>
-        <Suspense fallback={currentTab === 'interpreter' ? <InterpreterWorkspaceFallback lang={lang} onBack={() => navigateToTab('globe')} /> : <WorkspaceFallback />}>
+        <WorkspaceErrorBoundary resetKey={currentTab} lang={lang}>
+        <Suspense fallback={<WorkspaceFallback />}>
         {currentTab === 'globe' && (
           <OneHome
             lang={lang}
@@ -1384,8 +1343,6 @@ export default function App() {
             onOpenConversation={handleOpenConversationFromHome}
             onOpenCallCenter={handleOpenCallCenterFromHome}
             onSelectLang={setLang}
-            theme={theme}
-            onToggleTheme={toggleTheme}
             immersive={immersive}
             onImmersiveChange={setImmersive}
             unreadCommCount={Math.max(
@@ -1394,11 +1351,13 @@ export default function App() {
             )}
           />
         )}
-        {/* 媒体空间与研究中心已从界面入口撤除；底层源码与数据安全保留。 */}
+        {currentTab === 'globe' && loveEdition && <Suspense fallback={null}><LoveHomeLayer edition={loveEdition} lang={lang} /></Suspense>}
+
         {false && currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
+        {false && currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
         {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} /></div>}
         {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
-        {currentUser && currentTab !== 'chat' && currentTab !== 'interpreter' && agentSnap.commDrawerOpen && (
+        {currentUser && currentTab !== 'chat' && agentSnap.commDrawerOpen && (
           <div
             className="i2-modal-backdrop i2-fade-in fixed inset-0 z-[77] bg-slate-950/45"
             onClick={() => uiStateManager.setCommDrawerOpen(false)}
@@ -1416,11 +1375,11 @@ export default function App() {
           onRefreshConversations={refreshConversations}
           onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }}
           directOpenSeq={directOpenSeq}
-          isVisible={currentTab === 'chat' || (currentTab !== 'interpreter' && agentSnap.commDrawerOpen)}
-          drawerMode={currentTab !== 'chat' && currentTab !== 'interpreter' && agentSnap.commDrawerOpen}
+          isVisible={currentTab === 'chat' || agentSnap.commDrawerOpen}
+          drawerMode={currentTab !== 'chat' && agentSnap.commDrawerOpen}
           workspaceClassName={
-            currentTab !== 'chat' && currentTab !== 'interpreter' && agentSnap.commDrawerOpen
-              ? 'fixed top-[var(--one-vv-top,0px)] h-[var(--one-vvh,100dvh)] right-0 z-[78] w-full max-w-[420px] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)]  border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
+            currentTab !== 'chat' && agentSnap.commDrawerOpen
+              ? 'fixed top-[var(--one-vv-top,0px)] h-[var(--one-vvh,100dvh)] right-0 z-[78] w-full max-w-[420px] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] shadow-2xl border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
               : 'h-full w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col min-h-0'
           }
           quickAction={messengerQuickAction}
@@ -1431,17 +1390,13 @@ export default function App() {
               goBack();
             }
           }}
-          onOpenInterpreter={() => {
-            if (agentSnap.commDrawerOpen) uiStateManager.setCommDrawerOpen(false);
-            setCurrentTab('interpreter');
-          }}
           onMobileChatChange={handleMobileChatChange}
           onIncomingAlert={handleIncomingAlert}
           onUnreadSummaryChange={setUnreadSummary}
         />)}
         {hasOpenedAiHub && (
-          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full pb-[calc(5.5rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
-            <AIHub lang={lang} theme={theme} onToggleTheme={toggleTheme} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} currentUser={currentUser} onOpenProfile={() => currentUser && setProfileModalUser(currentUser)} />
+          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full bg-[var(--i2-bg)] text-[var(--i2-text)] ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
+            <AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} currentUser={currentUser} onOpenProfile={() => currentUser && setProfileModalUser(currentUser)} />
           </div>
         )}
         {hasOpenedLibrary && (
@@ -1519,13 +1474,8 @@ export default function App() {
           </div>
         )}
         {currentTab === 'interpreter' && (
-          <div className={`h-[var(--one-vvh,100dvh)] w-full max-w-full overflow-hidden text-[var(--color-one-text)] ${pageEnterClass}`}>
-            <OneInterpreter
-              lang={lang}
-              theme={theme}
-              onToggleTheme={toggleTheme}
-              onNavigateHome={() => navigateToTab('globe')}
-            />
+          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
+            <OneInterpreter lang={lang} pinkTheme={currentUser?.memberNumber === '00002'} />
           </div>
         )}
         {currentTab === 'one-search' && (
@@ -1560,11 +1510,11 @@ export default function App() {
         {false && currentTab === 'academy' && <div className="min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonAcademy lang={lang} currentUser={currentUser} onBack={goBack} /></div>}
         {currentTab === 'settings' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="i2-card i2-vars-original max-w-lg w-full rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4">
+            <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'账户、安全、隐私与绑定等设置已在「账户与安全」中统一管理。':'Account, security, privacy, and linking controls are managed in Account & Security.'}</p>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => setIsSecurityModalOpen(true)} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-[#08090C] text-sm font-semibold cursor-pointer">Account &amp; Security</button>
+                <button onClick={() => setIsSecurityModalOpen(true)} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-medium cursor-pointer">Account &amp; Security</button>
                 <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] text-sm font-medium cursor-pointer">{lang==='zh'?'个人资料':'Profile'}</button>
               </div>
             </div>
@@ -1572,11 +1522,11 @@ export default function App() {
         )}
         {currentTab === 'profile' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="i2-card i2-vars-original max-w-lg w-full rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4">
+            <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'个人主页':'Profile'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你的个人资料与位置坐标通过资料面板管理。':'Manage your profile and location from your profile sheet.'}</p>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-[#08090C] text-sm font-semibold cursor-pointer">{lang==='zh'?'打开个人资料':'Open profile'}</button>
+                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-medium cursor-pointer">{lang==='zh'?'打开个人资料':'Open profile'}</button>
                 <button onClick={() => setIsOnboardingModalOpen(true)} className="px-4 py-2.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] text-sm font-medium cursor-pointer">{lang==='zh'?'编辑个人坐标':'Edit location'}</button>
                 <button onClick={() => navigateToTab('settings')} className="px-4 py-2.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] text-sm font-medium cursor-pointer">{lang==='zh'?'设置':'Settings'}</button>
               </div>
@@ -1585,11 +1535,11 @@ export default function App() {
         )}
         {currentTab === 'call' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="i2-card i2-vars-original max-w-lg w-full rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4">
+            <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'通话':'Calls'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你可以在通讯中心或右下角悬浮通信入口发起高清语音与视频通话，通话过程中不退出当前阅读或浏览页面。':'Start HD voice or video calls from Communications or the floating communication dock without leaving your current page.'}</p>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => navigateToTab('chat')} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-[#08090C] text-sm font-semibold cursor-pointer">{lang==='zh'?'打开通讯中心':'Open Communications'}</button>
+                <button onClick={() => navigateToTab('chat')} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-medium cursor-pointer">{lang==='zh'?'打开通讯中心':'Open Communications'}</button>
               </div>
             </div>
           </div>
@@ -1607,87 +1557,51 @@ export default function App() {
       {currentUser && securityModalMounted && <Suspense fallback={null}><AccountSecurityModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} currentUser={currentUser} onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }} /></Suspense>}
       {currentUser && onboardingModalMounted && <Suspense fallback={null}><OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} /></Suspense>}
 
-      {/* 个人日程与待办抽屉（从左侧极简导航或顶栏日程按钮呼出，保持主观测画面纯净） */}
-      {personalOsOpen && (
-        <div className="fixed inset-0 z-[82] flex justify-end" role="dialog" aria-modal="true" aria-label={lang === 'zh' ? '个人日程与待办' : 'Schedule & Tasks'}>
-          <div className="absolute inset-0 bg-black/70" onClick={() => setPersonalOsOpen(false)} />
-          <div className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-[var(--nh-border-strong)] bg-[#0B0D12] text-[#F3F4F6]">
-            <div className="flex items-center justify-between border-b border-[var(--nh-border)] px-5 py-4">
-              <div>
-                <h2 className="text-sm font-semibold text-[#F3F4F6]">
-                  {lang === 'ar' ? 'المهام والجدول الشخصي' : lang === 'en' ? 'Personal Schedule & Tasks' : '个人日程与待办'}
-                </h2>
-                <p className="text-[11px] text-[#A1A8B8]">
-                  {lang === 'zh' ? '任务、提醒、日历与跨模块动态 · 仅本人可见' : 'Tasks, reminders & calendar · Private to your account'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPersonalOsOpen(false)}
-                aria-label={lang === 'zh' ? '关闭日程抽屉' : 'Close drawer'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--nh-border)] text-[#A1A8B8] hover:border-[var(--nh-border-strong)] hover:text-[#F3F4F6] cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-              <Suspense fallback={<div className="py-12 text-center text-xs text-[#A1A8B8]">加载中…</div>}>
-                <PersonalOsPanel
-                  lang={lang}
-                  authenticated={Boolean(currentUser)}
-                  onSelectTab={(tab) => {
-                    setPersonalOsOpen(false);
-                    navigateToTab(tab);
-                  }}
-                  onOpenBook={(bookId) => {
-                    setPersonalOsOpen(false);
-                    setLibraryFocusBookId(bookId);
-                    navigateToTab('library');
-                  }}
-                />
-              </Suspense>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* 夫妻语音通话全局弹框：任何页面原地接听/挂断，不跳 AI 中心（仅 00001/00002 显示）。
           AI 中心内的夫妻聊天卡已于 2026-12-01 下线，通话界面统一由本弹框渲染（含 AI 中心）。 */}
       {currentUser && <CoupleCallOverlay memberNumber={currentUser.memberNumber || currentUser.earthId} lang={lang} />}
 
 
       {!isSpaceExperience && (
-        <footer className="w-full border-t border-[var(--nh-border)] bg-[#08090C]/92 py-5 px-4 text-xs text-[var(--color-one-text-muted)]">
+        <footer className="w-full border-t border-sky-400/18 bg-white/65 dark:bg-[#061122]/78 backdrop-blur-xl py-5 px-4 text-xs text-[var(--color-one-text-muted)]">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <ParadiseBrandEmblem variant="medallion" size={24} surface="dark" />
-              <span className="font-semibold text-[var(--color-one-text)] tracking-[0.14em]">ONE</span>
+              <ParadiseBrandEmblem variant="medallion" size={24} surface={theme === 'dark' ? 'dark' : 'light'} />
+              <span className="font-semibold text-[var(--color-one-text)] tracking-[0.14em]">EARTH ONE</span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-[var(--color-one-text-muted)]"><span>{t.motto}</span><span className="flex items-center gap-1 text-[#E5C07B]"><ShieldCheck className="w-3.5 h-3.5" /><span>{t.locationPrivate}</span></span></div>
+            <div className="flex items-center gap-3 text-[11px] text-[var(--color-one-text-muted)]"><span>{t.motto}</span><span className="flex items-center gap-1 text-sky-600 dark:text-cyan-300"><ShieldCheck className="w-3.5 h-3.5" /><span>{t.locationPrivate}</span></span></div>
           </div>
         </footer>
       )}
-      {!libraryReaderActive && currentTab !== 'interpreter' && (
+      {!libraryReaderActive && (
         <GlobalMiniPlayer
           currentTab={currentTab}
           lang={lang}
-          onOpenMusic={() => navigateToTab('globe')}
+          onOpenMusic={() => navigateToTab('venus')}
         />
       )}
       {/* Interactions 36 · 08 Toast 轻提示宿主（主界面） */}
       <OneToastHost />
 
-      {currentTab !== 'interpreter' && <OfflineIndicator lang={lang} />}
+      <OfflineIndicator lang={lang} />
       </div>
-      {!libraryReaderActive && currentTab !== 'globe' && currentTab !== 'aihub' && currentTab !== 'interpreter' && !isBossSession && (
-        <button
-          type="button"
-          onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}
-          aria-label={lang === 'zh' ? '返回主页' : 'Back to home'}
-          className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/85 text-white transition active:scale-[0.96]"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
-        </button>
+      {/* Mobile & tablet bottom floating navigation */}
+      {showMobileNav && !libraryReaderActive && (
+        <HomeBottomNav
+          lang={lang}
+          currentTab={currentTab}
+          onSelectTab={navigateToTab}
+          unreadCommCount={Math.max(
+            conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
+            unreadSummary.totalBadge
+          )}
+          pinkTheme={currentUser?.memberNumber === '00002' && currentTab === 'globe'}
+          wifeNames={currentUser?.memberNumber === '00002'}
+          hideCommunication={!currentUser}
+          hideBrowser={!(currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002')}
+          companionEdition={navCompanionEdition}
+          onOpenAiChat={() => navigateToTab('aihub')}
+        />
       )}
     </div>
     </PlayerProvider>

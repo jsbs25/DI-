@@ -26,7 +26,7 @@ import {
   Network,
   Volume2,
   VolumeX,
-  Cpu,
+  Sparkles,
   MapPin,
   ExternalLink,
   RotateCw,
@@ -998,12 +998,12 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
         >
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(10,35,82,.32),transparent_55%),radial-gradient(circle_at_18%_22%,#fff_0_1px,transparent_1.5px),radial-gradient(circle_at_76%_18%,#bfdbfe_0_1px,transparent_1.5px),radial-gradient(circle_at_86%_68%,#fff_0_1px,transparent_1.5px)]" />
           <div
-            className="relative h-[58vw] w-[58vw] max-h-[48vh] max-w-[48vh] overflow-hidden rounded-full border border-blue-300/50 md:h-[52vh] md:w-[52vh]"
+            className="relative h-[58vw] w-[58vw] max-h-[48vh] max-w-[48vh] overflow-hidden rounded-full border border-blue-300/50 shadow-[0_0_64px_10px_rgba(37,99,235,.28)] md:h-[52vh] md:w-[52vh]"
             style={{ backgroundImage: 'url(/assets/earth/earth_day_2048.jpg)', backgroundSize: 'auto 100%', backgroundPosition: '45% center' }}
           >
             <div className="absolute inset-0 rounded-full bg-[radial-gradient(circle_at_32%_24%,rgba(191,219,254,.25),transparent_22%),radial-gradient(circle_at_52%_54%,transparent_42%,rgba(1,5,18,.58)_76%,#010308_100%)]" />
             <div className="absolute -inset-[12%] rounded-full border border-blue-300/20 rotate-[-22deg]" />
-            <div className="absolute inset-0 rounded-full" />
+            <div className="absolute inset-0 rounded-full shadow-[inset_-18px_-4px_44px_rgba(0,0,0,.74),inset_6px_0_24px_rgba(147,197,253,.22)]" />
           </div>
         </div>
       )}
@@ -1022,7 +1022,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
           }`}
         >
           <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full border border-white/10 bg-white/[0.04] text-slate-300 text-xs font-medium mb-3">
-            <Globe2 className="w-3.5 h-3.5 text-blue-400" />
+            <Globe2 className="w-3.5 h-3.5 text-cyan-400" />
             <span>{t.appName}</span>
             <span className="text-slate-500">·</span>
             <span className="text-slate-400">{t.tagline}</span>
@@ -1036,8 +1036,8 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
           </p>
 
           {showFirstUseHint && (
-            <div className="mt-4 flex max-w-md items-start gap-2.5 rounded-lg border border-white/10 bg-slate-950/75 px-3.5 py-3 text-xs leading-relaxed text-slate-200">
-              <Cpu className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-400" />
+            <div className="mt-4 flex max-w-md items-start gap-2.5 rounded-2xl border border-white/10 bg-slate-950/75 px-3.5 py-3 text-xs leading-relaxed text-slate-200">
+              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-400" />
               <p className="flex-1 text-slate-300">{t.firstUseHint}</p>
               <button
                 type="button"
@@ -1058,7 +1058,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
           <div className="mt-5 sm:mt-7 flex flex-wrap items-center gap-2.5">
             <button
               onClick={onExploreUniverse}
-              className="inline-flex items-center space-x-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-full bg-white text-slate-950 font-semibold text-sm cursor-pointer transition-all hover:bg-slate-100 hover:-translate-y-px active:translate-y-0 group"
+              className="inline-flex items-center space-x-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-full bg-white text-slate-950 font-semibold text-sm shadow-lg shadow-black/25 cursor-pointer transition-all hover:bg-slate-100 hover:-translate-y-px active:translate-y-0 group"
             >
               <span>{t.startExploring}</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
@@ -1085,7 +1085,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
               className="inline-flex items-center space-x-1.5 px-3.5 py-2.5 sm:py-3 rounded-full border border-white/10 bg-slate-950/55 text-slate-300 text-sm font-medium transition-all hover:bg-slate-900/90 hover:text-white cursor-pointer"
               title={t.inspectEarth || 'Explore'}
             >
-              <Orbit className="w-4 h-4 text-blue-400" />
+              <Orbit className="w-4 h-4 text-cyan-400" />
               <span className="hidden sm:inline">{lang === 'zh' ? '沉浸观察' : 'Immersive'}</span>
             </button>
           </div>
@@ -1135,13 +1135,13 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
           <button onClick={resetGlobeView} className="rounded-xl border border-white/10 bg-slate-950/75 p-2.5 text-slate-200" aria-label={t.resetView}>
             <RotateCcw className="h-4 w-4" />
           </button>
-          <button onClick={() => setShowBeacons(!showBeacons)} className={`rounded-xl border border-white/10 bg-slate-950/75 p-2.5 ${showBeacons ? 'text-blue-300' : 'text-slate-500'}`} aria-label={t.toggleBeacons}>
+          <button onClick={() => setShowBeacons(!showBeacons)} className={`rounded-xl border border-white/10 bg-slate-950/75 p-2.5 ${showBeacons ? 'text-cyan-300' : 'text-slate-500'}`} aria-label={t.toggleBeacons}>
             <Network className="h-4 w-4" />
           </button>
           <button onClick={() => setShowClouds(!showClouds)} className={`rounded-xl border border-white/10 bg-slate-950/75 p-2.5 ${showClouds ? 'text-sky-300' : 'text-slate-500'}`} aria-label="Clouds">
             <Cloud className="h-4 w-4" />
           </button>
-          <button onClick={() => setAutoRotate(!autoRotate)} className={`rounded-xl border border-white/10 bg-slate-950/75 p-2.5 ${autoRotate ? 'text-blue-300' : 'text-slate-500'}`} aria-label={t.autoRotation}>
+          <button onClick={() => setAutoRotate(!autoRotate)} className={`rounded-xl border border-white/10 bg-slate-950/75 p-2.5 ${autoRotate ? 'text-cyan-300' : 'text-slate-500'}`} aria-label={t.autoRotation}>
             <RotateCw className="h-4 w-4" />
           </button>
           <button onClick={() => setSoundEnabled(!soundEnabled)} className="rounded-xl border border-white/10 bg-slate-950/75 p-2.5 text-slate-300" aria-label={soundEnabled ? t.mute : t.playCosmicSound}>
@@ -1156,11 +1156,11 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
           <div
             id="globe-telemetry-panel"
             style={{ display: showGlobeTools ? undefined : 'none' }}
-            className="w-full max-w-4xl px-3.5 py-2.5 rounded-lg border border-white/10 bg-slate-950/80 flex flex-col lg:flex-row items-center justify-between gap-3 text-xs"
+            className="w-full max-w-4xl px-3.5 py-2.5 rounded-2xl border border-white/10 bg-slate-950/80 flex flex-col lg:flex-row items-center justify-between gap-3 text-xs"
           >
             {/* 1. ISS Live Telemetry */}
             <div className="flex items-center gap-2.5 w-full lg:w-auto">
-              <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-blue-400 shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-cyan-400 shrink-0">
                 <Satellite className="w-4 h-4" />
               </div>
               <div className="min-w-0">
@@ -1188,7 +1188,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
                 className="ml-auto lg:ml-2 px-2.5 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-slate-200 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
                 title={t.flyToIss || 'Focus ISS'}
               >
-                <Navigation className="w-3 h-3 text-blue-400" />
+                <Navigation className="w-3 h-3 text-cyan-400" />
                 <span>{lang === 'zh' ? '锁定' : 'Focus'}</span>
               </button>
             </div>
@@ -1231,7 +1231,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
                 aria-pressed={showISS}
                 onClick={() => setShowISS(!showISS)}
                 className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
-                  showISS ? 'bg-[rgba(78,161,255,0.14)] border-[rgba(78,161,255,0.3)] text-blue-200' : 'bg-transparent border-white/[0.08] text-slate-500 hover:text-slate-300'
+                  showISS ? 'bg-[rgba(78,161,255,0.14)] border-[rgba(78,161,255,0.3)] text-cyan-200' : 'bg-transparent border-white/[0.08] text-slate-500 hover:text-slate-300'
                 }`}
               >
                 {lang === 'zh' ? '空间站' : 'ISS'}
@@ -1293,7 +1293,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
         style={{ display: showGlobeTools && !immersive ? undefined : 'none' }}
         className="hidden md:flex fixed right-5 top-1/2 -translate-y-1/2 z-20 flex-col space-y-2 pointer-events-auto"
       >
-        <div className="p-1.5 rounded-lg border border-white/10 bg-slate-950/75 flex flex-col gap-1 text-slate-400">
+        <div className="p-1.5 rounded-2xl border border-white/10 bg-slate-950/75 shadow-lg flex flex-col gap-1 text-slate-400">
           <button
             type="button"
             onClick={() => zoomCameraBy(0.84)}
@@ -1333,7 +1333,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
           <button
             type="button"
             onClick={() => setShowBeacons(!showBeacons)}
-            className={`p-2.5 rounded-xl transition-colors cursor-pointer ${showBeacons ? 'text-blue-300 bg-white/[0.06]' : 'hover:bg-white/[0.06] hover:text-white'}`}
+            className={`p-2.5 rounded-xl transition-colors cursor-pointer ${showBeacons ? 'text-cyan-300 bg-white/[0.06]' : 'hover:bg-white/[0.06] hover:text-white'}`}
             title={t.toggleBeacons}
           >
             <Network className="w-4 h-4" />
@@ -1341,7 +1341,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
           <button
             type="button"
             onClick={() => setAutoRotate(!autoRotate)}
-            className={`p-2.5 rounded-xl transition-colors cursor-pointer ${autoRotate ? 'text-blue-300' : 'text-slate-500 hover:text-white hover:bg-white/[0.06]'}`}
+            className={`p-2.5 rounded-xl transition-colors cursor-pointer ${autoRotate ? 'text-cyan-300' : 'text-slate-500 hover:text-white hover:bg-white/[0.06]'}`}
             title={t.autoRotation}
           >
             <RotateCw className="w-4 h-4" />
@@ -1352,7 +1352,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
             className="p-2.5 rounded-xl hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer"
             title={soundEnabled ? t.mute : t.playCosmicSound}
           >
-            {soundEnabled ? <Volume2 className="w-4 h-4 text-blue-300" /> : <VolumeX className="w-4 h-4" />}
+            {soundEnabled ? <Volume2 className="w-4 h-4 text-cyan-300" /> : <VolumeX className="w-4 h-4" />}
           </button>
         </div>
       </aside>
@@ -1365,7 +1365,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
             type="button"
             data-exit-immersive="true"
             onClick={handleToggleExplore}
-            className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-slate-950/90 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-900 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-slate-950/90 px-4 py-2.5 text-sm font-medium text-white shadow-2xl hover:bg-slate-900 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
             <span>{lang === 'zh' ? '退出沉浸' : 'Exit Immersive'}</span>
@@ -1376,7 +1376,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
       {/* 4. HOVERED CITIZEN TOOLTIP */}
       {hoveredNode && hoverPosition && (
         <div
-          className="fixed z-40 pointer-events-none px-4 py-3 rounded-lg bg-slate-950/92 border border-blue-400/40 text-slate-100 text-xs max-w-xs"
+          className="fixed z-40 pointer-events-none px-4 py-3 rounded-2xl bg-slate-950/92 border border-cyan-400/40 text-slate-100 shadow-2xl text-xs max-w-xs"
           style={{
             left: `${Math.min(hoverPosition.x + 16, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 260)}px`,
             top: `${Math.max(16, hoverPosition.y - 25)}px`
@@ -1386,22 +1386,22 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
             <img
               src={hoveredNode.avatar}
               alt={hoveredNode.displayName}
-              className="w-8 h-8 rounded-full object-cover border border-blue-400/60 shadow"
+              className="w-8 h-8 rounded-full object-cover border border-cyan-400/60 shadow"
             />
             <div>
               <div className="font-bold text-white flex items-center space-x-1.5">
                 <span>{hoveredNode.displayName}</span>
-                <span className="text-[10px] px-1 py-0.2 rounded bg-slate-800 text-blue-300 font-mono">
+                <span className="text-[10px] px-1 py-0.2 rounded bg-slate-800 text-cyan-300 font-mono">
                   {hoveredNode.countryCode}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 flex items-center space-x-1 mt-0.5">
-                <MapPin className="w-3 h-3 text-blue-400" />
+                <MapPin className="w-3 h-3 text-cyan-400" />
                 <span>{hoveredNode.cityName}, {hoveredNode.countryName}</span>
               </p>
             </div>
           </div>
-          <div className="mt-2 text-[10px] text-blue-400 font-semibold flex items-center space-x-1">
+          <div className="mt-2 text-[10px] text-cyan-400 font-semibold flex items-center space-x-1">
             <ExternalLink className="w-3 h-3" />
             <span>Click to visit citizen space</span>
           </div>

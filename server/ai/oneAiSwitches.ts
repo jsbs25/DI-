@@ -227,11 +227,6 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   ONE_AI_PROVIDER_WORKERS_AI: true,
   // 紧急停止是刹车不是功能：true=全停，故默认必须为 false（不刹车）。
   // 真要全停：env ONE_AGENT_EMERGENCY_STOP=1 或 Boss 后台 DB flag。
-  // ONE Next-Generation Autonomous Intelligence (2026-12-15 M1-M4 incremental switches; env=0 rolls back cleanly)
-  ONE_COMPUTER_USE_LOOP: true,
-  ONE_REALTIME_PERCEPTION: true,
-  ONE_UNIFIED_RUNTIME_MCP: true,
-  ONE_PERSISTENT_MEMORY_VEC: true,
   ONE_AGENT_EMERGENCY_STOP: false,
 };
 

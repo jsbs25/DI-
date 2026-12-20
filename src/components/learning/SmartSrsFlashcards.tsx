@@ -882,7 +882,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') setFlipped((v) => !v);
                 }}
-                className="relative min-h-[300px] i2-card p-6 sm:p-8 flex flex-col justify-between transition hover:border-[var(--i2-brand)] cursor-pointer select-none"
+                className="relative min-h-[300px] i2-card p-6 sm:p-8 flex flex-col justify-between transition hover:border-[var(--i2-brand)] cursor-pointer select-none shadow-sm"
               >
                 <div className="flex items-center justify-between text-xs text-[color:var(--color-one-text-dim)]">
                   <span>

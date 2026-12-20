@@ -291,7 +291,7 @@ export const MoonSpaceObservatory: React.FC<MoonSpaceObservatoryProps> = ({ lang
             </div>
 
             <div
-              className="flex shrink-0 items-center gap-4 rounded-lg border px-4 py-3.5"
+              className="flex shrink-0 items-center gap-4 rounded-2xl border px-4 py-3.5"
               style={{ borderColor: 'var(--color-one-border)', background: 'rgba(244,243,238,0.03)' }}
             >
               <div
@@ -450,7 +450,7 @@ export const MoonSpaceObservatory: React.FC<MoonSpaceObservatoryProps> = ({ lang
         {!loading && !error && images.length === 0 && (
           <div className="one-surface flex flex-col items-center justify-center px-6 py-16 text-center">
             <div
-              className="mb-4 flex h-14 w-14 items-center justify-center rounded-lg border"
+              className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border"
               style={{ borderColor: 'var(--color-one-border)', background: 'rgba(244,243,238,0.03)' }}
             >
               <ImageOff className="h-7 w-7 text-[color:var(--color-one-text-dim)]" />
@@ -480,7 +480,7 @@ export const MoonSpaceObservatory: React.FC<MoonSpaceObservatoryProps> = ({ lang
                 tabIndex={0}
                 role="button"
                 aria-label={img.title}
-                className="group relative cursor-pointer overflow-hidden rounded-lg border text-left transition-all focus-visible:outline-none focus-visible:ring-2"
+                className="group relative cursor-pointer overflow-hidden rounded-2xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2"
                 style={{
                   borderColor: 'var(--color-one-border)',
                   background: 'rgba(14,19,27,0.55)',
@@ -504,7 +504,7 @@ export const MoonSpaceObservatory: React.FC<MoonSpaceObservatoryProps> = ({ lang
                   </div>
                   <div className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                     <span
-                      className="flex h-11 w-11 items-center justify-center rounded-full border"
+                      className="flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-sm"
                       style={{
                         borderColor: 'rgba(244,243,238,0.3)',
                         background: 'rgba(5,7,11,0.45)',
@@ -702,7 +702,7 @@ function SourceBadge({ source }: { source: AstroImage['source'] }) {
   const t = tones[source] || tones.NASA;
   return (
     <span
-      className="rounded-md px-2 py-0.5 text-[10px] font-medium"
+      className="rounded-md px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm"
       style={{ color: t.color, background: t.bg, border: `1px solid ${t.border}` }}
     >
       {source}
@@ -717,13 +717,13 @@ function GallerySkeleton() {
       {blocks.map((_, i) => (
         <div
           key={i}
-          className="overflow-hidden rounded-lg border"
+          className="overflow-hidden rounded-2xl border"
           style={{ borderColor: 'var(--color-one-border)', background: 'rgba(14,19,27,0.45)' }}
         >
-          <div className="aspect-[4/3] w-full" style={{ background: 'rgba(244,243,238,0.06)' }} />
+          <div className="aspect-[4/3] w-full animate-pulse" style={{ background: 'rgba(244,243,238,0.06)' }} />
           <div className="space-y-2 p-4">
-            <div className="h-3.5 w-4/5 rounded" style={{ background: 'rgba(244,243,238,0.08)' }} />
-            <div className="h-3 w-2/3 rounded" style={{ background: 'rgba(244,243,238,0.05)' }} />
+            <div className="h-3.5 w-4/5 animate-pulse rounded" style={{ background: 'rgba(244,243,238,0.08)' }} />
+            <div className="h-3 w-2/3 animate-pulse rounded" style={{ background: 'rgba(244,243,238,0.05)' }} />
           </div>
         </div>
       ))}

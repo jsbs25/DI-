@@ -234,13 +234,13 @@ export const AiSlashCommandMenu: React.FC<{
     <div
       role="listbox"
       aria-label={isZh ? '快捷指令菜单' : 'Slash commands'}
-      className="mb-2 max-h-64 overflow-y-auto border border-[#111111] bg-[#FFFFFF]"
+      className="i2-glass-strong mb-2 max-h-64 overflow-y-auto rounded-2xl border border-[var(--i2-border)] p-1.5 shadow-[var(--i2-shadow-md)]"
     >
-      <div className="flex items-center justify-between border-b border-[#E4E4E0] bg-[#F7F7F5] px-3 py-1.5 text-[10.5px] uppercase tracking-[0.14em] text-[#6B6B68]">
+      <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-[var(--i2-text-tertiary)]">
         <span>{isZh ? '快捷能力指令' : 'Commands'}</span>
-        <span className="font-mono text-[10px] tracking-normal tabular-nums">↑↓ · Enter · Esc</span>
+        <span className="font-mono text-[10.5px]">↑↓ · Enter · Esc</span>
       </div>
-      <div className="divide-y divide-[#E4E4E0]">
+      <div className="space-y-0.5">
         {items.map((item, idx) => {
           const Icon = item.icon;
           const active = idx === selectedIndex;
@@ -255,31 +255,23 @@ export const AiSlashCommandMenu: React.FC<{
                 e.preventDefault();
                 onSelect(item);
               }}
-              className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors cursor-pointer ${
+              className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer ${
                 active
-                  ? 'bg-[#F7F7F5] text-[#111111]'
-                  : 'bg-[#FFFFFF] text-[#6B6B68] hover:bg-[#F7F7F5]'
+                  ? 'bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]'
+                  : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]/60'
               }`}
             >
-              <Icon
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  active ? 'text-[#FF4F00]' : 'text-[#6B6B68]'
-                }`}
-              />
+              <Icon className="h-4 w-4 shrink-0 text-[var(--i2-text-secondary)]" />
               <div className="min-w-0 flex-1">
-                <div className="flex items-baseline gap-2.5">
-                  <span
-                    className={`font-mono text-[12px] font-semibold ${
-                      active ? 'text-[#FF4F00]' : 'text-[#111111]'
-                    }`}
-                  >
+                <div className="flex items-baseline gap-2">
+                  <span className="font-mono text-[12.5px] font-semibold text-[var(--i2-text)]">
                     {item.command}
                   </span>
-                  <span className="truncate text-[12.5px] font-medium text-[#111111]">
+                  <span className="truncate text-[12.5px] font-medium text-[var(--i2-text)]">
                     {isZh ? item.zhLabel : item.enLabel}
                   </span>
                 </div>
-                <p className="truncate text-[11.5px] text-[#6B6B68]">
+                <p className="truncate text-[11.5px] text-[var(--i2-text-tertiary)]">
                   {isZh ? item.zhDesc : item.enDesc}
                 </p>
               </div>
