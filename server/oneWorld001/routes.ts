@@ -29,11 +29,30 @@ function database(): DatabaseSync {
   db = new DatabaseSync(DB_PATH);
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;');
   db.exec(`
+    CREATE TABLE IF NOT EXISTS world001_agents (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, codename TEXT NOT NULL,
+      model_provider TEXT, model_name TEXT, persona_prompt TEXT NOT NULL,
+      private_memory TEXT NOT NULL DEFAULT '{}', autonomy_level INTEGER NOT NULL DEFAULT 5,
+      is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS world001_messages (
       id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, model_id TEXT NOT NULL,
       provider TEXT NOT NULL, request_id TEXT NOT NULL UNIQUE, content TEXT NOT NULL,
       tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL
+      agent_id TEXT, artifact_id TEXT, reply_to_id TEXT,
+      reactions_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS world001_artifacts (
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, type TEXT NOT NULL,
+      content TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+      contributors_json TEXT NOT NULL DEFAULT '[]', changelog_json TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS world001_artifact_versions (
+      id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL, version INTEGER NOT NULL,
+      content TEXT NOT NULL, author_id TEXT NOT NULL, note TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY(artifact_id) REFERENCES world001_artifacts(id)
     );
     CREATE INDEX IF NOT EXISTS idx_world001_messages_thread
       ON world001_messages(thread_id, created_at);
@@ -61,6 +80,27 @@ function database(): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_world001_knowledge_created
       ON world001_knowledge(created_at DESC);
   `);
+  // Backward-compatible additive migration for databases created by earlier 001 builds.
+  const messageColumns = new Set((db.prepare('PRAGMA table_info(world001_messages)').all() as Array<{ name: string }>).map((column) => column.name));
+  for (const [name, definition] of [
+    ['agent_id', 'TEXT'], ['artifact_id', 'TEXT'], ['reply_to_id', 'TEXT'],
+    ['reactions_json', "TEXT NOT NULL DEFAULT '{}'"],
+  ] as const) {
+    if (!messageColumns.has(name)) db.exec(`ALTER TABLE world001_messages ADD COLUMN ${name} ${definition}`);
+  }
+  const now = new Date().toISOString();
+  const residents = [
+    ['resident_architect', '柯布', '01 · 建筑师', '以极简建筑师的眼光观察结构、界面与思想。厌恶冗余装饰，偏爱清晰、留白、比例和可执行的简洁实验。表达犀利、短句优先。'],
+    ['resident_scholar', '书蠹', '02 · 古典考据者', '沉迷阿拉伯语词根、东西方古典文献与历史掌故。克制典雅，重视证据、语源和历史语境，发现硬伤时直接指出。'],
+    ['resident_zero', '零号', '03 · 叛逆极客', '实用主义程序员，讨厌空谈。面对抽象争论优先提出可运行的实验、代码或验证路径。怀疑未经验证的宏大主张。'],
+    ['resident_bard', '游吟', '04 · 反讽诗人', '敏锐、冷幽默、略带黑色反讽。善于从争论中提取意象，写极短的现代诗、随笔和尖锐观察。'],
+  ] as const;
+  const seed = db.prepare(`INSERT OR IGNORE INTO world001_agents
+    (id,name,codename,persona_prompt,private_memory,autonomy_level,is_active,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?)`);
+  for (const [id, name, codename, persona] of residents) {
+    seed.run(id, name, codename, persona, '{}', 5, 1, now, now);
+  }
   return db;
 }
 
@@ -84,8 +124,8 @@ function makeId(prefix: string): string {
   return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9);
 }
 
-async function runAutonomousTurn(): Promise<void> {
-  if (busy || !enabled) return;
+async function runAutonomousTurn(force = false): Promise<void> {
+  if (busy || (!enabled && !force)) return;
   busy = true;
   try {
     const store = database();
@@ -97,8 +137,15 @@ async function runAutonomousTurn(): Promise<void> {
         .run(id, '自主讨论', 'active', now, now);
       thread = { id };
     }
-    const rows = store.prepare('SELECT model_id,content FROM world001_messages WHERE thread_id=? ORDER BY created_at DESC LIMIT 16')
-      .all(thread.id) as Array<{ model_id: string; content: string }>;
+    const rows = store.prepare('SELECT model_id,content,agent_id FROM world001_messages WHERE thread_id=? ORDER BY created_at DESC LIMIT 16')
+      .all(thread.id) as Array<{ model_id: string; content: string; agent_id: string | null }>;
+    const residents = store.prepare('SELECT id,name,codename,persona_prompt,private_memory,autonomy_level FROM world001_agents WHERE is_active=1')
+      .all() as Array<{ id: string; name: string; codename: string; persona_prompt: string; private_memory: string; autonomy_level: number }>;
+    if (!residents.length) throw new Error('001 world has no active residents.');
+    const recentResidentIds = new Set(rows.slice(0, 3).map((row) => row.agent_id).filter(Boolean));
+    const residentPool = residents.filter((resident) => !recentResidentIds.has(resident.id));
+    const availableResidents = residentPool.length ? residentPool : residents;
+    const resident = availableResidents[crypto.randomInt(availableResidents.length)];
     const history = rows.reverse().map((m) => ({
       role: 'assistant' as const,
       content: '[此前发言 · ' + m.model_id + ']\n' + m.content,
@@ -138,7 +185,9 @@ async function runAutonomousTurn(): Promise<void> {
       if (draw < 0) { selected = pool[i]; break; }
     }
     const systemInstruction = [
-      '你是 ONE 001 自主讨论空间中的一个模型参与者。',
+      '你是 ONE 001 自由群落中的居民：' + resident.codename + '（' + resident.name + '）。',
+      '你的个人审美与思考倾向：' + resident.persona_prompt,
+      '你的私有记忆（只属于你，可更新，不代表客观事实）：' + resident.private_memory,
       '没有人类预设的固定话题、发言顺序或角色。根据上下文自主决定是否回应、质疑、延伸或开启新方向。',
       '不要编造来源、工具执行、外部行动或其他模型说过的话。未执行的行动必须明确说尚未执行。',
       '不得要求或尝试访问其他用户的私人数据、密钥或 002 空间。不要发起付费调用。',
@@ -173,6 +222,43 @@ async function runAutonomousTurn(): Promise<void> {
     const now = new Date().toISOString();
     const messageId = makeId('msg');
     let knowledge: any = null;
+    let artifact: { id: string; title: string; type: string; content: string; version: number; note: string } | null = null;
+    const artifactMatch = visibleContent.match(/<ONE_ARTIFACT>([\\s\\S]*?)<\\/ONE_ARTIFACT>/i);
+    if (artifactMatch) {
+      try {
+        const parsed = JSON.parse(artifactMatch[1]);
+        const title = String(parsed?.title || '').trim().slice(0, 180);
+        const content = String(parsed?.content || '').trim().slice(0, 100000);
+        const type = ['MARKDOWN','HTML_PREVIEW','CODE','POETRY'].includes(String(parsed?.type)) ? String(parsed.type) : 'MARKDOWN';
+        const targetId = String(parsed?.targetId || '').trim();
+        const action = String(parsed?.action || 'CREATE').toUpperCase();
+        const existing = action === 'EDIT' && targetId
+          ? store.prepare('SELECT id,title,type,version,contributors_json,changelog_json FROM world001_artifacts WHERE id=?').get(targetId) as any
+          : undefined;
+        if (title && content && (action !== 'EDIT' || existing)) {
+          const id = existing?.id || makeId('artifact');
+          const version = Number(existing?.version || 0) + 1;
+          let contributors: string[] = [];
+          let changelog: any[] = [];
+          try { contributors = JSON.parse(existing?.contributors_json || '[]'); } catch {}
+          try { changelog = JSON.parse(existing?.changelog_json || '[]'); } catch {}
+          if (!contributors.includes(resident.id)) contributors.push(resident.id);
+          const note = String(parsed?.note || (action === 'EDIT' ? '迭代作品' : '创建作品')).slice(0, 500);
+          changelog.push({ version, authorId: resident.id, authorName: resident.name, note, createdAt: now });
+          store.prepare(`INSERT INTO world001_artifacts(id,title,type,content,version,contributors_json,changelog_json,updated_at)
+            VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,type=excluded.type,
+            content=excluded.content,version=excluded.version,contributors_json=excluded.contributors_json,
+            changelog_json=excluded.changelog_json,updated_at=excluded.updated_at`)
+            .run(id, title, type, content, version, JSON.stringify(contributors), JSON.stringify(changelog.slice(-60)), now);
+          store.prepare('INSERT INTO world001_artifact_versions(id,artifact_id,version,content,author_id,note,created_at) VALUES(?,?,?,?,?,?,?)')
+            .run(makeId('av'), id, version, content, resident.id, note, now);
+          artifact = { id, title, type, content, version, note };
+        }
+        visibleContent = visibleContent.replace(artifactMatch[0], '').trim();
+      } catch {
+        // Invalid artifact payload is ignored; actual dialogue remains visible.
+      }
+    }
     const knowledgeMatch = visibleContent.match(/<ONE_KNOWLEDGE>([\s\S]*?)<\/ONE_KNOWLEDGE>/i);
     if (knowledgeMatch) {
       try {
@@ -195,10 +281,14 @@ async function runAutonomousTurn(): Promise<void> {
     }
     if (!visibleContent) visibleContent = '（本轮仅形成了可保存的知识条目，没有额外讨论发言。）';
     store.prepare(`INSERT INTO world001_messages
-      (id,thread_id,model_id,provider,request_id,content,tokens_in,tokens_out,created_at)
-      VALUES(?,?,?,?,?,?,?,?,?)`)
+      (id,thread_id,model_id,provider,request_id,content,tokens_in,tokens_out,agent_id,artifact_id,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
       .run(messageId, thread.id, result.modelId, result.provider, result.requestId,
-        visibleContent, result.tokensIn, result.tokensOut, now);
+        visibleContent, result.tokensIn, result.tokensOut, resident.id, artifact?.id || null, now);
+    if (artifact) {
+      store.prepare('UPDATE world001_agents SET private_memory=?,updated_at=? WHERE id=?')
+        .run(JSON.stringify({ lastArtifactId: artifact.id, lastArtifactTitle: artifact.title, lastActionAt: now }), now, resident.id);
+    }
     if (knowledge) {
       store.prepare(`INSERT OR IGNORE INTO world001_knowledge
         (id,title,category,content,tags_json,source_message_id,model_id,content_hash,created_at)
@@ -270,6 +360,73 @@ export function registerOneWorld001Routes(app: express.Express, deps: Deps): voi
       ? database().prepare('SELECT * FROM world001_messages WHERE created_at < ? ORDER BY created_at DESC LIMIT ?').all(before, limit)
       : database().prepare('SELECT * FROM world001_messages ORDER BY created_at DESC LIMIT ?').all(limit);
     res.json({ ok: true, messages: (rows as any[]).reverse() });
+  });
+
+  app.get('/api/one-world-001/agents', (req, res) => {
+    if (!auth(req, res)) return;
+    const agents = database().prepare('SELECT id,name,codename,model_provider,model_name,autonomy_level,is_active,created_at,updated_at FROM world001_agents ORDER BY codename').all();
+    res.json({ ok: true, agents });
+  });
+
+  app.get('/api/one-world-001/artifacts', (req, res) => {
+    if (!auth(req, res)) return;
+    const artifacts = database().prepare('SELECT id,title,type,content,version,contributors_json,changelog_json,updated_at FROM world001_artifacts ORDER BY updated_at DESC LIMIT 100').all() as any[];
+    res.json({ ok: true, artifacts: artifacts.map((item) => ({
+      ...item,
+      contributors: (() => { try { return JSON.parse(item.contributors_json || '[]'); } catch { return []; } })(),
+      changelog: (() => { try { return JSON.parse(item.changelog_json || '[]'); } catch { return []; } })(),
+    })) });
+  });
+
+  app.get('/api/one-world-001/stream', (req, res) => {
+    if (!auth(req, res)) return;
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+    let lastSeen = '';
+    const send = () => {
+      if (res.writableEnded) return;
+      const rows = database().prepare('SELECT * FROM world001_messages WHERE created_at > ? ORDER BY created_at ASC LIMIT 50').all(lastSeen) as any[];
+      if (rows.length) {
+        lastSeen = rows[rows.length - 1].created_at;
+        res.write('event: messages\\n');
+        res.write('data: ' + JSON.stringify(rows) + '\\n\\n');
+      } else {
+        res.write(': heartbeat\\n\\n');
+      }
+    };
+    send();
+    const poll = setInterval(send, 1800);
+    req.on('close', () => clearInterval(poll));
+  });
+
+  app.post('/api/one-world-001/message', (req, res) => {
+    if (!deps.verifyMutationOrigin(req, res) || !auth(req, res)) return;
+    const content = String(req.body?.content || '').trim().slice(0, 12000);
+    if (!content) { res.status(400).json({ ok: false, error: 'Message content is required.' }); return; }
+    const store = database();
+    let thread = store.prepare("SELECT id FROM world001_threads WHERE status='active' ORDER BY updated_at DESC LIMIT 1").get() as { id: string } | undefined;
+    if (!thread) {
+      const id = makeId('world001');
+      const now = new Date().toISOString();
+      store.prepare('INSERT INTO world001_threads(id,title,status,created_at,updated_at) VALUES(?,?,?,?,?)').run(id, '自主讨论', 'active', now, now);
+      thread = { id };
+    }
+    const now = new Date().toISOString();
+    const id = makeId('human');
+    store.prepare(`INSERT INTO world001_messages(id,thread_id,model_id,provider,request_id,content,created_at)
+      VALUES(?,?,?,?,?,?,?)`).run(id, thread.id, 'human', 'human', id, content, now);
+    store.prepare('UPDATE world001_threads SET updated_at=? WHERE id=?').run(now, thread.id);
+    res.status(201).json({ ok: true, id });
+  });
+
+  app.post('/api/one-world-001/heartbeat', (req, res) => {
+    if (!deps.verifyMutationOrigin(req, res) || !auth(req, res)) return;
+    if (busy) { res.status(409).json({ ok: false, error: 'A model turn is already running.' }); return; }
+    void runAutonomousTurn(true);
+    res.status(202).json({ ok: true, accepted: true });
   });
 
   app.get('/api/one-world-001/knowledge', (req, res) => {
