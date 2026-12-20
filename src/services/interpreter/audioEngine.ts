@@ -2078,9 +2078,26 @@ export class InterpreterAudioEngine {
         }
       }
       if (workletConnected) {
-        // Keep the failure visible; do not start a second graph over a connected worklet.
-        await this.waitForFirstCapturedFrame();
-        return;
+        // iOS Safari can accept an AudioWorklet graph yet fail to deliver process
+        // callbacks on some device/browser combinations. Do not treat graph
+        // construction as proof of microphone capture: fall back to the proven
+        // ScriptProcessor path if the first real PCM frame never arrives.
+        try {
+          await this.waitForFirstCapturedFrame(1800);
+          return;
+        } catch {
+          try {
+            worklet.port.onmessage = null;
+            worklet.disconnect();
+          } catch {}
+          if (this.captureNode === worklet) this.captureNode = null;
+          try { dspOut.disconnect(worklet); } catch {}
+          if (this.workletBlobUrl) {
+            try { URL.revokeObjectURL(this.workletBlobUrl); } catch {}
+            this.workletBlobUrl = null;
+          }
+          // Continue below and attach ScriptProcessor to the same live mic stream.
+        }
       }
     }
 
