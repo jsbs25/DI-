@@ -41,7 +41,7 @@ jobs:
         run: npx tsx scripts/test-interpreter-semantic-stitch.ts
 
       - name: Existing live translation regression
-        run: npx tsx server/interpreter/evaluation/liveLatency.test.ts
+        run: npx tsx server/interpreter/liveLatency.test.ts
 
       - name: Full TypeScript check
         run: npm run lint
