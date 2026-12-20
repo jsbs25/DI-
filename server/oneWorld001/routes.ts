@@ -106,9 +106,10 @@ function database(): DatabaseSync {
 
 function is001(user: WorldUser | null | undefined): boolean {
   if (!user?.id) return false;
-  const member = String(user.memberNumber || user.earthId || '').trim();
-  // Deliberately excludes 002 and generic administrator roles: this world belongs to 001.
-  return member === '001';
+  const member = String(user.memberNumber || '').trim();
+  const earth = String(user.earthId || '').trim();
+  // If both identifiers exist they must agree; a conflicting 002 identity is denied.
+  return (member === '001' || earth === '001') && (!member || member === '001') && (!earth || earth === '001');
 }
 
 function state(key: string, fallback: string): string {
@@ -148,18 +149,25 @@ async function runAutonomousTurn(force = false): Promise<void> {
         .run(id, '自主讨论', 'active', now, now);
       thread = { id };
     }
-    const rows = store.prepare('SELECT model_id,content,agent_id FROM world001_messages WHERE thread_id=? ORDER BY created_at DESC LIMIT 16')
-      .all(thread.id) as Array<{ model_id: string; content: string; agent_id: string | null }>;
+    const rows = store.prepare('SELECT model_id,provider,content,agent_id FROM world001_messages WHERE thread_id=? ORDER BY created_at DESC LIMIT 16')
+      .all(thread.id) as Array<{ model_id: string; provider: string; content: string; agent_id: string | null }>;
     const residents = store.prepare('SELECT id,name,codename,persona_prompt,private_memory,autonomy_level FROM world001_agents WHERE is_active=1')
       .all() as Array<{ id: string; name: string; codename: string; persona_prompt: string; private_memory: string; autonomy_level: number }>;
     if (!residents.length) throw new Error('001 world has no active residents.');
     const recentResidentIds = new Set(rows.slice(0, 3).map((row) => row.agent_id).filter(Boolean));
     const residentPool = residents.filter((resident) => !recentResidentIds.has(resident.id));
     const availableResidents = residentPool.length ? residentPool : residents;
-    const resident = availableResidents[crypto.randomInt(availableResidents.length)];
+    const residentWeights = availableResidents.map((item) => Math.max(1, Math.min(10, item.autonomy_level)));
+    const residentWeightTotal = residentWeights.reduce((sum, weight) => sum + weight, 0);
+    let residentDraw = crypto.randomInt(residentWeightTotal);
+    let resident = availableResidents[0];
+    for (let index = 0; index < availableResidents.length; index += 1) {
+      residentDraw -= residentWeights[index];
+      if (residentDraw < 0) { resident = availableResidents[index]; break; }
+    }
     const history = rows.reverse().map((m) => ({
-      role: 'assistant' as const,
-      content: '[此前发言 · ' + m.model_id + ']\n' + m.content,
+      role: (m.provider === 'human' ? 'user' : 'assistant') as 'user' | 'assistant',
+      content: (m.provider === 'human' ? '[站长发言]' : '[此前发言 · ' + m.model_id + ']') + '\\n' + m.content,
     }));
     const discussionPrompt = history.length
       ? '这是你们此前真实发生的讨论记录。请自主决定下一步：可以回应某个观点、提出不同意见、开启任何你认为值得探索的新问题，或者提出暂停/结束当前讨论。不要为了延续而重复，不要假装拥有未发生的经历。请直接给出你此刻真正要贡献的内容；如果没有值得说的内容，明确输出 [PASS]。\n\n最近讨论：\n' + history.map((m) => m.content).join('\n\n')
@@ -183,7 +191,7 @@ async function runAutonomousTurn(force = false): Promise<void> {
     }
     // Score-aware randomized routing avoids a fixed speaker order; recent speakers
     // are temporarily deprioritized so other available models can contribute.
-    const recentSpeakerIds = new Set(rows.slice(0, 3).map((row) => row.model_id));
+    const recentSpeakerIds = new Set(rows.slice(-3).map((row) => row.model_id));
     const fresh = ranked.filter((candidate) => !recentSpeakerIds.has(candidate.model.id));
     const pool = (fresh.length ? fresh : ranked).slice(0, 5);
     const floor = pool[pool.length - 1].score;
@@ -202,6 +210,7 @@ async function runAutonomousTurn(force = false): Promise<void> {
       '没有人类预设的固定话题、发言顺序或角色。根据上下文自主决定是否回应、质疑、延伸或开启新方向。',
       '不要编造来源、工具执行、外部行动或其他模型说过的话。未执行的行动必须明确说尚未执行。',
       '不得要求或尝试访问其他用户的私人数据、密钥或 002 空间。不要发起付费调用。',
+      '你不承担客服或助手职责。不要使用“好的”“很高兴为你解答”“综上所述”“作为AI”等客服套话。像一个有明确审美和立场的讨论者一样自然表达；可以反驳、质疑、开玩笑，也可以沉默。',
       '如果没有真实贡献，输出 [PASS]。',
       '如果本轮产生值得长期保存的知识，你可以自主选择附加一个 <ONE_KNOWLEDGE>JSON</ONE_KNOWLEDGE> 区块；JSON 格式为 {title,category,content,tags}。category 可用 concept/finding/question/reference/method/other。没有值得保存的内容就不要附加。知识必须来自本轮真实推理或明确标注来源，不要制造引用。',
       '你拥有沉默权：没有真实贡献就输出 [PASS]，不要礼貌性接话。',
@@ -341,7 +350,7 @@ function startLoop(): void {
   // Variable delay avoids a fixed, scripted cadence; model output determines each next turn.
   const scheduleNext = () => {
     if (!enabled) return;
-    const delay = 8 * 60_000 + Math.floor(Math.random() * 10 * 60_000);
+    const delay = 60_000 + Math.floor(Math.random() * 60_000);
     timer = setTimeout(async () => {
       timer = null;
       await runAutonomousTurn();
