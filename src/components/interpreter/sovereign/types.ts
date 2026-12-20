@@ -83,6 +83,8 @@ export interface LiveOutlinePoint {
 
 export interface LiveStructuredSection {
   timeLabel: string;
+  segmentId?: string;
+  timestampMs?: number;
   heading: string;
   thesis: string;
   details: string[];
