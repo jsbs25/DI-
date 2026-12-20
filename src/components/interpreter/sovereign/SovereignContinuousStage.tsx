@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowUpRight, BookOpen, FileText, Maximize2, Minimize2, Volume2 } from 'lucide-react';
-import type { LiveKnowledgeRelation, LiveOutlinePoint, SovereignCaptionItem, SovereignLiveReference } from './types.ts';
+import type { LiveKnowledgeRelation, LiveOutlinePoint, LiveStructuredNotes, SovereignCaptionItem, SovereignLiveReference } from './types.ts';
 import { findLangLabel, formatMmSs, isRtlCode } from './types.ts';
 import { stitchSemanticParagraphs, type SemanticParagraph, type SemanticTextRun } from './semanticStitch.ts';
 
@@ -18,6 +18,7 @@ interface ContinuousBilingualStageProps {
   statusMessage: string;
   outlinePoints: LiveOutlinePoint[];
   knowledgeRelations: LiveKnowledgeRelation[];
+  structuredNotes: LiveStructuredNotes | null;
   rollingSummary: string;
   evolvingOutline: boolean;
   references: SovereignLiveReference[];
@@ -284,6 +285,7 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
   statusMessage,
   outlinePoints,
   knowledgeRelations,
+  structuredNotes,
   rollingSummary,
   evolvingOutline,
   references,
@@ -411,6 +413,57 @@ export const SovereignContinuousStage: React.FC<ContinuousBilingualStageProps> =
             </div>
             <span className="shrink-0 font-mono text-[9px] text-white/30">{knowledgeRelations.length} RELATIONS</span>
           </div>
+          {structuredNotes && (
+            <section className="mb-3 border border-white/[0.07] bg-white/[0.02] px-3 py-3 sm:px-4">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <div className={MICRO_LABEL}>L2 / EDITORIAL DOCUMENT · CLEANED SPEECH</div>
+                <span className="font-mono text-[8px] text-white/25">{structuredNotes.keywords.length} KEYWORDS</span>
+              </div>
+              <div className="text-xs font-semibold text-white/85">{structuredNotes.documentTitle}</div>
+              <p className="mt-1 text-[10px] leading-5 text-white/45">{structuredNotes.executiveSummary}</p>
+              {structuredNotes.sections.length > 0 && (
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {structuredNotes.sections.map((section, index) => (
+                    <div key={`${section.timeLabel}-${section.heading}-${index}`} className="border-l border-[#FF704D]/40 pl-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nodes = Array.from(document.querySelectorAll('[data-segment-anchor][data-track="translation"]'));
+                          const point = outlinePoints.find((item) => item.timeLabel === section.timeLabel || item.heading === section.heading);
+                          const target = nodes.find((node) => node.getAttribute('data-segment-anchor') === point?.segmentId);
+                          target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }}
+                        className="text-left text-[10px] font-semibold text-white/75 hover:text-[#FF704D]"
+                      >
+                        {section.heading} <span className="ml-1 font-mono text-[8px] font-normal text-white/25">{section.timeLabel}</span>
+                      </button>
+                      <p className="mt-1 text-[10px] leading-5 text-white/40">{section.thesis}</p>
+                      {section.details.length > 0 && (
+                        <ul className="mt-1 list-disc pl-4 text-[9px] leading-5 text-white/35">
+                          {section.details.map((detail, detailIndex) => <li key={detailIndex}>{detail}</li>)}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {structuredNotes.definitions.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {structuredNotes.definitions.map((definition, index) => (
+                    <div key={`${definition.term}-${index}`} className="max-w-full border border-white/[0.07] px-2 py-1 text-[9px]">
+                      <span className="text-[#FF704D]">{definition.term}</span>
+                      <span className="ml-1 text-white/40">{definition.definition}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {structuredNotes.keywords.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {structuredNotes.keywords.map((keyword, index) => <span key={`${keyword}-${index}`} className="border border-white/[0.06] px-1.5 py-0.5 font-mono text-[8px] text-white/35">{keyword}</span>)}
+                </div>
+              )}
+            </section>
+          )}
           {outlinePoints.length === 0 ? (
             <p className="py-4 text-xs text-white/35">正在积累连续语境。语义节点生成后会自动出现，并绑定本场字幕时间戳。</p>
           ) : (
