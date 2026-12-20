@@ -213,7 +213,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [world001Loading, setWorld001Loading] = useState(false);
   const [world001TurnsToday, setWorld001TurnsToday] = useState(0);
   const [world001Pane, setWorld001Pane] = useState<'dialogue' | 'artifacts' | 'residents' | 'knowledge'>('dialogue');
-  const [world001Artifacts, setWorld001Artifacts] = useState<Array<{ id: string; title: string; type: string; content: string; version: number; contributors: string[]; changelog: Array<{ version: number; authorName: string; note: string; createdAt: string }> }>>([]);
+  const [world001Artifacts, setWorld001Artifacts] = useState<Array<{ id: string; title: string; type: string; content: string; version: number; contributors: string[]; changelog: Array<{ version: number; authorName: string; note: string; createdAt: string }>; updated_at: string }>>([]);
   const [world001Agents, setWorld001Agents] = useState<Array<{ id: string; name: string; codename: string; autonomy_level: number; is_active: number }>>([]);
   const [world001Draft, setWorld001Draft] = useState('');
   const [world001Knowledge, setWorld001Knowledge] = useState<Array<{
@@ -400,7 +400,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         if (statusRes.ok && status?.ok) {
           setWorld001Enabled(Boolean(status.enabled));
           setWorld001TurnsToday(Number(status.turnsToday) || 0);
-          setWorld001DailyCap(Number(status.dailyTurnCap) || 80);
           setWorld001Error(status.lastError || null);
         }
         if (messagesRes.ok && messages?.ok && Array.isArray(messages.messages)) {
@@ -1442,7 +1441,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   );
 
   if (world001Open && memberNumber === '001') {
-    const activeArtifact = world001Artifacts[0];
     const mobileTab = (pane: typeof world001Pane, label: string) => (
       <button type="button" onClick={() => setWorld001Pane(pane)}
         className={`border-b-2 px-3 py-2 text-[11px] transition-colors ${world001Pane === pane ? 'border-[#D93829] text-[var(--nh-ink)]' : 'border-transparent text-[var(--nh-ink-muted)]'}`}>
