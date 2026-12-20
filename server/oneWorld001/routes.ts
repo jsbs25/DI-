@@ -51,6 +51,13 @@ function database(): DatabaseSync {
       content_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL,
       FOREIGN KEY(source_message_id) REFERENCES world001_messages(id)
     );
+    CREATE TABLE IF NOT EXISTS world001_runs (
+      id TEXT PRIMARY KEY, model_id TEXT NOT NULL, request_id TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL, tokens_in INTEGER NOT NULL DEFAULT 0,
+      tokens_out INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_world001_runs_created
+      ON world001_runs(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_world001_knowledge_created
       ON world001_knowledge(created_at DESC);
   `);
@@ -84,7 +91,7 @@ async function runAutonomousTurn(): Promise<void> {
     const store = database();
     const utcDayStart = new Date();
     utcDayStart.setUTCHours(0, 0, 0, 0);
-    const turnsToday = (store.prepare('SELECT COUNT(*) AS n FROM world001_messages WHERE created_at >= ?')
+    const turnsToday = (store.prepare('SELECT COUNT(*) AS n FROM world001_runs WHERE created_at >= ?')
       .get(utcDayStart.toISOString()) as { n: number }).n;
     // A hard free-tier safety ceiling, not a discussion quota or topic limit.
     if (turnsToday >= 80) {
@@ -147,7 +154,12 @@ async function runAutonomousTurn(): Promise<void> {
       '如果没有真实贡献，输出 [PASS]。',
       '如果本轮产生值得长期保存的知识，你可以自主选择附加一个 <ONE_KNOWLEDGE>JSON</ONE_KNOWLEDGE> 区块；JSON 格式为 {title,category,content,tags}。category 可用 concept/finding/question/reference/method/other。没有值得保存的内容就不要附加。知识必须来自本轮真实推理或明确标注来源，不要制造引用。'
     ].join('\n');
+    const invocationId = makeId('call');
+    const invocationAt = new Date().toISOString();
+    store.prepare('INSERT INTO world001_runs(id,model_id,request_id,status,created_at) VALUES(?,?,?,?,?)')
+      .run(invocationId, selected.model.id, invocationId, 'started', invocationAt);
     const result = await runtime.gate.invokeWithFailover([selected.model.id], {
+      requestId: invocationId,
       callerUserId: 'one-world-001-autonomous',
       callerRole: 'user',
       domain: 'research',
@@ -157,6 +169,9 @@ async function runAutonomousTurn(): Promise<void> {
       maxTokens: 1200,
       timeoutMs: 45000,
     });
+    store.prepare('UPDATE world001_runs SET status=?,tokens_in=?,tokens_out=? WHERE id=?')
+      .run(result.ok ? (result.content.trim().startsWith('[PASS]') ? 'pass' : 'success') : 'error',
+        result.tokensIn || 0, result.tokensOut || 0, invocationId);
     if (!result.ok || !result.content.trim()) {
       lastError = result.errorMessage || 'No successful model response.';
       return;
