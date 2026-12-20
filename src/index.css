@@ -3578,3 +3578,105 @@ html.dark .one-ceramic-home {
 .one-ceramic-home .ceramic-crosshair-tr { top: 4px; right: 6px; }
 .one-ceramic-home .ceramic-crosshair-bl { bottom: 4px; left: 6px; }
 .one-ceramic-home .ceramic-crosshair-br { bottom: 4px; right: 6px; }
+
+/* ==========================================================================
+   ONE Visual System 2026-12-21 — layout-preserving polish layer.
+   Method: ui-ux-pro-max (flat, no gradient/glow, 150-200ms, 44px touch,
+   contrast 4.5:1) + Apple HIG (simplicity: every element earns its place,
+   typography hierarchy, dark-mode parity) + anti-ui-slop subtraction.
+   References: Apple order/whitespace, Linear hairlines + single accent,
+   ChatGPT calm conversation surface. No layout, order, or function change.
+   ========================================================================== */
+:root {
+  --one-v-accent: #ff4d1c;
+  --one-v-ink: #141517;
+  --one-v-muted: #5b6068;
+  --one-v-hairline: rgba(20, 21, 23, 0.10);
+  --one-v-hairline-strong: rgba(20, 21, 23, 0.20);
+  --one-v-surface: #ffffff;
+  --one-v-radius-sm: 8px;
+  --one-v-radius-md: 12px;
+  --one-v-radius-lg: 16px;
+  --one-v-shadow: 0 1px 2px rgba(20, 21, 23, 0.05), 0 8px 24px rgba(20, 21, 23, 0.06);
+  --one-v-dur: 170ms;
+  --one-v-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --one-v-focus: 0 0 0 3px rgba(255, 77, 28, 0.35);
+}
+html.dark {
+  --one-v-ink: #f2f3f5;
+  --one-v-muted: #9aa0a8;
+  --one-v-hairline: rgba(255, 255, 255, 0.10);
+  --one-v-hairline-strong: rgba(255, 255, 255, 0.20);
+  --one-v-surface: #16181c;
+  --one-v-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+/* Typography: readable floor, calm hierarchy (HIG typography) */
+body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+::selection { background: rgba(255, 77, 28, 0.22); }
+/* Real press feedback, no instant state change (ui-ux-pro-max touch) */
+button, [role="button"], a { transition: background-color var(--one-v-dur) var(--one-v-ease), color var(--one-v-dur) var(--one-v-ease), border-color var(--one-v-dur) var(--one-v-ease), opacity var(--one-v-dur) var(--one-v-ease), transform 120ms var(--one-v-ease); }
+button:active, [role="button"]:active { transform: scale(0.98); }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; box-shadow: var(--one-v-focus); }
+/* Inputs: quiet surface, hairline, clear focus (ChatGPT calm) */
+input, textarea, select { border-radius: var(--one-v-radius-md); }
+input::placeholder, textarea::placeholder { color: var(--one-v-muted); opacity: 0.75; }
+/* Arabic / RTL reading comfort */
+[dir="rtl"] { line-height: 1.9; }
+[lang="ar"], .font-arabic { line-height: 1.9; letter-spacing: 0; }
+/* Reduced motion respect */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+/* Type floor: nothing below 12px (HIG minimum legibility) */
+.text-\[8px\], .text-\[9px\], .text-\[10px\], .text-\[11px\] { font-size: 12px !important; line-height: 1.45 !important; }
+/* De-gold remap: black-gold observatory tokens -> industrial signal-orange,
+   with real light/dark parity (was :root,html.dark same black-gold values). */
+:root {
+  --nh-canvas:#ecece8; --nh-surface:#ffffff; --nh-surface-muted:#f5f5f2; --nh-surface-subtle:#e7e7e2;
+  --nh-ink:#141517; --nh-ink-muted:#5b6068; --nh-ink-subtle:#636770;
+  --nh-border:rgba(20,21,23,.10); --nh-border-strong:rgba(20,21,23,.20); --nh-grid-line:rgba(20,21,23,.05);
+  --nh-signal:#ff4d1c; --nh-signal-hover:#e63e12; --nh-signal-strong:#c23a14; --nh-signal-text:#c23a14;
+  --nh-signal-soft:rgba(255,77,28,.08); --nh-signal-border:rgba(255,77,28,.35); --nh-live:#d92d20;
+  --color-one-bg:#ecece8; --color-one-surface:#ffffff; --color-one-surface-soft:#f5f5f2; --color-one-surface-elevated:#ffffff;
+  --color-one-text:#141517; --color-one-text-muted:#5b6068; --color-one-text-dim:#636770;
+  --color-one-accent:#ff4d1c; --color-one-accent-soft:rgba(255,77,28,.08); --color-one-gold:#5b6068; --color-one-gold-soft:rgba(20,21,23,.06);
+  --color-one-border:rgba(20,21,23,.10); --color-one-border-strong:rgba(20,21,23,.20);
+  --i2-bg:#ecece8; --i2-bg-secondary:#f5f5f2; --i2-bg-tertiary:#e7e7e2; --i2-surface:#ffffff; --i2-surface-elevated:#ffffff;
+  --i2-surface-sunken:#e7e7e2; --i2-surface-grouped:#f5f5f2; --i2-text:#141517; --i2-text-secondary:#5b6068; --i2-text-tertiary:#636770;
+  --i2-brand:#141517; --i2-brand-hover:#000000; --i2-brand-soft:rgba(20,21,23,.06); --i2-seal:#ff4d1c; --i2-seal-soft:rgba(255,77,28,.08);
+  --i2-border:rgba(20,21,23,.10); --i2-border-strong:rgba(20,21,23,.20); --i2-separator:rgba(20,21,23,.08);
+  --i2-fill:rgba(20,21,23,.06); --i2-fill-secondary:#f5f5f2; --i2-fill-tertiary:#e7e7e2;
+  --i2-glass-bg:rgba(255,255,255,.88); --i2-glass-bg-strong:rgba(255,255,255,.95); --i2-glass-border:rgba(20,21,23,.10);
+  --cer-bg:#ecece8; --cer-surface:#f5f5f2; --cer-surface-elev:#ffffff; --cer-ink:#141517; --cer-muted:#636770; --cer-accent:#ff4d1c;
+  --cer-border:rgba(20,21,23,.10); --cer-border-strong:rgba(20,21,23,.24);
+  --qi-bg:#ecece8; --qi-canvas:#ecece8; --qi-surface:#ffffff; --qi-surface-warm:#f5f5f2; --qi-surface-hover:#e7e7e2;
+  --qi-ink:#141517; --qi-ink-secondary:#5b6068; --qi-ink-tertiary:#636770; --qi-ink-subtle:#636770;
+  --qi-border:rgba(20,21,23,.10); --qi-border-strong:rgba(20,21,23,.20); --qi-accent:#ff4d1c; --qi-accent-hover:#e63e12;
+  --qi-accent-soft:rgba(255,77,28,.08); --qi-bronze:#5b6068; --qi-bronze-hover:#141517; --qi-bronze-soft:rgba(20,21,23,.06);
+}
+html.dark {
+  --nh-canvas:#0b0c0e; --nh-surface:#121417; --nh-surface-muted:#181b1f; --nh-surface-subtle:#1f2227;
+  --nh-ink:#f2f3f5; --nh-ink-muted:#9aa0a8; --nh-ink-subtle:#8a8f98;
+  --nh-border:rgba(255,255,255,.10); --nh-border-strong:rgba(255,255,255,.20); --nh-grid-line:rgba(255,255,255,.04);
+  --nh-signal:#ff4d1c; --nh-signal-hover:#ff6a3d; --nh-signal-strong:#ff6a3d; --nh-signal-text:#ff6a3d;
+  --nh-signal-soft:rgba(255,77,28,.12); --nh-signal-border:rgba(255,77,28,.40); --nh-live:#ff5a4d;
+  --color-one-bg:#0b0c0e; --color-one-surface:#121417; --color-one-surface-soft:#181b1f; --color-one-surface-elevated:#1f2227;
+  --color-one-text:#f2f3f5; --color-one-text-muted:#9aa0a8; --color-one-text-dim:#8a8f98;
+  --color-one-accent:#ff4d1c; --color-one-accent-soft:rgba(255,77,28,.12); --color-one-gold:#9aa0a8; --color-one-gold-soft:rgba(255,255,255,.06);
+  --color-one-border:rgba(255,255,255,.10); --color-one-border-strong:rgba(255,255,255,.20);
+  --i2-bg:#0b0c0e; --i2-bg-secondary:#121417; --i2-bg-tertiary:#181b1f; --i2-surface:#121417; --i2-surface-elevated:#181b1f;
+  --i2-surface-sunken:#08090b; --i2-surface-grouped:#121417; --i2-text:#f2f3f5; --i2-text-secondary:#9aa0a8; --i2-text-tertiary:#8a8f98;
+  --i2-brand:#f2f3f5; --i2-brand-hover:#ffffff; --i2-brand-soft:rgba(255,255,255,.08); --i2-seal:#ff4d1c; --i2-seal-soft:rgba(255,77,28,.12);
+  --i2-border:rgba(255,255,255,.10); --i2-border-strong:rgba(255,255,255,.20); --i2-separator:rgba(255,255,255,.08);
+  --i2-fill:rgba(255,255,255,.08); --i2-fill-secondary:#181b1f; --i2-fill-tertiary:#1f2227;
+  --i2-glass-bg:rgba(18,20,23,.88); --i2-glass-bg-strong:rgba(18,20,23,.95); --i2-glass-border:rgba(255,255,255,.10);
+  --cer-bg:#0b0c0e; --cer-surface:#121417; --cer-surface-elev:#181b1f; --cer-ink:#f2f3f5; --cer-muted:#8a8f98; --cer-accent:#ff4d1c;
+  --cer-border:rgba(255,255,255,.10); --cer-border-strong:rgba(255,255,255,.22);
+  --qi-bg:#0b0c0e; --qi-canvas:#0b0c0e; --qi-surface:#121417; --qi-surface-warm:#181b1f; --qi-surface-hover:#1f2227;
+  --qi-ink:#f2f3f5; --qi-ink-secondary:#9aa0a8; --qi-ink-tertiary:#8a8f98; --qi-ink-subtle:#8a8f98;
+  --qi-border:rgba(255,255,255,.10); --qi-border-strong:rgba(255,255,255,.20); --qi-accent:#ff4d1c; --qi-accent-hover:#ff6a3d;
+  --qi-accent-soft:rgba(255,77,28,.12); --qi-bronze:#9aa0a8; --qi-bronze-hover:#f2f3f5; --qi-bronze-soft:rgba(255,255,255,.06);
+}
+/* Kill gold glow/grid decoration, keep plain surface */
+.nh-grid-surface { background-image: none !important; }
+.obs-canvas, .obs-card, .obs-slot { background-image: none !important; background-color: var(--nh-surface) !important; border-color: var(--nh-border) !important; }
