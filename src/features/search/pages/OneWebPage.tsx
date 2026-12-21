@@ -226,7 +226,6 @@ export function OneWebPage({ lang, onNavigateTab }: OneWebPageProps) {
 
   return (
     <div className="one-search one-browser-studio" dir={isAr ? 'rtl' : undefined} aria-busy={loading}>
-      <style>{''}</style>
       <header className="ob-header">
         <div className="ob-brand">
           <div className="ob-brand-mark" aria-hidden="true"><Globe2 size={19} strokeWidth={1.7} /></div>
