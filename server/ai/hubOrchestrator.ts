@@ -262,7 +262,7 @@ export async function handleAIHubStream(
       turnAbort.abort();
     }
   };
-  req.on('close', onClientClose);
+  // NOTE: do not listen to req 'close' — it fires as soon as the request body is fully read, aborting every turn and yielding an empty stream. res 'close' is the real client-disconnect signal.
   res.on('close', onClientClose);
 
   const subjectKey = ctx?.subjectKey || (body.profileKey ? `profile:${body.profileKey}` : 'guest');
@@ -1472,7 +1472,6 @@ export async function handleAIHubStream(
     }
     if (!res.writableEnded) res.end();
   } finally {
-    req.off('close', onClientClose);
     res.off('close', onClientClose);
   }
 }
