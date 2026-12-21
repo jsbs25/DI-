@@ -276,30 +276,6 @@ function hasAudiblePcmBuffer(buf: Buffer, peakThreshold = 48): boolean {
   return false;
 }
 
-/**
- * Computes actual normalized RMS [0, 1] and peak amplitude on Int16 PCM16 LE buffer
- * so V3 adaptive audio telemetry never relies on fabricated constant RMS values.
- */
-function measurePcm16Signal(buf: Buffer, peakThreshold = 48): { audible: boolean; rms: number } {
-  const len = buf.length - (buf.length % 2);
-  if (len <= 0) return { audible: false, rms: 0 };
-  let sumSq = 0;
-  let count = 0;
-  let peak = 0;
-  for (let i = 0; i < len; i += 4) {
-    const sample = buf.readInt16LE(i);
-    const abs = sample < 0 ? -sample : sample;
-    if (abs > peak) peak = abs;
-    const norm = sample / 32768;
-    sumSq += norm * norm;
-    count += 1;
-  }
-  return {
-    audible: peak > peakThreshold,
-    rms: count > 0 ? Math.sqrt(sumSq / count) : 0,
-  };
-}
-
 function cleanLiveTranscriptDelta(raw: string): string {
   return raw.replace(NOISE_TOKEN_RE, '').replace(/\u0000/g, '');
 }
@@ -916,6 +892,8 @@ export function attachInterpreterWs(
       ch.suppressedTurnAt = 0;
       cancelLiveRefine(ch);
       releaseActiveTurn(ch.channel);
+      cancelLiveRefine(ch);
+      releaseActiveTurn(ch.channel);
     };
 
     const finalizeChannelSegment = (
@@ -1055,9 +1033,6 @@ export function attachInterpreterWs(
       ch.firstOutputAudioEmitted = false;
       ch.firstVisibleTranslatedTextEmitted = false;
       ch.suppressedTurn = false;
-      ch.suppressedTurnAt = 0;
-      cancelLiveRefine(ch);
-      releaseActiveTurn(ch.channel);
     };
 
     /**
@@ -1214,10 +1189,6 @@ export function attachInterpreterWs(
         ch.fallbackFlushTimer = null;
       }
       invalidateFallbackPreview(ch);
-      cancelLiveRefine(ch);
-      releaseActiveTurn(ch.channel);
-      ch.pendingAudioQueue.length = 0;
-      ch.voiceBuf = Buffer.alloc(0);
       if (drainMs > 0 && ch.outputBuffer.trim()) {
         await new Promise((r) => setTimeout(r, Math.min(drainMs, 650)));
       }
@@ -1250,8 +1221,7 @@ export function attachInterpreterWs(
       ch.lastAudioAt = audioReceivedAt;
       ch.audioBytesReceived += byteLen;
       const pcmBuf = Buffer.from(audioB64, 'base64');
-      const pcmSignal = measurePcm16Signal(pcmBuf, 48);
-      if (ch.activeTurnFirstAudioAt === 0 && pcmSignal.audible) {
+      if (ch.activeTurnFirstAudioAt === 0 && hasAudiblePcmBuffer(pcmBuf, 48)) {
         ch.activeTurnFirstAudioAt = audioReceivedAt;
       }
       // 声纹识别：只认 16kHz 音频（24kHz 上行不参与）
@@ -1272,12 +1242,13 @@ export function attachInterpreterWs(
       // V3 adaptive queue & speech-onset telemetry (runs in both shadow and v3 modes)
       if (v3Engine && v3Mode !== 'legacy') {
         v3AudioSeq += 1;
+        const audible = hasAudiblePcmBuffer(pcmBuf, 48);
         v3Engine.ingestAudioFrame({
           channel: ch.channel,
           pcm16: pcmBuf,
           sampleRate: rate,
           seq: v3AudioSeq,
-          rms: pcmSignal.rms,
+          rms: audible ? 0.04 : 0.002,
           nowMs: audioReceivedAt,
         });
       }
@@ -1920,15 +1891,10 @@ export function attachInterpreterWs(
           ch.providerLabel = `ONE Live Pipeline (${result.asrProvider})`;
           ch.modelId = result.asrProvider;
           ch.rateUsdPerMin = 0;
-          // 握手期间缓冲的开场音频喂给新链路（严格过滤 >1200ms 过期帧，防弱网滞后雪崩）。
+          // 握手期间缓冲的开场音频喂给新链路，不丢首字。
           if (ch.pendingAudioQueue.length > 0) {
-            const flushNow = Date.now();
             const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
             for (const q of queued) {
-              if (flushNow - q.capturedAtMs > 1200) {
-                ch.pendingDropped += 1;
-                continue;
-              }
               const buf = Buffer.from(q.data, 'base64');
               const samples = new Int16Array(
                 buf.buffer.slice(buf.byteOffset, buf.byteOffset + (buf.length - (buf.length % 2))),
@@ -2088,9 +2054,6 @@ export function attachInterpreterWs(
             callbacks: {
               onopen: () => {
                 if (ch.closing || channelEpoch[dir] !== myEpoch) return;
-                ch.lastServerMessageAt = Date.now();
-                ch.reconnecting = false;
-                ch.sendErrorCount = 0;
                 const connectMs = Date.now() - connectStart;
                 safeSend(ws, {
                   type: 'session.created',
@@ -2108,7 +2071,6 @@ export function attachInterpreterWs(
               },
               onmessage: (message: LiveServerMessage) => {
                 if (ch.closing || channelEpoch[dir] !== myEpoch) return;
-                ch.lastServerMessageAt = Date.now();
                 const sc: any = message.serverContent;
                 if (!sc) return;
 
@@ -2146,20 +2108,18 @@ export function attachInterpreterWs(
 
                   if (ch.fallbackFlushTimer) clearTimeout(ch.fallbackFlushTimer);
                   ch.fallbackFlushTimer = setTimeout(() => {
-                    ch.fallbackFlushTimer = null;
-                    if (socketClosed || ch.closing || channelEpoch[dir] !== myEpoch) return;
                     invalidateFallbackPreview(ch);
-                    cancelLiveRefine(ch);
-                    releaseActiveTurn(ch.channel);
+      cancelLiveRefine(ch);
+      releaseActiveTurn(ch.channel);
                     const phrase = ch.inputBuffer.trim();
-                    if (!phrase) return;
+                    if (!phrase || ch.closing) return;
                     void (async () => {
                       const tr = await translateTextUniversal({
                         text: phrase,
                         sourceLanguage: ch.sourceLanguage,
                         targetLanguage: ch.targetLanguage,
                       });
-                      if (!tr.ok || !tr.translatedText || socketClosed || ch.closing || channelEpoch[dir] !== myEpoch) return;
+                      if (!tr.ok || !tr.translatedText || ch.closing) return;
                       ch.sourceLanguage = tr.detectedSourceLanguage || ch.sourceLanguage;
                       ch.outputBuffer = tr.translatedText;
                       safeSend(ws, {
@@ -2219,13 +2179,8 @@ export function attachInterpreterWs(
           ch.liveSession = liveSess;
           ch.ready = true;
           if (ch.pendingAudioQueue.length > 0) {
-            const flushNow = Date.now();
             const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
             for (const q of queued) {
-              if (flushNow - q.capturedAtMs > 1200) {
-                ch.pendingDropped += 1;
-                continue;
-              }
               try {
                 liveSess.sendRealtimeInput({
                   audio: { data: q.data, mimeType: `audio/pcm;rate=${q.rate}` },

@@ -255,14 +255,17 @@ export async function handleAIHubStream(
     return;
   }
 
-  // Full lifecycle client-abort propagation (zero zombie token burn on Stop)
+  // Full lifecycle client-abort propagation (zero zombie token burn on Stop).
+  // CRITICAL Node 18+/24+ invariant: NEVER bind to `req.on('close')` because Express's
+  // `express.json()` finishes consuming the request stream and fires `req` 'close' immediately
+  // before response streaming starts! Use `res.on('close')` + `req.on('aborted')` instead.
   const turnAbort = new AbortController();
   const onClientClose = () => {
     if (!res.writableEnded) {
       turnAbort.abort();
     }
   };
-  req.on('close', onClientClose);
+  req.on('aborted', onClientClose);
   res.on('close', onClientClose);
 
   const subjectKey = ctx?.subjectKey || (body.profileKey ? `profile:${body.profileKey}` : 'guest');
@@ -1049,19 +1052,18 @@ export async function handleAIHubStream(
             onThinking: (t) => emitThinking(t),
             onAnswer: (a) => emitAnswer(a, directConverter),
           });
+          const directConfig: Record<string, unknown> = { systemInstruction };
+          if (directModel !== 'gemini-3.5-flash-lite' && (mode === 'think' || plan.complexity === 'deep')) {
+            directConfig.thinkingConfig = {
+              thinkingLevel: mode === 'think' ? 'HIGH' : 'MEDIUM',
+              includeThoughts: true,
+            };
+          }
           const directStream = await raceTimeout(
             sharedAi.models.generateContentStream({
               model: directModel,
               contents: directContents as any,
-              config: {
-                systemInstruction,
-                thinkingConfig:
-                  mode === 'think'
-                    ? ({ thinkingLevel: 'HIGH', includeThoughts: true } as any)
-                    : mode === 'fast'
-                      ? ({ thinkingLevel: 'MINIMAL', includeThoughts: false } as any)
-                      : ({ thinkingLevel: 'MEDIUM', includeThoughts: plan.complexity === 'deep' } as any),
-              },
+              config: directConfig as any,
             }) as unknown as Promise<AsyncIterable<any>>,
             ttftBudgetMs,
             'direct_ttft_timeout',
@@ -1472,7 +1474,7 @@ export async function handleAIHubStream(
     }
     if (!res.writableEnded) res.end();
   } finally {
-    req.off('close', onClientClose);
+    req.off('aborted', onClientClose);
     res.off('close', onClientClose);
   }
 }

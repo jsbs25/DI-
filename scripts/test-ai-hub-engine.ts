@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import express from 'express';
 import { handleAIHubStream } from '../server/ai/hubOrchestrator.ts';
 import {
   buildBudgetedHistory,
@@ -315,6 +316,36 @@ await test('hubOrchestrator: end-to-end NDJSON streaming, math fast-path, follow
   assert.ok(events.some((e) => e.type === 'delta' && String(e.text).includes('481.875')), 'exact math delta missing');
   assert.ok(events.some((e) => e.type === 'followups' && Array.isArray(e.items) && e.items.length >= 2), 'followups missing');
   assert.ok(events.some((e) => e.type === 'done' && e.model === 'ONE AI' && typeof e.ttftMs === 'number'), 'done telemetry missing');
+});
+
+await test('hubOrchestrator: REAL Express + express.json() HTTP streaming does NOT prematurely abort on req close', async () => {
+  const app = express();
+  app.use(express.json());
+  app.post('/api/ai/hub-stream', (req, res) =>
+    handleAIHubStream(req, res, { books: [], users: [], posts: [], media: [] } as any, { subjectKey: 'http_e2e' }),
+  );
+  const server = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const addr = server.address() as import('node:net').AddressInfo;
+    const resp = await fetch(`http://127.0.0.1:${addr.port}/api/ai/hub-stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: '25 * 4 + 1', mode: 'auto', webSearch: 'auto', lang: 'zh' }),
+    });
+    assert.equal(resp.status, 200);
+    const bodyText = await resp.text();
+    assert.ok(bodyText.length > 20, `HTTP stream must NOT return empty body, got len=${bodyText.length}`);
+    const events = bodyText
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
+    assert.ok(events.some((e) => e.type === 'delta' && String(e.text).includes('101')), 'missing delta 101 over real HTTP');
+    assert.ok(events.some((e) => e.type === 'done'), 'missing done event over real HTTP');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 console.log(`\n✅ All ${passed} AI Center Frontier Engine tests passed!\n`);

@@ -177,7 +177,9 @@ export function createAiCoreRouter(): express.Router {
     const sse = new AiSseWriter(req, res, streamId, principal.userId);
     const turnEpoch = nextConversationEpoch(convId);
     const abortCtrl = new AbortController();
-    req.on('close', () => abortCtrl.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) abortCtrl.abort();
+    });
 
     try {
       await ensureConversationRow({
