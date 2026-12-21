@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  Check,
   CircleAlert,
   Compass,
   Globe2,
@@ -67,8 +66,8 @@ export function OneWebPage({ lang, onNavigateTab }: OneWebPageProps) {
   const isAr = uiLang === 'ar';
   const copy = {
     brandSub: isZh ? 'REMOTE WEB WORKSPACE' : isAr ? 'مساحة تصفح بعيدة' : 'REMOTE WEB WORKSPACE',
-    remote: isZh ? '远程 Chromium' : isAr ? 'كروميوم عن بُعد' : 'REMOTE CHROMIUM',
-    ready: isZh ? '待命' : isAr ? 'جاهز' : 'READY',
+    remote: isZh ? '远程浏览器' : isAr ? 'متصفح بعيد' : 'REMOTE BROWSER',
+    ready: isZh ? '未启动' : isAr ? 'غير متصل' : 'IDLE',
     opening: isZh ? '正在执行' : isAr ? 'قيد التنفيذ' : 'WORKING',
     connected: isZh ? '页面已打开' : isAr ? 'الصفحة مفتوحة' : 'PAGE OPEN',
     goHome: isZh ? '返回 ONE' : isAr ? 'العودة إلى ONE' : 'Back to ONE',
