@@ -63,9 +63,10 @@ export function mountSovereignInterpreterRoutes(app: Express, deps: SovereignInt
   const resolveUser = (req: Request): any => {
     const u = getSessionUser(req);
     if (u?.id) return u;
+    const ip = String(req.ip || '').trim().replace(/^::ffff:/i, '');
     const tempId = guestTempUserId(req);
-    if (tempId) return { id: tempId, name: 'Guest', guestTemp: true };
-    return { id: `guest:${req.ip || ''}`, name: 'Guest' };
+    if (tempId) return { id: tempId, name: 'Guest', guestIp: ip, guestTemp: true };
+    return { id: `guest:${ip}`, name: 'Guest', guestIp: ip };
   };
 
   const requireOwnedSession = (req: Request, res: Response, user: any) => {

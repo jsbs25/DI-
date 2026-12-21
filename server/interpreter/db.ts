@@ -962,6 +962,39 @@ class InterpreterDatabase {
     return this.getSessionById(id)!;
   }
 
+  public ensureSessionPersistedForRecording(session: InterpreterSessionRow): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO interpreter_sessions (
+          id, owner_user_id, title, folder_name, mode, my_language, other_language,
+          source_language, target_language, bidirectional, provider, model_id,
+          is_fallback_provider, status, recording_consent_confirmed, livekit_room_name,
+          started_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`
+      )
+      .run(
+        session.id,
+        session.ownerUserId,
+        session.title || 'Interpreter Session',
+        session.folderName || '未分类',
+        session.mode || 'face_to_face',
+        session.myLanguage || 'zh',
+        session.otherLanguage || 'en',
+        session.sourceLanguage || 'auto',
+        session.targetLanguage || 'en',
+        session.bidirectional === false ? 0 : 1,
+        session.provider || 'Google Gemini Live',
+        session.modelId || 'gemini-4-live-translate',
+        session.isFallbackProvider ? 1 : 0,
+        session.recordingConsentConfirmed ? 1 : 0,
+        session.livekitRoomName || null,
+        session.startedAt || now,
+        session.createdAt || now,
+        now,
+      );
+  }
+
   public getSessionById(sessionId: string): InterpreterSessionRow | null {
     // 2026-12-11 23:51：游客会话先查内存。
     const guest = this.guestSessions.get(String(sessionId || '').trim());
@@ -2102,22 +2135,22 @@ class InterpreterDatabase {
     // 打字/免费文字翻译永远不限次；付费音频路受每日总额/单会话/单 IP
     // 上限约束，超限 allowed=false，WS 桥据此拒绝开付费通道并把中文
     // 降级文案发给前端，前端切免费文字翻译并常驻明示。
+    // 全面开放：游客与所有普通用户均无额度墙、无时长上限、无熔断降级，用量仅后台静默统计。
     if (isGuestInterpreterUser(userId) || isGuestTempUserId(userId)) {
       const ip = isGuestTempUserId(userId) ? String(guestIp || '') : userId.slice('guest:'.length);
-      const check = guestBreaker.checkGuest(ip);
       return {
         todayMinutes: guestBreaker.ipMinutesToday(ip),
         monthMinutes: 0,
         monthEstimatedCostUsd: 0,
-        dailyLimitMinutes: guestBreaker.ipDailyMinutesLimit,
-        monthlyLimitMinutes: Number(process.env.INTERPRETER_MONTHLY_FREE_MINUTES || 1200),
+        dailyLimitMinutes: Number.MAX_SAFE_INTEGER,
+        monthlyLimitMinutes: Number.MAX_SAFE_INTEGER,
         storageUsedBytes: isGuestTempUserId(userId) ? this.guestTempStorageBytes(userId) : 0,
-        storageQuotaBytes: isGuestTempUserId(userId) ? GUEST_TEMP_RECORDING_CAP_BYTES : 0,
-        allowed: check.allowed,
+        storageQuotaBytes: Number.MAX_SAFE_INTEGER,
+        allowed: true,
         unlimited: true,
-        warning: check.message,
-        guestDegraded: !check.allowed,
-        guestDegradedReason: check.reason,
+        warning: undefined,
+        guestDegraded: false,
+        guestDegradedReason: undefined,
       };
     }
     const now = new Date();
@@ -2141,33 +2174,24 @@ class InterpreterDatabase {
       )
       .get(userId, userId) as any;
 
-    const dailyLimitMinutes = isBoss ? 600 : Number(process.env.INTERPRETER_DAILY_FREE_MINUTES || 120);
-    const monthlyLimitMinutes = isBoss ? 6000 : Number(process.env.INTERPRETER_MONTHLY_FREE_MINUTES || 1200);
-    const storageQuotaBytes = isBoss ? 2 * 1024 * 1024 * 1024 : 500 * 1024 * 1024;
-
     const todayMinutes = Number(Number(dayRow?.mins || 0).toFixed(2));
     const monthMinutes = Number(Number(monthRow?.mins || 0).toFixed(2));
     const monthEstimatedCostUsd = Number(Number(monthRow?.cost || 0).toFixed(4));
     const storageUsedBytes = Number(storageRow?.bytes || 0);
 
-    const allowed = todayMinutes < dailyLimitMinutes && monthMinutes < monthlyLimitMinutes;
-    let warning: string | undefined;
-    if (!allowed) {
-      warning = 'Daily or monthly interpreter audio allowance reached.';
-    } else if (todayMinutes >= dailyLimitMinutes * 0.8) {
-      warning = `You have used ${Math.round((todayMinutes / dailyLimitMinutes) * 100)}% of your daily interpreter allowance.`;
-    }
-
     return {
       todayMinutes,
       monthMinutes,
       monthEstimatedCostUsd,
-      dailyLimitMinutes,
-      monthlyLimitMinutes,
+      dailyLimitMinutes: Number.MAX_SAFE_INTEGER,
+      monthlyLimitMinutes: Number.MAX_SAFE_INTEGER,
       storageUsedBytes,
-      storageQuotaBytes,
-      allowed,
-      warning,
+      storageQuotaBytes: Number.MAX_SAFE_INTEGER,
+      allowed: true,
+      unlimited: true,
+      warning: undefined,
+      guestDegraded: false,
+      guestDegradedReason: undefined,
     };
   }
 

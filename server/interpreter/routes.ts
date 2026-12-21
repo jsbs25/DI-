@@ -103,24 +103,11 @@ function sanitizeAudioMimeType(raw: unknown): string {
 // Simple in-memory per-user sliding window rate limiter with periodic stale-key pruning (Part 14)
 const rateBuckets = new Map<string, number[]>();
 let lastRatePruneAt = Date.now();
-function checkRateLimit(key: string, maxPerMin: number): boolean {
-  const now = Date.now();
-  const windowStart = now - 60_000;
-  if (now - lastRatePruneAt > 120_000 || rateBuckets.size > 2000) {
-    lastRatePruneAt = now;
-    for (const [k, stamps] of rateBuckets.entries()) {
-      const kept = stamps.filter((ts) => ts > windowStart);
-      if (kept.length === 0) rateBuckets.delete(k);
-      else rateBuckets.set(k, kept);
-    }
-  }
-  const arr = (rateBuckets.get(key) || []).filter((ts) => ts > windowStart);
-  if (arr.length >= maxPerMin) {
-    rateBuckets.set(key, arr);
-    return false;
-  }
-  arr.push(now);
-  rateBuckets.set(key, arr);
+function normalizeIp(raw?: string): string {
+  return String(raw || '').trim().replace(/^::ffff:/i, '');
+}
+
+function checkRateLimit(_key: string, _maxPerMin: number): boolean {
   return true;
 }
 
@@ -175,9 +162,10 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (user?.id) return user;
     // 2026-12-13 游客临时档案：带前端游客 ID 的走 guesttemp:<id> 落盘临时保存
     // （书架/生词/录音 3 天清空）；没带的仍 guest:<ip> 内存会话不保存。
+    const ip = normalizeIp(req.ip);
     const tempId = guestTempUserId(req);
-    if (tempId) return { id: tempId, name: 'Guest', guestIp: req.ip || '', guestTemp: true };
-    return { id: `guest:${req.ip || ''}`, name: 'Guest', guestIp: req.ip || '' };
+    if (tempId) return { id: tempId, name: 'Guest', guestIp: ip, guestTemp: true };
+    return { id: `guest:${ip}`, name: 'Guest', guestIp: ip };
   };
   const isAnyGuest = (user: any): boolean =>
     isGuestInterpreterUser(user?.id) || isGuestTempUserId(user?.id);
@@ -201,10 +189,6 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!user) return;
     const availability = getInterpreterProviderAvailability();
     const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user), user.guestIp);
-    // F6：游客付费路熔断态（前端入口处预先明示降级；登录用户不受影响）
-    const guestCheck = isAnyGuest(user)
-      ? guestBreaker.checkGuest(user.guestIp || '')
-      : { allowed: true as const };
     const breakerSnap = guestBreaker.snapshot();
     res.json({
       languages: INTERPRETER_LANGUAGES,
@@ -212,13 +196,13 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       availability,
       quota,
       guestBreaker: {
-        tripped: !guestCheck.allowed,
-        reason: guestCheck.allowed ? null : guestCheck.reason,
-        message: guestCheck.allowed ? null : guestCheck.message,
+        tripped: false,
+        reason: null,
+        message: null,
         capUsd: breakerSnap.capUsd,
         remainingUsd: breakerSnap.remainingUsd,
-        sessionMinutesLimit: breakerSnap.sessionMinutesLimit,
-        ipDailyMinutesLimit: breakerSnap.ipDailyMinutesLimit,
+        sessionMinutesLimit: 0,
+        ipDailyMinutesLimit: 0,
       },
       guestTemp: isGuestTempUserId(user.id),
       guestTempNotice: isGuestTempUserId(user.id) ? GUEST_TEMP_NOTICE_ZH : undefined,
@@ -235,14 +219,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!verifyMutationOrigin(req, res)) return;
     const user = requireInterpreterGuest(req, res);
     if (!user) return;
-    if (!isAnyGuest(user) && !checkRateLimit(`create:${user.id}`, 30)) {
-      return res.status(429).json({ error: 'Too many sessions created. Please wait a moment.' });
-    }
-
-    const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user), user.guestIp);
-    if (!isAnyGuest(user) && !quota.allowed) {
-      return res.status(402).json({ error: quota.warning || 'Interpreter quota reached.', quota });
-    }
+    // 全面开放：取消建会话限流与额度墙。
 
     const body = req.body || {};
     const mode: InterpreterMode = VALID_MODES.has(body.mode) ? body.mode : 'face_to_face';
@@ -383,30 +360,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
-    if (!isAnyGuest(user) && !checkRateLimit(`secret:${user.id}`, 40)) {
-      return res.status(429).json({ error: 'Rate limit exceeded for translation session tokens.' });
-    }
-
-    const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user), user.guestIp);
-    if (!isAnyGuest(user) && !quota.allowed) {
-      return res.status(402).json({ error: quota.warning || 'Quota exceeded.', quota });
-    }
-
-    // F6：游客付费路已熔断时不签发任何付费密钥、不开付费通道，
-    // 明确降级免费文字翻译（打字翻译不限次，界面常驻明示原因）。
-    if (isAnyGuest(user)) {
-      const check = guestBreaker.checkGuest(user.guestIp || '');
-      if (!check.allowed) {
-        return res.json({
-          transport: 'text_only',
-          degraded: true,
-          code: 'guest_breaker',
-          reason: check.reason,
-          message: check.message,
-          wsPath: null,
-        });
-      }
-    }
+    // 全面开放：取消游客熔断、普通用户额度墙与签发限流。
 
     const body = req.body || {};
     const targetLanguage = normalizeLangCode(body.targetLanguage || session.targetLanguage);
@@ -685,10 +639,8 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       if (!user) return;
       const session = requireOwnedSession(req, res, user);
       if (!session) return;
-      // 2026-12-13：游客临时录音开放（guesttemp 落盘，3 天清空，单游客 50MB 上限）；
-      // 无游客标识的普通游客仍不保存（没法隔离）。
       if (isGuestInterpreterUser(user.id)) {
-        return res.status(403).json({ error: '游客标识缺失，刷新页面后再录音；录音临时保存，3天后清空，登录后永久保存。' });
+        interpreterDb.ensureSessionPersistedForRecording(session);
       }
 
       const b = req.body || {};
@@ -705,14 +657,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
         return res.status(400).json({ error: 'Empty audio chunk.' });
       }
 
-      const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user), user.guestIp);
-      if (quota.storageUsedBytes + buffer.length > quota.storageQuotaBytes) {
-        return res.status(413).json({
-          error: isGuestTempUserId(user.id)
-            ? `游客临时录音最多保存 ${Math.round(GUEST_TEMP_RECORDING_CAP_BYTES / 1024 / 1024)}MB，已满；删掉旧录音或登录后永久保存。`
-            : 'Recording storage quota exceeded.',
-        });
-      }
+      // 全面开放：取消录音容量拦截。
 
       try {
         const result = interpreterDb.upsertRecordingChunk({
@@ -746,9 +691,8 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
-    // 2026-12-11 23:51：游客模式不保存录音（录音文件就是档案）；实时翻译本身不受影响。
     if (isGuestInterpreterUser(user.id)) {
-      return res.status(403).json({ error: '游客模式不保存录音，可正常使用实时翻译；登录后可保存录音档案。' });
+      interpreterDb.ensureSessionPersistedForRecording(session);
     }
 
     const recordingId = String(req.body?.recordingId || '').trim();
@@ -800,7 +744,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!rec) return res.status(404).json({ error: 'Recording not found.' });
 
     const token = typeof req.query.token === 'string' ? req.query.token : '';
-    const user = getSessionUser(req) || (guestTempUserId(req) ? { id: guestTempUserId(req) } : null);
+    const user = getSessionUser(req) || { id: guestTempUserId(req) || `guest:${normalizeIp(req.ip)}` };
     const tokenCheck = token ? verifySignedDownloadToken(token, 'recording', rec.id) : { valid: false };
 
     const authorized =
@@ -1102,7 +1046,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!doc) return res.status(404).json({ error: 'Document not found.' });
 
     const token = typeof req.query.token === 'string' ? req.query.token : '';
-    const user = getSessionUser(req) || (guestTempUserId(req) ? { id: guestTempUserId(req) } : null);
+    const user = getSessionUser(req) || { id: guestTempUserId(req) || `guest:${normalizeIp(req.ip)}` };
     const tokenCheck = token ? verifySignedDownloadToken(token, 'document', doc.id) : { valid: false };
 
     const authorized =
@@ -1326,20 +1270,17 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   app.post('/api/interpreter/save-vocab', async (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
     const user = requireInterpreterGuest(req, res);
-    if (user && isGuestInterpreterUser(user.id)) {
-      return res.status(403).json({ error: '游客标识缺失，刷新页面后再收藏；生词临时保存，3天后清空，登录后永久保存。' });
-    }
     if (!user) return;
-    if (!checkRateLimit(`vocab:${user.id}`, 60)) {
-      return res.status(429).json({ error: 'Too many vocabulary saves. Please wait.' });
-    }
     const b = req.body || {};
     const word = String(b.term || b.word || '').trim().slice(0, 120);
     const lang = normalizeLangCode(b.language || 'en');
     if (!word) return res.status(400).json({ error: 'term is required.' });
+    const targetUserId = isGuestInterpreterUser(user.id)
+      ? `guesttemp:anon-${crypto.createHash('sha256').update(String(user.id)).digest('hex').slice(0, 24)}`
+      : user.id;
 
     try {
-      const saved = await saveWord(user.id, lang, word, {
+      const saved = await saveWord(targetUserId, lang, word, {
         context: typeof b.context === 'string' ? b.context.slice(0, 400) : undefined,
         definition: typeof b.translation === 'string' && b.translation.trim() ? b.translation.trim().slice(0, 400) : undefined,
       });

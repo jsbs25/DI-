@@ -196,6 +196,8 @@ interface IncomingWsPacket {
   classroomTopic?: string;
   engineMode?: EngineRolloutMode;
   binaryAudio?: boolean;
+  /** Optional in-band Bearer token when cookies are unavailable (iframe / WebView / split domain) */
+  authToken?: string;
   /** Base64 16kHz PCM16 mono little-endian audio (legacy JSON uplink) */
   audio?: string;
   sampleRate?: number;
@@ -240,22 +242,30 @@ export function isAllowedInterpreterWsOrigin(req: http.IncomingMessage): boolean
   if (!origin) return true; // Non-browser clients / native proxies without Origin header
   try {
     const parsedOrigin = new URL(origin);
-    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '')
-      .split(',')[0]
-      .trim()
-      .toLowerCase();
-    if (hostHeader && parsedOrigin.host.toLowerCase() === hostHeader) return true;
-    const originHostOnly = parsedOrigin.hostname.toLowerCase();
-    const reqHostOnly = hostHeader.split(':')[0];
-    if (reqHostOnly && originHostOnly === reqHostOnly) return true;
-    if (originHostOnly === 'localhost' || originHostOnly === '127.0.0.1') return true;
-    const appUrl = (process.env.APP_URL || '').trim();
-    if (appUrl) {
-      try {
-        if (new URL(appUrl).host.toLowerCase() === parsedOrigin.host.toLowerCase()) return true;
-      } catch {}
-    }
-    return false;
+    const originHost = parsedOrigin.host.toLowerCase();
+    const originHostname = parsedOrigin.hostname.toLowerCase();
+    if (originHostname === 'localhost' || originHostname === '127.0.0.1') return true;
+    if (parsedOrigin.protocol === 'capacitor:' || parsedOrigin.protocol === 'ionic:') return true;
+    const allowedHosts = new Set<string>();
+    const addCandidate = (raw?: string) => {
+      if (!raw) return;
+      for (const part of String(raw).split(',')) {
+        const v = part.trim().toLowerCase();
+        if (!v) continue;
+        try {
+          const u = v.includes('://') ? new URL(v) : new URL(`https://${v}`);
+          if (u.host) allowedHosts.add(u.host.toLowerCase());
+          if (u.hostname) allowedHosts.add(u.hostname.toLowerCase());
+        } catch {
+          allowedHosts.add(v);
+        }
+      }
+    };
+    addCandidate(req.headers['x-forwarded-host'] as string | undefined);
+    addCandidate(req.headers.host);
+    addCandidate(process.env.APP_URL);
+    addCandidate(process.env.CORS_ORIGIN);
+    return allowedHosts.has(originHost) || allowedHosts.has(originHostname);
   } catch {
     return false;
   }
@@ -327,6 +337,7 @@ function rawDataToBuffer(raw: RawData): Buffer {
 export function attachInterpreterWs(
   wss: WebSocketServer,
   resolveUser: (req: http.IncomingMessage) => InterpreterWsUser | undefined,
+  resolveUserFromToken?: (token: string) => InterpreterWsUser | undefined,
 ) {
   wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
     // Disable Nagle's algorithm immediately so 20ms audio packets flush with zero TCP buffering delay
@@ -340,7 +351,7 @@ export function attachInterpreterWs(
       return;
     }
 
-    const user = resolveUser(req);
+    let user = resolveUser(req);
     if (!user) {
       safeSend(ws, { type: 'session.error', code: 'unauthorized', message: 'Authentication required for ONE INTERPRETER.' });
       ws.close(4401, 'Unauthorized');
@@ -714,23 +725,7 @@ export function attachInterpreterWs(
       for (const ch of channels.values()) {
         flushUsageForChannel(ch);
       }
-      if (!user.isBoss) {
-        try {
-          const quota = interpreterDb.getUserUsageSummary(user.id, false, user.guestIp);
-          if (!quota.allowed) {
-            safeSend(ws, {
-              type: 'session.error',
-              code: 'quota_exceeded',
-              message: quota.warning || 'Interpreter audio quota exceeded.',
-            });
-            void Promise.all([closeChannel('A', 0), closeChannel('B', 0)]).finally(() => {
-              try {
-                ws.close(4402, 'Quota exceeded');
-              } catch {}
-            });
-          }
-        } catch {}
-      }
+      // 全面开放：取消通话中途额度踢出逻辑，仅保留用量统计 flush。
     }, 60_000);
 
     // A4/C8：链路与模型状态明示（增量字段，旧字段 provider/model/isFallback 不动）。
@@ -2277,20 +2272,16 @@ export function attachInterpreterWs(
         return;
       }
 
+      if (pkt.authToken && resolveUserFromToken) {
+        try {
+          const tokenUser = resolveUserFromToken(String(pkt.authToken).trim());
+          if (tokenUser?.id) user = tokenUser;
+        } catch {}
+      }
+
       const session = interpreterDb.getSessionById(sessionId);
       if (!session || (session.ownerUserId !== user.id && !user.isBoss)) {
         safeSend(ws, { type: 'session.error', channel: dir, code: 'forbidden', message: 'Session access denied.' });
-        return;
-      }
-
-      const quota = interpreterDb.getUserUsageSummary(user.id, Boolean(user.isBoss), user.guestIp);
-      if (!quota.allowed) {
-        safeSend(ws, {
-          type: 'session.error',
-          channel: dir,
-          code: 'quota_exceeded',
-          message: quota.warning || 'Interpreter audio quota exceeded.',
-        });
         return;
       }
 

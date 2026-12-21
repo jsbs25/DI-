@@ -2,6 +2,7 @@
  * ONE 独一智声 — Shared Frontend Types, Cognitive Engine Models, Global Language Catalog & API Helpers
  */
 import { apiUrl } from '../../../apiBase.ts';
+import { getOrCreateGuestId } from '../../../utils/guestId.ts';
 
 export type SovereignCoreMode = 'realtime' | 'classroom';
 export type ClassroomSubMode = 'classroom' | 'meeting';
@@ -395,12 +396,8 @@ export function formatMmSs(ms: number): string {
 
 function getGuestTempHeaders(): Record<string, string> {
   try {
-    let gid = localStorage.getItem('earth-one-guest-temp-id');
-    if (!gid) {
-      gid = `g_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-      localStorage.setItem('earth-one-guest-temp-id', gid);
-    }
-    return { 'X-One-Guest-Id': gid };
+    const gid = getOrCreateGuestId();
+    return gid ? { 'x-one-guest-id': gid } : {};
   } catch {
     return {};
   }

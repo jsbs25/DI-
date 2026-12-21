@@ -728,19 +728,40 @@ function verifyMutationOrigin(req: express.Request, res: express.Response): bool
     res.status(403).json({ success: false, error: 'Cross-site mutation blocked.' });
     return false;
   }
-  const expectedHost = String(
-    (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || ''
-  ).toLowerCase();
   const origin = String(req.headers.origin || '').trim();
   if (origin) {
     try {
       const originUrl = new URL(origin);
       const originHost = originUrl.host.toLowerCase();
-      if (expectedHost && originHost === expectedHost) return true;
-      // Allow Capacitor/Electron local webview origins explicitly paired with expected API calls
-      if (originUrl.protocol === 'capacitor:' || originUrl.protocol === 'ionic:' || originHost === 'localhost') {
+      const originHostname = originUrl.hostname.toLowerCase();
+      if (
+        originUrl.protocol === 'capacitor:' ||
+        originUrl.protocol === 'ionic:' ||
+        originHostname === 'localhost' ||
+        originHostname === '127.0.0.1'
+      ) {
         return true;
       }
+      const allowedHosts = new Set<string>();
+      const addCandidate = (raw?: string) => {
+        if (!raw) return;
+        for (const part of String(raw).split(',')) {
+          const v = part.trim().toLowerCase();
+          if (!v) continue;
+          try {
+            const u = v.includes('://') ? new URL(v) : new URL(`https://${v}`);
+            if (u.host) allowedHosts.add(u.host.toLowerCase());
+            if (u.hostname) allowedHosts.add(u.hostname.toLowerCase());
+          } catch {
+            allowedHosts.add(v);
+          }
+        }
+      };
+      addCandidate(req.headers['x-forwarded-host'] as string | undefined);
+      addCandidate(req.get('host'));
+      addCandidate(process.env.APP_URL);
+      addCandidate(process.env.CORS_ORIGIN);
+      if (allowedHosts.has(originHost) || allowedHosts.has(originHostname)) return true;
     } catch {}
     res.status(403).json({ success: false, error: 'Invalid request origin.' });
     return false;
@@ -14376,26 +14397,31 @@ async function startServer() {
     return u ? { id: u.id, name: u.displayName || u.username, memberNumber: String(u.memberNumber || u.earthId || '') } : undefined;
   });
   const interpreterWss = new WebSocketServer({ noServer: true });
-  attachInterpreterWs(interpreterWss as any, (wsReq) => {
-    const u = getAuthUser(wsReq as any) as any;
-    if (u) return { id: u.id, name: u.displayName || u.username, isBoss: isBossUser(u) };
-    // 2026-12-11 23:51 同声传译对游客开放：无登录时按 guest:<ip> 接入 WS，实时翻译不限次、不写档案。
-    // IP 口径须与 Express req.ip 一致（trust proxy 1 取 X-Forwarded-For 最后一项，即连到 Cloudflare 的出口 IP），
-    // 否则 WS 的 guest:<ip> 与 REST 建会话的 guest:<ip> 对不上，会话会报 forbidden。
-    const fwd = (wsReq as any).headers?.['x-forwarded-for'];
-    const fwdParts =
-      typeof fwd === 'string'
-        ? fwd.split(',').map((s) => s.trim()).filter(Boolean)
-        : [];
-    const ip = fwdParts[fwdParts.length - 1] || (wsReq as any).socket?.remoteAddress || '';
-    // 2026-12-13 游客临时档案：WS 带 ?guestId= 时与 REST 同科目 guesttemp:<id>（录音可保存，3 天清空）。
-    try {
-      const q = new URL((wsReq as any).url || '', 'http://localhost').searchParams;
-      const tempId = guestTempUserIdFromRaw(q.get('guestId'));
-      if (tempId) return { id: tempId, name: 'Guest', isBoss: false, guestIp: ip };
-    } catch {}
-    return { id: `guest:${ip}`, name: 'Guest', isBoss: false, guestIp: ip };
-  });
+  attachInterpreterWs(
+    interpreterWss as any,
+    (wsReq) => {
+      const u = getAuthUser(wsReq as any) as any;
+      if (u) return { id: u.id, name: u.displayName || u.username, isBoss: isBossUser(u) };
+      const fwd = (wsReq as any).headers?.['x-forwarded-for'];
+      const fwdParts =
+        typeof fwd === 'string'
+          ? fwd.split(',').map((s) => s.trim()).filter(Boolean)
+          : [];
+      const ip = String(fwdParts[fwdParts.length - 1] || (wsReq as any).socket?.remoteAddress || '')
+        .trim()
+        .replace(/^::ffff:/i, '');
+      try {
+        const q = new URL((wsReq as any).url || '', 'http://localhost').searchParams;
+        const tempId = guestTempUserIdFromRaw(q.get('guestId'));
+        if (tempId) return { id: tempId, name: 'Guest', isBoss: false, guestIp: ip };
+      } catch {}
+      return { id: `guest:${ip}`, name: 'Guest', isBoss: false, guestIp: ip };
+    },
+    (token) => {
+      const u = store.getUserByToken(token) as any;
+      return u ? { id: u.id, name: u.displayName || u.username, isBoss: isBossUser(u) } : undefined;
+    },
+  );
   const interpreterCompanionWss = new WebSocketServer({ noServer: true });
   companionRoomHub.attachCompanionWs(interpreterCompanionWss as any);
   const aiCompanionWss = new WebSocketServer({ noServer: true });

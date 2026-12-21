@@ -33,6 +33,7 @@ import type {
 } from './types';
 import { resolveSpeculativePreviewDelay } from './speculativePreview.ts';
 import { AdaptiveNoiseGate, computePcm16Zcr, type AudioGateState } from './adaptiveNoiseGate.ts';
+import { getOrCreateGuestId } from '../../utils/guestId.ts';
 import {
   claimClientFirstVisibleTranslationLatencyMs,
   clearClientSpeechStart,
@@ -343,7 +344,7 @@ export function buildWsUrl(wsPath = '/ws/interpreter'): string {
   // 2026-12-13 游客临时档案：WS 带游客 ID，与 REST 同科目，录音才能保存（3 天清空）。
   let guestQuery = '';
   try {
-    const guestId = window.localStorage.getItem('one_guest_id');
+    const guestId = getOrCreateGuestId();
     if (guestId) guestQuery = `?guestId=${encodeURIComponent(guestId)}`;
   } catch {}
   return `${wsUrl(wsPath)}${guestQuery}`;
@@ -1134,18 +1135,6 @@ export class InterpreterAudioEngine {
       if (!res.ok) {
         throw new Error(data?.error || `HTTP ${res.status}`);
       }
-      if (data.degraded && data.transport === 'text_only') {
-        // F6：游客付费路熔断，不开 WebRTC/WS 付费通道，降级免费文字翻译。
-        this.intentionalStop = true;
-        this.stopMicCapture();
-        this.callbacks.onStatusChange('text-only', 'Degraded to free text translation');
-        this.callbacks.onTextOnlyMode?.({
-          channel: 'A',
-          providerLabel: 'guest-breaker-degraded',
-          fallbackReason: String(data.message || '已切换到免费文字翻译。打字翻译不限次，可继续使用。'),
-        });
-        return { ok: false, error: 'guest_breaker_degraded' };
-      }
       if (data.route) {
         this.callbacks.onRouteResolved(data.route);
       }
@@ -1333,6 +1322,12 @@ export class InterpreterAudioEngine {
         opened = true;
         this.reconnectAttempt = 0;
 
+        let authToken: string | undefined;
+        try {
+          const tok = window.localStorage.getItem('earth_one_token');
+          if (tok) authToken = tok;
+        } catch {}
+
         const chA = this.channelTargets.A;
         ws.send(
           JSON.stringify({
@@ -1351,6 +1346,7 @@ export class InterpreterAudioEngine {
             tone: this.translationTone,
             glossary: this.translationGlossary,
             binaryAudio: true,
+            ...(authToken ? { authToken } : {}),
           }),
         );
         if (bidirectional && this.channelTargets.B) {
@@ -1372,6 +1368,7 @@ export class InterpreterAudioEngine {
               tone: this.translationTone,
               glossary: this.translationGlossary,
               binaryAudio: true,
+              ...(authToken ? { authToken } : {}),
             }),
           );
         }
@@ -1649,29 +1646,6 @@ export class InterpreterAudioEngine {
           this.playSystemTts(msg);
         } else if (msg.type === 'session.playback') {
           this.callbacks.onTranslatedSpeechActive?.(msg.status === 'playing');
-        } else if (
-          msg.type === 'session.degraded' ||
-          (msg.type === 'session.error' &&
-            (msg.code === 'quota_exceeded' || msg.code === 'guest_breaker') &&
-            String(msg.message || '').includes('免费文字翻译'))
-        ) {
-          // F6：游客付费路熔断降级——停麦克风上行、切免费文字翻译、
-          // 不重连（重连只会再撞熔断），原因文案交界面常驻明示。
-          const ch: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
-          this.textOnlyChannels.add(ch);
-          this.intentionalStop = true;
-          this.stopSpeculativeSpeechHint();
-          if (this.reconnectTimer) {
-            clearTimeout(this.reconnectTimer);
-            this.reconnectTimer = null;
-          }
-          this.stopMicCapture();
-          this.callbacks.onStatusChange('text-only', 'Degraded to free text translation');
-          this.callbacks.onTextOnlyMode?.({
-            channel: ch,
-            providerLabel: 'guest-breaker-degraded',
-            fallbackReason: String(msg.message || '已切换到免费文字翻译。打字翻译不限次，可继续使用。'),
-          });
         } else if (msg.type === 'session.error') {
           this.callbacks.onError(msg.message || 'Interpreter stream error');
         } else if (msg.type === 'session.channel_closed' && msg.reconnectable && !this.intentionalStop) {
@@ -1681,6 +1655,11 @@ export class InterpreterAudioEngine {
           if (this.ws && this.ws.readyState === WebSocket.OPEN && this.sessionId && cfg) {
             setTimeout(() => {
               if (!this.intentionalStop && this.ws && this.ws.readyState === WebSocket.OPEN) {
+                let authToken: string | undefined;
+                try {
+                  const tok = window.localStorage.getItem('earth_one_token');
+                  if (tok) authToken = tok;
+                } catch {}
                 this.ws.send(
                   JSON.stringify({
                     type: 'session.init',
@@ -1698,6 +1677,7 @@ export class InterpreterAudioEngine {
                     tone: this.translationTone,
                     glossary: this.translationGlossary,
                     binaryAudio: true,
+                    ...(authToken ? { authToken } : {}),
                   }),
                 );
               }

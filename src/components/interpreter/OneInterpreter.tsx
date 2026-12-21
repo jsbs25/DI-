@@ -967,15 +967,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     void fetchArchive('', 'all');
   }, [fetchCapabilities, fetchArchive]);
 
-  // F6：入口预检——游客付费额度已熔断时提前明示降级，不等点开始才报错。
-  useEffect(() => {
-    const gb = capabilities?.guestBreaker;
-    if (gb?.tripped && gb.message) {
-      setDegradedNotice(gb.message);
-      setTextOnlyMode(true);
-    }
-  }, [capabilities?.guestBreaker?.tripped, capabilities?.guestBreaker?.message]);
-
   useEffect(() => {
     if (!settingsDrawerOpen || !navigator.mediaDevices?.enumerateDevices) return;
     const refreshDevices = () => {
@@ -1200,15 +1191,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     startingRef.current = true;
     setSilenceStandby(false);
     try {
-      // F6：游客付费路已熔断——不开麦克风，直接降级免费文字翻译并明示。
-      const gb = capabilities?.guestBreaker;
-      if (gb?.tripped) {
-        setDegradedNotice(gb.message || '已切换到免费文字翻译。打字翻译不限次，可继续使用。');
-        setTextOnlyMode(true);
-        setEngineStatus('text-only');
-        await ensureSession();
-        return;
-      }
       setDegradedNotice(null);
       // Tear down any prior active engine before creating a fresh one
       if (engineRef.current) {
@@ -1434,9 +1416,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       }
       return { ...prev, byId: nextById, orderedIds: nextOrder };
     });
-    // F6：降级明示不因停止而消失（额度恢复前仍显示原因）
-    setTextOnlyMode(degradedNotice ? true : false);
-    setEngineStatus(degradedNotice ? 'text-only' : 'idle');
+    setDegradedNotice(null);
+    setTextOnlyMode(false);
+    setEngineStatus('idle');
 
     if (activeSession) {
       const endedId = activeSession.id;

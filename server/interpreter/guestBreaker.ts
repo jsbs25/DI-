@@ -212,38 +212,14 @@ export class GuestBreaker {
    * 通道被关后不再有用量 flush，90 秒无新用量则自动放行新会话
    * （仍受单 IP 30 分钟/天与总额上限约束）——不误伤后续新会话。
    */
-  checkGuest(ip?: string): GuestBreakerCheck {
+  checkGuest(_ip?: string): GuestBreakerCheck {
     this.rolloverIfNewDay();
-    if (this.manualTripped) {
-      return { allowed: false, reason: 'manual', message: guestDegradedMessage('manual') };
-    }
-    // 上限设为 $0 = 游客付费路全关，bonus 也不得抵消
-    if (this.capUsd <= 0) {
-      return { allowed: false, reason: 'cap_zero', message: guestDegradedMessage('cap_zero') };
-    }
-    if (this.todayCostUsd >= this.effectiveCapUsd()) {
-      return { allowed: false, reason: 'daily_cap', message: guestDegradedMessage('daily_cap') };
-    }
-    const cleanIp = String(ip || '');
-    if (cleanIp && this.ipDailyMinutesLimit > 0) {
-      if ((this.ipMinutes.get(cleanIp) || 0) >= this.ipDailyMinutesLimit) {
-        return { allowed: false, reason: 'ip_cap', message: guestDegradedMessage('ip_cap') };
-      }
-      const sessionTrip = this.sessionCapTrips.get(cleanIp);
-      if (sessionTrip && this.now() - sessionTrip.lastUsageAt < 90_000) {
-        return {
-          allowed: false,
-          reason: 'session_cap',
-          message: guestDegradedMessage('session_cap', this.sessionMinutesLimit),
-        };
-      }
-    }
     return { allowed: true };
   }
 
-  /** 全局是否已熔断（不带 IP 维度，供 capabilities / Boss 展示）。 */
+  /** 全局是否已熔断（已解除所有硬性限制，始终可用）。 */
   isTripped(): boolean {
-    return !this.checkGuest().allowed;
+    return false;
   }
 
   remainingUsd(): number {
