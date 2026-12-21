@@ -25,6 +25,7 @@ import {
   Loader2,
   Maximize2,
   Mic,
+  MoreHorizontal,
   Moon,
   PanelRightClose,
   PanelRightOpen,
@@ -69,6 +70,7 @@ import {
 } from './types.ts';
 import { PipelineConduitHub } from './PipelineConduitHub.tsx';
 import { ContinuousDualTrackStage } from './ContinuousDualTrackStage.tsx';
+import { MinimalCenteredSubtitleStage } from './MinimalCenteredSubtitleStage.tsx';
 import { ImmersiveInterpreterView } from './ImmersiveInterpreterView.tsx';
 import { CognitiveWorkspacePanel } from './CognitiveWorkspacePanel.tsx';
 import { SovereignDossierModal } from './SovereignDossierModal.tsx';
@@ -153,7 +155,18 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
 
   // Focused 2 Core Modes (Real-Time Translation & Classroom/Meeting; Call mode removed)
   const [coreMode, setCoreMode] = useState<SovereignCoreMode>('realtime');
+  const [simpleMode, setSimpleMode] = useState<boolean>(true);
+  const [moreMenuOpen, setMoreMenuOpen] = useState<boolean>(false);
   const [uliOpen, setUliOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [moreMenuOpen]);
   const [classroomSubMode, setClassroomSubMode] = useState<ClassroomSubMode>('classroom');
 
   // View & Layout Modes (Right drawer collapsed by default for a calm, 100%-width translation stage)
@@ -1617,7 +1630,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
 
   return (
     <div className="h-full w-full flex flex-col overflow-hidden select-none bg-[var(--nh-canvas)] text-[var(--nh-ink)] transition-colors duration-200 relative">
-      {/* Ultra-Clean Single-Row Top Bar (Zero Vertical Chrome Clutter) */}
+      {/* Ultra-Clean Top Bar (hidden in default minimalist immersive subtitle mode) */}
+      {(uliOpen || !simpleMode) && (
       <header className="h-14 px-3 sm:px-6 border-b border-[var(--nh-border)]/80 bg-[var(--nh-surface)]/95 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-20">
         {/* Left: Back + Brand + Quiet Live Status Dot */}
         <div className="flex items-center gap-2 shrink-0 min-w-0">
@@ -1754,6 +1768,17 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
 
           <button
             type="button"
+            onClick={() => {
+              setUliOpen(false);
+              setSimpleMode(true);
+            }}
+            title="返回极简沉浸字幕"
+            className="min-h-[34px] px-2.5 sm:px-3 rounded-full border border-[var(--nh-border)] text-xs font-medium text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors whitespace-nowrap cursor-pointer"
+          >
+            沉浸模式
+          </button>
+          <button
+            type="button"
             onClick={() => setSettingsOpen(true)}
             aria-label="设置"
             title="声学与语言偏好设置"
@@ -1763,6 +1788,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           </button>
         </div>
       </header>
+      )}
 
       {/* Main Content Area: Full-Width Spacious Stage OR Full ONE-ULI Studio */}
       {uliOpen ? (
@@ -1778,6 +1804,23 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         />
       ) : (
         <div className="flex-1 min-h-0 flex overflow-hidden relative">
+          {simpleMode ? (
+            <MinimalCenteredSubtitleStage
+              paragraphs={stitchedParagraphs}
+              sourceLangLabel={GLOBAL_LANGUAGES.find((l) => l.code === sourceLang)?.zh || sourceLang}
+              targetLangLabel={TARGET_LANGUAGES.find((l) => l.code === targetLang)?.zh || targetLang}
+              isRecording={isRecording}
+              statusMessage={statusMessage}
+              audioLevel={audioLevel}
+              onSpeakParagraph={handleSpeakParagraph}
+              onCaptureVocab={handleCaptureVocab}
+              onBookmarkParagraph={handleBookmarkParagraph}
+              onInspectParagraphUli={(para) => {
+                setSimpleMode(false);
+                void handleInspectParagraphUli(para);
+              }}
+            />
+          ) : (
           <ContinuousDualTrackStage
             coreMode={coreMode}
             classroomSubMode={classroomSubMode}
@@ -1813,6 +1856,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             onBookmarkParagraph={handleBookmarkParagraph}
             onToggleParagraphRole={coreMode === 'classroom' ? handleToggleParagraphRole : undefined}
           />
+          )}
 
           {/* On-Demand Right Drawer (Docked cleanly on LG desktop, slide-over backdrop on smaller screens) */}
           {cognitiveOpen && (
@@ -1881,7 +1925,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               </form>
             )}
 
-            <footer className="rounded-2xl border border-[var(--nh-border)] bg-[var(--nh-surface)]/95 backdrop-blur-md shadow-[0_8px_30px_rgba(0,0,0,0.06)] px-3 sm:px-4 py-2 flex items-center justify-between gap-2 sm:gap-3">
+            <footer className="mx-auto w-fit max-w-full rounded-full border border-[var(--nh-border)] bg-[var(--nh-surface)]/94 backdrop-blur-xl shadow-[0_10px_34px_rgba(0,0,0,0.07)] dark:shadow-[0_10px_36px_rgba(0,0,0,0.36)] px-2 sm:px-3 py-1.5 flex items-center justify-center gap-1 sm:gap-2">
               {/* Left: Compact Language Pair */}
               <div className="flex items-center gap-1 min-w-0">
                 <select
@@ -1971,71 +2015,246 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 </div>
               </div>
 
-              {/* Right: Voice + Earbud + Keyboard + PDF */}
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setAutoSpeak((v) => !v)}
-                  aria-label={autoSpeak ? '关闭同声播报' : '开启同声播报'}
-                  title={autoSpeak ? '同声语音播报已开启' : '当前静默字幕模式'}
-                  className={`min-h-[34px] min-w-[34px] sm:px-2.5 rounded-full border inline-flex items-center justify-center gap-1 text-xs font-medium transition-colors cursor-pointer ${
-                    autoSpeak
-                      ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
-                      : 'border-transparent text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
-                  }`}
-                >
-                  {autoSpeak ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-                  <span className="hidden md:inline">{autoSpeak ? '播报' : '静默'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !earbudMode;
-                    setEarbudMode(next);
-                    if (next) setAutoSpeak(true);
-                    oneToast(next ? '已开启耳机同传输出模式' : '已切换为扬声器模式');
-                  }}
-                  aria-label="耳机输出模式"
-                  title="耳机输出模式"
-                  className={`min-h-[34px] min-w-[34px] rounded-full border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                    earbudMode
-                      ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-white'
-                      : 'border-transparent text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
-                  }`}
-                >
-                  <Headphones className="w-4 h-4" />
-                </button>
-
+              {/* Right: Text Input + More Tools Drawer */}
+              <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setTextOpen((v) => !v)}
                   aria-label="文字速译输入"
                   title="文字速译入稿"
-                  className={`min-h-[34px] min-w-[34px] rounded-full border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                  className={`min-h-[40px] min-w-[40px] rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
                     textOpen
-                      ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
-                      : 'border-transparent text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
+                      ? 'bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                      : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
                   }`}
                 >
-                  <Keyboard className="w-4 h-4" />
+                  <Keyboard className="w-[18px] h-[18px]" />
                 </button>
-
-                {stitchedParagraphs.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setDossierOpen(true)}
-                    aria-label="导出双语 PDF"
-                    title="导出双语 PDF"
-                    className="min-h-[34px] px-3 rounded-full bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">PDF</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setMoreMenuOpen(true)}
+                  aria-label="更多功能与设置"
+                  title="更多功能与设置"
+                  className="min-h-[40px] min-w-[40px] rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+                >
+                  <MoreHorizontal className="w-[18px] h-[18px]" />
+                </button>
               </div>
             </footer>
           </div>
+        </div>
+      )}
+
+      {/* Full-Feature More Tools & Settings Drawer (zero feature loss) */}
+      {moreMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 backdrop-blur-[2px] sm:items-stretch sm:justify-end"
+          onClick={() => setMoreMenuOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="更多功能与设置"
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[84dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-[var(--nh-border)] bg-[var(--nh-surface)]/96 shadow-2xl backdrop-blur-xl sm:h-full sm:max-h-full sm:max-w-[380px] sm:rounded-none sm:border-y-0 sm:border-r-0 sm:border-l"
+          >
+            <div className="flex justify-center pt-2.5 pb-1 sm:hidden">
+              <span className="h-1 w-10 rounded-full bg-[var(--nh-ink-subtle)]/40" />
+            </div>
+            <div className="flex shrink-0 items-center justify-between border-b border-[var(--nh-border)] px-5 py-3.5">
+              <h2 className="text-[15px] font-semibold text-[var(--nh-ink)]">工具与设置</h2>
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen(false)}
+                aria-label="关闭"
+                className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-[var(--nh-border)] px-5 pb-8">
+              <section className="py-4 space-y-2.5">
+                <h3 className="text-xs font-medium text-[var(--nh-ink-muted)]">视图与模式</h3>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUliOpen(false);
+                      setCoreMode('realtime');
+                      setSimpleMode(true);
+                      setMoreMenuOpen(false);
+                    }}
+                    className={`flex min-h-[42px] items-center gap-2 rounded-xl px-3 text-[13px] font-medium cursor-pointer transition-colors ${
+                      !uliOpen && simpleMode ? 'bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]' : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
+                    }`}
+                  >
+                    <Languages className="h-4 w-4 shrink-0" />
+                    <span>沉浸字幕</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUliOpen(false);
+                      setCoreMode('realtime');
+                      setSimpleMode(false);
+                      setMoreMenuOpen(false);
+                    }}
+                    className={`flex min-h-[42px] items-center gap-2 rounded-xl px-3 text-[13px] font-medium cursor-pointer transition-colors ${
+                      !uliOpen && !simpleMode && coreMode === 'realtime' ? 'bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]' : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
+                    }`}
+                  >
+                    <Columns2 className="h-4 w-4 shrink-0" />
+                    <span>双栏对照</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUliOpen(false);
+                      setCoreMode('classroom');
+                      setSimpleMode(false);
+                      setMoreMenuOpen(false);
+                    }}
+                    className={`flex min-h-[42px] items-center gap-2 rounded-xl px-3 text-[13px] font-medium cursor-pointer transition-colors ${
+                      !uliOpen && coreMode === 'classroom' ? 'bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]' : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
+                    }`}
+                  >
+                    <GraduationCap className="h-4 w-4 shrink-0" />
+                    <span>课堂会议</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUliOpen(true);
+                      setMoreMenuOpen(false);
+                    }}
+                    className={`flex min-h-[42px] items-center gap-2 rounded-xl px-3 text-[13px] font-medium cursor-pointer transition-colors ${
+                      uliOpen ? 'bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]' : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
+                    }`}
+                  >
+                    <Cpu className="h-4 w-4 shrink-0" />
+                    <span>语言实验室</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setImmersiveOpen(true);
+                  }}
+                  className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-[13px] font-medium text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors"
+                >
+                  <Maximize2 className="h-4 w-4 text-[var(--nh-ink-muted)]" />
+                  <span>深空黑全屏字幕</span>
+                </button>
+              </section>
+
+              <section className="py-4 space-y-2.5">
+                <h3 className="text-xs font-medium text-[var(--nh-ink-muted)]">声音控制</h3>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAutoSpeak((v) => !v)}
+                    className={`flex min-h-[42px] items-center justify-center gap-2 rounded-xl border text-[13px] font-medium cursor-pointer transition-colors ${
+                      autoSpeak
+                        ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                        : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
+                    }`}
+                  >
+                    {autoSpeak ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                    <span>{autoSpeak ? '自动播报' : '静默字幕'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !earbudMode;
+                      setEarbudMode(next);
+                      if (next) setAutoSpeak(true);
+                      oneToast(next ? '已开启耳机同传输出模式' : '已切换为扬声器模式');
+                    }}
+                    className={`flex min-h-[42px] items-center justify-center gap-2 rounded-xl border text-[13px] font-medium cursor-pointer transition-colors ${
+                      earbudMode
+                        ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-white'
+                        : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
+                    }`}
+                  >
+                    <Headphones className="h-4 w-4" />
+                    <span>{earbudMode ? '耳机模式' : '扬声器'}</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDualLayout((l) => (l === 'side_by_side' ? 'stacked_arabic' : 'side_by_side'))}
+                  className="flex min-h-[40px] w-full items-center justify-between rounded-xl px-3 text-[13px] text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    {dualLayout === 'side_by_side' ? <Columns2 className="h-4 w-4 text-[var(--nh-ink-muted)]" /> : <Rows2 className="h-4 w-4 text-[var(--nh-signal)]" />}
+                    <span>双栏排版方向</span>
+                  </span>
+                  <span className="text-xs text-[var(--nh-ink-muted)]">
+                    {dualLayout === 'side_by_side' ? '左右对照' : '上下阿语优化'}
+                  </span>
+                </button>
+              </section>
+
+              <section className="py-4 space-y-1">
+                <h3 className="mb-1.5 text-xs font-medium text-[var(--nh-ink-muted)]">笔记、归档与设置</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSimpleMode(false);
+                    setCognitiveOpen(true);
+                    setMoreMenuOpen(false);
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-between rounded-xl px-3 text-[13px] font-medium text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <PanelRightOpen className="h-4 w-4 text-[var(--nh-ink-muted)]" />
+                    <span>语义、词根与笔记</span>
+                  </span>
+                  {drawerBadgeCount > 0 && (
+                    <span className="font-mono text-xs tabular-nums text-[var(--nh-signal)]">{drawerBadgeCount}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setDossierOpen(true);
+                  }}
+                  disabled={stitchedParagraphs.length === 0}
+                  className="flex min-h-[44px] w-full items-center justify-between rounded-xl px-3 text-[13px] font-medium text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors disabled:opacity-40"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <FileText className="h-4 w-4 text-[var(--nh-ink-muted)]" />
+                    <span>导出双语 PDF</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    void openHistoryDrawer();
+                  }}
+                  className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-[13px] font-medium text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors"
+                >
+                  <History className="h-4 w-4 text-[var(--nh-ink-muted)]" />
+                  <span>历史归档</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setSettingsOpen(true);
+                  }}
+                  className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-[13px] font-medium text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors"
+                >
+                  <SlidersHorizontal className="h-4 w-4 text-[var(--nh-ink-muted)]" />
+                  <span>声学与方言设置</span>
+                </button>
+              </section>
+            </div>
+          </aside>
         </div>
       )}
 
