@@ -1,0 +1,164 @@
+{
+  "benchmarkVersion": "one-uli-benchmark-v1.0",
+  "executedAtIso": "2026-12-21T17:32:46.563Z",
+  "environment": {
+    "nodeVersion": "v26.13.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "ollamaReachable": true,
+    "ollamaModels": [
+      "qwen3:8b-8k",
+      "qwen3:8b"
+    ]
+  },
+  "realPcmSignalEval": {
+    "label": "real_pcm_signal_eval",
+    "lowVolumeDetected": true,
+    "noisySnrDb": 17.05,
+    "cleanSnrDb": 32,
+    "reverbHangoverSettled": true,
+    "speakerShiftDetected": true,
+    "ringBufferTtlDropped": 2,
+    "fixedChunkEmissions": 3,
+    "dynamicChunkEmissions": 1,
+    "frameProcessLatency": {
+      "count": 3,
+      "minMs": 0.278,
+      "meanMs": 0.386,
+      "p50Ms": 0.355,
+      "p90Ms": 0.523,
+      "p95Ms": 0.523,
+      "p99Ms": 0.523,
+      "maxMs": 0.523
+    }
+  },
+  "deterministicEngineEval": {
+    "label": "deterministic_engine_eval",
+    "fixedCasesTotal": 12,
+    "hiddenCasesTotal": 3,
+    "dialectAccuracyFixed": 1,
+    "dialectAccuracyHidden": 1,
+    "dialectStratifiedCorrect": {
+      "ar-MSA": {
+        "total": 4,
+        "correct": 4
+      },
+      "ar-JO-urban": {
+        "total": 6,
+        "correct": 6
+      },
+      "ar-JO-rural": {
+        "total": 1,
+        "correct": 1
+      },
+      "ar-PS": {
+        "total": 1,
+        "correct": 1
+      },
+      "zh-CN": {
+        "total": 1,
+        "correct": 1
+      },
+      "mixed": {
+        "total": 1,
+        "correct": 1
+      },
+      "ar-LB": {
+        "total": 1,
+        "correct": 1
+      }
+    },
+    "negationPolarityAccuracy": 1,
+    "doubleNegationDetectedRate": 1,
+    "uncertaintyFlagAccuracy": 1,
+    "multimodalCoreferenceResolved": true,
+    "arabicRootExtractionVerified": true,
+    "commercialLicenseGateBlockedNc": true,
+    "streamingStability": {
+      "averageLagging": 2.1111,
+      "averageProportion": 0.65,
+      "normalizedErasureRate": 0.1579,
+      "budgetFreezeWorked": true,
+      "polarityOverrideWorked": true
+    },
+    "asrMetricSanity": {
+      "sampleArWerRaw": 1,
+      "sampleArWerNormalized": 0,
+      "sampleZhCer": 0.1
+    },
+    "semanticLatency": {
+      "count": 15,
+      "minMs": 0.036,
+      "meanMs": 0.138,
+      "p50Ms": 0.117,
+      "p90Ms": 0.285,
+      "p95Ms": 0.287,
+      "p99Ms": 0.287,
+      "maxMs": 0.287
+    }
+  },
+  "liveLocalModelEval": {
+    "label": "live_local_model_eval",
+    "status": "EXECUTED",
+    "modelId": "ollama-local:qwen3:8b-8k",
+    "reason": "Live local offline inference executed against loopback Ollama (qwen3:8b-8k)",
+    "samplesEvaluated": 4,
+    "meanChrF": 53.76,
+    "meanBleu": 59,
+    "meanSemanticFidelity": 1,
+    "negationPreservationRate": 1,
+    "inferenceLatency": {
+      "count": 4,
+      "minMs": 1359.086,
+      "meanMs": 2591.912,
+      "p50Ms": 1428.569,
+      "p90Ms": 5901.923,
+      "p95Ms": 5901.923,
+      "p99Ms": 5901.923,
+      "maxMs": 5901.923
+    },
+    "sampleOutputs": [
+      {
+        "caseId": "fix_s01_msa",
+        "dialect": "ar-MSA",
+        "hypothesis": "标准阿拉伯语是约旦大学研究句法学和形态学的基础。",
+        "chrF": 65.63,
+        "bleu": 74.52,
+        "fidelityScore": 1,
+        "inferenceMs": 5901.923
+      },
+      {
+        "caseId": "fix_s02_jo_urban",
+        "dialect": "ar-JO-urban",
+        "hypothesis": "现在我们开始上课，注意听，这样我们才能准确理解词根。",
+        "chrF": 39.93,
+        "bleu": 45.14,
+        "fidelityScore": 1,
+        "inferenceMs": 1678.069
+      },
+      {
+        "caseId": "fix_s14_negation",
+        "dialect": "ar-JO-urban",
+        "hypothesis": "我还没明白第二个例子，这个主题仍然不清楚。",
+        "chrF": 41.6,
+        "bleu": 43.88,
+        "fidelityScore": 1,
+        "inferenceMs": 1359.086
+      },
+      {
+        "caseId": "fix_s15_double_negation_conditional",
+        "dialect": "ar-JO-urban",
+        "hypothesis": "如果你学得好，阿拉伯语学习中没有什么是不可能的。",
+        "chrF": 67.88,
+        "bleu": 72.47,
+        "fidelityScore": 1,
+        "inferenceMs": 1428.569
+      }
+    ]
+  },
+  "realHumanAudioEval": {
+    "label": "real_human_audio_eval",
+    "status": "NOT_RUN",
+    "disclosure": "No authorized real human voice WAV recordings are bundled in the repository. Real end-to-end human speech WER/latency MUST be measured with consented live/recorded audio via /api/interpreter/v3/evaluate-audio and is NEVER simulated or fabricated here."
+  }
+}
