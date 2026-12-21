@@ -266,10 +266,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   variant="medallion"
                   size={22}
                 />
-                <span className="qh-brand hidden sm:inline whitespace-nowrap text-[13px]">
+                <span className="qh-brand hidden sm:inline whitespace-nowrap text-[17px] font-semibold tracking-[-0.02em]">
                   ONE
                 </span>
-                <span className="qh-sealmark hidden sm:inline-flex" aria-hidden="true">独一</span>
               </button>
               {!isGardenHome && (
                 <button
