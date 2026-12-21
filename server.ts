@@ -321,6 +321,7 @@ import { mountInterpreterRoutes } from './server/interpreter/routes.ts';
 import { handleAIHubStream } from './server/ai/hubOrchestrator.ts';
 import { resolveSafeGeneratedImagePath } from './server/ai/imageEngine.ts';
 import { mountTokenRefineryRoutes } from './server/ai/refineryRoutes.ts';
+import { mountSovereignCoreRoutes } from './server/sovereignCore/routes.ts';
 import { attachInterpreterWs } from './server/interpreter/wsBridge.ts';
 import { companionRoomHub } from './server/interpreter/companionRoomHub.ts';
 import { interpreterDb } from './server/interpreter/db.ts';
@@ -6067,6 +6068,7 @@ app.get('/api/ai/generated-images/:fileName', (req, res) => {
 });
 
 mountTokenRefineryRoutes(app, { verifyMutationOrigin });
+mountSovereignCoreRoutes(app, { getAuthUser, verifyMutationOrigin });
 
 app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   const {
