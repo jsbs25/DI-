@@ -8,6 +8,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { isRtlCode, type StitchedParagraph } from './types.ts';
+import { extractArabicRoots } from './arabicRoots.ts';
 
 interface MinimalCenteredSubtitleStageProps {
   paragraphs: StitchedParagraph[];
@@ -34,9 +35,9 @@ function formatEntryTime(para: StitchedParagraph): string {
 }
 
 /**
- * Atelier Diplomatic Bilingual Timeline Stage.
- * Zero cards or bubbles; cotton paper archival entries with hairline rules,
- * tabular-nums timestamps, collapsible source prose, and prominent serif / RTL Amiri target prose.
+ * High-Contrast Large Centered Live Subtitle Stage.
+ * Keeps the active/latest bilingual turn prominently centered in crisp, large high-contrast typography,
+ * with clear scrollable history above, inline Arabic root hints, and clean per-turn actions.
  */
 export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStageProps> = ({
   paragraphs,
@@ -63,7 +64,11 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
       endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [paragraphs.length, paragraphs[paragraphs.length - 1]?.translatedText, paragraphs[paragraphs.length - 1]?.sourceText]);
+  }, [
+    paragraphs.length,
+    paragraphs[paragraphs.length - 1]?.translatedText,
+    paragraphs[paragraphs.length - 1]?.sourceText,
+  ]);
 
   const handleCopy = async (para: StitchedParagraph) => {
     const text = [para.sourceText, para.translatedText].filter(Boolean).join('\n');
@@ -76,37 +81,41 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
 
   return (
     <div
-      className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-transparent px-5 sm:px-8 pt-6 pb-[36vh]"
+      className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-transparent px-5 sm:px-10 pt-6 pb-[34vh]"
       onClick={() => {
         if (activeId) setActiveId(null);
       }}
       onScroll={(e) => {
         const el = e.currentTarget;
-        nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+        nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 180;
       }}
     >
       {paragraphs.length === 0 ? (
-        <div className="flex h-full min-h-[280px] flex-col items-center justify-center px-6 text-center select-text">
-          <div className="atelier-mono text-[10px] tracking-[0.26em] uppercase text-[var(--ink-archive)] mb-3.5">
-            ATELIER · TRANSLATION
-          </div>
-          <h1 className="atelier-serif-zh max-w-lg text-[24px] sm:text-[29px] font-normal leading-[1.4] tracking-[0.04em] text-[var(--ink-primary)]">
-            {isRecording ? '正在聆听，墨丝待凝。' : '墨丝凝字，落纸成文。'}
+        <div className="flex h-full min-h-[260px] flex-col items-center justify-center px-6 text-center select-text">
+          <h1 className="atelier-serif-zh text-[28px] sm:text-[34px] font-medium leading-[1.35] text-[#111110]">
+            {isRecording ? '正在聆听…' : '实时翻译'}
           </h1>
-          <p className="mt-3 max-w-sm text-[12.5px] leading-relaxed text-[var(--ink-archive)]">
+          <p className="mt-3 max-w-md text-[14.5px] leading-relaxed text-[#4A4842]">
             {isRecording
-              ? statusMessage || `${sourceLangLabel} → ${targetLangLabel} · 识别后自动双语落纸`
-              : `${sourceLangLabel} → ${targetLangLabel} · 轻触底部水面唤起墨鱼同传控件，或切换键盘速译`}
+              ? statusMessage || `${sourceLangLabel} → ${targetLangLabel} · 识别后自动显示双语字幕`
+              : `${sourceLangLabel} → ${targetLangLabel} · 点击下方开始翻译，或点键盘输入文字`}
           </p>
         </div>
       ) : (
-        <div className="mx-auto flex w-full max-w-[660px] flex-col select-text">
+        <div className="mx-auto flex w-full max-w-[920px] flex-col items-center text-center select-text">
           {paragraphs.map((para, idx) => {
             const isLatest = idx === paragraphs.length - 1;
             const isActive = activeId === para.id;
             const srcRtl = isRtlCode(para.sourceLanguage);
             const tgtRtl = isRtlCode(para.targetLanguage);
             const timeLabel = formatEntryTime(para);
+            const arabicForRoots = [
+              /[\u0600-\u06FF]/.test(para.translatedText || '') ? para.translatedText : '',
+              /[\u0600-\u06FF]/.test(para.sourceText || '') ? para.sourceText : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            const rootNotes = arabicForRoots ? extractArabicRoots(arabicForRoots, 3) : [];
 
             return (
               <article
@@ -118,137 +127,168 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                     setActiveId((cur) => (cur === para.id ? null : para.id));
                   }
                 }}
-                className={`group grid grid-cols-[44px_minmax(0,1fr)] gap-3.5 border-b-[0.5px] border-[var(--hairline)] py-5 transition-opacity duration-200 ${
-                  !para.isLiveStreaming ? 'cursor-pointer' : ''
-                }`}
+                className={`group w-full border-b-[0.5px] border-[var(--hairline)] transition-opacity duration-200 ${
+                  isLatest ? 'py-8 sm:py-10' : 'py-5 sm:py-6'
+                } ${!para.isLiveStreaming ? 'cursor-pointer' : ''}`}
               >
-                {/* Left Column: Monospace Archival Timestamp */}
-                <div className="pt-1 flex flex-col items-start gap-1">
-                  <span className="atelier-mono text-[10.5px] text-[var(--ink-archive)] tabular-nums">
-                    {timeLabel}
-                  </span>
+                {/* Quiet centered metadata line (unboxed) */}
+                <div className="mb-3 flex items-center justify-center gap-2 text-[11.5px] text-[#6B6860] atelier-mono tabular-nums">
+                  <span>{timeLabel}</span>
                   {para.isLiveStreaming && (
-                    <span className="atelier-vermilion-dot is-active mt-0.5" />
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1.5 text-[var(--accent-vermilion)]">
+                        <span className="atelier-vermilion-dot is-active" />
+                        <span>实时</span>
+                      </span>
+                    </>
                   )}
                   {!para.isLiveStreaming && para.bookmarkKind && (
-                    <span className="atelier-mono text-[9.5px] text-[var(--accent-vermilion)]">
-                      {para.bookmarkKind === 'highlight' ? '重点' : para.bookmarkKind === 'question' ? '问答' : '行动'}
-                    </span>
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[var(--accent-vermilion)]">
+                        {para.bookmarkKind === 'highlight'
+                          ? '重点'
+                          : para.bookmarkKind === 'question'
+                            ? '问答'
+                            : '行动'}
+                      </span>
+                    </>
                   )}
                 </div>
 
-                {/* Right Column: Stone-Ink Source + Editorial Target Prose */}
-                <div className="min-w-0">
-                  {showSource && para.sourceText && (
+                {/* Source Text (High Legibility Contrast) */}
+                {showSource && para.sourceText && (
+                  <p
+                    dir={srcRtl ? 'rtl' : 'ltr'}
+                    className={`mx-auto max-w-[780px] whitespace-pre-wrap break-words text-[#44423C] ${
+                      isLatest
+                        ? srcRtl
+                          ? 'atelier-arabic mb-4 text-[22px] sm:text-[26px] leading-[1.75]'
+                          : 'mb-4 text-[17px] sm:text-[20px] font-normal leading-[1.6]'
+                        : srcRtl
+                          ? 'atelier-arabic mb-2.5 text-[19px] sm:text-[21px] leading-[1.7]'
+                          : 'mb-2.5 text-[15px] sm:text-[16.5px] leading-[1.6]'
+                    }`}
+                  >
+                    <span>{para.sourceText}</span>
+                    {para.draftSourceTail && <span className="opacity-55">{para.draftSourceTail}</span>}
+                  </p>
+                )}
+
+                {/* Primary Translated Subtitle (Giant, High-Contrast, Crisp) */}
+                <div>
+                  {para.translatedText || para.draftTranslatedStable || para.draftTranslatedTail ? (
                     <p
-                      dir={srcRtl ? 'rtl' : 'ltr'}
-                      className={`mb-2 whitespace-pre-wrap break-words text-[13px] leading-[1.65] text-[var(--ink-stone)] ${
-                        srcRtl ? 'atelier-arabic text-[17px]' : ''
+                      dir={tgtRtl ? 'rtl' : 'ltr'}
+                      className={`mx-auto max-w-[860px] whitespace-pre-wrap break-words text-[#111110] ${
+                        isLatest
+                          ? tgtRtl
+                            ? 'atelier-arabic text-[34px] sm:text-[44px] lg:text-[50px] font-bold leading-[1.72]'
+                            : 'text-[29px] sm:text-[37px] lg:text-[44px] font-semibold leading-[1.42] tracking-[0.005em]'
+                          : tgtRtl
+                            ? 'atelier-arabic text-[26px] sm:text-[31px] font-semibold leading-[1.72] text-[#22211E]'
+                            : 'text-[22px] sm:text-[26px] font-medium leading-[1.5] text-[#22211E]'
                       }`}
                     >
-                      <span>{para.sourceText}</span>
-                      {para.draftSourceTail && <span className="opacity-50">{para.draftSourceTail}</span>}
-                    </p>
-                  )}
-
-                  <div>
-                    {para.translatedText || para.draftTranslatedStable || para.draftTranslatedTail ? (
-                      <p
-                        dir={tgtRtl ? 'rtl' : 'ltr'}
-                        className={`whitespace-pre-wrap break-words text-[var(--ink-primary)] ${
-                          tgtRtl
-                            ? 'atelier-arabic text-[24px] sm:text-[26px] leading-[1.85]'
-                            : 'atelier-serif-zh text-[19.5px] sm:text-[21px] font-normal leading-[1.68]'
-                        }`}
-                      >
-                        <span>{para.translatedText}</span>
-                        {para.draftTranslatedStable && <span>{para.draftTranslatedStable}</span>}
-                        {para.draftTranslatedTail && <span className="opacity-50">{para.draftTranslatedTail}</span>}
-                        {para.isLiveStreaming && (
-                          <span className="ml-1.5 inline-block h-[0.82em] w-[1.5px] align-middle bg-[var(--accent-vermilion)] opacity-85" />
-                        )}
-                      </p>
-                    ) : para.isLiveStreaming ? (
-                      <p className="atelier-mono text-[11px] tracking-[0.08em] text-[var(--ink-archive)]">
-                        墨丝凝字中…
-                      </p>
-                    ) : null}
-                  </div>
-
-                  {/* Whisper-quiet hairline actions on hover/tap */}
-                  {!para.isLiveStreaming && (
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className={`mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-[var(--ink-archive)] transition-opacity duration-150 ${
-                        isActive
-                          ? 'opacity-100'
-                          : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onSpeakParagraph(para)}
-                        className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-                        title="朗读译文"
-                      >
-                        <Volume2 className="h-3.5 w-3.5 stroke-[1.5]" />
-                        <span>朗读</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy(para)}
-                        className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-                        title="复制双语"
-                      >
-                        {copiedId === para.id ? (
-                          <Check className="h-3.5 w-3.5 stroke-[1.6] text-[var(--ink-primary)]" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5 stroke-[1.5]" />
-                        )}
-                        <span>{copiedId === para.id ? '已复制' : '复制'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onBookmarkParagraph(para, 'highlight')}
-                        className="inline-flex items-center gap-1 hover:text-[var(--accent-vermilion)] transition-colors cursor-pointer"
-                        title="标为重点"
-                      >
-                        <Bookmark className="h-3.5 w-3.5 stroke-[1.5]" />
-                        <span>重点</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onCaptureVocab(para)}
-                        className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-                        title="存入语言中心词库"
-                      >
-                        <BookOpen className="h-3.5 w-3.5 stroke-[1.5]" />
-                        <span>存词</span>
-                      </button>
-                      {onInspectParagraphUli && (
-                        <button
-                          type="button"
-                          onClick={() => onInspectParagraphUli(para)}
-                          className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-                          title="阿语词根与语义分析"
-                        >
-                          <Cpu className="h-3.5 w-3.5 stroke-[1.5]" />
-                          <span>词根分析</span>
-                        </button>
+                      <span>{para.translatedText}</span>
+                      {para.draftTranslatedStable && <span>{para.draftTranslatedStable}</span>}
+                      {para.draftTranslatedTail && <span className="opacity-55">{para.draftTranslatedTail}</span>}
+                      {para.isLiveStreaming && (
+                        <span className="ml-2 inline-block h-[0.78em] w-[2px] align-middle bg-[var(--accent-vermilion)] opacity-90" />
                       )}
-                    </div>
-                  )}
+                    </p>
+                  ) : para.isLiveStreaming ? (
+                    <p className="text-[16px] text-[#5E5C56]">正在翻译…</p>
+                  ) : null}
                 </div>
+
+                {/* Inline Arabic Root Notes (Clean unboxed typographic metadata) */}
+                {rootNotes.length > 0 && (
+                  <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12.5px] text-[#56544E]">
+                    {rootNotes.map((r) => (
+                      <span key={`${para.id}-${r.root}`} className="inline-flex items-center gap-1.5">
+                        <span className="atelier-arabic text-[15px] text-[#141413] font-medium">{r.word}</span>
+                        <span className="atelier-mono text-[11px] text-[#6B6860]">[{r.root}]</span>
+                        <span>{r.meaningZh}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Per-Turn Action Controls (always visible on active/latest turn, hover/tap on history) */}
+                {!para.isLiveStreaming && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className={`mt-4 flex flex-wrap items-center justify-center gap-4 text-[12px] text-[#5E5C56] transition-opacity duration-150 ${
+                      isLatest || isActive
+                        ? 'opacity-100'
+                        : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSpeakParagraph(para)}
+                      className="inline-flex items-center gap-1 hover:text-[#111110] transition-colors cursor-pointer"
+                      title="朗读译文"
+                    >
+                      <Volume2 className="h-3.5 w-3.5 stroke-[1.6]" />
+                      <span>朗读</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy(para)}
+                      className="inline-flex items-center gap-1 hover:text-[#111110] transition-colors cursor-pointer"
+                      title="复制双语"
+                    >
+                      {copiedId === para.id ? (
+                        <Check className="h-3.5 w-3.5 stroke-[1.8] text-[#111110]" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5 stroke-[1.6]" />
+                      )}
+                      <span>{copiedId === para.id ? '已复制' : '复制'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onBookmarkParagraph(para, 'highlight')}
+                      className="inline-flex items-center gap-1 hover:text-[var(--accent-vermilion)] transition-colors cursor-pointer"
+                      title="标为重点"
+                    >
+                      <Bookmark className="h-3.5 w-3.5 stroke-[1.6]" />
+                      <span>重点</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onCaptureVocab(para)}
+                      className="inline-flex items-center gap-1 hover:text-[#111110] transition-colors cursor-pointer"
+                      title="存入语言中心词库"
+                    >
+                      <BookOpen className="h-3.5 w-3.5 stroke-[1.6]" />
+                      <span>存词</span>
+                    </button>
+                    {onInspectParagraphUli && (
+                      <button
+                        type="button"
+                        onClick={() => onInspectParagraphUli(para)}
+                        className="inline-flex items-center gap-1 hover:text-[#111110] transition-colors cursor-pointer"
+                        title="阿语词根与语义分析"
+                      >
+                        <Cpu className="h-3.5 w-3.5 stroke-[1.6]" />
+                        <span>词根分析</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </article>
             );
           })}
 
           {isRecording && !paragraphs.some((p) => p.isLiveStreaming) && (
-            <div className="flex items-center justify-center gap-2 pt-5 atelier-mono text-[11px] tracking-[0.12em] text-[var(--ink-archive)]">
+            <div className="flex items-center justify-center gap-2 pt-6 text-[13.5px] text-[#5E5C56]">
               <span
                 className={`atelier-vermilion-dot${audioLevel > 0.04 ? ' is-active' : ''}`}
               />
-              <span>正在聆听声纹…</span>
+              <span>正在聆听…</span>
             </div>
           )}
 

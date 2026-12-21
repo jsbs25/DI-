@@ -16,6 +16,7 @@ import {
   ArrowLeftRight,
   Columns2,
   Cpu,
+  Download,
   FileText,
   GraduationCap,
   Headphones,
@@ -71,6 +72,7 @@ import {
 import { PipelineConduitHub } from './PipelineConduitHub.tsx';
 import { ContinuousDualTrackStage } from './ContinuousDualTrackStage.tsx';
 import { MinimalCenteredSubtitleStage } from './MinimalCenteredSubtitleStage.tsx';
+import { exportTranscriptMarkdown, exportTranscriptTxt, extractArabicRoots } from './arabicRoots.ts';
 import { ImmersiveInterpreterView } from './ImmersiveInterpreterView.tsx';
 import { CognitiveWorkspacePanel } from './CognitiveWorkspacePanel.tsx';
 import { SovereignDossierModal } from './SovereignDossierModal.tsx';
@@ -1693,13 +1695,41 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     { id: 'zh-en', src: 'zh', tgt: 'en', label: '中 → 英' },
   ];
 
+  const buildExportTurns = useCallback(() => {
+    return stitchedParagraphs
+      .filter((para) => para.sourceText || para.translatedText)
+      .map((para) => {
+        const srcLangObj = GLOBAL_LANGUAGES.find((l) => l.code === para.sourceLanguage);
+        const tgtLangObj = TARGET_LANGUAGES.find((l) => l.code === para.targetLanguage);
+        const arText = [
+          /[\u0600-\u06FF]/.test(para.translatedText) ? para.translatedText : '',
+          /[\u0600-\u06FF]/.test(para.sourceText) ? para.sourceText : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const tsMs = Date.now() - Math.max(0, elapsedSec * 1000 - para.startMs);
+        return {
+          speaker: (para.speakerRole === 'self' || para.speakerRole === 'teacher' || para.speakerRole === 'host'
+            ? 'A'
+            : 'B') as 'A' | 'B',
+          sourceText: para.sourceText,
+          translatedText: para.translatedText,
+          sourceLabel: srcLangObj?.zh || para.sourceLanguage,
+          targetLabel: tgtLangObj?.zh || para.targetLanguage,
+          createdAt: new Date(tsMs).toISOString(),
+          rootNotes: arText ? extractArabicRoots(arText, 4) : undefined,
+        };
+      })
+      .reverse();
+  }, [elapsedSec, stitchedParagraphs]);
+
   return (
     <div className="h-full w-full flex flex-col overflow-hidden select-none bg-transparent text-[var(--ink-primary)] transition-colors duration-200 relative">
-      {/* Default Atelier Minimal Top Bar + Single-Line Language Direction Bar */}
+      {/* Clean Top Bar with Exposed Everyday Controls + Language Direction Strip */}
       {!uliOpen && simpleMode ? (
         <>
-          <header className="flex h-[54px] shrink-0 items-center justify-between border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.92)] backdrop-blur-md px-4 sm:px-6 pt-[var(--one-safe-top)] z-20">
-            <div className="flex items-center gap-3 min-w-0">
+          <header className="flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.94)] backdrop-blur-md px-4 sm:px-6 pt-[var(--one-safe-top)] z-20">
+            <div className="flex items-center gap-2.5 min-w-0">
               {onNavigateHome && (
                 <button
                   type="button"
@@ -1715,45 +1745,112 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   ONE
                 </span>
                 <span className={`atelier-vermilion-dot${isRecording && !isPaused ? ' is-active' : ''}`} />
-                <span className="atelier-serif-zh text-[14.5px] font-normal tracking-[0.06em] text-[var(--ink-primary)] whitespace-nowrap">
+                <span className="atelier-serif-zh text-[15px] font-medium tracking-[0.04em] text-[var(--ink-primary)] whitespace-nowrap">
                   实时翻译
                 </span>
               </div>
             </div>
 
+            {/* Center: Quick Mode Switcher (Zero Feature Loss) */}
+            <nav aria-label="翻译模式" className="hidden lg:flex items-center gap-5 text-[12.5px]">
+              <button
+                type="button"
+                onClick={() => {
+                  setUliOpen(false);
+                  setCoreMode('realtime');
+                  setSimpleMode(true);
+                }}
+                className="relative py-1 text-[var(--ink-primary)] font-medium whitespace-nowrap cursor-pointer"
+              >
+                大字字幕
+                <span className="absolute inset-x-0 -bottom-[15px] h-[1.5px] bg-[var(--ink-primary)]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUliOpen(false);
+                  setCoreMode('realtime');
+                  setSimpleMode(false);
+                }}
+                className="py-1 text-[var(--ink-stone)] hover:text-[var(--ink-primary)] whitespace-nowrap transition-colors cursor-pointer"
+              >
+                双栏对照
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUliOpen(false);
+                  setCoreMode('classroom');
+                  setSimpleMode(false);
+                }}
+                className="py-1 text-[var(--ink-stone)] hover:text-[var(--ink-primary)] whitespace-nowrap transition-colors cursor-pointer"
+              >
+                课堂会议
+              </button>
+              <button
+                type="button"
+                onClick={() => setUliOpen(true)}
+                className="py-1 text-[var(--ink-stone)] hover:text-[var(--ink-primary)] whitespace-nowrap transition-colors cursor-pointer"
+              >
+                语言实验室
+              </button>
+            </nav>
+
             <div className="flex items-center gap-3 sm:gap-4 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowSource((v) => !v)}
-                className={`text-[12px] tracking-[0.04em] transition-colors cursor-pointer whitespace-nowrap ${
+                className={`text-[12.5px] transition-colors cursor-pointer whitespace-nowrap ${
                   showSource
-                    ? 'text-[var(--ink-primary)] underline underline-offset-4'
-                    : 'text-[var(--ink-archive)] hover:text-[var(--ink-primary)]'
+                    ? 'text-[var(--ink-primary)] font-medium underline underline-offset-4'
+                    : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                 }`}
               >
                 原文
               </button>
               <button
                 type="button"
+                onClick={() => setAutoSpeak((v) => !v)}
+                title={autoSpeak ? '关闭自动朗读' : '开启自动朗读'}
+                className={`inline-flex items-center gap-1 text-[12.5px] transition-colors cursor-pointer whitespace-nowrap ${
+                  autoSpeak
+                    ? 'text-[var(--accent-vermilion)] font-medium'
+                    : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {autoSpeak ? <Volume2 className="w-3.5 h-3.5 stroke-[1.6]" /> : <VolumeX className="w-3.5 h-3.5 stroke-[1.6]" />}
+                <span className="hidden sm:inline">{autoSpeak ? '朗读开' : '朗读'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={openHistoryDrawer}
+                title="历史归档"
+                className="hidden sm:inline-flex items-center gap-1 text-[12.5px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <History className="w-3.5 h-3.5 stroke-[1.6]" />
+                <span>历史</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleClearTranscript}
-                className="text-[12px] tracking-[0.04em] text-[var(--ink-archive)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+                className="text-[12.5px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
               >
                 清空
               </button>
               <button
                 type="button"
                 onClick={() => setMoreMenuOpen(true)}
-                className="inline-flex items-center gap-1 text-[12px] tracking-[0.04em] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 text-[12.5px] text-[var(--ink-primary)] font-medium hover:text-[var(--accent-vermilion)] transition-colors cursor-pointer whitespace-nowrap"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 stroke-[1.5]" />
-                <span>工具抽屉</span>
+                <SlidersHorizontal className="w-3.5 h-3.5 stroke-[1.6]" />
+                <span>工具</span>
               </button>
             </div>
           </header>
 
-          {/* Single-line Atelier Language Direction Bar */}
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.78)] px-4 sm:px-6 py-2 overflow-x-auto no-scrollbar z-20">
-            <div className="flex items-center gap-4 sm:gap-6 shrink-0">
+          {/* Single-line Language Direction & Quick Select Bar */}
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.82)] px-4 sm:px-6 py-2 overflow-x-auto no-scrollbar z-20">
+            <div className="flex items-center gap-4 sm:gap-5 shrink-0">
               {ATELIER_LANG_PRESETS.map((preset) => {
                 const active = sourceLang === preset.src && targetLang === preset.tgt;
                 return (
@@ -2401,6 +2498,42 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   {drawerBadgeCount > 0 && (
                     <span className="font-mono text-xs tabular-nums text-[var(--nh-signal)]">{drawerBadgeCount}</span>
                   )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const turns = buildExportTurns();
+                    if (turns.length > 0) {
+                      exportTranscriptMarkdown(turns);
+                      oneToast('已导出 Markdown 字幕文稿');
+                    }
+                    setMoreMenuOpen(false);
+                  }}
+                  disabled={stitchedParagraphs.length === 0}
+                  className="flex min-h-[44px] w-full items-center justify-between rounded-xl px-3 text-[13px] font-medium text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors disabled:opacity-40"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Download className="h-4 w-4 text-[var(--nh-ink-muted)]" />
+                    <span>导出 Markdown (.md)</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const turns = buildExportTurns();
+                    if (turns.length > 0) {
+                      exportTranscriptTxt(turns);
+                      oneToast('已导出纯文本字幕 (.txt)');
+                    }
+                    setMoreMenuOpen(false);
+                  }}
+                  disabled={stitchedParagraphs.length === 0}
+                  className="flex min-h-[44px] w-full items-center justify-between rounded-xl px-3 text-[13px] font-medium text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors disabled:opacity-40"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Download className="h-4 w-4 text-[var(--nh-ink-muted)]" />
+                    <span>导出纯文本 (.txt)</span>
+                  </span>
                 </button>
                 <button
                   type="button"

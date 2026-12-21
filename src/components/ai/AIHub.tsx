@@ -1217,95 +1217,275 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     return () => window.removeEventListener('one-ai-dispatch', onDispatch);
   }, []);
 
-  // Sync live status & interactive calligraphic ink fish dock callbacks
+  // Sync live status & interactive bottom voice/text dock callbacks
   useEffect(() => {
     atelierInkBus.setState({
       isLive: Boolean(isStreaming || isListening || voiceChatOpen),
       pillLabelOverride: isStreaming
         ? isZh
-          ? '墨丝落纸中 · 点击停止'
-          : 'Condensing ink · Tap to stop'
-        : undefined,
+          ? '正在生成 · 点击停止'
+          : 'Generating · Tap to stop'
+        : '',
     });
   }, [isStreaming, isListening, voiceChatOpen, isZh]);
 
   const stopStreamRef = useRef<() => void>(() => {});
+  const isStreamingRef = useRef(isStreaming);
   useEffect(() => {
     stopStreamRef.current = handleStopStream;
+    isStreamingRef.current = isStreaming;
   });
 
   useEffect(() => {
-    const unregister = atelierInkBus.registerCallbacks({
-      onAiTextSubmit: (text) => {
-        if (!text.trim()) return;
-        atelierInkBus.launchInkToElement(latestAnswerElRef.current, 14);
-        void handleSendRef.current(text.trim());
-      },
-      onAiVoiceDown: () => {
-        if (isStreaming) {
-          stopStreamRef.current();
+    let voiceActive = false;
+    let voiceStopping = false;
+    let voiceCancelled = false;
+    let accumulatedFinal = '';
+    let latestInterim = '';
+    let flushTimer: number | null = null;
+    let noticeTimer: number | null = null;
+
+    const clearTimers = () => {
+      if (flushTimer !== null) {
+        window.clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      if (noticeTimer !== null) {
+        window.clearTimeout(noticeTimer);
+        noticeTimer = null;
+      }
+    };
+
+    const showBriefNotice = (msg: string) => {
+      if (noticeTimer !== null) window.clearTimeout(noticeTimer);
+      atelierInkBus.setState({ whisperText: msg });
+      noticeTimer = window.setTimeout(() => {
+        if (!voiceActive) {
+          atelierInkBus.setState({ whisperText: '' });
+        }
+      }, 2400);
+    };
+
+    const getCombinedTranscript = () =>
+      `${accumulatedFinal} ${latestInterim}`.replace(/\s+/g, ' ').trim();
+
+    const flushAndSend = () => {
+      if (flushTimer !== null) {
+        window.clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      const wasCancelled = voiceCancelled;
+      const spoken = getCombinedTranscript();
+
+      voiceActive = false;
+      voiceStopping = false;
+      voiceCancelled = false;
+      accumulatedFinal = '';
+      latestInterim = '';
+      atelierVoiceBufRef.current = '';
+      atelierVoiceRecRef.current = null;
+
+      atelierInkBus.setState({
+        aiHolding: false,
+        aiVoiceActive: false,
+        aiVoiceToggled: false,
+        whisperText: '',
+      });
+
+      if (wasCancelled) return;
+
+      if (spoken) {
+        atelierInkBus.launchInkToElement(latestAnswerElRef.current, 4);
+        void handleSendRef.current(spoken);
+      } else {
+        showBriefNotice(
+          isZh ? '未识别到语音，请重试或使用键盘输入' : 'No speech detected — try again or use keyboard'
+        );
+      }
+    };
+
+    const startRecognitionInstance = () => {
+      const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (!SR) {
+        voiceActive = false;
+        atelierInkBus.setState({
+          aiHolding: false,
+          aiVoiceActive: false,
+          aiVoiceToggled: false,
+        });
+        showBriefNotice(
+          isZh ? '当前浏览器不支持语音输入，请点击右侧键盘输入' : 'Voice unsupported — use keyboard'
+        );
+        return;
+      }
+
+      try {
+        if (atelierVoiceRecRef.current) {
+          atelierVoiceRecRef.current.onresult = null;
+          atelierVoiceRecRef.current.onerror = null;
+          atelierVoiceRecRef.current.onend = null;
+          atelierVoiceRecRef.current.stop();
+        }
+      } catch {}
+
+      const rec = new SR();
+      rec.lang = isZh ? 'zh-CN' : lang === 'ar' ? 'ar-SA' : 'en-US';
+      rec.interimResults = true;
+      rec.continuous = true;
+
+      rec.onresult = (e: any) => {
+        let sessionFinal = '';
+        let sessionInterim = '';
+        for (let i = 0; i < e.results.length; i++) {
+          const piece = String(e.results[i]?.[0]?.transcript || '');
+          if (e.results[i].isFinal) sessionFinal += piece;
+          else sessionInterim += piece;
+        }
+        // Keep previously accumulated text across auto-restarts plus current recognition session
+        const merged = `${accumulatedFinal} ${sessionFinal} ${sessionInterim}`.replace(/\s+/g, ' ').trim();
+        latestInterim = `${sessionFinal} ${sessionInterim}`.replace(/\s+/g, ' ').trim();
+        atelierVoiceBufRef.current = merged;
+        if (merged) {
+          atelierInkBus.setState({ whisperText: merged });
+        }
+      };
+
+      rec.onerror = (e: any) => {
+        const err = String(e?.error || '');
+        if (err === 'not-allowed' || err === 'service-not-allowed') {
+          voiceCancelled = true;
+          flushAndSend();
+          showBriefNotice(isZh ? '未获得麦克风权限，请在浏览器中允许访问' : 'Microphone permission denied');
+        } else if (err === 'network') {
+          voiceCancelled = true;
+          flushAndSend();
+          showBriefNotice(isZh ? '浏览器语音服务连接失败，请使用键盘输入' : 'Speech service unavailable — use keyboard');
+        }
+      };
+
+      rec.onend = () => {
+        // Commit current session's recognized text into accumulatedFinal
+        if (latestInterim) {
+          accumulatedFinal = `${accumulatedFinal} ${latestInterim}`.replace(/\s+/g, ' ').trim();
+          latestInterim = '';
+        }
+
+        if (voiceCancelled || voiceStopping) {
+          flushAndSend();
           return;
         }
-        atelierVoiceBufRef.current = '';
-        const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-        if (!SR) {
-          atelierInkBus.setState({
-            whisperText: isZh ? '浏览器暂不支持语音，请点右侧键盘输入' : 'Voice unsupported — use keyboard',
-          });
-          return;
-        }
-        try {
-          atelierVoiceRecRef.current?.stop();
-        } catch {}
-        const rec = new SR();
-        rec.lang = isZh ? 'zh-CN' : lang === 'ar' ? 'ar-SA' : 'en-US';
-        rec.interimResults = true;
-        rec.continuous = true;
-        rec.onresult = (e: any) => {
-          const transcript = Array.from(e.results)
-            .map((r: any) => r[0]?.transcript || '')
-            .join('')
-            .trim();
-          atelierVoiceBufRef.current = transcript;
-          if (transcript) {
-            atelierInkBus.setState({ whisperText: `“${transcript}”` });
+
+        // If user is still actively holding or click-recording, auto-restart recognition cleanly
+        if (voiceActive) {
+          try {
+            startRecognitionInstance();
+          } catch {
+            flushAndSend();
           }
-        };
-        rec.onerror = () => {};
-        atelierVoiceRecRef.current = rec;
-        try {
-          rec.start();
-        } catch {}
-      },
-      onAiVoiceUp: () => {
-        try {
-          atelierVoiceRecRef.current?.stop();
-        } catch {}
-        atelierVoiceRecRef.current = null;
-        const spoken = atelierVoiceBufRef.current.trim();
-        atelierVoiceBufRef.current = '';
-        if (spoken) {
-          atelierInkBus.launchInkToElement(latestAnswerElRef.current, 16);
-          void handleSendRef.current(spoken);
         }
-      },
-    });
-    return () => {
-      unregister();
+      };
+
+      atelierVoiceRecRef.current = rec;
+      try {
+        rec.start();
+      } catch {
+        // Fallback if already started
+      }
+    };
+
+    const handleVoiceStart = () => {
+      if (isStreamingRef.current) {
+        stopStreamRef.current();
+        atelierInkBus.setState({
+          aiHolding: false,
+          aiVoiceActive: false,
+          aiVoiceToggled: false,
+        });
+        return;
+      }
+      clearTimers();
+      voiceActive = true;
+      voiceStopping = false;
+      voiceCancelled = false;
+      accumulatedFinal = '';
+      latestInterim = '';
+      atelierVoiceBufRef.current = '';
+      atelierInkBus.setState({
+        aiVoiceActive: true,
+        whisperText: isZh ? '正在聆听…' : 'Listening…',
+      });
+      startRecognitionInstance();
+    };
+
+    const handleVoiceStop = () => {
+      if (!voiceActive && !voiceStopping) {
+        atelierInkBus.setState({
+          aiHolding: false,
+          aiVoiceActive: false,
+          aiVoiceToggled: false,
+        });
+        return;
+      }
+      voiceStopping = true;
+      voiceActive = false;
+      const preview = getCombinedTranscript();
+      if (preview) {
+        atelierInkBus.setState({ whisperText: preview });
+      }
       try {
         atelierVoiceRecRef.current?.stop();
       } catch {}
+      // Safety flush timer: wait up to 340ms for SpeechRecognition's final onresult/onend before sending
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
+      flushTimer = window.setTimeout(() => {
+        if (voiceStopping) {
+          flushAndSend();
+        }
+      }, 340);
     };
-  }, [isStreaming, isZh, lang]);
 
-  // Periodically send charcoal Bezier ink filaments onto the streaming manuscript prose
+    const handleVoiceCancel = () => {
+      clearTimers();
+      voiceCancelled = true;
+      voiceStopping = true;
+      voiceActive = false;
+      try {
+        atelierVoiceRecRef.current?.abort?.();
+        atelierVoiceRecRef.current?.stop?.();
+      } catch {}
+      flushAndSend();
+    };
+
+    const unregister = atelierInkBus.registerCallbacks({
+      onAiTextSubmit: (text) => {
+        if (!text.trim()) return;
+        atelierInkBus.launchInkToElement(latestAnswerElRef.current, 3);
+        void handleSendRef.current(text.trim());
+      },
+      onAiVoiceStart: handleVoiceStart,
+      onAiVoiceStop: handleVoiceStop,
+      onAiVoiceCancel: handleVoiceCancel,
+      onAiVoiceDown: handleVoiceStart,
+      onAiVoiceUp: handleVoiceStop,
+    });
+
+    return () => {
+      unregister();
+      clearTimers();
+      voiceActive = false;
+      voiceStopping = false;
+      try {
+        atelierVoiceRecRef.current?.abort?.();
+        atelierVoiceRecRef.current?.stop?.();
+      } catch {}
+      atelierVoiceRecRef.current = null;
+    };
+  }, [isZh, lang]);
+
+  // Subtle ink touch when response starts streaming
   useEffect(() => {
     if (!isStreaming) return;
-    atelierInkBus.launchInkToElement(latestAnswerElRef.current, 12);
-    const id = window.setInterval(() => {
-      atelierInkBus.launchInkToElement(latestAnswerElRef.current, 6);
-    }, 650);
-    return () => window.clearInterval(id);
+    atelierInkBus.launchInkToElement(latestAnswerElRef.current, 2);
   }, [isStreaming]);
 
   const handleCopy = async (id: string, text: string) => {
@@ -1903,11 +2083,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         </>
       )}
 
-      {/* Main Focused Atelier Manuscript Column */}
+      {/* Main Focused AI Column */}
       <div className="flex min-w-0 flex-1 flex-col bg-transparent">
-        {/* Ultra-Minimal Atelier Header */}
-        <header className="flex h-[54px] shrink-0 items-center justify-between border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.92)] backdrop-blur-md px-4 sm:px-6 pt-[var(--one-safe-top)]">
-          <div className="flex min-w-0 items-center gap-3">
+        {/* Clean Header */}
+        <header className="flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.94)] backdrop-blur-md px-4 sm:px-6 pt-[var(--one-safe-top)]">
+          <div className="flex min-w-0 items-center gap-2.5">
             {onBack && (
               <button
                 type="button"
@@ -1919,52 +2099,165 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 <ArrowLeft className="h-4 w-4 stroke-[1.5]" />
               </button>
             )}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <span className="atelier-serif text-[20px] font-medium tracking-[0.22em] text-[var(--ink-primary)] leading-none lg:hidden">
                 ONE
               </span>
               <span className={`atelier-vermilion-dot${isStreaming || isListening || voiceChatOpen ? ' is-active' : ''}`} />
-              <span className="atelier-serif-zh text-[14.5px] font-normal tracking-[0.06em] text-[var(--ink-primary)] truncate">
+              <span className="atelier-serif-zh text-[15px] font-medium tracking-[0.04em] text-[var(--ink-primary)] truncate">
                 {isZh ? 'AI 中心' : 'AI Center'}
               </span>
-              {engineMode !== 'auto' && (
-                <span className="hidden sm:inline atelier-mono text-[10px] tracking-[0.12em] uppercase text-[var(--ink-archive)]">
-                  · {engineMode}
-                </span>
-              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+            <button
+              type="button"
+              onClick={openVoiceChat}
+              className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+              title={isZh ? '连续语音对话' : 'Voice chat'}
+            >
+              <AudioLines className="h-3.5 w-3.5 stroke-[1.6]" />
+              <span className="hidden sm:inline">{isZh ? '语音对话' : 'Voice'}</span>
+            </button>
             <button
               type="button"
               onClick={() => setComposerOpen((v) => !v)}
-              className={`text-[12px] tracking-[0.04em] transition-colors cursor-pointer whitespace-nowrap ${
-                composerOpen ? 'text-[var(--ink-primary)] underline underline-offset-4' : 'text-[var(--ink-archive)] hover:text-[var(--ink-primary)]'
+              className={`inline-flex items-center gap-1 text-[12.5px] transition-colors cursor-pointer whitespace-nowrap ${
+                composerOpen
+                  ? 'text-[var(--ink-primary)] font-medium underline underline-offset-4'
+                  : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
               }`}
-              title={isZh ? '展开附件上传与多行输入' : 'Toggle attachments & multi-line composer'}
+              title={isZh ? '上传图片、视频或文件' : 'Attachments & composer'}
             >
-              {isZh ? '附件' : 'Attach'}
+              <Plus className="h-3.5 w-3.5 stroke-[1.6]" />
+              <span>{isZh ? '附件' : 'Files'}</span>
             </button>
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              className="inline-flex items-center gap-1.5 text-[12px] tracking-[0.04em] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
-              title={isZh ? '历史文稿、记忆与推理工具' : 'History, memory & tools'}
+              className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+              title={isZh ? '历史记录、记忆与高级工具' : 'History, memory & tools'}
             >
-              <PanelLeft className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>{isZh ? '工具抽屉' : 'Drawer'}</span>
+              <PanelLeft className="h-3.5 w-3.5 stroke-[1.6]" />
+              <span>{isZh ? '工具' : 'Tools'}</span>
             </button>
             <button
               type="button"
               onClick={handleNewSession}
-              className="text-[12px] tracking-[0.04em] text-[var(--ink-archive)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
-              title={isZh ? '清空并开启新对话' : 'New manuscript'}
+              className="text-[12.5px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+              title={isZh ? '新建对话' : 'New chat'}
             >
-              {isZh ? '清空' : 'Clear'}
+              {isZh ? '新对话' : 'New'}
             </button>
           </div>
         </header>
+
+        {/* Exposed Top Quick Bar: Reasoning Mode, Web Search & Quick Panels */}
+        <div className="flex shrink-0 items-center justify-between gap-4 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.84)] px-4 sm:px-6 py-2 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-4 sm:gap-5 shrink-0" role="radiogroup" aria-label={isZh ? '推理模式' : 'Reasoning mode'}>
+            {(
+              [
+                { id: 'auto', zh: '智能', en: 'Auto' },
+                { id: 'fast', zh: '极速', en: 'Fast' },
+                { id: 'think', zh: '深度思考', en: 'Think' },
+                { id: 'research', zh: '深度研究', en: 'Research' },
+                { id: 'build', zh: '代码', en: 'Code' },
+              ] as const
+            ).map((opt) => {
+              const active = engineMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setEngineMode(opt.id)}
+                  className={`relative py-0.5 text-[12.5px] whitespace-nowrap transition-colors cursor-pointer ${
+                    active
+                      ? 'text-[var(--ink-primary)] font-medium'
+                      : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {isZh ? opt.zh : opt.en}
+                  {active && (
+                    <span className="absolute inset-x-0 -bottom-[9px] h-[1.5px] bg-[var(--ink-primary)]" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-3.5 shrink-0 text-[12px]">
+            <button
+              type="button"
+              onClick={() =>
+                setWebSearchMode((prev) => (prev === 'auto' ? 'always' : prev === 'always' ? 'off' : 'auto'))
+              }
+              title={isZh ? '切换联网检索策略' : 'Toggle web search'}
+              className={`inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+                webSearchMode === 'always'
+                  ? 'text-[var(--accent-vermilion)] font-medium'
+                  : webSearchMode === 'off'
+                    ? 'text-[var(--ink-archive)] line-through'
+                    : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <Globe className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span>
+                {webSearchMode === 'always'
+                  ? isZh ? '强制联网' : 'Web: On'
+                  : webSearchMode === 'off'
+                    ? isZh ? '离线' : 'Offline'
+                    : isZh ? '自动联网' : 'Auto Web'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRightFullscreen(false);
+                setCoreInitialTab('chat');
+                setRightPane('core');
+                setRightOpen(true);
+              }}
+              className="hidden md:inline-flex items-center gap-1 whitespace-nowrap text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+              title={isZh ? '多模态内核与镜头伴读' : 'Multimodal Core'}
+            >
+              <Layers className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span>{isZh ? '多模态' : 'Core'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRightFullscreen(false);
+                setRightPane('refinery');
+                setRightOpen(true);
+              }}
+              className="hidden md:inline-flex items-center gap-1 whitespace-nowrap text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+              title={isZh ? '自我开发工厂' : 'Token Foundry'}
+            >
+              <Cpu className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span>{isZh ? '开发' : 'Build'}</span>
+            </button>
+
+            {(browserTabs.length > 0 || artifacts.length > 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRightFullscreen(false);
+                  setRightPane(artifacts.length > 0 ? 'artifact' : 'browser');
+                  setRightOpen(true);
+                }}
+                className="inline-flex items-center gap-1 whitespace-nowrap text-[var(--ink-primary)] font-medium cursor-pointer"
+              >
+                <Code2 className="h-3.5 w-3.5 stroke-[1.5]" />
+                <span>{artifacts.length > 0 ? (isZh ? '画布' : 'Canvas') : (isZh ? '网页' : 'Web')}</span>
+              </button>
+            )}
+          </div>
+        </div>
 
         {isStreaming && (() => {
           const lastAssistant = [...activeSession.messages].reverse().find((m) => m.role === 'assistant');
@@ -1982,22 +2275,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           );
         })()}
 
-        {/* Empty State: Open Cotton Paper Water with Calligraphic Ink Fish Below */}
+        {/* Clean Functional Empty State (No Poetic/Ad Copy) */}
         {isEmptyState ? (
-          <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[34vh] text-center">
-            <div className="atelier-mono text-[10px] tracking-[0.26em] uppercase text-[var(--ink-archive)] mb-3.5">
-              ATELIER · INTELLIGENCE
-            </div>
-            <h1 className="atelier-serif-zh text-[24px] sm:text-[28px] font-normal tracking-[0.04em] text-[var(--ink-primary)]">
-              {isZh ? '墨鱼静游，思绪落纸。' : 'Ink drifts in silence; thought settles on paper.'}
+          <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[30vh] text-center">
+            <h1 className="atelier-serif-zh text-[24px] sm:text-[28px] font-medium tracking-[0.02em] text-[var(--ink-primary)]">
+              {isZh ? '有什么可以帮您？' : 'How can I help?'}
             </h1>
-            <p className="mt-2.5 text-[12.5px] text-[var(--ink-archive)] max-w-md leading-relaxed">
+            <p className="mt-2 text-[13px] text-[var(--ink-stone)]">
               {isZh
-                ? '轻触或上滑底部水面唤起水墨控件，长按语音发问或切换键盘落笔。'
-                : 'Tap or swipe the lower paper margin to wake the ink controls for voice or text.'}
+                ? '按住下方按钮说话、轻点录音，或点击右侧键盘输入'
+                : 'Hold or tap below to speak, or use the keyboard button'}
             </p>
 
-            {/* Quiet Hairline Editorial Starter Prompts */}
+            {/* Quiet Hairline Starter Prompts */}
             <div className="mt-8 flex w-full max-w-[540px] flex-col divide-y divide-[var(--hairline)] border-t border-b border-[var(--hairline)] text-left">
               {(isZh
                 ? [

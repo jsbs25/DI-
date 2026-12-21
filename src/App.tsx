@@ -1574,7 +1574,6 @@ export default function App() {
         {currentTab === 'settings' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
             <div className="max-w-lg w-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-7 sm:p-9 space-y-5">
-              <div className="atelier-mono text-[10px] tracking-[0.22em] uppercase text-[var(--ink-archive)]">ATELIER · SETTINGS</div>
               <h1 className="atelier-serif-zh text-2xl font-normal text-[var(--ink-primary)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
               <p className="text-sm text-[var(--ink-stone)] leading-relaxed">{lang==='zh'?'账户、安全、隐私与绑定等设置已在「账户与安全」中统一管理。':'Account, security, privacy, and linking controls are managed in Account & Security.'}</p>
               <div className="flex flex-wrap gap-3 pt-2 border-t border-[var(--hairline)]">
@@ -1587,7 +1586,6 @@ export default function App() {
         {currentTab === 'profile' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
             <div className="max-w-lg w-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-7 sm:p-9 space-y-5">
-              <div className="atelier-mono text-[10px] tracking-[0.22em] uppercase text-[var(--ink-archive)]">ATELIER · PROFILE</div>
               <h1 className="atelier-serif-zh text-2xl font-normal text-[var(--ink-primary)]">{lang==='zh'?'个人主页':'Profile'}</h1>
               <p className="text-sm text-[var(--ink-stone)] leading-relaxed">{lang==='zh'?'你的个人资料与位置坐标通过资料面板管理。':'Manage your profile and location from your profile sheet.'}</p>
               <div className="flex flex-wrap gap-3 pt-2 border-t border-[var(--hairline)]">
@@ -1601,7 +1599,6 @@ export default function App() {
         {currentTab === 'call' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
             <div className="max-w-lg w-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-7 sm:p-9 space-y-5">
-              <div className="atelier-mono text-[10px] tracking-[0.22em] uppercase text-[var(--ink-archive)]">ATELIER · CALLS</div>
               <h1 className="atelier-serif-zh text-2xl font-normal text-[var(--ink-primary)]">{lang==='zh'?'通话':'Calls'}</h1>
               <p className="text-sm text-[var(--ink-stone)] leading-relaxed">{lang==='zh'?'你可以在通讯中心发起高清语音与视频通话，通话过程中不退出当前阅读或浏览页面。':'Start HD voice or video calls from Communications without leaving your current page.'}</p>
               <div className="flex flex-wrap gap-3 pt-2 border-t border-[var(--hairline)]">

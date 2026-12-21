@@ -3,6 +3,13 @@ import { useSyncExternalStore } from 'react';
 export type AtelierDockMode = 'ambient' | 'ai' | 'translate';
 
 export interface AtelierDockHandlers {
+  /** Start capturing AI voice input (both hold-to-speak and click-to-record) */
+  onAiVoiceStart?: () => void;
+  /** Stop capturing AI voice input and send recognized text */
+  onAiVoiceStop?: () => void;
+  /** Cancel active AI voice capture without sending */
+  onAiVoiceCancel?: () => void;
+  /** Legacy aliases kept for backwards safety */
   onAiVoiceDown?: () => void;
   onAiVoiceUp?: () => void;
   onAiTextSubmit?: (text: string) => void;
@@ -17,7 +24,12 @@ export interface AtelierInkSnapshot {
   isLive: boolean;
   awake: boolean;
   kbOpen: boolean;
+  /** True while the user is actively holding down the AI voice pill */
   aiHolding: boolean;
+  /** True while AI voice capture is active (either holding OR click-to-record toggled) */
+  aiVoiceActive: boolean;
+  /** True specifically when AI voice was toggled via short click (hands-free until clicked again) */
+  aiVoiceToggled: boolean;
   trRunning: boolean;
   trMicActive: boolean;
   whisperText: string;
@@ -47,6 +59,8 @@ class AtelierInkBus {
     awake: false,
     kbOpen: false,
     aiHolding: false,
+    aiVoiceActive: false,
+    aiVoiceToggled: false,
     trRunning: false,
     trMicActive: false,
     whisperText: '',
@@ -78,8 +92,9 @@ class AtelierInkBus {
   setState(patch: Partial<AtelierInkSnapshot>) {
     let changed = false;
     for (const key of Object.keys(patch) as Array<keyof AtelierInkSnapshot>) {
-      if (this.snap[key] !== patch[key]) {
-        (this.snap as any)[key] = patch[key];
+      const nextVal = key === 'pillLabelOverride' && patch[key] === undefined ? '' : patch[key];
+      if (this.snap[key] !== nextVal) {
+        (this.snap as any)[key] = nextVal;
         changed = true;
       }
     }
@@ -93,11 +108,17 @@ class AtelierInkBus {
       kbOpen: false,
       whisperText: '',
       pillLabelOverride: '',
+      aiHolding: false,
+      aiVoiceActive: false,
+      aiVoiceToggled: false,
     };
     if (mode === 'ambient') {
       patch.awake = false;
-      patch.aiHolding = false;
       this.clearSleepTimer();
+    } else {
+      // In AI Center and Live Translate, wake controls immediately so users never struggle to find voice/start buttons
+      patch.awake = true;
+      patch.hasWokenOnce = true;
     }
     this.setState(patch);
   }
@@ -138,12 +159,23 @@ class AtelierInkBus {
 
   scheduleSleep() {
     this.clearSleepTimer();
-    if (this.snap.aiHolding || this.snap.kbOpen) return;
+    // Keep dock permanently awake in AI & Translate modes when user is recording, typing, or streaming
+    if (
+      this.snap.aiHolding ||
+      this.snap.aiVoiceActive ||
+      this.snap.aiVoiceToggled ||
+      this.snap.kbOpen ||
+      this.snap.trRunning ||
+      this.snap.dockMode === 'ai' ||
+      this.snap.dockMode === 'translate'
+    ) {
+      return;
+    }
     if (typeof window === 'undefined') return;
     this.sleepTimer = window.setTimeout(() => {
-      if (this.snap.aiHolding || this.snap.kbOpen) return;
+      if (this.snap.aiHolding || this.snap.aiVoiceActive || this.snap.kbOpen) return;
       this.sleepControls();
-    }, 4500);
+    }, 5000);
   }
 
   sleepControls() {
@@ -188,7 +220,7 @@ class AtelierInkBus {
     }
   }
 
-  /** Helper: launch ink filaments toward the center/leading edge of a DOM element */
+  /** Launch subtle ink filaments toward the leading edge of a DOM element */
   launchInkToElement(
     el: HTMLElement | null,
     onArriveOrCount?: (() => void) | number,
@@ -196,7 +228,7 @@ class AtelierInkBus {
   ) {
     const onArrive = typeof onArriveOrCount === 'function' ? onArriveOrCount : undefined;
     const rawCount = typeof onArriveOrCount === 'number' ? onArriveOrCount : count;
-    const resolvedCount = Math.min(Math.max(1, rawCount), 5);
+    const resolvedCount = Math.min(Math.max(1, rawCount), 4);
     if (!el || this.snap.suspended) {
       onArrive?.();
       return;
