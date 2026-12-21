@@ -15,6 +15,7 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   Columns2,
+  Cpu,
   FileText,
   GraduationCap,
   Headphones,
@@ -71,6 +72,7 @@ import { ContinuousDualTrackStage } from './ContinuousDualTrackStage.tsx';
 import { ImmersiveInterpreterView } from './ImmersiveInterpreterView.tsx';
 import { CognitiveWorkspacePanel } from './CognitiveWorkspacePanel.tsx';
 import { SovereignDossierModal } from './SovereignDossierModal.tsx';
+import { OneUliStudio } from './OneUliStudio.tsx';
 
 export interface SovereignInterpreterProps {
   lang?: Language;
@@ -150,6 +152,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
 
   // Focused 2 Core Modes (Real-Time Translation & Classroom/Meeting; Call mode removed)
   const [coreMode, setCoreMode] = useState<SovereignCoreMode>('realtime');
+  const [uliOpen, setUliOpen] = useState<boolean>(false);
   const [classroomSubMode, setClassroomSubMode] = useState<ClassroomSubMode>('classroom');
 
   // View & Layout Modes
@@ -1573,20 +1576,23 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           </span>
         </div>
 
-        {/* Center: 2 Core Focused Modes (实时翻译 & 课堂·开会) */}
+        {/* Center: Core Modes (实时翻译 · 课堂·开会 · 语言智能 ULI) */}
         <nav
           aria-label="核心工作模式"
-          className="flex items-center gap-1 p-1 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] shrink-0"
+          className="flex items-center gap-1 p-1 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] max-w-full overflow-x-auto shrink min-w-0"
         >
           {MODE_ITEMS.map((item) => {
             const Icon = item.icon;
-            const active = coreMode === item.id;
+            const active = !uliOpen && coreMode === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => handleSwitchMode(item.id)}
-                className={`min-h-[30px] px-3 sm:px-4 py-1 rounded-md text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                onClick={() => {
+                  setUliOpen(false);
+                  handleSwitchMode(item.id);
+                }}
+                className={`min-h-[30px] px-2.5 sm:px-4 py-1 rounded-md text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-[var(--nh-signal)] text-white font-semibold'
                     : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
@@ -1597,6 +1603,18 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setUliOpen(true)}
+            className={`min-h-[30px] px-2.5 sm:px-4 py-1 rounded-md text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              uliOpen
+                ? 'bg-[var(--nh-signal)] text-white font-semibold'
+                : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
+            }`}
+          >
+            <Cpu className="w-3.5 h-3.5 shrink-0" />
+            <span>语言智能<span className="hidden sm:inline"> ULI</span></span>
+          </button>
         </nav>
 
         {/* Right: Dual-Track Layout Toggle + Immersive Mode + Cognitive Drawer Toggle + Utilities */}
@@ -1664,62 +1682,77 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         </div>
       </header>
 
-      {/* L1–L4 Transparent Central Flow Conduit Hub */}
-      <PipelineConduitHub
-        telemetry={pipelineTelemetry}
-        isLiveActive={isRecording && !isPaused}
-        onSelectStage={handleSelectPipelineStage}
-      />
-
-      {/* Main Split Body: Continuous Bubble-Free Dual-Track Stage + Collapsible Right 3-in-1 Cognitive Panel */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-        <ContinuousDualTrackStage
-          coreMode={coreMode}
-          classroomSubMode={classroomSubMode}
-          onChangeClassroomSubMode={setClassroomSubMode}
-          topicHint={topicHint}
-          onChangeTopicHint={setTopicHint}
-          activeSpeakerRole={activeSpeakerRole}
-          onSelectActiveRole={setActiveSpeakerRole}
-          paragraphs={stitchedParagraphs}
-          layout={dualLayout}
-          sourceLang={sourceLang}
-          targetLang={targetLang}
-          citations={citations}
-          highlightedParagraphId={highlightedParagraphId}
-          statusMessage={statusMessage}
-          isRecording={isRecording}
-          onSelectCitation={handleSelectCitation}
-          onSpeakParagraph={handleSpeakParagraph}
-          onCaptureVocab={handleCaptureVocab}
-          onBookmarkParagraph={handleBookmarkParagraph}
-          onToggleParagraphRole={coreMode === 'classroom' ? handleToggleParagraphRole : undefined}
+      {uliOpen ? (
+        <OneUliStudio
+          sessionId={sessionId}
+          latestTranscriptText={
+            livePartial?.sourceText ||
+            finalizedParagraphs[finalizedParagraphs.length - 1]?.sourceText ||
+            ''
+          }
+          glossary={glossary}
+          onAddGlossaryTerm={handleAddGlossaryTerm}
         />
-
-        {cognitiveOpen && (
-          <CognitiveWorkspacePanel
-            activeTab={cognitiveTab}
-            onChangeTab={setCognitiveTab}
-            coreMode={coreMode}
-            cognitive={cognitive}
-            compilingCognitive={compilingCognitive}
-            citations={citations}
-            verifyingCitations={verifyingCitations}
-            activeCitationId={activeCitationId}
-            paragraphs={finalizedParagraphs}
-            glossary={glossary}
-            targetLanguage={targetLang}
-            onJumpToParagraph={handleJumpToParagraph}
-            onRefreshCognitive={() => void runCognitiveCompile(finalizedParagraphs, true)}
-            onScanCitationsNow={() => {
-              const latest = finalizedParagraphs[finalizedParagraphs.length - 1];
-              if (latest) void verifyParagraphCitationsNow(latest, true);
-            }}
-            onAddGlossaryTerm={handleAddGlossaryTerm}
-            onOpenPdfStudio={() => setDossierOpen(true)}
+      ) : (
+        <>
+          {/* L1–L4 Transparent Central Flow Conduit Hub */}
+          <PipelineConduitHub
+            telemetry={pipelineTelemetry}
+            isLiveActive={isRecording && !isPaused}
+            onSelectStage={handleSelectPipelineStage}
           />
-        )}
-      </div>
+
+          {/* Main Split Body: Continuous Bubble-Free Dual-Track Stage + Collapsible Right 3-in-1 Cognitive Panel */}
+          <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+            <ContinuousDualTrackStage
+              coreMode={coreMode}
+              classroomSubMode={classroomSubMode}
+              onChangeClassroomSubMode={setClassroomSubMode}
+              topicHint={topicHint}
+              onChangeTopicHint={setTopicHint}
+              activeSpeakerRole={activeSpeakerRole}
+              onSelectActiveRole={setActiveSpeakerRole}
+              paragraphs={stitchedParagraphs}
+              layout={dualLayout}
+              sourceLang={sourceLang}
+              targetLang={targetLang}
+              citations={citations}
+              highlightedParagraphId={highlightedParagraphId}
+              statusMessage={statusMessage}
+              isRecording={isRecording}
+              onSelectCitation={handleSelectCitation}
+              onSpeakParagraph={handleSpeakParagraph}
+              onCaptureVocab={handleCaptureVocab}
+              onBookmarkParagraph={handleBookmarkParagraph}
+              onToggleParagraphRole={coreMode === 'classroom' ? handleToggleParagraphRole : undefined}
+            />
+
+            {cognitiveOpen && (
+              <CognitiveWorkspacePanel
+                activeTab={cognitiveTab}
+                onChangeTab={setCognitiveTab}
+                coreMode={coreMode}
+                cognitive={cognitive}
+                compilingCognitive={compilingCognitive}
+                citations={citations}
+                verifyingCitations={verifyingCitations}
+                activeCitationId={activeCitationId}
+                paragraphs={finalizedParagraphs}
+                glossary={glossary}
+                targetLanguage={targetLang}
+                onJumpToParagraph={handleJumpToParagraph}
+                onRefreshCognitive={() => void runCognitiveCompile(finalizedParagraphs, true)}
+                onScanCitationsNow={() => {
+                  const latest = finalizedParagraphs[finalizedParagraphs.length - 1];
+                  if (latest) void verifyParagraphCitationsNow(latest, true);
+                }}
+                onAddGlossaryTerm={handleAddGlossaryTerm}
+                onOpenPdfStudio={() => setDossierOpen(true)}
+              />
+            )}
+          </div>
+        </>
+      )}
 
       {/* Optional Instant Text Input Strip */}
       {textOpen && (

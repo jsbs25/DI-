@@ -119,25 +119,39 @@ export function mountOneUliRoutes(app: Express, deps: OneUliRouteDeps): void {
     }
   });
 
-  // 4. Multimodal Classroom Context Grounding (whiteboard OCR / PDF / slide anchor for current user's session)
+  // 4. Multimodal Classroom Context Grounding (whiteboard OCR / PDF / slide anchor for current session;
+  // guests stay strictly memory-only within their guest:<ip> scope, never persisted)
   app.post('/api/uli/multimodal/context', (req: Request, res: Response) => {
     if (!deps.verifyMutationOrigin(req, res)) return;
     const user = deps.getSessionUser(req);
-    if (!user?.id) {
-      return res.status(401).json({ ok: false, error: 'Authentication required to attach multimodal session context.' });
-    }
     const text = String(req.body?.text || '').trim();
     const sessionId = String(req.body?.sessionId || '').trim();
     if (!text || !sessionId) {
       return res.status(400).json({ ok: false, error: 'sessionId and text are required.' });
     }
-    const ctx = buildContext(req, { ...user, isBoss: deps.isBossUser(user) }, sessionId);
+    const ctx = buildContext(req, user ? { ...user, isBoss: deps.isBossUser(user) } : null, sessionId);
     const anchor = oneUli.multimodal.ingestVisualOrDocumentContext(ctx, {
       sourceType: req.body?.sourceType || 'whiteboard_ocr',
       text,
       speakerLabel: typeof req.body?.speakerLabel === 'string' ? req.body.speakerLabel.slice(0, 60) : undefined,
     });
     res.status(201).json({ ok: true, anchor });
+  });
+
+  app.get('/api/uli/multimodal/context', (req: Request, res: Response) => {
+    const sessionId = String(req.query.sessionId || '').trim();
+    if (!sessionId) {
+      return res.status(400).json({ ok: false, error: 'sessionId is required.' });
+    }
+    const user = deps.getSessionUser(req);
+    const ctx = buildContext(req, user ? { ...user, isBoss: deps.isBossUser(user) } : null, sessionId);
+    try {
+      const grounding = oneUli.multimodal.getGroundingContext(ctx, { limit: 12 });
+      res.json({ ok: true, ...grounding });
+    } catch (err: any) {
+      const status = err instanceof UliError && (err.code === 'UNAUTHORIZED' || err.code === 'PRIVACY_BOUNDARY_VIOLATION') ? 403 : 500;
+      res.status(status).json({ ok: false, error: String(err?.message || 'Failed to read multimodal context') });
+    }
   });
 
   // 5. Curated Language Knowledge Store Lookup (approved records only)
