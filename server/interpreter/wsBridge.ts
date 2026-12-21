@@ -364,6 +364,15 @@ export function attachInterpreterWs(
         glossary: sessionGlossary,
         onWireUpdate: (wire) => {
           if (socketClosed || v3Mode !== 'v3') return;
+          const ch = channels.get(wire.channel);
+          // Never let a provisional/empty V3 wire event wipe out an active authoritative Gemini Live subtitle
+          if (
+            ch &&
+            !String(wire.translatedText || '').trim() &&
+            String(ch.outputBuffer || '').trim()
+          ) {
+            return;
+          }
           safeSend(ws, wire as unknown as Record<string, unknown>);
         },
         onFinalizedSegment: (seg) => {
@@ -958,9 +967,13 @@ export function attachInterpreterWs(
       const segId = ch.activeSegmentId;
       invalidateFallbackPreview(ch);
 
-      if (v3Engine && v3Mode === 'v3') {
+      if (v3Engine && v3Mode === 'v3' && !cleanTgt) {
         v3Engine.finalizeChannelTurn(ch.channel, Date.now());
       } else if (boundSessionId) {
+        if (v3Engine && v3Mode === 'v3') {
+          // Keep V3 shadow stats updated without delaying the already-translated authoritative turn
+          v3Engine.observeLegacyFinal(cleanSrc || cleanTgt, cleanTgt || cleanSrc);
+        }
         try {
           const saved = interpreterDb.appendTranscriptSegment({
             id: segId,
@@ -1039,9 +1052,9 @@ export function attachInterpreterWs(
       if (endsWithIncompleteConnector(primary) || endsWithIncompleteConnector(secondary)) {
         return isAr ? 2000 : 1550;
       }
-      // Strong sentence-final punctuation ("。", "？", "!", ".") -> crisp finalization
+      // Strong sentence-final punctuation ("。", "？", "!", ".") -> wait long enough for in-flight Gemini Live chunks to finish
       if (hasStrongTerminal(primary) || hasStrongTerminal(secondary)) {
-        return isAr ? 480 : 340;
+        return isAr ? 950 : 780;
       }
       // Clause pause (",", "，", "；") -> balanced clause-boundary window
       if (hasClauseBoundary(primary)) {
@@ -1528,8 +1541,8 @@ export function attachInterpreterWs(
                     const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
                     safeSend(ws, { type: 'session.metrics', channel: dir, metric: 'first_source_transcript_ms', latencyMs: lat });
                   }
-                  // Mirror authoritative Gemini Live input transcript into V3 (shadow or active v3 mode)
-                  if (v3Engine && v3Mode !== 'legacy') {
+                  // Mirror authoritative Gemini Live input transcript into V3 shadow telemetry only when not duplicating live output
+                  if (v3Engine && v3Mode === 'shadow') {
                     v3Engine.ingestAsrEvent({
                       sessionId: session.id,
                       sessionEpoch: v3Engine.subtitles.getEpoch(),
@@ -1547,9 +1560,9 @@ export function attachInterpreterWs(
                       audioOffsetMs: Math.max(0, Date.now() - sessionOriginMs),
                     });
                   }
-                  // In dual-channel AUTO mode, only push input partial immediately if single-channel
-                  // OR once this channel has active translation output (prevents duplicate ghost bubbles!)
-                  if (v3Mode !== 'v3' && (channels.size === 1 || ch.outputBuffer.length > 0)) {
+                  // Emit live input partial immediately in single-channel mode (or once output starts in dual-channel AUTO mode)
+                  // even when v3Mode is active so spoken subtitles never go blank while waiting for translation.
+                  if (channels.size === 1 || ch.outputBuffer.length > 0) {
                     safeSend(ws, {
                       type: 'session.input_transcript.delta',
                       channel: dir,

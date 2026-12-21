@@ -1923,11 +1923,11 @@ export class InterpreterAudioEngine {
       this.captureStartedAt = now;
       this.lastSpeechEnergyAt = now;
     }
-    const noiseFloorEst = Math.max(0.0022, this.quietSpeechController.getNoiseFloorRms());
+    const noiseFloorEst = Math.max(0.0018, this.quietSpeechController.getNoiseFloorRms());
     const hasVocalEnergy =
       adapted.telemetry.speechActive ||
       gate.isSpeechActive ||
-      rawRms >= Math.max(0.0045, noiseFloorEst * 1.8);
+      rawRms >= Math.max(0.0025, noiseFloorEst * 1.45);
 
     if (hasVocalEnergy) {
       this.lastSpeechEnergyAt = now;
@@ -2086,6 +2086,7 @@ export class InterpreterAudioEngine {
           await this.waitForFirstCapturedFrame(1800);
           return;
         } catch {
+          if (this.intentionalStop || this.captureCtx !== ctx) return;
           try {
             worklet.port.onmessage = null;
             worklet.disconnect();

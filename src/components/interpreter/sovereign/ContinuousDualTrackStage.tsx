@@ -239,7 +239,7 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
           </React.Fragment>
         ))}
 
-        {hasDraft && (
+        {hasDraft ? (
           <>
             {para.translatedText ? ' ' : ''}
             {para.draftTranslatedStable && (
@@ -255,7 +255,18 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
               className="inline-block w-[2px] h-[0.95em] ml-1 align-middle bg-[var(--nh-signal)]/75"
             />
           </>
-        )}
+        ) : para.isLiveStreaming && para.draftSourceTail ? (
+          <>
+            {para.translatedText ? ' ' : ''}
+            <span className="text-[var(--nh-ink-subtle)] font-normal text-[0.92em]">
+              正在同步译文…
+            </span>
+            <span
+              aria-hidden="true"
+              className="inline-block w-[2px] h-[0.95em] ml-1 align-middle bg-[var(--nh-signal)]/75"
+            />
+          </>
+        ) : null}
       </>
     );
   };
@@ -371,6 +382,13 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
             上下双轨连续正稿（RTL 阿拉伯语优化）· {findLangLabel(sourceLang)} → {findLangLabel(targetLang)}
           </span>
           <span className="tabular-nums">{paragraphs.length} 逻辑段</span>
+        </div>
+      )}
+
+      {/* Live Status / Error Strip (stays visible even after paragraphs exist) */}
+      {statusMessage && paragraphs.length > 0 && (
+        <div className="px-5 sm:px-8 py-1.5 border-b border-[var(--nh-border)]/70 bg-[var(--nh-signal-soft)] text-[11.5px] text-[var(--nh-signal)] shrink-0 truncate">
+          {statusMessage}
         </div>
       )}
 

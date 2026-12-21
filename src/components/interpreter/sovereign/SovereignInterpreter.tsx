@@ -646,6 +646,50 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     });
   }, [tone, glossary, topicHint, cognitive.rollingSummary]);
 
+  const prevChannelKeyRef = useRef<string>('');
+  // Live-sync language pair & active speaker role changes into the active WS session
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine || !isRecording) {
+      prevChannelKeyRef.current = '';
+      return;
+    }
+    const role: SpeakerRoleKey = coreMode === 'classroom' ? activeSpeakerRole : 'self';
+    const nextKey = `${coreMode}:${sourceLang}:${targetLang}:${role}`;
+    if (!prevChannelKeyRef.current) {
+      prevChannelKeyRef.current = nextKey;
+      return;
+    }
+    if (prevChannelKeyRef.current === nextKey) return;
+    prevChannelKeyRef.current = nextKey;
+    const roleLabel =
+      role === 'teacher'
+        ? '主讲老师'
+        : role === 'student'
+          ? '学生提问'
+          : role === 'host'
+            ? '会议主讲'
+            : role === 'participant'
+              ? '参会发言'
+              : role === 'remote'
+                ? '对方'
+                : '主讲人';
+    engine.updateChannelConfig('A', {
+      sourceLanguage: sourceLang,
+      targetLanguage: targetLang,
+      speakerId: 'spk_a',
+      speakerLabel: roleLabel,
+    });
+    if (coreMode === 'realtime' && sourceLang !== 'auto') {
+      engine.updateChannelConfig('B', {
+        sourceLanguage: targetLang,
+        targetLanguage: sourceLang,
+        speakerId: 'spk_b',
+        speakerLabel: '对方',
+      });
+    }
+  }, [sourceLang, targetLang, coreMode, activeSpeakerRole, isRecording]);
+
   const roleToLabel = useCallback((role: SpeakerRoleKey): string => {
     switch (role) {
       case 'teacher':
@@ -682,19 +726,25 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
       const text = (para.translatedText || para.sourceText).trim();
       if (!text) return;
       try {
-        const res = await sovereignInterpreterFetch<{ ok: boolean; audioBase64?: string; mimeType?: string }>(
+        const res = await sovereignInterpreterFetch<{
+          ok: boolean;
+          base64Audio?: string;
+          audioBase64?: string;
+          mimeType?: string;
+        }>(
           '/api/interpreter/tts',
           {
             method: 'POST',
             body: JSON.stringify({ text, targetLanguage: para.targetLanguage || targetLang }),
           },
         );
-        if (res?.ok && res.audioBase64 && engineRef.current) {
-          await engineRef.current.playEncodedAudioBase64(res.audioBase64, res.mimeType || 'audio/wav');
+        const audioData = res?.base64Audio || res?.audioBase64;
+        if (res?.ok && audioData && engineRef.current) {
+          await engineRef.current.playEncodedAudioBase64(audioData, res.mimeType || 'audio/wav');
           return;
         }
-        if (res?.ok && res.audioBase64) {
-          const audio = new Audio(`data:${res.mimeType || 'audio/wav'};base64,${res.audioBase64}`);
+        if (res?.ok && audioData) {
+          const audio = new Audio(`data:${res.mimeType || 'audio/wav'};base64,${audioData}`);
           audio.playbackRate = playbackRate;
           await audio.play();
           return;
@@ -1004,55 +1054,90 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             if (route.providerLabel) setStatusMessage(`已连接 · ${route.providerLabel}`);
           },
           onPartial: (partial: LivePartialState) => {
-            const tracker = laTrackerRef.current;
-            const prevText = tracker.segId === partial.segmentId ? tracker.prevText : '';
-            const prevStable = tracker.segId === partial.segmentId ? tracker.prevStable : '';
-            const nextTr = partial.translatedText || '';
-            const la = advanceLocalAgreement(prevText, prevStable, nextTr, false);
-            laTrackerRef.current = {
-              segId: partial.segmentId,
-              prevText: nextTr,
-              prevStable: la.stable,
-            };
-
+            const p = latestParamsRef.current;
             const inferredRole: SpeakerRoleKey =
-              coreMode === 'classroom'
+              p.coreMode === 'classroom'
                 ? partial.channel === 'B'
-                  ? classroomSubMode === 'classroom'
+                  ? p.classroomSubMode === 'classroom'
                     ? 'student'
                     : 'participant'
-                  : activeSpeakerRole
+                  : p.activeSpeakerRole
                 : partial.channel === 'B'
                   ? 'remote'
                   : 'self';
 
-            setLivePartial({
-              id: partial.segmentId,
-              direction: partial.channel,
-              speakerId: partial.speakerId || (partial.channel === 'B' ? 'spk_b' : 'spk_a'),
-              speakerLabel: roleToLabel(inferredRole),
-              speakerRole: inferredRole,
-              sourceLanguage: partial.sourceLanguage || sourceLang,
-              targetLanguage: partial.targetLanguage || targetLang,
-              sourceText: partial.sourceText || '',
-              translatedText: la.full,
-              stablePrefix: la.stable,
-              draftSuffix: la.draft,
-              startMs: partial.startMs || elapsedSec * 1000,
-              endMs: Date.now(),
-              status: 'partial',
+            setLivePartial((cur) => {
+              const sameSeg = cur && cur.id === partial.segmentId;
+              const nextSrc = (partial.sourceText || '').trim()
+                ? partial.sourceText
+                : (sameSeg ? cur.sourceText : '');
+              const incomingTr = (partial.translatedText || '').trim();
+              const nextTrRaw = incomingTr
+                ? partial.translatedText
+                : (sameSeg ? cur.translatedText : '');
+
+              const tracker = laTrackerRef.current;
+              const prevText = tracker.segId === partial.segmentId ? tracker.prevText : '';
+              const prevStable = tracker.segId === partial.segmentId ? tracker.prevStable : '';
+
+              let stablePrefix = sameSeg ? cur.stablePrefix : undefined;
+              let draftSuffix = sameSeg ? cur.draftSuffix : undefined;
+              let fullTranslated = nextTrRaw;
+
+              if (incomingTr) {
+                const la = advanceLocalAgreement(prevText, prevStable, incomingTr, false);
+                laTrackerRef.current = {
+                  segId: partial.segmentId,
+                  prevText: incomingTr,
+                  prevStable: la.stable,
+                };
+                stablePrefix = la.stable;
+                draftSuffix = la.draft;
+                fullTranslated = la.full;
+              }
+
+              if (!nextSrc.trim() && !fullTranslated.trim()) {
+                return cur;
+              }
+
+              return {
+                id: partial.segmentId,
+                direction: partial.channel,
+                speakerId: partial.speakerId || (sameSeg ? cur.speakerId : partial.channel === 'B' ? 'spk_b' : 'spk_a'),
+                speakerLabel: roleToLabel(inferredRole),
+                speakerRole: inferredRole,
+                sourceLanguage: partial.sourceLanguage && partial.sourceLanguage !== 'auto'
+                  ? partial.sourceLanguage
+                  : (sameSeg ? cur.sourceLanguage : p.sourceLang),
+                targetLanguage: partial.targetLanguage || (sameSeg ? cur.targetLanguage : p.targetLang),
+                sourceText: nextSrc,
+                translatedText: fullTranslated,
+                stablePrefix,
+                draftSuffix,
+                startMs: partial.startMs ?? (sameSeg ? cur.startMs : elapsedSecRef.current * 1000),
+                endMs: Date.now(),
+                status: 'partial',
+              };
             });
           },
           onSegmentFinalized: (seg: InterpreterSegment) => {
+            const p = latestParamsRef.current;
             laTrackerRef.current = { segId: '', prevText: '', prevStable: '' };
-            setLivePartial((cur) => (cur?.id === seg.id ? null : cur));
+            setLivePartial((cur) => {
+              if (!cur) return null;
+              if (cur.id === seg.id) return null;
+              const curSrc = cur.sourceText.trim();
+              const segSrc = (seg.sourceText || '').trim();
+              if (curSrc && segSrc && curSrc === segSrc) return null;
+              return cur;
+            });
             const inferredRole: SpeakerRoleKey =
-              coreMode === 'classroom'
+              p.coreMode === 'classroom'
                 ? seg.direction === 'B'
-                  ? classroomSubMode === 'classroom'
+                  ? p.classroomSubMode === 'classroom'
                     ? 'student'
                     : 'participant'
-                  : activeSpeakerRole
+                  : p.activeSpeakerRole
                 : seg.direction === 'B'
                   ? 'remote'
                   : 'self';
@@ -1063,12 +1148,12 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               speakerId: seg.speakerId || 'spk_a',
               speakerLabel: roleToLabel(inferredRole),
               speakerRole: inferredRole,
-              sourceLanguage: seg.sourceLanguage || sourceLang,
-              targetLanguage: seg.targetLanguage || targetLang,
+              sourceLanguage: seg.sourceLanguage || p.sourceLang,
+              targetLanguage: seg.targetLanguage || p.targetLang,
               sourceText: seg.sourceText,
               translatedText: seg.translatedText,
-              startMs: seg.startMs,
-              endMs: seg.endMs,
+              startMs: seg.startMs || elapsedSecRef.current * 1000,
+              endMs: seg.endMs || Date.now(),
               status: 'finalized',
               provider: seg.provider,
             };
@@ -1087,16 +1172,40 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               translatedText: item.translatedText,
               sourceLang: item.sourceLanguage,
               targetLang: item.targetLanguage,
-              dialect: arabicDialect,
-              firstPartialMs: firstPartialMs ?? undefined,
+              dialect: p.arabicDialect,
             });
           },
+          onSegmentCancelled: (segId: string) => {
+            if (laTrackerRef.current.segId === segId) {
+              laTrackerRef.current = { segId: '', prevText: '', prevStable: '' };
+            }
+            setLivePartial((cur) => (cur?.id === segId ? null : cur));
+          },
+          onCaptureStatus: (cap) => {
+            if (speechFallbackActiveRef.current) return;
+            if (cap.state === 'error' && cap.detail) {
+              setStatusMessage(cap.detail);
+            } else if (cap.state === 'capturing') {
+              setStatusMessage('麦克风已接通，正在实时聆听并语义缝合');
+            } else if (cap.state === 'muted' && cap.detail) {
+              setStatusMessage(cap.detail);
+            }
+          },
           onAudioLevel: (lvl) => setAudioLevel(lvl),
-          onLatencyMetric: (metric: any) => {
-            const ms = Number(metric?.firstPartialMs ?? metric?.latencyMs ?? metric?.ms ?? 0);
-            if (ms > 0 && Number.isFinite(ms)) {
-              setFirstPartialMs(Math.round(ms));
-              recordPerfMetric('interpreter.first_partial', ms, false, { dialect: arabicDialect });
+          onLatencyMetric: (metric: string, latencyMs: number) => {
+            if (
+              latencyMs > 0 &&
+              Number.isFinite(latencyMs) &&
+              (metric === 'client_first_visible_translated_text_ms' ||
+                metric === 'first_visible_translated_text_ms' ||
+                metric === 'first_translated_transcript_ms' ||
+                metric === 'speculative_ms')
+            ) {
+              const rounded = Math.round(latencyMs);
+              setFirstPartialMs(rounded);
+              recordPerfMetric('interpreter.first_partial', rounded, false, {
+                dialect: latestParamsRef.current.arabicDialect,
+              });
             }
           },
           onError: (msg) => {
@@ -1144,8 +1253,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           : undefined,
         bidirectional: isBidirectional,
         preferProvider: 'gemini',
-        pipelineVersion: 'v3',
-        engineMode: 'v3',
+        pipelineVersion: 'v2',
+        engineMode: 'legacy',
         classroomTopic: topicHint,
         audioSource: 'mic',
       });
