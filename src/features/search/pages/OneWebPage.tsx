@@ -11,7 +11,6 @@ import {
   Home,
   Keyboard,
   LoaderCircle,
-  LockKeyhole,
   RefreshCw,
   Send,
   X,
@@ -95,7 +94,6 @@ export function OneWebPage({ lang, onNavigateTab }: OneWebPageProps) {
     help: isZh ? '这是远程网页视口，不是实时视频流。点击、滚动和输入会触发页面更新。' : isAr ? 'هذه نافذة ويب بعيدة وليست بث فيديو مباشراً. يؤدي النقر والتمرير والكتابة إلى تحديث الصفحة.' : 'This is a remote web viewport, not a live video stream. Click, scroll and type actions request a new screenshot.',
     errorFallback: isZh ? '网页操作失败，请重试。' : isAr ? 'تعذر تنفيذ الإجراء. حاول مرة أخرى.' : 'The browser action failed. Please retry.',
     retry: isZh ? '重试打开' : isAr ? 'إعادة المحاولة' : 'Try again',
-    secure: isZh ? '安全地址栏' : isAr ? 'شريط عنوان آمن' : 'ADDRESS BAR',
   };
 
   const [address, setAddress] = useState('');
@@ -261,7 +259,7 @@ export function OneWebPage({ lang, onNavigateTab }: OneWebPageProps) {
           </button>
         </div>
         <form className="ob-address-form" role="search" aria-label={copy.addressLabel} onSubmit={(event) => { event.preventDefault(); void open(address); }}>
-          <LockKeyhole className="ob-address-icon" size={14} aria-label={copy.secure} />
+          <Globe2 className="ob-address-icon" size={15} aria-hidden="true" />
           <input
             ref={addressRef}
             className="ob-address-input"
