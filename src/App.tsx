@@ -25,6 +25,8 @@ import {
   pauseActiveSpiritTask,
   type LearningAgentAction,
 } from './agent/agentClient.ts';
+import { AtelierInkStage } from './components/atelier/AtelierInkStage.tsx';
+import { atelierInkBus } from './components/atelier/atelierInkBus.ts';
 
 // Resilient lazy wrapper: retries transient dynamic import / Vite dep-optimization fetch glitches
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -200,21 +202,17 @@ class WorkspaceErrorBoundary extends React.Component<
 
 export default function App() {
   const [lang, setLang] = useState<Language>('zh');
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    try {
-      // ONE · 极简浅白默认（支持全站浅色/深色自由切换；图书馆阅读器保留独立明暗主题）
-      const saved = localStorage.getItem('earth-one-theme-v6');
-      if (saved === 'light' || saved === 'dark') return saved;
-      return 'light';
-    } catch { return 'light'; }
-  });
+  // 全站默认博物馆棉纸外观（仅图书馆阅读器保留独立夜读模式）
+  const [theme] = useState<'light' | 'dark'>('light');
   const [personalOsOpen, setPersonalOsOpen] = useState(false);
   useEffect(() => {
     const onOpenPersonalOs = () => setPersonalOsOpen(true);
     window.addEventListener('one:open-personal-os', onOpenPersonalOs);
     return () => window.removeEventListener('one:open-personal-os', onOpenPersonalOs);
   }, []);
-  const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
+  const toggleTheme = useCallback(() => {
+    // Site shell stays on Museum Cotton Paper; Library reader keeps its own night-reading switcher.
+  }, []);
   // 背景选择（默认黄河水墨，六种可选）：刷新后恢复上次选择
   useEffect(() => { document.documentElement.removeAttribute('data-one-bg'); try { localStorage.removeItem('one-home-bg-v1'); } catch { /* ignore */ } }, []);
 
@@ -334,17 +332,17 @@ export default function App() {
     }
     const effectiveDark = readerOn && readerSurface
       ? readerSurface.isDark
-      : theme === 'dark';
+      : false;
     root.classList.toggle('dark', effectiveDark);
     const bgColor = readerOn && readerSurface
       ? readerSurface.bg
-      : effectiveDark ? '#0F1115' : '#F5F5F7';
+      : '#F4F3EE';
     root.style.colorScheme = effectiveDark ? 'dark' : 'light';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     try {
-      localStorage.setItem('earth-one-theme', theme);
-      localStorage.setItem('earth-one-theme-v6', theme);
+      localStorage.setItem('earth-one-theme', 'light');
+      localStorage.setItem('earth-one-theme-v6', 'light');
     } catch {}
     const rootMount = document.getElementById('root');
     if (rootMount) {
@@ -1028,7 +1026,7 @@ export default function App() {
         });
         navigateToTab('saturn');
       },
-      onSetTheme: setTheme,
+      onSetTheme: () => {},
       onSetLang: setLang,
       onFlyTo: (lat, lng) => {
         setFocusCoordinates({ lat, lng, timestamp: Date.now() });
@@ -1220,10 +1218,26 @@ export default function App() {
   // 仅 Boss 会话、沉浸模式、阅读器沉浸阅读时隐藏。
   const showDesktopSidebar = !isBossSession && !immersive && !libraryReaderActive;
 
+  useEffect(() => {
+    const nextDockMode = currentTab === 'aihub'
+      ? 'ai'
+      : currentTab === 'interpreter'
+        ? 'translate'
+        : 'ambient';
+    const nextSidebarOffset = showDesktopSidebar ? (showGlobeTools ? 228 : 72) : 0;
+    atelierInkBus.setState({
+      suspended: Boolean(libraryReaderActive || isBossSession),
+      dockMode: nextDockMode,
+      sidebarOffsetPx: nextSidebarOffset,
+      ...(nextDockMode === 'ambient' ? { awake: false, kbOpen: false, isLive: false, whisperText: '' } : {}),
+    });
+  }, [currentTab, libraryReaderActive, isBossSession, showDesktopSidebar, showGlobeTools]);
+
   return (
     <PlayerProvider>
-    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
-      {welcomeToast && currentTab !== 'interpreter' && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] text-[var(--i2-text)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
+    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-[100dvh] w-full max-w-full text-[var(--ink-primary)] font-sans overflow-x-clip transition-colors">
+      <AtelierInkStage lang={lang} />
+      {welcomeToast && currentTab !== 'interpreter' && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 border border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--ink-stone)]" /><span>{welcomeToast}</span></div>}
 
       <Suspense fallback={null}>
       <DesktopSidebar
@@ -1242,7 +1256,7 @@ export default function App() {
       />
       </Suspense>
 
-      <div className={showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[232px]' : 'lg:pl-[72px]') : ''}>
+      <div className={`relative z-[10] ${showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[228px]' : 'lg:pl-[72px]') : ''}`}>
       {/* Boss 2026-12-03 定版：书库顶部与全站同一套——书库页也渲染全局顶栏（ONE 徽标+标题+头像），
           书库自带 header 降为顶栏下的工具条（搜索/导入/主题/通讯），不再自成一套顶栏。AI 中心仍为全屏工作区除外。 */}
       {currentTab !== 'aihub' && currentTab !== 'interpreter' && !libraryReaderActive && (
@@ -1254,7 +1268,6 @@ export default function App() {
           lang={lang}
           onSelectLang={setLang}
           theme={theme}
-          onToggleTheme={toggleTheme}
           currentUser={currentUser}
           onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
           onOpenPrivateSpace={handleOpenPrivateSpace}
@@ -1279,7 +1292,7 @@ export default function App() {
           {incomingBanners.map((b) => (
             <div
               key={b.id}
-              className="pointer-events-auto flex items-start gap-2.5 rounded-lg border border-sky-300/35 bg-[#081529]/90 px-3 py-2.5 text-slate-100 transition-transform duration-200"
+              className="pointer-events-auto flex items-start gap-2.5 border border-[var(--hairline-strong)] bg-[var(--bg-paper)] px-3.5 py-3 text-[var(--ink-primary)] transition-transform duration-200"
             >
               <button
                 type="button"
@@ -1560,36 +1573,39 @@ export default function App() {
         {false && currentTab === 'academy' && <div className="min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonAcademy lang={lang} currentUser={currentUser} onBack={goBack} /></div>}
         {currentTab === 'settings' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="i2-card i2-vars-original max-w-lg w-full rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4">
-              <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
-              <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'账户、安全、隐私与绑定等设置已在「账户与安全」中统一管理。':'Account, security, privacy, and linking controls are managed in Account & Security.'}</p>
-              <div className="flex flex-wrap gap-2">
-                <button onClick={() => setIsSecurityModalOpen(true)} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-semibold cursor-pointer">Account &amp; Security</button>
-                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] text-sm font-medium cursor-pointer">{lang==='zh'?'个人资料':'Profile'}</button>
+            <div className="max-w-lg w-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-7 sm:p-9 space-y-5">
+              <div className="atelier-mono text-[10px] tracking-[0.22em] uppercase text-[var(--ink-archive)]">ATELIER · SETTINGS</div>
+              <h1 className="atelier-serif-zh text-2xl font-normal text-[var(--ink-primary)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
+              <p className="text-sm text-[var(--ink-stone)] leading-relaxed">{lang==='zh'?'账户、安全、隐私与绑定等设置已在「账户与安全」中统一管理。':'Account, security, privacy, and linking controls are managed in Account & Security.'}</p>
+              <div className="flex flex-wrap gap-3 pt-2 border-t border-[var(--hairline)]">
+                <button onClick={() => setIsSecurityModalOpen(true)} className="px-4 py-2.5 bg-[var(--ink-primary)] text-[var(--bg-paper)] text-xs tracking-[0.06em] cursor-pointer">{lang==='zh'?'账户与安全':'Account & Security'}</button>
+                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 border border-[var(--hairline-strong)] bg-transparent text-[var(--ink-primary)] text-xs tracking-[0.06em] hover:bg-black/[0.03] cursor-pointer">{lang==='zh'?'个人资料':'Profile'}</button>
               </div>
             </div>
           </div>
         )}
         {currentTab === 'profile' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="i2-card i2-vars-original max-w-lg w-full rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4">
-              <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'个人主页':'Profile'}</h1>
-              <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你的个人资料与位置坐标通过资料面板管理。':'Manage your profile and location from your profile sheet.'}</p>
-              <div className="flex flex-wrap gap-2">
-                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-semibold cursor-pointer">{lang==='zh'?'打开个人资料':'Open profile'}</button>
-                <button onClick={() => setIsOnboardingModalOpen(true)} className="px-4 py-2.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] text-sm font-medium cursor-pointer">{lang==='zh'?'编辑个人坐标':'Edit location'}</button>
-                <button onClick={() => navigateToTab('settings')} className="px-4 py-2.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] text-sm font-medium cursor-pointer">{lang==='zh'?'设置':'Settings'}</button>
+            <div className="max-w-lg w-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-7 sm:p-9 space-y-5">
+              <div className="atelier-mono text-[10px] tracking-[0.22em] uppercase text-[var(--ink-archive)]">ATELIER · PROFILE</div>
+              <h1 className="atelier-serif-zh text-2xl font-normal text-[var(--ink-primary)]">{lang==='zh'?'个人主页':'Profile'}</h1>
+              <p className="text-sm text-[var(--ink-stone)] leading-relaxed">{lang==='zh'?'你的个人资料与位置坐标通过资料面板管理。':'Manage your profile and location from your profile sheet.'}</p>
+              <div className="flex flex-wrap gap-3 pt-2 border-t border-[var(--hairline)]">
+                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 bg-[var(--ink-primary)] text-[var(--bg-paper)] text-xs tracking-[0.06em] cursor-pointer">{lang==='zh'?'打开个人资料':'Open profile'}</button>
+                <button onClick={() => setIsOnboardingModalOpen(true)} className="px-4 py-2.5 border border-[var(--hairline-strong)] bg-transparent text-[var(--ink-primary)] text-xs tracking-[0.06em] hover:bg-black/[0.03] cursor-pointer">{lang==='zh'?'编辑个人坐标':'Edit location'}</button>
+                <button onClick={() => navigateToTab('settings')} className="px-4 py-2.5 border border-[var(--hairline-strong)] bg-transparent text-[var(--ink-primary)] text-xs tracking-[0.06em] hover:bg-black/[0.03] cursor-pointer">{lang==='zh'?'设置':'Settings'}</button>
               </div>
             </div>
           </div>
         )}
         {currentTab === 'call' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="i2-card i2-vars-original max-w-lg w-full rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4">
-              <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'通话':'Calls'}</h1>
-              <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你可以在通讯中心或右下角悬浮通信入口发起高清语音与视频通话，通话过程中不退出当前阅读或浏览页面。':'Start HD voice or video calls from Communications or the floating communication dock without leaving your current page.'}</p>
-              <div className="flex flex-wrap gap-2">
-                <button onClick={() => navigateToTab('chat')} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-semibold cursor-pointer">{lang==='zh'?'打开通讯中心':'Open Communications'}</button>
+            <div className="max-w-lg w-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-7 sm:p-9 space-y-5">
+              <div className="atelier-mono text-[10px] tracking-[0.22em] uppercase text-[var(--ink-archive)]">ATELIER · CALLS</div>
+              <h1 className="atelier-serif-zh text-2xl font-normal text-[var(--ink-primary)]">{lang==='zh'?'通话':'Calls'}</h1>
+              <p className="text-sm text-[var(--ink-stone)] leading-relaxed">{lang==='zh'?'你可以在通讯中心发起高清语音与视频通话，通话过程中不退出当前阅读或浏览页面。':'Start HD voice or video calls from Communications without leaving your current page.'}</p>
+              <div className="flex flex-wrap gap-3 pt-2 border-t border-[var(--hairline)]">
+                <button onClick={() => navigateToTab('chat')} className="px-4 py-2.5 bg-[var(--ink-primary)] text-[var(--bg-paper)] text-xs tracking-[0.06em] cursor-pointer">{lang==='zh'?'打开通讯中心':'Open Communications'}</button>
               </div>
             </div>
           </div>
@@ -1610,14 +1626,14 @@ export default function App() {
       {/* 个人日程与待办抽屉 */}
       {personalOsOpen && (
         <div className="fixed inset-0 z-[82] flex justify-end" role="dialog" aria-modal="true" aria-label={lang === 'zh' ? '个人日程与待办' : 'Schedule & Tasks'}>
-          <div className="absolute inset-0 bg-black/35 dark:bg-black/65 backdrop-blur-sm" onClick={() => setPersonalOsOpen(false)} />
-          <div className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[var(--nh-border)] px-5 py-4">
+          <div className="absolute inset-0 bg-[#141413]/25 backdrop-blur-[2px]" onClick={() => setPersonalOsOpen(false)} />
+          <div className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)]">
+            <div className="flex items-center justify-between border-b border-[var(--hairline)] px-5 py-4">
               <div>
-                <h2 className="text-sm font-semibold text-[var(--nh-ink)]">
+                <h2 className="atelier-serif-zh text-base font-medium text-[var(--ink-primary)]">
                   {lang === 'ar' ? 'المهام والجدول الشخصي' : lang === 'en' ? 'Personal Schedule & Tasks' : '个人日程与待办'}
                 </h2>
-                <p className="text-[11px] text-[var(--nh-ink-muted)]">
+                <p className="text-[11px] text-[var(--ink-archive)] mt-0.5">
                   {lang === 'zh' ? '任务、提醒、日历与跨模块动态 · 仅本人可见' : 'Tasks, reminders & calendar · Private to your account'}
                 </p>
               </div>
@@ -1625,13 +1641,13 @@ export default function App() {
                 type="button"
                 onClick={() => setPersonalOsOpen(false)}
                 aria-label={lang === 'zh' ? '关闭日程抽屉' : 'Close drawer'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center border border-[var(--hairline)] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-              <Suspense fallback={<div className="py-12 text-center text-xs text-[var(--nh-ink-muted)]">加载中…</div>}>
+              <Suspense fallback={<div className="py-12 text-center text-xs text-[var(--ink-archive)]">加载中…</div>}>
                 <PersonalOsPanel
                   lang={lang}
                   authenticated={Boolean(currentUser)}
@@ -1657,13 +1673,13 @@ export default function App() {
 
 
       {!isSpaceExperience && (
-        <footer className="w-full border-t border-[var(--nh-border)] bg-[var(--nh-surface)] py-5 px-4 text-xs text-[var(--nh-ink-muted)]">
+        <footer className="w-full border-t border-[var(--hairline)] bg-[var(--bg-paper)] py-5 px-4 text-xs text-[var(--ink-stone)]">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <ParadiseBrandEmblem variant="medallion" size={24} surface={theme === 'dark' ? 'dark' : 'light'} />
-              <span className="font-semibold text-[var(--nh-ink)] tracking-[0.14em]">ONE</span>
+              <span className="atelier-serif text-[19px] font-medium text-[var(--ink-primary)] tracking-[0.22em]">ONE</span>
+              <span className="atelier-mono text-[10px] tracking-[0.14em] text-[var(--ink-archive)]">ATELIER</span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-[var(--nh-ink-muted)]"><span>{t.motto}</span><span className="flex items-center gap-1 text-[var(--nh-signal)]"><ShieldCheck className="w-3.5 h-3.5" /><span>{t.locationPrivate}</span></span></div>
+            <div className="flex items-center gap-3 text-[11px] text-[var(--ink-stone)]"><span>{t.motto}</span><span className="flex items-center gap-1 text-[var(--ink-primary)]"><ShieldCheck className="w-3.5 h-3.5" /><span>{t.locationPrivate}</span></span></div>
           </div>
         </footer>
       )}
@@ -1684,9 +1700,9 @@ export default function App() {
           type="button"
           onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}
           aria-label={lang === 'zh' ? '返回主页' : 'Back to home'}
-          className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/85 text-white transition active:scale-[0.96]"
+          className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)] transition hover:border-[var(--ink-primary)] active:scale-[0.96] cursor-pointer lg:hidden"
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
         </button>
       )}
     </div>

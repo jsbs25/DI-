@@ -3854,33 +3854,33 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               </button>
             </div>
             <div className="flex items-center gap-1.5">
-              <button type="button" onClick={()=>setAutoTranslate(v=>!v)} className={`px-2.5 py-1 rounded-lg text-xs border font-medium ${autoTranslate?'bg-sky-600 text-white border-sky-600':'bg-slate-100 text-slate-500 border-slate-200 dark:bg-white/[0.06] dark:text-slate-400 dark:border-white/10'}`}>{autoTranslate?'自动翻译开':'已关闭'}</button>
+              <button type="button" onClick={()=>setAutoTranslate(v=>!v)} className={`px-2.5 py-1 text-xs border font-medium cursor-pointer ${autoTranslate?'bg-[var(--ink-primary)] text-[var(--bg-paper)] border-[var(--ink-primary)]':'bg-transparent text-[var(--ink-stone)] border-[var(--hairline-strong)]'}`}>{autoTranslate?'自动翻译开':'已关闭'}</button>
               {onOpenInterpreter && (
-                <button type="button" onClick={onOpenInterpreter} className="px-2.5 py-1 rounded-lg text-xs border border-[#1D4ED8]/40 text-[#1D4ED8] dark:text-[#60A5FA] font-medium">同声传译</button>
+                <button type="button" onClick={onOpenInterpreter} className="px-2.5 py-1 text-xs border border-[var(--hairline-strong)] text-[var(--ink-primary)] hover:border-[var(--ink-primary)] font-medium cursor-pointer">同声传译</button>
               )}
             </div>
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-3 min-h-0">
-          {hasMore && <div className="text-center"><button disabled={loadingMore} onClick={async()=>{ if(!messages[0]) return; setLoadingMore(true); await fetchMessages(true, messages[0].id); setLoadingMore(false); }} className="text-[11px] px-3 py-1 rounded-full border border-[var(--i2-border)] text-slate-600 dark:text-slate-300 hover:bg-[var(--i2-fill)]">加载更早消息</button></div>}
-          {connError && <div className="rounded-xl border border-[var(--i2-border-strong)] dark:border-amber-700/50 bg-[var(--i2-fill-secondary)] dark:bg-amber-950/30 px-3 py-2 text-[11px] text-[var(--i2-text-secondary)] dark:text-amber-200 flex items-center justify-between gap-2"><span>{connError}</span><button onClick={()=>{setConnError(null); void fetchMessages(false);}} className="px-2 py-1 rounded bg-[var(--i2-fill)] dark:bg-amber-800/50">重试</button></div>}
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 min-h-0">
+          {hasMore && <div className="text-center"><button disabled={loadingMore} onClick={async()=>{ if(!messages[0]) return; setLoadingMore(true); await fetchMessages(true, messages[0].id); setLoadingMore(false); }} className="atelier-mono text-[11px] px-3 py-1 border border-[var(--hairline)] text-[var(--ink-stone)] hover:border-[var(--ink-primary)]">加载更早消息</button></div>}
+          {connError && <div className="border border-[var(--hairline-strong)] bg-[var(--bg-desk)]/60 px-3 py-2 text-[11px] text-[var(--ink-stone)] flex items-center justify-between gap-2"><span>{connError}</span><button onClick={()=>{setConnError(null); void fetchMessages(false);}} className="px-2 py-1 border border-[var(--hairline-strong)] text-[var(--ink-primary)]">重试</button></div>}
           {messages.map(msg => {
             const isMe = msg.senderId === currentUser?.id;
             const showOrig = !!showOriginalMap[msg.id];
             const quotedMsg = msg.replyToId ? messages.find(x => x.id === msg.replyToId) : null;
             const reactionEntries = Object.entries(msg.reactions || {}).filter(([, ids]) => Array.isArray(ids) && ids.length > 0);
-            if (msg.recalled) return <div key={msg.id} className="text-center text-[11px] text-slate-400 dark:text-slate-500 py-1">消息已撤回</div>;
+            if (msg.recalled) return <div key={msg.id} className="text-center atelier-mono text-[11px] text-[var(--ink-archive)] py-1">消息已撤回</div>;
             return (
               <div
                 key={msg.id}
                 ref={el => { msgElRefs.current[msg.id] = el; }}
-                className={`one-msg-in flex items-start gap-2.5 transition-[background-color,box-shadow] duration-300 rounded-xl p-1 -m-1 ${isMe?'flex-row-reverse':''} ${highlightMsgId===msg.id?'bg-sky-500/10 ring-2 ring-sky-400/50':''}`}
+                className={`one-msg-in flex items-start gap-2.5 transition-colors duration-200 p-1 -m-1 ${isMe?'flex-row-reverse':''} ${highlightMsgId===msg.id?'bg-[#B83227]/[0.06]':''}`}
               >
-                <img src={msg.senderAvatar} alt="" className="w-8 h-8 rounded-full object-cover border border-[var(--i2-border)] mt-1"/>
+                <img src={msg.senderAvatar} alt="" className="w-8 h-8 rounded-full object-cover border border-[var(--hairline-strong)] mt-1"/>
                 <div className={`max-w-[min(42rem,88%)] sm:max-w-[min(42rem,85%)] ${isMe?'items-end':'items-start'}`}>
-                  <div className={`flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mb-1 ${isMe?'justify-end':''}`}><span className="font-semibold text-slate-700 dark:text-slate-300">{msg.senderName}</span><span>{new Date(msg.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span></div>
-                  <div className={`p-3 rounded-lg text-sm leading-relaxed space-y-2 ${isMe ? 'border border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)] rounded-tr-sm ' : 'i2-glass text-[var(--i2-text)] rounded-tl-sm'}`}>
+                  <div className={`flex items-center gap-2 text-[11px] text-[var(--ink-archive)] mb-1 ${isMe?'justify-end':''}`}><span className="font-medium text-[var(--ink-stone)]">{msg.senderName}</span><span className="atelier-mono text-[10px] tabular-nums">{new Date(msg.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span></div>
+                  <div className={`px-3.5 py-2.5 text-[14.5px] leading-[1.7] space-y-2 ${isMe ? 'border border-[var(--ink-primary)] bg-[#141413] text-[#F4F3EE]' : 'border border-[var(--hairline-strong)] bg-[rgba(244,243,238,0.9)] text-[var(--ink-primary)]'}`}>
                     {msg.replyToId && (
                       <button
                         type="button"

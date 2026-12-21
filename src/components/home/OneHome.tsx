@@ -18,8 +18,6 @@ import {
   MapPin,
   MessageCircle,
   RefreshCw,
-  Search,
-  Send,
   Sun,
   Volume2,
   Wind,
@@ -130,38 +128,23 @@ function formatClockParts(
   }
 }
 
-function pickWeatherIcon(conditionZh: string, conditionEn: string): {
-  Icon: React.ComponentType<{ className?: string }>;
-  tintClass: string;
-} {
+function pickWeatherIcon(conditionZh: string, conditionEn: string): React.ComponentType<{ className?: string }> {
   const text = `${conditionZh} ${conditionEn}`.toLowerCase();
-  if (text.includes('snow') || text.includes('雪')) {
-    return { Icon: CloudSnow, tintClass: 'text-sky-500 dark:text-sky-400' };
-  }
-  if (text.includes('rain') || text.includes('shower') || text.includes('drizzle') || text.includes('雨') || text.includes('雷')) {
-    return { Icon: CloudRain, tintClass: 'text-blue-500 dark:text-blue-400' };
-  }
-  if (text.includes('fog') || text.includes('mist') || text.includes('haze') || text.includes('雾') || text.includes('霾')) {
-    return { Icon: CloudFog, tintClass: 'text-slate-500 dark:text-slate-400' };
-  }
-  if (text.includes('wind') || text.includes('风')) {
-    return { Icon: Wind, tintClass: 'text-teal-500 dark:text-teal-400' };
-  }
-  if (text.includes('partly') || text.includes('多云') || text.includes('少云')) {
-    return { Icon: CloudSun, tintClass: 'text-amber-500 dark:text-amber-400' };
-  }
-  if (text.includes('cloud') || text.includes('overcast') || text.includes('阴')) {
-    return { Icon: Cloud, tintClass: 'text-slate-500 dark:text-slate-400' };
-  }
-  return { Icon: Sun, tintClass: 'text-amber-500 dark:text-amber-400' };
+  if (text.includes('snow') || text.includes('雪')) return CloudSnow;
+  if (text.includes('rain') || text.includes('shower') || text.includes('drizzle') || text.includes('雨') || text.includes('雷')) return CloudRain;
+  if (text.includes('fog') || text.includes('mist') || text.includes('haze') || text.includes('雾') || text.includes('霾')) return CloudFog;
+  if (text.includes('wind') || text.includes('风')) return Wind;
+  if (text.includes('partly') || text.includes('多云') || text.includes('少云')) return CloudSun;
+  if (text.includes('cloud') || text.includes('overcast') || text.includes('阴')) return Cloud;
+  return Sun;
 }
 
-type DockApp = {
+type IndexApp = {
   id: string;
+  num: string;
   label: string;
+  subtitle: string;
   icon: React.ComponentType<{ className?: string }>;
-  tileClass: string;
-  iconClass: string;
   badge?: number;
   onClick: () => void;
 };
@@ -182,7 +165,6 @@ export const OneHome: React.FC<Props> = ({
   const [proverbIdx, setProverbIdx] = useState<number>(0);
   const [copiedProverb, setCopiedProverb] = useState(false);
 
-  // Spotlight AI & Cross-Module Search state
   const [commandInput, setCommandInput] = useState('');
   const [commandFocused, setCommandFocused] = useState(false);
   const [searchResults, setSearchResults] = useState<UnifiedSearchResultItem[]>([]);
@@ -192,13 +174,11 @@ export const OneHome: React.FC<Props> = ({
   const commandBoxRef = useRef<HTMLDivElement | null>(null);
   const commandInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Live 1-second clock
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
-  // Close search dropdown on outside click
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
       if (commandBoxRef.current && !commandBoxRef.current.contains(e.target as Node)) {
@@ -209,7 +189,6 @@ export const OneHome: React.FC<Props> = ({
     return () => window.removeEventListener('mousedown', onPointerDown);
   }, []);
 
-  // Live weather & timezone fetch
   const fetchWeatherSnapshot = useCallback(async (coords?: { lat: number; lon: number }) => {
     try {
       const qs = new URLSearchParams();
@@ -220,9 +199,7 @@ export const OneHome: React.FC<Props> = ({
         try {
           const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
           if (browserTz) qs.set('tz', browserTz);
-        } catch {
-          // ignore
-        }
+        } catch {}
       }
       const res = await fetch(apiUrl(`/api/environment/weather${qs.toString() ? `?${qs.toString()}` : ''}`), {
         credentials: 'include',
@@ -275,7 +252,6 @@ export const OneHome: React.FC<Props> = ({
     );
   }, [fetchWeatherSnapshot]);
 
-  // Subtle badge count for due vocabulary cards
   useEffect(() => {
     let cancelled = false;
     fetch(apiUrl('/api/language-intel/vocabulary/due'), { credentials: 'include' })
@@ -291,7 +267,6 @@ export const OneHome: React.FC<Props> = ({
     };
   }, [currentUser?.id]);
 
-  // Debounced cross-module live search
   useEffect(() => {
     const q = commandInput.trim();
     if (!q) {
@@ -324,7 +299,6 @@ export const OneHome: React.FC<Props> = ({
     };
   }, [commandInput]);
 
-  // Rotate Arabic proverb every 5 minutes
   useEffect(() => {
     const id = window.setInterval(() => {
       setProverbIdx((i) => (i + 1) % HOME_PROVERBS.length);
@@ -343,9 +317,7 @@ export const OneHome: React.FC<Props> = ({
       utter.rate = 0.88;
       audioSpeechRef.current = utter;
       window.speechSynthesis.speak(utter);
-    } catch {
-      // ignore
-    }
+    } catch {}
   }, [activeProverb.ar]);
 
   const handleCopyProverb = useCallback(() => {
@@ -368,11 +340,10 @@ export const OneHome: React.FC<Props> = ({
   }, [geo.locationName, isEn]);
 
   const clock = useMemo(() => formatClockParts(now, lang, geo.timezone), [now, lang, geo.timezone]);
-  const weatherVisual = useMemo(
+  const WeatherIcon = useMemo(
     () => pickWeatherIcon(geo.conditionZh, geo.conditionEn),
     [geo.conditionZh, geo.conditionEn],
   );
-  const WeatherIcon = weatherVisual.Icon;
 
   const dispatchPromptToAi = useCallback(
     (promptText: string) => {
@@ -383,9 +354,7 @@ export const OneHome: React.FC<Props> = ({
       }
       try {
         window.sessionStorage.setItem('one_ai_pending_prompt', trimmed);
-      } catch {
-        // ignore
-      }
+      } catch {}
       window.dispatchEvent(new CustomEvent('one-ai-dispatch', { detail: { prompt: trimmed } }));
       setCommandInput('');
       setCommandFocused(false);
@@ -419,39 +388,39 @@ export const OneHome: React.FC<Props> = ({
 
   const canUseBrowser = currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002';
 
-  const dockApps: DockApp[] = useMemo(() => {
-    const items: DockApp[] = [
+  const indexApps: IndexApp[] = useMemo(() => {
+    const items: IndexApp[] = [
       {
         id: 'aihub',
+        num: '01',
         label: isAr ? 'الذكاء' : isEn ? 'AI Center' : 'AI 中心',
+        subtitle: isEn ? 'Manuscript dialogue & tools' : '手稿问答 · 语音与研思',
         icon: Cpu,
-        tileClass: 'bg-[linear-gradient(180deg,#5e5ce6,#3634a3)] border-transparent',
-        iconClass: 'text-white',
         onClick: () => onSelectTab('aihub'),
       },
       {
         id: 'interpreter',
-        label: isAr ? 'الترجمة' : isEn ? 'Translate' : '实时翻译',
+        num: '02',
+        label: isAr ? 'الترجمة الفورية' : isEn ? 'Live Translate' : '实时翻译',
+        subtitle: isEn ? 'Bilingual ink condensation' : '双语同传 · 墨丝凝字',
         icon: Languages,
-        tileClass: 'bg-[linear-gradient(180deg,#64d2ff,#0a84ff)] border-transparent',
-        iconClass: 'text-white',
         onClick: () => onSelectTab('interpreter'),
       },
       {
         id: 'language',
-        label: isAr ? 'اللغات' : isEn ? 'Language' : '语言中心',
+        num: '03',
+        label: isAr ? 'مركز اللغات' : isEn ? 'Language Center' : '语言中心',
+        subtitle: isEn ? 'Arabic fluency & SRS review' : '阿语习得 · 词根与复盘',
         icon: GraduationCap,
-        tileClass: 'bg-[linear-gradient(180deg,#30d158,#248a3d)] border-transparent',
-        iconClass: 'text-white',
         badge: dueVocabCount > 0 ? dueVocabCount : undefined,
         onClick: () => onSelectTab('arabic-learning'),
       },
       {
         id: 'library',
-        label: isAr ? 'المكتبة' : isEn ? 'Library' : '图书馆',
+        num: '04',
+        label: isAr ? 'المكتبة' : isEn ? 'Library' : '数字图书馆',
+        subtitle: isEn ? 'Curated shelves & reading room' : '书架典藏 · 沉浸阅读',
         icon: BookOpen,
-        tileClass: 'bg-[linear-gradient(180deg,#ff9f0a,#ff6b00)] border-transparent',
-        iconClass: 'text-white',
         onClick: () => onSelectTab('library'),
       },
     ];
@@ -459,10 +428,10 @@ export const OneHome: React.FC<Props> = ({
     if (currentUser) {
       items.push({
         id: 'chat',
+        num: '05',
         label: isAr ? 'التواصل' : isEn ? 'Messages' : '通讯中心',
+        subtitle: isEn ? 'Private correspondence & calls' : '即时讯息 · 音视频通话',
         icon: MessageCircle,
-        tileClass: 'bg-[linear-gradient(180deg,#30d158,#248a3d)] border-transparent',
-        iconClass: 'text-white',
         badge: unreadCommCount > 0 ? unreadCommCount : undefined,
         onClick: () => onSelectTab('chat'),
       });
@@ -470,20 +439,20 @@ export const OneHome: React.FC<Props> = ({
 
     items.push({
       id: 'schedule',
+      num: currentUser ? '06' : '05',
       label: isAr ? 'الجدول' : isEn ? 'Schedule' : '个人日程',
+      subtitle: isEn ? 'Tasks, calendar & notes' : '待办事项 · 私人日程',
       icon: CalendarCheck2,
-      tileClass: 'bg-white dark:bg-white border-black/10',
-      iconClass: 'text-[#ff3b30]',
       onClick: () => window.dispatchEvent(new Event('one:open-personal-os')),
     });
 
     if (canUseBrowser) {
       items.push({
         id: 'browser',
+        num: currentUser ? '07' : '06',
         label: isAr ? 'المتصفح' : isEn ? 'Browser' : '浏览器',
+        subtitle: isEn ? 'Focused web reading' : '独立净览 · 站内小窗',
         icon: Globe2,
-        tileClass: 'bg-[linear-gradient(180deg,#64d2ff,#0a84ff)] border-transparent',
-        iconClass: 'text-white',
         onClick: () => onSelectTab('one-web'),
       });
     }
@@ -494,79 +463,77 @@ export const OneHome: React.FC<Props> = ({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="relative flex min-h-[100dvh] w-full flex-col justify-between bg-[var(--nh-canvas)] text-[var(--nh-ink)] pt-[calc(var(--one-topbar-h,56px)+var(--one-safe-top,0px))] pb-[calc(5.25rem+var(--one-safe-bottom,0px))] lg:pb-6"
+      className="relative flex min-h-[100dvh] w-full flex-col justify-between bg-transparent text-[var(--ink-primary)] pt-[calc(var(--one-topbar-h,54px)+var(--one-safe-top,0px))] pb-[20vh] sm:pb-[22vh]"
     >
-      {/* Main Centered Desktop Launcher Stage */}
-      <div className="mx-auto flex w-full max-w-[820px] flex-1 flex-col items-center justify-center px-5 sm:px-8 py-8 sm:py-12">
-        {/* ── 1. Oversized Centered Live Clock & Weather Hero ── */}
+      {/* Main Centered Atelier Frontispiece */}
+      <div className="mx-auto flex w-full max-w-[760px] flex-1 flex-col items-center justify-center px-5 sm:px-8 pt-8 sm:pt-12 pb-6">
+        {/* 1. Archival Masthead Clock & Weather */}
         <section
           aria-label={isEn ? 'Current Time and Weather' : '当前时间与天气'}
           className="flex flex-col items-center text-center select-none"
         >
-          <div className="order-2 flex items-baseline justify-center gap-1.5 sm:gap-2">
+          <div className="atelier-mono text-[10px] tracking-[0.24em] uppercase text-[var(--ink-archive)] mb-3">
+            ONE · ATELIER DESK
+          </div>
+
+          <div className="flex items-baseline justify-center gap-2">
             <time
               dateTime={now.toISOString()}
-              className="font-[ui-rounded,-apple-system,BlinkMacSystemFont,sans-serif] text-[clamp(4.5rem,14vw,6.7rem)] font-bold leading-[1.05] tracking-[-0.02em] text-[var(--nh-ink)] tabular-nums"
+              className="atelier-serif text-[clamp(4.2rem,13vw,6.4rem)] font-normal leading-[0.95] tracking-[0.02em] text-[var(--ink-primary)] tabular-nums"
             >
               {clock.hhmm}
             </time>
-            <span className="text-[clamp(1.25rem,2.8vw,1.9rem)] font-light tracking-tight text-[var(--nh-ink-subtle)] tabular-nums">
+            <span className="atelier-mono text-[clamp(1rem,2.4vw,1.35rem)] font-light text-[var(--ink-archive)] tabular-nums">
               :{clock.seconds}
             </span>
           </div>
 
-          <p className="order-first mb-1 text-[22px] leading-[28px] font-semibold text-[var(--nh-ink)] tracking-[-0.01em]">
+          <p className="mt-3 atelier-serif-zh text-[15px] tracking-[0.06em] text-[var(--ink-stone)]">
             {clock.dateLine}
           </p>
 
-          {/* Clean Unboxed Live Weather Readout */}
-          <div className="order-3 mt-3.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[17px] leading-[22px] text-[var(--nh-ink-muted)]">
-            <span className="inline-flex items-center gap-1.5 text-[var(--nh-ink)] font-medium">
-              <WeatherIcon className={`h-[18px] w-[18px] shrink-0 ${weatherVisual.tintClass}`} />
-              <span className="tabular-nums text-[15px] font-semibold">
-                {Math.round(geo.temperatureC)}°C
-              </span>
-              <span className="font-normal text-[var(--nh-ink-muted)]">
-                {isEn ? geo.conditionEn : geo.conditionZh}
-              </span>
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[12px] text-[var(--ink-stone)]">
+            <span className="inline-flex items-center gap-1.5 text-[var(--ink-primary)]">
+              <WeatherIcon className="h-3.5 w-3.5 stroke-[1.5] shrink-0 text-[var(--ink-stone)]" />
+              <span className="atelier-mono tabular-nums">{Math.round(geo.temperatureC)}°C</span>
+              <span>{isEn ? geo.conditionEn : geo.conditionZh}</span>
             </span>
 
-            <span aria-hidden="true" className="text-[var(--nh-border-strong)]">·</span>
+            <span aria-hidden="true" className="text-[var(--hairline-strong)]">·</span>
 
-            <span className="tabular-nums text-[13.5px]">
-              {isEn ? `Humidity ${Math.round(geo.humidityPct)}%` : `湿度 ${Math.round(geo.humidityPct)}%`}
+            <span className="atelier-mono tabular-nums text-[11px] text-[var(--ink-archive)]">
+              {isEn ? `RH ${Math.round(geo.humidityPct)}%` : `湿度 ${Math.round(geo.humidityPct)}%`}
             </span>
 
-            <span aria-hidden="true" className="text-[var(--nh-border-strong)]">·</span>
+            <span aria-hidden="true" className="text-[var(--hairline-strong)]">·</span>
 
             <button
               type="button"
               onClick={handleRequestGps}
               disabled={geo.gpsPending}
               title={isEn ? 'Update weather using current GPS location' : '点击校准当前城市与实时天气'}
-              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[13.5px] font-medium text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] transition-colors cursor-pointer disabled:opacity-55"
+              className="inline-flex items-center gap-1 py-0.5 text-[12px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer disabled:opacity-55"
             >
               {geo.gpsPending ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--nh-signal)]" />
+                <Loader2 className="h-3 w-3 animate-spin" />
               ) : (
-                <MapPin className="h-3.5 w-3.5 text-[var(--nh-signal)]" />
+                <MapPin className="h-3 w-3 stroke-[1.5]" />
               )}
               <span>{shortCityLabel}</span>
             </button>
           </div>
         </section>
 
-        {/* ── 2. Centered Spotlight AI & Search Bar ── */}
+        {/* 2. Borderless 0.75px Underlined Editorial Prompt & Search Bar */}
         <section
           aria-label={isEn ? 'Ask ONE AI or Search' : 'AI 对话与全站搜索'}
           ref={commandBoxRef}
-          className="relative mt-9 sm:mt-11 w-full max-w-[600px]"
+          className="relative mt-9 sm:mt-11 w-full max-w-[580px]"
         >
           <form
             onSubmit={handleCommandSubmit}
-            className="flex h-14 items-center gap-2.5 rounded-2xl bg-[var(--nh-surface)] px-4 py-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-all duration-200 focus-within:border-[var(--nh-signal)] focus-within:ring-4 focus-within:ring-[var(--nh-signal-soft)]"
+            className="flex items-center gap-3 border-b-[0.75px] border-[var(--ink-primary)]/55 focus-within:border-[var(--ink-primary)] pb-2.5 transition-colors"
           >
-            <Search className="h-[18px] w-[18px] shrink-0 text-[var(--nh-ink-subtle)]" />
             <input
               ref={commandInputRef}
               type="text"
@@ -575,69 +542,69 @@ export const OneHome: React.FC<Props> = ({
               onChange={(e) => setCommandInput(e.target.value)}
               placeholder={
                 isAr
-                  ? 'اسأل ONE AI أو ابحث في الكتب والمفردات والمهام…'
+                  ? 'اسأل ONE AI أو ابحث في الكتب والمفردات…'
                   : isEn
                     ? 'Ask ONE AI, or search books, vocabulary & tasks…'
-                    : '向 ONE AI 提问，或搜索书库、词卡与日程…'
+                    : '写下问题交给 ONE AI，或检索书库、词卡与日程…'
               }
-              className="min-w-0 flex-1 bg-transparent py-1 text-[17px] text-[var(--nh-ink)] placeholder:text-[#86868b] focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent py-1 text-[15px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
             />
             <button
               type="button"
               onClick={() => window.dispatchEvent(new Event('one-open-command-palette'))}
-              className="hidden sm:inline-flex h-7 items-center rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] px-2 nh-mono text-[11px] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+              className="hidden sm:inline-flex items-center atelier-mono text-[10.5px] tracking-[0.08em] text-[var(--ink-archive)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
               title={isEn ? 'Command Palette (Cmd/Ctrl+K)' : '全站命令面板 (⌘K)'}
             >
               ⌘K
             </button>
             <button
               type="submit"
-              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-[#0071e3] px-5 text-[17px] font-medium text-white active:opacity-70 transition-all cursor-pointer whitespace-nowrap"
+              className="inline-flex h-9 items-center gap-1.5 bg-[var(--ink-primary)] px-4 text-[12px] tracking-[0.06em] text-[var(--bg-paper)] hover:opacity-85 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
-              <Send className="h-3.5 w-3.5" />
-              <span>{isEn ? 'Ask' : '提问'}</span>
+              <span>{isEn ? 'Ask' : '发问'}</span>
+              <ArrowRight className="h-3.5 w-3.5 stroke-[1.6]" />
             </button>
           </form>
 
           {commandFocused && commandInput.trim() && (
-            <div className="absolute inset-x-0 top-[64px] z-40 rounded-2xl border border-[var(--nh-border-strong)] bg-[var(--nh-surface)] p-2 shadow-[0_20px_50px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] space-y-1">
+            <div className="absolute inset-x-0 top-[52px] z-40 border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-1.5 space-y-1">
               <button
                 type="button"
                 onClick={() => dispatchPromptToAi(commandInput)}
-                className="flex w-full items-center justify-between gap-2 rounded-xl bg-[var(--nh-signal-soft)] px-3.5 py-2.5 text-left text-[13px] text-[var(--nh-signal)] hover:brightness-95 dark:hover:brightness-110 transition cursor-pointer"
+                className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-[13px] text-[var(--ink-primary)] bg-[#141413]/[0.04] hover:bg-[#141413]/[0.07] transition cursor-pointer"
               >
                 <span className="flex items-center gap-2 min-w-0 font-medium">
-                  <Cpu className="h-4 w-4 shrink-0" />
+                  <Cpu className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
                   <span className="truncate">
                     {isEn ? `Ask ONE AI: "${commandInput.trim()}"` : `发送给 ONE AI：「${commandInput.trim()}」`}
                   </span>
                 </span>
-                <ArrowRight className="h-4 w-4 shrink-0" />
+                <ArrowRight className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
               </button>
 
               {searching ? (
-                <div className="flex items-center gap-2 px-3.5 py-2 text-xs text-[var(--nh-ink-subtle)]">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--nh-signal)]" />
-                  <span>{isEn ? 'Searching workspace…' : '正在搜索站内内容…'}</span>
+                <div className="flex items-center gap-2 px-3 py-2 text-xs text-[var(--ink-archive)]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>{isEn ? 'Searching workspace…' : '正在检索站内典藏…'}</span>
                 </div>
               ) : searchResults.length > 0 ? (
-                <div className="divide-y divide-[var(--nh-border)] pt-1">
+                <div className="divide-y divide-[var(--hairline)] pt-0.5">
                   {searchResults.map((hit) => (
                     <button
                       key={hit.id}
                       type="button"
                       onClick={() => handleSelectSearchHit(hit)}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[13px] hover:bg-[var(--nh-surface-muted)] transition-colors cursor-pointer"
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[13px] hover:bg-[#141413]/[0.03] transition-colors cursor-pointer"
                     >
                       <div className="min-w-0">
-                        <div className="font-medium text-[var(--nh-ink)] truncate">{hit.title}</div>
+                        <div className="font-medium text-[var(--ink-primary)] truncate">{hit.title}</div>
                         {(hit.subtitle || hit.snippet) && (
-                          <div className="text-[11.5px] text-[var(--nh-ink-muted)] truncate">
+                          <div className="text-[11.5px] text-[var(--ink-stone)] truncate">
                             {hit.subtitle || hit.snippet}
                           </div>
                         )}
                       </div>
-                      <span className="shrink-0 text-[11px] font-medium text-[var(--nh-ink-subtle)]">
+                      <span className="shrink-0 atelier-mono text-[10px] uppercase tracking-[0.06em] text-[var(--ink-archive)]">
                         {hit.type}
                       </span>
                     </button>
@@ -648,85 +615,95 @@ export const OneHome: React.FC<Props> = ({
           )}
         </section>
 
-        {/* ── 3. Centered Minimal Module Icon Dock ── */}
+        {/* 3. Architectural Hairline Workspace Index */}
         <nav
-          aria-label={isEn ? 'Workspace Applications' : '功能模块'}
-          className="mt-11 sm:mt-14 flex w-full max-w-[720px] flex-wrap items-start justify-center gap-5 sm:gap-7"
+          aria-label={isEn ? 'Workspace Applications' : '功能模块索引'}
+          className="mt-10 sm:mt-12 w-full max-w-[680px]"
         >
-          {dockApps.map((app) => {
-            const Icon = app.icon;
-            return (
-              <button
-                key={app.id}
-                type="button"
-                onClick={app.onClick}
-                className="group flex w-[72px] sm:w-[78px] flex-col items-center gap-2 focus:outline-none cursor-pointer"
-              >
-                <div
-                  className={`relative flex h-[60px] w-[60px] items-center justify-center overflow-hidden rounded-[13.4px] border shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-opacity duration-150 group-active:opacity-60 group-focus-visible:ring-2 group-focus-visible:ring-[var(--nh-signal)] ${app.tileClass}`}
+          <div className="grid grid-cols-2 sm:grid-cols-3 border-t border-l border-[var(--hairline)]">
+            {indexApps.map((app) => {
+              const Icon = app.icon;
+              return (
+                <button
+                  key={app.id}
+                  type="button"
+                  onClick={app.onClick}
+                  className="group relative flex flex-col justify-between gap-3 border-r border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.72)] hover:bg-[#141413]/[0.03] px-4 py-4 text-left transition-colors cursor-pointer focus-visible:outline-none"
                 >
-                  <Icon className={`h-8 w-8 stroke-[1.9] ${app.iconClass}`} />
-                  {typeof app.badge === 'number' && app.badge > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 flex min-w-[20px] h-5 items-center justify-center rounded-full bg-[#FF3B30] px-1.5 text-[11px] font-semibold text-white tabular-nums shadow-sm">
-                      {app.badge > 99 ? '99+' : app.badge}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="atelier-mono text-[10px] tracking-[0.12em] text-[var(--ink-archive)] group-hover:text-[var(--ink-primary)] transition-colors">
+                      {app.num}
                     </span>
-                  )}
-                </div>
-                <span className="text-[12px] leading-4 font-medium text-[var(--nh-ink)] transition-colors whitespace-nowrap">
-                  {app.label}
-                </span>
-              </button>
-            );
-          })}
+                    <div className="flex items-center gap-2">
+                      {typeof app.badge === 'number' && app.badge > 0 && (
+                        <span className="atelier-mono text-[10.5px] font-medium text-[var(--accent-vermilion)] tabular-nums">
+                          {app.badge > 99 ? '99+' : app.badge}
+                        </span>
+                      )}
+                      <Icon className="h-4 w-4 stroke-[1.4] text-[var(--ink-stone)] group-hover:text-[var(--ink-primary)] transition-colors" />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="atelier-serif-zh text-[15px] font-normal text-[var(--ink-primary)] tracking-[0.02em]">
+                      {app.label}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--ink-archive)] line-clamp-1">
+                      {app.subtitle}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </nav>
       </div>
 
-      {/* ── 4. Quiet Single-Line Daily Arabic Axiom Footer Strip ── */}
-      <div className="mx-auto w-full max-w-[780px] px-5 sm:px-8 pt-2">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 border-t border-[var(--nh-border)] pt-3.5 text-center sm:text-left">
+      {/* 4. Hairline Daily Arabic-Chinese Proverb Strip */}
+      <div className="mx-auto w-full max-w-[740px] px-5 sm:px-8 pt-2">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 border-t border-[var(--hairline)] pt-4 text-center sm:text-left">
           <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 min-w-0">
             <span
               dir="rtl"
-              className="font-arabic text-[15px] text-[var(--nh-ink)] truncate max-w-full"
+              className="atelier-arabic text-[17px] text-[var(--ink-primary)] truncate max-w-full"
             >
               {activeProverb.ar}
             </span>
-            <span aria-hidden="true" className="hidden sm:inline text-[var(--nh-border-strong)]">·</span>
-            <span className="text-[12.5px] text-[var(--nh-ink-muted)] truncate max-w-full">
+            <span aria-hidden="true" className="hidden sm:inline text-[var(--hairline-strong)]">·</span>
+            <span className="atelier-serif-zh text-[12.5px] text-[var(--ink-stone)] truncate max-w-full">
               {isEn ? activeProverb.en : activeProverb.zh}
             </span>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
               onClick={handleSpeakProverb}
               title={isEn ? 'Listen' : '朗读阿语箴言'}
               aria-label={isEn ? 'Speak proverb' : '朗读'}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-full text-[var(--nh-ink-subtle)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+              className="inline-flex h-11 w-11 items-center justify-center text-[var(--ink-archive)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
             >
-              <Volume2 className="h-3.5 w-3.5" />
+              <Volume2 className="h-3.5 w-3.5 stroke-[1.5]" />
             </button>
             <button
               type="button"
               onClick={() => setProverbIdx((i) => (i + 1) % HOME_PROVERBS.length)}
               title={isEn ? 'Next proverb' : '换一句'}
               aria-label={isEn ? 'Next proverb' : '换一句'}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-full text-[var(--nh-ink-subtle)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+              className="inline-flex h-11 w-11 items-center justify-center text-[var(--ink-archive)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className="h-3.5 w-3.5 stroke-[1.5]" />
             </button>
             <button
               type="button"
               onClick={handleCopyProverb}
               title={isEn ? 'Copy' : '复制'}
               aria-label={isEn ? 'Copy proverb' : '复制'}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-full text-[var(--nh-ink-subtle)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+              className="inline-flex h-11 w-11 items-center justify-center text-[var(--ink-archive)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
             >
               {copiedProverb ? (
-                <Check className="h-3.5 w-3.5 text-emerald-500" />
+                <Check className="h-3.5 w-3.5 stroke-[1.6] text-[var(--ink-primary)]" />
               ) : (
-                <Copy className="h-3.5 w-3.5" />
+                <Copy className="h-3.5 w-3.5 stroke-[1.5]" />
               )}
             </button>
           </div>

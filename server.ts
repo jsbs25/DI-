@@ -771,6 +771,10 @@ function verifyMutationOrigin(req: express.Request, res: express.Response): bool
   if (referer) {
     try {
       const refHost = new URL(referer).host.toLowerCase();
+      const expectedHost = String(req.headers['x-forwarded-host'] || req.get('host') || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
       if (expectedHost && refHost === expectedHost) return true;
     } catch {}
     res.status(403).json({ success: false, error: 'Invalid request referer.' });

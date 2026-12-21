@@ -1632,7 +1632,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               value={newCollectionName}
               onChange={(e) => setNewCollectionName(e.target.value)}
               placeholder={t.newCollectionPlaceholder}
-              className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] bg-white dark:bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] outline-none"
+              className="w-full px-2.5 py-1.5 text-[12.5px] bg-[var(--bg-paper)] border border-[var(--hairline-strong)] outline-none"
             />
             <div className="flex justify-end gap-1.5">
               <button
@@ -1735,13 +1735,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         setImportModalOpen(true);
       }}
       className={`one-library-root relative h-full w-full flex overflow-hidden ${
-        isDark ? 'dark bg-[var(--i2-bg)] text-[var(--i2-text)]' : 'bg-[var(--i2-bg)] text-[var(--i2-text)]'
+        isDark ? 'dark bg-[var(--i2-bg)] text-[var(--i2-text)]' : 'bg-transparent text-[var(--ink-primary)]'
       }`}
     >
       {/* DESKTOP (>=1024px): Resizable Left Navigation Sidebar */}
       <aside
         style={{ width: `${sidebarWidth}px` }}
-        className="one-library-sidebar hidden lg:block shrink-0 bg-transparent border-e border-[#E5E3DF] dark:border-white/[0.08] relative"
+        className="one-library-sidebar hidden lg:block shrink-0 bg-[rgba(244,243,238,0.72)] border-e border-[var(--hairline)] relative"
       >
         {renderSidebarContent()}
         <div
@@ -1750,19 +1750,19 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           onMouseDown={() => {
             resizingRef.current = true;
           }}
-          className={`absolute inset-y-0 ${uiRtl ? 'left-0' : 'right-0'} w-1.5 cursor-col-resize hover:bg-[var(--i2-seal)]/25 transition-colors`}
+          className={`absolute inset-y-0 ${uiRtl ? 'left-0' : 'right-0'} w-1.5 cursor-col-resize hover:bg-[var(--ink-primary)]/15 transition-colors`}
         />
       </aside>
 
       {/* TABLET (768px–1023px): Collapsible Sidebar Drawer */}
       {tabletSidebarOpen && (
         <div
-          className="fixed inset-0 z-40 lg:hidden bg-black/35 -[1px]"
+          className="fixed inset-0 z-40 lg:hidden bg-[#141413]/25"
           onClick={() => setTabletSidebarOpen(false)}
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="one-library-drawer w-64 h-full bg-white/90 dark:bg-black/90 border-e border-[#E5E3DF] dark:border-white/[0.08]"
+            className="one-library-drawer w-64 h-full bg-[var(--bg-paper)] border-e border-[var(--hairline-strong)]"
           >
             {renderSidebarContent()}
           </aside>
@@ -1778,16 +1778,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               type="button"
               onClick={() => setTabletSidebarOpen(true)}
               aria-label="Menu"
-              className="hidden md:flex lg:hidden shrink-0 w-11 h-11 rounded-full items-center justify-center text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]"
+              className="hidden md:flex lg:hidden shrink-0 w-11 h-11 rounded-full items-center justify-center text-[var(--ink-stone)] hover:bg-[#141413]/[0.04]"
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-4 h-4 stroke-[1.5]" />
             </button>
             <button
               type="button"
               onClick={() => setNavSection('search')}
-              className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-lg flex items-center gap-2.5 text-[15px] text-[var(--i2-text-tertiary)] bg-[#EFECE7] dark:bg-[var(--i2-fill-secondary)] text-start"
+              className="flex-1 min-w-0 min-h-[44px] px-3.5 border-b border-[var(--hairline-strong)] flex items-center gap-2.5 text-[14.5px] text-[var(--ink-archive)] bg-transparent hover:border-[var(--ink-primary)] transition-colors text-start"
             >
-              <Search className="w-[17px] h-[17px] text-[#868179] shrink-0" />
+              <Search className="w-[16px] h-[16px] stroke-[1.5] text-[var(--ink-stone)] shrink-0" />
               <span className="truncate">{searchQuery || t.searchPlaceholder}</span>
             </button>
             <button
@@ -1968,14 +1968,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           {/* Reading Now Spotlight Hero Card */}
                           {primaryBook && (
                             <div
-                              className={`relative overflow-hidden rounded-xl border border-[#E7E1D6] dark:border-[var(--i2-border)] bg-white/85 dark:bg-[var(--i2-surface-elevated)]  p-5 sm:p-6  flex flex-col sm:flex-row items-center sm:items-stretch gap-5 ${
+                              className={`relative overflow-hidden border border-[var(--hairline-strong)] bg-[rgba(244,243,238,0.88)] p-5 sm:p-6 flex flex-col sm:flex-row items-center sm:items-stretch gap-5 ${
                                 goalCollapsed ? '' : 'lg:col-span-7'
                               }`}
                             >
                               {primaryBook.coverImage && (
                                 <div
                                   aria-hidden="true"
-                                  className="pointer-events-none absolute -inset-8 bg-cover bg-center blur-3xl opacity-[0.13] dark:opacity-[0.18]"
+                                  className="pointer-events-none absolute -inset-8 bg-cover bg-center blur-3xl opacity-[0.07]"
                                   style={{ backgroundImage: `url("${primaryBook.coverImage}")` }}
                                 />
                               )}
@@ -1996,26 +1996,26 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                               </button>
                               <div dir={primaryRtl ? 'rtl' : 'ltr'} className="relative z-10 flex-1 min-w-0 flex flex-col justify-between text-center sm:text-start">
                                 <div>
-                                  <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9B5B2E]">
+                                  <div className="atelier-mono text-[10px] font-medium uppercase tracking-[0.2em] text-[var(--accent-vermilion)]">
                                     {locale === 'en' ? 'Reading Now' : locale === 'ar' ? 'تقرأ الآن' : '正在阅读'}
                                   </div>
                                   <h2
-                                    className="mt-1.5 text-[20px] sm:text-[22px] font-semibold leading-snug text-[var(--i2-text)] line-clamp-2"
+                                    className="mt-1.5 text-[20px] sm:text-[22px] font-medium leading-snug text-[var(--ink-primary)] line-clamp-2"
                                     style={{
                                       fontFamily: primaryRtl
                                         ? '"Amiri", "Noto Naskh Arabic", serif'
-                                        : '"Noto Serif SC", "New York", Georgia, serif',
+                                        : '"Noto Serif SC", "Cormorant Garamond", Georgia, serif',
                                     }}
                                   >
                                     {primaryBook.title}
                                   </h2>
-                                  <p className="mt-1 text-[13px] text-[var(--i2-text-secondary)] truncate">
+                                  <p className="mt-1 text-[13px] text-[var(--ink-stone)] truncate">
                                     {primaryBook.author || formatBookFormat(primaryBook)}
                                   </p>
                                 </div>
                                 <div className="mt-4 space-y-3">
                                   <div>
-                                    <div className="flex items-center justify-between text-[11.5px] text-[var(--i2-text-tertiary)] tabular-nums mb-1.5">
+                                    <div className="flex items-center justify-between atelier-mono text-[11px] text-[var(--ink-archive)] tabular-nums mb-1.5">
                                       <span>{primaryPct}%</span>
                                       {primaryRemainMin > 0 && (
                                         <span>
@@ -2027,9 +2027,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                         </span>
                                       )}
                                     </div>
-                                    <div className="h-[3px] w-full rounded-full bg-black/[0.07] dark:bg-white/[0.10] overflow-hidden">
+                                    <div className="h-[2px] w-full bg-[#141413]/[0.09] overflow-hidden">
                                       <div
-                                        className="h-full rounded-full bg-[#9B5B2E] transition-[width] duration-300"
+                                        className="h-full bg-[var(--ink-primary)] transition-[width] duration-300"
                                         style={{ width: `${Math.max(primaryPct > 0 ? 3 : 0, primaryPct)}%` }}
                                       />
                                     </div>
@@ -2038,9 +2038,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => openReader(primaryBook)}
-                                      className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-full text-[13px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90 transition-opacity"
+                                      className="inline-flex items-center justify-center gap-2 px-5 py-2 text-[12.5px] tracking-[0.04em] bg-[var(--ink-primary)] text-[var(--bg-paper)] hover:opacity-88 transition-opacity cursor-pointer"
                                     >
-                                      <BookOpen className="w-3.5 h-3.5" />
+                                      <BookOpen className="w-3.5 h-3.5 stroke-[1.5]" />
                                       {primaryPct > 0 ? t.continueBtn : t.startReading}
                                     </button>
                                     <button
@@ -2049,7 +2049,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                         setSelectedBookId(primaryBook.id);
                                         if (window.innerWidth < 1280) setMobileInspectorOpen(true);
                                       }}
-                                      className="px-3.5 py-2 rounded-full text-[12.5px] font-medium border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] transition-colors"
+                                      className="px-3.5 py-2 text-[12.5px] border border-[var(--hairline-strong)] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
                                     >
                                       {t.bookDetails}
                                     </button>
@@ -2061,30 +2061,30 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
                           {/* Collapsible Daily Reading Goal Ring Card */}
                           {goalCollapsed ? (
-                            <div className="rounded-lg border border-[#E7E1D6] dark:border-[var(--i2-border)] bg-white/75 dark:bg-[var(--i2-surface-elevated)] px-4 py-2.5 flex items-center justify-between gap-3">
+                            <div className="border border-[var(--hairline-strong)] bg-[rgba(244,243,238,0.84)] px-4 py-2.5 flex items-center justify-between gap-3">
                               <div className="flex items-center gap-3 min-w-0">
                                 <svg className="w-8 h-8 -rotate-90 shrink-0" viewBox="0 0 36 36">
-                                  <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" strokeOpacity="0.10" strokeWidth="3.2" />
+                                  <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" strokeOpacity="0.10" strokeWidth="2.5" />
                                   <circle
                                     cx="18"
                                     cy="18"
                                     r="14"
                                     fill="none"
-                                    stroke="#9B5B2E"
-                                    strokeWidth="3.2"
+                                    stroke="#B83227"
+                                    strokeWidth="2.5"
                                     strokeLinecap="round"
                                     strokeDasharray={2 * Math.PI * 14}
                                     strokeDashoffset={2 * Math.PI * 14 * (1 - ratio)}
                                   />
                                 </svg>
                                 <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px]">
-                                  <span className="font-semibold text-[var(--i2-text)] tabular-nums">
+                                  <span className="atelier-mono font-medium text-[var(--ink-primary)] tabular-nums">
                                     {t.todayReadingProgress} {timeStr} / {dailyGoal.goalMinutes}m
                                   </span>
-                                  <span className="text-[var(--i2-text-tertiary)] tabular-nums">
+                                  <span className="text-[var(--ink-archive)] tabular-nums">
                                     {locale === 'en' ? `Streak ${readingHistory.streakDays}d` : locale === 'ar' ? `السلسلة ${readingHistory.streakDays} يوم` : `连续 ${readingHistory.streakDays} 天`}
                                   </span>
-                                  <span className="hidden sm:inline text-[var(--i2-text-tertiary)] tabular-nums">
+                                  <span className="hidden sm:inline text-[var(--ink-archive)] tabular-nums">
                                     {locale === 'en' ? `Finished ${finishedBooksCount}` : locale === 'ar' ? `مكتملة ${finishedBooksCount}` : `已读完 ${finishedBooksCount} 本`}
                                   </span>
                                 </div>
@@ -2092,28 +2092,28 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                               <button
                                 type="button"
                                 onClick={toggleGoalCollapsed}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-medium text-[var(--i2-text-secondary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] shrink-0"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] shrink-0 cursor-pointer"
                               >
                                 <span>{locale === 'en' ? 'Expand' : locale === 'ar' ? 'توسيع' : '展开目标'}</span>
-                                <ChevronDown className="w-3.5 h-3.5" />
+                                <ChevronDown className="w-3.5 h-3.5 stroke-[1.5]" />
                               </button>
                             </div>
                           ) : (
                             <div
-                              className={`relative rounded-xl border border-[#E7E1D6] dark:border-[var(--i2-border)] bg-white/85 dark:bg-[var(--i2-surface-elevated)]  px-5 py-5 flex flex-col justify-between  ${
+                              className={`relative border border-[var(--hairline-strong)] bg-[rgba(244,243,238,0.88)] px-5 py-5 flex flex-col justify-between ${
                                 primaryBook ? 'lg:col-span-5' : 'lg:col-span-12'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <div>
-                                  <h3 className="text-[14.5px] font-semibold text-[var(--i2-text)]">{t.readingGoal}</h3>
-                                  <p className="text-[11.5px] text-[var(--i2-text-tertiary)]">{t.goalTargetFormat(dailyGoal.goalMinutes)}</p>
+                                  <h3 className="atelier-serif-zh text-[15px] font-normal text-[var(--ink-primary)]">{t.readingGoal}</h3>
+                                  <p className="text-[11.5px] text-[var(--ink-archive)]">{t.goalTargetFormat(dailyGoal.goalMinutes)}</p>
                                 </div>
                                 <div className="flex items-center gap-1">
                                   <button
                                     type="button"
                                     onClick={() => setGoalPickerOpen((v) => !v)}
-                                    className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]"
+                                    className="px-2.5 py-1 border border-[var(--hairline)] atelier-mono text-[11px] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] cursor-pointer"
                                   >
                                     {dailyGoal.goalMinutes}m
                                   </button>
@@ -2122,9 +2122,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                     onClick={toggleGoalCollapsed}
                                     aria-label={locale === 'en' ? 'Collapse reading goal' : '折叠阅读目标'}
                                     title={locale === 'en' ? 'Collapse' : '折叠'}
-                                    className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--i2-text-tertiary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+                                    className="w-7 h-7 flex items-center justify-center text-[var(--ink-archive)] hover:text-[var(--ink-primary)] cursor-pointer"
                                   >
-                                    <ChevronUp className="w-4 h-4" />
+                                    <ChevronUp className="w-4 h-4 stroke-[1.5]" />
                                   </button>
                                 </div>
                               </div>

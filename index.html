@@ -4,14 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="format-detection" content="telephone=no" />
-    <title>ONE 独一</title>
-    <meta name="description" content="独一·燃灯同学学习庭院：AI 伙伴、语言中心、图书馆与通讯中心，陪你读书学语言。" />
-    <meta name="theme-color" content="#F5F5F7" />
+    <title>ONE · 独一 — Atelier Edition</title>
+    <meta name="description" content="独一·燃灯同学学习庭院：AI 中心、实时翻译、语言中心、图书馆与通讯中心，博物馆棉纸与徽墨极简学习空间。" />
+    <meta name="theme-color" content="#F4F3EE" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Scheherazade+New:wght@400;700&family=Lora:wght@400;500;600&family=Cormorant+Garamond:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-    <noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Scheherazade+New:wght@400;700&family=Lora:wght@400;500;600&family=Cormorant+Garamond:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" /></noscript>
+    <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@300;400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Scheherazade+New:wght@400;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Scheherazade+New:wght@400;700&display=swap" rel="stylesheet" /></noscript>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -29,21 +29,18 @@
           };
         }
         try {
-          // ONE · Pure Minimal Light / Serene Dark dual-theme boot (default Pure Light #F5F5F7)
-          var saved = localStorage.getItem('earth-one-theme-v6');
-          var theme = saved === 'dark' ? 'dark' : 'light';
-          localStorage.setItem('earth-one-theme-v6', theme);
-          localStorage.setItem('earth-one-theme', theme);
-          var isDark = theme === 'dark';
+          // ONE · Atelier Edition — Museum Cotton Paper #F4F3EE sitewide default (Library reader retains independent night mode)
+          localStorage.setItem('earth-one-theme-v6', 'light');
+          localStorage.setItem('earth-one-theme', 'light');
           var root = document.documentElement;
-          root.classList.toggle('dark', isDark);
-          root.style.colorScheme = isDark ? 'dark' : 'light';
-          var bg = isDark ? '#0F1115' : '#F5F5F7';
+          root.classList.remove('dark');
+          root.style.colorScheme = 'light';
+          var bg = '#F4F3EE';
           root.style.backgroundColor = bg;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', bg);
           var statusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-          if (statusBar) statusBar.setAttribute('content', isDark ? 'black-translucent' : 'default');
+          if (statusBar) statusBar.setAttribute('content', 'default');
         } catch (e) {}
       })();
     </script>

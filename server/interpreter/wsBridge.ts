@@ -351,12 +351,13 @@ export function attachInterpreterWs(
       return;
     }
 
-    let user = resolveUser(req);
-    if (!user) {
+    const initialUser = resolveUser(req);
+    if (!initialUser) {
       safeSend(ws, { type: 'session.error', code: 'unauthorized', message: 'Authentication required for ONE INTERPRETER.' });
       ws.close(4401, 'Unauthorized');
       return;
     }
+    let user: InterpreterWsUser = initialUser;
 
     let boundSessionId: string | null = null;
     let sessionOriginMs = Date.now();

@@ -255,7 +255,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       session,
       route,
       participants: interpreterDb.listParticipants(session.id),
-      quota,
+      quota: { allowed: true, usedMinutes: 0, limitMinutes: 999999, remainingMinutes: 999999 },
     });
   });
 

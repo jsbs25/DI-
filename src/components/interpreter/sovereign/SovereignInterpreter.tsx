@@ -16,7 +16,6 @@ import {
   ArrowLeftRight,
   Columns2,
   Cpu,
-  Download,
   FileText,
   GraduationCap,
   Headphones,
@@ -72,12 +71,12 @@ import {
 import { PipelineConduitHub } from './PipelineConduitHub.tsx';
 import { ContinuousDualTrackStage } from './ContinuousDualTrackStage.tsx';
 import { MinimalCenteredSubtitleStage } from './MinimalCenteredSubtitleStage.tsx';
-import { exportTranscriptMarkdown, exportTranscriptTxt, extractArabicRoots } from './arabicRoots.ts';
 import { ImmersiveInterpreterView } from './ImmersiveInterpreterView.tsx';
 import { CognitiveWorkspacePanel } from './CognitiveWorkspacePanel.tsx';
 import { SovereignDossierModal } from './SovereignDossierModal.tsx';
 import { OneUliStudio } from './OneUliStudio.tsx';
 import { uliApi, type UliAnalyzeArabicResponse } from '../../../services/uli/client.ts';
+import { atelierInkBus } from '../../atelier/atelierInkBus.ts';
 
 export interface SovereignInterpreterProps {
   lang?: Language;
@@ -184,6 +183,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   // Language State
   const [sourceLang, setSourceLang] = useState<string>('auto');
   const [targetLang, setTargetLang] = useState<string>('zh');
+  const [showSource, setShowSource] = useState<boolean>(true);
+  const latestParaElRef = useRef<HTMLElement | null>(null);
 
   // Audio & Dialect Settings
   const [autoSpeak, setAutoSpeak] = useState<boolean>(true);
@@ -1630,35 +1631,192 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const inspectedUliAnalysis = inspectedPara ? uliAnalysisByParaId[inspectedPara.id] || null : null;
   const drawerBadgeCount = cognitive.sections.length + citations.length;
 
-  const buildExportTurns = useCallback(() => {
-    return stitchedParagraphs
-      .filter((para) => para.sourceText || para.translatedText)
-      .map((para) => {
-        const srcLangObj = GLOBAL_LANGUAGES.find((l) => l.code === para.sourceLanguage);
-        const tgtLangObj = TARGET_LANGUAGES.find((l) => l.code === para.targetLanguage);
-        const arText = [
-          /[\u0600-\u06FF]/.test(para.translatedText) ? para.translatedText : '',
-          /[\u0600-\u06FF]/.test(para.sourceText) ? para.sourceText : '',
-        ].filter(Boolean).join(' ');
-        const tsMs = Date.now() - Math.max(0, elapsedSec * 1000 - para.startMs);
-        return {
-          speaker: (para.speakerRole === 'self' || para.speakerRole === 'teacher' || para.speakerRole === 'host' ? 'A' : 'B') as 'A' | 'B',
-          sourceText: para.sourceText,
-          translatedText: para.translatedText,
-          sourceLabel: srcLangObj?.zh || para.sourceLanguage,
-          targetLabel: tgtLangObj?.zh || para.targetLanguage,
-          createdAt: new Date(tsMs).toISOString(),
-          rootNotes: arText ? extractArabicRoots(arText, 4) : undefined,
-        };
-      })
-      .reverse();
-  }, [elapsedSec, stitchedParagraphs]);
+  // Sync live status & callbacks with persistent Calligraphic Ink Fish dock
+  const startSessionRef = useRef(handleStartSession);
+  startSessionRef.current = handleStartSession;
+  const togglePauseRef = useRef(handleTogglePause);
+  togglePauseRef.current = handleTogglePause;
+  const submitQuickTextRef = useRef(submitQuickText);
+  submitQuickTextRef.current = submitQuickText;
+
+  useEffect(() => {
+    atelierInkBus.setState({
+      isLive: Boolean(isRecording && !isPaused),
+      trRunning: Boolean(isRecording),
+      trMicActive: Boolean(isRecording && !isPaused),
+      pillLabelOverride:
+        engineStatus === 'connecting'
+          ? '唤醒同传引擎…'
+          : isRecording
+            ? `停止同传 · ${formatMmSs(elapsedSec * 1000)}`
+            : undefined,
+    });
+  }, [isRecording, isPaused, engineStatus, elapsedSec]);
+
+  useEffect(() => {
+    return atelierInkBus.registerCallbacks({
+      onTrToggleStream: () => {
+        void startSessionRef.current();
+      },
+      onTrToggleMic: () => {
+        if (isRecording) {
+          togglePauseRef.current();
+        } else {
+          void startSessionRef.current();
+        }
+      },
+      onTrTextSubmit: (text) => {
+        if (!text.trim()) return;
+        atelierInkBus.launchInkToElement(latestParaElRef.current, 14);
+        void submitQuickTextRef.current(text.trim());
+      },
+    });
+  }, [isRecording]);
+
+  // Launch charcoal Bezier ink filaments whenever new translated text condenses
+  const latestTranslatedSig = stitchedParagraphs[stitchedParagraphs.length - 1]?.translatedText || '';
+  useEffect(() => {
+    if (!latestTranslatedSig) return;
+    atelierInkBus.launchInkToElement(latestParaElRef.current, 10);
+  }, [stitchedParagraphs.length, latestTranslatedSig]);
+
+  const handleClearTranscript = () => {
+    setSegments([]);
+    setLivePartial(null);
+  };
+
+  const ATELIER_LANG_PRESETS: { id: string; src: string; tgt: string; label: string }[] = [
+    { id: 'auto-zh', src: 'auto', tgt: 'zh', label: '自动 → 中' },
+    { id: 'ar-zh', src: 'ar', tgt: 'zh', label: '阿 → 中' },
+    { id: 'zh-ar', src: 'zh', tgt: 'ar', label: '中 → 阿' },
+    { id: 'en-zh', src: 'en', tgt: 'zh', label: '英 → 中' },
+    { id: 'zh-en', src: 'zh', tgt: 'en', label: '中 → 英' },
+  ];
 
   return (
-    <div className={`h-full w-full flex flex-col overflow-hidden select-none transition-colors duration-300 relative ${!uliOpen && simpleMode ? 'bg-[#F2F1EC] dark:bg-[#121210] text-[#151513] dark:text-[#EAE6DD]' : 'bg-[var(--nh-canvas)] text-[var(--nh-ink)]'}`}>
-      {/* Ultra-Clean Top Bar (hidden in default minimalist immersive subtitle mode) */}
-      {(uliOpen || !simpleMode) && (
-      <header className="h-14 px-3 sm:px-6 border-b border-[var(--nh-border)]/80 bg-[var(--nh-surface)]/95 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-20">
+    <div className="h-full w-full flex flex-col overflow-hidden select-none bg-transparent text-[var(--ink-primary)] transition-colors duration-200 relative">
+      {/* Default Atelier Minimal Top Bar + Single-Line Language Direction Bar */}
+      {!uliOpen && simpleMode ? (
+        <>
+          <header className="flex h-[54px] shrink-0 items-center justify-between border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.92)] backdrop-blur-md px-4 sm:px-6 pt-[var(--one-safe-top)] z-20">
+            <div className="flex items-center gap-3 min-w-0">
+              {onNavigateHome && (
+                <button
+                  type="button"
+                  onClick={onNavigateHome}
+                  aria-label="返回主页"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 stroke-[1.5]" />
+                </button>
+              )}
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="atelier-serif text-[20px] font-medium tracking-[0.22em] text-[var(--ink-primary)] leading-none lg:hidden">
+                  ONE
+                </span>
+                <span className={`atelier-vermilion-dot${isRecording && !isPaused ? ' is-active' : ''}`} />
+                <span className="atelier-serif-zh text-[14.5px] font-normal tracking-[0.06em] text-[var(--ink-primary)] whitespace-nowrap">
+                  实时翻译
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowSource((v) => !v)}
+                className={`text-[12px] tracking-[0.04em] transition-colors cursor-pointer whitespace-nowrap ${
+                  showSource
+                    ? 'text-[var(--ink-primary)] underline underline-offset-4'
+                    : 'text-[var(--ink-archive)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                原文
+              </button>
+              <button
+                type="button"
+                onClick={handleClearTranscript}
+                className="text-[12px] tracking-[0.04em] text-[var(--ink-archive)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                清空
+              </button>
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen(true)}
+                className="inline-flex items-center gap-1 text-[12px] tracking-[0.04em] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 stroke-[1.5]" />
+                <span>工具抽屉</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Single-line Atelier Language Direction Bar */}
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.78)] px-4 sm:px-6 py-2 overflow-x-auto no-scrollbar z-20">
+            <div className="flex items-center gap-4 sm:gap-6 shrink-0">
+              {ATELIER_LANG_PRESETS.map((preset) => {
+                const active = sourceLang === preset.src && targetLang === preset.tgt;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setSourceLang(preset.src);
+                      setTargetLang(preset.tgt);
+                    }}
+                    className={`relative py-1 text-[12px] tracking-[0.04em] whitespace-nowrap transition-colors cursor-pointer ${
+                      active
+                        ? 'text-[var(--ink-primary)] font-medium'
+                        : 'text-[var(--ink-archive)] hover:text-[var(--ink-stone)]'
+                    }`}
+                  >
+                    {preset.label}
+                    {active && (
+                      <span className="absolute inset-x-0 -bottom-[9px] h-[1px] bg-[var(--ink-primary)]" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:flex items-center gap-1.5 shrink-0 text-[11px] text-[var(--ink-stone)]">
+              <select
+                aria-label="源语言"
+                value={sourceLang}
+                onChange={(e) => setSourceLang(e.target.value)}
+                className="bg-transparent border-b border-[var(--hairline-strong)] py-0.5 pr-1 text-[11.5px] text-[var(--ink-primary)] outline-none cursor-pointer"
+              >
+                {GLOBAL_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.zh}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleSwapLanguages}
+                aria-label="互换语言方向"
+                className="p-1 text-[var(--ink-archive)] hover:text-[var(--ink-primary)] cursor-pointer"
+              >
+                <ArrowLeftRight className="w-3 h-3 stroke-[1.5]" />
+              </button>
+              <select
+                aria-label="目标输出语言"
+                value={targetLang}
+                onChange={(e) => setTargetLang(e.target.value)}
+                className="bg-transparent border-b border-[var(--hairline-strong)] py-0.5 pr-1 text-[11.5px] text-[var(--ink-primary)] outline-none cursor-pointer"
+              >
+                {TARGET_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.zh}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </>
+      ) : (
+      <header className="h-[54px] px-3 sm:px-6 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.94)] backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-20">
         {/* Left: Back + Brand + Quiet Live Status Dot */}
         <div className="flex items-center gap-2 shrink-0 min-w-0">
           {onNavigateHome && (
@@ -1836,7 +1994,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               sourceLangLabel={GLOBAL_LANGUAGES.find((l) => l.code === sourceLang)?.zh || sourceLang}
               targetLangLabel={TARGET_LANGUAGES.find((l) => l.code === targetLang)?.zh || targetLang}
               isRecording={isRecording}
-              isPaused={isPaused}
+              showSource={showSource}
+              latestParaRef={latestParaElRef}
               statusMessage={statusMessage}
               audioLevel={audioLevel}
               onSpeakParagraph={handleSpeakParagraph}
@@ -1846,9 +2005,6 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 setSimpleMode(false);
                 void handleInspectParagraphUli(para);
               }}
-              onNavigateHome={onNavigateHome}
-              onSwitchToDualTrack={() => setSimpleMode(false)}
-              onOpenMore={() => setMoreMenuOpen(true)}
             />
           ) : (
           <ContinuousDualTrackStage
@@ -1928,8 +2084,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         </div>
       )}
 
-      {/* Floating Pill Bottom Acoustic Dock */}
-      {(!uliOpen || isRecording) && (
+      {/* Bottom Acoustic Dock: in simple Atelier mode, the Calligraphic Ink Fish vortex dock handles controls cleanly; keep full dock in Dual-Track / Classroom / ULI modes */}
+      {!simpleMode && (!uliOpen || isRecording) && (
         <div className="pointer-events-none px-3 sm:px-6 pb-3 sm:pb-4 pt-1 shrink-0 z-20">
           <div className="max-w-3xl mx-auto space-y-2 pointer-events-auto">
             {textOpen && !uliOpen && (
@@ -1955,7 +2111,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               </form>
             )}
 
-            <footer className={`mx-auto w-fit max-w-full rounded-full border backdrop-blur-xl px-2 sm:px-3 py-1.5 flex items-center justify-center gap-1 sm:gap-2 transition-colors duration-300 ${!uliOpen && simpleMode ? 'border-[#151513]/12 dark:border-[#EAE6DD]/14 bg-[#F7F6F1]/90 dark:bg-[#1B1A16]/90 shadow-[0_10px_34px_rgba(21,21,19,0.07)] dark:shadow-[0_10px_36px_rgba(0,0,0,0.42)]' : 'border-[var(--nh-border)] bg-[var(--nh-surface)]/94 shadow-[0_10px_34px_rgba(0,0,0,0.07)] dark:shadow-[0_10px_36px_rgba(0,0,0,0.36)]'}`}>
+            <footer className="mx-auto w-fit max-w-full rounded-full border border-[var(--nh-border)] bg-[var(--nh-surface)]/94 backdrop-blur-xl shadow-[0_10px_34px_rgba(0,0,0,0.07)] dark:shadow-[0_10px_36px_rgba(0,0,0,0.36)] px-2 sm:px-3 py-1.5 flex items-center justify-center gap-1 sm:gap-2">
               {/* Left: Compact Language Pair */}
               <div className="flex items-center gap-1 min-w-0">
                 <select
@@ -2260,38 +2416,6 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     <span>导出双语 PDF</span>
                   </span>
                 </button>
-                <div className="grid grid-cols-2 gap-1.5 px-1 py-1">
-                  <button
-                    type="button"
-                    disabled={stitchedParagraphs.length === 0}
-                    onClick={() => {
-                      const turns = buildExportTurns();
-                      if (turns.length === 0) return;
-                      exportTranscriptMarkdown(turns);
-                      oneToast('已导出 Markdown 双语字幕文稿');
-                      setMoreMenuOpen(false);
-                    }}
-                    className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--nh-border)] text-[12px] font-medium text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors disabled:opacity-40"
-                  >
-                    <Download className="h-3.5 w-3.5 text-[var(--nh-ink-muted)]" />
-                    <span>导出 Markdown</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={stitchedParagraphs.length === 0}
-                    onClick={() => {
-                      const turns = buildExportTurns();
-                      if (turns.length === 0) return;
-                      exportTranscriptTxt(turns);
-                      oneToast('已导出 TXT 双语字幕文稿');
-                      setMoreMenuOpen(false);
-                    }}
-                    className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--nh-border)] text-[12px] font-medium text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors disabled:opacity-40"
-                  >
-                    <Download className="h-3.5 w-3.5 text-[var(--nh-ink-muted)]" />
-                    <span>导出 TXT</span>
-                  </button>
-                </div>
                 <button
                   type="button"
                   onClick={() => {
