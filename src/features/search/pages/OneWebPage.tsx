@@ -1,7 +1,26 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Check,
+  CircleAlert,
+  Compass,
+  Globe2,
+  Home,
+  Keyboard,
+  LoaderCircle,
+  LockKeyhole,
+  RefreshCw,
+  Send,
+  X,
+} from 'lucide-react';
 import '../styles/tokens.css';
 import '../styles/search.css';
 import '../styles/origin.css';
+import '../styles/browser.css';
 
 export interface OneWebPageProps {
   lang?: string;
@@ -9,14 +28,9 @@ export interface OneWebPageProps {
 }
 
 /**
- * ONE 通用浏览器（Boss 2026-12-13 定版：像 Chrome 一样）。
- * - 地址栏输入网址：直接打开原网页。
- * - 地址栏输入关键词：打开搜索引擎结果页（Bing；VPS 出口实测 Google 弹机器人
- *   验证、DuckDuckGo 拦截，Bing 稳定），点结果在同一浏览器里打开目标页，
- *   例如搜 YouTube 能点开 YouTube。
- * - 页面由 VPS 真 Chromium 运行，截图回传，点画面即点网页；
- *   一步一图，不是实时视频流。只供 001/002 私人空间，普通人接口 403。
- * ONE SEARCH 自有搜索保留在 /search，不在此页。
+ * ONE BROWSER — one remote Chromium viewport.
+ * This interface intentionally does not render fake tabs, bookmarks or downloads:
+ * the current server contract exposes one remote session and screenshot-based actions.
  */
 
 const VIEWPORT = { width: 390, height: 844 };
@@ -33,48 +47,97 @@ function initialUrl(): string {
   return params.get('url') || storedUrl;
 }
 
-/** 网址直达；关键词转 Bing 结果页（与首页搜索框同一行为）。 */
+/** URLs open directly; search terms go to the configured Bing search route. */
 export function resolveAddress(raw: string): string | null {
   const value = raw.trim();
   if (!value) return null;
   if (/^https?:\/\//i.test(value)) return value;
   if (/^[^\s]+\.[^\s]{2,}(\/\S*)?$/.test(value) && !value.includes(' ')) {
-    return `https://${value}`;
+    return 'https://' + value;
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return null;
-  return `https://www.bing.com/search?q=${encodeURIComponent(value)}&setlang=zh-Hans`;
+  return 'https://www.bing.com/search?q=' + encodeURIComponent(value) + '&setlang=zh-Hans';
 }
 
 type Session = { url: string; title: string; screenshot: string | null };
 
-export function OneWebPage({ lang }: OneWebPageProps) {
+export function OneWebPage({ lang, onNavigateTab }: OneWebPageProps) {
   const uiLang = lang === 'ar' ? 'ar' : lang === 'en' ? 'en' : 'zh';
-  const zh = uiLang === 'zh';
+  const isZh = uiLang === 'zh';
+  const isAr = uiLang === 'ar';
+  const copy = {
+    brandSub: isZh ? 'REMOTE WEB WORKSPACE' : isAr ? 'مساحة تصفح بعيدة' : 'REMOTE WEB WORKSPACE',
+    remote: isZh ? '远程 Chromium' : isAr ? 'كروميوم عن بُعد' : 'REMOTE CHROMIUM',
+    ready: isZh ? '待命' : isAr ? 'جاهز' : 'READY',
+    opening: isZh ? '正在执行' : isAr ? 'قيد التنفيذ' : 'WORKING',
+    connected: isZh ? '页面已打开' : isAr ? 'الصفحة مفتوحة' : 'PAGE OPEN',
+    goHome: isZh ? '返回 ONE' : isAr ? 'العودة إلى ONE' : 'Back to ONE',
+    back: isZh ? '后退' : isAr ? 'رجوع' : 'Back',
+    forward: isZh ? '前进' : isAr ? 'تقدم' : 'Forward',
+    reload: isZh ? '刷新' : isAr ? 'تحديث' : 'Reload',
+    addressLabel: isZh ? '地址与网页搜索' : isAr ? 'عنوان الموقع والبحث' : 'Address and web search',
+    addressPlaceholder: isZh ? '输入网址，或搜索网页内容' : isAr ? 'أدخل عنوان موقع أو كلمات للبحث' : 'Enter a URL or search the web',
+    open: isZh ? '打开' : isAr ? 'افتح' : 'Open',
+    viewport: isZh ? '远程页面视口' : isAr ? 'نافذة الصفحة البعيدة' : 'REMOTE PAGE VIEWPORT',
+    emptyTitle: isZh ? '从一个地址开始' : isAr ? 'ابدأ بعنوان' : 'Start with an address',
+    emptyText: isZh ? '输入网站地址直接访问，或输入关键词搜索。页面会在远程 Chromium 中打开。' : isAr ? 'أدخل عنوان موقع لفتحه أو كلمات للبحث. ستُفتح الصفحة داخل كروميوم البعيد.' : 'Enter a website to open it, or search for a phrase. The page runs in remote Chromium.',
+    page: isZh ? '当前页面' : isAr ? 'الصفحة الحالية' : 'CURRENT PAGE',
+    pageEmpty: isZh ? '尚未打开网页' : isAr ? 'لم تُفتح صفحة بعد' : 'No page open',
+    controls: isZh ? '浏览操作' : isAr ? 'عناصر التحكم' : 'BROWSER CONTROLS',
+    clickHint: isZh ? '点击网页画面中的链接或输入框，操作结果会返回一张新页面图像。' : isAr ? 'انقر على الروابط أو حقول الإدخال في صورة الصفحة، وستعود صورة محدثة بعد كل إجراء.' : 'Click links or fields in the page image. Each action returns a refreshed screenshot.',
+    scrollUp: isZh ? '向上滚动' : isAr ? 'تمرير لأعلى' : 'Scroll up',
+    scrollDown: isZh ? '向下滚动' : isAr ? 'تمرير لأسفل' : 'Scroll down',
+    type: isZh ? '向网页输入文字' : isAr ? 'اكتب في الصفحة' : 'TYPE INTO PAGE',
+    typeHint: isZh ? '先点击网页中的输入框，再在这里输入' : isAr ? 'انقر أولاً على حقل داخل الصفحة ثم اكتب هنا' : 'Click a field in the page first, then type here',
+    send: isZh ? '发送文字并回车' : isAr ? 'إرسال النص والضغط على Enter' : 'Send text and press Enter',
+    noPage: isZh ? '打开网页后可使用这些操作。' : isAr ? 'افتح صفحة لاستخدام عناصر التحكم.' : 'Open a page to use these controls.',
+    working: isZh ? '正在更新远程页面…' : isAr ? 'جارٍ تحديث الصفحة البعيدة…' : 'Updating remote page…',
+    viewNote: isZh ? '单个远程会话 · 390 × 844 视口' : isAr ? 'جلسة بعيدة واحدة · نافذة 390 × 844' : 'SINGLE REMOTE SESSION · 390 × 844 VIEWPORT',
+    help: isZh ? '这是远程网页视口，不是实时视频流。点击、滚动和输入会触发页面更新。' : isAr ? 'هذه نافذة ويب بعيدة وليست بث فيديو مباشراً. يؤدي النقر والتمرير والكتابة إلى تحديث الصفحة.' : 'This is a remote web viewport, not a live video stream. Click, scroll and type actions request a new screenshot.',
+    errorFallback: isZh ? '网页操作失败，请重试。' : isAr ? 'تعذر تنفيذ الإجراء. حاول مرة أخرى.' : 'The browser action failed. Please retry.',
+    retry: isZh ? '重试打开' : isAr ? 'إعادة المحاولة' : 'Try again',
+    secure: isZh ? '安全地址栏' : isAr ? 'شريط عنوان آمن' : 'ADDRESS BAR',
+  };
+
   const [address, setAddress] = useState('');
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [typeText, setTypeText] = useState('');
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const addressRef = useRef<HTMLInputElement | null>(null);
   const startedRef = useRef(false);
+
+  const currentHost = useMemo(() => {
+    const value = session?.url || '';
+    if (!value) return '';
+    try {
+      return new URL(value).host;
+    } catch {
+      return value;
+    }
+  }, [session?.url]);
 
   const applySession = useCallback((data: { session?: Session }) => {
     if (!data.session) return;
     setSession(data.session);
     setAddress(data.session.url);
     try {
-      window.history.replaceState({}, '', `/web?url=${encodeURIComponent(data.session.url)}`);
-    } catch { /* history is best-effort */ }
+      window.history.replaceState({}, '', '/web?url=' + encodeURIComponent(data.session.url));
+    } catch {
+      // Address sync is best effort.
+    }
   }, []);
 
   const open = useCallback(async (raw: string) => {
     const target = resolveAddress(raw);
     if (!target) {
-      setError(zh ? '请输入网址或搜索词。' : 'Enter a website or search terms.');
+      setError(isZh ? '请输入有效网址或搜索词。' : isAr ? 'أدخل عنواناً صالحاً أو كلمات للبحث.' : 'Enter a valid URL or search phrase.');
       return;
     }
     setLoading(true);
     setError(null);
+    setTypeText('');
     try {
       const response = await fetch('/api/remote-browser/open', {
         method: 'POST',
@@ -83,17 +146,17 @@ export function OneWebPage({ lang }: OneWebPageProps) {
         body: JSON.stringify({ url: target }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data?.ok) throw new Error(data?.error || `HTTP ${response.status}`);
+      if (!response.ok || !data?.ok) throw new Error(data?.error || 'HTTP ' + response.status);
       applySession(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : (zh ? '网页打开失败，请重试。' : 'Failed to open page.'));
+      setError(err instanceof Error ? err.message : copy.errorFallback);
     } finally {
       setLoading(false);
     }
-  }, [applySession, zh]);
+  }, [applySession, copy.errorFallback, isAr, isZh]);
 
   const act = useCallback(async (actions: unknown[]) => {
-    if (loading) return;
+    if (loading || !session) return;
     setLoading(true);
     setError(null);
     try {
@@ -101,23 +164,22 @@ export function OneWebPage({ lang }: OneWebPageProps) {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actions, url: session?.url || '' }),
+        body: JSON.stringify({ actions, url: session.url }),
       });
       const data = await response.json().catch(() => ({}));
-      if (response.status === 409 && session?.url) {
-        // 会话过期（单槽被巡检/AI 顶掉等）：自动重开当前页，不让用户干瞪眼
+      if (response.status === 409 && session.url) {
         setLoading(false);
         void open(session.url);
         return;
       }
-      if (!response.ok || !data?.ok) throw new Error(data?.error || `HTTP ${response.status}`);
+      if (!response.ok || !data?.ok) throw new Error(data?.error || 'HTTP ' + response.status);
       applySession(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : (zh ? '操作失败，请重试。' : 'Action failed.'));
+      setError(err instanceof Error ? err.message : copy.errorFallback);
     } finally {
       setLoading(false);
     }
-  }, [applySession, loading, open, session, zh]);
+  }, [applySession, copy.errorFallback, loading, open, session]);
 
   useEffect(() => {
     if (startedRef.current) return;
@@ -125,6 +187,18 @@ export function OneWebPage({ lang }: OneWebPageProps) {
     const start = initialUrl();
     if (start) void open(start);
   }, [open]);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'l') {
+        event.preventDefault();
+        addressRef.current?.focus();
+        addressRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, []);
 
   const onTapShot = (event: React.MouseEvent<HTMLImageElement>) => {
     const img = imgRef.current;
@@ -136,94 +210,181 @@ export function OneWebPage({ lang }: OneWebPageProps) {
     void act([{ type: 'clickAt', x, y }, { type: 'waitMs' }]);
   };
 
-  const btn: React.CSSProperties = {
-    minHeight: 44, padding: '0 14px', borderRadius: 999,
-    border: '1px solid var(--os-border, #ddd)', background: 'var(--os-surface, #fff)',
-    color: 'var(--os-text, #111)', fontSize: 14, cursor: 'pointer',
+  const handleTypeSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = typeText.trim();
+    if (!value || !session || loading) return;
+    void act([
+      { type: 'typeText', text: value.slice(0, 500) },
+      { type: 'press', key: 'Enter' },
+      { type: 'waitMs' },
+    ]);
+    setTypeText('');
   };
 
+  const statusText = loading ? copy.opening : session ? copy.connected : copy.ready;
+  const pageTitle = session?.title || copy.pageEmpty;
+
   return (
-    <div className="one-search" dir={uiLang === 'ar' ? 'rtl' : undefined}>
-      <div className="one-search-inner os-web" style={{ paddingTop: 12, minHeight: 'calc(100dvh - var(--one-topbar-h, 0px))' }}>
-        <form
-          className="os-addr-form"
-          role="search"
-          aria-label={zh ? '地址和网页搜索' : 'Address and web search'}
-          onSubmit={(event) => { event.preventDefault(); void open(address); }}
-        >
+    <div className="one-search one-browser-studio" dir={isAr ? 'rtl' : undefined} aria-busy={loading}>
+      <style>{''}</style>
+      <header className="ob-header">
+        <div className="ob-brand">
+          <div className="ob-brand-mark" aria-hidden="true"><Globe2 size={19} strokeWidth={1.7} /></div>
+          <div className="ob-brand-copy">
+            <div className="ob-brand-name">ONE BROWSER</div>
+            <div className="ob-brand-sub">{copy.brandSub}</div>
+          </div>
+        </div>
+        <div className="ob-header-meta">
+          <div className="ob-engine-status" role="status" aria-live="polite">
+            <span className={'ob-engine-dot' + (loading ? ' is-loading' : session ? ' is-ready' : '')} />
+            <span>{copy.remote}</span>
+            <span aria-hidden="true">/</span>
+            <span>{statusText}</span>
+          </div>
+          <button type="button" className="ob-home-btn" onClick={() => onNavigateTab?.('globe')} aria-label={copy.goHome} title={copy.goHome}>
+            <Home size={15} />
+            {copy.goHome}
+          </button>
+        </div>
+      </header>
+
+      <div className="ob-address-wrap">
+        <div className="ob-nav-group" aria-label={copy.controls}>
+          <button type="button" className="ob-icon-btn" disabled={!session || loading} onClick={() => void act([{ type: 'back' }, { type: 'waitMs' }])} aria-label={copy.back} title={copy.back}>
+            <ArrowLeft className="ob-mirror-icon" size={17} />
+          </button>
+          <button type="button" className="ob-icon-btn" disabled={!session || loading} onClick={() => void act([{ type: 'forward' }, { type: 'waitMs' }])} aria-label={copy.forward} title={copy.forward}>
+            <ArrowRight className="ob-mirror-icon" size={17} />
+          </button>
+          <button type="button" className="ob-icon-btn" disabled={!session || loading} onClick={() => void act([{ type: 'reload' }, { type: 'waitMs' }])} aria-label={copy.reload} title={copy.reload}>
+            <RefreshCw size={16} />
+          </button>
+        </div>
+        <form className="ob-address-form" role="search" aria-label={copy.addressLabel} onSubmit={(event) => { event.preventDefault(); void open(address); }}>
+          <LockKeyhole className="ob-address-icon" size={14} aria-label={copy.secure} />
           <input
-            className="os-addr-input"
+            ref={addressRef}
+            className="ob-address-input"
             value={address}
             onChange={(event) => setAddress(event.target.value)}
-            placeholder={zh ? '输入网址，或搜索任何东西…' : uiLang === 'ar' ? 'أدخل عنوان موقع أو ابحث…' : 'Enter a website or search anything…'}
-            aria-label={zh ? '输入网址或搜索' : 'Enter a website or search'}
+            placeholder={copy.addressPlaceholder}
+            aria-label={copy.addressLabel}
             autoComplete="off"
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
           />
-          <button
-            type="submit"
-            disabled={loading || !address.trim()}
-            style={{ minHeight: 44, padding: '0 18px', borderRadius: 999, border: 'none', background: 'var(--os-seal, #1D4ED8)', color: '#fff', fontSize: 14, fontWeight: 600, cursor: 'pointer', opacity: loading || !address.trim() ? 0.5 : 1 }}
-          >
-            {zh ? '打开' : 'Go'}
-          </button>
+          {address && (
+            <button type="button" className="ob-clear-btn" onClick={() => setAddress('')} aria-label={isZh ? '清空地址' : 'Clear address'}>
+              <X size={14} />
+            </button>
+          )}
         </form>
+        <button type="button" className="ob-submit" disabled={loading || !address.trim()} onClick={() => void open(address)}>
+          <Compass size={15} />
+          {copy.open}
+        </button>
+      </div>
 
-        {error && (
-          <p role="alert" style={{ marginTop: 12, fontSize: 14, color: 'var(--os-seal, #1D4ED8)' }}>{error}</p>
-        )}
-        {loading && (
-          <p role="status" style={{ marginTop: 12, fontSize: 14 }}>{zh ? '正在打开…' : 'Loading…'}</p>
-        )}
+      {error && (
+        <div className="ob-error" role="alert">
+          <CircleAlert size={16} />
+          <span>{error}</span>
+          {address.trim() && <button type="button" className="ob-tool-btn" onClick={() => void open(address)} disabled={loading}>{copy.retry}</button>}
+        </div>
+      )}
 
-        {!session && !loading && !error && (
-          <p style={{ marginTop: 16, fontSize: 14, opacity: 0.75 }}>
-            {zh ? '像 Chrome 一样：输入网址直接打开，输入关键词搜索，点结果打开页面。' : 'Like Chrome: enter a URL to open it, or keywords to search.'}
-          </p>
-        )}
-
-        {session?.screenshot && (
-          <img
-            ref={imgRef}
-            src={session.screenshot}
-            alt={session.title || session.url}
-            onClick={onTapShot}
-            style={{ width: '100%', marginTop: 12, borderRadius: 12, border: '1px solid var(--os-border, #ddd)', cursor: 'pointer', opacity: loading ? 0.6 : 1 }}
-          />
-        )}
-
-        {session && (
-          <>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-              <button type="button" style={btn} disabled={loading} onClick={() => void act([{ type: 'back' }, { type: 'waitMs' }])}>{zh ? '后退' : 'Back'}</button>
-              <button type="button" style={btn} disabled={loading} onClick={() => void act([{ type: 'forward' }, { type: 'waitMs' }])}>{zh ? '前进' : 'Forward'}</button>
-              <button type="button" style={btn} disabled={loading} onClick={() => void act([{ type: 'reload' }, { type: 'waitMs' }])}>{zh ? '刷新' : 'Reload'}</button>
-              <button type="button" style={btn} disabled={loading} onClick={() => void act([{ type: 'scroll', dy: -600 }])}>{zh ? '上滑' : 'Scroll up'}</button>
-              <button type="button" style={btn} disabled={loading} onClick={() => void act([{ type: 'scroll', dy: 600 }])}>{zh ? '下滑' : 'Scroll down'}</button>
+      <main className="ob-main-grid">
+        <section className="ob-stage" aria-label={copy.viewport}>
+          <div className="ob-stage-content">
+            <div className="ob-viewport-frame">
+              <div className="ob-viewport-screen">
+                {session?.screenshot ? (
+                  <img
+                    ref={imgRef}
+                    className={'ob-screenshot' + (loading ? ' is-loading' : '')}
+                    src={session.screenshot}
+                    alt={session.title || session.url}
+                    onClick={onTapShot}
+                    draggable={false}
+                    title={copy.clickHint}
+                  />
+                ) : (
+                  <div className="ob-empty">
+                    <div className="ob-empty-mark"><Globe2 size={25} strokeWidth={1.4} /></div>
+                    <div className="ob-empty-kicker">ONE / REMOTE WEB</div>
+                    <div className="ob-empty-title">{copy.emptyTitle}</div>
+                    <p className="ob-empty-text">{copy.emptyText}</p>
+                  </div>
+                )}
+                {loading && (
+                  <div className="ob-loading-mask" role="status" aria-live="polite">
+                    <LoaderCircle size={21} />
+                    <span>{copy.working}</span>
+                  </div>
+                )}
+              </div>
             </div>
-            <form
-              style={{ display: 'flex', gap: 8, marginTop: 8 }}
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!typeText) return;
-                void act([{ type: 'typeText', text: typeText }, { type: 'press', key: 'Enter' }, { type: 'waitMs' }]);
-                setTypeText('');
-              }}
-            >
+          </div>
+          <div className="ob-viewport-caption">{copy.viewNote}</div>
+        </section>
+
+        <aside className="ob-side-panel" aria-label={copy.controls}>
+          <section className="ob-page-info">
+            <div className="ob-panel-kicker">{copy.page}</div>
+            <div className="ob-page-title">{pageTitle}</div>
+            <div className="ob-page-url">{currentHost || (session?.url ?? '')}</div>
+          </section>
+
+          <section className="ob-panel-section">
+            <div className="ob-panel-heading">
+              <span>{copy.controls}</span>
+              <span className="ob-shortcut">390 × 844</span>
+            </div>
+            <p className="ob-panel-note">{copy.clickHint}</p>
+            <div className="ob-tools-grid">
+              <button type="button" className="ob-tool-btn" disabled={!session || loading} onClick={() => void act([{ type: 'scroll', dy: -660 }])}>
+                <ArrowUp size={15} />{copy.scrollUp}
+              </button>
+              <button type="button" className="ob-tool-btn" disabled={!session || loading} onClick={() => void act([{ type: 'scroll', dy: 660 }])}>
+                <ArrowDown size={15} />{copy.scrollDown}
+              </button>
+            </div>
+          </section>
+
+          <section className="ob-panel-section">
+            <div className="ob-panel-heading"><span>{copy.type}</span><Keyboard size={15} /></div>
+            <form className="ob-type-form" onSubmit={handleTypeSubmit}>
               <input
+                className="ob-type-input"
                 value={typeText}
                 onChange={(event) => setTypeText(event.target.value)}
-                placeholder={zh ? '先点中页面里的输入框，再在这里打字回车' : 'Tap a field in the page, then type here'}
-                aria-label={zh ? '在页面里打字' : 'Type into page'}
-                style={{ flex: 1, minHeight: 44, padding: '0 14px', borderRadius: 999, border: '1px solid var(--os-border, #ddd)', fontSize: 14 }}
+                placeholder={copy.typeHint}
+                aria-label={copy.typeHint}
+                disabled={!session || loading}
+                maxLength={500}
               />
-              <button type="submit" style={btn} disabled={loading || !typeText}>{zh ? '回车' : 'Enter'}</button>
+              <button type="submit" className="ob-type-submit" disabled={!session || loading || !typeText.trim()} aria-label={copy.send} title={copy.send}>
+                <Send size={15} />
+              </button>
             </form>
-          </>
-        )}
-      </div>
+          </section>
+
+          <div className="ob-panel-foot">
+            <div className="ob-panel-kicker">REMOTE SESSION / VPS</div>
+            <p>{copy.help}</p>
+          </div>
+        </aside>
+      </main>
+
+      {loading && (
+        <div className="ob-status-line" role="status" aria-live="polite">
+          <Activity size={14} />
+          <span>{copy.working}</span>
+        </div>
+      )}
     </div>
   );
 }
