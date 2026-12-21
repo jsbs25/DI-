@@ -16,6 +16,7 @@ import {
   ArrowLeftRight,
   Columns2,
   Cpu,
+  Download,
   FileText,
   GraduationCap,
   Headphones,
@@ -71,6 +72,7 @@ import {
 import { PipelineConduitHub } from './PipelineConduitHub.tsx';
 import { ContinuousDualTrackStage } from './ContinuousDualTrackStage.tsx';
 import { MinimalCenteredSubtitleStage } from './MinimalCenteredSubtitleStage.tsx';
+import { exportTranscriptMarkdown, exportTranscriptTxt, extractArabicRoots } from './arabicRoots.ts';
 import { ImmersiveInterpreterView } from './ImmersiveInterpreterView.tsx';
 import { CognitiveWorkspacePanel } from './CognitiveWorkspacePanel.tsx';
 import { SovereignDossierModal } from './SovereignDossierModal.tsx';
@@ -1628,8 +1630,32 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const inspectedUliAnalysis = inspectedPara ? uliAnalysisByParaId[inspectedPara.id] || null : null;
   const drawerBadgeCount = cognitive.sections.length + citations.length;
 
+  const buildExportTurns = useCallback(() => {
+    return stitchedParagraphs
+      .filter((para) => para.sourceText || para.translatedText)
+      .map((para) => {
+        const srcLangObj = GLOBAL_LANGUAGES.find((l) => l.code === para.sourceLanguage);
+        const tgtLangObj = TARGET_LANGUAGES.find((l) => l.code === para.targetLanguage);
+        const arText = [
+          /[\u0600-\u06FF]/.test(para.translatedText) ? para.translatedText : '',
+          /[\u0600-\u06FF]/.test(para.sourceText) ? para.sourceText : '',
+        ].filter(Boolean).join(' ');
+        const tsMs = Date.now() - Math.max(0, elapsedSec * 1000 - para.startMs);
+        return {
+          speaker: (para.speakerRole === 'self' || para.speakerRole === 'teacher' || para.speakerRole === 'host' ? 'A' : 'B') as 'A' | 'B',
+          sourceText: para.sourceText,
+          translatedText: para.translatedText,
+          sourceLabel: srcLangObj?.zh || para.sourceLanguage,
+          targetLabel: tgtLangObj?.zh || para.targetLanguage,
+          createdAt: new Date(tsMs).toISOString(),
+          rootNotes: arText ? extractArabicRoots(arText, 4) : undefined,
+        };
+      })
+      .reverse();
+  }, [elapsedSec, stitchedParagraphs]);
+
   return (
-    <div className="h-full w-full flex flex-col overflow-hidden select-none bg-[var(--nh-canvas)] text-[var(--nh-ink)] transition-colors duration-200 relative">
+    <div className={`h-full w-full flex flex-col overflow-hidden select-none transition-colors duration-300 relative ${!uliOpen && simpleMode ? 'bg-[#F2F1EC] dark:bg-[#121210] text-[#151513] dark:text-[#EAE6DD]' : 'bg-[var(--nh-canvas)] text-[var(--nh-ink)]'}`}>
       {/* Ultra-Clean Top Bar (hidden in default minimalist immersive subtitle mode) */}
       {(uliOpen || !simpleMode) && (
       <header className="h-14 px-3 sm:px-6 border-b border-[var(--nh-border)]/80 bg-[var(--nh-surface)]/95 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-20">
@@ -1810,6 +1836,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               sourceLangLabel={GLOBAL_LANGUAGES.find((l) => l.code === sourceLang)?.zh || sourceLang}
               targetLangLabel={TARGET_LANGUAGES.find((l) => l.code === targetLang)?.zh || targetLang}
               isRecording={isRecording}
+              isPaused={isPaused}
               statusMessage={statusMessage}
               audioLevel={audioLevel}
               onSpeakParagraph={handleSpeakParagraph}
@@ -1819,6 +1846,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 setSimpleMode(false);
                 void handleInspectParagraphUli(para);
               }}
+              onNavigateHome={onNavigateHome}
+              onSwitchToDualTrack={() => setSimpleMode(false)}
+              onOpenMore={() => setMoreMenuOpen(true)}
             />
           ) : (
           <ContinuousDualTrackStage
@@ -1925,7 +1955,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               </form>
             )}
 
-            <footer className="mx-auto w-fit max-w-full rounded-full border border-[var(--nh-border)] bg-[var(--nh-surface)]/94 backdrop-blur-xl shadow-[0_10px_34px_rgba(0,0,0,0.07)] dark:shadow-[0_10px_36px_rgba(0,0,0,0.36)] px-2 sm:px-3 py-1.5 flex items-center justify-center gap-1 sm:gap-2">
+            <footer className={`mx-auto w-fit max-w-full rounded-full border backdrop-blur-xl px-2 sm:px-3 py-1.5 flex items-center justify-center gap-1 sm:gap-2 transition-colors duration-300 ${!uliOpen && simpleMode ? 'border-[#151513]/12 dark:border-[#EAE6DD]/14 bg-[#F7F6F1]/90 dark:bg-[#1B1A16]/90 shadow-[0_10px_34px_rgba(21,21,19,0.07)] dark:shadow-[0_10px_36px_rgba(0,0,0,0.42)]' : 'border-[var(--nh-border)] bg-[var(--nh-surface)]/94 shadow-[0_10px_34px_rgba(0,0,0,0.07)] dark:shadow-[0_10px_36px_rgba(0,0,0,0.36)]'}`}>
               {/* Left: Compact Language Pair */}
               <div className="flex items-center gap-1 min-w-0">
                 <select
@@ -2230,6 +2260,38 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     <span>导出双语 PDF</span>
                   </span>
                 </button>
+                <div className="grid grid-cols-2 gap-1.5 px-1 py-1">
+                  <button
+                    type="button"
+                    disabled={stitchedParagraphs.length === 0}
+                    onClick={() => {
+                      const turns = buildExportTurns();
+                      if (turns.length === 0) return;
+                      exportTranscriptMarkdown(turns);
+                      oneToast('已导出 Markdown 双语字幕文稿');
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--nh-border)] text-[12px] font-medium text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors disabled:opacity-40"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[var(--nh-ink-muted)]" />
+                    <span>导出 Markdown</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={stitchedParagraphs.length === 0}
+                    onClick={() => {
+                      const turns = buildExportTurns();
+                      if (turns.length === 0) return;
+                      exportTranscriptTxt(turns);
+                      oneToast('已导出 TXT 双语字幕文稿');
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--nh-border)] text-[12px] font-medium text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors disabled:opacity-40"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[var(--nh-ink-muted)]" />
+                    <span>导出 TXT</span>
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
