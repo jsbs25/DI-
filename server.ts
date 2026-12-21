@@ -14271,7 +14271,80 @@ async function startServer() {
   }
   // ONE INTERPRETER：实时同声传译与双语档案系统
   try {
-    mountInterpreterRoutes(app, { getSessionUser, verifyMutationOrigin, isBossUser });
+    mountInterpreterRoutes(app, {
+      getSessionUser,
+      verifyMutationOrigin,
+      isBossUser,
+      searchLocalBooks: (query: string, limit = 3) => {
+        const q = String(query || "").trim().toLowerCase();
+        if (!q) return [];
+        const tokens = q.split(/[\s,，、·《》「」"'()（）]+/).filter((t) => t.length >= 2);
+        const scored: Array<{ score: number; hit: any }> = [];
+        for (const book of store.books || []) {
+          const title = String(book.title || "");
+          const author = String(book.author || "");
+          const desc = String(book.description || "");
+          const hay = `${title} ${author} ${desc}`.toLowerCase();
+          let score = 0;
+          if (hay.includes(q)) score += 10;
+          for (const tok of tokens) {
+            if (title.toLowerCase().includes(tok)) score += 4;
+            else if (author.toLowerCase().includes(tok)) score += 3;
+            else if (desc.toLowerCase().includes(tok)) score += 1;
+          }
+          let matchedChapter = "";
+          let matchedExcerpt = desc.slice(0, 260);
+          if (Array.isArray(book.chapters) && (score > 0 || tokens.length > 0)) {
+            for (const ch of book.chapters.slice(0, 60)) {
+              const chTitle = String(ch?.title || "");
+              const chText = String(ch?.content || "");
+              const chHay = `${chTitle} ${chText.slice(0, 2000)}`.toLowerCase();
+              const hitTok = tokens.find((tok) => chHay.includes(tok));
+              if (hitTok) {
+                score += chTitle.toLowerCase().includes(hitTok) ? 4 : 2;
+                matchedChapter = chTitle;
+                const pos = chText.toLowerCase().indexOf(hitTok);
+                if (pos >= 0) {
+                  matchedExcerpt = chText.slice(Math.max(0, pos - 60), pos + 200).replace(/\s+/g, " ").trim();
+                } else {
+                  matchedExcerpt = chText.slice(0, 240).replace(/\s+/g, " ").trim();
+                }
+                break;
+              }
+            }
+          }
+          if (score >= 3) {
+            scored.push({
+              score,
+              hit: {
+                bookId: String(book.id || ""),
+                title,
+                author,
+                category: String(book.category || ""),
+                chapterTitle: matchedChapter || undefined,
+                excerpt: matchedExcerpt || title,
+              },
+            });
+          }
+        }
+        return scored
+          .sort((a, b) => b.score - a.score)
+          .slice(0, limit)
+          .map((s) => s.hit);
+      },
+      searchWeb: async (query: string, limit = 3, lang = "zh") => {
+        const safeLang = (
+          ["ar", "en", "es", "fr", "ru", "zh"].includes(lang) ? lang : "zh"
+        ) as "ar" | "en" | "es" | "fr" | "ru" | "zh";
+        const hits = await searchWebProviders(query, limit, safeLang).catch(() => []);
+        return (hits || []).slice(0, limit).map((h: any) => ({
+          title: String(h?.title || ""),
+          url: typeof h?.url === "string" ? h.url : undefined,
+          snippet: String(h?.snippet || h?.description || ""),
+          source: typeof h?.source === "string" ? h.source : undefined,
+        }));
+      },
+    });
   } catch (err) {
     console.warn('[ONE Interpreter] 挂载失败（不影响主服务）:', err);
   }

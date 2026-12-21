@@ -88,7 +88,6 @@ export interface ReviewScheduleStage {
 
 export interface CornellParallelRow {
   timestamp: string;
-  segmentId?: string;
   speaker: string;
   sourceLanguage: string;
   targetLanguage: string;
@@ -106,20 +105,29 @@ export interface DossierModuleSelection {
   includeCornellParallel: boolean;
 }
 
-export interface PublicationReferenceSource {
+export interface StitchedManuscriptRow {
   id: string;
-  segmentId: string;
-  timestampMs: number;
-  query: string;
-  title: string;
-  source: 'library' | 'web';
-  status: 'matched' | 'candidate';
-  url?: string;
-  docId?: string;
-  chapterTitle?: string;
-  page?: number | null;
-  quote?: string;
-  snippet?: string;
+  timestamp: string;
+  speaker: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  original: string;
+  translation: string;
+  citationNumbers?: number[];
+}
+
+export interface DossierCitationEntry {
+  index: number;
+  paragraphId: string;
+  timestamp: string;
+  signalText: string;
+  sourceKind: 'local_library' | 'web' | 'classical_knowledge';
+  bookTitle: string;
+  author?: string;
+  locationDetail: string;
+  originalExcerpt: string;
+  bilingualExplanation: string;
+  sourceUrl?: string;
 }
 
 export interface PublicationDossier {
@@ -141,7 +149,9 @@ export interface PublicationDossier {
   selfTestQuiz: DossierQuizItem[];
   reviewSchedule: ReviewScheduleStage[];
   cornellPairs: CornellParallelRow[];
-  references?: PublicationReferenceSource[];
+  stitchedManuscript?: StitchedManuscriptRow[];
+  citationsAppendix?: DossierCitationEntry[];
+  dualLayout?: 'side_by_side' | 'stacked_arabic';
   provider: string;
 }
 
@@ -489,7 +499,6 @@ function buildDeterministicFallbackDossier(
 
   const cornellPairs: CornellParallelRow[] = segments.map((seg) => ({
     timestamp: fmtTimestamp(seg.startMs),
-    segmentId: seg.id,
     speaker: seg.speakerLabel || (seg.direction === 'A' ? '主讲方' : '互动方'),
     sourceLanguage: seg.sourceLanguage || 'auto',
     targetLanguage: seg.targetLanguage || session.targetLanguage || 'zh',

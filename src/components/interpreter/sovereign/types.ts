@@ -1,11 +1,14 @@
 /**
- * ONE 独一智声 — Shared Frontend Types, Global Language Catalog & API Helpers
+ * ONE 独一智声 — Shared Frontend Types, Cognitive Engine Models, Global Language Catalog & API Helpers
  */
 import { apiUrl } from '../../../apiBase.ts';
 
-export type SovereignCoreMode = 'realtime' | 'classroom' | 'call';
+export type SovereignCoreMode = 'realtime' | 'classroom';
 export type ClassroomSubMode = 'classroom' | 'meeting';
 export type SpeakerRoleKey = 'teacher' | 'student' | 'host' | 'participant' | 'self' | 'remote';
+export type DualTrackLayout = 'side_by_side' | 'stacked_arabic';
+export type InterpreterViewMode = 'stage' | 'immersive';
+export type CognitiveTab = 'document' | 'mindmap' | 'citations';
 
 export interface GlobalLanguageOption {
   code: string;
@@ -19,9 +22,9 @@ export const GLOBAL_LANGUAGES: GlobalLanguageOption[] = [
   { code: 'auto', zh: '全球语种自动识别', native: 'Auto Detect', en: 'Auto Detect' },
   { code: 'zh', zh: '中文（简体）', native: '简体中文', en: 'Chinese' },
   { code: 'en', zh: '英语', native: 'English', en: 'English' },
+  { code: 'ar', zh: '阿拉伯语', native: 'العربية', en: 'Arabic', rtl: true },
   { code: 'ja', zh: '日语', native: '日本語', en: 'Japanese' },
   { code: 'ko', zh: '韩语', native: '한국어', en: 'Korean' },
-  { code: 'ar', zh: '阿拉伯语', native: 'العربية', en: 'Arabic', rtl: true },
   { code: 'fr', zh: '法语', native: 'Français', en: 'French' },
   { code: 'es', zh: '西班牙语', native: 'Español', en: 'Spanish' },
   { code: 'ru', zh: '俄语', native: 'Русский', en: 'Russian' },
@@ -53,6 +56,10 @@ export function isRtlCode(code: string): boolean {
   return c === 'ar' || c === 'he' || c === 'fa' || c === 'ur';
 }
 
+export function hasArabicScript(text: string): boolean {
+  return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(String(text || ''));
+}
+
 export interface SovereignCaptionItem {
   id: string;
   direction: 'A' | 'B';
@@ -70,6 +77,122 @@ export interface SovereignCaptionItem {
   status: 'partial' | 'finalized';
   bookmarkKind?: 'highlight' | 'question' | 'action';
   provider?: string;
+}
+
+/**
+ * Semantically stitched continuous paragraph (zero fragmented chat bubbles).
+ * Streams active words in-place in light gray and settles smoothly into finalized prose.
+ */
+export interface StitchedParagraph {
+  id: string;
+  segmentIds: string[];
+  speakerId: string;
+  speakerLabel: string;
+  speakerRole: SpeakerRoleKey;
+  sourceLanguage: string;
+  targetLanguage: string;
+  sourceText: string;
+  translatedText: string;
+  draftSourceTail?: string;
+  draftTranslatedStable?: string;
+  draftTranslatedTail?: string;
+  startMs: number;
+  endMs: number;
+  isLiveStreaming: boolean;
+  bookmarkKind?: 'highlight' | 'question' | 'action';
+}
+
+export interface LiveDocSection {
+  id: string;
+  level: 1 | 2;
+  heading: string;
+  summary: string;
+  keyPoints: string[];
+  paragraphId: string;
+  timestampMs: number;
+}
+
+export interface LiveDefinitionCard {
+  id: string;
+  term: string;
+  translation: string;
+  rootOrEtymology?: string;
+  explanation: string;
+  paragraphId: string;
+  timestampMs: number;
+}
+
+export interface LiveKeywordItem {
+  word: string;
+  paragraphId: string;
+  timestampMs: number;
+}
+
+export interface DynamicMindMapLeaf {
+  id: string;
+  label: string;
+  kind: 'argument' | 'term' | 'root' | 'citation';
+  detail?: string;
+  paragraphId: string;
+  timestampMs: number;
+}
+
+export interface DynamicMindMapBranch {
+  id: string;
+  title: string;
+  emphasis?: string;
+  paragraphId: string;
+  timestampMs: number;
+  nodes: DynamicMindMapLeaf[];
+}
+
+export interface DynamicKnowledgeMindMap {
+  centralTopic: string;
+  branches: DynamicMindMapBranch[];
+}
+
+export interface LiveCognitiveState {
+  topicTitle: string;
+  rollingSummary: string;
+  sections: LiveDocSection[];
+  definitions: LiveDefinitionCard[];
+  keywords: LiveKeywordItem[];
+  mindMap: DynamicKnowledgeMindMap;
+  cleanedMap: Record<string, { source: string; translation: string }>;
+  provider?: string;
+}
+
+export interface VerifiedCitationEntry {
+  id: string;
+  index?: number;
+  paragraphId: string;
+  timestampMs: number;
+  matchedPhrase: string;
+  signalText: string;
+  sourceKind: 'local_library' | 'web' | 'classical_knowledge';
+  bookTitle: string;
+  author?: string;
+  locationDetail: string;
+  originalExcerpt: string;
+  bilingualExplanation: string;
+  sourceUrl?: string;
+  localBookId?: string;
+  confidence?: number;
+}
+
+export type PipelineStageStatus = 'idle' | 'active' | 'done' | 'error';
+
+export interface PipelineStageState {
+  status: PipelineStageStatus;
+  detail: string;
+  count?: number;
+}
+
+export interface PipelineTelemetryState {
+  l1: PipelineStageState;
+  l2: PipelineStageState;
+  l3: PipelineStageState;
+  l4: PipelineStageState;
 }
 
 export interface LiveOutlinePoint {
@@ -110,8 +233,8 @@ export interface SovereignLiveReference {
   timestampMs: number;
   query: string;
   title: string;
-  source: 'library' | 'web';
-  status: 'matched' | 'candidate';
+  source: "library" | "web";
+  status: "matched" | "candidate";
   url?: string;
   docId?: string;
   chapterTitle?: string;
@@ -140,6 +263,31 @@ export interface MindMapBranch {
   title: string;
   emphasis?: string;
   children: string[];
+}
+
+export interface StitchedManuscriptRow {
+  paragraphId: string;
+  timestamp: string;
+  speaker: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  sourceText: string;
+  translatedText: string;
+  citationIndices?: number[];
+}
+
+export interface DossierCitationEntry {
+  index: number;
+  paragraphId: string;
+  timestamp: string;
+  matchedPhrase: string;
+  sourceKind: 'local_library' | 'web' | 'classical_knowledge';
+  bookTitle: string;
+  author?: string;
+  locationDetail: string;
+  originalExcerpt: string;
+  bilingualExplanation: string;
+  sourceUrl?: string;
 }
 
 export interface PublicationDossier {
@@ -202,10 +350,8 @@ export interface PublicationDossier {
     focus: string;
     checklist: string[];
   }>;
-  references?: SovereignLiveReference[];
   cornellPairs: Array<{
     timestamp: string;
-    segmentId?: string;
     speaker: string;
     sourceLanguage: string;
     targetLanguage: string;
@@ -214,6 +360,9 @@ export interface PublicationDossier {
     marginCue: string;
     isHighlight?: boolean;
   }>;
+  stitchedManuscript?: StitchedManuscriptRow[];
+  citationsAppendix?: DossierCitationEntry[];
+  dualLayout?: DualTrackLayout;
   provider: string;
 }
 
@@ -223,6 +372,16 @@ export interface DossierModuleSelection {
   includeQuizAndReviewPlan: boolean;
   includeGlossaryFlashcards: boolean;
   includeCornellParallel: boolean;
+}
+
+export interface LiveDossierPayload {
+  stitchedManuscript?: StitchedManuscriptRow[];
+  citationsAppendix?: DossierCitationEntry[];
+  liveMindMap?: {
+    centralTopic: string;
+    branches: MindMapBranch[];
+  };
+  dualLayout?: DualTrackLayout;
 }
 
 export function formatMmSs(ms: number): string {
@@ -272,7 +431,7 @@ export async function downloadSovereignPdf(
   modules: DossierModuleSelection,
   customTitle?: string,
   forceRegenerate = false,
-  references: SovereignLiveReference[] = [],
+  livePayload?: LiveDossierPayload,
 ): Promise<{ filename: string; pageCount: number }> {
   const res = await fetch(apiUrl(`/api/interpreter/sovereign/sessions/${encodeURIComponent(sessionId)}/dossier/pdf`), {
     method: 'POST',
@@ -281,7 +440,12 @@ export async function downloadSovereignPdf(
       'Content-Type': 'application/json',
       ...getGuestTempHeaders(),
     },
-    body: JSON.stringify({ modules, customTitle, forceRegenerate, referenceSources: references }),
+    body: JSON.stringify({
+      modules,
+      customTitle,
+      forceRegenerate,
+      ...(livePayload || {}),
+    }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -289,7 +453,7 @@ export async function downloadSovereignPdf(
   }
   const blob = await res.blob();
   const pageCount = Number(res.headers.get('X-Dossier-Page-Count') || '1') || 1;
-  const filename = `${(customTitle || 'ONE-出版级知识讲义').replace(/[\\/:*?"<>|]+/g, '_')}.pdf`;
+  const filename = `${(customTitle || 'ONE-出版级双语讲义').replace(/[\\/:*?"<>|]+/g, '_')}.pdf`;
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

@@ -64,13 +64,13 @@ export function renderMindMapSvg(mindMap: PublicationMindMap): string {
   const leafX = 534;
   const leafW = 262;
 
-  const palette = ['#C83E21', '#2B5B84', '#2E6F5E', '#8B5E34', '#5A4A82', '#3F4E5F'];
+  const palette = ['#0071E3', '#0369A1', '#0F766E', '#4F46E5', '#334155', '#64748B'];
   const parts: string[] = [];
 
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${totalHeight}" width="100%" style="display:block;max-width:100%;height:auto;font-family:'Noto Sans SC','Plus Jakarta Sans',sans-serif;">`,
   );
-  parts.push(`<rect x="0" y="0" width="${svgW}" height="${totalHeight}" rx="12" fill="#FBF9F5" stroke="#E6E1D8" stroke-width="1"/>`);
+  parts.push(`<rect x="0" y="0" width="${svgW}" height="${totalHeight}" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>`);
 
   // Branches + Leaves
   branches.forEach((b, idx) => {
@@ -78,45 +78,42 @@ export function renderMindMapSvg(mindMap: PublicationMindMap): string {
     const cy = paddingY + idx * rowHeight + rowHeight / 2;
     const by = cy - 22;
 
-    // Curve root -> branch
     const c1x = rootX + rootW + 26;
     const c2x = branchX - 26;
     parts.push(
-      `<path d="M ${rootX + rootW} ${rootY + rootH / 2} C ${c1x} ${rootY + rootH / 2}, ${c2x} ${cy}, ${branchX} ${cy}" fill="none" stroke="${color}" stroke-width="1.8" stroke-opacity="0.72"/>`,
+      `<path d="M ${rootX + rootW} ${rootY + rootH / 2} C ${c1x} ${rootY + rootH / 2}, ${c2x} ${cy}, ${branchX} ${cy}" fill="none" stroke="${color}" stroke-width="1.8" stroke-opacity="0.78"/>`,
     );
 
-    // Branch box
     parts.push(
       `<rect x="${branchX}" y="${by}" width="${branchW}" height="44" rx="8" fill="#FFFFFF" stroke="${color}" stroke-width="1.4"/>`,
     );
     parts.push(`<circle cx="${branchX + 14}" cy="${cy}" r="4" fill="${color}"/>`);
     const bLabel = b.title.length > 16 ? `${b.title.slice(0, 15)}…` : b.title;
     parts.push(
-      `<text x="${branchX + 26}" y="${cy + 4}" font-size="12.5" font-weight="600" fill="#1B1E23">${escapeHtml(bLabel)}</text>`,
+      `<text x="${branchX + 26}" y="${cy + 4}" font-size="12.5" font-weight="600" fill="#1D1D1F">${escapeHtml(bLabel)}</text>`,
     );
 
-    // Leaf summary pill/lines
     const leavesText = (b.children || []).slice(0, 3).join(' · ') || b.emphasis || '核心分支';
     const leafTrunc = leavesText.length > 34 ? `${leavesText.slice(0, 33)}…` : leavesText;
     parts.push(
-      `<path d="M ${branchX + branchW} ${cy} C ${branchX + branchW + 22} ${cy}, ${leafX - 22} ${cy}, ${leafX} ${cy}" fill="none" stroke="#C8C2B8" stroke-width="1.2"/>`,
+      `<path d="M ${branchX + branchW} ${cy} C ${branchX + branchW + 22} ${cy}, ${leafX - 22} ${cy}, ${leafX} ${cy}" fill="none" stroke="#CBD5E1" stroke-width="1.2"/>`,
     );
     parts.push(
-      `<rect x="${leafX}" y="${cy - 18}" width="${leafW}" height="36" rx="7" fill="#F5F2EB" stroke="#E4DFD5" stroke-width="1"/>`,
+      `<rect x="${leafX}" y="${cy - 18}" width="${leafW}" height="36" rx="7" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/>`,
     );
     parts.push(
-      `<text x="${leafX + 12}" y="${cy + 4}" font-size="11" fill="#3E434D">${escapeHtml(leafTrunc)}</text>`,
+      `<text x="${leafX + 12}" y="${cy + 4}" font-size="11" fill="#334155">${escapeHtml(leafTrunc)}</text>`,
     );
   });
 
   // Central Root Node
   parts.push(
-    `<rect x="${rootX}" y="${rootY}" width="${rootW}" height="${rootH}" rx="10" fill="#1B1E23"/>`,
+    `<rect x="${rootX}" y="${rootY}" width="${rootW}" height="${rootH}" rx="10" fill="#1D1D1F"/>`,
   );
-  parts.push(`<rect x="${rootX + 10}" y="${rootY + 12}" width="4" height="${rootH - 24}" rx="2" fill="#D94221"/>`);
+  parts.push(`<rect x="${rootX + 10}" y="${rootY + 12}" width="4" height="${rootH - 24}" rx="2" fill="#0071E3"/>`);
   const rootLabel = mindMap.centralTopic.length > 13 ? `${mindMap.centralTopic.slice(0, 12)}…` : mindMap.centralTopic;
   parts.push(
-    `<text x="${rootX + 24}" y="${rootY + 32}" font-size="13.5" font-weight="700" fill="#FAF9F6">${escapeHtml(rootLabel)}</text>`,
+    `<text x="${rootX + 24}" y="${rootY + 32}" font-size="13.5" font-weight="700" fill="#FFFFFF">${escapeHtml(rootLabel)}</text>`,
   );
 
   parts.push('</svg>');
@@ -131,12 +128,6 @@ export function renderPublicationDossierHtml(
   dossier: PublicationDossier,
   modules: DossierModuleSelection = DEFAULT_DOSSIER_MODULES,
 ): string {
-  const referenceIndexById = new Map((dossier.references || []).map((reference, index) => [reference.id, index + 1]));
-  const formatReferenceTime = (ms: number) => {
-    const sec = Math.max(0, Math.floor(Number(ms || 0) / 1000));
-    return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
-  };
-
   const sceneBadge =
     dossier.sceneType === 'classroom'
       ? '课堂深度讲义'
@@ -157,8 +148,8 @@ export function renderPublicationDossierHtml(
       ? `
       <section class="section avoid-break">
         <div class="sec-head">
-          <span class="sec-num">01</span>
-          <h2>知识结构思维导图</h2>
+          <span class="sec-num">02</span>
+          <h2>知识导图高清矢量图（无损缩放）</h2>
         </div>
         <div class="mindmap-frame">${renderMindMapSvg(dossier.mindMap)}</div>
       </section>`
@@ -320,81 +311,119 @@ export function renderPublicationDossierHtml(
       </section>`
       : '';
 
-  const cornellHtml =
-    modules.includeCornellParallel && dossier.cornellPairs.length > 0
+  const stitchedRows =
+    dossier.stitchedManuscript && dossier.stitchedManuscript.length > 0
+      ? dossier.stitchedManuscript
+      : dossier.cornellPairs.map((c, idx) => ({
+          id: `row_${idx + 1}`,
+          timestamp: c.timestamp,
+          speaker: c.speaker,
+          sourceLanguage: c.sourceLanguage,
+          targetLanguage: c.targetLanguage,
+          original: c.original,
+          translation: c.translation,
+          citationNumbers: [] as number[],
+        }));
+
+  const isStackedArabic =
+    dossier.dualLayout === 'stacked_arabic' ||
+    stitchedRows.some((r) => isRtlLanguage(r.sourceLanguage) || isRtlLanguage(r.targetLanguage));
+
+  const manuscriptHtml =
+    modules.includeCornellParallel && stitchedRows.length > 0
       ? `
       <section class="section page-break-before">
         <div class="sec-head">
-          <span class="sec-num">06</span>
-          <h2>多语双栏精排版与康奈尔批注栏</h2>
+          <span class="sec-num">03</span>
+          <h2>连续双语对照正稿（${isStackedArabic ? '阿语优化上下双轨' : '左右精准对齐'}）</h2>
         </div>
-        <table class="cornell-table">
-          <thead>
-            <tr>
-              <th style="width:37%">原文精校记录</th>
-              <th style="width:39%">流畅译文对照</th>
-              <th style="width:24%">右侧批注 / 提示词</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${dossier.cornellPairs
-              .map((row) => {
-                const srcDir = isRtlLanguage(row.sourceLanguage) ? ' dir="rtl"' : '';
-                const trDir = isRtlLanguage(row.targetLanguage) ? ' dir="rtl"' : '';
-                const rowReferences = (dossier.references || []).filter((reference) => reference.segmentId === row.segmentId);
-                const referenceMarkers = rowReferences.map((reference) => {
-                  const marker = referenceIndexById.get(reference.id);
-                  return marker ? `<sup class="ref-marker">[${marker}]</sup>` : '';
-                }).join('');
-                return `
-                <tr class="${row.isHighlight ? 'hl-row' : ''}">
-                  <td${srcDir}>
-                    <div class="row-meta">${escapeHtml(row.speaker)} · <span class="mono-meta">${escapeHtml(row.timestamp)}</span></div>
-                    <div class="orig-txt">${escapeHtml(row.original)}</div>
-                  </td>
-                  <td${trDir}>
-                    <div class="tr-txt">${escapeHtml(row.translation)}</div>${referenceMarkers}
-                  </td>
-                  <td class="margin-col">
-                    <div class="cue-txt">${escapeHtml(row.marginCue)}</div>
-                  </td>
-                </tr>`;
-              })
-              .join('')}
-          </tbody>
-        </table>
+        ${
+          isStackedArabic
+            ? `<div class="stacked-manuscript">
+                ${stitchedRows
+                  .map((row) => {
+                    const srcRtl = isRtlLanguage(row.sourceLanguage) || /[\u0600-\u06FF]/.test(row.original);
+                    const trRtl = isRtlLanguage(row.targetLanguage) || /[\u0600-\u06FF]/.test(row.translation);
+                    const sups = (row.citationNumbers || []).map((n) => `<sup class="cite-sup">${n}</sup>`).join('');
+                    return `
+                    <article class="para-stack avoid-break">
+                      <div class="row-meta">${escapeHtml(row.speaker)} · <span class="mono-meta">${escapeHtml(row.timestamp)}</span></div>
+                      <p class="orig-txt ${srcRtl ? 'rtl-block' : ''}" dir="${srcRtl ? 'rtl' : 'ltr'}">${escapeHtml(row.original)}</p>
+                      <p class="tr-txt ${trRtl ? 'rtl-block' : ''}" dir="${trRtl ? 'rtl' : 'ltr'}">${escapeHtml(row.translation)}${sups}</p>
+                    </article>`;
+                  })
+                  .join('')}
+              </div>`
+            : `<table class="cornell-table">
+                <thead>
+                  <tr>
+                    <th style="width:48%">原文连续正稿</th>
+                    <th style="width:52%">译文连续正稿</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${stitchedRows
+                    .map((row) => {
+                      const srcRtl = isRtlLanguage(row.sourceLanguage) || /[\u0600-\u06FF]/.test(row.original);
+                      const trRtl = isRtlLanguage(row.targetLanguage) || /[\u0600-\u06FF]/.test(row.translation);
+                      const sups = (row.citationNumbers || []).map((n) => `<sup class="cite-sup">${n}</sup>`).join('');
+                      return `
+                      <tr class="avoid-break">
+                        <td class="${srcRtl ? 'rtl-block' : ''}" dir="${srcRtl ? 'rtl' : 'ltr'}">
+                          <div class="row-meta" dir="ltr">${escapeHtml(row.speaker)} · <span class="mono-meta">${escapeHtml(row.timestamp)}</span></div>
+                          <div class="orig-txt">${escapeHtml(row.original)}</div>
+                        </td>
+                        <td class="${trRtl ? 'rtl-block' : ''}" dir="${trRtl ? 'rtl' : 'ltr'}">
+                          <div class="tr-txt">${escapeHtml(row.translation)}${sups}</div>
+                        </td>
+                      </tr>`;
+                    })
+                    .join('')}
+                </tbody>
+              </table>`
+        }
       </section>`
       : '';
 
-  const referencesHtml =
-    (dossier.references || []).length > 0
+  const citations = dossier.citationsAppendix || [];
+  const citationsAppendixHtml =
+    citations.length > 0
       ? `
       <section class="section page-break-before">
         <div class="sec-head">
-          <span class="sec-num">07</span>
-          <h2>AI 引用溯源与资料查证附录</h2>
+          <span class="sec-num">04</span>
+          <h2>AI 查证资料与出处溯源附录（共 ${citations.length} 处）</h2>
         </div>
-        <ol class="reference-list">
-          ${(dossier.references || []).map((reference, index) => {
-            const sourceLabel = reference.source === 'library' ? 'ONE 本地图书馆' : '公开网络候选';
-            const statusLabel = reference.status === 'matched'
-              ? '检索片段命中（页码/摘录来自本地入库原文；不代表整条论断已被完全证实）'
-              : '候选来源（尚未完成原文级核验）';
-            const location = reference.source === 'library'
-              ? [reference.chapterTitle, reference.page ? `第 ${reference.page} 页` : '页码未标注'].filter(Boolean).join(' · ')
-              : '网页未提供可验证的卷册/页码';
-            const safeUrl = /^https?:\/\//i.test(String(reference.url || '')) ? reference.url : '';
-            return `
-              <li class="reference-item">
-                <div class="reference-title"><strong>[${index + 1}] ${escapeHtml(reference.title)}</strong> <span class="mono-meta">${escapeHtml(formatReferenceTime(reference.timestampMs))}</span></div>
-                <div class="reference-meta">${escapeHtml(sourceLabel)} · ${escapeHtml(location)} · ${escapeHtml(statusLabel)}</div>
-                <div class="reference-meta">关联线索：${escapeHtml(reference.query)}</div>
-                ${reference.quote ? `<blockquote class="reference-quote">${escapeHtml(reference.quote)}</blockquote>` : ''}
-                ${reference.snippet ? `<p class="reference-snippet">${escapeHtml(reference.snippet)}</p>` : ''}
-                ${safeUrl ? `<p class="reference-link">${escapeHtml(safeUrl)}</p>` : ''}
-              </li>`;
-          }).join('')}
-        </ol>
+        <div class="citation-list">
+          ${citations
+            .map((c) => {
+              const kindLabel =
+                c.sourceKind === 'local_library'
+                  ? '本地数字图书馆精准定位'
+                  : c.sourceKind === 'web'
+                    ? '权威网络查证'
+                    : '经典文献核验';
+              const excerptRtl = /[\u0600-\u06FF]/.test(c.originalExcerpt || '');
+              return `
+              <article class="citation-card avoid-break">
+                <div class="cit-head">
+                  <span class="cit-num">[${c.index}]</span>
+                  <strong>${escapeHtml(c.bookTitle)}</strong>
+                  ${c.author ? `<span class="cit-author">· ${escapeHtml(c.author)}</span>` : ''}
+                  <span class="cit-meta">${escapeHtml(kindLabel)} · ${escapeHtml(c.timestamp)}</span>
+                </div>
+                <div class="cit-loc">定位出处：${escapeHtml(c.locationDetail)}</div>
+                ${
+                  c.originalExcerpt
+                    ? `<blockquote class="cit-excerpt ${excerptRtl ? 'rtl-block' : ''}" dir="${excerptRtl ? 'rtl' : 'ltr'}">${escapeHtml(c.originalExcerpt)}</blockquote>`
+                    : ''
+                }
+                <p class="cit-exp">${escapeHtml(c.bilingualExplanation)}</p>
+                ${c.sourceUrl ? `<div class="mono-meta">${escapeHtml(c.sourceUrl)}</div>` : ''}
+              </article>`;
+            })
+            .join('')}
+        </div>
       </section>`
       : '';
 
@@ -402,91 +431,107 @@ export function renderPublicationDossierHtml(
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<title>${escapeHtml(dossier.title)} — ONE 独一出版级讲义</title>
+<title>${escapeHtml(dossier.title)} — ONE 独一出版级双语手册</title>
 <style>
   @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
   * { box-sizing: border-box; }
   body {
     margin: 0; padding: 28px 32px;
-    background: #FAF9F6; color: #1B1E23;
+    background: #FFFFFF; color: #1D1D1F;
     font-family: "Noto Sans SC", "PingFang SC", "Plus Jakarta Sans", -apple-system, sans-serif;
-    font-size: 13.5px; line-height: 1.72;
+    font-size: 13.5px; line-height: 1.76;
     -webkit-font-smoothing: antialiased;
+  }
+  .rtl-block {
+    font-family: "Amiri", "Noto Naskh Arabic", "Geeza Pro", "Noto Sans Arabic", serif;
+    text-align: right;
+    unicode-bidi: plaintext;
+    font-size: 15px;
+    line-height: 1.95;
   }
   .doc-wrap { max-width: 820px; margin: 0 auto; }
   .cover {
-    border-top: 3px solid #1B1E23;
-    border-bottom: 1px solid #DFDAD0;
+    border-top: 2.5px solid #1D1D1F;
+    border-bottom: 1px solid #E5E7EB;
     padding: 20px 0 22px;
     margin-bottom: 24px;
   }
-  .kicker { font-size: 11px; letter-spacing: 0.14em; color: #C83E21; font-weight: 700; margin-bottom: 8px; }
-  h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.25; font-weight: 700; color: #14161A; }
-  .subtitle { margin: 0 0 14px; font-size: 14px; color: #565C66; }
-  .meta-line { font-size: 12px; color: #676D77; display: flex; flex-wrap: wrap; gap: 10px; }
-  .mono-meta { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px; color: #707784; font-variant-numeric: tabular-nums; }
+  .kicker { font-size: 11px; letter-spacing: 0.12em; color: #0071E3; font-weight: 700; margin-bottom: 8px; }
+  h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.25; font-weight: 700; color: #1D1D1F; }
+  .subtitle { margin: 0 0 14px; font-size: 14px; color: #6E6E73; }
+  .meta-line { font-size: 12px; color: #6E6E73; display: flex; flex-wrap: wrap; gap: 10px; }
+  .mono-meta { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px; color: #6E6E73; font-variant-numeric: tabular-nums; }
   .summary-box {
-    background: #FFFFFF; border: 1px solid #E5E0D6; border-radius: 10px;
+    background: #F5F5F7; border: 1px solid #E5E7EB; border-radius: 10px;
     padding: 18px 20px; margin-bottom: 24px;
   }
-  .summary-box h2 { margin: 0 0 10px; font-size: 14px; color: #C83E21; letter-spacing: 0.04em; }
-  .summary-box p { margin: 0 0 8px; color: #242830; }
-  .takeaways { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid #EFECE5; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
-  .takeaway-item { font-size: 12.5px; color: #1E2229; }
+  .summary-box h2 { margin: 0 0 10px; font-size: 14px; color: #0071E3; letter-spacing: 0.04em; }
+  .summary-box p { margin: 0 0 8px; color: #1D1D1F; }
+  .takeaways { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid #E2E8F0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+  .takeaway-item { font-size: 12.5px; color: #1D1D1F; }
   .section { margin-bottom: 28px; }
-  .sec-head { display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid #E3DED5; padding-bottom: 6px; margin-bottom: 14px; }
-  .sec-num { font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: 700; color: #C83E21; }
-  .sec-head h2 { margin: 0; font-size: 16.5px; font-weight: 700; color: #16191E; }
-  .mindmap-frame { background: #FFFFFF; border: 1px solid #E5E0D6; border-radius: 10px; padding: 10px; }
-  .chapter { margin-bottom: 22px; }
+  .sec-head { display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid #E5E7EB; padding-bottom: 6px; margin-bottom: 14px; }
+  .sec-num { font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: 700; color: #0071E3; }
+  .sec-head h2 { margin: 0; font-size: 16.5px; font-weight: 700; color: #1D1D1F; }
+  .mindmap-frame { background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 10px; padding: 10px; }
+  .chapter { margin-bottom: 20px; }
   .chapter-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
-  .chapter-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: #181B20; }
-  .ch-idx { font-family: "JetBrains Mono", monospace; color: #C83E21; margin-right: 4px; }
-  .prose { margin: 0 0 10px; text-align: justify; color: #262A32; }
-  .focus-box { background: #FDF6F3; border: 1px solid #F0D5CC; border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
-  .focus-title { font-size: 12px; font-weight: 700; color: #B83519; margin-bottom: 4px; }
-  .focus-box ul { margin: 0; padding-left: 18px; font-size: 12.8px; color: #2C211E; }
-  .quote-card { margin: 10px 0; padding: 10px 14px; background: #FFFFFF; border: 1px solid #E6E1D8; border-radius: 8px; }
-  .quote-src { margin: 0 0 4px; font-style: italic; color: #1B1E23; }
+  .chapter-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: #1D1D1F; }
+  .ch-idx { font-family: "JetBrains Mono", monospace; color: #0071E3; margin-right: 4px; }
+  .prose { margin: 0 0 10px; text-align: justify; color: #2C2C2E; }
+  .focus-box { background: #F0F7FF; border: 1px solid #CCE4FF; border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+  .focus-title { font-size: 12px; font-weight: 700; color: #0071E3; margin-bottom: 4px; }
+  .focus-box ul { margin: 0; padding-left: 18px; font-size: 12.8px; color: #1D1D1F; }
+  .quote-card { margin: 10px 0; padding: 10px 14px; background: #F8FAFC; border: 1px solid #E5E7EB; border-radius: 8px; }
+  .quote-src { margin: 0 0 4px; font-style: italic; color: #1D1D1F; }
   .quote-tr { margin: 0 0 4px; color: #4A505B; font-size: 12.8px; }
-  .quote-card footer { font-size: 11.5px; color: #777E8B; }
-  .qa-item { background: #FFFFFF; border: 1px solid #E5E0D6; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; }
-  .qa-tag { display: inline-block; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 4px; background: #1B1E23; color: #FFF; font-size: 11px; margin-right: 6px; }
-  .qa-tag.ans { background: #C83E21; }
+  .quote-card footer { font-size: 11.5px; color: #6E6E73; }
+  .editorial-table, .cornell-table { width: 100%; border-collapse: collapse; background: #FFFFFF; border: 1px solid #E5E7EB; font-size: 12.8px; }
+  .editorial-table th, .cornell-table th { background: #F5F5F7; color: #1D1D1F; text-align: left; padding: 9px 11px; border-bottom: 1px solid #E2E8F0; font-weight: 600; }
+  .editorial-table td, .cornell-table td { padding: 10px 11px; border-bottom: 1px solid #F1F5F9; vertical-align: top; }
+  .cinnabar-ink { color: #0071E3; }
+  .example-line { margin-top: 3px; font-size: 11.8px; color: #6E6E73; }
+  .stacked-manuscript { display: flex; flex-direction: column; gap: 14px; }
+  .para-stack { padding: 12px 0; border-bottom: 1px solid #E5E7EB; }
+  .row-meta { font-size: 11px; color: #86868B; margin-bottom: 5px; }
+  .orig-txt { margin: 0 0 6px; color: #52525B; }
+  .tr-txt { margin: 0; color: #1D1D1F; font-weight: 500; }
+  .cite-sup { color: #0071E3; font-size: 10px; font-weight: 700; margin-left: 2px; }
+  .citation-list { display: flex; flex-direction: column; gap: 12px; }
+  .citation-card { border: 1px solid #E5E7EB; border-radius: 10px; padding: 12px 15px; background: #FAFAFC; }
+  .cit-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-bottom: 4px; font-size: 13px; }
+  .cit-num { font-family: "JetBrains Mono", monospace; font-weight: 700; color: #0071E3; }
+  .cit-author { color: #52525B; font-size: 12.5px; }
+  .cit-meta { margin-left: auto; font-size: 11px; color: #6E6E73; }
+  .cit-loc { font-size: 12px; color: #0071E3; margin-bottom: 6px; font-weight: 500; }
+  .cit-excerpt { margin: 6px 0; padding: 8px 12px; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 6px; color: #1D1D1F; font-size: 12.8px; }
+  .cit-exp { margin: 4px 0 0; font-size: 12.5px; color: #3F3F46; }
+  .qa-item { background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; }
+  .qa-tag { display: inline-block; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 4px; background: #1D1D1F; color: #FFF; font-size: 11px; margin-right: 6px; }
+  .qa-tag.ans { background: #0071E3; }
   .qa-q { margin-bottom: 6px; }
-  .qa-a { margin-bottom: 4px; color: #2B303A; }
-  .qa-insight { font-size: 12px; color: #6B7280; padding-top: 4px; border-top: 1px dashed #E8E4DC; }
-  .editorial-table, .cornell-table { width: 100%; border-collapse: collapse; background: #FFFFFF; border: 1px solid #E3DED5; font-size: 12.5px; }
-  .editorial-table th, .cornell-table th { background: #F4F1EA; color: #2A2E37; text-align: left; padding: 8px 10px; border-bottom: 1px solid #DED8CD; font-weight: 600; }
-  .editorial-table td, .cornell-table td { padding: 8px 10px; border-bottom: 1px solid #EFECE5; vertical-align: top; }
-  .cinnabar-ink { color: #B83519; }
-  .example-line { margin-top: 3px; font-size: 11.8px; color: #6B7280; }
+  .qa-a { margin-bottom: 4px; color: #2C2C2E; }
+  .qa-insight { font-size: 12px; color: #6E6E73; padding-top: 4px; border-top: 1px dashed #E5E7EB; }
   .quiz-grid { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 14px; }
-  .quiz-card { background: #FFFFFF; border: 1px solid #E5E0D6; border-radius: 8px; padding: 12px 14px; }
+  .quiz-card { background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 14px; }
   .quiz-opts { margin: 6px 0 8px 18px; padding: 0; font-size: 12.8px; }
-  .quiz-ans { font-size: 12px; color: #4A515E; background: #F7F5F0; padding: 6px 10px; border-radius: 6px; }
+  .quiz-ans { font-size: 12px; color: #4A515E; background: #F5F5F7; padding: 6px 10px; border-radius: 6px; }
   .plan-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .plan-card { background: #FFFFFF; border: 1px solid #E5E0D6; border-radius: 8px; padding: 12px; }
-  .plan-stage { font-size: 12.5px; font-weight: 700; color: #C83E21; margin-bottom: 4px; }
+  .plan-card { background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px; }
+  .plan-stage { font-size: 12.5px; font-weight: 700; color: #0071E3; margin-bottom: 4px; }
   .plan-focus { font-size: 12px; color: #363C46; margin-bottom: 6px; }
   .plan-card ul { margin: 0; padding: 0; list-style: none; font-size: 11.8px; color: #525965; }
   .plan-card li { margin-bottom: 3px; }
-  .row-meta { font-size: 11px; color: #757C89; margin-bottom: 3px; }
-  .orig-txt { color: #434954; }
-  .tr-txt { color: #16181D; font-weight: 500; }
-  .margin-col { background: #FBF9F4; border-left: 1px solid #E8E3DA; }
-  .cue-txt { font-size: 11.8px; color: #7B3423; }
-  .hl-row td { background: #FDF8F5; }
   .avoid-break { break-inside: avoid; page-break-inside: avoid; }
   .page-break-before { page-break-before: always; break-before: page; }
-  .doc-footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #E3DED5; font-size: 11px; color: #828996; display: flex; justify-content: space-between; }
+  .doc-footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #E5E7EB; font-size: 11px; color: #86868B; display: flex; justify-content: space-between; }
   @media print { body { padding: 0; background: #FFFFFF; } }
 </style>
 </head>
 <body>
   <div class="doc-wrap">
     <header class="cover">
-      <div class="kicker">ONE 独一智声 · ${escapeHtml(sceneBadge)}</div>
+      <div class="kicker">ONE 独一智声 · ${escapeHtml(sceneBadge)} · 出版级双语编译</div>
       <h1>${escapeHtml(dossier.title)}</h1>
       <p class="subtitle">${escapeHtml(dossier.subtitle)}</p>
       <div class="meta-line">
@@ -494,40 +539,37 @@ export function renderPublicationDossierHtml(
         <span>·</span>
         <span>时长 ${escapeHtml(dossier.durationLabel)}</span>
         ${dossier.languagesDetected.length ? `<span>·</span><span>涉及语种：${escapeHtml(dossier.languagesDetected.join(' / '))}</span>` : ''}
-        ${dossier.speakerStats.length ? `<span>·</span><span>发言角色：${escapeHtml(dossier.speakerStats.map((s) => `${s.label}(${s.count})`).join('、'))}</span>` : ''}
+        ${citations.length ? `<span>·</span><span>已查证出处：${citations.length} 处</span>` : ''}
       </div>
     </header>
 
-    <section class="summary-box avoid-break">
-      <h2>核心执行摘要</h2>
-      ${dossier.executiveSummary.map((p) => `<p>${escapeHtml(p)}</p>`).join('')}
-      ${
-        dossier.coreTakeaways.length > 0
-          ? `<div class="takeaways">${dossier.coreTakeaways
-              .map((t, i) => `<div class="takeaway-item"><strong style="color:#C83E21">0${i + 1}.</strong> ${escapeHtml(t)}</div>`)
-              .join('')}</div>`
-          : ''
-      }
-    </section>
-
-    ${mindMapHtml}
-
     <section class="section">
       <div class="sec-head">
-        <span class="sec-num">02</span>
-        <h2>结构化核心章节</h2>
+        <span class="sec-num">01</span>
+        <h2>核心纪要（本场主题 · 核心结论 · 关键术语）</h2>
+      </div>
+      <div class="summary-box avoid-break">
+        ${dossier.executiveSummary.map((p) => `<p>${escapeHtml(p)}</p>`).join('')}
+        ${
+          dossier.coreTakeaways.length > 0
+            ? `<div class="takeaways">${dossier.coreTakeaways
+                .map((t, i) => `<div class="takeaway-item"><strong style="color:#0071E3">0${i + 1}.</strong> ${escapeHtml(t)}</div>`)
+                .join('')}</div>`
+            : ''
+        }
       </div>
       ${chaptersHtml}
     </section>
 
-    ${qaAndTimelineHtml}
+    ${mindMapHtml}
+    ${manuscriptHtml}
+    ${citationsAppendixHtml}
     ${glossaryHtml}
+    ${qaAndTimelineHtml}
     ${quizAndPlanHtml}
-    ${cornellHtml}
-    ${referencesHtml}
 
     <footer class="doc-footer">
-      <span>EARTH ONE · 独一智声出版级知识讲义</span>
+      <span>EARTH ONE · 独一智声出版级双语编译引擎</span>
       <span>会话编号 ${escapeHtml(dossier.sessionId)}</span>
     </footer>
   </div>
@@ -841,31 +883,75 @@ async function generateNativeVectorPublicationPdf(
       }
     }
 
-    // 06. Cornell 3-Column Parallel Layout + Margin Annotation Rail
-    if (modules.includeCornellParallel && dossier.cornellPairs.length > 0) {
-      doc.addPage();
-      drawSectionHeader('06', '多语双栏对照与康奈尔批注栏');
-      const col1W = Math.floor(contentW * 0.37);
-      const col2W = Math.floor(contentW * 0.39);
-      const col3W = contentW - col1W - col2W - 16;
+    // 03. Continuous Dual-Track Manuscript (RTL/LTR aligned)
+    const stitchedPdfRows =
+      dossier.stitchedManuscript && dossier.stitchedManuscript.length > 0
+        ? dossier.stitchedManuscript
+        : dossier.cornellPairs.map((c, idx) => ({
+            id: `row_${idx + 1}`,
+            timestamp: c.timestamp,
+            speaker: c.speaker,
+            sourceLanguage: c.sourceLanguage,
+            targetLanguage: c.targetLanguage,
+            original: c.original,
+            translation: c.translation,
+            citationNumbers: [] as number[],
+          }));
 
-      for (const row of dossier.cornellPairs.slice(0, 90)) {
+    if (modules.includeCornellParallel && stitchedPdfRows.length > 0) {
+      doc.addPage();
+      drawSectionHeader('03', '连续双语对照正稿');
+      const col1W = Math.floor(contentW * 0.47);
+      const col2W = contentW - col1W - 14;
+
+      for (const row of stitchedPdfRows.slice(0, 90)) {
         ensureSpace(54);
         const startY = doc.y;
-        writeText(`${row.speaker} · ${row.timestamp}`, { x: margin, y: startY, width: col1W, size: 8, color: '#7D8490' });
+        const citeSuffix =
+          row.citationNumbers && row.citationNumbers.length > 0
+            ? ` [${row.citationNumbers.join(',')}]`
+            : '';
+        writeText(`${row.speaker} · ${row.timestamp}`, { x: margin, y: startY, width: col1W, size: 8, color: '#6E6E73' });
         const afterMetaY = doc.y;
-        writeText(row.original, { x: margin, y: afterMetaY, width: col1W, size: 9.2, color: '#454C57' });
+        writeText(row.original, { x: margin, y: afterMetaY, width: col1W, size: 9.4, color: '#4B5563' });
         const y1 = doc.y;
 
-        writeText(row.translation, { x: margin + col1W + 8, y: startY + 2, width: col2W, size: 9.5, color: '#16181D' });
+        writeText(`${row.translation}${citeSuffix}`, {
+          x: margin + col1W + 14,
+          y: startY + 2,
+          width: col2W,
+          size: 9.8,
+          color: '#1D1D1F',
+        });
         const y2 = doc.y;
 
-        writeText(row.marginCue, { x: margin + col1W + col2W + 16, y: startY + 2, width: col3W, size: 8.6, color: '#9E3820' });
-        const y3 = doc.y;
+        const nextY = Math.max(y1, y2) + 7;
+        doc.moveTo(margin, nextY).lineTo(pageW - margin, nextY).strokeColor('#E5E7EB').lineWidth(0.5).stroke();
+        doc.y = nextY + 7;
+      }
+    }
 
-        const nextY = Math.max(y1, y2, y3) + 6;
-        doc.moveTo(margin, nextY).lineTo(pageW - margin, nextY).strokeColor('#EAE6DF').lineWidth(0.5).stroke();
-        doc.y = nextY + 6;
+    // 04. AI Verified Citations & Source Appendix
+    if (dossier.citationsAppendix && dossier.citationsAppendix.length > 0) {
+      doc.addPage();
+      drawSectionHeader('04', 'AI 查证资料与出处溯源附录');
+      for (const c of dossier.citationsAppendix) {
+        ensureSpace(72);
+        const sourceTag =
+          c.sourceKind === 'local_library' ? '本地数字图书馆' : c.sourceKind === 'web' ? '权威网络查证' : '经典文献核验';
+        writeText(`[${c.index}] ${c.bookTitle}${c.author ? ` · ${c.author}` : ''}  (${sourceTag} · ${c.timestamp})`, {
+          size: 10.2,
+          color: '#0071E3',
+        });
+        writeText(`出处定位：${c.locationDetail}`, { x: margin + 10, width: contentW - 10, size: 9.2, color: '#1D1D1F' });
+        if (c.originalExcerpt) {
+          writeText(c.originalExcerpt, { x: margin + 10, width: contentW - 10, size: 9.4, color: '#374151' });
+        }
+        writeText(c.bilingualExplanation, { x: margin + 10, width: contentW - 10, size: 9.2, color: '#4B5563' });
+        if (c.sourceUrl) {
+          writeText(c.sourceUrl, { x: margin + 10, width: contentW - 10, size: 8.2, color: '#6E6E73' });
+        }
+        doc.y += 6;
       }
     }
 

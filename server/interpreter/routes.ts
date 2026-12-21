@@ -54,11 +54,14 @@ import { UnifiedAsrRouter } from './v3/asrProviderRouter.ts';
 import { evaluateRealAudioRecording, MAX_REAL_AUDIO_EVAL_BYTES } from './v3/eval/realAudioHarness.ts';
 import type { EvaluationDirection } from './v3/types.ts';
 import { mountSovereignInterpreterRoutes } from './sovereign/routes.ts';
+import type { LocalLibraryBookHit, WebCitationSearchHit } from './sovereign/cognitiveEngine.ts';
 
 export interface InterpreterRouteDeps {
   getSessionUser: (req: Request) => any;
   verifyMutationOrigin: (req: Request, res: Response) => boolean;
   isBossUser: (user: any) => boolean;
+  searchLocalBooks?: (query: string, limit?: number) => LocalLibraryBookHit[];
+  searchWeb?: (query: string, limit?: number) => Promise<WebCitationSearchHit[]>;
 }
 
 const VALID_MODES = new Set<InterpreterMode>([
