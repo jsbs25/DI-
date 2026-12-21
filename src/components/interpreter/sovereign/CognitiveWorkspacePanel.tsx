@@ -11,7 +11,9 @@
  */
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpenCheck,
+  Cpu,
   ExternalLink,
   FileText,
   Loader2,
@@ -22,9 +24,11 @@ import {
   RefreshCw,
   SearchCheck,
   Send,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import type { UliAnalyzeArabicResponse } from '../../../services/uli/client.ts';
 import {
   formatMmSs,
   hasArabicScript,
@@ -55,6 +59,10 @@ interface CognitiveWorkspacePanelProps {
   onScanCitationsNow: () => void;
   onAddGlossaryTerm: (source: string, target: string) => void;
   onOpenPdfStudio: () => void;
+  inspectedUliAnalysis?: UliAnalyzeArabicResponse | null;
+  inspectedSourceText?: string;
+  onOpenFullUliStudio?: () => void;
+  onClose?: () => void;
 }
 
 const LEAF_KIND_STYLES: Record<string, { dot: string; label: string }> = {
@@ -344,6 +352,10 @@ export const CognitiveWorkspacePanel: React.FC<CognitiveWorkspacePanelProps> = (
   onScanCitationsNow,
   onAddGlossaryTerm,
   onOpenPdfStudio,
+  inspectedUliAnalysis,
+  inspectedSourceText,
+  onOpenFullUliStudio,
+  onClose,
 }) => {
   // Optional Classroom/Meeting "Ask This Session" Copilot
   const [questionDraft, setQuestionDraft] = useState('');
@@ -402,13 +414,14 @@ export const CognitiveWorkspacePanel: React.FC<CognitiveWorkspacePanelProps> = (
       className="w-full lg:w-[390px] xl:w-[430px] h-full border-t lg:border-t-0 lg:border-l border-[var(--nh-border)] bg-[var(--nh-surface)] flex flex-col shrink-0 overflow-hidden"
     >
       {/* Top Segmented Tab Switcher */}
-      <div className="px-3.5 py-2.5 border-b border-[var(--nh-border)] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1 p-0.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] flex-1">
+      <div className="px-3 py-2.5 border-b border-[var(--nh-border)] flex items-center justify-between gap-1.5 shrink-0">
+        <div className="flex items-center gap-0.5 p-0.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] flex-1 min-w-0 overflow-x-auto">
           {(
             [
-              { id: 'document' as CognitiveTab, label: '实时文档', icon: FileText, count: cognitive.sections.length },
-              { id: 'mindmap' as CognitiveTab, label: '知识导图', icon: Network, count: cognitive.mindMap.branches.length },
-              { id: 'citations' as CognitiveTab, label: '引用溯源', icon: BookOpenCheck, count: citations.length },
+              { id: 'uli' as CognitiveTab, label: '语义·词根', icon: Cpu, count: inspectedUliAnalysis?.usir.arabicMorphology.length ?? 0 },
+              { id: 'document' as CognitiveTab, label: '笔记', icon: FileText, count: cognitive.sections.length },
+              { id: 'mindmap' as CognitiveTab, label: '导图', icon: Network, count: cognitive.mindMap.branches.length },
+              { id: 'citations' as CognitiveTab, label: '溯源', icon: BookOpenCheck, count: citations.length },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -418,7 +431,7 @@ export const CognitiveWorkspacePanel: React.FC<CognitiveWorkspacePanelProps> = (
                 key={tab.id}
                 type="button"
                 onClick={() => onChangeTab(tab.id)}
-                className={`flex-1 min-h-[30px] px-2 py-1 rounded-md text-[12px] font-medium inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`flex-1 min-h-[30px] px-1.5 py-1 rounded-md text-[11.5px] font-medium inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-[var(--nh-surface)] text-[var(--nh-ink)] font-semibold shadow-xs'
                     : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
@@ -442,14 +455,162 @@ export const CognitiveWorkspacePanel: React.FC<CognitiveWorkspacePanelProps> = (
           disabled={compilingCognitive || verifyingCitations || paragraphs.length === 0}
           title={activeTab === 'citations' ? '立即查证最新段落引用' : '立即同步文档与导图'}
           aria-label={activeTab === 'citations' ? '立即查证最新段落引用' : '立即同步文档与导图'}
-          className="min-h-[32px] min-w-[32px] rounded-lg border border-[var(--nh-border)] hover:bg-[var(--nh-surface-muted)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)] inline-flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer shrink-0"
+          className="min-h-[30px] min-w-[30px] rounded-lg border border-[var(--nh-border)] hover:bg-[var(--nh-surface-muted)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)] inline-flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer shrink-0"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${compilingCognitive || verifyingCitations ? 'animate-spin text-[var(--nh-signal)]' : ''}`} />
         </button>
+
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="收起侧栏"
+            title="收起侧栏"
+            className="min-h-[30px] min-w-[30px] rounded-lg hover:bg-[var(--nh-surface-muted)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {/* Main Scrollable Cognitive Content */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-5 select-text">
+        {activeTab === 'uli' && (
+          <div className="space-y-4">
+            {!inspectedUliAnalysis ? (
+              <div className="py-10 px-3 text-center space-y-2.5">
+                <Cpu className="w-6 h-6 mx-auto text-[var(--nh-signal)]" />
+                <div className="text-xs font-semibold text-[var(--nh-ink)]">ONE-ULI 实时语义与阿语词根解剖</div>
+                <p className="text-[11.5px] text-[var(--nh-ink-subtle)] leading-relaxed">
+                  开始同传或输入句子后，点击任意译文卡片的「语义解剖」，这里将即时呈现方言判别、MSA 标准阿语对照、否定/歧义 USIR 校验与三辅音词根。
+                </p>
+                {onOpenFullUliStudio && (
+                  <button
+                    type="button"
+                    onClick={onOpenFullUliStudio}
+                    className="mt-1 px-3.5 py-1.5 rounded-full border border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)] text-xs font-medium cursor-pointer hover:opacity-90"
+                  >
+                    进入完整语言实验室 →
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Source & USIR Polarity Summary */}
+                <section className="rounded-xl border border-[var(--nh-border)] bg-[var(--nh-surface-muted)]/60 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-[var(--nh-ink)]">USIR 跨语言语义快照</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                      {inspectedUliAnalysis.usir.detectedDialect} · {Math.round(inspectedUliAnalysis.usir.dialectConfidence * 100)}%
+                    </span>
+                  </div>
+                  <p
+                    dir={hasArabicScript(inspectedSourceText || inspectedUliAnalysis.usir.sourceText) ? 'rtl' : 'ltr'}
+                    className="text-sm text-[var(--nh-ink)] leading-relaxed font-[Amiri,Noto_Naskh_Arabic,serif]"
+                  >
+                    {inspectedSourceText || inspectedUliAnalysis.usir.sourceText}
+                  </p>
+                  {inspectedUliAnalysis.msaContrastive.changed && (
+                    <div className="pt-2 border-t border-[var(--nh-border)] space-y-0.5">
+                      <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">标准阿语对照 (MSA)</div>
+                      <p dir="rtl" className="text-sm text-[var(--nh-ink)] font-[Amiri,Noto_Naskh_Arabic,serif] text-right">
+                        {inspectedUliAnalysis.msaContrastive.msaNormalizedText}
+                      </p>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    <span className="px-2 py-0.5 rounded text-[10px] bg-[var(--nh-surface)] border border-[var(--nh-border)] text-[var(--nh-ink-muted)]">
+                      {inspectedUliAnalysis.usir.negation.isDoubleNegation
+                        ? '双重否定 → 肯定极性'
+                        : inspectedUliAnalysis.usir.negation.effectivePolarity === 'negative'
+                          ? `否定 (${inspectedUliAnalysis.usir.negation.markers.join(', ')})`
+                          : '肯定极性'}
+                    </span>
+                    {inspectedUliAnalysis.usir.conditional.isConditional && (
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
+                        条件从句
+                      </span>
+                    )}
+                  </div>
+                </section>
+
+                {/* Uncertainty / Homograph Alerts */}
+                {inspectedUliAnalysis.usir.uncertaintyMarkers.length > 0 && (
+                  <section className="rounded-xl border border-amber-500/30 bg-amber-500/8 p-3 space-y-1.5">
+                    <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      不确定性与多义词提醒
+                    </div>
+                    {inspectedUliAnalysis.usir.uncertaintyMarkers.map((u, idx) => (
+                      <div key={idx} className="text-[11px] text-[var(--nh-ink-muted)] space-y-1">
+                        <div className="font-medium text-[var(--nh-ink)]">「{u.span}」</div>
+                        {u.candidates && u.candidates.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {u.candidates.map((c) => (
+                              <span key={c} className="px-1.5 py-0.5 rounded bg-[var(--nh-surface)] border border-amber-500/25 text-[10px]">
+                                {c}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </section>
+                )}
+
+                {/* Arabic Root & Wazn Morphology Cards */}
+                {inspectedUliAnalysis.usir.arabicMorphology.length > 0 && (
+                  <section className="space-y-2">
+                    <div className="text-[11px] font-semibold text-[var(--nh-ink-muted)]">
+                      阿拉伯语词根、词型 (Wazn) 与方言 G2P
+                    </div>
+                    <div className="space-y-1.5">
+                      {inspectedUliAnalysis.usir.arabicMorphology.map((m, idx) => (
+                        <div
+                          key={`${m.surface}_${idx}`}
+                          className="rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)]/50 px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span dir="rtl" className="font-[Amiri,Noto_Naskh_Arabic,serif] text-base font-semibold text-[var(--nh-ink)]">
+                                {m.diacritizedHint || m.surface}
+                              </span>
+                              <span className="text-[10px] font-mono text-[var(--nh-ink-subtle)]">{m.g2pPhonetic}</span>
+                            </div>
+                            <div className="text-[10.5px] text-[var(--nh-ink-muted)] truncate">
+                              词根 <b className="text-[var(--nh-ink)]">{m.root || '—'}</b>
+                              {m.patternWazn ? ` · ${m.patternWazn}` : ''}
+                              {m.msaEquivalent ? ` · MSA: ${m.msaEquivalent}` : ''}
+                            </div>
+                          </div>
+                          {m.msaEquivalent && (
+                            <button
+                              type="button"
+                              onClick={() => onAddGlossaryTerm(m.surface, m.msaEquivalent!)}
+                              className="px-2 py-0.5 rounded text-[10px] border border-[var(--nh-border)] hover:border-[var(--nh-signal-border)] text-[var(--nh-signal)] shrink-0 cursor-pointer"
+                            >
+                              +术语
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {onOpenFullUliStudio && (
+                  <button
+                    type="button"
+                    onClick={onOpenFullUliStudio}
+                    className="w-full py-2 rounded-xl border border-[var(--nh-border)] hover:border-[var(--nh-signal-border)] text-xs font-medium text-[var(--nh-signal)] bg-[var(--nh-surface-muted)]/50 cursor-pointer transition-colors"
+                  >
+                    打开完整 ONE-ULI 实验室（黑板接地 / 知识库 / 路由监控）→
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
         {activeTab === 'document' && (
           <>
             {/* Live Executive Summary */}

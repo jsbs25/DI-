@@ -1,25 +1,30 @@
 /**
- * ONE 独一智声 · 连续双轨对照舞台 (Bubble-Free Continuous Dual-Track Stage)
+ * ONE-ULI · 极简通透实时同传舞台 (Modern Spacious Dual-Track Translation Stage)
  *
- * Strictly zero chat bubbles:
- *  - Supports two clean editorial layouts:
- *      1. `side_by_side`: Continuous two-column manuscript (Source Left | Translation Right)
- *      2. `stacked_arabic`: Arabic-optimized continuous top/bottom dual track with native RTL alignment
- *  - In-Place Finalization: Active streaming words flow inline in light gray right at the end of
- *    the active paragraph and settle seamlessly into crisp primary ink once semantically closed.
- *  - Subtle Superscript Citations (`¹`, `²`): Verified citations quietly surface inline in the
- *    translated manuscript without interrupting translation; clicking jumps straight to the appendix card.
- *  - Timestamp Jump-Back: Clicking any node in the Knowledge Mind Map or Live Document smoothly
- *    scrolls to and gently illuminates the corresponding stitched paragraph.
+ * Redesigned from first principles for visual clarity and ONE-ULI capability alignment:
+ * - Zero cluttered chrome or awkward wrapping mastheads.
+ * - Calm, centered empty-state studio with interactive mic ring, direct quick-translate input,
+ *   Arabic dialect selector, and 1-click Jordanian/MSA showcase prompts.
+ * - Crisp editorial bilingual cards with automatic ONE-ULI dialect badges, inline MSA parallel
+ *   track for Jordanian/Levantine speech, USIR negation/ambiguity pills, and 1-click Root/G2P anatomy.
  */
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowLeftRight,
   BookmarkPlus,
+  Cpu,
+  Loader2,
+  Mic,
+  Send,
   Sparkles,
   Star,
   Volume2,
 } from 'lucide-react';
+import type { UliAnalyzeArabicResponse } from '../../../services/uli/client.ts';
 import {
+  GLOBAL_LANGUAGES,
+  TARGET_LANGUAGES,
   findLangLabel,
   formatMmSs,
   hasArabicScript,
@@ -32,7 +37,7 @@ import {
   type VerifiedCitationEntry,
 } from './types.ts';
 
-interface ContinuousDualTrackStageProps {
+export interface ContinuousDualTrackStageProps {
   coreMode: SovereignCoreMode;
   classroomSubMode: ClassroomSubMode;
   onChangeClassroomSubMode: (sub: ClassroomSubMode) => void;
@@ -44,6 +49,19 @@ interface ContinuousDualTrackStageProps {
   layout: DualTrackLayout;
   sourceLang: string;
   targetLang: string;
+  onChangeSourceLang?: (lang: string) => void;
+  onChangeTargetLang?: (lang: string) => void;
+  onSwapLanguages?: () => void;
+  arabicDialect?: 'msa' | 'jordanian' | 'levantine';
+  onChangeArabicDialect?: (d: 'msa' | 'jordanian' | 'levantine') => void;
+  showMsaParallel?: boolean;
+  onToggleMsaParallel?: () => void;
+  uliAnalysisByParaId?: Record<string, UliAnalyzeArabicResponse>;
+  onInspectParagraphUli?: (para: StitchedParagraph) => void;
+  onQuickTranslateText?: (text: string) => Promise<void> | void;
+  onStartRecording?: () => void;
+  textBusy?: boolean;
+  audioLevel?: number;
   citations: VerifiedCitationEntry[];
   highlightedParagraphId: string | null;
   statusMessage?: string;
@@ -56,6 +74,34 @@ interface ContinuousDualTrackStageProps {
 }
 
 const SUPERSCRIPT_DIGITS = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+
+const DIALECT_TAG_ZH: Record<string, string> = {
+  'ar-MSA': '标准阿语 MSA',
+  'ar-JO-urban': '约旦城市口语',
+  'ar-JO-rural': '约旦乡村口语',
+  'ar-PS': '巴勒斯坦口语',
+  'ar-LEV': '黎凡特口语',
+  'ar-SY': '叙利亚方言',
+  'ar-LB': '黎巴嫩方言',
+  'ar-EG': '埃及方言',
+  'ar-GULF': '海湾方言',
+  mixed: '多语混说',
+};
+
+const HERO_SAMPLES: Array<{ label: string; text: string }> = [
+  {
+    label: '约旦课堂口语',
+    text: 'هسا بدنا نبلش بالدرس، ركزوا معي عشان هيك رح نفهم الجذر بالزبط.',
+  },
+  {
+    label: '环缀否定 ما...ش',
+    text: 'أنا ما فهمتش المثال الثاني والموضوع لسا مش واضح.',
+  },
+  {
+    label: '条件双重否定',
+    text: 'إذا درست منيح، ما فش إشي مستحيل في تعلم العربية.',
+  },
+];
 
 function toSuperscriptNum(n: number): string {
   return String(n)
@@ -78,7 +124,6 @@ function injectInlineCitations(
     return [{ text, citationsAfter: [] }];
   }
 
-  // Find non-overlapping anchor offsets for matched phrases; unmatched citations attach to end of paragraph.
   const placements: Array<{ offset: number; citation: { id: string; index: number; title: string; location: string } }> = [];
   const trailing: Array<{ id: string; index: number; title: string; location: string }> = [];
 
@@ -150,6 +195,19 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
   layout,
   sourceLang,
   targetLang,
+  onChangeSourceLang,
+  onChangeTargetLang,
+  onSwapLanguages,
+  arabicDialect = 'jordanian',
+  onChangeArabicDialect,
+  showMsaParallel = true,
+  onToggleMsaParallel,
+  uliAnalysisByParaId = {},
+  onInspectParagraphUli,
+  onQuickTranslateText,
+  onStartRecording,
+  textBusy = false,
+  audioLevel = 0,
   citations,
   highlightedParagraphId,
   statusMessage,
@@ -163,8 +221,8 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const paraRefs = useRef<Map<string, HTMLElement>>(new Map());
   const userScrolledUpRef = useRef<boolean>(false);
+  const [heroInput, setHeroInput] = useState('');
 
-  // Map citations by paragraphId with stable 1-based footnote index
   const citationsByParagraph = useMemo(() => {
     const map = new Map<
       string,
@@ -184,7 +242,6 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
     return map;
   }, [citations]);
 
-  // Smooth jump-back when user clicks a Knowledge Mind Map node or Live Document timestamp
   useEffect(() => {
     if (!highlightedParagraphId) return;
     const node = paraRefs.current.get(highlightedParagraphId);
@@ -193,7 +250,6 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
     }
   }, [highlightedParagraphId]);
 
-  // Gentle auto-follow at bottom during live speech unless user scrolled up to read earlier paragraphs
   useEffect(() => {
     if (highlightedParagraphId) return;
     const el = scrollContainerRef.current;
@@ -211,6 +267,14 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
     if (!el) return;
     const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     userScrolledUpRef.current = distFromBottom > 120;
+  };
+
+  const handleHeroSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const t = heroInput.trim();
+    if (!t || textBusy || !onQuickTranslateText) return;
+    setHeroInput('');
+    await onQuickTranslateText(t);
   };
 
   const renderTranslatedContent = (para: StitchedParagraph) => {
@@ -252,18 +316,16 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
             )}
             <span
               aria-hidden="true"
-              className="inline-block w-[2px] h-[0.95em] ml-1 align-middle bg-[var(--nh-signal)]/75"
+              className="inline-block w-[2px] h-[0.95em] ml-1 align-middle bg-[var(--nh-signal)]/75 animate-pulse"
             />
           </>
         ) : para.isLiveStreaming && para.draftSourceTail ? (
           <>
             {para.translatedText ? ' ' : ''}
-            <span className="text-[var(--nh-ink-subtle)] font-normal text-[0.92em]">
-              正在同步译文…
-            </span>
+            <span className="text-[var(--nh-ink-subtle)] font-normal text-[0.9em]">正在语义译出…</span>
             <span
               aria-hidden="true"
-              className="inline-block w-[2px] h-[0.95em] ml-1 align-middle bg-[var(--nh-signal)]/75"
+              className="inline-block w-[2px] h-[0.95em] ml-1 align-middle bg-[var(--nh-signal)]/75 animate-pulse"
             />
           </>
         ) : null}
@@ -271,36 +333,97 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
     );
   };
 
-  const renderSourceContent = (para: StitchedParagraph) => {
+  const renderSourceContent = (para: StitchedParagraph) => (
+    <>
+      {para.sourceText && <span>{para.sourceText}</span>}
+      {para.isLiveStreaming && para.draftSourceTail && (
+        <span className="text-[var(--nh-ink-subtle)] transition-colors duration-200">
+          {para.sourceText ? ' ' : ''}
+          {para.draftSourceTail}
+        </span>
+      )}
+    </>
+  );
+
+  const renderUliBadgesAndMsa = (para: StitchedParagraph) => {
+    const uli = uliAnalysisByParaId[para.id];
+    if (!uli) return null;
+    const dialectLabel = DIALECT_TAG_ZH[uli.usir.detectedDialect];
+    const hasMsaDiff = showMsaParallel && uli.msaContrastive.changed && uli.msaContrastive.msaNormalizedText;
+    const hasUnc = uli.usir.uncertaintyMarkers.length > 0;
+    const isDoubleNeg = uli.usir.negation.isDoubleNegation;
+    const isNeg = !isDoubleNeg && uli.usir.negation.effectivePolarity === 'negative';
+
     return (
-      <>
-        {para.sourceText && <span>{para.sourceText}</span>}
-        {para.isLiveStreaming && para.draftSourceTail && (
-          <span className="text-[var(--nh-ink-subtle)] transition-colors duration-200">
-            {para.sourceText ? ' ' : ''}
-            {para.draftSourceTail}
-          </span>
+      <div className="mt-2.5 space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {dialectLabel && (
+            <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+              {dialectLabel}
+            </span>
+          )}
+          {isDoubleNeg && (
+            <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/20">
+              双重否定已保真
+            </span>
+          )}
+          {isNeg && (
+            <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
+              否定极性锁定
+            </span>
+          )}
+          {hasUnc && (
+            <button
+              type="button"
+              onClick={() => onInspectParagraphUli?.(para)}
+              className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/25 inline-flex items-center gap-1 hover:opacity-85 cursor-pointer"
+            >
+              <AlertTriangle className="w-3 h-3" />
+              词义歧义提示
+            </button>
+          )}
+          {uli.usir.arabicMorphology.length > 0 && onInspectParagraphUli && (
+            <button
+              type="button"
+              onClick={() => onInspectParagraphUli(para)}
+              className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--nh-signal-soft)] text-[var(--nh-signal)] border border-[var(--nh-signal-border)] inline-flex items-center gap-1 hover:opacity-85 cursor-pointer"
+            >
+              <Cpu className="w-3 h-3" />
+              词根与形态解剖 ({uli.usir.arabicMorphology.length})
+            </button>
+          )}
+        </div>
+
+        {hasMsaDiff && (
+          <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] px-3.5 py-2 flex flex-col gap-0.5">
+            <span className="text-[10px] font-semibold tracking-wide text-emerald-700 dark:text-emerald-300">
+              标准阿拉伯语对照 (MSA)
+            </span>
+            <p
+              dir="rtl"
+              className="font-[Amiri,Noto_Naskh_Arabic,serif] text-[16.5px] leading-[1.85] text-[var(--nh-ink)] text-right"
+            >
+              {uli.msaContrastive.msaNormalizedText}
+            </p>
+          </div>
         )}
-      </>
+      </div>
     );
   };
 
-  const isArabicOptimal =
-    layout === 'stacked_arabic' ||
-    isRtlCode(sourceLang) ||
-    isRtlCode(targetLang);
+  const orbScale = isRecording ? 1 + Math.min(0.28, audioLevel * 1.4) : 1;
 
   return (
     <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-[var(--nh-canvas)] overflow-hidden">
-      {/* Classroom / Meeting Compact Context Strip (only in classroom mode) */}
+      {/* Slim Classroom Context Strip (only in classroom/meeting mode) */}
       {coreMode === 'classroom' && (
-        <div className="px-4 sm:px-6 py-2 border-b border-[var(--nh-border)] bg-[var(--nh-surface)] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <div className="inline-flex items-center p-0.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] shrink-0">
+        <div className="px-4 sm:px-6 py-2 border-b border-[var(--nh-border)] bg-[var(--nh-surface)]/90 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1 max-w-2xl">
+            <div className="inline-flex items-center p-0.5 rounded-full border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] shrink-0">
               <button
                 type="button"
                 onClick={() => onChangeClassroomSubMode('classroom')}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                   classroomSubMode === 'classroom'
                     ? 'bg-[var(--nh-surface)] text-[var(--nh-ink)] shadow-xs'
                     : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
@@ -311,7 +434,7 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
               <button
                 type="button"
                 onClick={() => onChangeClassroomSubMode('meeting')}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                   classroomSubMode === 'meeting'
                     ? 'bg-[var(--nh-surface)] text-[var(--nh-ink)] shadow-xs'
                     : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
@@ -327,16 +450,14 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
               onChange={(e) => onChangeTopicHint(e.target.value)}
               placeholder={
                 classroomSubMode === 'classroom'
-                  ? '输入课程主题（帮助 AI 精准对齐专业术语与典籍溯源）…'
-                  : '输入会议议题（帮助 AI 提炼决议与责任人）…'
+                  ? '课程主题（如：约旦大学阿语形态学 · 自动对齐术语与词根）'
+                  : '会议议题（自动提炼结论与行动项）'
               }
-              className="flex-1 min-w-[160px] max-w-md px-3 py-1.5 text-xs rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:border-[var(--nh-signal)] focus:bg-[var(--nh-surface)] outline-none"
+              className="flex-1 min-w-[140px] px-3.5 py-1.5 text-xs rounded-full border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:border-[var(--nh-signal)] focus:bg-[var(--nh-surface)] outline-none"
             />
           </div>
 
-          {/* Active Speaker Role Switch */}
           <div className="flex items-center gap-1 text-xs shrink-0">
-            <span className="text-[var(--nh-ink-subtle)] mr-1">当前发言</span>
             {(classroomSubMode === 'classroom'
               ? ([
                   { key: 'teacher' as SpeakerRoleKey, label: '主讲老师' },
@@ -351,7 +472,7 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
                 key={role.key}
                 type="button"
                 onClick={() => onSelectActiveRole(role.key)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                   activeSpeakerRole === role.key
                     ? 'bg-[var(--nh-signal)] text-white'
                     : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
@@ -364,185 +485,208 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
         </div>
       )}
 
-      {/* Dual-Track Column Masthead (Strictly clean editorial rail header) */}
-      {layout === 'side_by_side' ? (
-        <div className="hidden md:grid grid-cols-2 border-b border-[var(--nh-border)] bg-[var(--nh-surface)]/80 text-[11px] font-medium text-[var(--nh-ink-subtle)] shrink-0">
-          <div className="px-6 lg:px-8 py-2 flex items-center justify-between border-r border-[var(--nh-border)]">
-            <span>连续原文轨 · {findLangLabel(sourceLang)}</span>
-            <span className="tabular-nums">{paragraphs.length} 逻辑段</span>
-          </div>
-          <div className="px-6 lg:px-8 py-2 flex items-center justify-between">
-            <span className="text-[var(--nh-ink-muted)]">连续译文正稿 · {findLangLabel(targetLang)}</span>
-            <span className="tabular-nums">原地语义定稿 · 自动挂载角标</span>
-          </div>
-        </div>
-      ) : (
-        <div className="px-5 sm:px-8 py-2 border-b border-[var(--nh-border)] bg-[var(--nh-surface)]/80 text-[11px] font-medium text-[var(--nh-ink-subtle)] flex items-center justify-between shrink-0">
-          <span>
-            上下双轨连续正稿（RTL 阿拉伯语优化）· {findLangLabel(sourceLang)} → {findLangLabel(targetLang)}
-          </span>
-          <span className="tabular-nums">{paragraphs.length} 逻辑段</span>
-        </div>
-      )}
-
-      {/* Live Status / Error Strip (stays visible even after paragraphs exist) */}
+      {/* Subtle Live Banner (only when statusMessage is active during existing session) */}
       {statusMessage && paragraphs.length > 0 && (
-        <div className="px-5 sm:px-8 py-1.5 border-b border-[var(--nh-border)]/70 bg-[var(--nh-signal-soft)] text-[11.5px] text-[var(--nh-signal)] shrink-0 truncate">
+        <div className="px-4 sm:px-8 py-1.5 border-b border-[var(--nh-border)]/70 bg-[var(--nh-signal-soft)] text-[11.5px] text-[var(--nh-signal)] shrink-0 text-center truncate">
           {statusMessage}
         </div>
       )}
 
-      {/* Continuous Scrollable Manuscript Canvas (ZERO Chat Bubbles) */}
+      {/* Main Scrollable Editorial Translation Canvas */}
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
         className="flex-1 min-h-0 overflow-y-auto select-text"
       >
         {paragraphs.length === 0 ? (
-          <div className="h-full min-h-[320px] flex flex-col items-center justify-center text-center px-6 py-16">
-            <div className="max-w-lg space-y-3.5">
-              <div className="text-[11px] font-semibold tracking-[0.14em] uppercase text-[var(--nh-signal)]">
-                CONTINUOUS SEMANTIC MANUSCRIPT · 无气泡连续双轨舞台
-              </div>
-              <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-[var(--nh-ink)] leading-snug text-balance">
-                {coreMode === 'classroom'
-                  ? '听课记重点，实时成稿与溯源'
-                  : '开口即流畅成篇，告别碎片气泡'}
-              </h1>
-              <p className="text-sm text-[var(--nh-ink-muted)] leading-relaxed">
-                系统按语义完整度自动缝合连续语句，说话中浅灰预流、语义闭合原地定稿。
-                后台同步提炼结构化笔记、可回溯知识导图，并静默查证典籍与文献出处。
-              </p>
-              {statusMessage && (
-                <p className="text-xs font-medium text-[var(--nh-signal)] pt-1">{statusMessage}</p>
-              )}
-              {!isRecording && (
-                <p className="text-xs text-[var(--nh-ink-subtle)] pt-2">
-                  点击下方「{coreMode === 'classroom' ? '开始听课' : '开始同传'}」或展开右侧键盘输入句子即可立即体验
+          /* ==================== CLEAN, CALM, SPACIOUS HERO CANVAS ==================== */
+          <div className="min-h-full flex flex-col items-center justify-center px-4 sm:px-8 py-10 sm:py-14">
+            <div className="w-full max-w-2xl flex flex-col items-center text-center space-y-6">
+              {/* Interactive Listening Halo Orb */}
+              <button
+                type="button"
+                onClick={onStartRecording}
+                aria-label={isRecording ? '正在实时收音' : '点击开始实时同传'}
+                className="relative group w-20 h-20 rounded-full flex items-center justify-center cursor-pointer focus:outline-none"
+              >
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-full bg-[var(--nh-signal)]/12 transition-transform duration-200 group-hover:scale-110"
+                  style={{ transform: `scale(${orbScale})` }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-2 rounded-full bg-[var(--nh-signal)]/16"
+                />
+                <span className="relative w-12 h-12 rounded-full bg-[var(--nh-signal)] text-white shadow-[0_8px_24px_rgba(0,113,227,0.32)] flex items-center justify-center transition-transform group-hover:scale-105 group-active:scale-95">
+                  <Mic className="w-5 h-5" />
+                </span>
+              </button>
+
+              {/* Calm Editorial Title */}
+              <div className="space-y-2">
+                <h1 className="text-[26px] sm:text-[32px] font-semibold tracking-tight text-[var(--nh-ink)] leading-tight">
+                  {coreMode === 'classroom' ? '课堂同传 · 实时成稿' : '开口即译，边听边懂'}
+                </h1>
+                <p className="text-sm text-[var(--nh-ink-muted)] max-w-lg mx-auto leading-relaxed">
+                  ONE-ULI 语言智能内核实时驱动 · 约旦/黎凡特口语自动对照标准阿语（MSA）、词根语义解析与低闪烁稳定字幕
                 </p>
+              </div>
+
+              {/* Clean Language & Arabic Dialect Inline Controls */}
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {onChangeSourceLang && onChangeTargetLang && (
+                  <div className="inline-flex items-center gap-1 p-1 rounded-full border border-[var(--nh-border)] bg-[var(--nh-surface)] shadow-xs">
+                    <select
+                      aria-label="源语言"
+                      value={sourceLang}
+                      onChange={(e) => onChangeSourceLang(e.target.value)}
+                      className="h-8 pl-3 pr-2 rounded-full bg-transparent text-xs font-medium text-[var(--nh-ink)] outline-none cursor-pointer"
+                    >
+                      {GLOBAL_LANGUAGES.map((l) => (
+                        <option key={l.code} value={l.code}>
+                          {l.zh}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={onSwapLanguages}
+                      aria-label="互换语言"
+                      className="w-7 h-7 rounded-full hover:bg-[var(--nh-surface-muted)] inline-flex items-center justify-center text-[var(--nh-ink-muted)] cursor-pointer"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                    </button>
+                    <select
+                      aria-label="目标语言"
+                      value={targetLang}
+                      onChange={(e) => onChangeTargetLang(e.target.value)}
+                      className="h-8 pl-2 pr-3 rounded-full bg-transparent text-xs font-medium text-[var(--nh-ink)] outline-none cursor-pointer"
+                    >
+                      {TARGET_LANGUAGES.map((l) => (
+                        <option key={l.code} value={l.code}>
+                          {l.zh}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {onChangeArabicDialect && (
+                  <div className="inline-flex items-center gap-0.5 p-1 rounded-full border border-[var(--nh-border)] bg-[var(--nh-surface)] shadow-xs">
+                    {(
+                      [
+                        { id: 'jordanian', label: '约旦口语' },
+                        { id: 'levantine', label: '黎凡特' },
+                        { id: 'msa', label: '标准阿语' },
+                      ] as const
+                    ).map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => onChangeArabicDialect(d.id)}
+                        className={`h-7 px-2.5 rounded-full text-[11.5px] font-medium transition-colors cursor-pointer ${
+                          arabicDialect === d.id
+                            ? 'bg-[var(--nh-signal-soft)] text-[var(--nh-signal)] font-semibold'
+                            : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
+                        }`}
+                      >
+                        {d.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {onToggleMsaParallel && (
+                  <button
+                    type="button"
+                    onClick={onToggleMsaParallel}
+                    className={`h-9 px-3 rounded-full border text-[11.5px] font-medium transition-colors cursor-pointer ${
+                      showMsaParallel
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                        : 'border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink-muted)]'
+                    }`}
+                  >
+                    MSA 对照 {showMsaParallel ? '开' : '关'}
+                  </button>
+                )}
+              </div>
+
+              {/* Clean Direct Type/Paste Bar right on the Stage */}
+              {onQuickTranslateText && (
+                <form
+                  onSubmit={handleHeroSubmit}
+                  className="w-full max-w-xl rounded-2xl border border-[var(--nh-border-strong)] bg-[var(--nh-surface)] shadow-[0_6px_24px_rgba(0,0,0,0.04)] p-1.5 flex items-center gap-2 focus-within:border-[var(--nh-signal)] transition-colors"
+                >
+                  <input
+                    type="text"
+                    value={heroInput}
+                    onChange={(e) => setHeroInput(e.target.value)}
+                    dir={hasArabicScript(heroInput) ? 'rtl' : 'ltr'}
+                    placeholder="直接输入或粘贴任意中/阿/英句子，立即体验实时语义翻译与阿语词根对照…"
+                    className="flex-1 min-w-0 bg-transparent px-3.5 py-2 text-sm text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={textBusy || !heroInput.trim()}
+                    className="h-9 px-4 rounded-xl bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 transition-colors"
+                  >
+                    {textBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                    <span>翻译</span>
+                  </button>
+                </form>
+              )}
+
+              {/* Subtle 1-Click Showcase Chips */}
+              {onQuickTranslateText && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <span className="text-[11px] text-[var(--nh-ink-subtle)]">快速体验：</span>
+                  {HERO_SAMPLES.map((s) => (
+                    <button
+                      key={s.label}
+                      type="button"
+                      disabled={textBusy}
+                      onClick={() => void onQuickTranslateText(s.text)}
+                      className="px-3 py-1 rounded-full text-xs text-[var(--nh-ink-muted)] bg-[var(--nh-surface)] border border-[var(--nh-border)] hover:border-[var(--nh-signal-border)] hover:text-[var(--nh-signal)] transition-colors cursor-pointer disabled:opacity-45"
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {statusMessage && (
+                <p className="text-xs font-medium text-[var(--nh-signal)]">{statusMessage}</p>
               )}
             </div>
           </div>
-        ) : layout === 'side_by_side' ? (
-          /* Layout A: Continuous Left / Right Two-Column Editorial Manuscript */
-          <div className="min-h-full divide-y divide-[var(--nh-border)]/70">
-            {paragraphs.map((para) => {
-              const isHighlighted = highlightedParagraphId === para.id;
-              const srcRtl = isRtlCode(para.sourceLanguage) || hasArabicScript(para.sourceText || para.draftSourceTail || '');
-              const tgtRtl = isRtlCode(para.targetLanguage) || hasArabicScript(para.translatedText || para.draftTranslatedTail || '');
-
-              return (
-                <article
-                  key={para.id}
-                  ref={(el) => {
-                    if (el) paraRefs.current.set(para.id, el);
-                    else paraRefs.current.delete(para.id);
-                  }}
-                  className={`group grid grid-cols-1 md:grid-cols-2 transition-colors duration-300 ${
-                    isHighlighted ? 'bg-[var(--nh-signal-soft)]' : 'hover:bg-[var(--nh-surface)]/55'
-                  }`}
-                >
-                  {/* Left Track: Continuous Source Prose */}
-                  <div className="px-5 sm:px-8 py-5 md:border-r md:border-[var(--nh-border)]">
-                    <div className="flex items-center justify-between gap-2 mb-2 text-[11px] text-[var(--nh-ink-subtle)]">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono tabular-nums">{formatMmSs(para.startMs)}</span>
-                        <span aria-hidden="true">·</span>
-                        {coreMode === 'classroom' && onToggleParagraphRole ? (
-                          <button
-                            type="button"
-                            onClick={() => onToggleParagraphRole(para)}
-                            title="点击切换发言角色"
-                            className="font-medium text-[var(--nh-ink-muted)] hover:text-[var(--nh-signal)] transition-colors cursor-pointer"
-                          >
-                            {para.speakerLabel}
-                          </button>
-                        ) : (
-                          <span className="font-medium text-[var(--nh-ink-muted)]">{para.speakerLabel}</span>
-                        )}
-                        {para.bookmarkKind === 'highlight' && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-[var(--nh-signal)] font-medium">重点</span>
-                          </>
-                        )}
-                      </div>
-                      <span className="md:hidden text-[10px]">{findLangLabel(para.sourceLanguage)}</span>
-                    </div>
-
-                    <p
-                      dir={srcRtl ? 'rtl' : 'ltr'}
-                      className={`text-[15px] sm:text-[16px] leading-[1.85] text-[var(--nh-ink-muted)] whitespace-pre-wrap break-words ${
-                        srcRtl ? 'font-serif text-[18px] leading-[2.05] text-right' : ''
-                      }`}
-                    >
-                      {renderSourceContent(para)}
-                    </p>
-                  </div>
-
-                  {/* Right Track: Continuous Finalized Bilingual Prose with Inline Superscript Citations */}
-                  <div className="px-5 sm:px-8 py-5 pt-2 md:pt-5 relative">
-                    <div className="flex items-center justify-between gap-2 mb-2 text-[11px] text-[var(--nh-ink-subtle)]">
-                      <span className="md:hidden text-[10px] text-[var(--nh-signal)]">
-                        {findLangLabel(para.targetLanguage)}
-                      </span>
-                      <span className="hidden md:inline text-[11px] text-[var(--nh-ink-subtle)]">
-                        {para.isLiveStreaming ? '正在语义缝合…' : '已原地定稿'}
-                      </span>
-
-                      {!para.isLiveStreaming && (
-                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                          <button
-                            type="button"
-                            onClick={() => onBookmarkParagraph(para, 'highlight')}
-                            aria-label="标记重点段落"
-                            title="标记重点段落"
-                            className={`p-1 rounded hover:bg-[var(--nh-surface-muted)] cursor-pointer ${
-                              para.bookmarkKind === 'highlight'
-                                ? 'text-[var(--nh-signal)]'
-                                : 'text-[var(--nh-ink-subtle)] hover:text-[var(--nh-ink)]'
-                            }`}
-                          >
-                            <Star className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onCaptureVocab(para)}
-                            aria-label="收入语言中心词库"
-                            title="收入语言中心词库"
-                            className="p-1 rounded text-[var(--nh-ink-subtle)] hover:text-[var(--nh-signal)] hover:bg-[var(--nh-surface-muted)] cursor-pointer"
-                          >
-                            <BookmarkPlus className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onSpeakParagraph(para)}
-                            aria-label="朗读本段译文"
-                            title="朗读本段译文"
-                            className="p-1 rounded text-[var(--nh-ink-subtle)] hover:text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer"
-                          >
-                            <Volume2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <p
-                      dir={tgtRtl ? 'rtl' : 'ltr'}
-                      className={`text-[17px] sm:text-[18.5px] font-medium leading-[1.82] tracking-[-0.005em] text-[var(--nh-ink)] whitespace-pre-wrap break-words ${
-                        tgtRtl ? 'font-serif text-[20px] leading-[2.05] text-right' : ''
-                      }`}
-                    >
-                      {renderTranslatedContent(para)}
-                    </p>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
         ) : (
-          /* Layout B: Arabic-Optimized Top/Bottom Continuous Dual-Track Manuscript */
-          <div className="max-w-4xl mx-auto px-5 sm:px-10 py-6 divide-y divide-[var(--nh-border)]/70">
+          /* ==================== CLEAN, SPACIOUS LIVE TRANSLATION STREAM ==================== */
+          <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-5 pb-28 space-y-3.5">
+            {/* Compact Non-Wrapping Info Strip */}
+            <div className="flex items-center justify-between gap-2 px-1 text-[11.5px] text-[var(--nh-ink-subtle)]">
+              <div className="flex items-center gap-2 min-w-0 truncate">
+                <span className="font-medium text-[var(--nh-ink-muted)] truncate">
+                  {findLangLabel(sourceLang)} → {findLangLabel(targetLang)}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums shrink-0">{paragraphs.length} 段</span>
+              </div>
+              {onToggleMsaParallel && (
+                <button
+                  type="button"
+                  onClick={onToggleMsaParallel}
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer shrink-0 ${
+                    showMsaParallel
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                      : 'border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink-muted)]'
+                  }`}
+                >
+                  阿语 MSA 对照 {showMsaParallel ? '已开' : '已关'}
+                </button>
+              )}
+            </div>
+
             {paragraphs.map((para) => {
               const isHighlighted = highlightedParagraphId === para.id;
               const srcRtl = isRtlCode(para.sourceLanguage) || hasArabicScript(para.sourceText || para.draftSourceTail || '');
@@ -555,99 +699,136 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
                     if (el) paraRefs.current.set(para.id, el);
                     else paraRefs.current.delete(para.id);
                   }}
-                  className={`group py-6 first:pt-2 px-3 -mx-3 rounded-xl transition-colors duration-300 ${
-                    isHighlighted ? 'bg-[var(--nh-signal-soft)]' : ''
+                  className={`group rounded-2xl border transition-all duration-200 ${
+                    isHighlighted
+                      ? 'border-[var(--nh-signal)] bg-[var(--nh-signal-soft)] shadow-sm'
+                      : para.isLiveStreaming
+                        ? 'border-[var(--nh-signal-border)] bg-[var(--nh-surface)] shadow-xs'
+                        : 'border-[var(--nh-border)] bg-[var(--nh-surface)] hover:border-[var(--nh-border-strong)]'
                   }`}
                 >
-                  {/* Quiet Inline Paragraph Header */}
-                  <div className="flex items-center justify-between gap-2 mb-2.5 text-[11px] text-[var(--nh-ink-subtle)]">
-                    <div className="flex items-center gap-2">
+                  {/* Clean Meta Header */}
+                  <div className="px-4 sm:px-6 pt-3.5 pb-2 flex items-center justify-between gap-2 text-[11px] text-[var(--nh-ink-subtle)]">
+                    <div className="flex items-center gap-2 min-w-0">
                       <span className="font-mono tabular-nums">{formatMmSs(para.startMs)}</span>
                       <span aria-hidden="true">·</span>
                       {coreMode === 'classroom' && onToggleParagraphRole ? (
                         <button
                           type="button"
                           onClick={() => onToggleParagraphRole(para)}
-                          className="font-medium text-[var(--nh-ink-muted)] hover:text-[var(--nh-signal)] cursor-pointer"
+                          className="font-medium text-[var(--nh-ink-muted)] hover:text-[var(--nh-signal)] cursor-pointer truncate"
                         >
                           {para.speakerLabel}
                         </button>
                       ) : (
-                        <span className="font-medium text-[var(--nh-ink-muted)]">{para.speakerLabel}</span>
+                        <span className="font-medium text-[var(--nh-ink-muted)] truncate">{para.speakerLabel}</span>
                       )}
-                      {para.bookmarkKind === 'highlight' && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-[var(--nh-signal)] font-medium inline-flex items-center gap-1">
-                            <Sparkles className="w-3 h-3" /> 重点
-                          </span>
-                        </>
-                      )}
-                      {para.isLiveStreaming && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-[var(--nh-signal)]">流式定稿中</span>
-                        </>
-                      )}
+                      {para.isLiveStreaming ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--nh-signal)] animate-pulse" />
+                          实时译出中
+                        </span>
+                      ) : para.bookmarkKind === 'highlight' ? (
+                        <span className="inline-flex items-center gap-1 text-[var(--nh-signal)] font-medium">
+                          <Sparkles className="w-3 h-3" /> 重点
+                        </span>
+                      ) : null}
                     </div>
 
                     {!para.isLiveStreaming && (
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-0.5 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity shrink-0">
+                        {onInspectParagraphUli && (
+                          <button
+                            type="button"
+                            onClick={() => onInspectParagraphUli(para)}
+                            title="查看 ONE-ULI 语义与词根解剖"
+                            className="px-2 py-1 rounded-lg text-[11px] font-medium text-[var(--nh-signal)] hover:bg-[var(--nh-signal-soft)] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Cpu className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">语义解剖</span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => onBookmarkParagraph(para, 'highlight')}
-                          aria-label="标记重点段落"
-                          className={`p-1 rounded hover:bg-[var(--nh-surface-muted)] cursor-pointer ${
-                            para.bookmarkKind === 'highlight' ? 'text-[var(--nh-signal)]' : 'text-[var(--nh-ink-subtle)]'
-                          }`}
+                          onClick={() => onSpeakParagraph(para)}
+                          aria-label="朗读译文"
+                          title="朗读译文"
+                          className="p-1.5 rounded-lg text-[var(--nh-ink-subtle)] hover:text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer"
                         >
-                          <Star className="w-3.5 h-3.5" />
+                          <Volume2 className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => onCaptureVocab(para)}
-                          aria-label="收入语言中心词库"
-                          className="p-1 rounded text-[var(--nh-ink-subtle)] hover:text-[var(--nh-signal)] hover:bg-[var(--nh-surface-muted)] cursor-pointer"
+                          aria-label="收藏生词"
+                          title="收入语言中心词库"
+                          className="p-1.5 rounded-lg text-[var(--nh-ink-subtle)] hover:text-[var(--nh-signal)] hover:bg-[var(--nh-surface-muted)] cursor-pointer"
                         >
                           <BookmarkPlus className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => onSpeakParagraph(para)}
-                          aria-label="朗读本段译文"
-                          className="p-1 rounded text-[var(--nh-ink-subtle)] hover:text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer"
+                          onClick={() => onBookmarkParagraph(para, 'highlight')}
+                          aria-label="标记重点"
+                          title="标记重点"
+                          className={`p-1.5 rounded-lg hover:bg-[var(--nh-surface-muted)] cursor-pointer ${
+                            para.bookmarkKind === 'highlight'
+                              ? 'text-[var(--nh-signal)]'
+                              : 'text-[var(--nh-ink-subtle)] hover:text-[var(--nh-ink)]'
+                          }`}
                         >
-                          <Volume2 className="w-3.5 h-3.5" />
+                          <Star className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     )}
                   </div>
 
-                  {/* Upper Track: Continuous Source */}
-                  <p
-                    dir={srcRtl ? 'rtl' : 'ltr'}
-                    className={`leading-[1.9] text-[var(--nh-ink-muted)] mb-3 whitespace-pre-wrap break-words ${
-                      srcRtl
-                        ? 'font-serif text-[21px] sm:text-[23px] leading-[2.1] text-right'
-                        : 'text-[15.5px] sm:text-[16.5px]'
-                    }`}
-                  >
-                    {renderSourceContent(para)}
-                  </p>
-
-                  {/* Lower Track: Continuous Translation with In-Place Finalization & Superscripts */}
-                  <p
-                    dir={tgtRtl ? 'rtl' : 'ltr'}
-                    className={`font-medium text-[var(--nh-ink)] whitespace-pre-wrap break-words ${
-                      tgtRtl
-                        ? 'font-serif text-[23px] sm:text-[26px] leading-[2.05] text-right'
-                        : isArabicOptimal
-                          ? 'text-[18.5px] sm:text-[20px] leading-[1.82]'
-                          : 'text-[18px] sm:text-[19.5px] leading-[1.82]'
-                    }`}
-                  >
-                    {renderTranslatedContent(para)}
-                  </p>
+                  {/* Editorial Content Body (Side-by-Side or Stacked Arabic-First) */}
+                  {layout === 'side_by_side' ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 md:divide-x divide-[var(--nh-border)]/70 px-4 sm:px-6 pb-4">
+                      <div className="md:pr-6 pb-3 md:pb-0">
+                        <p
+                          dir={srcRtl ? 'rtl' : 'ltr'}
+                          className={`text-[15px] leading-[1.85] text-[var(--nh-ink-muted)] whitespace-pre-wrap break-words ${
+                            srcRtl ? 'font-[Amiri,Noto_Naskh_Arabic,serif] text-[19px] leading-[2.05] text-right' : ''
+                          }`}
+                        >
+                          {renderSourceContent(para)}
+                        </p>
+                        {renderUliBadgesAndMsa(para)}
+                      </div>
+                      <div className="md:pl-6 pt-3 md:pt-0 border-t md:border-t-0 border-[var(--nh-border)]/60">
+                        <p
+                          dir={tgtRtl ? 'rtl' : 'ltr'}
+                          className={`text-[17.5px] sm:text-[19px] font-medium leading-[1.8] tracking-[-0.005em] text-[var(--nh-ink)] whitespace-pre-wrap break-words ${
+                            tgtRtl ? 'font-[Amiri,Noto_Naskh_Arabic,serif] text-[21px] leading-[2.05] text-right' : ''
+                          }`}
+                        >
+                          {renderTranslatedContent(para)}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="px-4 sm:px-6 pb-4 space-y-2.5">
+                      <p
+                        dir={srcRtl ? 'rtl' : 'ltr'}
+                        className={`text-[15.5px] leading-[1.88] text-[var(--nh-ink-muted)] whitespace-pre-wrap break-words ${
+                          srcRtl ? 'font-[Amiri,Noto_Naskh_Arabic,serif] text-[21px] leading-[2.08] text-right' : ''
+                        }`}
+                      >
+                        {renderSourceContent(para)}
+                      </p>
+                      {renderUliBadgesAndMsa(para)}
+                      <p
+                        dir={tgtRtl ? 'rtl' : 'ltr'}
+                        className={`pt-2 border-t border-[var(--nh-border)]/60 text-[18px] sm:text-[20px] font-medium leading-[1.82] text-[var(--nh-ink)] whitespace-pre-wrap break-words ${
+                          tgtRtl ? 'font-[Amiri,Noto_Naskh_Arabic,serif] text-[22px] leading-[2.05] text-right' : ''
+                        }`}
+                      >
+                        {renderTranslatedContent(para)}
+                      </p>
+                    </div>
+                  )}
                 </article>
               );
             })}

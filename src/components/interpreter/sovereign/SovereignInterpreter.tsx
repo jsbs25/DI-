@@ -73,6 +73,7 @@ import { ImmersiveInterpreterView } from './ImmersiveInterpreterView.tsx';
 import { CognitiveWorkspacePanel } from './CognitiveWorkspacePanel.tsx';
 import { SovereignDossierModal } from './SovereignDossierModal.tsx';
 import { OneUliStudio } from './OneUliStudio.tsx';
+import { uliApi, type UliAnalyzeArabicResponse } from '../../../services/uli/client.ts';
 
 export interface SovereignInterpreterProps {
   lang?: Language;
@@ -155,13 +156,15 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const [uliOpen, setUliOpen] = useState<boolean>(false);
   const [classroomSubMode, setClassroomSubMode] = useState<ClassroomSubMode>('classroom');
 
-  // View & Layout Modes
+  // View & Layout Modes (Right drawer collapsed by default for a calm, 100%-width translation stage)
   const [dualLayout, setDualLayout] = useState<DualTrackLayout>('side_by_side');
   const [immersiveOpen, setImmersiveOpen] = useState<boolean>(false);
-  const [cognitiveOpen, setCognitiveOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
-  );
-  const [cognitiveTab, setCognitiveTab] = useState<CognitiveTab>('document');
+  const [cognitiveOpen, setCognitiveOpen] = useState<boolean>(false);
+  const [cognitiveTab, setCognitiveTab] = useState<CognitiveTab>('uli');
+  const [showMsaParallel, setShowMsaParallel] = useState<boolean>(true);
+  const [uliAnalysisByParaId, setUliAnalysisByParaId] = useState<Record<string, UliAnalyzeArabicResponse>>({});
+  const [inspectedParaId, setInspectedParaId] = useState<string | null>(null);
+  const analyzedUliSignatureRef = useRef<Map<string, string>>(new Map());
 
   // Language State
   const [sourceLang, setSourceLang] = useState<string>('auto');
@@ -1332,9 +1335,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   };
 
   // Instant Text Input Translation (feeds directly into L1 -> L2 -> L3!)
-  const handleTranslateText = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = textDraft.trim();
+  const submitQuickText = async (rawText: string) => {
+    const text = rawText.trim();
     if (!text || textBusy) return;
     setTextBusy(true);
     try {
@@ -1415,6 +1417,11 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     } finally {
       setTextBusy(false);
     }
+  };
+
+  const handleTranslateText = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitQuickText(textDraft);
   };
 
   const handleToggleParagraphRole = (para: StitchedParagraph) => {
@@ -1555,31 +1562,99 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
 
   const micScale = isRecording && !isPaused ? 1 + Math.min(0.2, audioLevel * 1.05) : 1;
 
+  // Silent sub-15ms offline ONE-ULI Arabic USIR/Dialect/MSA enrichment for finalized Arabic paragraphs
+  useEffect(() => {
+    const candidates = finalizedParagraphs.slice(-12);
+    for (const para of candidates) {
+      const text = (para.sourceText || '').trim();
+      if (!text || !/[\u0600-\u06FF]/.test(text)) continue;
+      if (analyzedUliSignatureRef.current.get(para.id) === text) continue;
+      analyzedUliSignatureRef.current.set(para.id, text);
+      void uliApi
+        .analyzeArabic({
+          text,
+          sourceLanguage: para.sourceLanguage || 'auto',
+          dialectHint:
+            arabicDialect === 'jordanian'
+              ? 'ar-JO-urban'
+              : arabicDialect === 'levantine'
+                ? 'ar-LEV'
+                : 'ar-MSA',
+        })
+        .then((res) => {
+          setUliAnalysisByParaId((prev) => ({ ...prev, [para.id]: res }));
+        })
+        .catch(() => {});
+    }
+  }, [finalizedParagraphs, arabicDialect]);
+
+  const handleInspectParagraphUli = useCallback(
+    async (para: StitchedParagraph) => {
+      setInspectedParaId(para.id);
+      setCognitiveTab('uli');
+      setCognitiveOpen(true);
+      const text = (para.sourceText || '').trim();
+      if (text && !uliAnalysisByParaId[para.id]) {
+        try {
+          const res = await uliApi.analyzeArabic({ text, sourceLanguage: para.sourceLanguage || 'auto' });
+          setUliAnalysisByParaId((prev) => ({ ...prev, [para.id]: res }));
+        } catch {}
+      }
+    },
+    [uliAnalysisByParaId],
+  );
+
+  const inspectedPara = useMemo(() => {
+    if (inspectedParaId) {
+      const hit = finalizedParagraphs.find((p) => p.id === inspectedParaId);
+      if (hit) return hit;
+    }
+    return finalizedParagraphs[finalizedParagraphs.length - 1] || null;
+  }, [inspectedParaId, finalizedParagraphs]);
+
+  const inspectedUliAnalysis = inspectedPara ? uliAnalysisByParaId[inspectedPara.id] || null : null;
+  const drawerBadgeCount = cognitive.sections.length + citations.length;
+
   return (
-    <div className="h-full w-full flex flex-col overflow-hidden select-none bg-[var(--nh-canvas)] text-[var(--nh-ink)] transition-colors duration-200">
-      {/* Top Bar: Minimalist Apple Pure Light / Space-Black Header */}
-      <header className="h-14 px-3 sm:px-6 border-b border-[var(--nh-border)] bg-[var(--nh-surface)] flex items-center justify-between gap-2 sm:gap-4 shrink-0">
-        {/* Left: Back + Brand */}
+    <div className="h-full w-full flex flex-col overflow-hidden select-none bg-[var(--nh-canvas)] text-[var(--nh-ink)] transition-colors duration-200 relative">
+      {/* Ultra-Clean Single-Row Top Bar (Zero Vertical Chrome Clutter) */}
+      <header className="h-14 px-3 sm:px-6 border-b border-[var(--nh-border)]/80 bg-[var(--nh-surface)]/95 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-20">
+        {/* Left: Back + Brand + Quiet Live Status Dot */}
         <div className="flex items-center gap-2 shrink-0 min-w-0">
           {onNavigateHome && (
             <button
               type="button"
               onClick={onNavigateHome}
               aria-label="返回主页"
-              className="min-h-[36px] min-w-[36px] rounded-lg inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+              className="min-h-[34px] min-w-[34px] rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
           )}
-          <span className="text-[14px] font-semibold tracking-tight text-[var(--nh-ink)] whitespace-nowrap">
-            实时翻译中枢
-          </span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[14px] font-semibold tracking-tight text-[var(--nh-ink)] whitespace-nowrap">
+              同声传译
+            </span>
+            <button
+              type="button"
+              onClick={() => setUliOpen((v) => !v)}
+              title="ONE-ULI 自主语言智能内核"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-medium border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink-muted)] hover:border-[var(--nh-signal-border)] hover:text-[var(--nh-signal)] transition-colors cursor-pointer"
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isRecording && !isPaused ? 'bg-emerald-500 animate-pulse' : 'bg-[var(--nh-signal)]'
+                }`}
+              />
+              <span>{isRecording && !isPaused ? '实时同传中' : 'ONE-ULI'}</span>
+            </button>
+          </div>
         </div>
 
-        {/* Center: Core Modes (实时翻译 · 课堂·开会 · 语言智能 ULI) */}
+        {/* Center: Clean Floating Pill Mode Switcher */}
         <nav
           aria-label="核心工作模式"
-          className="flex items-center gap-1 p-1 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] max-w-full overflow-x-auto shrink min-w-0"
+          className="flex items-center gap-0.5 p-1 rounded-full border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] max-w-full overflow-x-auto shrink min-w-0"
         >
           {MODE_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -1592,9 +1667,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   setUliOpen(false);
                   handleSwitchMode(item.id);
                 }}
-                className={`min-h-[30px] px-2.5 sm:px-4 py-1 rounded-md text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`min-h-[30px] px-3 sm:px-4 py-1 rounded-full text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-[var(--nh-signal)] text-white font-semibold'
+                    ? 'bg-[var(--nh-signal)] text-white font-semibold shadow-xs'
                     : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
                 }`}
               >
@@ -1606,66 +1681,73 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           <button
             type="button"
             onClick={() => setUliOpen(true)}
-            className={`min-h-[30px] px-2.5 sm:px-4 py-1 rounded-md text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`min-h-[30px] px-3 sm:px-4 py-1 rounded-full text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
               uliOpen
-                ? 'bg-[var(--nh-signal)] text-white font-semibold'
+                ? 'bg-[var(--nh-signal)] text-white font-semibold shadow-xs'
                 : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
             }`}
           >
             <Cpu className="w-3.5 h-3.5 shrink-0" />
-            <span>语言智能<span className="hidden sm:inline"> ULI</span></span>
+            <span>语言实验室</span>
           </button>
         </nav>
 
-        {/* Right: Dual-Track Layout Toggle + Immersive Mode + Cognitive Drawer Toggle + Utilities */}
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setDualLayout((l) => (l === 'side_by_side' ? 'stacked_arabic' : 'side_by_side'))}
-            title={dualLayout === 'side_by_side' ? '切换为阿语优化上下双轨' : '切换为左右连续双栏'}
-            aria-label="切换双轨排布"
-            className="min-h-[34px] px-2.5 rounded-lg border border-[var(--nh-border)] hover:bg-[var(--nh-surface-muted)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)] text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            {dualLayout === 'side_by_side' ? (
-              <Columns2 className="w-3.5 h-3.5 text-[var(--nh-signal)]" />
-            ) : (
-              <Rows2 className="w-3.5 h-3.5 text-[var(--nh-signal)]" />
-            )}
-            <span className="hidden xl:inline">{dualLayout === 'side_by_side' ? '左右双栏' : '上下阿语轨'}</span>
-          </button>
+        {/* Right: Minimal Quiet Utilities */}
+        <div className="flex items-center gap-1 shrink-0">
+          {!uliOpen && (
+            <>
+              <button
+                type="button"
+                onClick={() => setDualLayout((l) => (l === 'side_by_side' ? 'stacked_arabic' : 'side_by_side'))}
+                title={dualLayout === 'side_by_side' ? '切换上下阿语优化排版' : '切换左右对照排版'}
+                aria-label="切换排版"
+                className="min-h-[34px] min-w-[34px] rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+              >
+                {dualLayout === 'side_by_side' ? (
+                  <Columns2 className="w-4 h-4" />
+                ) : (
+                  <Rows2 className="w-4 h-4 text-[var(--nh-signal)]" />
+                )}
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setImmersiveOpen(true)}
-            title="进入深空黑沉浸全屏模式"
-            aria-label="沉浸模式"
-            className="min-h-[34px] px-2.5 rounded-lg border border-[var(--nh-border)] hover:border-[var(--nh-signal-border)] hover:bg-[var(--nh-signal-soft)] text-[var(--nh-ink)] text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Maximize2 className="w-3.5 h-3.5 text-[var(--nh-signal)]" />
-            <span className="hidden md:inline">沉浸模式</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setCognitiveOpen((v) => !v)}
+                title={cognitiveOpen ? '收起语义与笔记抽屉' : '展开语义、词根、笔记与溯源'}
+                aria-label="切换语义与笔记抽屉"
+                className={`min-h-[34px] px-2.5 sm:px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                  cognitiveOpen
+                    ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                    : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)]'
+                }`}
+              >
+                {cognitiveOpen ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
+                <span className="hidden md:inline">语义与笔记</span>
+                {drawerBadgeCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-[var(--nh-signal)] text-white">
+                    {drawerBadgeCount}
+                  </span>
+                )}
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setCognitiveOpen((v) => !v)}
-            title={cognitiveOpen ? '折叠右侧三合一认知面板' : '展开右侧三合一认知面板'}
-            aria-label="切换认知面板"
-            className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-              cognitiveOpen
-                ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
-                : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
-            }`}
-          >
-            {cognitiveOpen ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
-            <span className="hidden lg:inline">认知引擎</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setImmersiveOpen(true)}
+                title="深空黑沉浸模式"
+                aria-label="沉浸模式"
+                className="min-h-[34px] min-w-[34px] rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+              >
+                <Maximize2 className="w-4 h-4" />
+              </button>
+            </>
+          )}
 
           <button
             type="button"
             onClick={openHistoryDrawer}
             aria-label="历史归档"
             title="历史归档"
-            className="min-h-[34px] min-w-[34px] rounded-lg inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+            className="min-h-[34px] min-w-[34px] rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
           >
             <History className="w-4 h-4" />
           </button>
@@ -1673,15 +1755,16 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            aria-label="引擎与语音偏好"
-            title="引擎与语音偏好"
-            className="min-h-[34px] min-w-[34px] rounded-lg inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+            aria-label="设置"
+            title="声学与语言偏好设置"
+            className="min-h-[34px] min-w-[34px] rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
         </div>
       </header>
 
+      {/* Main Content Area: Full-Width Spacious Stage OR Full ONE-ULI Studio */}
       {uliOpen ? (
         <OneUliStudio
           sessionId={sessionId}
@@ -1694,40 +1777,50 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           onAddGlossaryTerm={handleAddGlossaryTerm}
         />
       ) : (
-        <>
-          {/* L1–L4 Transparent Central Flow Conduit Hub */}
-          <PipelineConduitHub
-            telemetry={pipelineTelemetry}
-            isLiveActive={isRecording && !isPaused}
-            onSelectStage={handleSelectPipelineStage}
+        <div className="flex-1 min-h-0 flex overflow-hidden relative">
+          <ContinuousDualTrackStage
+            coreMode={coreMode}
+            classroomSubMode={classroomSubMode}
+            onChangeClassroomSubMode={setClassroomSubMode}
+            topicHint={topicHint}
+            onChangeTopicHint={setTopicHint}
+            activeSpeakerRole={activeSpeakerRole}
+            onSelectActiveRole={setActiveSpeakerRole}
+            paragraphs={stitchedParagraphs}
+            layout={dualLayout}
+            sourceLang={sourceLang}
+            targetLang={targetLang}
+            onChangeSourceLang={setSourceLang}
+            onChangeTargetLang={setTargetLang}
+            onSwapLanguages={handleSwapLanguages}
+            arabicDialect={arabicDialect}
+            onChangeArabicDialect={setArabicDialect}
+            showMsaParallel={showMsaParallel}
+            onToggleMsaParallel={() => setShowMsaParallel((v) => !v)}
+            uliAnalysisByParaId={uliAnalysisByParaId}
+            onInspectParagraphUli={(para) => void handleInspectParagraphUli(para)}
+            onQuickTranslateText={submitQuickText}
+            onStartRecording={() => void handleStartSession()}
+            textBusy={textBusy}
+            audioLevel={audioLevel}
+            citations={citations}
+            highlightedParagraphId={highlightedParagraphId}
+            statusMessage={statusMessage}
+            isRecording={isRecording}
+            onSelectCitation={handleSelectCitation}
+            onSpeakParagraph={handleSpeakParagraph}
+            onCaptureVocab={handleCaptureVocab}
+            onBookmarkParagraph={handleBookmarkParagraph}
+            onToggleParagraphRole={coreMode === 'classroom' ? handleToggleParagraphRole : undefined}
           />
 
-          {/* Main Split Body: Continuous Bubble-Free Dual-Track Stage + Collapsible Right 3-in-1 Cognitive Panel */}
-          <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-            <ContinuousDualTrackStage
-              coreMode={coreMode}
-              classroomSubMode={classroomSubMode}
-              onChangeClassroomSubMode={setClassroomSubMode}
-              topicHint={topicHint}
-              onChangeTopicHint={setTopicHint}
-              activeSpeakerRole={activeSpeakerRole}
-              onSelectActiveRole={setActiveSpeakerRole}
-              paragraphs={stitchedParagraphs}
-              layout={dualLayout}
-              sourceLang={sourceLang}
-              targetLang={targetLang}
-              citations={citations}
-              highlightedParagraphId={highlightedParagraphId}
-              statusMessage={statusMessage}
-              isRecording={isRecording}
-              onSelectCitation={handleSelectCitation}
-              onSpeakParagraph={handleSpeakParagraph}
-              onCaptureVocab={handleCaptureVocab}
-              onBookmarkParagraph={handleBookmarkParagraph}
-              onToggleParagraphRole={coreMode === 'classroom' ? handleToggleParagraphRole : undefined}
-            />
-
-            {cognitiveOpen && (
+          {/* On-Demand Right Drawer (Docked cleanly on LG desktop, slide-over backdrop on smaller screens) */}
+          {cognitiveOpen && (
+            <div className="fixed inset-0 z-30 lg:static lg:inset-auto flex justify-end bg-black/25 lg:bg-transparent">
+              <div
+                className="flex-1 lg:hidden"
+                onClick={() => setCognitiveOpen(false)}
+              />
               <CognitiveWorkspacePanel
                 activeTab={cognitiveTab}
                 onChangeTab={setCognitiveTab}
@@ -1748,192 +1841,203 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 }}
                 onAddGlossaryTerm={handleAddGlossaryTerm}
                 onOpenPdfStudio={() => setDossierOpen(true)}
+                inspectedUliAnalysis={inspectedUliAnalysis}
+                inspectedSourceText={inspectedPara?.sourceText}
+                onOpenFullUliStudio={() => {
+                  setCognitiveOpen(false);
+                  setUliOpen(true);
+                }}
+                onClose={() => setCognitiveOpen(false)}
               />
-            )}
-          </div>
-        </>
-      )}
-
-      {/* Optional Instant Text Input Strip */}
-      {textOpen && (
-        <form
-          onSubmit={handleTranslateText}
-          className="px-4 sm:px-6 py-2.5 border-t border-[var(--nh-border)] bg-[var(--nh-surface)] flex items-center gap-2 shrink-0"
-        >
-          <input
-            type="text"
-            value={textDraft}
-            onChange={(e) => setTextDraft(e.target.value)}
-            placeholder="输入任意语言句子（如中/英/阿学术论述或引用），自动缝入连续双轨并触发三路认知与溯源…"
-            className="flex-1 min-w-0 px-3.5 py-2 text-sm rounded-lg border border-[var(--nh-border-strong)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:border-[var(--nh-signal)] focus:bg-[var(--nh-surface)] outline-none"
-          />
-          <button
-            type="submit"
-            disabled={textBusy || !textDraft.trim()}
-            className="min-h-[38px] px-4 rounded-lg bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0 cursor-pointer transition-colors"
-          >
-            {textBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            速译入稿
-          </button>
-        </form>
-      )}
-
-      {/* Ergonomic Bottom Acoustic & Language Dock */}
-      <footer className="px-3 sm:px-6 py-2.5 border-t border-[var(--nh-border)] bg-[var(--nh-surface)] shrink-0">
-        <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2 sm:gap-4">
-          {/* Left: Global Language Pair */}
-          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
-            <select
-              aria-label="源语言"
-              value={sourceLang}
-              onChange={(e) => setSourceLang(e.target.value)}
-              className="min-h-[36px] max-w-[122px] sm:max-w-[160px] px-2.5 py-1.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] text-xs font-medium outline-none focus:border-[var(--nh-signal)] truncate"
-            >
-              {GLOBAL_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.zh}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              onClick={handleSwapLanguages}
-              aria-label="互换语言方向"
-              className="min-h-[36px] min-w-[32px] rounded-lg inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
-            >
-              <ArrowLeftRight className="w-3.5 h-3.5" />
-            </button>
-
-            <select
-              aria-label="目标输出语言"
-              value={targetLang}
-              onChange={(e) => setTargetLang(e.target.value)}
-              className="min-h-[36px] max-w-[100px] sm:max-w-[136px] px-2.5 py-1.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] text-xs font-medium outline-none focus:border-[var(--nh-signal)] truncate"
-            >
-              {TARGET_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.zh}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Center: Acoustic Capture Primary Control */}
-          <div className="flex items-center gap-2 shrink-0">
-            {isRecording && (
-              <button
-                type="button"
-                onClick={handleTogglePause}
-                aria-label={isPaused ? '继续拾音' : '暂停拾音'}
-                className="min-h-[40px] min-w-[40px] rounded-lg border border-[var(--nh-border-strong)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] hover:border-[var(--nh-signal-border)] inline-flex items-center justify-center transition-colors cursor-pointer"
-              >
-                {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-              </button>
-            )}
-
-            <div className="relative flex items-center justify-center">
-              {isRecording && !isPaused && (
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-0 rounded-xl bg-[var(--nh-signal)]/20 transition-transform duration-150 pointer-events-none"
-                  style={{ transform: `scale(${micScale})` }}
-                />
-              )}
-              <button
-                type="button"
-                onClick={handleStartSession}
-                aria-label={isRecording ? '停止同声传译' : '开始同声传译'}
-                className={`relative min-h-[42px] px-5 sm:px-6 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors active:scale-[0.98] whitespace-nowrap cursor-pointer ${
-                  isRecording
-                    ? 'bg-[var(--nh-ink)] text-[var(--nh-surface)]'
-                    : 'bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white'
-                }`}
-              >
-                {engineStatus === 'connecting' ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : isRecording ? (
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                ) : (
-                  <Mic className="w-4 h-4" />
-                )}
-                <span className={isRecording ? 'font-mono tabular-nums' : undefined}>
-                  {engineStatus === 'connecting'
-                    ? '唤醒中…'
-                    : isRecording
-                      ? `结束 · ${formatMmSs(elapsedSec * 1000)}`
-                      : coreMode === 'classroom'
-                        ? '开始听课'
-                        : '开始同传'}
-                </span>
-              </button>
             </div>
-          </div>
+          )}
+        </div>
+      )}
 
-          {/* Right: Simultaneous Voice + Earbud + Keyboard + PDF Shortcut */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setAutoSpeak((v) => !v)}
-              aria-label={autoSpeak ? '关闭同声播报' : '开启同声播报'}
-              title={autoSpeak ? '同声语音播报已开启' : '当前静默字幕模式'}
-              className={`min-h-[36px] min-w-[36px] px-2.5 rounded-lg border inline-flex items-center justify-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                autoSpeak
-                  ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
-                  : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
-              }`}
-            >
-              {autoSpeak ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-              <span className="hidden md:inline">{autoSpeak ? '播报' : '静默'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = !earbudMode;
-                setEarbudMode(next);
-                if (next) setAutoSpeak(true);
-                oneToast(next ? '已开启耳机同传输出模式' : '已切换为扬声器模式');
-              }}
-              aria-label="耳机输出模式"
-              title="耳机输出模式"
-              className={`min-h-[36px] min-w-[36px] rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                earbudMode
-                  ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-white'
-                  : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
-              }`}
-            >
-              <Headphones className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTextOpen((v) => !v)}
-              aria-label="展开文字速译输入"
-              title="文字速译入稿"
-              className={`min-h-[36px] min-w-[36px] rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                textOpen
-                  ? 'border-[var(--nh-signal)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
-                  : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
-              }`}
-            >
-              <Keyboard className="w-4 h-4" />
-            </button>
-
-            {stitchedParagraphs.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setDossierOpen(true)}
-                aria-label="编译出版级 PDF"
-                className="min-h-[36px] px-3 rounded-lg bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+      {/* Floating Pill Bottom Acoustic Dock */}
+      {(!uliOpen || isRecording) && (
+        <div className="pointer-events-none px-3 sm:px-6 pb-3 sm:pb-4 pt-1 shrink-0 z-20">
+          <div className="max-w-3xl mx-auto space-y-2 pointer-events-auto">
+            {textOpen && !uliOpen && (
+              <form
+                onSubmit={handleTranslateText}
+                className="rounded-2xl border border-[var(--nh-border-strong)] bg-[var(--nh-surface)]/95 backdrop-blur-md shadow-lg p-1.5 flex items-center gap-2"
               >
-                <FileText className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">出版级 PDF</span>
-              </button>
+                <input
+                  type="text"
+                  value={textDraft}
+                  onChange={(e) => setTextDraft(e.target.value)}
+                  placeholder="输入任意中/阿/英句子，立即译入双轨并触发词根与语义分析…"
+                  className="flex-1 min-w-0 bg-transparent px-3.5 py-2 text-sm text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={textBusy || !textDraft.trim()}
+                  className="min-h-[36px] px-4 rounded-xl bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0 cursor-pointer transition-colors"
+                >
+                  {textBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                  速译
+                </button>
+              </form>
             )}
+
+            <footer className="rounded-2xl border border-[var(--nh-border)] bg-[var(--nh-surface)]/95 backdrop-blur-md shadow-[0_8px_30px_rgba(0,0,0,0.06)] px-3 sm:px-4 py-2 flex items-center justify-between gap-2 sm:gap-3">
+              {/* Left: Compact Language Pair */}
+              <div className="flex items-center gap-1 min-w-0">
+                <select
+                  aria-label="源语言"
+                  value={sourceLang}
+                  onChange={(e) => setSourceLang(e.target.value)}
+                  className="min-h-[34px] max-w-[96px] sm:max-w-[132px] px-2 py-1 rounded-xl bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] text-xs font-medium outline-none truncate cursor-pointer"
+                >
+                  {GLOBAL_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.zh}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={handleSwapLanguages}
+                  aria-label="互换语言方向"
+                  className="min-h-[32px] min-w-[28px] rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                </button>
+
+                <select
+                  aria-label="目标输出语言"
+                  value={targetLang}
+                  onChange={(e) => setTargetLang(e.target.value)}
+                  className="min-h-[34px] max-w-[88px] sm:max-w-[116px] px-2 py-1 rounded-xl bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] text-xs font-medium outline-none truncate cursor-pointer"
+                >
+                  {TARGET_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.zh}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Center: Signature Floating Mic Control */}
+              <div className="flex items-center gap-2 shrink-0">
+                {isRecording && (
+                  <button
+                    type="button"
+                    onClick={handleTogglePause}
+                    aria-label={isPaused ? '继续拾音' : '暂停拾音'}
+                    className="min-h-[38px] min-w-[38px] rounded-full border border-[var(--nh-border-strong)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink)] hover:border-[var(--nh-signal-border)] inline-flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+                  </button>
+                )}
+
+                <div className="relative flex items-center justify-center">
+                  {isRecording && !isPaused && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-full bg-[var(--nh-signal)]/20 transition-transform duration-150 pointer-events-none"
+                      style={{ transform: `scale(${micScale})` }}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleStartSession}
+                    aria-label={isRecording ? '停止同声传译' : '开始同声传译'}
+                    className={`relative min-h-[40px] px-5 sm:px-6 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer shadow-sm ${
+                      isRecording
+                        ? 'bg-[var(--nh-ink)] text-[var(--nh-surface)]'
+                        : 'bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white'
+                    }`}
+                  >
+                    {engineStatus === 'connecting' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : isRecording ? (
+                      <Square className="w-3.5 h-3.5 fill-current" />
+                    ) : (
+                      <Mic className="w-4 h-4" />
+                    )}
+                    <span className={isRecording ? 'font-mono tabular-nums' : undefined}>
+                      {engineStatus === 'connecting'
+                        ? '唤醒中…'
+                        : isRecording
+                          ? `结束 · ${formatMmSs(elapsedSec * 1000)}`
+                          : coreMode === 'classroom'
+                            ? '开始听课'
+                            : '开始同传'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Right: Voice + Earbud + Keyboard + PDF */}
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAutoSpeak((v) => !v)}
+                  aria-label={autoSpeak ? '关闭同声播报' : '开启同声播报'}
+                  title={autoSpeak ? '同声语音播报已开启' : '当前静默字幕模式'}
+                  className={`min-h-[34px] min-w-[34px] sm:px-2.5 rounded-full border inline-flex items-center justify-center gap-1 text-xs font-medium transition-colors cursor-pointer ${
+                    autoSpeak
+                      ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                      : 'border-transparent text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
+                  }`}
+                >
+                  {autoSpeak ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                  <span className="hidden md:inline">{autoSpeak ? '播报' : '静默'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !earbudMode;
+                    setEarbudMode(next);
+                    if (next) setAutoSpeak(true);
+                    oneToast(next ? '已开启耳机同传输出模式' : '已切换为扬声器模式');
+                  }}
+                  aria-label="耳机输出模式"
+                  title="耳机输出模式"
+                  className={`min-h-[34px] min-w-[34px] rounded-full border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    earbudMode
+                      ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-white'
+                      : 'border-transparent text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
+                  }`}
+                >
+                  <Headphones className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTextOpen((v) => !v)}
+                  aria-label="文字速译输入"
+                  title="文字速译入稿"
+                  className={`min-h-[34px] min-w-[34px] rounded-full border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    textOpen
+                      ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                      : 'border-transparent text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
+                  }`}
+                >
+                  <Keyboard className="w-4 h-4" />
+                </button>
+
+                {stitchedParagraphs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDossierOpen(true)}
+                    aria-label="导出双语 PDF"
+                    title="导出双语 PDF"
+                    className="min-h-[34px] px-3 rounded-full bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">PDF</span>
+                  </button>
+                )}
+              </div>
+            </footer>
           </div>
         </div>
-      </footer>
+      )}
 
       {/* Fullscreen iPhone Space-Black Immersive Mode */}
       <ImmersiveInterpreterView

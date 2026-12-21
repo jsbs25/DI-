@@ -8,7 +8,7 @@ export type ClassroomSubMode = 'classroom' | 'meeting';
 export type SpeakerRoleKey = 'teacher' | 'student' | 'host' | 'participant' | 'self' | 'remote';
 export type DualTrackLayout = 'side_by_side' | 'stacked_arabic';
 export type InterpreterViewMode = 'stage' | 'immersive';
-export type CognitiveTab = 'document' | 'mindmap' | 'citations';
+export type CognitiveTab = 'document' | 'mindmap' | 'citations' | 'uli';
 
 export interface GlobalLanguageOption {
   code: string;
