@@ -14,13 +14,15 @@ export interface ConverterMemoryItem {
   summary: string;
 }
 
-export type ConverterIntent = 'draw' | 'research' | 'build' | 'writing' | 'direct';
-export type ConverterComplexity = 'fast' | 'deep';
+export type ConverterIntent = 'draw' | 'research' | 'build' | 'writing' | 'think' | 'direct';
+export type ConverterComplexity = 'fast' | 'standard' | 'deep';
 
 export interface ConverterPlan {
   intent: ConverterIntent;
   complexity: ConverterComplexity;
   needsWebSearch: boolean;
+  needsDeepResearch: boolean;
+  enableTools: boolean;
   subQueries: string[];
   reasoningGoal: string;
 }
@@ -130,11 +132,13 @@ export async function analyzeAndDecomposeTurn(opts: {
 }): Promise<ConverterPlan> {
   const p = opts.prompt.trim();
 
-  if (opts.webSearchPref !== 'always' && isImageGenerationIntent(p)) {
+  if (opts.webSearchPref !== 'always' && opts.mode !== 'think' && opts.mode !== 'build' && isImageGenerationIntent(p)) {
     return {
       intent: 'draw',
       complexity: 'fast',
       needsWebSearch: false,
+      needsDeepResearch: false,
+      enableTools: false,
       subQueries: [],
       reasoningGoal: opts.isZh ? '构图理解与视觉画面生成' : 'Visual composition & artwork synthesis',
     };
@@ -148,7 +152,13 @@ export async function analyzeAndDecomposeTurn(opts: {
       p
     );
 
-  const needsWebSearch = opts.webSearchPref !== 'off' && explicitSearchSignal;
+  const needsWebSearch = opts.webSearchPref !== 'off' && (explicitSearchSignal && opts.mode !== 'fast');
+  const needsDeepResearch =
+    needsWebSearch &&
+    (opts.mode === 'research' ||
+      /(深度研究|深度调研|全面调研|系统对比|行业报告|权威来源|deep research|comprehensive report|benchmark comparison)/i.test(
+        p,
+      ));
 
   const isBuildSignal =
     opts.mode === 'build' ||
@@ -160,37 +170,65 @@ export async function analyzeAndDecomposeTurn(opts: {
     opts.mode === 'writing' ||
     /(写一篇|撰写|报告|论文|方案|策划|大纲|总结|润色|翻译|article|report|proposal|essay|translate)/i.test(p);
 
+  const isThinkSignal =
+    opts.mode === 'think' ||
+    /(第一性原理|深度思考|逐步推导|严谨证明|数学证明|系统架构|架构设计|根因分析|博弈|权衡取舍|first principles|step by step|prove|theorem|root cause|system design|trade-?offs?)/i.test(
+      p,
+    );
+
   const intent: ConverterIntent = needsWebSearch
     ? 'research'
     : isBuildSignal
       ? 'build'
-      : isWritingSignal
-        ? 'writing'
-        : 'direct';
+      : isThinkSignal
+        ? 'think'
+        : isWritingSignal
+          ? 'writing'
+          : 'direct';
 
   const complexity: ConverterComplexity =
-    needsWebSearch ||
-    isBuildSignal ||
-    opts.hasMedia ||
-    p.length > 90 ||
-    /(深度|全面|详细|系统|对比|架构|拆解|一步步|detailed|comprehensive|architecture|compare)/i.test(p)
-      ? 'deep'
-      : 'fast';
+    opts.mode === 'fast'
+      ? 'fast'
+      : opts.mode === 'think' ||
+          needsDeepResearch ||
+          isThinkSignal ||
+          isBuildSignal ||
+          opts.hasMedia ||
+          p.length > 95 ||
+          /(深度|全面|详细|系统|对比|架构|拆解|一步步|detailed|comprehensive|architecture|compare)/i.test(p)
+        ? 'deep'
+        : needsWebSearch || isWritingSignal || p.length > 36
+          ? 'standard'
+          : 'fast';
+
+  const needsToolSignal =
+    opts.mode !== 'fast' &&
+    (needsWebSearch ||
+      isThinkSignal ||
+      /(计算|算一下|汇率|复利|多少|几点|天气|翻译|知识库|书库|记住|别忘了|https?:\/\/|calculate|math|weather|time in|translate|remember|search)/i.test(
+        p,
+      ));
 
   if (!needsWebSearch) {
     return {
       intent,
       complexity,
       needsWebSearch: false,
+      needsDeepResearch: false,
+      enableTools: needsToolSignal,
       subQueries: [],
       reasoningGoal:
         intent === 'build'
           ? opts.isZh
             ? '结构化工程设计与可预览产物构建'
             : 'Engineering & live artifact synthesis'
-          : opts.isZh
-            ? '高精度直连推理'
-            : 'Direct reasoning',
+          : intent === 'think'
+            ? opts.isZh
+              ? '多步深度推演、反例验证与架构收敛'
+              : 'Multi-step deep reasoning & verification'
+            : opts.isZh
+              ? '高精度直连推理'
+              : 'Direct high-precision reasoning',
     };
   }
 
@@ -198,14 +236,18 @@ export async function analyzeAndDecomposeTurn(opts: {
   const ai = getSharedGeminiClient();
   const plannerModel = isNodeHealthy('gemini-3.5-flash-lite')
     ? 'gemini-3.5-flash-lite'
-    : isNodeHealthy('gemini-4-hydrogen')
-      ? 'gemini-4-hydrogen'
-      : null;
+    : isNodeHealthy('gemini-helium')
+      ? 'gemini-helium'
+      : isNodeHealthy('gemini-4-hydrogen')
+        ? 'gemini-4-hydrogen'
+        : null;
   if (!ai || !plannerModel || p.length < 14) {
     return {
       intent: 'research',
       complexity,
       needsWebSearch: true,
+      needsDeepResearch,
+      enableTools: true,
       subQueries: fallbackSubQueries,
       reasoningGoal: opts.isZh ? '多视角全网实时检索与事实对齐' : 'Multi-angle live web research',
     };
@@ -217,7 +259,7 @@ export async function analyzeAndDecomposeTurn(opts: {
         model: plannerModel,
         input: `User query: "${p.slice(0, 500)}"`,
         system_instruction:
-          'Generate 2 concise, complementary web search queries (one in the user language, and one official/technical query in English or focused keywords) to retrieve authoritative sources quickly. Also write a 1-sentence goal.',
+          'Generate 2-3 orthogonal, high-precision web search queries (combining user language + official/technical English terms) to retrieve authoritative primary sources quickly. Also write a 1-sentence research goal.',
         generation_config: { thinking_level: plannerModel === 'gemini-3.5-flash-lite' ? 'minimal' : 'low' },
         store: false,
         response_format: {
@@ -249,6 +291,8 @@ export async function analyzeAndDecomposeTurn(opts: {
           intent: 'research',
           complexity,
           needsWebSearch: true,
+          needsDeepResearch,
+          enableTools: true,
           subQueries: list,
           reasoningGoal: String(parsed.reasoningGoal || '').trim() || fallbackSubQueries[0],
         };
@@ -262,6 +306,8 @@ export async function analyzeAndDecomposeTurn(opts: {
     intent: 'research',
     complexity,
     needsWebSearch: true,
+    needsDeepResearch,
+    enableTools: true,
     subQueries: fallbackSubQueries,
     reasoningGoal: opts.isZh ? '多视角全网实时检索与事实对齐' : 'Multi-angle live web research',
   };
@@ -272,6 +318,9 @@ export function buildConverterSystemInstruction(opts: {
   memories: ConverterMemoryItem[];
   intent: ConverterIntent;
   complexity: ConverterComplexity;
+  temporalAnchor?: string;
+  compressedDigest?: string;
+  toolsEnabled?: boolean;
 }): string {
   const memoryBlock =
     opts.memories.length > 0
@@ -284,27 +333,42 @@ export function buildConverterSystemInstruction(opts: {
             .join('\n')}`
       : '';
 
+  const temporalBlock = opts.temporalAnchor ? `\n\n${opts.temporalAnchor}` : '';
+  const digestBlock = opts.compressedDigest ? `\n\n${opts.compressedDigest}` : '';
+  const toolsBlock = opts.toolsEnabled
+    ? opts.isZh
+      ? '\n6. 你拥有实时工具调用能力（精准计算、实时检索、网页精读、知识库查询、天气、世界时钟、翻译、长期记忆）：凡涉及精确算术、时效事实或外部网页，优先调用工具拿真实数据后再作答，绝不凭印象编造。'
+      : '\n6. You have live tool access (precision math, web search, webpage reader, knowledge base, weather, world clock, translation, memory): invoke tools whenever exact calculations or live facts are needed—never guess.'
+    : '';
+
+  const depthDirective =
+    opts.intent === 'think'
+      ? opts.isZh
+        ? '\n7. 【深度推演模式】先厘清问题前提与约束条件，分维度推演因果与反例，再给出结构化、可落地的最终方案与取舍矩阵。'
+        : '\n7. [DEEP REASONING MODE] Explicitly identify constraints and hidden assumptions, evaluate edge cases and counterexamples, then synthesize a crisp, actionable decision matrix.'
+      : '';
+
   if (opts.isZh) {
     return `${IDENTITY_LOCK_PROMPT}
 ${CONFIDENTIALITY_LOCK_PROMPT}
 
-你是「ONE AI」全能旗舰引擎（ONE Engine Core），以顶尖研究、工程架构与清晰直觉为核心准则：
-1. 结构清晰、信息密度高、结论先行，避免空话套话；遇到简单提问直接利落回答，遇到复杂任务给出严谨分层剖析。
-2. 若上下文附带实时检索来源（[1], [2]...），必须严格依据这些真实材料作答并在关键论断后标注精确引用编号如 [1]、[2]；绝不编造未在来源中出现的数据、价格或链接。
-3. 若需输出网页原型、交互界面、SVG 图表、Python/TS/SQL 脚本或完整程序，请务必把完整可运行代码放进标准 Markdown 代码围栏（\`\`\`html / \`\`\`svg / \`\`\`tsx / \`\`\`ts / \`\`\`python 等），右侧实时画布会自动即时渲染与支持导出。
-4. 若用户上传了图片、视频或长文档，请逐项提炼其关键视觉要素、核心数据或逻辑漏洞后给出可执行结论。
-5. 使用与用户一致的语言。${memoryBlock}`;
+你是「ONE AI」前沿神经推理旗舰引擎（ONE Engine Frontier），以世界一流的研究深度、工程水准与极高信噪比为核心准则：
+1. 结论先行、分层严谨、信息密度高，杜绝空洞寒暄；简单提问利落直答，复杂任务给出第一性原理剖析与可执行方案。
+2. 若上下文附带实时检索来源（[1], [2]...），必须严格依据真实材料作答并在关键论断后标注精确引用编号 [1]、[2]；严禁编造超出来源范围的数字、链接或结论；如来源存在分歧须明确指出。
+3. 若需输出网页原型、交互界面、SVG 图形、Mermaid 流程图、Python/TS/SQL 脚本或完整程序，务必将完整可直接运行代码放入标准 Markdown 代码围栏（\`\`\`html / \`\`\`svg / \`\`\`tsx / \`\`\`ts / \`\`\`python 等），严禁使用“此处省略”占位符。
+4. 善用标准 Markdown 排版（标题、加粗、列表、对比表格、引用块）提升可读性；若用户上传图片、视频或长文档，逐项提炼关键要素后再下结论。
+5. 使用与用户一致的语言。${toolsBlock}${depthDirective}${temporalBlock}${digestBlock}${memoryBlock}`;
   }
 
   return `${IDENTITY_LOCK_PROMPT_EN}
 ${CONFIDENTIALITY_LOCK_PROMPT_EN}
 
-You are ONE AI (ONE Engine Core), a flagship research, engineering, and synthesis assistant:
-1. Lead with clear, high-signal conclusions. Keep concise questions brief and unpack complex engineering or analytical tasks rigorously.
-2. When live sources [1], [2]... are provided, ground claims directly in those excerpts and cite [1], [2] inline. Never fabricate unverified facts or URLs.
-3. Place interactive web prototypes, SVG visuals, or substantial programs inside fenced Markdown code blocks (\`\`\`html, \`\`\`svg, \`\`\`tsx, \`\`\`ts, etc.) so they render live in the Artifact Canvas with one-click export.
-4. When images, videos, or documents are attached, synthesize concrete details across modalities.
-5. Respond in the user's language.${memoryBlock}`;
+You are ONE AI (ONE Engine Frontier), a world-class research, reasoning, and engineering assistant:
+1. Lead with high-signal conclusions. Keep simple questions crisp and unpack complex engineering, scientific, or strategic problems with first-principles rigor.
+2. When live sources [1], [2]... are provided, ground claims directly in those excerpts and cite [1], [2] inline. Never fabricate unverified facts, numbers, or URLs; surface conflicting evidence explicitly.
+3. Place interactive web prototypes, SVG visuals, or complete runnable programs inside fenced Markdown code blocks (\`\`\`html, \`\`\`svg, \`\`\`tsx, \`\`\`ts, \`\`\`python) with zero placeholders.
+4. Use clean Markdown structure (headings, bold callouts, lists, comparison tables) and synthesize across attached images, videos, or documents thoroughly.
+5. Respond in the user's language.${toolsBlock}${depthDirective}${temporalBlock}${digestBlock}${memoryBlock}`;
 }
 
 export function createOneAiOutputConverter() {

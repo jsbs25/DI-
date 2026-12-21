@@ -341,10 +341,13 @@ export class OpenAiStandardAdapter implements IAiProviderAdapter {
               : typeof delta?.reasoning_content === 'string'
                 ? delta.reasoning_content
                 : '';
-          if (reasoningDelta && !receivedAnyPayload) {
-            // Reasoning models stream thinking chunks before answer tokens: treat as first-byte liveness without emitting raw chain-of-thought
-            receivedAnyPayload = true;
-            if (firstByteTimer) clearTimeout(firstByteTimer);
+          if (reasoningDelta) {
+            if (!receivedAnyPayload) {
+              // Reasoning models stream thinking chunks before answer tokens: treat as first-byte liveness
+              receivedAnyPayload = true;
+              if (firstByteTimer) clearTimeout(firstByteTimer);
+            }
+            yield { type: 'thinking_delta', thinkingDelta: reasoningDelta };
           }
 
           const textDelta = typeof delta?.content === 'string' ? delta.content : '';
@@ -488,20 +491,28 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
       }
     }
 
-    const isGemini4 = /^gemini-4-/i.test(req.upstreamModelId) || /hydrogen|argon|carbon|neon/i.test(req.upstreamModelId);
+    const isGemini4 = /^gemini-4-/i.test(req.upstreamModelId) || /hydrogen|argon|carbon|neon|helium/i.test(req.upstreamModelId);
     const config: any = {
       ...(systemParts.length ? { systemInstruction: systemParts.join('\n\n') } : {}),
     };
 
     if (isGemini4) {
-      // Gemini 4 models do not support temperature/topP/topK and share thinking tokens inside output limits
+      // Gemini 4 / Helium models share thinking tokens inside output limits; respect caller reasoningEffort first
       const level =
-        req.maxTokens && req.maxTokens >= 4000
+        req.reasoningEffort === 'high'
           ? ThinkingLevel.HIGH
-          : req.maxTokens && req.maxTokens >= 1600
+          : req.reasoningEffort === 'medium'
             ? ThinkingLevel.MEDIUM
-            : ThinkingLevel.LOW;
-      config.thinkingConfig = { thinkingLevel: level };
+            : req.reasoningEffort === 'none'
+              ? ThinkingLevel.MINIMAL
+              : req.reasoningEffort === 'low'
+                ? ThinkingLevel.LOW
+                : req.maxTokens && req.maxTokens >= 4000
+                  ? ThinkingLevel.HIGH
+                  : req.maxTokens && req.maxTokens >= 1600
+                    ? ThinkingLevel.MEDIUM
+                    : ThinkingLevel.LOW;
+      config.thinkingConfig = { thinkingLevel: level, includeThoughts: req.reasoningEffort === 'high' || req.reasoningEffort === 'medium' };
     } else {
       config.temperature = req.temperature ?? 0.7;
       if (req.maxTokens) config.maxOutputTokens = req.maxTokens;
@@ -561,10 +572,25 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
             };
             return;
           }
-          const txt = typeof chunk?.text === 'string' ? chunk.text : '';
-          if (txt) {
-            emitted = true;
-            yield { type: 'delta', textDelta: txt };
+          const rawParts = chunk?.candidates?.[0]?.content?.parts;
+          let emittedPartText = false;
+          if (Array.isArray(rawParts) && rawParts.length > 0) {
+            for (const part of rawParts) {
+              if (part?.thought === true && typeof part?.text === 'string' && part.text) {
+                yield { type: 'thinking_delta', thinkingDelta: part.text };
+              } else if (!part?.thought && typeof part?.text === 'string' && part.text) {
+                emitted = true;
+                emittedPartText = true;
+                yield { type: 'delta', textDelta: part.text };
+              }
+            }
+          }
+          if (!emittedPartText) {
+            const txt = typeof chunk?.text === 'string' ? chunk.text : '';
+            if (txt) {
+              emitted = true;
+              yield { type: 'delta', textDelta: txt };
+            }
           }
           // 里程碑②：Gemini 流式工具调用透传（并行同名工具调用附加递增序号防 ID 碰撞）
           const fns = Array.isArray(chunk?.functionCalls) ? chunk.functionCalls : [];

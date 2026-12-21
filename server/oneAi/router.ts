@@ -53,6 +53,7 @@ export interface RouteExecuteParams {
   stream: boolean;
   signal?: AbortSignal;
   onDelta?: (delta: string) => void;
+  onThinkingDelta?: (delta: string) => void;
   forceEndpointIdForAdminTest?: string;
   excludeProviders?: string[];
   /** AI 中心定版（2026-12-02 Boss 下令）：每句话优先走谷歌 Gemini 免费通道，
@@ -437,7 +438,13 @@ export class OneAiRouterEngine {
             tools: params.tools,
             responseFormat: params.requiresStructuredOutput ? { type: 'json_object' } : undefined,
             temperature: params.temperature,
-            maxTokens: params.maxTokens ?? 768,
+            maxTokens:
+              params.maxTokens ??
+              (params.reasoningEffort === 'high'
+                ? 4096
+                : params.mode === 'research' || params.mode === 'build'
+                  ? 3072
+                  : 1024),
             reasoningEffort: params.reasoningEffort,
             stream: params.stream && Boolean(params.onDelta),
             privacyMode: classification.privacyMode,
@@ -457,7 +464,9 @@ export class OneAiRouterEngine {
           },
           { apiKey: cand.provider.apiKey, accountId: cand.provider.accountId }
         )) {
-          if (chunk.type === 'delta' && chunk.textDelta) {
+          if (chunk.type === 'thinking_delta' && chunk.thinkingDelta) {
+            params.onThinkingDelta?.(chunk.thinkingDelta);
+          } else if (chunk.type === 'delta' && chunk.textDelta) {
             if (!firstByteCommitted) {
               firstByteCommitted = true;
               ttftMs = Date.now() - attemptStart;

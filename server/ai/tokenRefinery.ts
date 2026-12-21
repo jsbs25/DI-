@@ -55,7 +55,7 @@ export interface DiscoveredComputeNode {
   nodeId: string;
   codenameZh: string;
   codenameEn: string;
-  transport: 'gemini_lite' | 'gemini_hydrogen' | 'one_router' | 'gateway_own';
+  transport: 'gemini_helium' | 'gemini_lite' | 'gemini_hydrogen' | 'one_router' | 'gateway_own';
   internalModelRef: string;
   available: boolean;
   healthy: boolean;
@@ -371,6 +371,16 @@ export function discoverFreeComputeNodes(): DiscoveredComputeNode[] {
 
   if (geminiClient) {
     nodes.push({
+      nodeId: 'one_node_frontier_core',
+      codenameZh: 'ONE 智核 · 旗舰三号',
+      codenameEn: 'ONE Core · Frontier-3',
+      transport: 'gemini_helium',
+      internalModelRef: 'gemini-helium',
+      available: true,
+      healthy: isNodeHealthy('gemini-helium'),
+      defaultStrengths: ['reasoning', 'coding', 'research', 'writing'],
+    });
+    nodes.push({
       nodeId: 'one_node_flash_swift',
       codenameZh: 'ONE 智核 · 迅捷一号',
       codenameEn: 'ONE Core · Swift-1',
@@ -378,7 +388,7 @@ export function discoverFreeComputeNodes(): DiscoveredComputeNode[] {
       internalModelRef: 'gemini-3.5-flash-lite',
       available: true,
       healthy: isNodeHealthy('gemini-3.5-flash-lite'),
-      defaultStrengths: ['fast_chat', 'writing', 'research', 'coding', 'reasoning'],
+      defaultStrengths: ['fast_chat', 'writing', 'research'],
     });
     nodes.push({
       nodeId: 'one_node_deep_core',
@@ -447,13 +457,21 @@ export function discoverFreeComputeNodes(): DiscoveredComputeNode[] {
     for (const laneMeta of REFINERY_LANES) {
       const isStrength = node.defaultStrengths.includes(laneMeta.id);
       const baseElo =
-        node.transport === 'gemini_lite'
-          ? isStrength ? 1545 : 1510
-          : node.transport === 'gemini_hydrogen'
-            ? isStrength ? 1530 : 1495
-            : isStrength ? 1520 : 1485;
+        node.transport === 'gemini_helium'
+          ? isStrength ? 1585 : 1535
+          : node.transport === 'gemini_lite'
+            ? isStrength ? 1545 : 1505
+            : node.transport === 'gemini_hydrogen'
+              ? isStrength ? 1540 : 1495
+              : isStrength ? 1520 : 1485;
       const baseLatency =
-        node.transport === 'gemini_lite' ? 680 : node.transport === 'gemini_hydrogen' ? 1150 : 1400;
+        node.transport === 'gemini_lite'
+          ? 640
+          : node.transport === 'gemini_helium'
+            ? 880
+            : node.transport === 'gemini_hydrogen'
+              ? 1120
+              : 1350;
       insertProfile.run(node.nodeId, laneMeta.id, node.codenameZh, node.codenameEn, baseElo, baseLatency, now);
     }
   }
@@ -494,6 +512,13 @@ export function classifyRefineryLane(opts: {
     /(为什么|原理|架构|系统设计|权衡|策略|分析|推理|证明|拆解|根因|优化方案|深度|全面|详细|一步步|对比分析|architecture|trade-?off|proof|root cause|strategy|analyze|deep dive)/i.test(
       p,
     );
+
+  if (mode === 'fast') {
+    return { lane: 'fast_chat', complexity: 'simple' };
+  }
+  if (mode === 'think') {
+    return { lane: isCoding ? 'coding' : isResearch ? 'research' : 'reasoning', complexity: 'complex' };
+  }
 
   let lane: RefineryLane = 'fast_chat';
   if (isResearch) lane = 'research';
@@ -707,7 +732,11 @@ export async function invokeComputeNodeOnce(opts: {
   const timeoutMs = opts.timeoutMs ?? 14_000;
 
   try {
-    if (opts.node.transport === 'gemini_lite' || opts.node.transport === 'gemini_hydrogen') {
+    if (
+      opts.node.transport === 'gemini_helium' ||
+      opts.node.transport === 'gemini_lite' ||
+      opts.node.transport === 'gemini_hydrogen'
+    ) {
       const ai = getSharedGeminiClient();
       if (!ai) return { ok: false, text: '', latencyMs: Date.now() - started, error: 'no_client' };
 
@@ -813,40 +842,71 @@ export function evaluateResponseQuality(opts: {
   answer: string;
   lane: RefineryLane;
   hasSources: boolean;
+  sourceCount?: number;
 }): number {
   const ans = String(opts.answer || '').trim();
   if (!ans || ans.length < 12) return 22;
 
-  let score = 56;
+  let score = 52;
   const len = ans.length;
 
-  // Depth & length matched to lane
-  if (opts.lane === 'fast_chat') {
-    if (len >= 25 && len <= 1600) score += 14;
-    else if (len > 1600) score += 8;
+  // 1. Prompt-to-answer semantic relevance (key term coverage)
+  const promptTerms = (
+    String(opts.prompt || '')
+      .toLowerCase()
+      .match(/[a-z0-9_+-]{3,}|[\u4e00-\u9fff]{2,4}/g) || []
+  ).slice(0, 12);
+  if (promptTerms.length > 0) {
+    const ansLower = ans.toLowerCase();
+    const matched = promptTerms.filter((t) => ansLower.includes(t)).length;
+    const coverage = matched / promptTerms.length;
+    score += Math.round(coverage * 10);
   } else {
-    if (len >= 180) score += 10;
-    if (len >= 480) score += 8;
+    score += 5;
   }
 
-  // Structural organization (headings, bullet lists, numbered steps, or tables)
-  if (/^#{1,3}\s+/m.test(ans) || /^\s*(?:[-*]|\d+\.)\s+/m.test(ans)) score += 9;
-  if (/\|.+\|\n\|[-:\s|]+\|/m.test(ans)) score += 4;
+  // 2. Depth & length calibrated to lane
+  if (opts.lane === 'fast_chat') {
+    if (len >= 25 && len <= 1600) score += 12;
+    else if (len > 1600) score += 7;
+  } else {
+    if (len >= 180) score += 8;
+    if (len >= 480) score += 7;
+  }
 
-  // Lane-specific craft signals
+  // 3. Structural clarity & information density
+  if (/^#{1,3}\s+/m.test(ans) || /^\s*(?:[-*]|\d+\.)\s+/m.test(ans)) score += 8;
+  if (/\|.+\|\n\|[-:\s|]+\|/m.test(ans)) score += 5;
+  if (/\*\*[^*]{2,40}\*\*/.test(ans)) score += 3;
+
+  // 4. Code & artifact integrity
+  const fenceCount = (ans.match(/```/g) || []).length;
+  if (fenceCount % 2 === 1) score -= 8; // Unclosed fence penalty
   if (opts.lane === 'coding') {
     if (/```[a-zA-Z0-9_-]*\n[\s\S]{30,}```/.test(ans)) score += 10;
-    if (/\/\/\s*\.\.\.|此处省略|TODO:\s*implement/i.test(ans)) score -= 12;
-  }
-  if (opts.lane === 'research' && opts.hasSources) {
-    if (/\[\d+\]/.test(ans)) score += 10;
-    else score -= 8;
-  }
-  if (opts.lane === 'reasoning') {
-    if (/(因此|结论|步骤|前提|权衡|方案|核心|therefore|conclusion|trade-?off|step)/i.test(ans)) score += 7;
+    if (/\/\/\s*\.\.\.|\/\*\s*\.\.\.\s*\*\/|此处省略|TODO:\s*implement/i.test(ans)) score -= 14;
   }
 
-  // Penalties for generic filler or leakage
+  // 5. Citation grounding accuracy
+  if (opts.lane === 'research' && opts.hasSources) {
+    const citeNums = [...ans.matchAll(/\[(\d{1,2})\](?!\()/g)].map((m) => Number(m[1]));
+    const maxAllowed = opts.sourceCount || 20;
+    const validCites = new Set(citeNums.filter((n) => n >= 1 && n <= maxAllowed));
+    const invalidCites = citeNums.filter((n) => n < 1 || n > maxAllowed);
+    if (validCites.size >= 2) score += 11;
+    else if (validCites.size === 1) score += 7;
+    else score -= 9;
+    if (invalidCites.length > 0) score -= 8;
+  }
+
+  // 6. Reasoning rigor
+  if (opts.lane === 'reasoning') {
+    if (/(因此|结论|步骤|前提|权衡|方案|边界|反例|核心|therefore|conclusion|trade-?off|edge case|constraint)/i.test(ans)) {
+      score += 8;
+    }
+  }
+
+  // 7. Identity purity & zero generic filler
   if (/(作为一个人工智能|as an ai language model|抱歉我无法)/i.test(ans)) score -= 12;
   if (/\b(?:gemini|deepseek|openai|chatgpt|claude|openrouter)\b/i.test(ans)) score -= 10;
 

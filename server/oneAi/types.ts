@@ -213,8 +213,9 @@ export interface UnifiedChatRequest {
 }
 
 export interface UnifiedStreamChunk {
-  type: 'delta' | 'tool_call' | 'usage' | 'done' | 'error';
+  type: 'delta' | 'thinking_delta' | 'tool_call' | 'usage' | 'done' | 'error';
   textDelta?: string;
+  thinkingDelta?: string;
   toolCall?: { id: string; name: string; argumentsJson: string };
   usage?: {
     inputTokens: number;

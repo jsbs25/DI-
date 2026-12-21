@@ -4,7 +4,10 @@ import {
   ArrowUp,
   AudioLines,
   BookMarked,
+  Brain,
   Check,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Copy,
   Cpu,
@@ -21,12 +24,16 @@ import {
   Plus,
   RotateCcw,
   Search,
+  ShieldCheck,
+  Sparkles,
   Square,
   SquarePen,
   Trash2,
   Video,
   Volume2,
+  Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import {
@@ -96,23 +103,50 @@ interface GeneratedHubImageItem {
   engineLabel?: string;
 }
 
+type HubEngineMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing';
+type WebSearchMode = 'auto' | 'always' | 'off';
+
+interface HubToolCallTrace {
+  id: string;
+  name: string;
+  status: 'running' | 'done' | 'error';
+  summary?: string;
+  durationMs?: number;
+}
+
+interface HubQualityReport {
+  score: number;
+  qualityGain: number;
+  verdict: 'verified' | 'caution' | 'unverified';
+  validCitations: number;
+  toolsUsedCount: number;
+  elevated: boolean;
+  ttftMs: number;
+  lane: string;
+}
+
 interface HubMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  thinking?: string;
   model?: string;
+  mode?: HubEngineMode;
   timestamp: string;
   steps?: TaskStep[];
+  toolCalls?: HubToolCallTrace[];
   sources?: HubSource[];
   primaryUrl?: string;
   artifacts?: ArtifactItem[];
   generatedImages?: GeneratedHubImageItem[];
   followups?: string[];
   durationMs?: number;
+  ttftMs?: number;
   tokens?: number;
   attachments?: MessageAttachmentBadge[];
   recalledMemoryCount?: number;
   savedMemories?: string[];
+  qualityReport?: HubQualityReport;
 }
 
 interface MemoryItem {
@@ -232,6 +266,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [voiceChatNotice, setVoiceChatNotice] = useState<string | null>(null);
 
   // Per-turn UI state
+  const [engineMode, setEngineMode] = useState<HubEngineMode>('auto');
+  const [webSearchMode, setWebSearchMode] = useState<WebSearchMode>('auto');
+  const [expandedThinkIds, setExpandedThinkIds] = useState<Record<string, boolean>>({});
   const [lightboxImage, setLightboxImage] = useState<GeneratedHubImageItem | null>(null);
   const [failedGeneratedImages, setFailedGeneratedImages] = useState<Record<string, boolean>>({});
 
@@ -608,8 +645,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           body: JSON.stringify({
             prompt: rawText,
             history: priorHistory,
-            mode: 'auto',
-            webSearch: 'auto',
+            mode: engineMode,
+            webSearch: webSearchMode,
             lang: isZh ? 'zh' : 'en',
             profileKey,
             attachmentText: attachmentTextBlocks || undefined,
@@ -646,6 +683,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
 
         let receivedImages = false;
         let receivedError = false;
+        let fullThinking = '';
 
         const processLine = (line: string) => {
           const trimmed = line.trim();
@@ -660,13 +698,80 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           if (ev.type === 'plan' && Array.isArray(ev.steps)) {
             applyPatch((m) => ({ ...m, steps: ev.steps }));
           } else if (ev.type === 'step') {
+            applyPatch((m) => {
+              const existingSteps = m.steps || [];
+              const found = existingSteps.some((st) => st.id === ev.id);
+              const nextSteps = found
+                ? existingSteps.map((st) =>
+                    st.id === ev.id
+                      ? { ...st, label: ev.label || st.label, status: ev.status, detail: ev.detail || st.detail }
+                      : st
+                  )
+                : [
+                    ...existingSteps,
+                    {
+                      id: String(ev.id || 'step'),
+                      label: String(ev.label || ev.id || ''),
+                      status: ev.status || 'running',
+                      detail: ev.detail,
+                    },
+                  ];
+              return { ...m, steps: nextSteps };
+            });
+          } else if (ev.type === 'thinking_delta' && typeof ev.text === 'string') {
+            fullThinking += ev.text;
+            applyPatch((m) => ({ ...m, thinking: fullThinking }));
+          } else if (ev.type === 'tool_call' && ev.name) {
+            const callId = String(ev.id || `tc_${Date.now()}`);
+            applyPatch((m) => {
+              const prevCalls = m.toolCalls || [];
+              if (prevCalls.some((c) => c.id === callId)) return m;
+              return {
+                ...m,
+                toolCalls: [...prevCalls, { id: callId, name: String(ev.name), status: 'running' }],
+              };
+            });
+          } else if (ev.type === 'tool_result' && ev.name) {
+            const callId = String(ev.id || '');
+            applyPatch((m) => {
+              const prevCalls = m.toolCalls || [];
+              const exists = prevCalls.some((c) => c.id === callId);
+              const updated: HubToolCallTrace[] = exists
+                ? prevCalls.map((c) =>
+                    c.id === callId
+                      ? {
+                          ...c,
+                          status: ev.ok ? 'done' : 'error',
+                          summary: typeof ev.summary === 'string' ? ev.summary : c.summary,
+                          durationMs: typeof ev.durationMs === 'number' ? ev.durationMs : c.durationMs,
+                        }
+                      : c
+                  )
+                : [
+                    ...prevCalls,
+                    {
+                      id: callId || `tc_${prevCalls.length + 1}`,
+                      name: String(ev.name),
+                      status: ev.ok ? 'done' : 'error',
+                      summary: typeof ev.summary === 'string' ? ev.summary : undefined,
+                      durationMs: typeof ev.durationMs === 'number' ? ev.durationMs : undefined,
+                    },
+                  ];
+              return { ...m, toolCalls: updated };
+            });
+          } else if (ev.type === 'quality_report') {
             applyPatch((m) => ({
               ...m,
-              steps: (m.steps || []).map((st) =>
-                st.id === ev.id
-                  ? { ...st, status: ev.status, detail: ev.detail || st.detail }
-                  : st
-              ),
+              qualityReport: {
+                score: Number(ev.score || 0),
+                qualityGain: Number(ev.qualityGain || 0),
+                verdict: ev.verdict === 'caution' || ev.verdict === 'unverified' ? ev.verdict : 'verified',
+                validCitations: Number(ev.validCitations || 0),
+                toolsUsedCount: Number(ev.toolsUsedCount || 0),
+                elevated: Boolean(ev.elevated),
+                ttftMs: Number(ev.ttftMs || 0),
+                lane: String(ev.lane || ''),
+              },
             }));
           } else if (ev.type === 'sources' && Array.isArray(ev.results)) {
             applyPatch((m) => ({
@@ -722,7 +827,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             applyPatch((m) => ({
               ...m,
               model: ev.model || m.model,
+              mode: ev.mode || engineMode,
               durationMs: ev.durationMs,
+              ttftMs: ev.ttftMs,
               tokens: ev.tokens,
             }));
           } else if (ev.type === 'error') {
@@ -789,6 +896,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       isStreaming,
       isZh,
       profileKey,
+      engineMode,
+      webSearchMode,
       activeSession.messages,
       activeSession.id,
       updateActiveSession,
@@ -1320,6 +1429,74 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             )}
           </div>
         </div>
+        {/* Engine Mode & Web Grounding Control Strip */}
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--nh-border)] pt-2">
+          <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label={isZh ? '推理模式' : 'Engine mode'}>
+            {(
+              [
+                { id: 'auto', zh: '智能', en: 'Auto', icon: Sparkles },
+                { id: 'fast', zh: '极速', en: 'Fast', icon: Zap },
+                { id: 'think', zh: '深度思考', en: 'Deep Think', icon: Brain },
+                { id: 'research', zh: '深度研究', en: 'Research', icon: Globe },
+                { id: 'build', zh: '代码', en: 'Code', icon: Code2 },
+              ] as const
+            ).map((opt) => {
+              const Icon = opt.icon;
+              const active = engineMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setEngineMode(opt.id)}
+                  className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors cursor-pointer ${
+                    active
+                      ? 'border border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                      : 'border border-transparent text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
+                  }`}
+                >
+                  <Icon className="h-3 w-3 shrink-0" />
+                  <span>{isZh ? opt.zh : opt.en}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              setWebSearchMode((prev) => (prev === 'auto' ? 'always' : prev === 'always' ? 'off' : 'auto'))
+            }
+            title={
+              isZh
+                ? '点击切换联网检索策略：自动 / 强制联网 / 关闭'
+                : 'Cycle web search policy: Auto / Always / Off'
+            }
+            className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors cursor-pointer ${
+              webSearchMode === 'always'
+                ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                : webSearchMode === 'off'
+                  ? 'border-[var(--nh-border)] bg-[var(--nh-surface-muted)] text-[var(--nh-ink-subtle)] line-through'
+                  : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
+            }`}
+          >
+            <Globe className="h-3 w-3 shrink-0" />
+            <span>
+              {webSearchMode === 'always'
+                ? isZh
+                  ? '强制联网'
+                  : 'Web: Always'
+                : webSearchMode === 'off'
+                  ? isZh
+                    ? '离线推理'
+                    : 'Web: Off'
+                  : isZh
+                    ? '自动联网'
+                    : 'Web: Auto'}
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -1684,7 +1861,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               <div className="mx-auto w-full max-w-[720px] space-y-6">
                 {activeSession.messages.map((msg, idx) => {
                   const isUser = msg.role === 'user';
-                  const { answer } = extractThinkSection(msg.content);
+                  const { thought: inlineThought, answer } = extractThinkSection(msg.content);
+                  const combinedThought = (msg.thinking || inlineThought || '').trim();
 
                   if (isUser) {
                     return (
@@ -1739,16 +1917,129 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                       msg.steps?.some((s) => s.id === 'draw' && s.status === 'running') &&
                       (!msg.generatedImages || msg.generatedImages.length === 0)
                   );
+                  const isLatestMsg = idx === activeSession.messages.length - 1;
+                  const isActiveTurn = isStreaming && isLatestMsg;
+                  const hasTracePanel = Boolean(
+                    combinedThought ||
+                      (msg.toolCalls && msg.toolCalls.length > 0) ||
+                      (msg.steps && msg.steps.length > 1)
+                  );
+                  const isTraceExpanded =
+                    expandedThinkIds[msg.id] !== undefined
+                      ? expandedThinkIds[msg.id]
+                      : Boolean(isActiveTurn && !answer && (combinedThought || (msg.toolCalls && msg.toolCalls.length > 0)));
+                  const doneStepsCount = (msg.steps || []).filter((s) => s.status === 'done').length;
 
                   return (
                     <article key={msg.id} className="group space-y-3">
-                      {/* Pure Clean Prose Answer (No step bars, no memory banners, no surface clutter) */}
-                      {(answer || (!isDrawingImage && isStreaming && idx === activeSession.messages.length - 1)) && (
+                      {/* Collapsible Reasoning Trace, Execution Plan & Tool Calls */}
+                      {hasTracePanel && (
+                        <div className="rounded-xl border border-[var(--nh-border)] bg-[var(--nh-surface-muted)]/60 overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedThinkIds((prev) => ({
+                                ...prev,
+                                [msg.id]: !isTraceExpanded,
+                              }))
+                            }
+                            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] transition-colors cursor-pointer"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <Brain className={`h-3.5 w-3.5 shrink-0 text-[var(--nh-signal)] ${isActiveTurn && !answer ? 'animate-pulse' : ''}`} />
+                              <span className="truncate font-medium text-[var(--nh-ink)]">
+                                {isActiveTurn && !answer
+                                  ? combinedThought
+                                    ? isZh
+                                      ? '正在深度思考推演…'
+                                      : 'Deep reasoning in progress…'
+                                    : isZh
+                                      ? '正在执行检索与推理规划…'
+                                      : 'Executing research & reasoning plan…'
+                                  : isZh
+                                    ? `思考与执行轨迹${msg.toolCalls?.length ? ` · ${msg.toolCalls.length} 项工具` : ''}${doneStepsCount > 0 ? ` · ${doneStepsCount} 步完成` : ''}`
+                                    : `Reasoning trace${msg.toolCalls?.length ? ` · ${msg.toolCalls.length} tools` : ''}${doneStepsCount > 0 ? ` · ${doneStepsCount} steps` : ''}`}
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              {msg.durationMs ? (
+                                <span className="nh-mono text-[10px] text-[var(--nh-ink-subtle)]">
+                                  {(msg.durationMs / 1000).toFixed(1)}s
+                                </span>
+                              ) : null}
+                              {isTraceExpanded ? (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5" />
+                              )}
+                            </div>
+                          </button>
+
+                          {isTraceExpanded && (
+                            <div className="border-t border-[var(--nh-border)] px-3 py-2.5 space-y-2.5 text-xs">
+                              {msg.steps && msg.steps.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {msg.steps.map((st) => (
+                                    <span
+                                      key={st.id}
+                                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] ${
+                                        st.status === 'done'
+                                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                          : st.status === 'running'
+                                            ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
+                                            : st.status === 'error'
+                                              ? 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400'
+                                              : 'border-[var(--nh-border)] text-[var(--nh-ink-subtle)]'
+                                      }`}
+                                    >
+                                      <span>{st.label}</span>
+                                      {st.detail ? <span className="opacity-75">· {st.detail}</span> : null}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
+                              {msg.toolCalls && msg.toolCalls.length > 0 && (
+                                <div className="space-y-1">
+                                  {msg.toolCalls.map((tc) => (
+                                    <div
+                                      key={tc.id}
+                                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)] px-2.5 py-1.5 text-[11px]"
+                                    >
+                                      <div className="flex min-w-0 items-center gap-1.5">
+                                        <Wrench className="h-3 w-3 shrink-0 text-[var(--nh-signal)]" />
+                                        <span className="nh-mono font-medium text-[var(--nh-ink)]">{tc.name}</span>
+                                        {tc.summary ? (
+                                          <span className="truncate text-[var(--nh-ink-muted)]">— {tc.summary}</span>
+                                        ) : null}
+                                      </div>
+                                      {tc.durationMs !== undefined ? (
+                                        <span className="nh-mono shrink-0 text-[10px] text-[var(--nh-ink-subtle)]">
+                                          {tc.durationMs}ms
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {combinedThought && (
+                                <div className="max-h-56 overflow-y-auto rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)] p-2.5 text-[12px] leading-5 text-[var(--nh-ink-muted)] whitespace-pre-wrap">
+                                  {combinedThought}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Pure Clean Editorial Answer */}
+                      {(answer || (!isDrawingImage && isActiveTurn)) && (
                         <div className="text-[15px] leading-[1.72] text-[var(--nh-ink)]">
                           <EditorialResponseRenderer
                             content={
                               answer ||
-                              (isStreaming && idx === activeSession.messages.length - 1
+                              (isActiveTurn
                                 ? isZh
                                   ? '思考中…'
                                   : 'Thinking…'
@@ -1863,52 +2154,120 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                         </div>
                       )}
 
-                      {/* Whisper-Quiet Hover-Only Icon Actions */}
+                      {/* Grounded Authoritative Sources Strip */}
+                      {msg.sources && msg.sources.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {msg.sources.slice(0, 6).map((src) => (
+                            <button
+                              key={src.id}
+                              type="button"
+                              onClick={() =>
+                                openUrlInSideBrowser(
+                                  src.url,
+                                  (msg.sources || []).map((s) => ({
+                                    title: s.title,
+                                    url: s.url,
+                                    domain: s.domain,
+                                    snippet: s.snippet,
+                                  }))
+                                )
+                              }
+                              title={`${src.title} (${src.url})`}
+                              className="inline-flex max-w-[220px] items-center gap-1.5 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)] px-2.5 py-1 text-[11px] text-[var(--nh-ink-muted)] transition-colors hover:border-[var(--nh-signal-border)] hover:text-[var(--nh-signal)] cursor-pointer"
+                            >
+                              <span className="nh-mono shrink-0 font-semibold text-[var(--nh-signal)]">[{src.index}]</span>
+                              <span className="truncate">{src.domain}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Whisper-Quiet Actions + Verified Quality Telemetry */}
                       {msg.content && (
-                        <div className="flex items-center gap-2 pt-0.5 text-[#9CA3AF] opacity-70 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
-                          <button
-                            type="button"
-                            onClick={() => void handleCopy(msg.id, msg.content)}
-                            aria-label={isZh ? '复制' : 'Copy'}
-                            title={isZh ? '复制' : 'Copy'}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
-                          >
-                            {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-[#16A34A]" /> : <Copy className="h-3.5 w-3.5" />}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void speakExpressively({
-                                text: msg.content.replace(/```[\s\S]*?```/g, '').slice(0, 600),
-                                lang: isZh ? 'zh' : 'en',
-                                locale: isZh ? 'zh-CN' : 'en-US',
-                                module: 'general',
-                              })
-                            }
-                            aria-label={isZh ? '朗读' : 'Read aloud'}
-                            title={isZh ? '朗读' : 'Read aloud'}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
-                          >
-                            <Volume2 className="h-3.5 w-3.5" />
-                          </button>
-
-                          {idx === activeSession.messages.length - 1 && idx > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                          <div className="flex items-center gap-2 text-[#9CA3AF] opacity-70 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
                             <button
                               type="button"
-                              onClick={() => {
-                                const lastUser = [...activeSession.messages]
-                                  .reverse()
-                                  .find((m) => m.role === 'user');
-                                if (lastUser) void handleSend(lastUser.content);
-                              }}
-                              aria-label={isZh ? '重试' : 'Regenerate'}
-                              title={isZh ? '重试' : 'Regenerate'}
-                              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
+                              onClick={() => void handleCopy(msg.id, msg.content)}
+                              aria-label={isZh ? '复制' : 'Copy'}
+                              title={isZh ? '复制' : 'Copy'}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6] cursor-pointer"
                             >
-                              <RotateCcw className="h-3.5 w-3.5" />
+                              {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-[#16A34A]" /> : <Copy className="h-3.5 w-3.5" />}
                             </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void speakExpressively({
+                                  text: msg.content.replace(/```[\s\S]*?```/g, '').slice(0, 600),
+                                  lang: isZh ? 'zh' : 'en',
+                                  locale: isZh ? 'zh-CN' : 'en-US',
+                                  module: 'general',
+                                })
+                              }
+                              aria-label={isZh ? '朗读' : 'Read aloud'}
+                              title={isZh ? '朗读' : 'Read aloud'}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6] cursor-pointer"
+                            >
+                              <Volume2 className="h-3.5 w-3.5" />
+                            </button>
+
+                            {isLatestMsg && idx > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const lastUser = [...activeSession.messages]
+                                    .reverse()
+                                    .find((m) => m.role === 'user');
+                                  if (lastUser) void handleSend(lastUser.content);
+                                }}
+                                aria-label={isZh ? '重试' : 'Regenerate'}
+                                title={isZh ? '重试' : 'Regenerate'}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6] cursor-pointer"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          {msg.qualityReport && !isActiveTurn && (
+                            <div className="flex flex-wrap items-center gap-2 nh-mono text-[10px] text-[var(--nh-ink-subtle)]">
+                              <span className="inline-flex items-center gap-1">
+                                <ShieldCheck className="h-3 w-3 text-emerald-500" />
+                                {isZh ? `质量 ${msg.qualityReport.score}` : `Score ${msg.qualityReport.score}`}
+                                {msg.qualityReport.elevated ? (isZh ? ' · 双核升维' : ' · Elevated') : ''}
+                              </span>
+                              {msg.qualityReport.ttftMs > 0 && (
+                                <span>
+                                  {isZh
+                                    ? `首字 ${(msg.qualityReport.ttftMs / 1000).toFixed(2)}s`
+                                    : `TTFT ${(msg.qualityReport.ttftMs / 1000).toFixed(2)}s`}
+                                </span>
+                              )}
+                              {msg.recalledMemoryCount ? (
+                                <span>
+                                  {isZh ? `记忆 ×${msg.recalledMemoryCount}` : `Mem ×${msg.recalledMemoryCount}`}
+                                </span>
+                              ) : null}
+                            </div>
                           )}
+                        </div>
+                      )}
+
+                      {/* Context-Aware One-Click Follow-Up Chips (Latest Assistant Turn Only) */}
+                      {isLatestMsg && !isStreaming && msg.followups && msg.followups.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {msg.followups.slice(0, 3).map((q, fIdx) => (
+                            <button
+                              key={fIdx}
+                              type="button"
+                              onClick={() => void handleSend(q)}
+                              className="rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)] px-2.5 py-1.5 text-left text-xs text-[var(--nh-ink-muted)] transition-colors hover:border-[var(--nh-signal-border)] hover:bg-[var(--nh-signal-soft)] hover:text-[var(--nh-signal)] cursor-pointer"
+                            >
+                              {q}
+                            </button>
+                          ))}
                         </div>
                       )}
                     </article>
@@ -2243,6 +2602,8 @@ function EditorialResponseRenderer({
   onClickCitation: (url: string) => void;
   onPreviewCode: (code: string, lang: string) => void;
 }) {
+  const [copiedBlockIdx, setCopiedBlockIdx] = useState<number | null>(null);
+
   const segments = useMemo(() => {
     const parts: Array<{ type: 'text' | 'code'; content: string; lang?: string }> = [];
     const fenceRe = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
@@ -2261,12 +2622,60 @@ function EditorialResponseRenderer({
     return parts;
   }, [content]);
 
-  const renderInlineWithCitations = (line: string) => {
-    const tokens = line.split(/(\[\d+\])/g);
+  const renderInline = (line: string): React.ReactNode[] => {
+    const tokenRe =
+      /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)]+\)|\[\d+\]|~~[^~]+~~|\*[^*\s][^*]*\*)/g;
+    const tokens = line.split(tokenRe);
     return tokens.map((tok, i) => {
-      const m = tok.match(/^\[(\d+)\]$/);
-      if (m) {
-        const idx = Number(m[1]);
+      if (!tok) return null;
+      if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+        return (
+          <strong key={i} className="font-semibold text-[var(--nh-ink)]">
+            {renderInline(tok.slice(2, -2))}
+          </strong>
+        );
+      }
+      if (tok.startsWith('~~') && tok.endsWith('~~') && tok.length > 4) {
+        return (
+          <del key={i} className="opacity-70">
+            {tok.slice(2, -2)}
+          </del>
+        );
+      }
+      if (tok.startsWith('*') && tok.endsWith('*') && tok.length > 2 && !tok.startsWith('**')) {
+        return (
+          <em key={i} className="italic">
+            {tok.slice(1, -1)}
+          </em>
+        );
+      }
+      if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
+        return (
+          <code
+            key={i}
+            className="rounded-md bg-[var(--nh-surface-muted)] px-1.5 py-0.5 font-mono text-[13px] text-[var(--nh-ink)]"
+          >
+            {tok.slice(1, -1)}
+          </code>
+        );
+      }
+      const linkMatch = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
+      if (linkMatch) {
+        return (
+          <a
+            key={i}
+            href={linkMatch[2]}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[var(--nh-signal)] underline decoration-[var(--nh-signal)]/40 underline-offset-2 hover:decoration-[var(--nh-signal)]"
+          >
+            {linkMatch[1]}
+          </a>
+        );
+      }
+      const citeMatch = tok.match(/^\[(\d+)\]$/);
+      if (citeMatch) {
+        const idx = Number(citeMatch[1]);
         const src = sources.find((s) => s.index === idx);
         if (src) {
           return (
@@ -2286,8 +2695,170 @@ function EditorialResponseRenderer({
     });
   };
 
+  const renderMarkdownBlock = (rawText: string, segKey: number) => {
+    const lines = rawText.split('\n');
+    const nodes: React.ReactNode[] = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (!trimmed) {
+        i += 1;
+        continue;
+      }
+
+      // Horizontal rule
+      if (/^([-*_])\1{2,}$/.test(trimmed)) {
+        nodes.push(<hr key={`${segKey}_hr_${i}`} className="my-3 border-[var(--nh-border)]" />);
+        i += 1;
+        continue;
+      }
+
+      // Headings H1 - H4
+      const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (headingMatch) {
+        const level = headingMatch[1].length;
+        const headingClass =
+          level === 1
+            ? 'pt-2 text-lg font-semibold tracking-tight text-[var(--nh-ink)]'
+            : level === 2
+              ? 'pt-2 text-base font-semibold tracking-tight text-[var(--nh-ink)]'
+              : 'pt-1.5 text-[15px] font-semibold text-[var(--nh-ink)]';
+        nodes.push(
+          <h3 key={`${segKey}_h_${i}`} className={headingClass}>
+            {renderInline(headingMatch[2])}
+          </h3>
+        );
+        i += 1;
+        continue;
+      }
+
+      // GFM Table
+      if (
+        trimmed.includes('|') &&
+        i + 1 < lines.length &&
+        /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim())
+      ) {
+        const parseRow = (r: string) =>
+          r
+            .trim()
+            .replace(/^\|/, '')
+            .replace(/\|$/, '')
+            .split('|')
+            .map((cell) => cell.trim());
+        const headers = parseRow(trimmed);
+        i += 2;
+        const rows: string[][] = [];
+        while (i < lines.length && lines[i].trim().includes('|') && lines[i].trim() !== '') {
+          rows.push(parseRow(lines[i]));
+          i += 1;
+        }
+        nodes.push(
+          <div
+            key={`${segKey}_tbl_${i}`}
+            className="my-2 overflow-x-auto rounded-xl border border-[var(--nh-border)] bg-[var(--nh-surface)]"
+          >
+            <table className="w-full border-collapse text-left text-[13px]">
+              <thead className="border-b border-[var(--nh-border)] bg-[var(--nh-surface-muted)]">
+                <tr>
+                  {headers.map((h, hIdx) => (
+                    <th key={hIdx} className="px-3 py-2 font-semibold text-[var(--nh-ink)]">
+                      {renderInline(h)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--nh-border)]">
+                {rows.map((row, rIdx) => (
+                  <tr key={rIdx} className="hover:bg-[var(--nh-surface-muted)]/40">
+                    {headers.map((_, cIdx) => (
+                      <td key={cIdx} className="px-3 py-2 text-[var(--nh-ink)] align-top">
+                        {renderInline(row[cIdx] || '')}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+        continue;
+      }
+
+      // Blockquote
+      if (trimmed.startsWith('>')) {
+        const quoteLines: string[] = [];
+        while (i < lines.length && lines[i].trim().startsWith('>')) {
+          quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
+          i += 1;
+        }
+        nodes.push(
+          <blockquote
+            key={`${segKey}_bq_${i}`}
+            className="my-1.5 border-l-2 border-[var(--nh-signal)] bg-[var(--nh-surface-muted)]/60 px-3 py-2 text-[13.5px] leading-6 text-[var(--nh-ink-muted)] rounded-r-lg"
+          >
+            {quoteLines.map((ql, qIdx) => (
+              <p key={qIdx}>{renderInline(ql)}</p>
+            ))}
+          </blockquote>
+        );
+        continue;
+      }
+
+      // Unordered list
+      if (/^[-*•]\s+/.test(trimmed)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+          items.push(lines[i].trim().replace(/^[-*•]\s+/, ''));
+          i += 1;
+        }
+        nodes.push(
+          <ul key={`${segKey}_ul_${i}`} className="list-disc space-y-1 pl-5 marker:text-[var(--nh-ink-subtle)]">
+            {items.map((it, itIdx) => (
+              <li key={itIdx} className="leading-[1.68]">
+                {renderInline(it)}
+              </li>
+            ))}
+          </ul>
+        );
+        continue;
+      }
+
+      // Ordered list
+      if (/^\d+[.)]\s+/.test(trimmed)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+          items.push(lines[i].trim().replace(/^\d+[.)]\s+/, ''));
+          i += 1;
+        }
+        nodes.push(
+          <ol key={`${segKey}_ol_${i}`} className="list-decimal space-y-1 pl-5 marker:text-[var(--nh-ink-subtle)]">
+            {items.map((it, itIdx) => (
+              <li key={itIdx} className="leading-[1.68]">
+                {renderInline(it)}
+              </li>
+            ))}
+          </ol>
+        );
+        continue;
+      }
+
+      // Regular paragraph
+      nodes.push(
+        <p key={`${segKey}_p_${i}`} className="break-words">
+          {renderInline(line)}
+        </p>
+      );
+      i += 1;
+    }
+
+    return nodes;
+  };
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {segments.map((seg, sIdx) =>
         seg.type === 'code' ? (
           <div
@@ -2306,10 +2877,14 @@ function EditorialResponseRenderer({
                 </button>
                 <button
                   type="button"
-                  onClick={() => void navigator.clipboard.writeText(seg.content)}
+                  onClick={() => {
+                    void navigator.clipboard.writeText(seg.content);
+                    setCopiedBlockIdx(sIdx);
+                    setTimeout(() => setCopiedBlockIdx((cur) => (cur === sIdx ? null : cur)), 1500);
+                  }}
                   className="hover:text-white cursor-pointer"
                 >
-                  复制
+                  {copiedBlockIdx === sIdx ? '已复制' : '复制'}
                 </button>
               </div>
             </div>
@@ -2318,17 +2893,8 @@ function EditorialResponseRenderer({
             </pre>
           </div>
         ) : (
-          <div key={sIdx} className="space-y-2 whitespace-pre-wrap break-words">
-            {seg.content.split('\n').map((line, lIdx) => {
-              if (/^#{1,3}\s+/.test(line)) {
-                return (
-                  <h3 key={lIdx} className="pt-2 text-base font-semibold tracking-tight text-[var(--nh-ink)]">
-                    {renderInlineWithCitations(line.replace(/^#{1,3}\s+/, ''))}
-                  </h3>
-                );
-              }
-              return <p key={lIdx}>{renderInlineWithCitations(line)}</p>;
-            })}
+          <div key={sIdx} className="space-y-2">
+            {renderMarkdownBlock(seg.content, sIdx)}
           </div>
         )
       )}
