@@ -9,7 +9,7 @@ export interface AtelierDockHandlers {
   onAiVoiceStop?: () => void;
   /** Cancel active AI voice capture without sending */
   onAiVoiceCancel?: () => void;
-  /** Legacy aliases kept for backwards safety */
+  /** Legacy aliases kept for compatibility */
   onAiVoiceDown?: () => void;
   onAiVoiceUp?: () => void;
   onAiTextSubmit?: (text: string) => void;
@@ -24,11 +24,11 @@ export interface AtelierInkSnapshot {
   isLive: boolean;
   awake: boolean;
   kbOpen: boolean;
-  /** True while the user is actively holding down the AI voice pill */
+  /** True while actively holding down the morphed AI voice pill */
   aiHolding: boolean;
-  /** True while AI voice capture is active (either holding OR click-to-record toggled) */
+  /** True while AI voice capture is active (holding or click-to-record toggled) */
   aiVoiceActive: boolean;
-  /** True specifically when AI voice was toggled via short click (hands-free until clicked again) */
+  /** True specifically when AI voice was toggled via short tap */
   aiVoiceToggled: boolean;
   trRunning: boolean;
   trMicActive: boolean;
@@ -103,24 +103,18 @@ class AtelierInkBus {
 
   setDockMode(mode: AtelierDockMode) {
     if (this.snap.dockMode === mode) return;
-    const patch: Partial<AtelierInkSnapshot> = {
+    this.clearSleepTimer();
+    // Default idle state: ONLY the ink fish swims peacefully; controls morph in on user touch/swipe
+    this.setState({
       dockMode: mode,
+      awake: false,
       kbOpen: false,
       whisperText: '',
       pillLabelOverride: '',
       aiHolding: false,
       aiVoiceActive: false,
       aiVoiceToggled: false,
-    };
-    if (mode === 'ambient') {
-      patch.awake = false;
-      this.clearSleepTimer();
-    } else {
-      // In AI Center and Live Translate, wake controls immediately so users never struggle to find voice/start buttons
-      patch.awake = true;
-      patch.hasWokenOnce = true;
-    }
-    this.setState(patch);
+    });
   }
 
   registerHandlers(next: Partial<AtelierDockHandlers>) {
@@ -159,23 +153,27 @@ class AtelierInkBus {
 
   scheduleSleep() {
     this.clearSleepTimer();
-    // Keep dock permanently awake in AI & Translate modes when user is recording, typing, or streaming
+    // Never morph back into the fish while user is recording voice or typing in keyboard
     if (
       this.snap.aiHolding ||
       this.snap.aiVoiceActive ||
       this.snap.aiVoiceToggled ||
-      this.snap.kbOpen ||
-      this.snap.trRunning ||
-      this.snap.dockMode === 'ai' ||
-      this.snap.dockMode === 'translate'
+      this.snap.kbOpen
     ) {
       return;
     }
     if (typeof window === 'undefined') return;
     this.sleepTimer = window.setTimeout(() => {
-      if (this.snap.aiHolding || this.snap.aiVoiceActive || this.snap.kbOpen) return;
+      if (
+        this.snap.aiHolding ||
+        this.snap.aiVoiceActive ||
+        this.snap.aiVoiceToggled ||
+        this.snap.kbOpen
+      ) {
+        return;
+      }
       this.sleepControls();
-    }, 5000);
+    }, 4500);
   }
 
   sleepControls() {
@@ -220,7 +218,7 @@ class AtelierInkBus {
     }
   }
 
-  /** Launch subtle ink filaments toward the leading edge of a DOM element */
+  /** Helper: launch ink filaments toward the center/leading edge of a DOM element */
   launchInkToElement(
     el: HTMLElement | null,
     onArriveOrCount?: (() => void) | number,
@@ -228,7 +226,7 @@ class AtelierInkBus {
   ) {
     const onArrive = typeof onArriveOrCount === 'function' ? onArriveOrCount : undefined;
     const rawCount = typeof onArriveOrCount === 'number' ? onArriveOrCount : count;
-    const resolvedCount = Math.min(Math.max(1, rawCount), 4);
+    const resolvedCount = Math.min(Math.max(1, rawCount), 5);
     if (!el || this.snap.suspended) {
       onArrive?.();
       return;
