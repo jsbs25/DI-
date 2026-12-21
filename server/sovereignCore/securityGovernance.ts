@@ -122,7 +122,7 @@ export class SecurityGovernanceEngine {
   public sanitizeUntrustedOutput(text: string, sourceLabel = 'tool'): string {
     const secretSafe = redactSecrets(text);
     const confSafe = filterConfidentialityLeak(secretSafe).text;
-    return sanitizeToolResultForModel(sourceLabel, confSafe);
+    return sanitizeToolResultForModel(`[source:${sourceLabel}]\n${confSafe}`, { maxChars: 8000 }).text;
   }
 
   public assertTenantAccess(principal: SovereignPrincipal, targetOwnerId: string, targetNamespace?: string): boolean {
