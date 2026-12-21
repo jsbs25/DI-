@@ -318,6 +318,8 @@ import { recordReadingEvent } from './server/learningLoop/db.ts';
 import { mountMuseState } from './server/museState/index.ts';
 // ONE INTERPRETER：实时多语言同声传译系统（WebRTC OpenAI Realtime + Gemini 4 Live Translate + 录音归档 + 双语 PDF）
 import { mountInterpreterRoutes } from './server/interpreter/routes.ts';
+// ONE-ULI：下一代自主语言智能引擎（非侵入式并行挂载，保留全部既有主链路）
+import { mountOneUliRoutes } from './server/one-language-intelligence/routes.ts';
 import { handleAIHubStream } from './server/ai/hubOrchestrator.ts';
 import { resolveSafeGeneratedImagePath } from './server/ai/imageEngine.ts';
 import { mountTokenRefineryRoutes } from './server/ai/refineryRoutes.ts';
@@ -14349,6 +14351,16 @@ async function startServer() {
     });
   } catch (err) {
     console.warn('[ONE Interpreter] 挂载失败（不影响主服务）:', err);
+  }
+  // ONE-ULI：自主语言智能内核（增量端点 /api/uli/*，不影响现有主翻译链路）
+  try {
+    mountOneUliRoutes(app, {
+      getSessionUser,
+      verifyMutationOrigin,
+      isBossUser,
+    });
+  } catch (err) {
+    console.warn('[ONE-ULI] 挂载失败（不影响主服务）:', err);
   }
   // 2026-12-13 游客临时档案 3 天清空：书架/生词/同传录音，每小时真删过期 guesttemp 数据。
   startGuestTempSweep([
