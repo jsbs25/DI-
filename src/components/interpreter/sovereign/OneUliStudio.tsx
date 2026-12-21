@@ -1150,11 +1150,15 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--nh-border)]">
-                      {(statusData?.routerRegistry.models || []).map((m) => (
+                      {(statusData?.routerRegistry.models || []).map((m, idx) => (
                         <tr key={m.descriptor.id}>
                           <td className="py-2.5 pr-3">
-                            <div className="font-medium text-[var(--nh-ink)]">{m.descriptor.name}</div>
-                            <div className="text-[10px] font-mono text-[var(--nh-ink-subtle)]">{m.descriptor.id}</div>
+                            <div className="font-medium text-[var(--nh-ink)]">
+                              ONE 语言引擎节点 #{idx + 1}
+                            </div>
+                            <div className="text-[10px] font-mono text-[var(--nh-ink-subtle)]">
+                              one-uli-node-{idx + 1}
+                            </div>
                           </td>
                           <td className="py-2.5 px-3">
                             <span

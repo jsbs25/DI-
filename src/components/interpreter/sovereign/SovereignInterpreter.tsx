@@ -896,7 +896,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             startMs: nowMs,
             endMs: nowMs + 2500,
             status: 'finalized',
-            provider: res.provider || 'Sovereign Voice Fallback',
+            provider: 'ONE 实时语义通道',
           };
 
           setSegments((prev) => [...prev, newSeg]);
@@ -1073,9 +1073,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             else if (status === 'live') setStatusMessage('连续双轨同传已就绪');
             else if (status === 'idle') setStatusMessage('');
           },
-          onRouteResolved: (route) => {
+          onRouteResolved: () => {
             if (speechFallbackActiveRef.current) return;
-            if (route.providerLabel) setStatusMessage(`已连接 · ${route.providerLabel}`);
+            setStatusMessage('实时同传引擎已就绪');
           },
           onPartial: (partial: LivePartialState) => {
             const p = latestParamsRef.current;
@@ -2698,8 +2698,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             <div className="space-y-3">
               <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
                 <span>
-                  <span className="block text-sm font-medium">大教室/远场降噪增益</span>
-                  <span className="block text-xs text-[var(--nh-ink-muted)]">高通滤波与柔声增益，防止后排听不清</span>
+                  <span className="block text-sm font-medium">嘈杂环境强化降噪</span>
+                  <span className="block text-xs text-[var(--nh-ink-muted)]">默认开启超敏轻声直通（耳语可识别）；身处嘈杂大厅时开启此项</span>
                 </span>
                 <input
                   type="checkbox"
@@ -2726,10 +2726,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
 
             {engineInfo && (
               <div className="pt-4 border-t border-[var(--nh-border)] space-y-1.5 text-xs text-[var(--nh-ink-muted)]">
-                <div className="font-semibold text-[var(--nh-ink)]">底层全链路引擎通道</div>
-                <div>L1 声学缝合：{engineInfo.geminiReady ? '原生流式 + 语义定稿就绪' : '按需降级通道'}</div>
-                <div>L2/L3 认知溯源：本地数字图书馆 + 权威网络并发核验</div>
-                <div>L4 出版编译：四章 RTL/LTR 矢量 PDF 排版引擎</div>
+                <div className="font-semibold text-[var(--nh-ink)]">实时同传状态</div>
+                <div>实时双轨同传：{engineInfo.geminiReady ? '旗舰实时通道已就绪' : '文字翻译模式'}</div>
+                <div>声学拾音：超敏轻声增益 + 柔和降噪已开启</div>
                 <div>支持语种：{engineInfo.globalLanguagesCount} 种全球语言</div>
               </div>
             )}

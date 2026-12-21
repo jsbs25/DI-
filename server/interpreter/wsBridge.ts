@@ -276,10 +276,10 @@ export function isAllowedInterpreterWsOrigin(req: http.IncomingMessage): boolean
  * Uses a low threshold (48) so soft opening/trailing consonants (/s/, /f/, /h/) are preserved,
  * combined with a 350ms hangover window per channel.
  */
-function hasAudiblePcmBuffer(buf: Buffer, peakThreshold = 48): boolean {
+function hasAudiblePcmBuffer(buf: Buffer, peakThreshold = 18): boolean {
   const len = buf.length - (buf.length % 2);
-  // Stride by 4 samples (8 bytes) for fast scan that still catches brief plosives
-  for (let i = 0; i < len; i += 8) {
+  // Stride by 2 samples (4 bytes) so even soft whispered consonants (/s/, /f/, /h/) are preserved
+  for (let i = 0; i < len; i += 4) {
     const sample = buf.readInt16LE(i);
     if (sample > peakThreshold || sample < -peakThreshold) return true;
   }
@@ -290,7 +290,7 @@ function hasAudiblePcmBuffer(buf: Buffer, peakThreshold = 48): boolean {
  * Computes actual normalized RMS [0, 1] and peak amplitude on Int16 PCM16 LE buffer
  * so V3 adaptive audio telemetry never relies on fabricated constant RMS values.
  */
-function measurePcm16Signal(buf: Buffer, peakThreshold = 48): { audible: boolean; rms: number } {
+function measurePcm16Signal(buf: Buffer, peakThreshold = 18): { audible: boolean; rms: number } {
   const len = buf.length - (buf.length % 2);
   if (len <= 0) return { audible: false, rms: 0 };
   let sumSq = 0;
@@ -1246,7 +1246,7 @@ export function attachInterpreterWs(
       ch.lastAudioAt = audioReceivedAt;
       ch.audioBytesReceived += byteLen;
       const pcmBuf = Buffer.from(audioB64, 'base64');
-      const pcmSignal = measurePcm16Signal(pcmBuf, 48);
+      const pcmSignal = measurePcm16Signal(pcmBuf, 18);
       if (ch.activeTurnFirstAudioAt === 0 && pcmSignal.audible) {
         ch.activeTurnFirstAudioAt = audioReceivedAt;
       }
@@ -1368,7 +1368,8 @@ export function attachInterpreterWs(
       session: { id: string },
       route: ReturnType<typeof resolveSessionRoute>,
       connectStart: number,
-      useEnhancedConfig: boolean,
+      useLangHints: boolean,
+      useEnhancedVad = true,
     ): Promise<Session> => {
       const dir = ch.channel;
       const targetLang = ch.targetLanguage;
@@ -1382,7 +1383,7 @@ export function attachInterpreterWs(
 
       const liveConfig: any = {
         responseModalities: [Modality.AUDIO],
-        inputAudioTranscription: useEnhancedConfig && langHints.length > 0 ? { languageCodes: langHints } : {},
+        inputAudioTranscription: useLangHints && langHints.length > 0 ? { languageCodes: langHints } : {},
         outputAudioTranscription: {},
         translationConfig: {
           targetLanguageCode: effectiveTargetCode,
@@ -1390,14 +1391,14 @@ export function attachInterpreterWs(
         },
       };
 
-      if (useEnhancedConfig) {
-        // Keep onset detection sensitive, but use LOW end sensitivity so ordinary hesitations
-        // do not prematurely close a speech turn. Silence duration remains source-language aware.
+      if (useEnhancedVad) {
+        // Keep onset detection ultra-sensitive for whispered / soft speech, with 360ms prefix padding
+        // and LOW end sensitivity so natural pauses never chop a thought in half.
         const { endSpeechSensitivity, ...activityDetection } = resolveLiveActivityDetection(sourceLang, targetLang);
         liveConfig.realtimeInputConfig = {
           automaticActivityDetection: {
             ...activityDetection,
-            prefixPaddingMs: Math.max(260, Number(activityDetection.prefixPaddingMs || 120)),
+            prefixPaddingMs: Math.max(360, Number(activityDetection.prefixPaddingMs || 300)),
             startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
             endOfSpeechSensitivity: endSpeechSensitivity === 'low'
               ? EndSensitivity.END_SENSITIVITY_LOW
@@ -1431,14 +1432,14 @@ export function attachInterpreterWs(
               eventType: 'connect',
               metricName: 'ws_live_connect_ms',
               latencyMs: connectMs,
-              detail: { channel: dir, targetLang, langHints, enhancedVad: useEnhancedConfig, model: 'gemini-4-live-translate' },
+              detail: { channel: dir, targetLang, langHints, enhancedVad: useEnhancedVad, model: 'gemini-4-live-translate' },
             });
             safeSend(ws, {
               type: 'session.created',
               channel: dir,
               sessionId: session.id,
-              provider: ch.providerLabel,
-              model: 'gemini-4-live-translate',
+              provider: 'ONE 旗舰实时同传引擎',
+              model: 'one-realtime-v4',
               isFallback: route.isFallback,
               fallbackReason: route.fallbackReason,
               targetLanguage: targetLang,
@@ -1705,11 +1706,11 @@ export function attachInterpreterWs(
                 const b64 = String(part.inlineData.data);
                 const pcmBuf = Buffer.from(b64, 'base64');
                 const now = Date.now();
-                const audible = hasAudiblePcmBuffer(pcmBuf, 48);
+                const audible = hasAudiblePcmBuffer(pcmBuf, 18);
                 if (audible) {
                   ch.lastAudibleAudioAt = now;
-                } else if (now - ch.lastAudibleAudioAt > 350) {
-                  // Only drop pure silence after a 350ms hangover so soft consonants & trailing breaths stay crisp
+                } else if (now - ch.lastAudibleAudioAt > 420) {
+                  // Only drop pure silence after a 420ms hangover so soft consonants & trailing breaths stay crisp
                   continue;
                 }
 
@@ -1913,7 +1914,7 @@ export function attachInterpreterWs(
         ch.pipeline = pipeline;
         if (mode === 'new') {
           ch.ready = true;
-          ch.providerLabel = `ONE Live Pipeline (${result.asrProvider})`;
+          ch.providerLabel = 'ONE 旗舰实时同传引擎';
           ch.modelId = result.asrProvider;
           ch.rateUsdPerMin = 0;
           // 握手期间缓冲的开场音频喂给新链路（严格过滤 >1200ms 过期帧，防弱网滞后雪崩）。
@@ -1937,7 +1938,7 @@ export function attachInterpreterWs(
             channel: dir,
             sessionId: session.id,
             provider: ch.providerLabel,
-            model: result.asrProvider,
+            model: 'one-realtime-v4',
             isFallback: false,
             targetLanguage: ch.targetLanguage,
             sourceLanguage: effectiveSource,
@@ -1993,35 +1994,31 @@ export function attachInterpreterWs(
         (targetSpec?.geminiLiveTranslateOutput ?? true);
       ch.mode = useDirectLiveTranslate ? 'gemini_live_translate' : 'universal_fallback';
       ch.providerLabel = useDirectLiveTranslate
-        ? route.isFallback
-          ? route.providerLabel
-          : 'Gemini 4 Live Translate (Real-Time Audio)'
-        : route.providerLabel;
+        ? 'ONE 旗舰实时同传引擎'
+        : 'ONE 通用实时语音通道';
       ch.modelId = useDirectLiveTranslate ? 'gemini-4-live-translate' : 'gemini-3.5-transcribe-live';
       ch.rateUsdPerMin = useDirectLiveTranslate ? 0.012 : 0.006;
       const connectStart = Date.now();
 
       if (!liveAi) {
-        // F2 修复 2026-12-12：无 Gemini Key 时不再发假 session.created 冒充已连接。
-        // 明确报错（客户端弹提示）+ 降级纯文本翻译模式（打字翻译走免费路，不需要 Key；
-        // 本通道标记 textOnly，后续音频直接丢弃，不进等待队列）。
+        // F2 修复 2026-12-12：无实时语音配置时明确报错并切换纯文本模式
         ch.textOnly = true;
         safeSend(ws, {
           type: 'session.error',
           channel: dir,
           code: 'live_unavailable',
-          message: '实时语音同传暂不可用：服务端未配置语音 Key。已切换为打字翻译模式，在下方输入文字仍可即时翻译。',
+          message: '实时语音通道暂不可用，已切换为打字翻译模式，在下方输入文字仍可即时翻译。',
         });
         safeSend(ws, {
           type: 'session.text_only',
           channel: dir,
           sessionId: session.id,
-          provider: 'text-fallback-pipeline',
-          model: 'text-fallback-pipeline',
+          provider: 'ONE 文字翻译通道',
+          model: 'one-text-mode',
           isFallback: true,
           targetLanguage: targetLang,
           sourceLanguage: sourceLang,
-          fallbackReason: 'Live audio streaming key unavailable; using text-only translation mode.',
+          fallbackReason: '已切换为文字翻译模式',
           ...pipelineFields(ch),
         });
         return;
@@ -2031,11 +2028,17 @@ export function attachInterpreterWs(
         if (useDirectLiveTranslate) {
           let liveSess: Session;
           try {
-            liveSess = await connectDirectLiveTranslate(liveAi, ch, session, route, connectStart, true);
-          } catch (firstErr) {
+            liveSess = await connectDirectLiveTranslate(liveAi, ch, session, route, connectStart, true, true);
+          } catch {
             if (ch.closing || socketClosed || channelEpoch[dir] !== myEpoch) return;
-            // Graceful fallback without languageCodes / enhanced VAD if upstream rejects an exotic language code
-            liveSess = await connectDirectLiveTranslate(liveAi, ch, session, route, connectStart, false);
+            try {
+              // Retry without languageCodes while PRESERVING high-sensitivity whisper VAD
+              liveSess = await connectDirectLiveTranslate(liveAi, ch, session, route, connectStart, false, true);
+            } catch {
+              if (ch.closing || socketClosed || channelEpoch[dir] !== myEpoch) return;
+              // Final clean fallback only if realtimeInputConfig itself is rejected
+              liveSess = await connectDirectLiveTranslate(liveAi, ch, session, route, connectStart, false, false);
+            }
           }
 
           // Guard against stale async connect race (e.g. user swapped languages or closed while connecting)
@@ -2072,13 +2075,24 @@ export function attachInterpreterWs(
             } catch {}
           }
         } else {
-          // Universal Fallback Pipeline (Part 2.4): Live ASR (gemini-3.5-transcribe-live) -> Text Translation -> TTS
+          // Universal Fallback Pipeline: Live ASR (gemini-3.5-transcribe-live) -> Flagship Translation -> Flagship TTS
+          const { endSpeechSensitivity, ...fbActivity } = resolveLiveActivityDetection(sourceLang, targetLang);
           const liveSess = await liveAi.live.connect({
             model: 'gemini-3.5-transcribe-live',
             config: {
               responseModalities: [Modality.TEXT],
               inputAudioTranscription: {
                 languageCodes: sourceLang === 'auto' ? [] : [sourceLang],
+              },
+              realtimeInputConfig: {
+                automaticActivityDetection: {
+                  ...fbActivity,
+                  prefixPaddingMs: Math.max(360, Number(fbActivity.prefixPaddingMs || 300)),
+                  startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+                  endOfSpeechSensitivity: endSpeechSensitivity === 'low'
+                    ? EndSensitivity.END_SENSITIVITY_LOW
+                    : EndSensitivity.END_SENSITIVITY_HIGH,
+                },
               },
             } as any,
             callbacks: {
@@ -2092,10 +2106,10 @@ export function attachInterpreterWs(
                   type: 'session.created',
                   channel: dir,
                   sessionId: session.id,
-                  provider: ch.providerLabel,
-                  model: 'gemini-3.5-transcribe-live + streaming-translate + tts',
+                  provider: 'ONE 通用实时语音通道',
+                  model: 'one-realtime-stream',
                   isFallback: true,
-                  fallbackReason: route.fallbackReason || 'Using explicit universal streaming fallback pipeline.',
+                  fallbackReason: route.fallbackReason,
                   targetLanguage: targetLang,
                   sourceLanguage: sourceLang,
                   connectLatencyMs: connectMs,
@@ -2331,10 +2345,8 @@ export function attachInterpreterWs(
         voiceName: pkt.voiceName && /^[A-Za-z]{2,24}$/.test(pkt.voiceName) ? pkt.voiceName : LOCKED_INTERPRETER_VOICE,
         mode: useDirectLiveTranslate ? 'gemini_live_translate' : 'universal_fallback',
         providerLabel: useDirectLiveTranslate
-          ? route.isFallback
-            ? route.providerLabel
-            : 'Gemini 4 Live Translate (Real-Time Audio)'
-          : route.providerLabel,
+          ? 'ONE 旗舰实时同传引擎'
+          : 'ONE 通用实时语音通道',
         modelId: useDirectLiveTranslate ? 'gemini-4-live-translate' : 'gemini-3.5-transcribe-live',
         rateUsdPerMin: useDirectLiveTranslate ? 0.012 : 0.006,
         liveSession: null,

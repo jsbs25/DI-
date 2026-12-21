@@ -503,8 +503,6 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
                 {/* Compact Footer Metadata */}
                 {msg.role === 'assistant' && msg.latencyMs ? (
                   <div className="mt-1.5 flex items-center gap-2 font-mono text-[10px] tabular-nums text-[#9CA3AF]">
-                    <span>{msg.model || 'gemini-helium'}</span>
-                    <span>·</span>
                     <span>{msg.latencyMs}ms</span>
                     {msg.isTemporary && <span>· 无痕</span>}
                   </div>

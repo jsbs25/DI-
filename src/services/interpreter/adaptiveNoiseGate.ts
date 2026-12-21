@@ -30,7 +30,7 @@ export function computePcm16Zcr(pcmBytes: Uint8Array): number {
 }
 
 export class AdaptiveNoiseGate {
-  private noiseFloorRms = 0.004;
+  private noiseFloorRms = 0.0016;
   private speechHangoverUntil = -1;
   private wasSpeechActive = false;
   private consecutiveSpeechFrames = 0;
@@ -44,7 +44,7 @@ export class AdaptiveNoiseGate {
   }
 
   public reset() {
-    this.noiseFloorRms = 0.004;
+    this.noiseFloorRms = 0.0016;
     this.speechHangoverUntil = -1;
     this.wasSpeechActive = false;
     this.consecutiveSpeechFrames = 0;
@@ -65,22 +65,21 @@ export class AdaptiveNoiseGate {
   public evaluateFrame(rawRms: number, nowMs: number, isPlayingTranslatedAudio: boolean, zcr?: number): NoiseGateDecision {
     const finiteRms = Number.isFinite(rawRms) ? Math.max(0, rawRms) : 0;
 
-    // Learn only from near-silence. The previous 0.04 RMS ceiling classified quiet
-    // speech as room noise and slowly raised the detector threshold into the voice band.
-    if (!isPlayingTranslatedAudio && finiteRms <= Math.max(0.0045, this.noiseFloorRms * 1.2)) {
-      const alpha = finiteRms < this.noiseFloorRms ? 0.08 : 0.004;
-      this.noiseFloorRms = Math.max(0.002, Math.min(0.012, this.noiseFloorRms * (1 - alpha) + finiteRms * alpha));
+    // Learn only from near-silence so whispers are never absorbed into the noise floor.
+    if (!isPlayingTranslatedAudio && finiteRms <= Math.max(0.0022, this.noiseFloorRms * 1.15)) {
+      const alpha = finiteRms < this.noiseFloorRms ? 0.09 : 0.003;
+      this.noiseFloorRms = Math.max(0.0008, Math.min(0.009, this.noiseFloorRms * (1 - alpha) + finiteRms * alpha));
     }
 
-    const speechThreshold = Math.max(this.noisyRoomMode ? 0.012 : 0.0055, this.noiseFloorRms * 1.45);
+    const speechThreshold = Math.max(this.noisyRoomMode ? 0.0095 : 0.0022, this.noiseFloorRms * 1.32);
     // Do not reject unvoiced fricatives or sibilants solely due to a high zero-crossing rate.
     const zcrLooksLikeSpeech = typeof zcr !== 'number' ||
-      (zcr >= 0.001 && zcr <= 0.49) || finiteRms >= speechThreshold * 1.5;
+      (zcr >= 0.001 && zcr <= 0.49) || finiteRms >= speechThreshold * 1.4;
 
     if (finiteRms >= speechThreshold && zcrLooksLikeSpeech) {
       this.consecutiveSpeechFrames += 1;
-      if (this.wasSpeechActive || this.consecutiveSpeechFrames >= 2 || finiteRms >= speechThreshold * 1.65) {
-        this.speechHangoverUntil = nowMs + 620;
+      if (this.wasSpeechActive || this.consecutiveSpeechFrames >= 1 || finiteRms >= speechThreshold * 1.4) {
+        this.speechHangoverUntil = nowMs + 680;
       }
     } else {
       this.consecutiveSpeechFrames = 0;

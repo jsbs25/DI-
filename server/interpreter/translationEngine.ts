@@ -248,8 +248,8 @@ async function translateViaFreeGoogleRace(
   const sl = source === 'auto' ? 'auto' : source === 'zh' ? 'zh-CN' : source;
   const tl = target === 'zh' ? 'zh-CN' : target;
   const lanes: Array<{ client: string; label: string }> = [
-    { client: 'gtx', label: 'Google 免费竞速 (gtx)' },
-    { client: 'dict-chrome-ex', label: 'Google 免费竞速 (dict-chrome-ex)' },
+    { client: 'gtx', label: 'ONE 极速双通道' },
+    { client: 'dict-chrome-ex', label: 'ONE 极速双通道' },
   ];
   const attempts = lanes.map(async ({ client, label }) => {
     try {
@@ -369,10 +369,10 @@ export async function translateTextUniversal(opts: {
   });
   const textToTranslate = cleaned.text;
 
-  // 1. Google Gemini ultra-low-latency direct translation (gemini-3.5-flash-lite MINIMAL ~350ms -> gemini-4-hydrogen LOW)
+  // 1. Flagship Gemini 4 Hydrogen primary translation (MINIMAL for ultra-low-latency live, LOW for deep accuracy)
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    const modelCandidates: ReadonlyArray<'gemini-4-hydrogen' | 'gemini-3.5-flash-lite'> = opts.skipAiClean ? ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] : ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+    const modelCandidates: ReadonlyArray<'gemini-4-hydrogen' | 'gemini-3.5-flash-lite'> = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
     for (const modelName of modelCandidates) {
       try {
         const resp = await ai.models.generateContent({
@@ -383,7 +383,7 @@ export async function translateTextUniversal(opts: {
           config: {
             systemInstruction: sysInstruction,
             thinkingConfig: {
-              thinkingLevel: modelName === 'gemini-3.5-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+              thinkingLevel: opts.skipAiClean || modelName === 'gemini-3.5-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
             },
             responseMimeType: 'application/json',
             responseSchema: {
@@ -405,7 +405,7 @@ export async function translateTextUniversal(opts: {
             ok: true,
             translatedText: guarded.text,
             detectedSourceLanguage: normalizeLangCode(parsed.detectedSourceLanguage || source),
-            provider: `Google ${modelName}`,
+            provider: 'ONE 旗舰语义引擎',
             latencyMs: Date.now() - started,
           };
         }
@@ -509,7 +509,7 @@ export async function translateTextUniversal(opts: {
               ok: true,
               translatedText: guarded.text,
               detectedSourceLanguage: String(data?.detectedLanguage?.language || source).toLowerCase(),
-              provider: 'LibreTranslate',
+              provider: 'ONE 通用翻译通道',
               latencyMs: Date.now() - started,
             };
           }
@@ -550,7 +550,7 @@ export async function translateTextUniversal(opts: {
               ok: true,
               translatedText: guarded.text,
               detectedSourceLanguage: normalizeLangCode(parsed.detectedSourceLanguage || source),
-              provider: `Fallback Router (${routed.selectedProviderId || 'multi-provider'})`,
+              provider: 'ONE 语义路由引擎',
               latencyMs: Date.now() - started,
             };
           }
@@ -571,7 +571,7 @@ export async function translateTextUniversal(opts: {
         ok: true,
         translatedText: guarded.text,
         detectedSourceLanguage: source,
-        provider: `Fallback Router (${routed.selectedProviderId || 'multi-provider'})`,
+        provider: 'ONE 语义路由引擎',
         latencyMs: Date.now() - started,
       };
     }
@@ -586,7 +586,7 @@ export async function translateTextUniversal(opts: {
     };
   }
 
-  // 5. Zero-key live public translation fallback (Google Translate -> MyMemory)
+  // 5. Zero-key live public translation fallback
   try {
     const sl = source && source !== "auto" ? source : "auto";
     const tl = target === "zh" ? "zh-CN" : (target || "en");
@@ -599,12 +599,12 @@ export async function translateTextUniversal(opts: {
         if (joined) {
           const guarded = await guardChineseTarget(joined, target, textToTranslate, source);
           if (guarded.ok) {
-            return { ok: true, translatedText: guarded.text, detectedSourceLanguage: normalizeLangCode(String(gData[2] || source)), provider: "Google Public MT", latencyMs: Date.now() - started };
+            return { ok: true, translatedText: guarded.text, detectedSourceLanguage: normalizeLangCode(String(gData[2] || source)), provider: "ONE 备用翻译通道", latencyMs: Date.now() - started };
           }
         }
       }
     }
-  } catch { /* try MyMemory */ }
+  } catch { /* try backup */ }
   try {
     const slGuess = source && source !== "auto" ? source : (/[\u0600-\u06FF]/.test(textToTranslate) ? "ar" : /[\u3040-\u30FF]/.test(textToTranslate) ? "ja" : /[\u4E00-\u9FFF]/.test(textToTranslate) ? "zh-CN" : "en");
     const tlMm = target === "zh" ? "zh-CN" : (target || "en");
@@ -616,7 +616,7 @@ export async function translateTextUniversal(opts: {
         if (t && !/MYMEMORY WARNING/i.test(t)) {
           const guarded = await guardChineseTarget(t, target, textToTranslate, source);
           if (guarded.ok) {
-            return { ok: true, translatedText: guarded.text, detectedSourceLanguage: normalizeLangCode(slGuess), provider: "MyMemory", latencyMs: Date.now() - started };
+            return { ok: true, translatedText: guarded.text, detectedSourceLanguage: normalizeLangCode(slGuess), provider: "ONE 备用翻译通道", latencyMs: Date.now() - started };
           }
         }
       }
@@ -653,11 +653,11 @@ export async function synthesizeInterpreterSpeech(opts: {
 
   const ttsAi = getInterpreterTtsAiClient();
   if (ttsAi) {
-    // Retry once on transient hiccup instead of flipping to a different voice provider mid-session
-    for (let attempt = 0; attempt < 2; attempt++) {
+    // Flagship expressive TTS first (`gemini-3.8-flash-tts`), seamless fallback to `gemini-3.8-flash-lite-tts`, voice timbre strictly locked
+    for (const ttsModel of ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'] as const) {
       try {
         const resp = await ttsAi.models.generateContent({
-          model: 'gemini-3.8-flash-lite-tts',
+          model: ttsModel,
           contents: [
             {
               role: 'user',
@@ -686,15 +686,14 @@ export async function synthesizeInterpreterSpeech(opts: {
             ok: true,
             mimeType: 'audio/wav',
             base64Audio: String(b64),
-            provider: 'Gemini 3.8 Flash Lite TTS',
+            provider: 'ONE 实时语音合成',
           };
         }
       } catch {
-        if (attempt === 0) await new Promise((r) => setTimeout(r, 120));
+        // try next TTS model with identical locked voice
       }
     }
-    // Keep voice timbre strictly locked: when Gemini TTS is configured, never jump to another voice mid-session
-    return { ok: false, provider: 'Gemini 3.8 Flash Lite TTS', error: 'Voice synthesis busy' };
+    return { ok: false, provider: 'ONE 实时语音合成', error: 'Voice synthesis busy' };
   }
 
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
@@ -721,7 +720,7 @@ export async function synthesizeInterpreterSpeech(opts: {
           ok: true,
           mimeType: 'audio/mpeg',
           base64Audio: buf.toString('base64'),
-          provider: 'OpenAI Speech API',
+          provider: 'ONE 实时语音合成',
         };
       }
     } catch {}
@@ -803,13 +802,16 @@ export async function optimizeSessionTranscript(opts: {
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
+    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
       try {
         const resp = await ai.models.generateContent({
           model: modelName,
           contents: prompt,
           config: {
             systemInstruction,
+            thinkingConfig: {
+              thinkingLevel: modelName === 'gemini-4-hydrogen' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL,
+            },
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
@@ -862,7 +864,7 @@ export async function optimizeSessionTranscript(opts: {
         if (Array.isArray(parsed.refinedSegments)) {
           return {
             ok: true,
-            provider: modelName,
+            provider: 'ONE 旗舰精编引擎',
             executiveSummary: normalizeChineseScript(String(parsed.executiveSummary || '')),
             keyVocabulary: Array.isArray(parsed.keyVocabulary)
               ? parsed.keyVocabulary.map((v: any) => ({
@@ -996,27 +998,29 @@ export async function translateSpeculativePhrase(opts: {
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    try {
-      const resp = await ai.models.generateContent({
-        model: 'gemini-3.5-flash-lite',
-        contents: prompt,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-        },
-      });
-      const out = (resp.text || '').trim().replace(/^["「『]+|["」』]+$/g, '');
-      if (out) {
-        const finalOut = (opts.lockedTarget || opts.langB) === 'zh' ? sanitizeChineseOutput(out).text : out;
-        if (!finalOut) return { ok: false, translatedText: '', targetLanguage: opts.lockedTarget || opts.langB, latencyMs: Date.now() - started };
-        return {
-          ok: true,
-          translatedText: finalOut,
-          targetLanguage: opts.lockedTarget || opts.langB,
-          latencyMs: Date.now() - started,
-        };
+    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
+      try {
+        const resp = await ai.models.generateContent({
+          model: modelName,
+          contents: prompt,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+          },
+        });
+        const out = (resp.text || '').trim().replace(/^["「『]+|["」』]+$/g, '');
+        if (out) {
+          const finalOut = (opts.lockedTarget || opts.langB) === 'zh' ? sanitizeChineseOutput(out).text : out;
+          if (!finalOut) return { ok: false, translatedText: '', targetLanguage: opts.lockedTarget || opts.langB, latencyMs: Date.now() - started };
+          return {
+            ok: true,
+            translatedText: finalOut,
+            targetLanguage: opts.lockedTarget || opts.langB,
+            latencyMs: Date.now() - started,
+          };
+        }
+      } catch {
+        // try next model
       }
-    } catch {
-      // fall through cleanly to One AI Router fast pool
     }
   }
 
@@ -1113,37 +1117,39 @@ export async function translateSpeculativePhraseStream(opts: {
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    try {
-      const stream = await ai.models.generateContentStream({
-        model: 'gemini-3.5-flash-lite',
-        contents: prompt,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-        },
-      });
-      let acc = '';
-      for await (const chunk of stream) {
-        if (opts.shouldAbort?.()) {
-          return { ok: false, translatedText: '', sourceLanguage: sourceLang, targetLanguage: targetLang, dir, latencyMs: Date.now() - started };
-        }
-        const piece = chunk.text || '';
-        if (piece) {
-          acc += piece;
-          const cleaned = acc.trim().replace(/^["「『]+|["」』]+$/g, '');
-          const safeOut = targetLang === 'zh' ? sanitizeChineseOutput(cleaned).text : cleaned;
-          if (safeOut) {
-            opts.onPartial(safeOut, Date.now() - started, { dir, sourceLanguage: sourceLang, targetLanguage: targetLang });
+    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
+      try {
+        const stream = await ai.models.generateContentStream({
+          model: modelName,
+          contents: prompt,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+          },
+        });
+        let acc = '';
+        for await (const chunk of stream) {
+          if (opts.shouldAbort?.()) {
+            return { ok: false, translatedText: '', sourceLanguage: sourceLang, targetLanguage: targetLang, dir, latencyMs: Date.now() - started };
+          }
+          const piece = chunk.text || '';
+          if (piece) {
+            acc += piece;
+            const cleaned = acc.trim().replace(/^["「『]+|["」』]+$/g, '');
+            const safeOut = targetLang === 'zh' ? sanitizeChineseOutput(cleaned).text : cleaned;
+            if (safeOut) {
+              opts.onPartial(safeOut, Date.now() - started, { dir, sourceLanguage: sourceLang, targetLanguage: targetLang });
+            }
           }
         }
+        const finalOut = targetLang === 'zh'
+          ? sanitizeChineseOutput(acc.trim().replace(/^["「『]+|["」』]+$/g, '')).text
+          : acc.trim().replace(/^["「『]+|["」』]+$/g, '');
+        if (finalOut) {
+          return { ok: true, translatedText: finalOut, sourceLanguage: sourceLang, targetLanguage: targetLang, dir, latencyMs: Date.now() - started };
+        }
+      } catch {
+        // fall through cleanly to next model
       }
-      const finalOut = targetLang === 'zh'
-        ? sanitizeChineseOutput(acc.trim().replace(/^["「『]+|["」』]+$/g, '')).text
-        : acc.trim().replace(/^["「『]+|["」』]+$/g, '');
-      if (finalOut) {
-        return { ok: true, translatedText: finalOut, sourceLanguage: sourceLang, targetLanguage: targetLang, dir, latencyMs: Date.now() - started };
-      }
-    } catch {
-      // fall through cleanly
     }
   }
 
@@ -1245,7 +1251,7 @@ export async function polishFinalizedTurn(opts: {
     rawTgt ? `Draft live translation (${targetLang}): ${rawTgt}` : '',
   ].filter(Boolean).join('\n');
 
-  for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
+  for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
     try {
       const resp = await ai.models.generateContent({
         model: modelName,
@@ -1283,7 +1289,7 @@ export async function polishFinalizedTurn(opts: {
           detectedSourceLanguage: finalLang === 'auto' ? effectiveSrcLang : finalLang,
           sourceText: nextSrc,
           translatedText: nextTgt,
-          provider: `${modelName} · auto-polish`,
+          provider: 'ONE 旗舰语义润色',
         };
       }
     } catch {
@@ -1413,7 +1419,7 @@ export async function answerLiveSessionQuestion(opts: {
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
+    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
       try {
         const resp = await ai.models.generateContent({
           model: modelName,
@@ -1421,13 +1427,13 @@ export async function answerLiveSessionQuestion(opts: {
           config: {
             systemInstruction,
             thinkingConfig: {
-              thinkingLevel: modelName === 'gemini-3.5-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+              thinkingLevel: modelName === 'gemini-4-hydrogen' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL,
             },
           },
         });
         const text = normalizeChineseScript(String(resp.text || '').trim());
         if (text) {
-          return { ok: true, answer: text, provider: modelName };
+          return { ok: true, answer: text, provider: 'ONE 实时助教' };
         }
       } catch {
         // fall through
@@ -1514,7 +1520,7 @@ export async function extractContextGlossaryFromMaterial(opts: {
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
+    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
       try {
         const resp = await ai.models.generateContent({
           model: modelName,
@@ -1559,7 +1565,7 @@ export async function extractContextGlossaryFromMaterial(opts: {
             contextSummary,
             glossary,
             recommendedTone,
-            provider: modelName,
+            provider: 'ONE 术语预加载',
           };
         }
       } catch {
@@ -1628,35 +1634,37 @@ export async function autoCategorizeSession(opts: {
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    try {
-      const resp = await ai.models.generateContent({
-        model: 'gemini-3.5-flash-lite',
-        contents: `现有文件夹：${existing.join('、') || '上课、会议、学习、医疗、商务、旅行'}\n原标题：${opts.title}\n场景：${opts.mode || 'general'}\n对话内容节选：\n${sample}`,
-        config: {
-          systemInstruction:
-            '你是智能档案管理员。根据双语实录内容，将其归类到最合适的一个简短中文文件夹名称（优先复用现有文件夹，若都不贴切则新建2-6字简体中文文件夹名），并给出一个精炼的简体中文标题（8-22字）与2-4个关键词标签。严格只输出JSON。',
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              folderName: { type: Type.STRING },
-              suggestedTitle: { type: Type.STRING },
-              tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
+      try {
+        const resp = await ai.models.generateContent({
+          model: modelName,
+          contents: `现有文件夹：${existing.join('、') || '上课、会议、学习、医疗、商务、旅行'}\n原标题：${opts.title}\n场景：${opts.mode || 'general'}\n对话内容节选：\n${sample}`,
+          config: {
+            systemInstruction:
+              '你是智能档案管理员。根据双语实录内容，将其归类到最合适的一个简短中文文件夹名称（优先复用现有文件夹，若都不贴切则新建2-6字简体中文文件夹名），并给出一个精炼的简体中文标题（8-22字）与2-4个关键词标签。严格只输出JSON。',
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                folderName: { type: Type.STRING },
+                suggestedTitle: { type: Type.STRING },
+                tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: ['folderName', 'suggestedTitle', 'tags'],
             },
-            required: ['folderName', 'suggestedTitle', 'tags'],
           },
-        },
-      });
-      const parsed = JSON.parse((resp.text || '{}').trim());
-      const folderName = normalizeChineseScript(String(parsed?.folderName || '').trim()).slice(0, 24) || '未分类';
-      const suggestedTitle = normalizeChineseScript(String(parsed?.suggestedTitle || opts.title).trim()).slice(0, 80);
-      const tags = Array.isArray(parsed?.tags)
-        ? parsed.tags.map((t: any) => normalizeChineseScript(String(t || '').trim())).filter(Boolean).slice(0, 5)
-        : [];
-      return { ok: true, folderName, suggestedTitle, tags, provider: 'gemini-3.5-flash-lite' };
-    } catch {
-      // fall through to heuristic
+        });
+        const parsed = JSON.parse((resp.text || '{}').trim());
+        const folderName = normalizeChineseScript(String(parsed?.folderName || '').trim()).slice(0, 24) || '未分类';
+        const suggestedTitle = normalizeChineseScript(String(parsed?.suggestedTitle || opts.title).trim()).slice(0, 80);
+        const tags = Array.isArray(parsed?.tags)
+          ? parsed.tags.map((t: any) => normalizeChineseScript(String(t || '').trim())).filter(Boolean).slice(0, 5)
+          : [];
+        return { ok: true, folderName, suggestedTitle, tags, provider: 'ONE 智能归档' };
+      } catch {
+        // fall through to next model or heuristic
+      }
     }
   }
 
@@ -1745,7 +1753,7 @@ export async function synthesizeMultiSessions(opts: {
           },
         });
         const text = normalizeChineseScript(String(resp.text || '').trim());
-        if (text) return { ok: true, synthesis: text, provider: modelName };
+        if (text) return { ok: true, synthesis: text, provider: 'ONE 跨场次整理' };
       } catch {
         // try next model
       }

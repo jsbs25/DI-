@@ -538,6 +538,7 @@ export class InterpreterAudioEngine {
       noisyRoomMode: Boolean(next.noisyRoomMode),
       bargeInEnabled: next.bargeInEnabled !== false,
     });
+    this.quietSpeechController.setNoisyRoomMode(Boolean(next.noisyRoomMode));
     void this.refreshAudioOutputMode();
     const effectiveVol = next.muted || !next.autoPlay ? 0 : next.translatedVolume;
     if (this.gainNode && this.playbackCtx) {
@@ -1271,7 +1272,7 @@ export class InterpreterAudioEngine {
           translatedText: tgt || src,
           startMs: Math.max(0, offsetMs - 3000),
           endMs: offsetMs,
-          provider: 'OpenAI Realtime Translate (WebRTC)',
+          provider: 'ONE 低延迟实时通道',
         }),
       })
         .then((r) => r.json())
@@ -1439,12 +1440,12 @@ export class InterpreterAudioEngine {
         if (msg.type === 'session.created') {
           // The server fallback already has interim ASR; avoid running a second
           // browser-native recognizer against the same microphone stream.
-          if (String(msg.model || '').includes('gemini-3.5-transcribe-live')) {
+          if (String(msg.model || '').includes('transcribe-live') || String(msg.model || '').includes('one-realtime-stream')) {
             this.stopSpeculativeSpeechHint();
           }
           this.callbacks.onRouteResolved({
-            providerLabel: msg.provider || 'Gemini 4 Live Translate',
-            modelId: msg.model || 'gemini-4-live-translate',
+            providerLabel: msg.provider || 'ONE 旗舰实时同传引擎',
+            modelId: msg.model || 'one-realtime-v4',
             isFallback: Boolean(msg.isFallback),
             fallbackReason: msg.fallbackReason,
           });
@@ -1463,16 +1464,15 @@ export class InterpreterAudioEngine {
             });
           }
         } else if (msg.type === 'session.text_only') {
-          // F2：服务端无语音 Key，通道已降级为纯文本翻译模式（不是“已连接”）。
-          // 停掉麦克风上行（再发音频也只会被服务端丢弃），界面切到打字翻译。
+          // F2：服务端无实时语音通道时降级为纯文本翻译模式
           const ch: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
           this.textOnlyChannels.add(ch);
           this.stopSpeculativeSpeechHint();
           this.stopMicCapture();
-          this.callbacks.onStatusChange('text-only', 'Text-only translation mode');
+          this.callbacks.onStatusChange('text-only', '已切换至文字翻译模式');
           this.callbacks.onTextOnlyMode?.({
             channel: ch,
-            providerLabel: msg.provider || 'text-fallback-pipeline',
+            providerLabel: msg.provider || 'ONE 文字翻译通道',
             fallbackReason: msg.fallbackReason,
           });
         } else if (msg.type === 'session.segment.update' && msg.segmentId) {
@@ -1892,86 +1892,40 @@ export class InterpreterAudioEngine {
     const adapted = this.quietSpeechController.stepFromPostGainRms(rawRms, now);
     if (this.adaptiveGainNode && this.captureCtx) {
       try {
-        this.adaptiveGainNode.gain.setTargetAtTime(adapted.nextGain, this.captureCtx.currentTime, 0.035);
+        this.adaptiveGainNode.gain.setTargetAtTime(adapted.nextGain, this.captureCtx.currentTime, 0.025);
       } catch {}
     }
 
-    // Smart Silence Keepalive (3-state acoustic gate):
-    // Prevents prolonged room fan/AC hiss from inducing ASR hallucinations or wedging upstream channels,
-    // while preserving a rolling 280ms pre-roll buffer so opening syllables wake with 0ms loss.
+    // Continuous Whisper-Safe Real-Time Passthrough:
+    // NEVER replace quiet microphone audio with digital zero frames. The adaptive DSP chain
+    // smoothly boosts whispered/distant speech while preserving room-floor headroom, and the
+    // upstream flagship neural VAD handles speech segmentation without clipping soft voices.
     if (this.captureStartedAt === 0) {
       this.captureStartedAt = now;
       this.lastSpeechEnergyAt = now;
     }
-    const noiseFloorEst = Math.max(0.0018, this.quietSpeechController.getNoiseFloorRms());
-    const hasVocalEnergy =
-      adapted.telemetry.speechActive ||
-      gate.isSpeechActive ||
-      rawRms >= Math.max(0.0025, noiseFloorEst * 1.45);
-
-    if (hasVocalEnergy) {
+    if (adapted.telemetry.speechActive || gate.isSpeechActive) {
       this.lastSpeechEnergyAt = now;
-      if (this.silenceStandbyActive) {
-        this.silenceStandbyActive = false;
-        this.callbacks.onStandbyStateChange?.(false);
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-          try {
-            this.ws.send(JSON.stringify({ type: 'session.activity.wake' }));
-          } catch {}
-        }
-        // Flush rolling 280ms pre-roll frames first so the opening consonant is intact
-        while (this.silencePreRollFrames.length > 0) {
-          const pre = this.silencePreRollFrames.shift()!;
-          this.sendSinglePcmFrameOverWs(pre.pcm, pre.rms, channelByte, now);
-        }
-      }
-      if (now - this.lastAudioLevelReportAt >= 55) {
-        this.lastAudioLevelReportAt = now;
-        this.callbacks.onAudioLevel(Math.min(1, adapted.telemetry.rms * 3.8));
-        this.callbacks.onAcousticTelemetry?.(adapted.telemetry);
-      }
-      this.sendSinglePcmFrameOverWs(pcmBytes, rawRms, channelByte, now);
-      return;
     }
-
-    // No vocal energy in this frame: check whether we should transition into smart silence standby (>4.2s)
-    const silentForMs = now - this.lastSpeechEnergyAt;
-    if (silentForMs >= 4200) {
-      if (!this.silenceStandbyActive) {
-        this.silenceStandbyActive = true;
-        this.callbacks.onStandbyStateChange?.(true);
-      }
-      // Keep a rolling 280ms (14 * 20ms) pre-roll ring buffer of real audio for instant 0ms wake
-      this.silencePreRollFrames.push({ pcm: new Uint8Array(pcmBytes), rms: rawRms });
-      if (this.silencePreRollFrames.length > 14) {
-        this.silencePreRollFrames.shift();
-      }
-      if (now - this.lastAudioLevelReportAt >= 80) {
-        this.lastAudioLevelReportAt = now;
-        this.callbacks.onAudioLevel(0);
-        this.callbacks.onAcousticTelemetry?.(adapted.telemetry);
-      }
-      // Send clean digital zero-PCM keepalive every 450ms (zero room hiss -> zero hallucinations, warm upstream)
-      if (now - this.lastStandbyKeepaliveFrameAt >= 450) {
-        this.lastStandbyKeepaliveFrameAt = now;
-        this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
-      }
-      return;
+    if (this.silenceStandbyActive) {
+      this.silenceStandbyActive = false;
+      this.callbacks.onStandbyStateChange?.(false);
     }
 
     if (now - this.lastAudioLevelReportAt >= 55) {
       this.lastAudioLevelReportAt = now;
-      this.callbacks.onAudioLevel(Math.min(1, adapted.telemetry.rms * 3.8));
+      this.callbacks.onAudioLevel(Math.min(1, adapted.telemetry.rms * 4.2));
       this.callbacks.onAcousticTelemetry?.(adapted.telemetry);
     }
-    this.sendSinglePcmFrameOverWs(pcmBytes, rawRms, channelByte, now);
+    this.sendSinglePcmFrameOverWs(pcmBytes, Math.max(rawRms, adapted.telemetry.rms), channelByte, now);
   }
 
   /**
-   * Builds the broadcast-grade speech clarity DSP chain (<0.2ms group delay):
-   * Mic -> 85Hz High-Pass -> 3kHz Consonant Presence (+2.8dB) -> 7.2kHz Anti-Alias Low-Pass -> Soft Compressor
+   * Builds the broadcast-grade whisper-sensitive speech clarity DSP chain (<0.2ms group delay):
+   * Mic -> 85Hz High-Pass -> 2.85kHz Consonant Presence (+3.5dB) -> Adaptive Auto-Gain -> 7.2kHz LPF -> Soft Limiter
    */
   private buildSpeechDspChain(ctx: AudioContext, source: MediaStreamAudioSourceNode): AudioNode {
+    this.quietSpeechController.setNoisyRoomMode(Boolean(this.audioControls.noisyRoomMode));
     this.quietSpeechController.reset();
     const chain = buildAdaptiveQuietSpeechDspChain(ctx, source);
     this.adaptiveGainNode = chain.adaptiveGainNode;

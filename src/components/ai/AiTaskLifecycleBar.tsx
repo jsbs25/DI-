@@ -139,13 +139,6 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
           </span>
         )}
 
-        {latestModel && (
-          <>
-            <span aria-hidden="true">·</span>
-            <span className="truncate nh-mono text-[10.5px]">{latestModel}</span>
-          </>
-        )}
-
         {typeof latestDurationMs === 'number' && latestDurationMs > 0 && (
           <>
             <span aria-hidden="true">·</span>

@@ -205,7 +205,7 @@ export function resolveTranslationRoute(opts: {
   const spec = getLanguageSpec(normTarget);
   const prefer = opts.preferProvider || 'auto';
 
-  // 1. Google Gemini 4 Live Translate — Primary real-time simultaneous speech-to-speech engine (65+ languages)
+  // 1. Primary real-time simultaneous speech-to-speech engine (65+ languages)
   if (
     (prefer === 'auto' || prefer === 'gemini') &&
     opts.availability.geminiConfigured &&
@@ -213,7 +213,7 @@ export function resolveTranslationRoute(opts: {
   ) {
     return {
       transport: 'gemini_live_translate_ws',
-      providerLabel: 'Google Gemini Live',
+      providerLabel: 'ONE 旗舰实时同传引擎',
       modelId: 'gemini-4-live-translate',
       isFallback: false,
       estimatedUsdPerMin: 0.012,
@@ -221,7 +221,7 @@ export function resolveTranslationRoute(opts: {
     };
   }
 
-  // 2. OpenAI gpt-realtime-translate (Optional if explicitly selected and configured)
+  // 2. Secondary WebRTC real-time engine (Optional if explicitly selected and configured)
   if (
     (prefer === 'openai' || (prefer === 'auto' && !opts.availability.geminiConfigured)) &&
     opts.availability.openaiConfigured &&
@@ -229,7 +229,7 @@ export function resolveTranslationRoute(opts: {
   ) {
     return {
       transport: 'openai_realtime_webrtc',
-      providerLabel: 'OpenAI Realtime Translate',
+      providerLabel: 'ONE 低延迟实时通道',
       modelId: 'gpt-realtime-translate',
       isFallback: false,
       estimatedUsdPerMin: 0.034,
@@ -237,19 +237,11 @@ export function resolveTranslationRoute(opts: {
     };
   }
 
-  // 3. Universal Fallback Pipeline (Streaming ASR -> Google Gemini 3.5 Flash Lite -> TTS)
-  const textProvider = opts.availability.geminiConfigured
-    ? 'Google Gemini Flash Lite'
-    : opts.availability.deeplConfigured
-      ? 'DeepL'
-      : opts.availability.libreTranslateConfigured
-        ? 'LibreTranslate'
-        : 'Multi-Provider Router';
-
+  // 3. Universal Fallback Pipeline (Streaming ASR -> Flagship Semantic Translation -> TTS)
   return {
     transport: 'universal_fallback_ws',
-    providerLabel: textProvider,
-    modelId: opts.availability.geminiConfigured ? 'gemini-3.5-flash-lite' : 'universal-fallback-pipeline',
+    providerLabel: 'ONE 通用实时语音通道',
+    modelId: opts.availability.geminiConfigured ? 'gemini-4-hydrogen' : 'universal-fallback-pipeline',
     isFallback: true,
     fallbackReason: undefined,
     estimatedUsdPerMin: 0.004,

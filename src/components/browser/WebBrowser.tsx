@@ -2281,7 +2281,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
             </span>
             <Orbit className="w-3.5 h-3.5 text-[#1D4ED8]" />
-            <span className="hidden sm:inline">Ollama AI</span>
+            <span className="hidden sm:inline">智能助手</span>
           </button>
 
           <button
@@ -3156,7 +3156,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               {isAiLoading || isCrawlerExtracting ? (
                 <div className="h-full flex flex-col items-center justify-center space-y-3 text-[var(--i2-text-tertiary)]">
                   <RotateCw className="w-6 h-6 animate-spin text-[var(--i2-brand)]" />
-                  <span className="text-center">正在请求可用的 AI/Ollama 服务进行分析…</span>
+                  <span className="text-center">正在分析当前页面内容…</span>
                 </div>
               ) : aiOutput ? (
                 <div className="bg-[var(--i2-fill-secondary)] border border-[var(--i2-border)] rounded-lg p-4 whitespace-pre-line leading-relaxed">

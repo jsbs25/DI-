@@ -303,9 +303,9 @@ export async function transcribeAndTranslateAudioSovereign(
     const attempts: Array<{ client: any; model: string }> = [];
     if (betaClient) attempts.push({ client: betaClient, model: 'gemini-3.5-transcribe' });
     if (stdClient) {
+      attempts.push({ client: stdClient, model: 'gemini-4-hydrogen' });
       attempts.push({ client: stdClient, model: 'gemini-helium' });
       attempts.push({ client: stdClient, model: 'gemini-3.5-flash-lite' });
-      attempts.push({ client: stdClient, model: 'gemini-4-hydrogen' });
     }
 
     for (const attempt of attempts) {
@@ -339,14 +339,14 @@ export async function transcribeAndTranslateAudioSovereign(
         if (parsed && typeof parsed.transcript === 'string') {
           transcript = parsed.transcript.trim();
           detectedLang = normalizeLangCode(parsed.detectedLanguage || detectScriptLanguageHint(transcript) || sourceHint);
-          asrProvider = attempt.model;
+          asrProvider = 'ONE 旗舰语音识别';
           if (transcript) {
             break;
           }
         } else if (rawText && !rawText.startsWith('{')) {
           transcript = rawText.replace(/^["']|["']$/g, '').trim();
           detectedLang = detectScriptLanguageHint(transcript);
-          asrProvider = attempt.model;
+          asrProvider = 'ONE 旗舰语音识别';
           if (transcript) break;
         }
       } catch {
@@ -507,10 +507,10 @@ export async function translateDualSpeed(
   let clauseComplete = isClauseReadyForVoice(rawText);
   let provider = 'none';
 
-  // Primary free-tier engine: Gemini 3.5 Flash-Lite -> Gemini Helium -> Gemini 4 Hydrogen
+  // Primary flagship engine: Gemini 4 Hydrogen -> Gemini Helium -> Gemini 3.5 Flash-Lite
   const ai = getGeminiClient();
   if (ai) {
-    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'] as const) {
+    for (const modelName of ['gemini-4-hydrogen', 'gemini-helium', 'gemini-3.5-flash-lite'] as const) {
       for (let retry = 0; retry < 2; retry++) {
         try {
           const resp = await withTimeout(
@@ -547,7 +547,7 @@ export async function translateDualSpeed(
             translatedText = String(parsed.translatedText).trim();
             detectedSourceLanguage = normalizeLangCode(parsed.detectedSourceLanguage || hintedSource);
             clauseComplete = typeof parsed.clauseComplete === 'boolean' ? parsed.clauseComplete : clauseComplete;
-            provider = `ONE Sovereign · ${modelName}`;
+            provider = 'ONE 旗舰语义引擎';
             break;
           }
         } catch (err: any) {
@@ -563,18 +563,18 @@ export async function translateDualSpeed(
     }
   }
 
-  // Secondary sovereign engine: user's own aiGateway (DeepSeek-V3 / R1 / Custom)
+  // Secondary sovereign engine: user's own aiGateway
   if (!translatedText) {
     const own = await invokeUserOwnAiJson(sysPrompt, userPrompt, 1000);
     if (own.parsed?.translatedText) {
       cleanedSource = String(own.parsed.cleanedSource || rawText).trim();
       translatedText = String(own.parsed.translatedText).trim();
       detectedSourceLanguage = normalizeLangCode(own.parsed.detectedSourceLanguage || hintedSource);
-      provider = `ONE Sovereign · ${own.provider}`;
+      provider = 'ONE 自有网关引擎';
     }
   }
 
-  // Tertiary zero-key fallback: translateTextUniversal (free dual-lane Google race)
+  // Tertiary zero-key fallback
   if (!translatedText) {
     const fallback = await translateTextUniversal({
       text: rawText,
@@ -588,7 +588,7 @@ export async function translateDualSpeed(
     if (fallback.ok && fallback.translatedText) {
       translatedText = fallback.translatedText;
       detectedSourceLanguage = normalizeLangCode(fallback.detectedSourceLanguage || hintedSource);
-      provider = `ONE Sovereign · ${fallback.provider}`;
+      provider = 'ONE 通用语义通道';
     } else {
       return {
         ok: false,
@@ -713,7 +713,7 @@ export async function evolveLiveContextMemory(opts: {
 
   const ai = getGeminiClient();
   if (ai) {
-    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
+    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
       for (let retry = 0; retry < 2; retry++) {
         try {
           const resp = await withTimeout(
@@ -779,7 +779,7 @@ export async function evolveLiveContextMemory(opts: {
                   })).filter((t: any) => t.source && t.target)
                 : [],
               detectedLanguages: Array.from(detectedSet),
-              provider: `ONE Sovereign · ${modelName}`,
+              provider: 'ONE 认知脉络引擎',
             };
           }
           break;
@@ -910,7 +910,7 @@ export async function askSessionCopilot(opts: {
 
   const ai = getGeminiClient();
   if (ai) {
-    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
+    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
       for (let retry = 0; retry < 2; retry++) {
         try {
           const resp = await withTimeout(
@@ -927,7 +927,7 @@ export async function askSessionCopilot(opts: {
             14_000,
           );
           const text = String(resp.text || '').trim();
-          if (text) return { ok: true, answer: text, provider: `ONE Sovereign · ${modelName}` };
+          if (text) return { ok: true, answer: text, provider: 'ONE 实时问答引擎' };
           break;
         } catch (err: any) {
           const isTransient = err?.status === 503 || /503|UNAVAILABLE/i.test(String(err?.message || ''));

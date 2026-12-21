@@ -956,8 +956,8 @@ export const LecSyncSettingsTab: React.FC<LecSyncSettingsTabProps> = ({
             {(
               [
                 ['auto', '智能极速'],
-                ['gemini', 'Gemini Live'],
-                ['openai', 'OpenAI Realtime'],
+                ['gemini', '旗舰实时通道'],
+                ['openai', '低延迟直连'],
                 ['fallback', '通用流式'],
               ] as Array<['auto' | 'openai' | 'gemini' | 'fallback', string]>
             ).map(([id, label]) => (

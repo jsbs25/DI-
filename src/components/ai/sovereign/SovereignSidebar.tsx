@@ -609,13 +609,13 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
               </div>
               <div className={`text-[12px] leading-relaxed ${textMuted}`}>
                 <div>
-                  原生智核：{engines.geminiReady ? '已就绪（xhigh 深思 + 联网检索 + 沙盒 + 语音）' : '未配置密钥'}
+                  核心智核：{engines.geminiReady ? '已就绪（深度思考 + 联网检索 + 沙盒 + 语音）' : '未就绪'}
                 </div>
                 <div>
-                  自有网关：
+                  扩展通道：
                   {engines.ownModels.length > 0
-                    ? `已接入 ${engines.ownModels.length} 个模型（${engines.ownModels.slice(0, 2).map((m) => m.name).join('、')}）`
-                    : '可在后台配置自有 DeepSeek / Ollama'}
+                    ? `已接入 ${engines.ownModels.length} 个自定义节点`
+                    : '可在后台配置扩展节点'}
                 </div>
               </div>
             </div>
