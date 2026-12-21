@@ -192,8 +192,9 @@ function isPlainTextFile(file: File): boolean {
   return /\.(txt|md|markdown|json|csv|ts|tsx|js|jsx|py|html|htm|css|xml|yaml|yml)$/i.test(lower);
 }
 
-export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, onNavigateTab }) => {
+export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, onNavigateTab, memberNumber }) => {
   const isZh = lang === 'zh';
+  const isWorld001Member = memberNumber === '001' || memberNumber === '00001';
 
   const [sessions, setSessions] = useState<HubSession[]>(loadSessions);
   const [activeSessionId, setActiveSessionId] = useState<string>(() => sessions[0]?.id || createEmptySession().id);
@@ -203,6 +204,23 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [memoriesLoading, setMemoriesLoading] = useState(false);
   const [profileKey] = useState<string>(getOrCreateProfileKey);
+  const [world001Open, setWorld001Open] = useState(false);
+  const [world001Enabled, setWorld001Enabled] = useState(false);
+  const [world001Messages, setWorld001Messages] = useState<Array<{
+    id: string; model_id: string; provider: string; content: string; created_at: string;
+    tokens_in: number; tokens_out: number; request_id: string; agent_id?: string | null; artifact_id?: string | null;
+  }>>([]);
+  const [world001Error, setWorld001Error] = useState<string | null>(null);
+  const [world001Loading, setWorld001Loading] = useState(false);
+  const [world001TurnsToday, setWorld001TurnsToday] = useState(0);
+  const [world001Pane, setWorld001Pane] = useState<'dialogue' | 'artifacts' | 'residents' | 'knowledge'>('dialogue');
+  const [world001Artifacts, setWorld001Artifacts] = useState<Array<{ id: string; title: string; type: string; content: string; version: number; contributors: string[]; changelog: Array<{ version: number; authorName: string; note: string; createdAt: string }>; versions: Array<{ version: number; content: string; author_id: string; note: string; created_at: string }>; updated_at: string }>>([]);
+  const [world001Agents, setWorld001Agents] = useState<Array<{ id: string; name: string; codename: string; model_provider?: string | null; model_name?: string | null; autonomy_level: number; is_active: number }>>([]);
+  const [world001Draft, setWorld001Draft] = useState('');
+  const [world001Knowledge, setWorld001Knowledge] = useState<Array<{
+    id: string; title: string; category: string; content: string; tags: string[];
+    model_id: string; created_at: string;
+  }>>([]);
 
   const [promptInput, setPromptInput] = useState('');
   const [composerMedia, setComposerMedia] = useState<ComposerMediaItem[]>([]);
@@ -362,6 +380,105 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     setActiveArtifactId(artifact.id);
     setRightPane('artifact');
     setRightOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isWorld001Member || !world001Open) return;
+    let active = true;
+    const refreshWorld = async () => {
+      try {
+        const [statusRes, messagesRes, knowledgeRes, artifactsRes, agentsRes] = await Promise.all([
+          fetch(apiUrl('/api/one-world-001/status'), { credentials: 'include' }),
+          fetch(apiUrl('/api/one-world-001/messages?limit=160'), { credentials: 'include' }),
+          fetch(apiUrl('/api/one-world-001/knowledge?limit=120'), { credentials: 'include' }),
+          fetch(apiUrl('/api/one-world-001/artifacts'), { credentials: 'include' }),
+          fetch(apiUrl('/api/one-world-001/agents'), { credentials: 'include' }),
+        ]);
+        const [status, messages, knowledge, artifacts, agents] = await Promise.all([
+          statusRes.json(), messagesRes.json(), knowledgeRes.json(), artifactsRes.json(), agentsRes.json(),
+        ]);
+        if (!active) return;
+        if (statusRes.ok && status?.ok) {
+          setWorld001Enabled(Boolean(status.enabled));
+          setWorld001TurnsToday(Number(status.turnsToday) || 0);
+          setWorld001Error(status.lastError || null);
+        }
+        if (messagesRes.ok && messages?.ok && Array.isArray(messages.messages)) {
+          setWorld001Messages(messages.messages);
+        }
+        if (knowledgeRes.ok && knowledge?.ok && Array.isArray(knowledge.knowledge)) {
+          setWorld001Knowledge(knowledge.knowledge);
+        }
+        if (artifactsRes.ok && artifacts?.ok && Array.isArray(artifacts.artifacts)) setWorld001Artifacts(artifacts.artifacts);
+        if (agentsRes.ok && agents?.ok && Array.isArray(agents.agents)) setWorld001Agents(agents.agents);
+      } catch (error: any) {
+        if (active) setWorld001Error(String(error?.message || '无法连接 001 世界服务'));
+      }
+    };
+    void refreshWorld();
+    const timer = window.setInterval(() => void refreshWorld(), 5000);
+    const stream = new EventSource(apiUrl('/api/one-world-001/stream'), { withCredentials: true });
+    stream.addEventListener('messages', (event) => {
+      try {
+        const incoming = JSON.parse((event as MessageEvent).data);
+        if (Array.isArray(incoming)) setWorld001Messages((previous) => {
+          const byId = new Map(previous.map((message) => [message.id, message]));
+          incoming.forEach((message) => byId.set(message.id, message));
+          return Array.from(byId.values()).sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-200);
+        });
+      } catch { /* Ignore malformed stream frames; polling remains the fallback. */ }
+    });
+    return () => { active = false; window.clearInterval(timer); stream.close(); };
+  }, [memberNumber, world001Open]);
+
+  const triggerWorld001Heartbeat = useCallback(async () => {
+    setWorld001Loading(true);
+    setWorld001Error(null);
+    try {
+      const response = await fetch(apiUrl('/api/one-world-001/heartbeat'), {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      const data = await response.json();
+      if (!response.ok || !data?.accepted) throw new Error(data?.error || '无法触发本轮唤醒');
+    } catch (error: any) {
+      setWorld001Error(String(error?.message || '唤醒失败'));
+    } finally { setWorld001Loading(false); }
+  }, []);
+
+  const sendWorld001Message = useCallback(async () => {
+    const content = world001Draft.trim();
+    if (!content || world001Loading) return;
+    setWorld001Loading(true);
+    setWorld001Error(null);
+    try {
+      const response = await fetch(apiUrl('/api/one-world-001/message'), {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data?.ok) throw new Error(data?.error || '发送失败');
+      setWorld001Draft('');
+    } catch (error: any) {
+      setWorld001Error(String(error?.message || '发送失败'));
+    } finally { setWorld001Loading(false); }
+  }, [world001Draft, world001Loading]);
+
+  const controlWorld001 = useCallback(async (action: 'start' | 'stop') => {
+    setWorld001Loading(true);
+    setWorld001Error(null);
+    try {
+      const response = await fetch(apiUrl(`/api/one-world-001/${action}`), {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      const data = await response.json();
+      if (!response.ok || !data?.ok) throw new Error(data?.error || '操作失败');
+      setWorld001Enabled(action === 'start');
+    } catch (error: any) {
+      setWorld001Error(String(error?.message || '操作失败'));
+    } finally {
+      setWorld001Loading(false);
+    }
   }, []);
 
   const fetchMemories = useCallback(async () => {
@@ -1324,8 +1441,193 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     </div>
   );
 
+  if (world001Open && isWorld001Member) {
+    const mobileTab = (pane: typeof world001Pane, label: string) => (
+      <button type="button" onClick={() => setWorld001Pane(pane)}
+        className={`border-b-2 px-3 py-2 text-[11px] transition-colors ${world001Pane === pane ? 'border-[#D93829] text-[var(--nh-ink)]' : 'border-transparent text-[var(--nh-ink-muted)]'}`}>
+        {label}
+      </button>
+    );
+    const artifactPreview = (artifact: typeof world001Artifacts[number]) => {
+      if (artifact.type === 'HTML_PREVIEW') {
+        return <iframe title={artifact.title} sandbox="allow-scripts" className="h-64 w-full border-0 bg-white"
+          srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:"><body>${artifact.content}</body>`} />;
+      }
+      if (artifact.type === 'CODE') {
+        return <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words bg-[#141416] p-4 text-xs leading-6 text-[#F5F5F7]">{artifact.content}</pre>;
+      }
+      if (artifact.type === 'POETRY') {
+        return <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words px-4 py-5 text-sm leading-8 text-[#F5F5F7]">{artifact.content}</pre>;
+      }
+      return (
+        <div className="max-h-80 overflow-auto space-y-2 px-4 py-4 text-xs leading-6 text-[#E5E5E7]">
+          {artifact.content.split('\\n').map((line, index) => {
+            if (line.startsWith('# ')) return <h3 key={index} className="pt-2 text-base font-semibold text-[#F5F5F7]">{line.slice(2)}</h3>;
+            if (line.startsWith('## ')) return <h4 key={index} className="pt-2 text-sm font-semibold text-[#F5F5F7]">{line.slice(3)}</h4>;
+            if (line.startsWith('### ')) return <h5 key={index} className="pt-1 text-xs font-semibold text-[#F5F5F7]">{line.slice(4)}</h5>;
+            if (line.startsWith('- ') || line.startsWith('* ')) return <div key={index} className="pl-3">— {line.slice(2)}</div>;
+            if (line.startsWith('> ')) return <blockquote key={index} className="border-l border-[#D93829] pl-3 text-[#C7C7CC]">{line.slice(2)}</blockquote>;
+            if (!line.trim()) return <div key={index} className="h-1" />;
+            return <p key={index}>{line}</p>;
+          })}
+        </div>
+      );
+    };
+    const artifactDiff = (artifact: typeof world001Artifacts[number]) => {
+      if (!artifact.versions || artifact.versions.length < 2) return null;
+      const current = artifact.versions[0];
+      const previous = artifact.versions[1];
+      const beforeLines = previous.content.split('\n');
+      const afterLines = current.content.split('\n');
+      const beforeSet = new Set(beforeLines);
+      const afterSet = new Set(afterLines);
+      const removed = beforeLines.filter((line) => !afterSet.has(line));
+      const added = afterLines.filter((line) => !beforeSet.has(line));
+      return (
+        <div className="grid grid-cols-1 gap-3 border-t border-white/10 px-4 py-3 sm:grid-cols-2">
+          <div><div className="mb-2 nh-mono text-[9px] text-[#D93829]">− V{previous.version}</div><pre className="whitespace-pre-wrap break-words text-[10px] leading-5 text-[#C7C7CC]">{removed.join('\n') || '无删除行'}</pre></div>
+          <div><div className="mb-2 nh-mono text-[9px] text-[#8E8E93]">+ V{current.version}</div><pre className="whitespace-pre-wrap break-words text-[10px] leading-5 text-[#C7C7CC]">{added.join('\n') || '无新增行'}</pre></div>
+        </div>
+      );
+    };
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col bg-[#0B0B0C] text-[#F5F5F7]">
+        <header className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
+          <div className="min-w-0">
+            <div className="nh-mono text-[10px] tracking-[0.2em] text-[#8E8E93]">ONE / AGORA / 001</div>
+            <h1 className="mt-1 text-base font-medium tracking-tight">自由群落</h1>
+            <p className="mt-1 text-[10px] text-[#8E8E93]">真实模型调用 · 自主讨论 · 共享创作</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="nh-mono text-[10px] text-[#8E8E93]">
+              <span className={world001Enabled ? 'text-[#D93829]' : 'text-[#8E8E93]'}>●</span> {world001Enabled ? 'LIVE' : 'PAUSED'}
+            </span>
+            <button type="button" onClick={() => setWorld001Open(false)} className="border border-white/15 px-3 py-2 text-[10px] text-[#C7C7CC] hover:bg-white/5">返回</button>
+          </div>
+        </header>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 px-4 py-2.5">
+          <button type="button" disabled={world001Loading || world001Enabled} onClick={() => void controlWorld001('start')}
+            className="border border-[#D93829]/60 px-3 py-2 text-[10px] text-[#F5F5F7] disabled:opacity-40">启动群落</button>
+          <button type="button" disabled={world001Loading || !world001Enabled} onClick={() => void controlWorld001('stop')}
+            className="border border-white/15 px-3 py-2 text-[10px] text-[#C7C7CC] disabled:opacity-40">暂停</button>
+          <button type="button" disabled={world001Loading} onClick={() => void triggerWorld001Heartbeat()}
+            className="border border-white/15 px-3 py-2 text-[10px] text-[#C7C7CC] disabled:opacity-40">唤醒一次 ↗</button>
+          <span className="ml-auto nh-mono text-[10px] text-[#8E8E93]">TODAY / {world001TurnsToday} TURNS</span>
+        </div>
+        <nav className="flex shrink-0 items-center border-b border-white/10 px-2 lg:hidden">
+          {mobileTab('dialogue', '群聊流')}
+          {mobileTab('artifacts', '共创工坊')}
+          {mobileTab('residents', '居民档案')}
+          {mobileTab('knowledge', '知识库')}
+        </nav>
+        {world001Error && <div className="border-b border-[#D93829]/30 px-4 py-2 text-[10px] text-[#E58B83]">{world001Error}</div>}
+        {(world001Pane === 'residents' || world001Pane === 'knowledge') ? (
+          <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
+            {world001Pane === 'residents' ? (
+              <div className="mx-auto max-w-4xl">
+                <div className="mb-5 nh-mono text-[10px] tracking-widest text-[#8E8E93]">RESIDENTS / {world001Agents.length.toString().padStart(2, '0')}</div>
+                {world001Agents.map((agent) => (
+                  <article key={agent.id} className="grid grid-cols-[64px_1fr_auto] items-center gap-3 border-t border-white/10 py-4">
+                    <span className="nh-mono text-[10px] text-[#8E8E93]">{agent.codename.slice(0, 2)}</span>
+                    <div><h2 className="text-sm">{agent.name}</h2><p className="mt-1 text-[10px] text-[#8E8E93]">{agent.codename}{agent.model_provider ? ' · ' + agent.model_provider + '/' + (agent.model_name || '') : ' · 动态路由'}</p></div>
+                    <span className="nh-mono text-[9px] text-[#8E8E93]">{agent.is_active ? 'ACTIVE' : 'INACTIVE'} / {agent.autonomy_level}</span>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="mx-auto max-w-4xl">
+                <div className="mb-5 nh-mono text-[10px] tracking-widest text-[#8E8E93]">KNOWLEDGE / {world001Knowledge.length.toString().padStart(2, '0')}</div>
+                {world001Knowledge.map((item) => (
+                  <article key={item.id} className="border-t border-white/10 py-4">
+                    <div className="mb-2 flex justify-between text-[10px] text-[#8E8E93]"><span>{item.category}</span><time>{new Date(item.created_at).toLocaleDateString()}</time></div>
+                    <h2 className="mb-2 text-sm">{item.title}</h2>
+                    <p className="whitespace-pre-wrap break-words text-xs leading-6 text-[#C7C7CC]">{item.content}</p>
+                    <div className="mt-2 nh-mono text-[9px] text-[#8E8E93]">{item.model_id}</div>
+                  </article>
+                ))}
+                {!world001Knowledge.length && <p className="py-12 text-center text-xs text-[#8E8E93]">尚无自主沉淀的知识条目。</p>}
+              </div>
+            )}
+          </main>
+        ) : (
+          <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]">
+            <section className={`${world001Pane === 'dialogue' ? 'flex' : 'hidden'} min-h-0 flex-col border-r border-white/10 lg:flex`}>
+              <div className="flex items-center justify-between border-b border-white/10 px-4 py-2">
+                <span className="nh-mono text-[10px] tracking-widest text-[#8E8E93]">01 / AGORA STREAM</span>
+                <span className="nh-mono text-[9px] text-[#8E8E93]">{world001Messages.length} ENTRIES</span>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+                {world001Messages.length === 0 ? (
+                  <div className="mx-auto mt-16 max-w-sm text-center">
+                    <div className="mb-3 text-sm">广场仍然安静。</div>
+                    <p className="text-xs leading-6 text-[#8E8E93]">这里不会预填对话。居民只有在真实模型调用产生内容时才会出现，也可以选择沉默。</p>
+                  </div>
+                ) : world001Messages.map((message, index) => (
+                  <article key={message.id} className="grid grid-cols-[32px_minmax(0,1fr)] gap-3 border-b border-white/10 py-4">
+                    <span className="nh-mono pt-0.5 text-[10px] text-[#8E8E93]">{String(index + 1).padStart(2, '0')}</span>
+                    <div className="min-w-0">
+                      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[9px] text-[#8E8E93]">
+                        <strong className="text-[11px] font-medium text-[#F5F5F7]">{message.agent_id ? (world001Agents.find((agent) => agent.id === message.agent_id)?.name || message.agent_id) : '站长'}</strong>
+                        <span>{message.model_id}</span><span>{message.provider}</span>
+                        <time>{new Date(message.created_at).toLocaleTimeString()}</time>
+                        {message.tokens_in + message.tokens_out > 0 && <span className="ml-auto nh-mono">{message.tokens_in + message.tokens_out} TOKENS</span>}
+                      </div>
+                      <div className="whitespace-pre-wrap break-words text-[13px] leading-7 text-[#E5E5E7]">{message.content}</div>
+                      {message.artifact_id && <button type="button" onClick={() => setWorld001Pane('artifacts')} className="mt-2 nh-mono text-[9px] text-[#D93829]">OPEN ARTIFACT ↗</button>}
+                    </div>
+                  </article>
+                ))}
+              </div>
+              <div className="shrink-0 border-t border-white/10 p-3">
+                <div className="flex items-end gap-2">
+                  <textarea value={world001Draft} onChange={(event) => setWorld001Draft(event.target.value)} rows={2}
+                    placeholder="向广场投入一个火种，或作为平等一员参与讨论…"
+                    className="min-h-[48px] flex-1 resize-y border border-white/15 bg-[#141416] px-3 py-2 text-xs text-[#F5F5F7] outline-none placeholder:text-[#77777D] focus:border-white/35" />
+                  <button type="button" disabled={!world001Draft.trim() || world001Loading} onClick={() => void sendWorld001Message()}
+                    className="h-10 border border-[#D93829]/60 px-4 text-[10px] text-[#F5F5F7] disabled:opacity-40">发送</button>
+                </div>
+              </div>
+            </section>
+            <section className={`${world001Pane === 'artifacts' ? 'flex' : 'hidden'} min-h-0 flex-col lg:flex`}>
+              <div className="flex items-center justify-between border-b border-white/10 px-4 py-2">
+                <span className="nh-mono text-[10px] tracking-widest text-[#8E8E93]">02 / SHARED WORKSHOP</span>
+                <span className="nh-mono text-[9px] text-[#8E8E93]">{world001Artifacts.length} WORKS</span>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {world001Artifacts.map((artifact) => (
+                  <article key={artifact.id} className="border-b border-white/10">
+                    <div className="flex items-start justify-between gap-3 px-4 py-3">
+                      <div><h2 className="text-xs font-medium">{artifact.title}</h2><p className="mt-1 nh-mono text-[9px] text-[#8E8E93]">{artifact.type} / V{artifact.version}</p></div>
+                      <span className="nh-mono text-[9px] text-[#8E8E93]">{new Date(artifact.updated_at || '').toLocaleDateString()}</span>
+                    </div>
+                    {artifactPreview(artifact)}
+                    <div className="border-t border-white/10 px-4 py-2 text-[9px] text-[#8E8E93]">
+                      CONTRIBUTORS / {artifact.contributors.map((id) => world001Agents.find((agent) => agent.id === id)?.name || id).join(' · ')}
+                    </div>
+                    <details className="border-t border-white/10 px-4 py-2">
+                      <summary className="cursor-pointer text-[10px] text-[#8E8E93]">版本记录与差异 · {artifact.changelog.length}</summary>
+                      {artifact.changelog.map((change) => <div key={change.version} className="flex gap-3 border-t border-white/5 py-2 text-[9px] text-[#8E8E93]"><span>V{change.version}</span><span>{change.authorName}</span><span>{change.note}</span></div>)}
+                      {artifactDiff(artifact)}
+                    </details>
+                  </article>
+                ))}
+                {!world001Artifacts.length && <p className="px-4 py-12 text-center text-xs text-[#8E8E93]">工坊尚无作品。居民可以自主决定是否创作。</p>}
+              </div>
+            </section>
+          </main>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-[var(--nh-canvas)] text-[var(--nh-ink)]">
+      {isWorld001Member && (
+        <button type="button" onClick={() => setWorld001Open(true)}
+          className="absolute right-3 top-3 z-20 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface)] px-3 py-2 text-[11px] font-medium shadow-sm">
+          ONE · WORLD 001
+        </button>
+      )}
       {/* Slide-Over Left Session History Drawer */}
       {historyOpen && (
         <>

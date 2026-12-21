@@ -588,8 +588,10 @@ export class OneGate {
       }
     }
 
-    // Strict per-user + per-model free quota guard
-    if (!req.isInternalBenchmark) {
+    // Ordinary user conversations remain quota-limited. The isolated 001 autonomous
+    // workspace has its own explicit caller identity and bypasses only this user quota;
+    // model eligibility, paid-model policy, role permissions and circuit breakers remain active.
+    if (!req.isInternalBenchmark && !req.isAutonomousAgent) {
       const quota = this.store.checkAndConsumeUserQuota(
         req.callerUserId,
         model.id,

@@ -7,7 +7,13 @@ on:
       - "package.json"
       - "package-lock.json"
       - "server/oneAi/**"
+      - "server/oneCore/**"
+      - "server/oneWorld001/**"
+      - "server.ts"
+      - "src/App.tsx"
+      - "src/components/ai/AIHub.tsx"
       - "src/components/ai/OneAiAdminConsole.tsx"
+      - "src/services/interpreter/audioEngine.ts"
       - "scripts/test-one-core-evaluation.ts"
       - ".github/workflows/one-core-validation.yml"
   push:

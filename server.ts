@@ -78,6 +78,7 @@ import {
 import { createAiCoreRouter } from './server/ai/coreRouter.ts';
 import { registerUnifiedCoreRoutes } from './server/unifiedCore/routes.ts';
 import { registerOneCoreRoutes } from './server/oneCore/routes.ts';
+import { registerOneWorld001Routes } from './server/oneWorld001/routes.ts';
 import { registerAiSessionResolver } from './server/ai/gateway/auth.ts';
 import { attachAiCompanionWs } from './server/ai/rtc/wsCompanion.ts';
 import {
@@ -12914,6 +12915,10 @@ registerUnifiedCoreRoutes(app, {
   verifyMutationOrigin,
 });
 registerOneCoreRoutes(app, {
+  getSessionUser,
+  verifyMutationOrigin,
+});
+registerOneWorld001Routes(app, {
   getSessionUser,
   verifyMutationOrigin,
 });
