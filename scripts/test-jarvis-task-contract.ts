@@ -6,6 +6,11 @@ const publishTask = buildJarvisTaskContract(
 );
 assert.equal(publishTask.domain, 'wechat_official_account');
 assert.equal(publishTask.publishRequested, true);
+
+const publishToAccount = buildJarvisTaskContract('帮我把这篇文章发到公众号');
+assert.equal(publishToAccount.publishRequested, true);
+const doNotPublishToAccount = buildJarvisTaskContract('帮我排版好，但不要发到公众号，只保存草稿');
+assert.equal(doNotPublishToAccount.publishRequested, false);
 assert.ok(publishTask.workflow.length >= 9);
 assert.ok(publishTask.workflow.some((step) => /预览/.test(step)));
 assert.ok(publishTask.workflow.some((step) => /官方成功回执/.test(step)));
