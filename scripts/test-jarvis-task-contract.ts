@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildJarvisTaskContract, isPublicSubmissionAction, shouldReplanAfterTransientFailure, verifyJarvisTaskCompletion } from '../server/ai/jarvisTaskContract.ts';
+import { buildJarvisTaskContract, canSubmitWeChatArticle, isPublicSubmissionAction, shouldReplanAfterTransientFailure, verifyJarvisTaskCompletion } from '../server/ai/jarvisTaskContract.ts';
 
 const publishTask = buildJarvisTaskContract(
   '贾维斯，打开微信公众号帮我写一篇文章，好好排版，标题摘要和封面都弄好，检查预览后自动群发。'
@@ -7,6 +7,8 @@ const publishTask = buildJarvisTaskContract(
 assert.equal(publishTask.domain, 'wechat_official_account');
 assert.equal(publishTask.publishRequested, true);
 assert.equal(publishTask.requiresTitleAndBodyWrite, true);
+assert.equal(canSubmitWeChatArticle(publishTask, false), false);
+assert.equal(canSubmitWeChatArticle(publishTask, true), true);
 const newArticleWithFormatting = buildJarvisTaskContract('帮我写一篇公众号文章并重新排版');
 assert.equal(newArticleWithFormatting.requiresTitleAndBodyWrite, true);
 
@@ -63,6 +65,7 @@ const draftOnly = buildJarvisTaskContract(
 assert.equal(draftOnly.domain, 'wechat_official_account');
 assert.equal(draftOnly.publishRequested, false);
 assert.equal(draftOnly.requiresTitleAndBodyWrite, false);
+assert.equal(canSubmitWeChatArticle(draftOnly, true), false);
 assert.ok(draftOnly.workflow.some((step) => /只保存为草稿/.test(step)));
 
 const officialDraftProof = verifyJarvisTaskCompletion(draftOnly, {
