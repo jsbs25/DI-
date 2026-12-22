@@ -21,6 +21,7 @@
  *                       colloquial, or multi-step spoken command!
  */
 import { getGeminiClient } from '../geminiClient.ts';
+import { matchJarvisBackgroundTaskIntent } from './jarvisBackgroundTaskIntent.ts';
 import {
   executeJarvisTool,
   getJarvisToolDeclarations,
@@ -75,6 +76,10 @@ interface DeterministicToolCall {
 export function matchDeterministicJarvisTool(rawUtterance: string): DeterministicToolCall | null {
   const cmd = stripCommandNoise(rawUtterance);
   if (cmd.length < 2 || SMALL_TALK_ONLY_RE.test(cmd)) return null;
+
+  // Persistent Runtime is the single server-side queue for work that must outlive this voice session.
+  const backgroundIntent = matchJarvisBackgroundTaskIntent(cmd);
+  if (backgroundIntent) return backgroundIntent;
 
   // 0. Screen Vision / "我现在在哪个页面" / "看看我的屏幕"
   if (/(?:看.*屏幕|屏幕.*(?:是什么|在干嘛|什么页面)|我现在在哪个页面|当前在哪个应用|你看到我屏幕)/i.test(cmd)) {
@@ -447,7 +452,11 @@ export async function runJarvisSuperBrain(
   // Stage 1: 0ms Deterministic Omnipotent Execution
   const fastTool = matchDeterministicJarvisTool(clean);
   if (fastTool) {
-    const res = await executeJarvisTool(fastTool.toolName, fastTool.args, ctx);
+    const executionContext =
+      fastTool.toolName === 'background_task'
+        ? { ...ctx, explicitBackgroundIntent: true }
+        : ctx;
+    const res = await executeJarvisTool(fastTool.toolName, fastTool.args, executionContext);
     const summary = typeof res.summary === 'string' ? res.summary : typeof res.error === 'string' ? res.error : fastTool.toolName;
     return {
       executed: Boolean(res.ok),

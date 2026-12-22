@@ -12,6 +12,7 @@
 import { Type } from '@google/genai';
 import type { SearchableStore } from '../jupiterSearch.ts';
 import { executeHubTool, type HubToolExecutionContext } from './hubTools.ts';
+import { executeVoiceServerTool } from './toolExecutor.ts';
 import { importBookToShelfTool, searchOpenCatalogTool } from './siteTools.ts';
 import { searchJarvisPlayableMusic } from '../media/openMusicSources.ts';
 import { deriveUserBridgeToken, execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRelay.ts';
@@ -70,8 +71,9 @@ export function buildJarvisSystemInstruction(opts: JarvisSystemPromptOptions): s
    - 【随口轻问答（查天气、查各地时间、精确计算、快速口语翻译、实时联网查新闻/百科、记住个人偏好）】
      → 直接调用 \`live_weather\` / \`world_clock\` / \`calculate_precision\` / \`translate_precision\` / \`web_search\` / \`fetch_webpage\` / \`save_user_memory\`，**不打断当前页面**，1 句话直接口头报结果。
 
-3. 【安静后台准则】环境杂音或无意义咳嗽保持静默；主人说「退下/先这样/待命」时用 3~5 字轻松告别（如「好，随时喊我。」）。
-4. 【声纹状态】${opts.ownerVerified ? `当前发言者已通过本地声纹核验，确认为主人（${ownerTitle}）。` : '后台高灵敏度全时在线中。'}`
+3. 【后台持续任务】当主人明确要求后台继续、离开页面后继续、长时间研究/分析，或完成后通知时，调用 background_task(action="enqueue", goal=完整目标)。必须把返回的 taskId 和 queued/running 状态如实告知；排队或运行中绝不能说已完成。主人询问任务时用 action="list" 或 "status"，要求停止时用 "cancel"。后台任务由服务器 Runtime 执行并在结束后通知，不依赖当前语音连接持续在线。
+4. 【安静后台准则】环境杂音或无意义咳嗽保持静默；主人说「退下/先这样/待命」时用 3~5 字轻松告别（如「好，随时喊我。」）。
+5. 【声纹状态】${opts.ownerVerified ? `当前发言者已通过本地声纹核验，确认为主人（${ownerTitle}）。` : '后台高灵敏度全时在线中。'}`
     : `You are J.A.R.V.I.S., the sovereign background AI consciousness with full-site command authority over EARTH ONE.
 [Core Role] You do NOT live in a separate chat window. You run invisibly in the background and directly pilot the entire application UI and every module.
 
@@ -86,7 +88,8 @@ export function buildJarvisSystemInstruction(opts: JarvisSystemPromptOptions): s
    - Live Interpreter, Language Center, Messages/Calls, Browser, Navigation, UI Language -> IMMEDIATELY call \`platform_control\`.
    - Quick grounded questions (weather, time, math, quick translation, live web search, memory) -> call the corresponding tool and answer briefly by voice WITHOUT interrupting the current page.
 
-3. [Voiceprint] ${opts.ownerVerified ? `Speaker verified as owner (${ownerTitle}).` : 'High-sensitivity background listening active.'}`;
+3. [Persistent Background Tasks] When the owner explicitly asks for work to continue after leaving the page, long-running research/analysis, or a completion notification, call background_task(action="enqueue", goal=the complete goal). Report the returned taskId and queued/running status accurately; never claim a queued or running task is complete. Use action="list" or "status" to inspect tasks and "cancel" to stop one. The server Runtime owns the task after enqueue, so it does not depend on this voice connection staying open.
+4. [Voiceprint] ${opts.ownerVerified ? `Speaker verified as owner (${ownerTitle}).` : 'High-sensitivity background listening active.'}`;
 
   const sections = [
     corePersona,
@@ -362,6 +365,21 @@ export function getJarvisToolDeclarations() {
             required: ['category', 'summary'],
           },
         },
+        {
+          name: 'background_task',
+          description: 'Manage long-running ONE background work that continues on the server after this voice session or page closes. Use enqueue for explicit background research, analysis or work; list/status to inspect progress; cancel to stop a task. Never describe queued/running work as completed.',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              action: { type: Type.STRING, enum: ['list', 'status', 'enqueue', 'cancel'], description: 'Task queue operation.' },
+              taskId: { type: Type.STRING, description: 'Existing runtime task ID for status or cancel.' },
+              goal: { type: Type.STRING, description: 'Complete background task goal when action=enqueue.' },
+              kind: { type: Type.STRING, enum: ['chat_task', 'orchestrated', 'browser', 'dev', 'maintenance', 'custom'], description: 'Optional task category.' },
+              limit: { type: Type.INTEGER, description: 'Maximum number of tasks to return for list (1-50).' },
+            },
+            required: ['action'],
+          },
+        },
       ],
     },
   ];
@@ -372,6 +390,9 @@ export interface JarvisToolExecutionContext {
     books?: Array<{ id: string; title: string; author?: string; description?: string; language?: string }>;
   };
   authUserId?: string;
+  memberNumber?: string;
+  /** True only when the deterministic parser matched an explicit spoken background-task command. */
+  explicitBackgroundIntent?: boolean;
   bridgeToken?: string;
   subjectKey: string;
   isZh: boolean;
@@ -426,6 +447,7 @@ export async function executeJarvisTool(
     real_browser_book_import: { zh: '正在唤起真实 Chrome 浏览器搜书下载并导入图书馆', en: 'Searching & downloading book in real Chrome' },
     autonomous_desktop_task: { zh: '正在启动多步自主操作大脑', en: 'Running autonomous computer workflow' },
     desktop_control: { zh: '正在通过桌面总控操作电脑', en: 'Executing computer control' },
+    background_task: { zh: '正在管理后台任务', en: 'Managing background task' },
     save_user_memory: { zh: '正在记录偏好', en: 'Saving memory' },
   };
   const label = ctx.isZh ? labelMap[toolName]?.zh || toolName : labelMap[toolName]?.en || toolName;
@@ -868,6 +890,37 @@ export async function executeJarvisTool(
         summary: doneLabel,
         ...(extraInstruction ? { instruction: extraInstruction } : {}),
       };
+    }
+
+    // 3. Persistent Runtime: execute through the same authenticated, audited tool handler
+    // used by ONE AI text/voice agents. Runtime continues after this WebSocket disconnects.
+    if (toolName === 'background_task') {
+      const result = await executeVoiceServerTool('background_task', args, {
+        uid: ctx.authUserId || ctx.subjectKey || 'guest',
+        authUserId: ctx.authUserId,
+        memberNumber: ctx.memberNumber,
+        lang: ctx.isZh ? 'zh' : 'en',
+        sessionId: `jarvis-${ctx.subjectKey}`,
+        // Only the deterministic parser may mark an explicit spoken queue command as confirmed.
+        // Model-generated calls still pass the Sentinel confirmation gate. This never confirms
+        // downstream high-risk actions executed later by the background AgentExecutor.
+        confirmed: ctx.explicitBackgroundIntent === true,
+        sendToClient: ctx.sendToClient,
+      });
+      if (!result) throw new Error('Background task tool is unavailable');
+      const ok = result.ok === true;
+      const doneLabel = String(
+        result.summary ||
+          (typeof result.error === 'string' ? result.error : ok ? '后台任务请求已处理' : '后台任务请求未成功'),
+      );
+      ctx.sendToClient({
+        type: 'jarvis_tool_event',
+        id: callEventId,
+        toolName,
+        status: ok ? 'done' : 'error',
+        label: doneLabel,
+      });
+      return result;
     }
 
     // 3. Special case: open_command_palette via platform_control

@@ -52,6 +52,7 @@ import {
   getTask as getRuntimeTask,
   listTasks as listRuntimeTasks,
 } from '../agentRuntime/taskQueue.ts';
+import { getActiveRuntimeHandles } from '../agentRuntime/index.ts';
 import { fetchAndExtract, searchWebProviders } from '../webFetcher.ts';
 import { earthquakeLookupTool, flightLookupTool, newsLiveTool, rememberLastFlightQuery, type LiveFlightQuery } from './osirisTools.ts';
 import {
@@ -2135,7 +2136,18 @@ const handlers: Record<string, VoiceToolHandler> = {
           | 'dev'
           | 'maintenance'
           | 'custom';
-        const task = enqueueRuntimeTask({ userId, kind, title: goal.slice(0, 120), prompt: goal });
+        const task = enqueueRuntimeTask({
+          userId,
+          kind,
+          title: goal.slice(0, 120),
+          prompt: goal,
+          payload: {
+            lang: ctx.lang === 'en' ? 'en' : 'zh',
+            memberNumber: ctx.memberNumber || undefined,
+            // Background execution remains on the conservative free-tier policy by default.
+            userTier: 'free',
+          },
+        });
         return {
           ok: true,
           action,
@@ -2150,8 +2162,14 @@ const handlers: Record<string, VoiceToolHandler> = {
         if (!existing || existing.user_id !== userId) {
           return { ok: false, error: `无法取消后台任务 ${taskId}（不存在或无权限）。` };
         }
-        const task = cancelRuntimeTask(taskId);
-        if (!task) return { ok: false, error: `无法取消后台任务 ${taskId}（不存在或已终结）。` };
+        // Prefer the active worker handle so an in-flight runAgentTask receives AbortSignal
+        // immediately; fall back to the durable queue transition when no worker is running.
+        const activeWorker = getActiveRuntimeHandles()?.worker;
+        const cancelled = activeWorker
+          ? activeWorker.cancelTask(taskId)
+          : cancelRuntimeTask(taskId) !== null;
+        const task = getRuntimeTask(taskId);
+        if (!cancelled || !task) return { ok: false, error: `无法取消后台任务 ${taskId}（不存在或已终结）。` };
         return {
           ok: true,
           action,

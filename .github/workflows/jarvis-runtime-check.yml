@@ -1,0 +1,49 @@
+name: Jarvis Runtime Bridge Checks
+
+on:
+  push:
+    branches: [feat/jarvis-unified-runtime-phase1]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'server/ai/jarvis*.ts'
+      - 'server/ai/toolExecutor.ts'
+      - 'server/aiLiveWs.ts'
+      - 'server/agentRuntime/**'
+      - 'scripts/test-jarvis-runtime-bridge.ts'
+      - '.github/workflows/jarvis-runtime-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+
+      - name: TypeScript check
+        run: npm run lint
+
+      - name: Production build
+        env:
+          VITE_BASE: /
+        run: npm run build
+
+      - name: Jarvis Runtime bridge regression
+        run: npx tsx scripts/test-jarvis-runtime-bridge.ts
+
+      - name: Existing Runtime regression
+        run: npx tsx scripts/test_oai_runtime.ts
