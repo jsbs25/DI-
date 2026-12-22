@@ -79,6 +79,7 @@ let cachedClientKey = '';
 let lastWorkingModel = '';
 let lastWorkingApi: 'interactions' | 'generateContent' | 'generateImages' | '' = '';
 let lastGoogleError = '';
+let lastAttemptDiagnostics: Array<{ model: string; api: string; error: string }> = [];
 
 interface DiscoveredGoogleModelsCache {
   fetchedAt: number;
@@ -455,18 +456,21 @@ async function tryGoogleInteractionsImage(
       : promptText;
 
   const responseFormats: Array<Record<string, unknown>> = [
-    { type: 'image', aspect_ratio: aspectRatio, image_size: '1K', delivery: 'inline' },
-    { type: 'image', aspect_ratio: aspectRatio },
+    { response_format: { type: 'image', aspect_ratio: aspectRatio, delivery: 'inline' } },
+    { response_format: { type: 'image', aspect_ratio: aspectRatio } },
+    { response_modalities: ['image'] },
+    {},
   ];
 
-  for (const responseFormat of responseFormats) {
+  let lastSchemaErr: unknown = null;
+  for (const extraParams of responseFormats) {
     if (signal?.aborted) return null;
     try {
       const interaction: any = await withBoundedTimeout(
         (ai.interactions.create as any)({
           model,
           input: inputPayload,
-          response_format: responseFormat,
+          ...extraParams,
           store: false,
         }),
         45_000,
@@ -483,16 +487,26 @@ async function tryGoogleInteractionsImage(
           modelCaption: extracted.text,
         };
       }
-      // Model responded without schema error but returned no image -> let generateContent path try
-      return null;
+      // Model responded without schema error but returned no image -> try next format
+      continue;
     } catch (err: any) {
       const msg = String(err?.message || err || '').toLowerCase();
-      if (msg.includes('invalid') || msg.includes('unknown name') || msg.includes('image_size') || msg.includes('delivery')) {
-        continue; // retry simpler response_format
+      if (
+        msg.includes('invalid') ||
+        msg.includes('unknown name') ||
+        msg.includes('image_size') ||
+        msg.includes('delivery') ||
+        msg.includes('response_format') ||
+        msg.includes('response_modalities') ||
+        msg.includes('aspect_ratio')
+      ) {
+        lastSchemaErr = err;
+        continue; // retry simpler request shape
       }
       throw err;
     }
   }
+  if (lastSchemaErr) throw lastSchemaErr;
   return null;
 }
 
@@ -525,10 +539,15 @@ async function tryGoogleGenerateContentImage(
       imageConfig: { aspectRatio },
     },
     {
+      responseModalities: [Modality.IMAGE],
+    },
+    {
       responseModalities: [Modality.TEXT, Modality.IMAGE],
     },
+    {},
   ];
 
+  let lastSchemaErr: unknown = null;
   for (const config of configs) {
     if (signal?.aborted) return null;
     try {
@@ -536,7 +555,7 @@ async function tryGoogleGenerateContentImage(
         ai.models.generateContent({
           model,
           contents: [{ role: 'user', parts }],
-          config: config as any,
+          ...(Object.keys(config).length > 0 ? { config: config as any } : {}),
         }),
         45_000,
         signal,
@@ -563,7 +582,8 @@ async function tryGoogleGenerateContentImage(
           }
         }
       }
-      return null; // model responded cleanly without image
+      // No image bytes returned for this config; try next config variant
+      continue;
     } catch (err: any) {
       const msg = String(err?.message || err || '').toLowerCase();
       if (
@@ -571,13 +591,16 @@ async function tryGoogleGenerateContentImage(
         msg.includes('unknown name') ||
         msg.includes('invalid argument') ||
         msg.includes('modality') ||
-        msg.includes('response_modalities')
+        msg.includes('response_modalities') ||
+        msg.includes('aspectratio')
       ) {
+        lastSchemaErr = err;
         continue; // try next config variant
       }
       throw err;
     }
   }
+  if (lastSchemaErr) throw lastSchemaErr;
   return null;
 }
 
@@ -694,6 +717,7 @@ export async function generateHubImage(input: GenerateHubImageInput): Promise<Ge
       : `${directed.enhancedPrompt}. ${ratioInstruction}`;
 
   const errors: string[] = [];
+  const attemptDiagnostics: Array<{ model: string; api: string; error: string }> = [];
   let rendered: GoogleRenderedImage | null = null;
 
   // Step 1: Google Gemini / Nano Banana Native Multimodal Image Generation & Editing
@@ -720,10 +744,12 @@ export async function generateHubImage(input: GenerateHubImageInput): Promise<Ge
             : await tryGoogleGenerateContentImage(ai, model, promptText, directed.aspectRatio, refImages, input.signal);
 
         if (rendered) break;
+        attemptDiagnostics.push({ model, api: apiPath, error: 'no_image_bytes_returned' });
       } catch (err: any) {
         const msg = recordModelFailure(model, err);
-        errors.push(`${model}(${apiPath}): ${msg.slice(0, 110)}`);
-        console.warn(`[ai/imageEngine] Google ${model} via ${apiPath} failed:`, msg.slice(0, 180));
+        errors.push(`${model}(${apiPath}): ${msg.slice(0, 140)}`);
+        attemptDiagnostics.push({ model, api: apiPath, error: msg.slice(0, 220) });
+        console.warn(`[ai/imageEngine] Google ${model} via ${apiPath} failed:`, msg.slice(0, 220));
         // If 404 NOT_FOUND or 429 quota or 403 permission, skip the other path for this same model
         const lower = msg.toLowerCase();
         if (
@@ -740,10 +766,12 @@ export async function generateHubImage(input: GenerateHubImageInput): Promise<Ge
     if (rendered) break;
   }
 
-  // Step 2: Google Imagen 4 / Imagen 3 fallback (still 100% Google, text-to-image)
-  if (!rendered && !input.signal?.aborted) {
+  // Step 2: Only try Google Imagen when Imagen models were actually discovered on this key
+  if (!rendered && !input.signal?.aborted && discovered.imagenModels.length > 0) {
     rendered = await tryGoogleImagen(ai, imagenCandidates, directed.enhancedPrompt, directed.aspectRatio, errors, input.signal);
   }
+
+  lastAttemptDiagnostics = attemptDiagnostics.slice(0, 20);
 
   if (!rendered) {
     const detail = errors.slice(0, 4).join(' | ') || lastGoogleError || 'No Google image model returned image bytes';
@@ -795,6 +823,7 @@ export async function getGoogleImageEngineHealth(): Promise<{
   lastWorkingModel: string | null;
   lastWorkingApi: string | null;
   lastError: string | null;
+  recentDiagnostics: Array<{ model: string; api: string; error: string }>;
 }> {
   const apiKey = getUsableGeminiKey();
   if (!apiKey) {
@@ -807,6 +836,7 @@ export async function getGoogleImageEngineHealth(): Promise<{
       lastWorkingModel: null,
       lastWorkingApi: null,
       lastError: 'GEMINI_API_KEY missing',
+      recentDiagnostics: [],
     };
   }
   const ai = getGoogleImageClient(apiKey);
@@ -820,5 +850,6 @@ export async function getGoogleImageEngineHealth(): Promise<{
     lastWorkingModel: lastWorkingModel || null,
     lastWorkingApi: lastWorkingApi || null,
     lastError: lastGoogleError || null,
+    recentDiagnostics: lastAttemptDiagnostics,
   };
 }
