@@ -1,6 +1,8 @@
 name: Jarvis Runtime Bridge Checks
 
 on:
+  push:
+    branches: [feat/jarvis-unified-runtime-phase1]
   pull_request:
     branches: [main]
     paths:
