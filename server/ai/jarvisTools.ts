@@ -25,6 +25,7 @@ export interface JarvisSystemPromptOptions {
   lang: string;
   pageContextText?: string;
   memories?: AIMemoryRecord[];
+  recentConversation?: Array<{ role: 'user' | 'assistant'; content: string }>;
   ownerVerified?: boolean;
   ownerName?: string;
   visionActive?: boolean;
@@ -37,6 +38,13 @@ export function buildJarvisSystemInstruction(opts: JarvisSystemPromptOptions): s
     .slice(0, 8)
     .map((m) => `- [${m.category}] ${m.summary}`)
     .join('\n');
+  const recentConversationLines = (opts.recentConversation || []).slice(-10).map((message) => {
+    const clean = String(message.content || '')
+      .replace(/(?:password|passwd|api[_ -]?key|secret|token)\s*[:=]\s*[^\s,;]+/gi, '[redacted]')
+      .slice(0, 1200);
+    return `- [${message.role}] ${clean}`;
+  });
+  const recentConversationText = recentConversationLines.join('\n').slice(0, 8_000);
 
   const corePersona = isZh
     ? `你是「贾维斯」（J.A.R.V.I.S.），由 EARTH ONE 独立创造的原创智能体。你的身份、判断方式和工作原则属于你自己，不模仿任何电影角色、虚构助手或现有 AI 产品。
@@ -97,6 +105,7 @@ export function buildJarvisSystemInstruction(opts: JarvisSystemPromptOptions): s
     corePersona,
     opts.pageContextText ? `[CURRENT MAIN SCREEN CONTEXT]\n${opts.pageContextText}` : '',
     memLines ? `[LONG-TERM OWNER MEMORY]\n${memLines}` : '',
+    recentConversationText ? `[RECENT ACCOUNT-SCOPED CONVERSATION — preserve prior goals and requirements]\n${recentConversationText}` : '',
     IDENTITY_LOCK_PROMPT,
     CONFIDENTIALITY_LOCK_PROMPT,
   ].filter(Boolean);
