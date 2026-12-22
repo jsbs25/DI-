@@ -770,16 +770,16 @@ export async function executeJarvisTool(
         .slice(-10)
         .map((item) => ({
           role: item.role,
-          content: String(item.content || '').replace(/(?:password|passwd|api[_ -]?key|secret|token)\\s*[:=]\\s*[^\\s,;]+/gi, '[redacted]').slice(0, 1800),
+          content: String(item.content || '').replace(/(?:password|passwd|api[_ -]?key|secret|token)\s*[:=]\s*[^\s,;]+/gi, '[redacted]').slice(0, 1800),
         }));
       const contextText = [
         recentConversation.length
-          ? 'RECENT CONVERSATION CONTEXT (preserve the user\'s earlier requirements):\\n' +
-            recentConversation.map((item) => item.role.toUpperCase() + ': ' + item.content).join('\\n')
+          ? 'RECENT CONVERSATION CONTEXT (preserve the user\'s earlier requirements):\n' +
+            recentConversation.map((item) => item.role.toUpperCase() + ': ' + item.content).join('\n')
           : '',
-        ctx.currentUtterance ? 'CURRENT USER UTTERANCE:\\n' + String(ctx.currentUtterance).slice(0, 1800) : '',
-        ctx.pageContextText ? 'CURRENT ONE PAGE CONTEXT:\\n' + String(ctx.pageContextText).slice(0, 2400) : '',
-      ].filter(Boolean).join('\\n\\n').slice(0, 12_000);
+        ctx.currentUtterance ? 'CURRENT USER UTTERANCE:\n' + String(ctx.currentUtterance).slice(0, 1800) : '',
+        ctx.pageContextText ? 'CURRENT ONE PAGE CONTEXT:\n' + String(ctx.pageContextText).slice(0, 2400) : '',
+      ].filter(Boolean).join('\n\n').slice(0, 12_000);
       const action = {
         type: 'autonomous_desktop_task',
         goal,
