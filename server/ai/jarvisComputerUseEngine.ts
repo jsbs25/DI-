@@ -167,7 +167,7 @@ export async function runServerComputerUseStream(opts: {
       });
       return;
     }
-    const batch = validatedBatch.map((item) => item.ok ? item.value : null).filter((item): item is NonNullable<typeof item> => Boolean(item));
+    const batch = validatedBatch.flatMap((item) => item.ok ? [item.value] : []);
 
     if (plan.status === 'done' || plan.status === 'need_user_action' || batch.length === 0) {
       opts.onEvent({
