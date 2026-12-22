@@ -28,11 +28,27 @@ try {
       authUserId: 'jarvis-owner-a',
       memberNumber: '00001',
       subjectKey: 'jarvis-owner-a',
+      explicitBackgroundIntent: true,
       isZh: true,
       sendToClient: (event) => jarvisEvents.push(event),
     },
   );
   assert.equal(bridged.ok, true);
+  const unconfirmedModelCall = await executeJarvisTool(
+    'background_task',
+    { action: 'enqueue', goal: '模型不应静默创建任务' },
+    {
+      store: jarvisStore,
+      authUserId: 'jarvis-owner-a',
+      subjectKey: 'jarvis-owner-a',
+      isZh: true,
+      // No explicitBackgroundIntent: an inferred/model-generated call must keep Sentinel confirmation.
+      sendToClient: () => {},
+    },
+  );
+  assert.equal(unconfirmedModelCall.ok, false);
+  assert.equal(unconfirmedModelCall.needsConfirm, true);
+
   const bridgedTask = bridged.task as { id: string; user_id: string; payload_json: string };
   assert.equal(bridgedTask.user_id, 'jarvis-owner-a');
   const bridgedPayload = JSON.parse(bridgedTask.payload_json) as Record<string, unknown>;
