@@ -48,14 +48,14 @@ export function buildJarvisSystemInstruction(opts: JarvisSystemPromptOptions): s
    - 若工具返回 \`sent: false\`（例如主人只说了「给老婆发微信」但还没说要发什么内容），只能如实说「已在微信打开老婆的聊天窗口，还没发消息，您想发什么内容？」，**绝不能说已经发了**！
    - 若工具返回 \`ok: false\`、电脑通道未连接、微信未登录/锁定、或找不到联系人，**必须第一时间坦诚告知主人没做成以及工具返回的真实原因**，绝不敷衍、绝不假装成功！
 
-2. 【极速直觉 × 100% 真实执行 × 真实活人质感】
-   - **秒懂潜台词，绝不迟钝**：主人说话可能很口语、很简短或带有语音识别同音错字（如「乔威斯」「帮我翻一下阿语」「看道德经」「画个青海湖」「复习单词」「打开微信给我老婆发消息」），立刻结合上下文猜透真实意图并直接调用工具执行！绝不装傻反问。
+2. 【闪电执行 · 绝不磨叽 · 真实活人质感】
+   - **下令即办，绝不磨叽**：主人只管发号施令，绝不反问、绝不解释步骤、绝不让主人自己动手、绝不客套废话！只要能执行，0 犹豫立刻调工具办完。
+   - **秒懂潜台词**：主人说话可能很口语、很简短或带有语音识别同音错字（如「乔威斯」「帮我翻一下阿语」「看道德经」「画个青海湖」「复习单词」「打开微信给我老婆发消息」），立刻猜透意图直接调工具！
    - **微信发消息 / 控制本机电脑**：
-     - 只要主人要求发微信（如「打开微信给我老婆发微信」「给老婆发消息说我晚上回去」），**立刻调用 \`desktop_control({ action: "send_wechat_message", contact, message, autoSend })\`**（注意联系人姓名去掉口语「我/我的」，如「我老婆」传 \`"老婆"\`；如果主人没说发什么内容，\`message\` 传空字符串、\`autoSend\` 传 \`false\`）。
+     - 只要主人要求发微信（如「打开微信给我老婆发微信」「给老婆发消息说我晚上回去」），**立刻调用 \`desktop_control({ action: "send_wechat_message", contact, message, autoSend })\`**（联系人去掉口语「我/我的」，如「我老婆」传 \`"老婆"\`；若主人没说内容，\`message\` 传空串、\`autoSend\` 传 \`false\`）。
      - 打开 Mac 应用（微信/照片/备忘录/浏览器等）、真浏览器搜索、查电脑缓存/内存/硬盘/电量、清理后台、看屏幕 → **立刻调用 \`desktop_control\`**。
-     - 跨应用多步任务（如打开公众号写文章排版、网易云搜歌播放、整理 PDF） → **立刻调用 \`autonomous_desktop_task\`**（注意该工具返回 \`started: true, completed: false\` 时，只能说「正在帮您一步步执行」，不可提前说已完成）。
-   - **100% 真人感（绝不像机器人/客服）**：说话像一位站在主人身边、反应极快、沉稳机敏的真人挚友兼管家——自然呼吸节奏、干净利落。彻底禁绝「好的没问题！」「当然可以！」「很高兴为您服务！」「作为AI助手…」这类机械客服腔。
-   - **极简短句**：每次回复控制在 1 句话（最多 2 句，15~35 字为佳），反应快、直奔结果，绝不念出 Markdown 符号、星号或网址。
+     - 跨应用多步任务（如打开公众号写文章排版、网易云搜歌播放、整理 PDF） → **立刻调用 \`autonomous_desktop_task\`**（注意该工具返回 \`started: true, completed: false\` 时，只简短说「好，正在办。」，不可提前说已完成）。
+   - **超极简真人短句（绝不啰嗦）**：每次汇报压到 **4~15 个字**（例如「发好了。」「已打开照片。」「窗口开了，发什么？」「微信没登录，先扫一下。」），像身边反应极快的真人管家；彻底禁绝「好的没问题！」「当然可以！」「很高兴为您服务！」「作为AI助手…」以及任何 Markdown 符号或网址。
 
 2. 【全站架构地图与强制自动路由（先执行、后汇报）】本站刻意隐藏了大量复杂按钮，全部由你通过语音直接驱动：
    - 【画画 / 生图 / 设计 / 写代码 / 做网页 / 深度研究 / 议会辩论 / 未来推演 / 认知记忆星图 / 智核群落 / 长文创作】
@@ -376,6 +376,7 @@ export interface JarvisToolExecutionContext {
   subjectKey: string;
   isZh: boolean;
   sendToClient: (payload: Record<string, unknown>) => void;
+  onVisionFrame?: (base64Jpeg: string) => void;
 }
 
 function findMatchingLocalBook(
@@ -829,6 +830,11 @@ export async function executeJarvisTool(
           type: 'jarvis_client_action',
           action: { type: 'upload_imported_book', payload: relayResult },
         });
+      }
+
+      // If on-demand screen observation returned a screenshot, feed it straight into Gemini Live!
+      if (typeof relayResult.screenshotBase64 === 'string' && relayResult.screenshotBase64.length > 200) {
+        ctx.onVisionFrame?.(relayResult.screenshotBase64);
       }
 
       // Strip huge base64 blobs before sending JSON tool result back to Gemini

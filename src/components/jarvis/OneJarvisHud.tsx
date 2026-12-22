@@ -34,7 +34,6 @@ import {
 import { jarvisBus, type JarvisDaemonPhase } from '../../services/jarvis/jarvisBus.ts';
 import {
   executeDesktopBridgeAction,
-  fetchLocalScreenSnapshot,
   getStoredBridgeToken,
   probeJarvisDesktop,
   runAutonomousDesktopTask,
@@ -296,15 +295,21 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     });
   }, [active, wakeWordEnabled, phase, statusLine, meter.inLvl, meter.outLvl, settingsOpen, voiceprintCheck.verified]);
 
-  // Lightweight 12fps meter sync while active
+  // Low-overhead meter sync while active (avoids 12fps full React re-render storms)
   useEffect(() => {
     if (!active) {
       setMeter({ inLvl: 0, outLvl: 0 });
       return;
     }
     const id = window.setInterval(() => {
-      setMeter({ inLvl: inputLevelRef.current, outLvl: outputLevelRef.current });
-    }, 85);
+      const nextIn = inputLevelRef.current;
+      const nextOut = outputLevelRef.current;
+      setMeter((prev) =>
+        Math.abs(prev.inLvl - nextIn) > 0.06 || Math.abs(prev.outLvl - nextOut) > 0.06
+          ? { inLvl: nextIn, outLvl: nextOut }
+          : prev,
+      );
+    }, 220);
     return () => window.clearInterval(id);
   }, [active]);
 
@@ -338,60 +343,15 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
       });
     };
     check();
-    const id = window.setInterval(check, 20_000);
+    const id = window.setInterval(check, 60_000);
     return () => {
       alive = false;
       window.clearInterval(id);
     };
   }, [settingsOpen]);
 
-  // Live Mac Screen Vision Stream: whenever Jarvis is active + Screen Vision is ON + Mac bridge connected,
-  // stream compressed real screen JPEGs + active Mac app & Chrome tab straight into Gemini Live!
-  useEffect(() => {
-    if (!active || !screenVisionOn || !desktopStatus.connected) return;
-    let cancelled = false;
-    const pushFrame = async () => {
-      const ws = wsRef.current;
-      if (cancelled || !ws || ws.readyState !== WebSocket.OPEN) return;
-      const snap = await fetchLocalScreenSnapshot(1024);
-      if (cancelled || !snap || ws.readyState !== WebSocket.OPEN) return;
-      if (snap.screenshotBase64 && snap.screenshotBase64.length > 200) {
-        try {
-          ws.send(
-            JSON.stringify({
-              type: 'vision_frame',
-              data: snap.screenshotBase64,
-              mimeType: 'image/jpeg',
-            }),
-          );
-        } catch {}
-      }
-      if (snap.frontmostApp || snap.chromeActiveTab?.url) {
-        try {
-          ws.send(
-            JSON.stringify({
-              type: 'context',
-              pageContext: {
-                tab: activeTabRef.current,
-                route: snap.chromeActiveTab?.url || (typeof window !== 'undefined' ? window.location.pathname : '/'),
-                title: [snap.frontmostApp, snap.frontmostWindowTitle, snap.chromeActiveTab?.title]
-                  .filter(Boolean)
-                  .join(' · ')
-                  .slice(0, 140),
-              },
-            }),
-          );
-        } catch {}
-      }
-    };
-    const firstTimer = window.setTimeout(() => void pushFrame(), 900);
-    const intervalId = window.setInterval(() => void pushFrame(), 4200);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(firstTimer);
-      window.clearInterval(intervalId);
-    };
-  }, [active, screenVisionOn, desktopStatus.connected]);
+  // ON-DEMAND Screen Vision (NO background 4.2s 150KB JPEG polling that choked bandwidth & caused voice stutter!).
+  // Screen snapshots are captured instantaneously on demand when the user asks to see their screen or runs an autonomous task.
 
   // Close tiny settings popover on outside click
   useEffect(() => {
@@ -769,8 +729,8 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         src.buffer = audioBuf;
         src.connect(playOutNodeRef.current || ctx.destination);
 
-        // 18ms micro jitter cushion keeps conversational turn-taking crisp and click-free
-        const startAt = Math.max(ctx.currentTime + 0.018, nextPlayTimeRef.current);
+        // 65ms jitter cushion eliminates audio crackling/stuttering over cross-region WSS while staying instant
+        const startAt = Math.max(ctx.currentTime + 0.065, nextPlayTimeRef.current);
         nextPlayTimeRef.current = startAt + audioBuf.duration;
         activeAudioSourcesRef.current.add(src);
         isSpeakingRef.current = true;
@@ -868,7 +828,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         analyser.smoothingTimeConstant = 0.25;
         captureAnalyserRef.current = analyser;
 
-        const processor = capCtx.createScriptProcessor(2048, 1, 1);
+        const processor = capCtx.createScriptProcessor(4096, 1, 1);
         captureProcRef.current = processor;
 
         const silentGain = capCtx.createGain();
@@ -887,6 +847,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         let bargeInFrames = 0;
         let echoLockUntil = 0;
         let wasSpeaking = false;
+        let vpFrameCounter = 0;
 
         processor.onaudioprocess = (e) => {
           if (!activeRef.current) return;
@@ -935,8 +896,9 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
 
           inputLevelRef.current = Math.min(1, rms * 6.5);
 
-          // Local owner voiceprint verification when voice energy is clear
-          if (rms > 0.015 && captureAnalyserRef.current) {
+          // Local owner voiceprint verification sampled every 4th frame (cuts main-thread FFT overhead 75%)
+          vpFrameCounter += 1;
+          if (vpFrameCounter % 4 === 0 && rms > 0.015 && captureAnalyserRef.current) {
             const feat = extractFrameFeatureVector(captureAnalyserRef.current, capCtx.sampleRate);
             if (feat) {
               liveVoiceVectorsRef.current.push(feat.vector);

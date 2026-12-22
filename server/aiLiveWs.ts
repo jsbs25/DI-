@@ -1086,11 +1086,11 @@ export function attachAiLiveWs(
               automaticActivityDetection: isJarvisMode
                 ? {
                     disabled: false,
-                    // 贾维斯超快轮次响应：高灵敏起音 + 高灵敏收音（380ms），说完立刻理解并响应
+                    // 贾维斯闪电响应：高灵敏起音 + 260ms 极速收音，说完立刻执行零磨叽
                     startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
                     endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
-                    prefixPaddingMs: 160,
-                    silenceDurationMs: 380,
+                    prefixPaddingMs: 120,
+                    silenceDurationMs: 260,
                   }
                 : isTutorMode
                 ? {
@@ -1183,6 +1183,13 @@ export function attachAiLiveWs(
               isZh: isZhLang,
               pageContextText: pageCtxText,
               sendToClient: (payload) => safeSend(clientWs, payload),
+              onVisionFrame: (b64) => {
+                const sess = liveSessionObj || geminiSession;
+                if (!sess) return;
+                try {
+                  sess.sendRealtimeInput({ media: { data: b64, mimeType: 'image/jpeg' } });
+                } catch {}
+              },
             })
               .then((brainRes) => {
                 if (brainRes.toolsCalled.length === 0) return;
@@ -1281,12 +1288,12 @@ export function attachAiLiveWs(
                 if (isJarvisMode) {
                   jarvisActiveUtterance = bufferedUserSpeech;
                   clearJarvisBrainTimer();
-                  // Give Gemini Live's native synchronous toolCall 1200ms priority (so voice waits for real Mac proof!)
+                  // Give Gemini Live's native synchronous toolCall 550ms priority; if it hesitates, Super-Brain fires immediately!
                   if (!jarvisTurnToolCalled && !jarvisTurnBrainTriggered) {
                     const snapshotText = jarvisActiveUtterance;
                     jarvisBrainTimer = setTimeout(() => {
                       triggerJarvisSuperBrainForTurn(snapshotText, geminiSession);
-                    }, 1200);
+                    }, 550);
                   }
                 }
                 // 用户纠正强制先核查（第 1 批）：用户说没打开/没反应时，禁止模型无核查反驳，
@@ -1443,6 +1450,11 @@ export function attachAiLiveWs(
                       subjectKey: uid,
                       isZh: !latestLang || latestLang.toLowerCase().startsWith('zh'),
                       sendToClient: (payload) => safeSend(clientWs, payload),
+                      onVisionFrame: (b64) => {
+                        try {
+                          liveSessionRef.sendRealtimeInput({ media: { data: b64, mimeType: 'image/jpeg' } });
+                        } catch {}
+                      },
                     });
                     immediateResponses.push({ id: call.id, name, response: jarvisResp });
                     continue;

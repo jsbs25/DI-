@@ -109,7 +109,7 @@ export async function probeJarvisDesktop(): Promise<JarvisDesktopStatus> {
   }
 }
 
-export async function fetchLocalScreenSnapshot(maxWidth = 1024): Promise<LocalScreenSnapshot | null> {
+export async function fetchLocalScreenSnapshot(maxWidth = 720): Promise<LocalScreenSnapshot | null> {
   try {
     const data = await callRelayExec('screen_snapshot', { maxWidth });
     if (!data?.ok) return null;
@@ -247,7 +247,7 @@ export async function runAutonomousDesktopTask(
     onProgress?.(`贾维斯自主执行中（第 ${step} 步）：正在观察屏幕与浏览器…`);
     let obs: any;
     try {
-      obs = await callRelayExec('observe_computer', { includeScreenshot: true, maxWidth: 1152 });
+      obs = await callRelayExec('observe_computer', { includeScreenshot: true, maxWidth: 768 });
     } catch {
       return {
         ok: false,

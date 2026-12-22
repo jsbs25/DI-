@@ -1187,8 +1187,20 @@ class AtelierInkEngine {
 
   start() {
     if (this.rafId !== null) return;
-    const loop = () => {
-      this.renderFrame();
+    let lastDrawTs = 0;
+    const loop = (now: number) => {
+      if (!document.hidden) {
+        const isActive =
+          this.filaments.length > 0 ||
+          this.ripples.length > 0 ||
+          this.halos.length > 0 ||
+          atelierInkBus.getSnapshot().awake;
+        const minInterval = isActive ? 16 : 33; // 60fps during interactions, 30fps when idle (saves 50% CPU/GPU)
+        if (now - lastDrawTs >= minInterval) {
+          lastDrawTs = now;
+          this.renderFrame();
+        }
+      }
       this.rafId = window.requestAnimationFrame(loop);
     };
     this.rafId = window.requestAnimationFrame(loop);

@@ -489,6 +489,7 @@ Rules:
           config: {
             systemInstruction,
             temperature: 0,
+            maxOutputTokens: 160,
             tools: getJarvisToolDeclarations(),
           } as any,
         });
@@ -496,7 +497,7 @@ Rules:
 
         response = await Promise.race([
           reqPromise,
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 4500)),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2800)),
         ]);
         if (response) break;
       } catch {
