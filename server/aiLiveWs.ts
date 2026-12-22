@@ -1182,6 +1182,7 @@ export function attachAiLiveWs(
               subjectKey: uid,
               isZh: isZhLang,
               pageContextText: pageCtxText,
+              entrypoint: 'super_brain',
               sendToClient: (payload) => safeSend(clientWs, payload),
               onVisionFrame: (b64) => {
                 const sess = liveSessionObj || geminiSession;
@@ -1190,19 +1191,53 @@ export function attachAiLiveWs(
                   sess.sendRealtimeInput({ media: { data: b64, mimeType: 'image/jpeg' } });
                 } catch {}
               },
+              onBackgroundTaskComplete: (finished) => {
+                const sess = liveSessionObj || geminiSession;
+                recordVoiceEvidence('autonomous_desktop_task', {
+                  ok: finished.ok,
+                  verified: finished.verified,
+                  status: finished.status,
+                });
+                if (sess) {
+                  try {
+                    sess.sendClientContent({
+                      turns: [
+                        {
+                          role: 'user',
+                          parts: [
+                            {
+                              text: `[系统后台任务真实完成回执（不要念标签！严格依据 verified=${finished.verified} 与 status=${finished.status} 用极简自然真人语气汇报，未通过核验不可谎称已完成）] ${finished.summary}`,
+                            },
+                          ],
+                        },
+                      ],
+                      turnComplete: true,
+                    });
+                  } catch {}
+                }
+              },
             })
               .then((brainRes) => {
                 if (brainRes.toolsCalled.length === 0) return;
                 jarvisTurnToolCalled = true;
+                for (const tName of brainRes.toolsCalled) {
+                  recordVoiceEvidence(tName, { ok: brainRes.executed });
+                }
                 const sess = liveSessionObj || geminiSession;
                 const isDesktopCall = brainRes.toolsCalled.some(
                   (t) => t === 'desktop_control' || t === 'autonomous_desktop_task' || t === 'real_browser_book_import',
                 );
-                // Always report real Mac execution results (ESPECIALLY failures or sent=false!) so Jarvis NEVER lies!
-                if (sess && brainRes.dataNotes.length > 0 && (!currentAssistantSpeech.trim() || !brainRes.executed || isDesktopCall)) {
-                  const honestyDirective = !brainRes.executed
-                    ? '[本机真实执行失败回执（不要念标签！绝对禁止撒谎说已发送/已完成！如果你刚才误说了已完成，请立刻坦诚纠正并直接告知主人真实失败原因）] '
-                    : '[系统真实执行回执（不要念标签，严格依据下面真实结果用极简自然真人语气汇报，若 sent=false 绝不能说已发送）] ';
+                // Always report real Mac execution results (ESPECIALLY failures, confirm gates, or sent=false!) so Jarvis NEVER lies!
+                if (
+                  sess &&
+                  brainRes.dataNotes.length > 0 &&
+                  (!currentAssistantSpeech.trim() || !brainRes.executed || brainRes.needsConfirm || brainRes.blocked || isDesktopCall)
+                ) {
+                  const honestyDirective = brainRes.needsConfirm
+                    ? '[系统授权确认门（不要念标签！这一步尚未执行，请简洁询问主人是否确认执行以下操作）] '
+                    : !brainRes.executed
+                      ? '[本机真实执行失败回执（不要念标签！绝对禁止撒谎说已发送/已完成！如果你刚才误说了已完成，请立刻坦诚纠正并直接告知主人真实失败原因）] '
+                      : '[系统真实执行回执（不要念标签，严格依据下面真实结果用极简自然真人语气汇报，若 sent=false 绝不能说已发送）] ';
                   try {
                     sess.sendClientContent({
                       turns: [
@@ -1288,12 +1323,17 @@ export function attachAiLiveWs(
                 if (isJarvisMode) {
                   jarvisActiveUtterance = bufferedUserSpeech;
                   clearJarvisBrainTimer();
-                  // Give Gemini Live's native synchronous toolCall 550ms priority; if it hesitates, Super-Brain fires immediately!
+                  // Smart turn-end debounce: avoid firing mid-sentence on brief pauses!
+                  // If speaker hit sentence-ending punctuation, react fast (350ms); otherwise wait 1200ms.
                   if (!jarvisTurnToolCalled && !jarvisTurnBrainTriggered) {
                     const snapshotText = jarvisActiveUtterance;
-                    jarvisBrainTimer = setTimeout(() => {
-                      triggerJarvisSuperBrainForTurn(snapshotText, geminiSession);
-                    }, 550);
+                    const looksCompleteSentence = /[。！？!?]$/.test(snapshotText.trim());
+                    jarvisBrainTimer = setTimeout(
+                      () => {
+                        triggerJarvisSuperBrainForTurn(snapshotText, geminiSession);
+                      },
+                      looksCompleteSentence ? 350 : 1200,
+                    );
                   }
                 }
                 // 用户纠正强制先核查（第 1 批）：用户说没打开/没反应时，禁止模型无核查反驳，
@@ -1383,7 +1423,7 @@ export function attachAiLiveWs(
                   }
                   if (bufferedUserSpeech.trim()) {
                     lastUserUtterance = bufferedUserSpeech;
-                    if (latestSessionMode === 'companion') {
+                    if (latestSessionMode === 'companion' || latestSessionMode === 'jarvis') {
                       flushAudioUserTurnMemory(bufferedUserSpeech, undefined);
                     } else {
                       bufferedUserSpeech = '';
@@ -1443,19 +1483,61 @@ export function attachAiLiveWs(
                   if (isJarvisMode && name) {
                     jarvisTurnToolCalled = true;
                     clearJarvisBrainTimer();
+                    const confirmKey = voiceConfirmKey(name, args);
+                    pruneExpiredVoiceConfirms(pendingVoiceConfirms);
+                    const pendingConfirm = pendingVoiceConfirms.get(confirmKey);
+                    const isVoiceConfirmed = Boolean(pendingConfirm?.userConfirmed);
+
                     const jarvisResp = await executeJarvisTool(name, args, {
                       store,
                       authUserId: authUser?.id,
                       bridgeToken: latestBridgeToken || undefined,
                       subjectKey: uid,
                       isZh: !latestLang || latestLang.toLowerCase().startsWith('zh'),
+                      entrypoint: 'voice_ws',
+                      confirmed: isVoiceConfirmed,
                       sendToClient: (payload) => safeSend(clientWs, payload),
                       onVisionFrame: (b64) => {
                         try {
                           liveSessionRef.sendRealtimeInput({ media: { data: b64, mimeType: 'image/jpeg' } });
                         } catch {}
                       },
+                      onBackgroundTaskComplete: (finished) => {
+                        recordVoiceEvidence('autonomous_desktop_task', {
+                          ok: finished.ok,
+                          verified: finished.verified,
+                          status: finished.status,
+                        });
+                        try {
+                          liveSessionRef.sendClientContent({
+                            turns: [
+                              {
+                                role: 'user',
+                                parts: [
+                                  {
+                                    text: `[系统后台任务真实完成回执（不要念标签！verified=${finished.verified} status=${finished.status}，未核验禁止谎称已完成）] ${finished.summary}`,
+                                  },
+                                ],
+                              },
+                            ],
+                            turnComplete: true,
+                          });
+                        } catch {}
+                      },
                     });
+
+                    if (jarvisResp.needsConfirm && !isVoiceConfirmed) {
+                      pendingVoiceConfirms.set(confirmKey, {
+                        summary: String(jarvisResp.summary || summarizeArgsShort(args)),
+                        userConfirmed: false,
+                        at: Date.now(),
+                      });
+                    } else if (isVoiceConfirmed) {
+                      pendingVoiceConfirms.delete(confirmKey);
+                    }
+
+                    // CRITICAL: always record Jarvis tool receipts so anti-lie gate can verify claims!
+                    recordVoiceEvidence(name, jarvisResp);
                     immediateResponses.push({ id: call.id, name, response: jarvisResp });
                     continue;
                   }

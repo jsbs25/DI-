@@ -76,7 +76,22 @@ import {
   synthesizeGentleSpeechAudio,
 } from './server/ai/neuralGentleTts.ts';
 import { planNextAutonomousStep } from './server/ai/jarvisAutonomousPlanner.ts';
-import { runServerComputerUseStream } from './server/ai/jarvisComputerUseEngine.ts';
+import {
+  cancelDurableTask,
+  confirmDurableTaskStep,
+  resumeDurableComputerUseTask,
+  runServerComputerUseStream,
+  subscribeToDurableTask,
+} from './server/ai/jarvisComputerUseEngine.ts';
+import {
+  authorizeJarvisAction,
+  resolveSafePublicOrigin,
+} from './server/ai/jarvisSecurity.ts';
+import {
+  getDurableTask,
+  listDurableTasks,
+  recoverOrphanedJarvisTasksOnBoot,
+} from './server/ai/jarvisDurableStore.ts';
 import {
   buildMacBootstrapScript,
   createShortLivedPairSession,
@@ -91,6 +106,7 @@ import {
 import { createAiCoreRouter } from './server/ai/coreRouter.ts';
 import { registerUnifiedCoreRoutes } from './server/unifiedCore/routes.ts';
 import { registerOneCoreRoutes } from './server/oneCore/routes.ts';
+import { registerNexusRoutes } from './server/nexus/routes.ts';
 import { registerAiSessionResolver } from './server/ai/gateway/auth.ts';
 import { attachAiCompanionWs } from './server/ai/rtc/wsCompanion.ts';
 import {
@@ -9290,25 +9306,85 @@ app.post('/api/ai/voice-turn', async (req, res) => {
 });
 
 // ONE Reader low-latency TTS: Neural-First direct MP3 / PCM stream for sub-300ms reaction speed.
-// Zero-CORS Outbound Mac Bridge Relay HTTP Endpoints (used by Website Jarvis inside Chrome/Safari/Mobile)
-app.get('/api/jarvis/desktop/status', (req, res) => {
+// Unified Jarvis HTTP Auth Helper — blocks unauthenticated callers & validates mutation origin
+function resolveJarvisHttpAuth(
+  req: express.Request,
+  res: express.Response,
+  opts?: { mutate?: boolean; requireLogin?: boolean },
+): { authUser: any; userId: string; isBoss: boolean; candidateTokens: string[]; headerToken: string; bodyToken: string; userToken: string } | null {
   const authUser = getAuthUser(req);
-  const headerToken = typeof req.headers['x-jarvis-bridge-token'] === 'string' ? req.headers['x-jarvis-bridge-token'] : '';
-  const queryToken = typeof req.query.token === 'string' ? req.query.token : '';
+  const headerToken = typeof req.headers['x-jarvis-bridge-token'] === 'string' ? req.headers['x-jarvis-bridge-token'].trim() : '';
+  const bodyToken = typeof req.body?.bridgeToken === 'string' ? req.body.bridgeToken.trim() : '';
+  const queryToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
   const userToken = authUser?.id ? deriveUserBridgeToken(authUser.id) : '';
-  const status = getDesktopRelayStatus([headerToken, queryToken, userToken]);
+  const suppliedBridgeToken = headerToken || bodyToken || queryToken;
+  const hasValidBridgeToken =
+    suppliedBridgeToken.length >= 16 && /^[a-zA-Z0-9_-]{16,128}$/.test(suppliedBridgeToken);
+
+  if (opts?.mutate && !verifyMutationOrigin(req, res)) {
+    return null;
+  }
+
+  if (opts?.requireLogin && !authUser?.id) {
+    res.status(401).json({ success: false, ok: false, error: '请先登录账号后再使用贾维斯接口。' });
+    return null;
+  }
+
+  if (!authUser?.id && !hasValidBridgeToken) {
+    res.status(401).json({ success: false, ok: false, error: '未授权访问：请先登录或提供有效的设备配对令牌。' });
+    return null;
+  }
+
+  return {
+    authUser,
+    userId: authUser?.id || 'bridge_paired',
+    isBoss: Boolean(authUser && isBossUser(authUser)),
+    candidateTokens: [headerToken, bodyToken, queryToken, userToken].filter(Boolean),
+    headerToken,
+    bodyToken,
+    userToken,
+  };
+}
+
+// Zero-CORS Outbound Mac Bridge Relay HTTP Endpoints (authenticated + policy-gated!)
+app.get('/api/jarvis/desktop/status', (req, res) => {
+  const ctx = resolveJarvisHttpAuth(req, res);
+  if (!ctx) return;
+  const status = getDesktopRelayStatus(ctx.candidateTokens);
   return res.json({ success: true, ...status });
 });
 
 app.post('/api/jarvis/desktop/exec', async (req, res) => {
-  const authUser = getAuthUser(req);
-  const headerToken = typeof req.headers['x-jarvis-bridge-token'] === 'string' ? req.headers['x-jarvis-bridge-token'] : '';
-  const bodyToken = typeof req.body?.bridgeToken === 'string' ? req.body.bridgeToken : '';
-  const userToken = authUser?.id ? deriveUserBridgeToken(authUser.id) : '';
+  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
+  if (!ctx) return;
   const action = String(req.body?.action || '').trim();
   const args = req.body?.args && typeof req.body.args === 'object' ? req.body.args : {};
   if (!action) return res.status(400).json({ ok: false, error: 'action is required' });
-  const result = await execDesktopRelayAction([headerToken, bodyToken, userToken], action, args, 32_000);
+
+  // Enforce Unified Policy Gate across HTTP desktop execution too!
+  const policy = authorizeJarvisAction({
+    entrypoint: 'http_exec',
+    userId: ctx.userId,
+    isBoss: ctx.isBoss,
+    toolName: 'desktop_control',
+    action,
+    args,
+    confirmed: req.body?.confirmed === true,
+  });
+  if (!policy.allowed) {
+    return res.status(policy.requiresConfirm ? 409 : 403).json({
+      ok: false,
+      needsConfirm: policy.requiresConfirm,
+      blockedByPolicy: !policy.requiresConfirm,
+      policyCode: policy.code,
+      riskTier: policy.riskTier,
+      error: policy.reason,
+    });
+  }
+
+  const result = await execDesktopRelayAction(ctx.candidateTokens, action, args, 32_000, {
+    idempotencyKey: typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey.slice(0, 80) : undefined,
+  });
   if (!result) {
     return res.json({
       ok: false,
@@ -9319,17 +9395,13 @@ app.post('/api/jarvis/desktop/exec', async (req, res) => {
   return res.json(result);
 });
 
-// 「控机台」 Short-Lived Encrypted Mac Pairing Endpoints (10-min AES-256-GCM ticket)
+// 「控机台」 Short-Lived Encrypted Mac Pairing Endpoints (10-min single-use AES-256-GCM ticket)
 app.post('/api/jarvis/console/pair-session', (req, res) => {
-  const authUser = getAuthUser(req);
-  const headerToken = typeof req.headers['x-jarvis-bridge-token'] === 'string' ? req.headers['x-jarvis-bridge-token'] : '';
-  const bodyToken = typeof req.body?.bridgeToken === 'string' ? req.body.bridgeToken : '';
-  const userToken = authUser?.id ? deriveUserBridgeToken(authUser.id) : '';
-  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'www.xn--dqry4os3s3gb.com').split(',')[0].trim();
-  const origin = `${proto}://${host}`;
+  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
+  if (!ctx) return;
+  const origin = resolveSafePublicOrigin(req.headers, req.protocol);
   const session = createShortLivedPairSession({
-    existingBridgeToken: headerToken || bodyToken || userToken || undefined,
+    existingBridgeToken: ctx.headerToken || ctx.bodyToken || ctx.userToken || undefined,
     origin,
   });
   return res.json({ success: true, ...session });
@@ -9337,37 +9409,33 @@ app.post('/api/jarvis/console/pair-session', (req, res) => {
 
 app.get('/api/jarvis/console/setup.sh', (req, res) => {
   const code = typeof req.query.code === 'string' ? req.query.code : '';
-  const verified = verifyShortLivedPairCode(code);
+  const verified = verifyShortLivedPairCode(code, { consume: true });
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   if (!verified.ok) {
     return res.status(400).send(`#!/bin/bash\necho "❌ ${verified.error.replace(/"/g, '')}"\nexit 1\n`);
   }
-  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'www.xn--dqry4os3s3gb.com').split(',')[0].trim();
-  return res.send(buildMacBootstrapScript({ origin: `${proto}://${host}`, bridgeToken: verified.bridgeToken }));
+  const safeOrigin = resolveSafePublicOrigin(req.headers, req.protocol);
+  return res.send(buildMacBootstrapScript({ origin: safeOrigin, bridgeToken: verified.bridgeToken }));
 });
 
 app.get('/api/jarvis/console/connect-mac.command', (req, res) => {
   const code = typeof req.query.code === 'string' ? req.query.code : '';
-  const verified = verifyShortLivedPairCode(code);
+  const verified = verifyShortLivedPairCode(code, { consume: true });
   res.setHeader('Content-Type', 'application/octet-stream');
   res.setHeader('Content-Disposition', 'attachment; filename="Connect-My-Mac.command"; filename*=UTF-8\'\'%E8%BF%9E%E6%8E%A5%E6%88%91%E7%9A%84Mac.command');
   res.setHeader('Cache-Control', 'no-store');
   if (!verified.ok) {
     return res.status(400).send(`#!/bin/bash\necho "❌ ${verified.error.replace(/"/g, '')}"\nread -p "按回车关闭..."\nexit 1\n`);
   }
-  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'www.xn--dqry4os3s3gb.com').split(',')[0].trim();
-  return res.send(buildMacBootstrapScript({ origin: `${proto}://${host}`, bridgeToken: verified.bridgeToken }));
+  const safeOrigin = resolveSafePublicOrigin(req.headers, req.protocol);
+  return res.send(buildMacBootstrapScript({ origin: safeOrigin, bridgeToken: verified.bridgeToken }));
 });
 
-// Streaming Server-Side Sovereign Computer-Use Engine (Operator-class SSE: 1-hop fast-path + multi-action batching!)
+// Durable Background Computer-Use Streaming (SSE disconnect ONLY unsubscribes — NEVER kills task!)
 app.post('/api/jarvis/computer-use/stream', async (req, res) => {
-  const authUser = getAuthUser(req);
-  const headerToken = typeof req.headers['x-jarvis-bridge-token'] === 'string' ? req.headers['x-jarvis-bridge-token'] : '';
-  const bodyToken = typeof req.body?.bridgeToken === 'string' ? req.body.bridgeToken : '';
-  const userToken = authUser?.id ? deriveUserBridgeToken(authUser.id) : '';
+  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
+  if (!ctx) return;
   const goal = String(req.body?.goal || '').trim().slice(0, 800);
 
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -9377,7 +9445,7 @@ app.post('/api/jarvis/computer-use/stream', async (req, res) => {
   res.flushHeaders?.();
 
   const ac = new AbortController();
-  req.on('close', () => ac.abort());
+  req.on('close', () => ac.abort()); // Only unsubscribes SSE listener!
 
   const sendEv = (ev: Record<string, unknown>) => {
     if (res.writableEnded) return;
@@ -9389,12 +9457,14 @@ app.post('/api/jarvis/computer-use/stream', async (req, res) => {
   try {
     await runServerComputerUseStream({
       goal,
-      candidateTokens: [headerToken, bodyToken, userToken],
+      userId: ctx.userId,
+      isBoss: ctx.isBoss,
+      candidateTokens: ctx.candidateTokens,
       onEvent: (ev) => sendEv(ev as unknown as Record<string, unknown>),
       signal: ac.signal,
     });
   } catch (err: any) {
-    sendEv({ type: 'done', ok: false, summary: `执行引擎异常：${String(err?.message || err).slice(0, 120)}` });
+    sendEv({ type: 'done', ok: false, verified: false, terminalStatus: 'failed', summary: `执行引擎异常：${String(err?.message || err).slice(0, 120)}` });
   } finally {
     if (!res.writableEnded) {
       res.end();
@@ -9402,8 +9472,98 @@ app.post('/api/jarvis/computer-use/stream', async (req, res) => {
   }
 });
 
-// Multimodal multi-step autonomous desktop & real-browser step planner for J.A.R.V.I.S.
+// Durable Task Management, Lossless Replay, Resume, Confirm & Cancel APIs
+app.get('/api/jarvis/tasks', (req, res) => {
+  const ctx = resolveJarvisHttpAuth(req, res);
+  if (!ctx) return;
+  const limit = Math.max(1, Math.min(50, Number(req.query.limit) || 20));
+  return res.json({ success: true, tasks: listDurableTasks(ctx.userId, limit) });
+});
+
+app.get('/api/jarvis/tasks/:taskId', (req, res) => {
+  const ctx = resolveJarvisHttpAuth(req, res);
+  if (!ctx) return;
+  const task = getDurableTask(String(req.params.taskId || ''));
+  if (!task || (task.userId !== ctx.userId && !ctx.isBoss)) {
+    return res.status(404).json({ success: false, error: '未找到该任务。' });
+  }
+  return res.json({ success: true, task });
+});
+
+app.get('/api/jarvis/tasks/:taskId/stream', (req, res) => {
+  const ctx = resolveJarvisHttpAuth(req, res);
+  if (!ctx) return;
+  const taskId = String(req.params.taskId || '');
+  const task = getDurableTask(taskId);
+  if (!task || (task.userId !== ctx.userId && !ctx.isBoss)) {
+    return res.status(404).json({ success: false, error: '未找到该任务。' });
+  }
+  const afterSeq = Number(req.query.afterSeq || 0);
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const unsub = subscribeToDurableTask(taskId, afterSeq, (ev) => {
+    if (res.writableEnded) return;
+    try {
+      res.write(`data: ${JSON.stringify(ev)}\n\n`);
+      if (ev.type === 'done' || ev.type === 'confirm_required') {
+        unsub();
+        res.end();
+      }
+    } catch {}
+  });
+  req.on('close', () => unsub());
+});
+
+app.post('/api/jarvis/tasks/:taskId/resume', (req, res) => {
+  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
+  if (!ctx) return;
+  const taskId = String(req.params.taskId || '');
+  const existing = getDurableTask(taskId);
+  if (!existing || (existing.userId !== ctx.userId && !ctx.isBoss)) {
+    return res.status(404).json({ success: false, error: '未找到该任务。' });
+  }
+  const resumed = resumeDurableComputerUseTask({
+    taskId,
+    candidateTokens: ctx.candidateTokens,
+    isBoss: ctx.isBoss,
+  });
+  return res.json({ success: Boolean(resumed), task: resumed });
+});
+
+app.post('/api/jarvis/tasks/:taskId/confirm', (req, res) => {
+  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
+  if (!ctx) return;
+  const taskId = String(req.params.taskId || '');
+  const existing = getDurableTask(taskId);
+  if (!existing || (existing.userId !== ctx.userId && !ctx.isBoss)) {
+    return res.status(404).json({ success: false, error: '未找到该任务。' });
+  }
+  const approved = req.body?.approved === true;
+  const updated = confirmDurableTaskStep({
+    taskId,
+    approved,
+    candidateTokens: ctx.candidateTokens,
+    isBoss: ctx.isBoss,
+  });
+  if (!updated) return res.status(409).json({ success: false, error: '当前任务没有待确认的高风险动作。' });
+  return res.json({ success: true, task: updated });
+});
+
+app.post('/api/jarvis/tasks/:taskId/cancel', (req, res) => {
+  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
+  if (!ctx) return;
+  const ok = cancelDurableTask(String(req.params.taskId || ''), ctx.isBoss ? undefined : ctx.userId);
+  return res.json({ success: ok });
+});
+
+// Multimodal multi-step autonomous desktop & real-browser step planner (now authenticated!)
 app.post('/api/jarvis/autonomous-step', async (req, res) => {
+  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
+  if (!ctx) return;
   try {
     const body = req.body || {};
     const plan = await planNextAutonomousStep({
@@ -13289,6 +13449,13 @@ registerOneCoreRoutes(app, {
   getSessionUser,
   verifyMutationOrigin,
 });
+registerNexusRoutes(app, {
+  getAuthUser: (req) => {
+    const u = getAuthUser(req);
+    return u ? { id: u.id, isBoss: isBossUser(u) } : null;
+  },
+  verifyMutationOrigin,
+});
 
 // -------------------------------------------------------------
 // 9. WEB CRAWLER & CONTENT INGESTION (CHAPTER 6)
@@ -14775,6 +14942,14 @@ async function startServer() {
   attachAiCompanionWs(aiCompanionWss as any);
   const jarvisDesktopWss = new WebSocketServer({ noServer: true, maxPayload: 50 * 1024 * 1024 });
   attachJarvisDesktopRelayWs(jarvisDesktopWss);
+  try {
+    const recovered = recoverOrphanedJarvisTasksOnBoot();
+    if (recovered > 0) {
+      console.log(`[jarvis-durable] Recovered ${recovered} interrupted task(s) to paused state with checkpoints intact.`);
+    }
+  } catch (err: any) {
+    console.warn('[jarvis-durable] boot recovery warning:', String(err?.message || err));
+  }
 
   httpServer.on('upgrade', (request, socket, head) => {
     const reqPath = (request.url || '').split('?')[0];

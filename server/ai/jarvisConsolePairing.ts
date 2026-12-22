@@ -9,6 +9,7 @@
  *  - `GET /api/jarvis/console/connect-mac.command?code=...`: downloadable double-click Terminal launcher (zero pasting!).
  */
 import crypto from 'node:crypto';
+import { getJarvisDerivedSecret, isAllowedPublicOrigin } from './jarvisSecurity.ts';
 
 const PAIR_TTL_MS = 10 * 60 * 1000; // 10 minutes short-lived encrypted ticket
 
@@ -17,17 +18,14 @@ interface PairRecord {
   bridgeToken: string;
   expiresAt: number;
   createdAt: number;
+  usedAt?: number;
+  revoked?: boolean;
 }
 
 const activeTickets = new Map<string, PairRecord>();
 
 function getAesKey(): Buffer {
-  const secret =
-    process.env.SESSION_SECRET ||
-    process.env.JWT_SECRET ||
-    process.env.GEMINI_API_KEY ||
-    'earth-one-jarvis-console-aes-v1';
-  return crypto.createHash('sha256').update(`jarvis-console-pair:${secret}`).digest();
+  return getJarvisDerivedSecret('console-pair-aes');
 }
 
 function pruneExpiredTickets(): void {
@@ -89,7 +87,10 @@ export function createShortLivedPairSession(opts: {
   };
 }
 
-export function verifyShortLivedPairCode(code: string): { ok: true; bridgeToken: string; expiresAt: number } | { ok: false; error: string } {
+export function verifyShortLivedPairCode(
+  code: string,
+  opts?: { consume?: boolean },
+): { ok: true; bridgeToken: string; expiresAt: number; nonce: string } | { ok: false; error: string } {
   pruneExpiredTickets();
   const raw = String(code || '').trim();
   if (!raw.startsWith('e1_')) {
@@ -105,23 +106,48 @@ export function verifyShortLivedPairCode(code: string): { ok: true; bridgeToken:
     decipher.setAuthTag(tag);
     const jsonStr = Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
     const parsed = JSON.parse(jsonStr) as { n?: string; t?: string; e?: number };
-    if (!parsed?.t || typeof parsed.e !== 'number') {
+    if (!parsed?.n || !parsed?.t || typeof parsed.e !== 'number') {
       return { ok: false, error: '加密配对载荷无效。' };
     }
     if (Date.now() > parsed.e) {
       return { ok: false, error: '该专属加密配置指令已过期（超过 10 分钟），请在控机台重新点击「连接我的 Mac」生成新指令。' };
     }
-    return { ok: true, bridgeToken: parsed.t, expiresAt: parsed.e };
+    // Single-use nonce enforcement & server-side revocation check!
+    const ticket = activeTickets.get(parsed.n);
+    if (!ticket) {
+      return { ok: false, error: '该配对码已失效或已被使用，请在控机台重新生成一次性配对指令。' };
+    }
+    if (ticket.revoked) {
+      return { ok: false, error: '该配对码已被手动吊销，请重新生成。' };
+    }
+    if (ticket.usedAt) {
+      return { ok: false, error: '该一次性配对码已被使用过，禁止重复使用。' };
+    }
+    if (opts?.consume !== false) {
+      ticket.usedAt = Date.now();
+    }
+    return { ok: true, bridgeToken: parsed.t, expiresAt: parsed.e, nonce: parsed.n };
   } catch {
     return { ok: false, error: '加密配对码校验失败或已失效，请在控机台重新生成。' };
   }
+}
+
+export function revokePairTicket(nonce: string): boolean {
+  const rec = activeTickets.get(String(nonce || '').trim());
+  if (!rec) return false;
+  rec.revoked = true;
+  return true;
 }
 
 export function buildMacBootstrapScript(opts: {
   origin: string;
   bridgeToken: string;
 }): string {
-  const safeOrigin = opts.origin.replace(/["'`$\\]/g, '').replace(/\/+$/, '');
+  const rawOrigin = String(opts.origin || '').trim().replace(/\/+$/, '');
+  if (!isAllowedPublicOrigin(rawOrigin)) {
+    throw new Error('Blocked untrusted origin while generating Mac bootstrap script');
+  }
+  const safeOrigin = rawOrigin;
   const safeToken = opts.bridgeToken.replace(/[^a-zA-Z0-9_-]/g, '');
 
   return `#!/bin/bash

@@ -25,6 +25,7 @@ import { evaluateSafeMath } from './headlessTerminal.ts';
 import { aiMemoryStore, type MemoryCategory } from './memoryStore.ts';
 import { retrieveHybridRag } from './rag/retrieve.ts';
 import { generateHubImage, type GeneratedHubImage, type HubImageAspectRatio } from './imageEngine.ts';
+import { sanitizeUntrustedContent } from './jarvisSecurity.ts';
 import type { HubSourceItem } from './hubOrchestrator.ts';
 
 export interface HubToolExecutionContext {
@@ -450,15 +451,28 @@ export async function executeHubTool(
         });
         ctx.onSourcesUpdated?.([...ctx.sources]);
       }
+      const fwTitle = sanitizeUntrustedContent(page.title || toDomain(safe.toString()), {
+        source: `web_title:${toDomain(safe.toString())}`,
+        maxChars: 200,
+        wrap: false,
+      });
+      const fwBody = sanitizeUntrustedContent(page.content, {
+        source: `web_page:${toDomain(safe.toString())}`,
+        maxChars: 2800,
+        wrap: true,
+      });
       return {
         ok: true,
         toolName,
-        summary: ctx.isZh ? `已精读 [${sourceIndex}] ${page.title || toDomain(safe.toString())}` : `Read [${sourceIndex}] ${page.title || toDomain(safe.toString())}`,
+        summary: ctx.isZh ? `已精读 [${sourceIndex}] ${fwTitle.rawFilteredText}` : `Read [${sourceIndex}] ${fwTitle.rawFilteredText}`,
         data: {
           sourceIndex,
-          title: page.title || toDomain(safe.toString()),
+          title: fwTitle.rawFilteredText,
           url: safe.toString(),
-          excerpt: page.content.slice(0, 2800),
+          excerpt: fwBody.text,
+          untrusted: true,
+          injectionDetected: fwBody.injectionDetected || fwTitle.injectionDetected,
+          injectionRiskScore: Math.max(fwBody.riskScore, fwTitle.riskScore),
         },
         durationMs: Math.max(1, Date.now() - started),
       };

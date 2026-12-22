@@ -61,6 +61,81 @@ function loadOrCreateBridgeToken() {
 }
 
 const BRIDGE_TOKEN = loadOrCreateBridgeToken();
+const RECEIPT_JOURNAL_PATH = path.join(HOME_DIR, '.one-jarvis', 'receipt-journal.json');
+
+const CAPABILITIES = [
+  'observe_computer',
+  'screen_snapshot',
+  'check_app',
+  'open_app',
+  'open_file',
+  'open_url',
+  'real_browser_search',
+  'browser_open',
+  'browser_click',
+  'browser_type',
+  'browser_press_key',
+  'browser_scroll',
+  'mac_click',
+  'mac_scroll',
+  'mac_type',
+  'mac_hotkey',
+  'mac_applescript',
+  'mac_shell',
+  'batch_actions',
+  'ax_tree',
+  'send_wechat_message',
+  'create_pdf',
+  'cleanup_background_apps',
+  'system_diagnostics',
+  'system_control',
+  'find_files',
+  'import_local_book',
+  'real_browser_book_import',
+  'screen_capture',
+  'receipt_journal',
+];
+
+let receiptJournal = new Map();
+try {
+  if (fs.existsSync(RECEIPT_JOURNAL_PATH)) {
+    const parsed = JSON.parse(fs.readFileSync(RECEIPT_JOURNAL_PATH, 'utf8'));
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed.slice(-200)) {
+        if (entry?.key) receiptJournal.set(entry.key, entry);
+      }
+    }
+  }
+} catch {
+  receiptJournal = new Map();
+}
+
+function persistReceiptJournal() {
+  try {
+    const arr = [...receiptJournal.values()].slice(-200);
+    receiptJournal = new Map(arr.map((e) => [e.key, e]));
+    fs.mkdirSync(path.dirname(RECEIPT_JOURNAL_PATH), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(RECEIPT_JOURNAL_PATH, JSON.stringify(arr), { encoding: 'utf8', mode: 0o600 });
+  } catch {}
+}
+
+function verifyLocalHostHeader(req) {
+  const host = String(req.headers.host || '').trim().toLowerCase().split(':')[0];
+  return host === '127.0.0.1' || host === 'localhost' || host === '[::1]';
+}
+
+function verifyLocalBridgeToken(req) {
+  const headerTok = String(req.headers['x-jarvis-bridge-token'] || '').trim();
+  const auth = String(req.headers.authorization || '').trim();
+  const bearerTok = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+  const supplied = headerTok || bearerTok;
+  if (!supplied || supplied.length !== BRIDGE_TOKEN.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(supplied, 'utf8'), Buffer.from(BRIDGE_TOKEN, 'utf8'));
+  } catch {
+    return false;
+  }
+}
 
 const ALLOWED_ORIGINS = new Set([
   'https://www.xn--dqry4os3s3gb.com',
@@ -1417,11 +1492,14 @@ async function handleBatchActions(args) {
   };
 }
 
+const DANGEROUS_APPLESCRIPT_RE =
+  /(?:\bdo\s+shell\s+script\b|\brm\s+-rf\b|\bmkfs\b|\bdiskutil\s+erase\b|\bshutdown\b|\breboot\b|\brestart\b|\bpasswd\b|\bkeychain\b|security\s+find-|delete\s+every)/i;
+
 async function handleMacAppleScript(args) {
   const script = String(args.script || '').trim();
   if (!script || script.length > 4000) return { ok: false, error: '脚本为空或过长' };
-  if (/(?:rm\s+-rf|mkfs|diskutil\s+erase|shutdown|reboot|passwd|security\s+find-)/i.test(script)) {
-    return { ok: false, error: '安全策略已拦截高危破坏性系统指令。' };
+  if (DANGEROUS_APPLESCRIPT_RE.test(script)) {
+    return { ok: false, blockedByPolicy: true, error: '安全策略已拦截高危或含 do shell script 绕过的 AppleScript 指令。' };
   }
   try {
     const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 10_000, maxBuffer: 2 * 1024 * 1024 });
@@ -1432,13 +1510,13 @@ async function handleMacAppleScript(args) {
 }
 
 const DANGEROUS_SHELL_RE =
-  /(?:rm\s+-[a-z]*r[a-z]*f\s+(?:\/|~|\$HOME|\*)|mkfs|dd\s+if=|diskutil\s+erase|:\(\)\s*\{|sudo\s+|shutdown\b|reboot\b|halt\b|nvram\b|csrutil\b|security\s+find-(?:generic|internet)-password|\/etc\/shadow|id_rsa)/i;
+  /(?:\brm\s+(?:-[a-z]*\s+)*(?:-[a-z]*r[a-z]*|-[a-z]*f[a-z]*|--recursive|--force)|\bmkfs\b|\bdd\s+if=|\bdiskutil\s+erase\b|:\(\)\s*\{|\bsudo\b|\bsu\s+-|\bshutdown\b|\breboot\b|\bhalt\b|\bnvram\b|\bcsrutil\b|\bpasswd\b|\bchmod\s+777\b|(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh|node|python)|base64\s+(?:-d|--decode)[^\n|]*\|\s*(?:sh|bash|zsh|node|python)|(?:\.ssh\/|\.one-jarvis\/bridge-token|\.jarvis-master-secret|\.env\b|Keychain|security\s+find-(?:generic|internet)-password|\/etc\/shadow|id_rsa|id_ed25519)|\b(?:osascript|python3?|perl|ruby|node)\s+-(?:e|c)\b.*(?:socket|subprocess|child_process|urllib|http|curl|wget|eval|exec)|\b(?:nc|netcat|ncat|socat)\b)/i;
 
 async function handleMacShell(args) {
   const cmd = String(args.command || '').trim();
   if (!cmd || cmd.length > 1200) return { ok: false, error: '命令为空或过长' };
   if (DANGEROUS_SHELL_RE.test(cmd)) {
-    return { ok: false, error: '安全护栏已阻止高危破坏性或敏感凭据命令。' };
+    return { ok: false, blockedByPolicy: true, error: '安全护栏已阻止高危破坏性、远程管道执行或敏感凭据访问命令。' };
   }
   try {
     const { stdout, stderr } = await execFileAsync('/bin/zsh', ['-lc', cmd], {
@@ -1728,13 +1806,31 @@ async function handleSendWeChatMessage(args) {
       };
     }
 
+    // Post-send anti-false-positive check: verify WeChat stayed frontmost (focus wasn't stolen by a popup)
+    const postState = await inspectWeChatWindowState();
+    const stillFocusedWeChat = postState.running && /wechat|微信/i.test(postState.frontmost || '');
+    const probeReturnedGarbage = remainingInBox === SENT_PROBE;
+    if (!stillFocusedWeChat) {
+      return {
+        ok: true,
+        sent: false,
+        verified: false,
+        contact,
+        message,
+        summary: `发送期间焦点离开了微信（当前为 ${postState.frontmost || '其他窗口'}），无法确认是否发出，请看一眼微信窗口。`,
+      };
+    }
+
+    const strongVerified = !probeReturnedGarbage && remainingInBox !== message;
     return {
       ok: true,
       sent: true,
-      verified: true,
+      verified: strongVerified,
       contact,
       message,
-      summary: `已给「${contact}」发好了：「${message}」`,
+      summary: strongVerified
+        ? `已给「${contact}」发好了：「${message}」`
+        : `已尝试给「${contact}」发送：「${message}」，但未能 100% 机检气泡上屏，请扫一眼确认。`,
     };
   } catch (err) {
     const errMsg = String(err?.message || err);
@@ -2308,7 +2404,7 @@ function setCorsHeaders(req, res) {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Jarvis-Bridge-Token');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
 }
 
@@ -2392,6 +2488,10 @@ async function executeLocalAction(action, args = {}) {
 }
 
 const server = http.createServer(async (req, res) => {
+  if (!verifyLocalHostHeader(req)) {
+    sendJson(res, 403, { ok: false, error: 'Forbidden Host header (DNS rebinding guard).' });
+    return;
+  }
   setCorsHeaders(req, res);
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -2416,51 +2516,28 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       name: 'J.A.R.V.I.S. Desktop',
-      version: '4.0.0',
+      version: '5.0.0',
       platform: process.platform,
       realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
-      downloadsDir: BOOKS_DOWNLOAD_DIR,
-      capabilities: [
-        'observe_computer',
-        'screen_snapshot',
-        'check_app',
-        'open_app',
-        'open_file',
-        'open_url',
-        'real_browser_search',
-        'browser_open',
-        'browser_click',
-        'browser_type',
-        'browser_press_key',
-        'browser_scroll',
-        'mac_click',
-        'mac_scroll',
-        'mac_type',
-        'mac_hotkey',
-        'mac_applescript',
-        'mac_shell',
-        'batch_actions',
-        'ax_tree',
-        'send_wechat_message',
-        'create_pdf',
-        'cleanup_background_apps',
-        'system_diagnostics',
-        'system_control',
-        'find_files',
-        'import_local_book',
-        'real_browser_book_import',
-        'screen_capture',
-      ],
+      capabilities: CAPABILITIES,
     });
     return;
   }
 
   if (req.method === 'GET' && urlObj.pathname === '/api/books/local') {
+    if (!verifyLocalBridgeToken(req)) {
+      sendJson(res, 401, { ok: false, error: 'Unauthorized: missing or invalid X-Jarvis-Bridge-Token.' });
+      return;
+    }
     sendJson(res, 200, { ok: true, books: listLocalBookFiles(25) });
     return;
   }
 
   if (req.method === 'POST' && urlObj.pathname === '/api/action') {
+    if (!verifyLocalBridgeToken(req)) {
+      sendJson(res, 401, { ok: false, error: 'Unauthorized: missing or invalid X-Jarvis-Bridge-Token.' });
+      return;
+    }
     try {
       const body = await readJsonBody(req);
       const action = String(body.action || '').trim();
@@ -2486,44 +2563,37 @@ async function startOutboundRelay() {
     try {
       const ws = new WebSocket(relayUrl);
       ws.addEventListener('open', () => {
-        console.log(`[J.A.R.V.I.S. Desktop] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
+        console.log(`[J.A.R.V.I.S. Desktop v5.0] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
         ws.send(
           JSON.stringify({
             type: 'hello',
-            version: '4.0.0',
+            version: '5.0.0',
             platform: process.platform,
             realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
             downloadsDir: BOOKS_DOWNLOAD_DIR,
-            capabilities: [
-              'observe_computer',
-              'screen_snapshot',
-              'check_app',
-              'open_app',
-              'open_file',
-              'open_url',
-              'real_browser_search',
-              'browser_open',
-              'browser_click',
-              'browser_type',
-              'browser_press_key',
-              'browser_scroll',
-              'mac_click',
-              'mac_type',
-              'mac_hotkey',
-              'mac_applescript',
-              'mac_shell',
-              'send_wechat_message',
-              'create_pdf',
-              'cleanup_background_apps',
-              'system_diagnostics',
-              'system_control',
-              'find_files',
-              'import_local_book',
-              'real_browser_book_import',
-              'screen_capture',
-            ],
+            capabilities: CAPABILITIES,
           }),
         );
+        // Replay any completed action receipts that weren't delivered before a WS drop!
+        let replayed = 0;
+        for (const rec of receiptJournal.values()) {
+          if (rec && rec.status === 'done' && !rec.acked && rec.result) {
+            try {
+              ws.send(
+                JSON.stringify({
+                  type: 'exec_result',
+                  reqId: rec.reqId || rec.key,
+                  idempotencyKey: rec.idempotencyKey || undefined,
+                  result: rec.result,
+                  replayed: true,
+                }),
+              );
+              rec.acked = true;
+              replayed += 1;
+            } catch {}
+          }
+        }
+        if (replayed > 0) persistReceiptJournal();
       });
       ws.addEventListener('message', async (ev) => {
         let msg;
@@ -2540,15 +2610,64 @@ async function startOutboundRelay() {
           return;
         }
         if (msg.type === 'exec' && typeof msg.reqId === 'string') {
+          const idemKey = typeof msg.idempotencyKey === 'string' && msg.idempotencyKey.trim() ? msg.idempotencyKey.trim() : '';
+          const journalKey = idemKey || '';
+          if (journalKey) {
+            const existing = receiptJournal.get(journalKey);
+            if (existing?.status === 'done' && existing.result) {
+              try {
+                ws.send(JSON.stringify({ type: 'exec_result', reqId: msg.reqId, idempotencyKey: idemKey, result: { ...existing.result, deduplicated: true } }));
+                existing.acked = true;
+                persistReceiptJournal();
+              } catch {}
+              return;
+            }
+            receiptJournal.set(journalKey, {
+              key: journalKey,
+              reqId: msg.reqId,
+              idempotencyKey: idemKey,
+              action: String(msg.action || ''),
+              status: 'executing',
+              acked: false,
+              ts: Date.now(),
+            });
+            persistReceiptJournal();
+          }
+
           let result;
           try {
             result = await executeLocalAction(String(msg.action || ''), msg.args && typeof msg.args === 'object' ? msg.args : {});
           } catch (err) {
             result = { ok: false, error: String(err?.message || err) };
           }
+
+          let acked = false;
           try {
-            ws.send(JSON.stringify({ type: 'exec_result', reqId: msg.reqId, result }));
-          } catch {}
+            if (ws.readyState === 1) {
+              ws.send(JSON.stringify({ type: 'exec_result', reqId: msg.reqId, idempotencyKey: idemKey || undefined, result }));
+              acked = true;
+            }
+          } catch {
+            acked = false;
+          }
+
+          if (journalKey) {
+            // Strip giant base64 blobs before persisting to receipt journal
+            const slimResult = { ...result };
+            delete slimResult.screenshotBase64;
+            delete slimResult.fileBase64;
+            receiptJournal.set(journalKey, {
+              key: journalKey,
+              reqId: msg.reqId,
+              idempotencyKey: idemKey,
+              action: String(msg.action || ''),
+              status: 'done',
+              acked,
+              result: slimResult,
+              ts: Date.now(),
+            });
+            persistReceiptJournal();
+          }
         }
       });
       ws.addEventListener('close', () => {
@@ -2568,8 +2687,9 @@ async function startOutboundRelay() {
 }
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[J.A.R.V.I.S. Desktop v4.0] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
-  console.log(`[J.A.R.V.I.S. Desktop v4.0] Pair URL: ${SITE_ORIGIN}/?jarvis_pair=${BRIDGE_TOKEN}`);
+  const maskedToken = `${BRIDGE_TOKEN.slice(0, 4)}...${BRIDGE_TOKEN.slice(-4)}`;
+  console.log(`[J.A.R.V.I.S. Desktop v5.0] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
+  console.log(`[J.A.R.V.I.S. Desktop v5.0] Local token loaded (${maskedToken}, stored at ~/.one-jarvis/bridge-token.txt)`);
   void ensureMacControlHelper();
   void startOutboundRelay();
 });

@@ -10,6 +10,7 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { WebSocket, WebSocketServer } from 'ws';
+import { getJarvisDerivedSecret } from './jarvisSecurity.ts';
 
 interface RelayConnection {
   ws: WebSocket;
@@ -37,13 +38,8 @@ function hashChannelId(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken.trim()).digest('hex').slice(0, 32);
 }
 
-function getRelayHmacSecret(): string {
-  return (
-    process.env.SESSION_SECRET ||
-    process.env.JWT_SECRET ||
-    process.env.GEMINI_API_KEY ||
-    'earth-one-jarvis-relay-v1'
-  );
+function getRelayHmacSecret(): Buffer {
+  return getJarvisDerivedSecret('desktop-relay');
 }
 
 export function deriveUserBridgeToken(userId: string): string {
@@ -91,6 +87,7 @@ export async function execDesktopRelayAction(
   action: string,
   args: Record<string, unknown> = {},
   timeoutMs = 30_000,
+  opts?: { idempotencyKey?: string; taskId?: string },
 ): Promise<Record<string, unknown> | null> {
   let conn: RelayConnection | undefined;
   for (const id of resolveCandidateChannelIds(candidateTokens)) {
@@ -106,18 +103,43 @@ export async function execDesktopRelayAction(
   return new Promise<Record<string, unknown>>((resolve) => {
     const timer = setTimeout(() => {
       pendingExecs.delete(reqId);
-      resolve({ ok: false, error: '本机电脑响应超时，请稍后再试。' });
+      resolve({ ok: false, timedOut: true, reqId, error: '本机电脑响应超时，请稍后再试（动作可能仍在执行，切勿盲目重复发送）。' });
     }, timeoutMs);
 
     pendingExecs.set(reqId, { resolve, timer });
     try {
-      conn!.ws.send(JSON.stringify({ type: 'exec', reqId, action, args }));
+      conn!.ws.send(
+        JSON.stringify({
+          type: 'exec',
+          reqId,
+          action,
+          args,
+          ...(opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+          ...(opts?.taskId ? { taskId: opts.taskId } : {}),
+        }),
+      );
     } catch {
       clearTimeout(timer);
       pendingExecs.delete(reqId);
       resolve({ ok: false, error: '无法通过通道发送指令到本机电脑。' });
     }
   });
+}
+
+// Reconnect receipt cache: if daemon finished an action while WS was dropping, it replays `exec_result`
+// with `idempotencyKey` on reconnect so callers/verifiers can inspect the true final outcome.
+const replayedReceipts = new Map<string, { result: Record<string, unknown>; ts: number }>();
+
+export function getReplayedReceipt(idempotencyKey: string): Record<string, unknown> | null {
+  const hit = replayedReceipts.get(idempotencyKey);
+  return hit ? hit.result : null;
+}
+
+export function clearExpiredReplayedReceipts(): void {
+  const cutoff = Date.now() - 30 * 60 * 1000;
+  for (const [k, v] of replayedReceipts) {
+    if (v.ts < cutoff) replayedReceipts.delete(k);
+  }
 }
 
 export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
@@ -204,15 +226,19 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
       }
 
       if (msg.type === 'exec_result' && typeof msg.reqId === 'string') {
+        const resultObj =
+          msg.result && typeof msg.result === 'object'
+            ? (msg.result as Record<string, unknown>)
+            : { ok: false, error: '无效的本机执行返回' };
+        if (typeof msg.idempotencyKey === 'string' && msg.idempotencyKey) {
+          clearExpiredReplayedReceipts();
+          replayedReceipts.set(msg.idempotencyKey, { result: resultObj, ts: Date.now() });
+        }
         const pending = pendingExecs.get(msg.reqId);
         if (pending) {
           clearTimeout(pending.timer);
           pendingExecs.delete(msg.reqId);
-          pending.resolve(
-            msg.result && typeof msg.result === 'object'
-              ? (msg.result as Record<string, unknown>)
-              : { ok: false, error: '无效的本机执行返回' },
-          );
+          pending.resolve(resultObj);
         }
       }
     });

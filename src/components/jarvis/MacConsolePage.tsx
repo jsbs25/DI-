@@ -20,6 +20,7 @@ import {
   saveBridgeToken,
   type JarvisDesktopStatus,
 } from '../../services/jarvis/localDesktopBridge.ts';
+import { NexusControlPanel } from './NexusControlPanel.tsx';
 
 interface Props {
   lang: Language;
@@ -550,6 +551,9 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
           ))
         )}
       </section>
+
+      {/* NEXUS · Sovereign Terminal, One-Button Kill Switch, Autonomy Dial & 6-Stage Refinery Traces */}
+      <NexusControlPanel lang={lang} />
     </div>
   );
 };
