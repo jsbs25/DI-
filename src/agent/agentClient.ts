@@ -52,6 +52,7 @@ export interface AgentClientHandlers {
   onOpenCommandPalette?: () => void;
   onReplayIntro?: () => void;
   onOpenSelfDev?: (goal?: string) => void;
+  onDispatchToAiCenter?: (opts: { prompt: string; taskType?: string }) => void;
 }
 
 let registeredHandlers: AgentClientHandlers = {};
@@ -195,6 +196,17 @@ export function dispatchAgentClientActions(actions: Array<Record<string, unknown
         break;
       case 'open_self_dev':
         registeredHandlers.onOpenSelfDev?.(typeof act.goal === 'string' ? act.goal : undefined);
+        break;
+      case 'dispatch_to_ai_center':
+        if (typeof act.prompt === 'string' && act.prompt.trim()) {
+          registeredHandlers.onDispatchToAiCenter?.({
+            prompt: act.prompt.trim(),
+            taskType: typeof act.taskType === 'string' ? act.taskType : undefined,
+          });
+        }
+        break;
+      case 'open_command_palette':
+        registeredHandlers.onOpenCommandPalette?.();
         break;
       default:
         break;

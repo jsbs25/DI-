@@ -661,6 +661,42 @@ export async function translateTextUniversal(opts: {
 /** Canonical locked neural voice shared across Gemini Live & TTS so voice timbre NEVER shifts mid-session. */
 export const LOCKED_INTERPRETER_VOICE = 'Kore';
 
+/** Wrap raw 16-bit mono PCM bytes from Gemini TTS into a standards-compliant 44-byte RIFF/WAV container so browsers & iOS decode cleanly. */
+function ensurePlayableWavBase64(rawBase64: string, rawMimeType?: string): { mimeType: string; base64Audio: string } {
+  const mime = String(rawMimeType || '').toLowerCase();
+  if (mime.includes('mpeg') || mime.includes('mp3') || mime.includes('ogg') || mime.includes('webm')) {
+    return { mimeType: rawMimeType || 'audio/mpeg', base64Audio: rawBase64 };
+  }
+  const pcmBuf = Buffer.from(rawBase64, 'base64');
+  if (pcmBuf.length >= 12 && pcmBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return { mimeType: 'audio/wav', base64Audio: rawBase64 };
+  }
+  const rateMatch = mime.match(/rate=(\d{4,6})/);
+  const sampleRate = rateMatch ? Math.max(8000, Math.min(48000, Number(rateMatch[1]))) : 24000;
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcmBuf.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcmBuf.length, 40);
+  return {
+    mimeType: 'audio/wav',
+    base64Audio: Buffer.concat([header, pcmBuf]).toString('base64'),
+  };
+}
+
 export async function synthesizeInterpreterSpeech(opts: {
   text: string;
   targetLanguage: string;
@@ -689,8 +725,12 @@ export async function synthesizeInterpreterSpeech(opts: {
 
   const ttsAi = getInterpreterTtsAiClient();
   if (ttsAi) {
-    // Flagship expressive TTS first (`gemini-3.8-flash-tts`), seamless fallback to `gemini-3.8-flash-lite-tts`, voice timbre strictly locked
-    for (const ttsModel of ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'] as const) {
+    // Flagship expressive TTS cascade with strictly locked voice timbre + guaranteed RIFF/WAV framing
+    for (const ttsModel of [
+      'gemini-3.8-flash-tts',
+      'gemini-3.8-flash-lite-tts',
+      'gemini-2.5-flash-preview-tts',
+    ] as const) {
       try {
         const resp = await ttsAi.models.generateContent({
           model: ttsModel,
@@ -716,12 +756,14 @@ export async function synthesizeInterpreterSpeech(opts: {
             },
           } as any,
         });
-        const b64 = (resp as any)?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        const inlineData = (resp as any)?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+        const b64 = inlineData?.data;
         if (b64) {
+          const playable = ensurePlayableWavBase64(String(b64), inlineData?.mimeType);
           return {
             ok: true,
-            mimeType: 'audio/wav',
-            base64Audio: String(b64),
+            mimeType: playable.mimeType,
+            base64Audio: playable.base64Audio,
             provider: 'ONE 实时语音合成',
           };
         }

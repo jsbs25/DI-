@@ -54,6 +54,7 @@ import { CognitiveMemoryGraph } from './CognitiveMemoryGraph.tsx';
 import { AiCoreStudioDrawer } from './AiCoreStudioDrawer.tsx';
 import { AiTaskLifecycleBar } from './AiTaskLifecycleBar.tsx';
 import { atelierInkBus } from '../atelier/atelierInkBus.ts';
+import { JarvisSwitchButton } from '../jarvis/JarvisSwitchButton.tsx';
 
 interface AIHubProps {
   lang: Language;
@@ -2319,6 +2320,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               <span className="atelier-serif-zh text-[15px] font-medium tracking-[0.04em] text-[var(--ink-primary)] truncate">
                 {isZh ? 'AI 中心' : 'AI Center'}
               </span>
+              <JarvisSwitchButton lang={lang} className="lg:hidden ml-0.5" />
             </div>
           </div>
 

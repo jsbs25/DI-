@@ -304,14 +304,13 @@ export class RealtimeTtsQueue {
                 );
                 playedNeural = true;
               } else {
-                await this.playBase64AudioElement(
+                playedNeural = await this.playBase64AudioElement(
                   neural.audioBase64,
                   neural.mimeType || 'audio/wav',
                   item.rate,
                   item.volume,
                   item.outputDeviceId,
                 );
-                playedNeural = true;
               }
             }
           } catch {
@@ -319,11 +318,9 @@ export class RealtimeTtsQueue {
           }
         }
 
-        // Only fall back to OS SpeechSynthesis when explicitly offline or when online neural TTS is genuinely unavailable
+        // Always fall back cleanly to best OS SpeechSynthesis if neural TTS failed or is offline so speech never goes silent
         if (!playedNeural && gen === this.generation && !this.disposed) {
-          if (item.preferOffline || typeof navigator === 'undefined' || navigator.onLine === false || !this.opts.fetchNeuralTts) {
-            await this.speakWithBrowserSynthesis(item);
-          }
+          await this.speakWithBrowserSynthesis(item);
         }
       }
     } finally {
@@ -340,10 +337,10 @@ export class RealtimeTtsQueue {
     rate: number,
     volume: number,
     outputDeviceId?: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     return new Promise((resolve) => {
       if (typeof Audio === 'undefined') {
-        resolve();
+        resolve(false);
         return;
       }
       const audio = new Audio(`data:${mimeType};base64,${b64}`);
@@ -353,13 +350,16 @@ export class RealtimeTtsQueue {
       if (outputDeviceId && typeof (audio as any).setSinkId === 'function') {
         void (audio as any).setSinkId(outputDeviceId).catch(() => {});
       }
-      const finish = () => {
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
         if (this.currentAudio === audio) this.currentAudio = null;
-        resolve();
+        resolve(ok);
       };
-      audio.onended = finish;
-      audio.onerror = finish;
-      audio.play().catch(finish);
+      audio.onended = () => finish(true);
+      audio.onerror = () => finish(false);
+      audio.play().catch(() => finish(false));
     });
   }
 

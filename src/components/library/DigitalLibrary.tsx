@@ -898,18 +898,26 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     [books, shelfByBookId]
   );
 
-  // Handle focusBookId / quickAction external navigation from App.tsx
+  // Handle focusBookId / quickAction external navigation from App.tsx (including freshly downloaded books from Jarvis)
+  const focusRefreshAttemptRef = useRef<string>('');
   useEffect(() => {
-    if (!focusBookId || books.length === 0) return;
+    if (!focusBookId) return;
     const match = books.find((b) => b.id === focusBookId);
-    if (!match) return;
+    if (!match) {
+      const attemptKey = `${focusBookId}:${focusBookSeq || 0}`;
+      if (!loading && focusRefreshAttemptRef.current !== attemptKey) {
+        focusRefreshAttemptRef.current = attemptKey;
+        void fetchLibraryData();
+      }
+      return;
+    }
     setSelectedBookId(match.id);
     if (focusBookAutoRead) {
       openReader(match);
     } else if (window.innerWidth < 1024) {
       setMobileInspectorOpen(true);
     }
-  }, [books, focusBookAutoRead, focusBookId, focusBookSeq, openReader]);
+  }, [books, fetchLibraryData, focusBookAutoRead, focusBookId, focusBookSeq, loading, openReader]);
 
   useEffect(() => {
     if (!quickAction) return;

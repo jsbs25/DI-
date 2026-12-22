@@ -1038,44 +1038,54 @@ export class InterpreterAudioEngine {
     const channel: 'A' | 'B' = item.channel === 'B' ? 'B' : 'A';
     this.callbacks.onStreamAudioReceived?.({ channel, segmentId: item.segmentId });
 
-    // If Earbud Stereo Split is active in headphone + bidirectional mode, play via Web Audio StereoPannerNode!
+    // Always prefer the pre-unlocked Web Audio API AudioContext first so iOS Safari / Mobile browsers
+    // NEVER silently block translated speech playback via HTMLAudioElement autoplay restrictions!
     const shouldSplitStereo =
       Boolean(this.audioControls.earbudStereoSplit) &&
       this.getAudioOutputMode() === 'headphones' &&
       this.isBidirectional;
-    if (shouldSplitStereo) {
-      try {
-        this.ensurePlaybackContext();
-        if (this.playbackCtx && this.gainNode && typeof this.playbackCtx.createStereoPanner === 'function') {
-          const decoded = await this.playbackCtx.decodeAudioData(bytes.buffer.slice(0));
-          await new Promise<void>((resolve) => {
-            if (!this.playbackCtx || !this.gainNode) {
-              resolve();
-              return;
-            }
-            const src = this.playbackCtx.createBufferSource();
-            src.buffer = decoded;
-            const baseRate = Math.min(1.3, Math.max(0.75, this.audioControls.playbackRate || 1));
-            src.playbackRate.value = baseRate;
+    try {
+      this.ensurePlaybackContext();
+      if (this.playbackCtx && this.gainNode) {
+        if (this.playbackCtx.state === 'suspended') {
+          await this.playbackCtx.resume().catch(() => {});
+        }
+        const decoded = await this.playbackCtx.decodeAudioData(bytes.buffer.slice(0));
+        await new Promise<void>((resolve) => {
+          if (!this.playbackCtx || !this.gainNode) {
+            resolve();
+            return;
+          }
+          const src = this.playbackCtx.createBufferSource();
+          src.buffer = decoded;
+          const baseRate = Math.min(1.3, Math.max(0.75, this.audioControls.playbackRate || 1));
+          const qDepth = this.encodedAudioQueue.length;
+          const catchup = qDepth >= 3 ? 1.14 : qDepth === 2 ? 1.08 : qDepth === 1 ? 1.04 : 1.0;
+          src.playbackRate.value = Math.min(1.28, baseRate * catchup);
+          if (shouldSplitStereo && typeof this.playbackCtx.createStereoPanner === 'function') {
             const panner = this.playbackCtx.createStereoPanner();
             panner.pan.value = channel === 'B' ? 0.82 : -0.82;
             src.connect(panner);
             panner.connect(this.gainNode);
-            this.activePlaybackSources.add(src);
-            this.callbacks.onTranslatedSpeechActive?.(true);
-            this.sendPlaybackEvent('playback.started', item.segmentId, channel);
-            src.onended = () => {
-              this.activePlaybackSources.delete(src);
-              this.sendPlaybackEvent('playback.ended', item.segmentId, channel);
-              resolve();
-            };
-            src.start(0);
-          });
-          return;
-        }
-      } catch {
-        // Fall through cleanly to HTMLAudioElement playback
+          } else {
+            src.connect(this.gainNode);
+          }
+          this.activePlaybackSources.add(src);
+          this.callbacks.onTranslatedSpeechActive?.(true);
+          this.sendPlaybackEvent('playback.started', item.segmentId, channel);
+          src.onended = () => {
+            this.activePlaybackSources.delete(src);
+            const tailMs = this.getAudioOutputMode() === 'headphones' ? 0 : SPEAKER_POST_PLAYBACK_TAIL_MS;
+            this.lastPlayedUntil = Math.max(this.lastPlayedUntil, Date.now() + tailMs);
+            this.sendPlaybackEvent('playback.ended', item.segmentId, channel);
+            resolve();
+          };
+          src.start(0);
+        });
+        return;
       }
+    } catch {
+      // Fall through cleanly to HTMLAudioElement playback
     }
 
     const blob = new Blob([bytes], { type: item.mimeType });

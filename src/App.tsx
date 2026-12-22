@@ -1059,6 +1059,21 @@ export default function App() {
         setAiHubSelfDevSeq(Date.now());
         navigateToTab('aihub');
       },
+      onDispatchToAiCenter: ({ prompt }) => {
+        const clean = String(prompt || '').trim();
+        if (!clean) {
+          navigateToTab('aihub');
+          return;
+        }
+        try {
+          window.sessionStorage.setItem('one_ai_pending_prompt', clean);
+        } catch {}
+        navigateToTab('aihub');
+        const fire = () =>
+          window.dispatchEvent(new CustomEvent('one-ai-dispatch', { detail: { prompt: clean } }));
+        fire();
+        window.setTimeout(fire, 360);
+      },
     });
   }, [navigateToTab]);
 
@@ -1234,7 +1249,7 @@ export default function App() {
         : currentTab === 'interpreter'
           ? 'translate'
           : 'ambient';
-    const nextSidebarOffset = showDesktopSidebar ? (showGlobeTools ? 228 : 72) : 0;
+    const nextSidebarOffset = showDesktopSidebar ? (showGlobeTools ? 224 : 68) : 0;
     atelierInkBus.setState({
       suspended: Boolean(libraryReaderActive || isBossSession),
       dockMode: nextDockMode,
@@ -1259,14 +1274,14 @@ export default function App() {
         onOpenPrivateSpace={handleOpenPrivateSpace}
         onOpenPersonalOs={() => setPersonalOsOpen(true)}
         hidden={!showDesktopSidebar}
-        flushTop={currentTab === 'aihub' || currentTab === 'interpreter'}
+        flushTop
         wifeNames={currentUser?.memberNumber === '00002'}
         hideCommunication={!currentUser}
         hideBrowser={!(currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002')}
       />
       </Suspense>
 
-      <div className={`relative z-[10] ${showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[228px]' : 'lg:pl-[72px]') : ''}`}>
+      <div className={`relative z-[10] transition-[padding-left] duration-200 ease-out ${showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[224px]' : 'lg:pl-[68px]') : ''}`}>
       {/* Boss 2026-12-03 定版：书库顶部与全站同一套——书库页也渲染全局顶栏（ONE 徽标+标题+头像），
           书库自带 header 降为顶栏下的工具条（搜索/导入/主题/通讯），不再自成一套顶栏。AI 中心仍为全屏工作区除外。 */}
       {currentTab !== 'aihub' && currentTab !== 'interpreter' && !libraryReaderActive && (
@@ -1274,6 +1289,7 @@ export default function App() {
           currentTab={currentTab}
           immersive={immersive}
           desktopSidebarVisible={showDesktopSidebar}
+          desktopSidebarExpanded={showGlobeTools}
           onSelectTab={navigateToTab}
           lang={lang}
           onSelectLang={setLang}
@@ -1697,12 +1713,10 @@ export default function App() {
           onOpenMusic={() => navigateToTab('globe')}
         />
       )}
-      {/* ONE 独一 · 东方水墨全息语音中枢（随时唤醒、本地声纹认主、全站操控与实时视觉） */}
-      {!libraryReaderActive && (
-        <Suspense fallback={null}>
-          <OneJarvisHud lang={lang} activeTab={currentTab} user={currentUser} />
-        </Suspense>
-      )}
+      {/* J.A.R.V.I.S. 贾维斯 · 全站后台意识守护进程（保持跨页与阅读器内常驻不掉线） */}
+      <Suspense fallback={null}>
+        <OneJarvisHud lang={lang} activeTab={currentTab} user={currentUser} />
+      </Suspense>
       {/* Interactions 36 · 08 Toast 轻提示宿主（主界面） */}
       <OneToastHost />
       <SwUpdatePrompt lang={lang} />

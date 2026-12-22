@@ -460,10 +460,10 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         if (devId && typeof (audio as any).setSinkId === 'function') {
           void (audio as any).setSinkId(devId).catch(() => {});
         }
-        await new Promise<void>((resolve) => {
+        await new Promise<void>((resolve, reject) => {
           audio.onended = () => resolve();
-          audio.onerror = () => resolve();
-          audio.play().catch(() => resolve());
+          audio.onerror = () => reject(new Error('audio_decode_error'));
+          audio.play().catch((err) => reject(err));
         });
       },
     });

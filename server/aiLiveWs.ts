@@ -1075,7 +1075,16 @@ export function attachAiLiveWs(
               },
             },
             realtimeInputConfig: {
-              automaticActivityDetection: isTutorMode
+              automaticActivityDetection: isJarvisMode
+                ? {
+                    disabled: false,
+                    // 贾维斯对标实时同声传译最高灵敏度起音：轻声/小声开口也能秒抓不漏字
+                    startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+                    endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+                    prefixPaddingMs: 260,
+                    silenceDurationMs: 850,
+                  }
+                : isTutorMode
                 ? {
                     disabled: false,
                     // 低灵敏度起音：扬声器回声/环境声不容易被误判成学员说话，避免自问自答
@@ -1324,6 +1333,7 @@ export function attachAiLiveWs(
                   if (isJarvisMode && name) {
                     const jarvisResp = await executeJarvisTool(name, args, {
                       store,
+                      authUserId: authUser?.id,
                       subjectKey: uid,
                       isZh: !latestLang || latestLang.toLowerCase().startsWith('zh'),
                       sendToClient: (payload) => safeSend(clientWs, payload),
