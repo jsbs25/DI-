@@ -46,6 +46,26 @@ try {
   assert.equal(cancelled?.status, 'cancelled');
   assert.equal(getTask(queued.id)?.status, 'cancelled');
 
+  // Cancelling a running task must abort the active worker's AbortSignal, not only update SQLite.
+  const { createRuntimeWorker } = await import('../server/agentRuntime/worker.ts');
+  const activeTask = enqueue({ userId: 'jarvis-owner-a', title: '可中止任务', prompt: '等待取消' });
+  let abortObserved = false;
+  const worker = createRuntimeWorker({
+    workerId: 'jarvis-cancel-test',
+    concurrency: 1,
+    executor: async (_task, ctx) => new Promise((resolve) => {
+      ctx.signal.addEventListener('abort', () => {
+        abortObserved = true;
+        resolve({ result: { stopped: true } });
+      }, { once: true });
+    }),
+  });
+  const activeRun = worker.runOnce();
+  assert.equal(worker.cancelTask(activeTask.id), true);
+  await activeRun;
+  assert.equal(abortObserved, true);
+  assert.equal(getTask(activeTask.id)?.status, 'cancelled');
+
   const { closeRuntimeDb } = await import('../server/agentRuntime/runtimeDb.ts');
   closeRuntimeDb();
   console.log('Jarvis Runtime bridge checks: PASS');
