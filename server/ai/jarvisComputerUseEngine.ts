@@ -14,7 +14,7 @@ import { execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRe
 import { planNextAutonomousStep } from './jarvisAutonomousPlanner.ts';
 import { matchDeterministicJarvisTool } from './jarvisSuperBrain.ts';
 import { validateAutonomousActionItem } from './jarvisActionPolicy.ts';
-import { buildJarvisTaskContract, verifyJarvisTaskCompletion } from './jarvisTaskContract.ts';
+import { buildJarvisTaskContract, shouldReplanAfterTransientFailure, verifyJarvisTaskCompletion } from './jarvisTaskContract.ts';
 
 export interface ComputerUseStreamEvent {
   type: 'progress' | 'action' | 'vision' | 'book_payload' | 'done';
@@ -106,6 +106,7 @@ export async function runServerComputerUseStream(opts: {
   // ---------- Stage 1: Server-Side Multimodal Observe -> Plan(Batch) -> Execute Loop ----------
   const MAX_TURNS = 16;
   const history: Array<{ step: number; action: string; args?: Record<string, unknown>; ok: boolean; summary: string }> = [];
+  let recoveryAttempts = 0;
 
   for (let step = 1; step <= MAX_TURNS; step++) {
     if (opts.signal?.aborted) {
@@ -250,6 +251,20 @@ export async function runServerComputerUseStream(opts: {
     // Fail closed: never continue a multi-step workflow after a step has failed,
     // because subsequent actions would be based on an invalid or unknown screen state.
     if (!stepOk) {
+      if (
+        batch.length === 1 &&
+        !execRes?.desktopOffline &&
+        !execRes?.needsHumanVerification &&
+        shouldReplanAfterTransientFailure(batch[0].action, stepSummary, recoveryAttempts)
+      ) {
+        recoveryAttempts += 1;
+        opts.onEvent({
+          type: 'progress',
+          step,
+          text: `第 ${step} 步遇到暂时性问题，正在重新观察并调整方案（${recoveryAttempts}/2）…`,
+        });
+        continue;
+      }
       opts.onEvent({
         type: 'done',
         ok: false,
@@ -259,6 +274,7 @@ export async function runServerComputerUseStream(opts: {
       });
       return;
     }
+    recoveryAttempts = 0;
     if (opts.signal?.aborted) {
       opts.onEvent({ type: 'done', ok: false, summary: '已收到停止请求，后续操作已终止。' });
       return;
