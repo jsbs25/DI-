@@ -4,7 +4,7 @@ import {
   normalizeJarvisJsonSchema,
   parseJarvisRouterToolArguments,
 } from '../server/ai/jarvisModelRouting.ts';
-import assert from 'node:assert/strict';
+
 import {
   authorizeJarvisAction,
   getJarvisConfirmationRequirement,
