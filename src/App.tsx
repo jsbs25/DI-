@@ -986,6 +986,13 @@ export default function App() {
   useEffect(() => {
     registerAgentClientHandlers({
       onNavigateTab: navigateToTab,
+      onOpenInterpreter: (action) => {
+        navigateToTab('interpreter');
+        // Dispatch twice (immediate + post-lazy-mount) so both warm and cold Interpreter mounts receive it cleanly
+        const dispatchCmd = () => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: action }));
+        dispatchCmd();
+        window.setTimeout(dispatchCmd, 320);
+      },
       onOpenBookById: (bookId, opts) => {
         setLibraryFocusBookId(bookId);
         setLibraryFocusAutoRead(opts?.autoRead !== false);

@@ -14,7 +14,7 @@ import {
   type LiveLipSyncFrame,
 } from '../components/ai/webAudioLipSyncAnalyzer.ts';
 
-export type SpeechModule = 'language' | 'library' | 'floating' | 'general';
+export type SpeechModule = 'language' | 'library' | 'floating' | 'general' | 'aihub';
 export type LibraryVoiceGender = 'auto' | 'female' | 'male';
 export type SpeechEmotion =
   | 'heartfelt'

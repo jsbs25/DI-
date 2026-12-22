@@ -5,11 +5,16 @@ import {
   buildAdaptiveContextHint,
   resolveAdaptiveTurnDirection,
 } from './adaptiveLanguageEngine.ts';
-import { RealtimeTtsQueue, resolveBcp47VoiceLang } from './realtimeTtsQueue.ts';
+import { RealtimeTtsQueue, resolveBcp47VoiceLang, sanitizeAndGuardInterpreterTts } from './realtimeTtsQueue.ts';
 import {
   classifyConnectionHealth,
   translateOfflineLocal,
 } from './offlineReliabilityEngine.ts';
+import { AdaptiveQuietSpeechController, IDLE_STANDBY_GAIN } from '../audio/adaptiveSpeechFrontEnd.ts';
+import {
+  formatForHumanSpeech,
+  resolveQuickPlatformVoiceIntent,
+} from '../../utils/humanSpeechFormatter.ts';
 
 test('Pillar 1 — Adaptive Language Understanding: detects languages, Arabic dialects, domains & code-switching', () => {
   const jo = analyzeAdaptiveLanguage('هسّا بدي أشرح شو رح نعمل بالمحاضرة اليوم');
@@ -179,4 +184,108 @@ test('Pillar 4 — High Reliability & Offline Capability: glossary, trilingual p
     classifyConnectionHealth({ browserOnline: true, forceOffline: false, engineStatus: 'live', isFallback: false }),
     'online_flagship',
   );
+});
+
+test('Upgrade A — Ultra-Quiet Whisper Pickup & Ambient Denoise: catches soft whispers immediately without pumping silence', () => {
+  const ctrl = new AdaptiveQuietSpeechController();
+  let now = 1000;
+  // Steady low room noise stays calm
+  for (let i = 0; i < 15; i++) {
+    ctrl.stepFromPostGainRms(0.0014 * ctrl.getCurrentGain(), now);
+    now += 25;
+  }
+  assert.ok(ctrl.getCurrentGain() <= IDLE_STANDBY_GAIN + 0.25);
+
+  // Ultra-quiet whisper (0.0032 raw RMS) wakes speechActive on the very first frame and ramps upward cleanly!
+  const firstFrame = ctrl.stepFromPostGainRms(0.0032 * ctrl.getCurrentGain(), now);
+  assert.equal(firstFrame.telemetry.speechActive, true);
+  for (let i = 0; i < 8; i++) {
+    now += 25;
+    ctrl.stepFromPostGainRms(0.0032 * ctrl.getCurrentGain(), now);
+  }
+  assert.ok(ctrl.getCurrentGain() > IDLE_STANDBY_GAIN * 3, 'Whisper gain should lift sharply for ASR pickup');
+});
+
+test('Upgrade B — Strict Interpreter TTS Quality Guard: blocks placeholders, hallucinations, source mirrors & duplicates', async () => {
+  assert.equal(sanitizeAndGuardInterpreterTts({ text: '正在同步语义缝合…' }).ok, false);
+  assert.equal(sanitizeAndGuardInterpreterTts({ text: 'Thank you for watching and please subscribe!' }).ok, false);
+  assert.equal(sanitizeAndGuardInterpreterTts({ text: '请不吝点赞订阅转发' }).ok, false);
+  assert.equal(sanitizeAndGuardInterpreterTts({ text: '啊啊啊啊啊啊啊' }).ok, false);
+  assert.equal(
+    sanitizeAndGuardInterpreterTts({
+      text: 'Hello everyone',
+      targetLanguage: 'zh',
+      sourceText: 'Hello everyone',
+      sourceLanguage: 'en',
+    }).ok,
+    false,
+  );
+
+  const good = sanitizeAndGuardInterpreterTts({
+    text: '大家好，欢迎来到今天的会议。',
+    targetLanguage: 'zh',
+    sourceText: 'Hello everyone, welcome to today meeting.',
+    sourceLanguage: 'en',
+  });
+  assert.equal(good.ok, true);
+
+  // Deduplication prevents repeating the same sentence twice within 15s
+  const spoken: string[] = [];
+  const q = new RealtimeTtsQueue({
+    fetchNeuralTts: async (t) => {
+      spoken.push(t);
+      return { audioBase64: 'AAAA', mimeType: 'audio/wav' };
+    },
+    playNeuralViaEngine: async () => {},
+  });
+  q.enqueue({ segmentId: 's1', text: '今天天气不错。', language: 'zh', channel: 'A', rate: 1, volume: 1 });
+  q.enqueue({ segmentId: 's2', text: '今天天气不错', language: 'zh', channel: 'A', rate: 1, volume: 1 });
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(spoken.length, 1);
+  q.dispose();
+});
+
+test('Upgrade C — Human-Like AI Center Speech Formatter: removes AI clichés & Markdown and detects actual language', () => {
+  const formattedZh = formatForHumanSpeech(
+    '当然！以下是为您整理的要点：\n### 1. **核心结论** [1]\n- 降噪已经升级\n```ts\nconst x = 1;\n```\n详情见 https://example.com ✨',
+    'zh',
+  );
+  assert.equal(formattedZh.lang, 'zh');
+  assert.doesNotMatch(formattedZh.text, /当然！以下是|###|\*\*|\[1\]|https:\/\/|```|✨/);
+  assert.match(formattedZh.text, /核心结论/);
+  assert.match(formattedZh.text, /降噪已经升级/);
+
+  const formattedAr = formatForHumanSpeech('مرحباً بك في المركز الذكي، كيف يمكنني مساعدتك اليوم؟', 'zh');
+  assert.equal(formattedAr.lang, 'ar');
+  assert.equal(formattedAr.locale, 'ar-SA');
+});
+
+test('Upgrade D — AI Center Full-Platform Voice Connectivity: routes commands to Interpreter, Library, Language, Messages & Theme', () => {
+  const interp = resolveQuickPlatformVoiceIntent('打开实时同传开启耳机模式和双向翻译', true);
+  assert.ok(interp);
+  assert.equal(interp.action.type, 'open_interpreter');
+  assert.equal(interp.action.earbudMode, true);
+  assert.equal(interp.action.bidirectional, true);
+
+  const lib = resolveQuickPlatformVoiceIntent('去书库找论语', true);
+  assert.ok(lib);
+  assert.equal(lib.action.type, 'open_book');
+  assert.equal(lib.action.query, '论语');
+
+  const lang = resolveQuickPlatformVoiceIntent('打开语言中心学阿语', true);
+  assert.ok(lang);
+  assert.equal(lang.action.type, 'open_language_lesson');
+  assert.equal(lang.action.language, 'ar');
+
+  const msg = resolveQuickPlatformVoiceIntent('打开通讯中心', true);
+  assert.ok(msg);
+  assert.equal(msg.action.type, 'open_messages');
+
+  const theme = resolveQuickPlatformVoiceIntent('切换深色模式', true);
+  assert.ok(theme);
+  assert.equal(theme.action.type, 'set_theme');
+  assert.equal(theme.action.theme, 'dark');
+
+  // Regular question passes through to AI Hub ReAct engine
+  assert.equal(resolveQuickPlatformVoiceIntent('帮我分析一下量子计算和经典计算的本质区别', true), null);
 });

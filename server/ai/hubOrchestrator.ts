@@ -69,6 +69,7 @@ export interface HubStreamRequest {
   mode?: HubTaskMode;
   webSearch?: 'auto' | 'always' | 'off';
   lang?: 'zh' | 'en';
+  voiceMode?: boolean;
   profileKey?: string;
   attachmentText?: string;
   mediaAttachments?: HubMediaAttachmentInput[];
@@ -221,6 +222,7 @@ export async function handleAIHubStream(
   const body = (req.body || {}) as HubStreamRequest;
   const rawPrompt = String(body.prompt || '').trim();
   const isZh = body.lang !== 'en';
+  const voiceMode = Boolean(body.voiceMode);
   const rawMode = String(body.mode || 'auto').toLowerCase();
   const mode: HubTaskMode =
     rawMode === 'fast' ||
@@ -719,7 +721,12 @@ export async function handleAIHubStream(
       compressedDigest: budgetedHistory.compressedDigest,
       toolsEnabled: enableReactTools,
     });
-    const systemInstruction = `${baseSystemInstruction}${refineryPlan.injectedDnaBlock}`;
+    const voiceHumanDirective = voiceMode
+      ? isZh
+        ? '\n\n【真人语音对话模式（最高优先级）】当前用户正在与你实时语音聊天，你的回复会直接用真人声线播报出来：\n1. 像面对面聊天的真诚人类朋友一样自然开口，有呼吸感、有温度，禁止任何"AI客服味/播音腔/书面套话"（严禁说"当然！以下是..."、"综上所述"、"作为AI"）。\n2. 绝对不要输出 Markdown 符号（#、**、- 列表、代码块、引用角标），用自然口语短句分段表达。\n3. 简明直达重点（通常 2~5 句自然口语即可，除非用户明确要求展开细讲）。\n4. 如果用户想使用站内任何功能（实时同传/开启耳机或双向模式、图书馆看书、语言学习中心、发消息/通话、搜网页、放音乐、切换深浅主题等），务必直接调用 `platform_control` 工具替用户执行，再自然告知已办好。'
+        : '\n\n[LIVE HUMAN VOICE MODE] Your reply will be spoken aloud immediately. Speak like a warm, genuine human friend in natural conversation — zero Markdown symbols, zero bullet lists, zero robotic AI clichés, concise and natural. Whenever the user wants to use any EARTH ONE feature (Real-Time Interpreter, Library, Language Center, Messages/Calls, Music, Search/Browser, Appearance), invoke `platform_control` directly and confirm naturally.'
+      : '\n\n[全站功能联动] 你已连通 EARTH ONE 全站所有核心功能：若用户要求打开或操作实时同声传译（含双向/耳机模式/离线模式）、独一图书馆、语言学习中心、通讯与通话、站内搜索/浏览器、音乐或深浅主题切换，请直接调用 `platform_control` 工具执行。';
+    const systemInstruction = `${baseSystemInstruction}${refineryPlan.injectedDnaBlock}${voiceHumanDirective}`;
 
     const fullUserTurn = `${prompt}${sourceContextBlock}${ragContextBlock}${attachmentBlock}`;
 
@@ -777,6 +784,9 @@ export async function handleAIHubStream(
             },
           ],
         });
+      },
+      onClientAction: (action) => {
+        emit({ type: 'client_action', action });
       },
     };
 

@@ -251,7 +251,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const [firstPartialMs, setFirstPartialMs] = useState<number | null>(null);
   const [playbackRate, setPlaybackRate] = useState<number>(1.08);
   const [tone, setTone] = useState<'natural' | 'formal' | 'casual'>('natural');
-  const [noisyRoomMode, setNoisyRoomMode] = useState<boolean>(true);
+  // Default false so full +23.8dB whisper pickup & smart adaptive denoising are active immediately
+  const [noisyRoomMode, setNoisyRoomMode] = useState<boolean>(false);
 
   // High Reliability & Offline Capability State
   const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
@@ -1332,6 +1333,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               segmentId: segId,
               text: opts.translatedText,
               language: opts.targetLanguage,
+              sourceText: opts.sourceText,
+              sourceLanguage: opts.detectedSourceLanguage,
               channel: route.direction,
               rate: p.playbackRate,
               volume: 1,
@@ -1592,6 +1595,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             if (segmentId) {
               ttsQueueRef.current?.markStreamAudioReceived(segmentId);
             }
+            if (laTrackerRef.current.segId) {
+              ttsQueueRef.current?.markStreamAudioReceived(laTrackerRef.current.segId);
+            }
           },
           onRttMeasured: (rttMs) => {
             setWsRttMs(rttMs);
@@ -1765,15 +1771,17 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               return [...prev, item];
             });
 
-            // Guaranteed Real-Time Speech Synthesis: if autoSpeak is ON and no live PCM audio arrived
-            // for this channel within the last 2.2s (e.g. fallback/V3 text route), synthesize smoothly!
+            // Guaranteed Real-Time Speech Synthesis with Strict Anti-Double-Speak & Anti-Gibberish Guard:
+            // Only synthesize via TTS queue if no live PCM audio arrived for this channel within 6.5s.
             const chKey: 'A' | 'B' = item.direction === 'B' ? 'B' : 'A';
-            const recentlyStreamedAudio = Date.now() - lastStreamAudioAtRef.current[chKey] < 2200;
+            const recentlyStreamedAudio = Date.now() - lastStreamAudioAtRef.current[chKey] < 6500;
             if (p.autoSpeak && item.translatedText.trim() && !recentlyStreamedAudio && ttsQueueRef.current) {
               ttsQueueRef.current.enqueue({
                 segmentId: item.id,
                 text: item.translatedText,
                 language: item.targetLanguage,
+                sourceText: item.sourceText,
+                sourceLanguage: item.sourceLanguage,
                 channel: chKey,
                 rate: p.playbackRate,
                 volume: 1,
@@ -2052,6 +2060,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               segmentId: segId,
               text: opts.translatedText,
               language: route.targetLanguage,
+              sourceText: opts.cleanedSource || text,
+              sourceLanguage: opts.detectedSourceLanguage,
               channel: route.direction,
               rate: playbackRate,
               volume: 1,
@@ -2388,6 +2398,53 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     if (!latestTranslatedSig) return;
     atelierInkBus.launchInkToElement(latestParaElRef.current, 10);
   }, [stitchedParagraphs.length, latestTranslatedSig]);
+
+  // Listen to platform-wide AI Center voice/agent commands (`one-interpreter-command`)
+  const aiCommandStartRef = useRef<() => Promise<void>>(async () => {});
+  aiCommandStartRef.current = handleStartSession;
+  useEffect(() => {
+    const onCommand = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        mode?: 'realtime' | 'classroom';
+        sourceLang?: string;
+        targetLang?: string;
+        bidirectional?: boolean;
+        earbudMode?: boolean;
+        earbudStereoSplit?: boolean;
+        offlineMode?: boolean;
+        autoStart?: boolean;
+      }>)?.detail;
+      if (!detail) return;
+      if (detail.mode === 'classroom') {
+        setCoreMode('classroom');
+        setSimpleMode(false);
+      } else if (detail.mode === 'realtime') {
+        setCoreMode('realtime');
+      }
+      if (detail.sourceLang) setSourceLang(detail.sourceLang);
+      if (detail.targetLang) setTargetLang(detail.targetLang);
+      if (typeof detail.bidirectional === 'boolean') setBidirectionalEnabled(detail.bidirectional);
+      if (typeof detail.earbudMode === 'boolean') {
+        setEarbudMode(detail.earbudMode);
+        if (detail.earbudMode) setAutoSpeak(true);
+      }
+      if (typeof detail.earbudStereoSplit === 'boolean') {
+        setEarbudStereoSplit(detail.earbudStereoSplit);
+        if (detail.earbudStereoSplit) {
+          setEarbudMode(true);
+          setAutoSpeak(true);
+        }
+      }
+      if (typeof detail.offlineMode === 'boolean') setForceOffline(detail.offlineMode);
+      if (detail.autoStart && !engineRef.current) {
+        window.setTimeout(() => {
+          void aiCommandStartRef.current();
+        }, 220);
+      }
+    };
+    window.addEventListener('one-interpreter-command', onCommand);
+    return () => window.removeEventListener('one-interpreter-command', onCommand);
+  }, []);
 
   const handleClearTranscript = () => {
     ttsQueueRef.current?.cancelAll();

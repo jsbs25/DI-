@@ -41,6 +41,11 @@ import {
   speakExpressively,
   stopExpressiveSpeech,
 } from '../../utils/expressiveSpeech.ts';
+import {
+  formatForHumanSpeech,
+  resolveQuickPlatformVoiceIntent,
+} from '../../utils/humanSpeechFormatter.ts';
+import { dispatchAgentClientActions } from '../../agent/agentClient.ts';
 import { apiUrl } from '../../apiBase.ts';
 import { ArtifactCanvas, canPreviewArtifact, type ArtifactItem, type ArtifactKind } from './ArtifactCanvas.tsx';
 import { LiveEmbeddedBrowser, type EmbeddedBrowserTab } from './LiveEmbeddedBrowser.tsx';
@@ -589,7 +594,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const handleSend = useCallback(
     async (
       overridePrompt?: string,
-      opts?: { modeOverride?: HubEngineMode; replaceLastAssistant?: boolean },
+      opts?: { modeOverride?: HubEngineMode; replaceLastAssistant?: boolean; voiceMode?: boolean },
     ): Promise<string> => {
       const rawText = (overridePrompt ?? promptInput).trim();
       const pendingMedia = overridePrompt ? [] : composerMedia;
@@ -711,6 +716,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             mode: activeMode,
             webSearch: webSearchMode,
             lang: isZh ? 'zh' : 'en',
+            voiceMode: Boolean(opts?.voiceMode),
             profileKey,
             imageAspectRatio: activeMode === 'draw' ? drawAspectRatio : undefined,
             imageStyle: activeMode === 'draw' ? drawStylePreset : undefined,
@@ -844,6 +850,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               sources: ev.results,
               primaryUrl: ev.results[0]?.url || m.primaryUrl,
             }));
+          } else if (ev.type === 'client_action' && ev.action && typeof ev.action === 'object') {
+            // Connect AI Center seamlessly to ALL EARTH ONE platform modules
+            dispatchAgentClientActions([ev.action as Record<string, unknown>]);
+            if (ev.action.type === 'navigate_tab' && typeof ev.action.tab === 'string' && onNavigateTab) {
+              onNavigateTab(ev.action.tab);
+            }
           } else if (ev.type === 'browser_open' && ev.primaryUrl) {
             const nextTabs: EmbeddedBrowserTab[] = Array.isArray(ev.tabs)
               ? ev.tabs
@@ -1125,17 +1137,29 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       setVoiceChatPhase('thinking');
 
       try {
-        const rawReply = await handleSend(spoken);
+        // 0ms Full-Platform Voice Action Router: instantly connects AI Center Voice to EVERY EARTH ONE feature!
+        const quickIntent = resolveQuickPlatformVoiceIntent(spoken, isZh);
+        if (quickIntent) {
+          dispatchAgentClientActions([quickIntent.action]);
+          setVoiceChatReplyPreview(quickIntent.displayAck);
+          setVoiceChatPhase('speaking');
+          const formattedAck = formatForHumanSpeech(quickIntent.spokenAck, isZh ? 'zh' : 'en', 400);
+          await speakExpressively({
+            text: formattedAck.text,
+            lang: formattedAck.lang,
+            locale: formattedAck.locale,
+            module: 'aihub',
+            emotion: 'heartfelt',
+          });
+          return;
+        }
+
+        const rawReply = await handleSend(spoken, { voiceMode: true });
         if (!voiceChatOpenRef.current) return;
         const { answer } = extractThinkSection(rawReply || '');
-        const cleanSpoken = (answer || '')
-          .replace(/```[\s\S]*?```/g, isZh ? '代码已呈现在对话中。' : 'Code is ready in the chat.')
-          .replace(/[#*_>`~]/g, '')
-          .replace(/\[(\d+)\]/g, '')
-          .replace(/\s+/g, ' ')
-          .trim();
+        const formatted = formatForHumanSpeech(answer || '', isZh ? 'zh' : 'en', 900);
 
-        if (!cleanSpoken) {
+        if (!formatted.text) {
           voiceChatBusyRef.current = false;
           if (voiceChatOpenRef.current && !voiceChatMutedRef.current) {
             setVoiceChatPhase('listening');
@@ -1144,13 +1168,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           return;
         }
 
-        setVoiceChatReplyPreview(cleanSpoken.slice(0, 140) + (cleanSpoken.length > 140 ? '…' : ''));
+        setVoiceChatReplyPreview(formatted.text.slice(0, 140) + (formatted.text.length > 140 ? '…' : ''));
         setVoiceChatPhase('speaking');
         await speakExpressively({
-          text: cleanSpoken.slice(0, 900),
-          lang: isZh ? 'zh' : 'en',
-          locale: isZh ? 'zh-CN' : 'en-US',
-          module: 'general',
+          text: formatted.text,
+          lang: formatted.lang,
+          locale: formatted.locale,
+          module: 'aihub',
+          emotion: 'heartfelt',
         });
       } catch {
         // Silently recover into listening loop
@@ -2883,16 +2908,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
 
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                const formatted = formatForHumanSpeech(msg.content, isZh ? 'zh' : 'en', 850);
+                                if (!formatted.text) return;
                                 void speakExpressively({
-                                  text: msg.content.replace(/```[\s\S]*?```/g, '').slice(0, 600),
-                                  lang: isZh ? 'zh' : 'en',
-                                  locale: isZh ? 'zh-CN' : 'en-US',
-                                  module: 'general',
-                                })
-                              }
-                              aria-label={isZh ? '朗读' : 'Read aloud'}
-                              title={isZh ? '朗读' : 'Read aloud'}
+                                  text: formatted.text,
+                                  lang: formatted.lang,
+                                  locale: formatted.locale,
+                                  module: 'aihub',
+                                  emotion: 'heartfelt',
+                                });
+                              }}
+                              aria-label={isZh ? '真人朗读' : 'Read aloud'}
+                              title={isZh ? '真人自然朗读' : 'Natural human read aloud'}
                               className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6] cursor-pointer"
                             >
                               <Volume2 className="h-3.5 w-3.5" />

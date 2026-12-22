@@ -35,10 +35,10 @@ export interface AdaptiveGainState {
   speechHoldUntil: number;
 }
 
-export const QUIET_SPEECH_TARGET_RMS = 0.17; // ~ -15.4 dBFS (crisp ASR/VAD lock-on for whispers & distant speakers)
-export const MAX_ADAPTIVE_GAIN = 12.5; // +21.9 dB clean upward lift for whispers/soft speech
-export const IDLE_STANDBY_GAIN = 2.35; // +7.4 dB warm standby so the opening syllable of a whisper is never lost
-export const MIN_ADAPTIVE_GAIN = 0.8; // gentle attenuation for very close loud speakers
+export const QUIET_SPEECH_TARGET_RMS = 0.19; // ~ -14.4 dBFS (crisp, immediate ASR/VAD lock-on for whispers & distant speakers)
+export const MAX_ADAPTIVE_GAIN = 15.5; // +23.8 dB ultra-clean upward lift for soft whispers
+export const IDLE_STANDBY_GAIN = 2.45; // +7.8 dB warm standby so the very first whispered syllable is never dropped
+export const MIN_ADAPTIVE_GAIN = 0.78; // smooth protection for very close loud speakers
 
 export function rmsToDbFs(rms: number): number {
   if (!Number.isFinite(rms) || rms <= 0.0001) return -60;
@@ -66,8 +66,8 @@ export class AdaptiveQuietSpeechController {
   }
 
   public reset() {
-    this.noiseFloorRms = this.noisyRoomMode ? 0.0024 : 0.0012;
-    this.currentGain = this.noisyRoomMode ? 1.45 : IDLE_STANDBY_GAIN;
+    this.noiseFloorRms = this.noisyRoomMode ? 0.0022 : 0.0014;
+    this.currentGain = this.noisyRoomMode ? 1.85 : IDLE_STANDBY_GAIN;
     this.speechHoldUntil = 0;
   }
 
@@ -91,24 +91,25 @@ export class AdaptiveQuietSpeechController {
     const safePostRms = Number.isFinite(postGainRms) && postGainRms > 0 ? postGainRms : 0;
     const rawRms = safePostRms / Math.max(0.5, this.currentGain);
 
-    const standbyGain = this.noisyRoomMode ? 1.45 : IDLE_STANDBY_GAIN;
-    const maxGain = this.noisyRoomMode ? 6.8 : MAX_ADAPTIVE_GAIN;
-    const floorCeiling = this.noisyRoomMode ? 0.028 : 0.012;
+    const standbyGain = this.noisyRoomMode ? 1.85 : IDLE_STANDBY_GAIN;
+    const maxGain = this.noisyRoomMode ? 9.5 : MAX_ADAPTIVE_GAIN;
+    const floorCeiling = this.noisyRoomMode ? 0.022 : 0.011;
 
-    // Ultra-sensitive whisper onset in standard mode (-61 dBFS floor), stricter in noisy hall mode
+    // Smart adaptive onset: ignores steady stationary room noise (no pumping), yet snaps open
+    // immediately on whispers even slightly above the ambient floor (-62 dBFS+)
     const onsetThreshold = this.noisyRoomMode
-      ? Math.max(0.0024, this.noiseFloorRms * 1.65)
-      : Math.max(0.00085, this.noiseFloorRms * 1.32);
+      ? Math.max(0.0022, this.noiseFloorRms * 1.55)
+      : Math.max(0.0018, this.noiseFloorRms * 1.38);
     const isInstantSpeech = rawRms >= onsetThreshold;
 
     if (isInstantSpeech) {
-      this.speechHoldUntil = nowMs + 650; // hold gain across soft inter-syllable dips and breaths
+      this.speechHoldUntil = nowMs + 720; // hold gain across soft inter-syllable dips & whispered breaths
     }
     const speechActive = isInstantSpeech || nowMs < this.speechHoldUntil;
 
-    // Update ambient noise floor ONLY from genuine near-silence so soft speech never raises the threshold
+    // Update ambient noise floor ONLY from genuine near-silence so soft whispers never raise the threshold
     if (!speechActive) {
-      const alpha = rawRms < this.noiseFloorRms ? 0.1 : 0.008;
+      const alpha = rawRms < this.noiseFloorRms ? 0.12 : 0.035;
       this.noiseFloorRms = Math.max(
         0.00045,
         Math.min(floorCeiling, this.noiseFloorRms * (1 - alpha) + rawRms * alpha),
@@ -117,19 +118,19 @@ export class AdaptiveQuietSpeechController {
       this.noiseFloorRms = Math.max(0.00045, this.noiseFloorRms * 0.95 + rawRms * 0.05);
     }
 
-    // Compute desired gain: lift whispers smoothly toward QUIET_SPEECH_TARGET_RMS, glide back gently during silence
+    // Compute desired gain: lift whispers smoothly toward QUIET_SPEECH_TARGET_RMS, glide gently during silence
     let desiredGain = standbyGain;
-    if (speechActive && rawRms > 0.00025) {
+    if (speechActive && rawRms > 0.0002) {
       const rawDesired = QUIET_SPEECH_TARGET_RMS / rawRms;
       desiredGain = Math.max(MIN_ADAPTIVE_GAIN, Math.min(maxGain, rawDesired));
     }
 
-    // Asymmetric envelope: snappy lift on whisper onset, instant protective ducking on sudden loud peaks
-    let coeff = 0.06;
+    // Asymmetric envelope: ultra-fast 20ms attack on whisper onset, instant protective ducking on loud peaks
+    let coeff = 0.08;
     if (desiredGain < this.currentGain) {
-      coeff = rawRms * this.currentGain > 0.34 ? 0.58 : 0.14;
+      coeff = rawRms * this.currentGain > 0.34 ? 0.62 : 0.16;
     } else if (speechActive) {
-      coeff = 0.45;
+      coeff = 0.56;
     }
     this.currentGain = this.currentGain + (desiredGain - this.currentGain) * coeff;
 
@@ -154,45 +155,59 @@ export interface AdaptiveDspChain {
 }
 
 /**
- * Constructs the unified 5-stage quiet-speech DSP chain on any Web Audio AudioContext.
+ * Constructs the unified 6-stage Denoise + Ultra-Quiet Whisper Pickup DSP chain on any Web Audio AudioContext:
+ *  1. 95Hz High-Pass: eliminates AC hum, fan rumble, desk vibration & breath thumps
+ *  2. 210Hz Room-Mud Cut (-2.8dB): attenuates boxy room reverb & stationary ambient noise without hurting voice warmth
+ *  3. 2.95kHz Consonant/Whisper Presence (+4.2dB): boosts whispered fricatives & soft opening syllables for sharp ASR
+ *  4. Adaptive Auto-Gain Node: dynamically lifts soft whispers up to +23.8dB while staying calm in silence
+ *  5. 6.8kHz Anti-Alias & High-Hiss Low-Pass: removes high-frequency electrical hiss before 16kHz PCM decimation
+ *  6. Soft-Knee Protective Brickwall Limiter: zero clipping on sudden loud voices
  */
 export function buildAdaptiveQuietSpeechDspChain(
   ctx: AudioContext,
   source: MediaStreamAudioSourceNode,
 ): AdaptiveDspChain {
-  // 1. 85Hz High-pass filter: cuts HVAC hum & desk vibration while preserving warm voice fundamentals
+  // 1. 95Hz High-pass filter: cuts HVAC hum, wind & desk rumble cleanly
   const hp = ctx.createBiquadFilter();
   hp.type = 'highpass';
-  hp.frequency.value = 85;
-  hp.Q.value = 0.707;
+  hp.frequency.value = 95;
+  hp.Q.value = 0.85;
 
-  // 2. 2.85kHz Vocal Intelligibility Presence: +3.5dB consonant & fricative clarity for whispers & ZH/EN/AR ASR
+  // 2. 210Hz Room-Noise / Boxy Reverb Dip: suppresses stationary ambient drone while preserving voice body
+  const mudCut = ctx.createBiquadFilter();
+  mudCut.type = 'peaking';
+  mudCut.frequency.value = 210;
+  mudCut.Q.value = 1.1;
+  mudCut.gain.value = -2.8;
+
+  // 3. 2.95kHz Vocal Intelligibility Presence: +4.2dB consonant & whisper clarity for ZH/EN/AR ASR
   const clarity = ctx.createBiquadFilter();
   clarity.type = 'peaking';
-  clarity.frequency.value = 2850;
+  clarity.frequency.value = 2950;
   clarity.Q.value = 0.85;
-  clarity.gain.value = 3.5;
+  clarity.gain.value = 4.2;
 
-  // 3. Real-time Adaptive Auto-Gain Node (driven by AdaptiveQuietSpeechController)
+  // 4. Real-time Adaptive Auto-Gain Node (driven by AdaptiveQuietSpeechController)
   const adaptiveGain = ctx.createGain();
   adaptiveGain.gain.value = IDLE_STANDBY_GAIN;
 
-  // 4. 7.2kHz Anti-Alias Low-pass filter (Butterworth) for clean 16kHz PCM decimation
+  // 5. 6.8kHz Anti-Alias & High-Hiss Low-pass filter for crisp 16kHz PCM decimation
   const aa = ctx.createBiquadFilter();
   aa.type = 'lowpass';
-  aa.frequency.value = Math.min(7200, ctx.sampleRate * 0.45);
+  aa.frequency.value = Math.min(6800, ctx.sampleRate * 0.45);
   aa.Q.value = 0.707;
 
-  // 5. Soft-Knee Protective Brickwall Limiter (never pumps silence; prevents sudden loud clipping)
+  // 6. Soft-Knee Protective Brickwall Limiter (never pumps silence; prevents sudden loud clipping)
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -5;
   limiter.knee.value = 10;
   limiter.ratio.value = 12;
-  limiter.attack.value = 0.0015;
-  limiter.release.value = 0.06;
+  limiter.attack.value = 0.0012;
+  limiter.release.value = 0.055;
 
   source.connect(hp);
-  hp.connect(clarity);
+  hp.connect(mudCut);
+  mudCut.connect(clarity);
   clarity.connect(adaptiveGain);
   adaptiveGain.connect(aa);
   aa.connect(limiter);
@@ -200,7 +215,7 @@ export function buildAdaptiveQuietSpeechDspChain(
   return {
     outputNode: limiter,
     adaptiveGainNode: adaptiveGain,
-    nodes: [source, hp, clarity, adaptiveGain, aa, limiter],
+    nodes: [source, hp, mudCut, clarity, adaptiveGain, aa, limiter],
   };
 }
 

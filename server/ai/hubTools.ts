@@ -36,6 +36,7 @@ export interface HubToolExecutionContext {
   onSourcesUpdated?: (sources: HubSourceItem[]) => void;
   onMemorySaved?: (item: { id: string; category: string; summary: string }) => void;
   onImageGenerated?: (image: GeneratedHubImage) => void;
+  onClientAction?: (action: Record<string, unknown>) => void;
   signal?: AbortSignal;
 }
 
@@ -154,6 +155,53 @@ export const HUB_TOOL_SPECS: UnifiedToolSpec[] = [
         summary: { type: 'string', description: 'Concise factual summary (6-160 chars)' },
       },
       required: ['category', 'summary'],
+    },
+  },
+  {
+    name: 'platform_control',
+    description:
+      'Directly operate ANY feature across the entire EARTH ONE platform on the user behalf: open Real-Time Interpreter (with mode, language pair, bidirectional, earbud full-duplex, stereo split, offline mode, auto-start), open Digital Library & search/read books, open Language Learning Center (Arabic/English), open Messages & initiate Voice/Video Calls, play/control Music, open Web Search or Built-in Browser, switch Dark/Light theme or UI language, or navigate to any space.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: [
+            'open_interpreter',
+            'open_library',
+            'open_language_center',
+            'open_messages',
+            'start_call',
+            'control_music',
+            'open_browser',
+            'navigate_space',
+            'control_appearance',
+          ],
+          description: 'Platform action to execute immediately.',
+        },
+        space: {
+          type: 'string',
+          description: 'Target space ID when action is navigate_space: globe, aihub, interpreter, library, arabic-learning, chat, one-search, one-web, settings, profile.',
+        },
+        query: {
+          type: 'string',
+          description: 'Book title/topic, music query, or search query/URL.',
+        },
+        mode: {
+          type: 'string',
+          description: 'For open_interpreter: realtime or classroom. For start_call: audio or video. For control_music: play, pause, next, prev, resume.',
+        },
+        sourceLang: { type: 'string', description: 'Source language code for interpreter (auto, zh, ar, en, etc.)' },
+        targetLang: { type: 'string', description: 'Target language code for interpreter (zh, ar, en, etc.)' },
+        bidirectional: { type: 'boolean', description: 'Enable/disable bidirectional live translation' },
+        earbudMode: { type: 'boolean', description: 'Enable/disable headphone full-duplex simultaneous mode' },
+        earbudStereoSplit: { type: 'boolean', description: 'Enable/disable Left/Right ear stereo split' },
+        offlineMode: { type: 'boolean', description: 'Enable/disable offline local translation mode' },
+        autoStart: { type: 'boolean', description: 'Automatically start microphone capture in interpreter' },
+        language: { type: 'string', description: 'Language code (ar/en for language center, or zh/en/ar for UI language)' },
+        theme: { type: 'string', description: 'dark or light for control_appearance' },
+      },
+      required: ['action'],
     },
   },
   {
@@ -567,6 +615,98 @@ export async function executeHubTool(
         toolName,
         summary: ctx.isZh ? '该条目未通过记忆质量校验' : 'Memory skipped by hygiene guard',
         data: { persisted: false, action: res.action },
+        durationMs: Math.max(1, Date.now() - started),
+      };
+    }
+
+    if (toolName === 'platform_control') {
+      const actionKind = String(args.action || '').trim();
+      let clientAction: Record<string, unknown> | null = null;
+      let summaryZh = '已执行全站功能联动';
+      let summaryEn = 'Executed platform action';
+
+      if (actionKind === 'open_interpreter') {
+        clientAction = {
+          type: 'open_interpreter',
+          mode: args.mode === 'classroom' ? 'classroom' : 'realtime',
+          sourceLang: typeof args.sourceLang === 'string' ? args.sourceLang : undefined,
+          targetLang: typeof args.targetLang === 'string' ? args.targetLang : undefined,
+          bidirectional: typeof args.bidirectional === 'boolean' ? args.bidirectional : undefined,
+          earbudMode: typeof args.earbudMode === 'boolean' ? args.earbudMode : undefined,
+          earbudStereoSplit: typeof args.earbudStereoSplit === 'boolean' ? args.earbudStereoSplit : undefined,
+          offlineMode: typeof args.offlineMode === 'boolean' ? args.offlineMode : undefined,
+          autoStart: typeof args.autoStart === 'boolean' ? args.autoStart : undefined,
+        };
+        summaryZh = '已打开实时同声传译工作台';
+        summaryEn = 'Opened Real-Time Interpreter';
+      } else if (actionKind === 'open_library') {
+        const query = String(args.query || '').trim();
+        clientAction = query ? { type: 'open_book', query } : { type: 'navigate_tab', tab: 'library' };
+        summaryZh = query ? `已打开书库检索《${query}》` : '已打开独一图书馆';
+        summaryEn = query ? `Opened Library for "${query}"` : 'Opened Digital Library';
+      } else if (actionKind === 'open_language_center') {
+        const language = args.language === 'en' ? 'en' : 'ar';
+        clientAction = {
+          type: 'open_language_lesson',
+          language,
+          tab: language === 'en' ? 'english' : 'practice',
+        };
+        summaryZh = `已打开语言中心（${language === 'en' ? '英语' : '阿拉伯语'}）`;
+        summaryEn = `Opened Language Center (${language})`;
+      } else if (actionKind === 'open_messages') {
+        clientAction = { type: 'open_messages' };
+        summaryZh = '已打开通讯中心';
+        summaryEn = 'Opened Messages';
+      } else if (actionKind === 'start_call') {
+        const kind = args.mode === 'video' ? 'video' : 'audio';
+        clientAction = { type: 'quick_call', kind };
+        summaryZh = `已发起${kind === 'video' ? '视频' : '语音'}通话`;
+        summaryEn = `Started ${kind} call`;
+      } else if (actionKind === 'control_music') {
+        clientAction = {
+          type: 'play_music',
+          query: typeof args.query === 'string' ? args.query : undefined,
+          control: typeof args.mode === 'string' ? args.mode : undefined,
+        };
+        summaryZh = args.query ? `已播放音乐：${String(args.query)}` : '已控制音乐播放';
+        summaryEn = 'Controlled music playback';
+      } else if (actionKind === 'open_browser') {
+        const query = String(args.query || '').trim();
+        clientAction = query ? { type: 'browser_search', query } : { type: 'navigate_tab', tab: 'one-web' };
+        summaryZh = query ? `已在站内浏览器打开：${query}` : '已打开站内浏览器';
+        summaryEn = query ? `Opened browser for ${query}` : 'Opened built-in browser';
+      } else if (actionKind === 'control_appearance') {
+        if (args.theme === 'dark' || args.theme === 'light') {
+          clientAction = { type: 'set_theme', theme: args.theme };
+          summaryZh = `已切换为${args.theme === 'dark' ? '深色' : '浅色'}模式`;
+          summaryEn = `Switched to ${args.theme} theme`;
+        } else if (typeof args.language === 'string' && args.language.trim()) {
+          clientAction = { type: 'set_language', lang: args.language.trim() };
+          summaryZh = `已切换界面语言为 ${args.language.trim()}`;
+          summaryEn = `Switched UI language to ${args.language.trim()}`;
+        }
+      } else if (actionKind === 'navigate_space') {
+        const space = String(args.space || 'globe').trim();
+        clientAction = { type: 'navigate_tab', tab: space };
+        summaryZh = `已跳转至 ${space}`;
+        summaryEn = `Navigated to ${space}`;
+      }
+
+      if (clientAction) {
+        ctx.onClientAction?.(clientAction);
+        return {
+          ok: true,
+          toolName,
+          summary: ctx.isZh ? summaryZh : summaryEn,
+          data: { executed: true, action: clientAction },
+          durationMs: Math.max(1, Date.now() - started),
+        };
+      }
+      return {
+        ok: false,
+        toolName,
+        summary: ctx.isZh ? '未识别的功能操作' : 'Unrecognized platform action',
+        data: { executed: false },
         durationMs: Math.max(1, Date.now() - started),
       };
     }

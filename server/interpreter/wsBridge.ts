@@ -276,7 +276,7 @@ export function isAllowedInterpreterWsOrigin(req: http.IncomingMessage): boolean
  * Uses a low threshold (48) so soft opening/trailing consonants (/s/, /f/, /h/) are preserved,
  * combined with a 350ms hangover window per channel.
  */
-function hasAudiblePcmBuffer(buf: Buffer, peakThreshold = 18): boolean {
+function hasAudiblePcmBuffer(buf: Buffer, peakThreshold = 10): boolean {
   const len = buf.length - (buf.length % 2);
   // Stride by 2 samples (4 bytes) so even soft whispered consonants (/s/, /f/, /h/) are preserved
   for (let i = 0; i < len; i += 4) {
@@ -290,7 +290,7 @@ function hasAudiblePcmBuffer(buf: Buffer, peakThreshold = 18): boolean {
  * Computes actual normalized RMS [0, 1] and peak amplitude on Int16 PCM16 LE buffer
  * so V3 adaptive audio telemetry never relies on fabricated constant RMS values.
  */
-function measurePcm16Signal(buf: Buffer, peakThreshold = 18): { audible: boolean; rms: number } {
+function measurePcm16Signal(buf: Buffer, peakThreshold = 10): { audible: boolean; rms: number } {
   const len = buf.length - (buf.length % 2);
   if (len <= 0) return { audible: false, rms: 0 };
   let sumSq = 0;

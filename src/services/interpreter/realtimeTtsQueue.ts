@@ -13,12 +13,83 @@ export interface TtsQueueItem {
   segmentId: string;
   text: string;
   language: string;
+  sourceText?: string;
+  sourceLanguage?: string;
   channel: 'A' | 'B';
   rate: number;
   volume: number;
   preferOffline?: boolean;
   earbudStereoSplit?: boolean;
   outputDeviceId?: string;
+}
+
+const PLACEHOLDER_OR_STATUS_RE =
+  /^(?:正在聆听|正在翻译|正在同步|离线待同步|\[离线待同步\]|listening\b|translating\b|connecting\b|\.{2,}|…+)/i;
+
+const ASR_HALLUCINATION_RE =
+  /(?:thank you for watching|thanks for watching|please subscribe|subtitles by|amara\.org|mbc 뉴스|字幕由|请不吝点赞|点赞订阅|谢谢观看|感谢收看|感谢观看|ご視聴ありがとう|اشترك في القناة|ترجمة نانسي)/i;
+
+const REPEATED_GIBBERISH_RE = /(.)\1{5,}|(\b\w{1,4}\b)(?:\s+\2){4,}/iu;
+
+export function normalizeTtsGuardKey(text: string): string {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[\s.,!?;:，。！？；：、"'“”‘’()（）\[\]【】…\-—_]+/g, '');
+}
+
+/**
+ * Strict Interpreter TTS Quality & Anti-Gibberish Guard:
+ * Prevents random/erroneous playback of placeholders, ASR hallucinations, source-language mirrors,
+ * pure punctuation, and garbled repetition.
+ */
+export function sanitizeAndGuardInterpreterTts(opts: {
+  text: string;
+  targetLanguage?: string;
+  sourceText?: string;
+  sourceLanguage?: string;
+}): { ok: boolean; cleanText: string; reason?: string } {
+  const cleaned = String(opts.text || '')
+    .replace(/\[离线待同步\]\s*/g, '')
+    .replace(/（离线词库直译）/g, '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) return { ok: false, cleanText: '', reason: 'empty' };
+  if (PLACEHOLDER_OR_STATUS_RE.test(cleaned)) {
+    return { ok: false, cleanText: '', reason: 'status_placeholder' };
+  }
+  if (ASR_HALLUCINATION_RE.test(cleaned)) {
+    return { ok: false, cleanText: '', reason: 'asr_hallucination' };
+  }
+  if (REPEATED_GIBBERISH_RE.test(cleaned)) {
+    return { ok: false, cleanText: '', reason: 'repeated_gibberish' };
+  }
+
+  // Strip pure punctuation / emoji-only strings
+  const norm = normalizeTtsGuardKey(cleaned);
+  if (norm.length === 0) return { ok: false, cleanText: '', reason: 'punctuation_only' };
+
+  // Guard against cross-language source-mirror echoes (e.g., speaking untranslated source text as translation)
+  const srcBase = String(opts.sourceLanguage || '').trim().toLowerCase().split(/[-_]/)[0];
+  const tgtBase = String(opts.targetLanguage || '').trim().toLowerCase().split(/[-_]/)[0];
+  if (
+    opts.sourceText &&
+    srcBase &&
+    tgtBase &&
+    srcBase !== 'auto' &&
+    tgtBase !== 'auto' &&
+    srcBase !== tgtBase
+  ) {
+    const srcNorm = normalizeTtsGuardKey(opts.sourceText);
+    if (srcNorm.length >= 4 && srcNorm === norm) {
+      return { ok: false, cleanText: '', reason: 'untranslated_source_mirror' };
+    }
+  }
+
+  return { ok: true, cleanText: cleaned.slice(0, 600) };
 }
 
 export interface RealtimeTtsQueueOptions {
@@ -95,6 +166,7 @@ export class RealtimeTtsQueue {
   private readonly queue: TtsQueueItem[] = [];
   private readonly streamAudioSeenIds = new Set<string>();
   private readonly spokenIds = new Set<string>();
+  private readonly recentlySpokenTexts = new Map<string, number>();
   private processing = false;
   private disposed = false;
   private currentAudio: HTMLAudioElement | null = null;
@@ -123,12 +195,22 @@ export class RealtimeTtsQueue {
   }
 
   /**
-   * Enqueues a finalized translated utterance for synthesis if it has not already been spoken.
+   * Enqueues a finalized translated utterance for synthesis if it passes strict quality guards
+   * and has not already been spoken.
    */
   public enqueue(item: TtsQueueItem, forceReplay = false) {
     if (this.disposed) return;
-    const text = String(item.text || '').trim();
-    if (!text) return;
+
+    const guarded = sanitizeAndGuardInterpreterTts({
+      text: item.text,
+      targetLanguage: item.language,
+      sourceText: item.sourceText,
+      sourceLanguage: item.sourceLanguage,
+    });
+    if (!guarded.ok) return;
+
+    const now = Date.now();
+    const normKey = normalizeTtsGuardKey(guarded.cleanText);
 
     if (!forceReplay) {
       if (this.streamAudioSeenIds.has(item.segmentId) || this.spokenIds.has(item.segmentId)) {
@@ -137,14 +219,26 @@ export class RealtimeTtsQueue {
       if (this.queue.some((q) => q.segmentId === item.segmentId)) {
         return;
       }
+      // 15-second semantic text deduplication prevents double-speaking the exact same sentence
+      const lastSpokenAt = this.recentlySpokenTexts.get(normKey);
+      if (lastSpokenAt && now - lastSpokenAt < 15_000) {
+        return;
+      }
+    }
+
+    this.recentlySpokenTexts.set(normKey, now);
+    if (this.recentlySpokenTexts.size > 120) {
+      for (const [k, ts] of this.recentlySpokenTexts) {
+        if (now - ts > 20_000) this.recentlySpokenTexts.delete(k);
+      }
     }
 
     // Keep queue bounded so continuous speech never falls minutes behind
-    while (this.queue.length >= 4) {
+    while (this.queue.length >= 3) {
       this.queue.shift();
     }
 
-    this.queue.push({ ...item, text });
+    this.queue.push({ ...item, text: guarded.cleanText });
     if (!this.processing) {
       void this.drain();
     }
@@ -225,8 +319,11 @@ export class RealtimeTtsQueue {
           }
         }
 
+        // Only fall back to OS SpeechSynthesis when explicitly offline or when online neural TTS is genuinely unavailable
         if (!playedNeural && gen === this.generation && !this.disposed) {
-          await this.speakWithBrowserSynthesis(item);
+          if (item.preferOffline || typeof navigator === 'undefined' || navigator.onLine === false || !this.opts.fetchNeuralTts) {
+            await this.speakWithBrowserSynthesis(item);
+          }
         }
       }
     } finally {

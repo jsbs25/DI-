@@ -30,6 +30,7 @@ import {
 } from './transcriptClean.ts';
 import { normalizeChineseScript, toSimplifiedChinese } from './chineseScript.ts';
 import { detectSpokenLanguage, resolveBidirectionalRoute } from './languageDetector.ts';
+import { synthesizeGentleSpeechAudio } from '../ai/neuralGentleTts.ts';
 
 export type InterpreterTone = 'natural' | 'formal' | 'casual';
 export interface InterpreterGlossaryEntry {
@@ -662,8 +663,22 @@ export async function synthesizeInterpreterSpeech(opts: {
   targetLanguage: string;
   voiceName?: string;
 }): Promise<{ ok: boolean; mimeType?: string; base64Audio?: string; provider?: string; error?: string }> {
-  const cleanText = String(opts.text || '').trim().slice(0, 1200);
+  const cleanText = String(opts.text || '')
+    .replace(/\[离线待同步\]\s*/g, '')
+    .replace(/（离线词库直译）/g, '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1000);
   if (!cleanText) return { ok: false, error: 'Empty text' };
+  // Strict server-side anti-gibberish guard so placeholders or ASR hallucinations are never spoken
+  if (
+    /^(?:正在聆听|正在翻译|正在同步|listening|translating|\.{2,}|…+)$/i.test(cleanText) ||
+    /(?:thank you for watching|thanks for watching|please subscribe|subtitles by|amara\.org|mbc 뉴스|字幕由|请不吝点赞|谢谢观看|感谢收看)/i.test(cleanText)
+  ) {
+    return { ok: false, error: 'Filtered non-speech placeholder or hallucination' };
+  }
   const lockedVoice =
     opts.voiceName && /^[A-Za-z]{2,24}$/.test(opts.voiceName)
       ? opts.voiceName
@@ -683,7 +698,7 @@ export async function synthesizeInterpreterSpeech(opts: {
                 {
                   text: cleanText,
                   speechMetadata: {
-                    style: 'Warm, steady, fluid simultaneous interpreter delivery with natural continuous phrasing',
+                    style: 'Warm, crisp, natural human simultaneous interpreter delivery — clear articulation, natural conversational phrasing, zero robotic stiffness, zero added words',
                   },
                 } as any,
               ],
@@ -726,8 +741,9 @@ export async function synthesizeInterpreterSpeech(opts: {
         },
         body: JSON.stringify({
           model: 'gpt-4o-mini-tts',
-          voice: opts.voiceName || 'alloy',
+          voice: opts.voiceName || 'coral',
           input: cleanText,
+          instructions: 'Speak naturally like a calm, clear human simultaneous interpreter. Pronounce accurately with smooth pacing and zero robotic tone.',
           response_format: 'mp3',
         }),
         signal: AbortSignal.timeout(12_000),
@@ -743,6 +759,24 @@ export async function synthesizeInterpreterSpeech(opts: {
       }
     } catch {}
   }
+
+  // Tier 3 Neural Human Fallback: Microsoft Neural Gentle Voice (~260ms, sounds natural instead of robotic OS voice!)
+  try {
+    const gentle = await synthesizeGentleSpeechAudio({
+      text: cleanText,
+      lang: opts.targetLanguage,
+      module: 'aihub',
+      emotion: 'gentle',
+    });
+    if (gentle?.audioBase64) {
+      return {
+        ok: true,
+        mimeType: gentle.mimeType || 'audio/mpeg',
+        base64Audio: gentle.audioBase64,
+        provider: 'ONE 实时语音合成',
+      };
+    }
+  } catch {}
 
   return { ok: false, error: 'Server speech synthesis unavailable; browser SpeechSynthesis may be used.' };
 }
@@ -1130,8 +1164,8 @@ export async function translateSpeculativePhraseStream(opts: {
   const styleBlock = styleNote ? ` ${styleNote}` : '';
   const ctxBlock = opts.contextHint ? `Recent conversation context (keep names, pronouns, and terminology consistent):\n${opts.contextHint.slice(0, 950)}\n\n` : '';
 
-  const fidelityRules = ' Preserve only the meaning actually spoken. Never add greetings, names, subjects, explanations, cultural phrases, or details that are not present in the source. Preserve negation, numbers, dates, names, and uncertainty. If the speaker is mid-sentence, translate only the available fragment without inventing how it ends.';
-  const prompt = `${ctxBlock}Simultaneous live interpreter. Translate this live ${sourceName} speech naturally and idiomatically into ${targetName} (correct obvious recognition slips only when context makes the correction clear).${dialectNote}${styleBlock}${fidelityRules}${zhOnly} Output ONLY the translation, no quotes or notes:\n${clean}`;
+  const fidelityRules = ' Preserve ONLY the exact meaning actually spoken with razor-sharp accuracy. Never hallucinate, repeat phrases, add greetings, names, commentary, or extra details not present in the source. Preserve negation, numbers, dates, proper nouns, idioms, and speaker intent accurately. If the speaker is mid-sentence, translate only the available fragment cleanly without guessing how it ends.';
+  const prompt = `${ctxBlock}Simultaneous live interpreter. Translate this live ${sourceName} speech swiftly, accurately, and idiomatically into ${targetName} (correct obvious ASR slips only when context makes the intended word unmistakable).${dialectNote}${styleBlock}${fidelityRules}${zhOnly} Output ONLY the direct translation, no quotes, brackets, or notes:\n${clean}`;
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
@@ -1141,6 +1175,7 @@ export async function translateSpeculativePhraseStream(opts: {
           model: modelName,
           contents: prompt,
           config: {
+            temperature: 0.15,
             thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
           },
         });

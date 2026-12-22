@@ -103,13 +103,20 @@ export function sanitizeSafeLocale(locale?: string): string {
   return ALLOWED_LOCALES.has(raw) ? raw : '';
 }
 
-export function sanitizeSpeechText(raw: string, maxLen = 600): string {
+export function sanitizeSpeechText(raw: string, maxLen = 750): string {
   return String(raw || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, ' ')
     .replace(/\[\[(?:EMO|EMOTION):[^\]]+\]\]/gi, ' ')
     .replace(/\[\[ACTION:[\s\S]*?\]\]/gi, ' ')
     .replace(/\[\[ONE_FIG:[\s\S]*?\]\]/gi, ' ')
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, ' ')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1')
+    .replace(/\[[\d,\s]+\]|【\d+】/g, '')
     .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLen);
@@ -237,18 +244,21 @@ export function resolveGentleVoiceProfile(params: {
   const [neuralVoice, neuralFallbackVoice] = resolvedGender === 'male' ? entry.male : entry.female;
   const ssmlGender: 'Female' | 'Male' = resolvedGender === 'male' ? 'Male' : 'Female';
   const emotionNorm = String(params.emotion || 'gentle').toLowerCase();
-  const prosodyRate = isShortWord ? '-6%' : emotionNorm === 'lively' ? '+2%' : '-3%';
-  const prosodyPitch = resolvedGender === 'male' ? '-2%' : '+0%';
+  const isAiHubVoice = String(params.module || '') === 'aihub' || String(params.module || '') === 'general';
+  const prosodyRate = isShortWord ? '-6%' : isAiHubVoice ? '-1%' : emotionNorm === 'lively' ? '+2%' : '-3%';
+  const prosodyPitch = resolvedGender === 'male' ? '-1%' : '+0%';
   const genderDesc =
     resolvedGender === 'male'
-      ? 'gentle, warm, reassuring male narrator with a soft low voice'
-      : 'gentle, warm, tender female narrator with a soothing lyrical voice';
+      ? 'warm, grounded, genuine human male friend with a natural relaxed voice'
+      : 'warm, genuine, natural human female friend with an intimate conversational voice';
 
   const styleInstruction = isShortWord
-    ? `Speak clearly and gently as a ${genderDesc}. Pronounce the given phrase cleanly and naturally without adding extra words.`
-    : emotionNorm === 'warm_tutor'
-      ? `Speak like a deeply gentle, patient, warm companion reading and explaining beside a close friend (${genderDesc}). Use natural conversational phrasing, soft breathing pauses at punctuation, and never sound mechanical.`
-      : `Read aloud as a soothing, deeply human ${genderDesc}. Keep the delivery relaxed, affectionate, calm, and intimate—as if reading by quiet evening lamplight—with delicate natural pauses at commas and zero broadcaster stiffness.`;
+    ? `Speak clearly and naturally as a ${genderDesc}. Pronounce the given phrase cleanly without adding extra words.`
+    : isAiHubVoice
+      ? `Speak 100% like a real human friend chatting face-to-face (${genderDesc}). Use natural everyday rhythm, subtle breathing pauses at commas and periods, gentle human intonation shifts, and genuine warmth. NEVER sound like an AI assistant, news anchor, customer service bot, or audiobook narrator.`
+      : emotionNorm === 'warm_tutor'
+        ? `Speak like a deeply gentle, patient, warm human companion explaining beside a close friend (${genderDesc}). Use natural conversational phrasing, soft breathing pauses at punctuation, and never sound mechanical.`
+        : `Read aloud as a soothing, deeply human ${genderDesc}. Keep the delivery relaxed, affectionate, calm, and intimate—with delicate natural pauses at commas and zero broadcaster stiffness.`;
 
   return {
     resolvedGender,
@@ -334,10 +344,20 @@ async function fetchBingNeuralMp3(params: {
   voiceName: string;
   prosodyRate: string;
   prosodyPitch: string;
+  conversationalStyle?: boolean;
   signal?: AbortSignal;
 }): Promise<Buffer | null> {
   const escaped = escapeXml(params.text);
-  const ssml = `<speak version="1.0" xml:lang="${params.ssmlLang}"><voice xml:lang="${params.ssmlLang}" xml:gender="${params.ssmlGender}" name="${params.voiceName}"><prosody rate="${params.prosodyRate}" pitch="${params.prosodyPitch}">${escaped}</prosody></voice></speak>`;
+  // Natural human conversational style (chat/friendly) for supported Chinese & English neural voices
+  const supportsChatStyle =
+    params.conversationalStyle &&
+    (params.voiceName === 'zh-CN-XiaoxiaoNeural' ||
+      params.voiceName === 'zh-CN-YunxiNeural' ||
+      params.voiceName === 'en-US-JennyNeural');
+  const innerProsody = `<prosody rate="${params.prosodyRate}" pitch="${params.prosodyPitch}">${escaped}</prosody>`;
+  const ssml = supportsChatStyle
+    ? `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${params.ssmlLang}"><voice xml:lang="${params.ssmlLang}" xml:gender="${params.ssmlGender}" name="${params.voiceName}"><mstts:express-as style="chat" styledegree="1.15">${innerProsody}</mstts:express-as></voice></speak>`
+    : `<speak version="1.0" xml:lang="${params.ssmlLang}"><voice xml:lang="${params.ssmlLang}" xml:gender="${params.ssmlGender}" name="${params.voiceName}">${innerProsody}</voice></speak>`;
 
   for (let attempt = 0; attempt < 2; attempt++) {
     if (params.signal?.aborted) return null;
@@ -687,7 +707,29 @@ async function resolveFastGentleAudioEntry(params: {
   }
 
   const task = (async (): Promise<CachedAudioEntry | null> => {
-    // Tier 1 (FASTEST — ~260ms cold!): Microsoft Neural Gentle Human Voices
+    const isConversational = params.module === 'aihub' || params.module === 'general';
+    // For AI Center human-like voice, try expressive Gemini human voice first when available & healthy,
+    // then fall back seamlessly to Microsoft Neural conversational `chat` style (~260ms).
+    if (isConversational && !params.signal?.aborted) {
+      const geminiHuman = await synthesizeGeminiWavFast({
+        text: params.cleanText,
+        profile: params.profile,
+        signal: params.signal,
+      });
+      if (geminiHuman) {
+        const entry: CachedAudioEntry = {
+          audioBase64: geminiHuman.base64,
+          mimeType: geminiHuman.mimeType,
+          model: geminiHuman.model,
+          voice: params.profile.geminiVoice,
+          resolvedGender: params.profile.resolvedGender,
+        };
+        putLru(audioCache, cacheKey, entry, AUDIO_CACHE_LIMIT);
+        return entry;
+      }
+    }
+
+    // Tier 1 (FASTEST — ~260ms cold!): Microsoft Neural Gentle Human Voices (with conversational `chat` style for AI Hub)
     let activeVoice = params.profile.neuralVoice;
     let mp3 = await fetchBingNeuralMp3({
       text: params.cleanText,
@@ -696,6 +738,7 @@ async function resolveFastGentleAudioEntry(params: {
       voiceName: activeVoice,
       prosodyRate: params.profile.prosodyRate,
       prosodyPitch: params.profile.prosodyPitch,
+      conversationalStyle: isConversational,
       signal: params.signal,
     });
     if (!mp3 && params.profile.neuralFallbackVoice !== activeVoice && !params.signal?.aborted) {
@@ -707,6 +750,7 @@ async function resolveFastGentleAudioEntry(params: {
         voiceName: activeVoice,
         prosodyRate: params.profile.prosodyRate,
         prosodyPitch: params.profile.prosodyPitch,
+        conversationalStyle: isConversational,
         signal: params.signal,
       });
     }

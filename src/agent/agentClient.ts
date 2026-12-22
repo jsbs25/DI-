@@ -22,8 +22,20 @@ export interface LearningAgentAction {
   tab?: 'alphabet' | 'practice' | 'english' | 'islamic_library' | 'duolingo_platform';
 }
 
+export interface InterpreterAgentAction {
+  mode?: 'realtime' | 'classroom';
+  sourceLang?: string;
+  targetLang?: string;
+  bidirectional?: boolean;
+  earbudMode?: boolean;
+  earbudStereoSplit?: boolean;
+  offlineMode?: boolean;
+  autoStart?: boolean;
+}
+
 export interface AgentClientHandlers {
   onNavigateTab?: (tab: string) => void;
+  onOpenInterpreter?: (action: InterpreterAgentAction) => void;
   onOpenBookById?: (bookId: string, opts?: { autoRead?: boolean }) => void;
   onOpenBookAction?: (opts: { query: string }) => void;
   onOpenLanguageLesson?: (action: LearningAgentAction) => void;
@@ -57,6 +69,18 @@ export function dispatchAgentClientActions(actions: Array<Record<string, unknown
     switch (type) {
       case 'navigate_tab':
         if (typeof act.tab === 'string') registeredHandlers.onNavigateTab?.(act.tab);
+        break;
+      case 'open_interpreter':
+        registeredHandlers.onOpenInterpreter?.({
+          mode: act.mode === 'classroom' ? 'classroom' : 'realtime',
+          sourceLang: typeof act.sourceLang === 'string' ? act.sourceLang : undefined,
+          targetLang: typeof act.targetLang === 'string' ? act.targetLang : undefined,
+          bidirectional: typeof act.bidirectional === 'boolean' ? act.bidirectional : undefined,
+          earbudMode: typeof act.earbudMode === 'boolean' ? act.earbudMode : undefined,
+          earbudStereoSplit: typeof act.earbudStereoSplit === 'boolean' ? act.earbudStereoSplit : undefined,
+          offlineMode: typeof act.offlineMode === 'boolean' ? act.offlineMode : undefined,
+          autoStart: typeof act.autoStart === 'boolean' ? act.autoStart : undefined,
+        });
         break;
       case 'open_book_by_id':
         if (typeof act.bookId === 'string') {
