@@ -22,6 +22,7 @@ assert.ok(publishTask.acceptanceCriteria.some((item) => /发布状态/.test(item
 assert.ok(publishTask.invariants.some((item) => /不尝试绕过/.test(item)));
 
 const officialPublishProof = verifyJarvisTaskCompletion(publishTask, {
+  previewObserved: true,
   actionHistory: [{ action: 'browser_type → browser_type', ok: true }],
   playwrightPage: {
     url: 'https://mp.weixin.qq.com/cgi-bin/appmsgpublish',
@@ -32,6 +33,7 @@ const officialPublishProof = verifyJarvisTaskCompletion(publishTask, {
 assert.equal(officialPublishProof.verified, true);
 
 const noPublishProof = verifyJarvisTaskCompletion(publishTask, {
+  previewObserved: true,
   actionHistory: [{ action: 'browser_type → browser_type', ok: true }],
   playwrightPage: {
     url: 'https://mp.weixin.qq.com/cgi-bin/appmsgpublish',
@@ -42,6 +44,7 @@ const noPublishProof = verifyJarvisTaskCompletion(publishTask, {
 assert.equal(noPublishProof.verified, false);
 
 const wrongHostProof = verifyJarvisTaskCompletion(publishTask, {
+  previewObserved: true,
   actionHistory: [{ action: 'browser_type → browser_type', ok: true }],
   playwrightPage: {
     url: 'https://example.com',
@@ -59,6 +62,7 @@ assert.equal(draftOnly.publishRequested, false);
 assert.ok(draftOnly.workflow.some((step) => /只保存为草稿/.test(step)));
 
 const officialDraftProof = verifyJarvisTaskCompletion(draftOnly, {
+  previewObserved: true,
   actionHistory: [{ action: 'browser_type → browser_type', ok: true }],
   playwrightPage: {
     url: 'https://mp.weixin.qq.com/cgi-bin/appmsg',
@@ -69,6 +73,7 @@ const officialDraftProof = verifyJarvisTaskCompletion(draftOnly, {
 assert.equal(officialDraftProof.verified, true);
 
 const unsavedDraftProof = verifyJarvisTaskCompletion(draftOnly, {
+  previewObserved: true,
   actionHistory: [{ action: 'browser_type → browser_type', ok: true }],
   playwrightPage: {
     url: 'https://mp.weixin.qq.com/cgi-bin/appmsg',
@@ -79,6 +84,7 @@ const unsavedDraftProof = verifyJarvisTaskCompletion(draftOnly, {
 assert.equal(unsavedDraftProof.verified, false);
 
 const oldDraftProof = verifyJarvisTaskCompletion(draftOnly, {
+  previewObserved: true,
   actionHistory: [],
   playwrightPage: {
     url: 'https://mp.weixin.qq.com/cgi-bin/appmsg',
@@ -87,6 +93,17 @@ const oldDraftProof = verifyJarvisTaskCompletion(draftOnly, {
   },
 });
 assert.equal(oldDraftProof.verified, false);
+
+const missingPreviewProof = verifyJarvisTaskCompletion(draftOnly, {
+  previewObserved: false,
+  actionHistory: [{ action: 'browser_type → browser_type', ok: true }],
+  playwrightPage: {
+    url: 'https://mp.weixin.qq.com/cgi-bin/appmsg',
+    title: '草稿已保存',
+    textSnippet: '保存成功',
+  },
+});
+assert.equal(missingPreviewProof.verified, false);
 
 const sendForReview = buildJarvisTaskContract('写完公众号文章后发我看看，不要公开发布');
 assert.equal(sendForReview.publishRequested, false);
