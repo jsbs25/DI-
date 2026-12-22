@@ -899,6 +899,10 @@ export async function executeJarvisTool(
         memberNumber: ctx.memberNumber,
         lang: ctx.isZh ? 'zh' : 'en',
         sessionId: `jarvis-${ctx.subjectKey}`,
+        // A specific spoken background-task command is the user's confirmation to enqueue,
+        // inspect or cancel their own private queue item. This does not confirm any downstream
+        // high-risk tool action executed by the background AgentExecutor.
+        confirmed: true,
         sendToClient: ctx.sendToClient,
       });
       if (!result) throw new Error('Background task tool is unavailable');
