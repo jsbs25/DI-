@@ -117,15 +117,18 @@ export function stitchSemanticParagraphs(
   const paragraphs: SemanticParagraph[] = [];
   for (const item of ordered) {
     const last = paragraphs[paragraphs.length - 1];
-    const existingIndex = last?.segmentIds.indexOf(item.id) ?? -1;
-    if (last && existingIndex >= 0) {
+    // Provider revisions can arrive after a different speaker has created a newer
+    // paragraph. Resolve stable identity across the full assembled stream first.
+    const owner = paragraphs.find((paragraph) => paragraph.segmentIds.includes(item.id));
+    if (owner) {
+      const existingIndex = owner.segmentIds.indexOf(item.id);
       const sourceRun = makeRun(item);
       const translationRun = { ...sourceRun, text: String(item.translatedText || '') };
-      last.sourceRuns[existingIndex] = sourceRun;
-      last.translationRuns[existingIndex] = translationRun;
-      last.endMs = Math.max(last.endMs, item.endMs);
-      last.isLive = last.sourceRuns.some((run) => run.partial);
-      last.bookmarkKind = item.bookmarkKind || last.bookmarkKind;
+      owner.sourceRuns[existingIndex] = sourceRun;
+      owner.translationRuns[existingIndex] = translationRun;
+      owner.endMs = Math.max(owner.endMs, item.endMs);
+      owner.isLive = owner.sourceRuns.some((run) => run.partial);
+      owner.bookmarkKind = item.bookmarkKind || owner.bookmarkKind;
       continue;
     }
 
