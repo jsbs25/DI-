@@ -14,7 +14,7 @@ import { execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRe
 import { planNextAutonomousStep } from './jarvisAutonomousPlanner.ts';
 import { matchDeterministicJarvisTool } from './jarvisSuperBrain.ts';
 import { validateAutonomousActionItem } from './jarvisActionPolicy.ts';
-import { buildJarvisTaskContract } from './jarvisTaskContract.ts';
+import { buildJarvisTaskContract, verifyJarvisTaskCompletion } from './jarvisTaskContract.ts';
 
 export interface ComputerUseStreamEvent {
   type: 'progress' | 'action' | 'vision' | 'book_payload' | 'done';
@@ -175,6 +175,27 @@ export async function runServerComputerUseStream(opts: {
     const batch = validatedBatch.flatMap((item) => item.ok ? [item.value] : []);
 
     if (plan.status === 'done' || plan.status === 'need_user_action' || batch.length === 0) {
+      if (plan.status === 'done' && taskContract.domain === 'wechat_official_account') {
+        const verification = verifyJarvisTaskCompletion(taskContract, {
+          frontmostWindowTitle: typeof obs.frontmostWindowTitle === 'string' ? obs.frontmostWindowTitle : '',
+          chromeActiveTab: (obs.chromeActiveTab as { url?: string; title?: string } | null) || null,
+          playwrightPage: (obs.playwrightPage as {
+            url?: string;
+            title?: string;
+            textSnippet?: string;
+            needsLoginOrCaptcha?: boolean;
+          } | null) || null,
+        });
+        if (!verification.verified) {
+          opts.onEvent({
+            type: 'done',
+            ok: false,
+            needsHumanVerification: true,
+            summary: verification.reason,
+          });
+          return;
+        }
+      }
       opts.onEvent({
         type: 'done',
         ok: plan.status === 'done',
