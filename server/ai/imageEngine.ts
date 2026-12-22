@@ -108,12 +108,14 @@ function getGoogleImageClient(apiKey: string): GoogleGenAI {
     return cachedBetaClient;
   }
   cachedClientKey = apiKey;
-  const isVertex = apiKey.startsWith('AQ.');
-  cachedBetaClient = new GoogleGenAI(
-    isVertex
-      ? { vertexai: true, apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
-      : { apiKey, apiVersion: 'v1beta', httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } },
-  );
+  // Always use the Google Gemini Developer API endpoint (v1beta) matching server/geminiClient.ts.
+  // Do NOT set vertexai: true on AQ.* keys — those keys target generativelanguage.googleapis.com,
+  // whereas vertexai: true routes to aiplatform.googleapis.com and fails with 403 if Vertex AI is disabled.
+  cachedBetaClient = new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
   return cachedBetaClient;
 }
 
