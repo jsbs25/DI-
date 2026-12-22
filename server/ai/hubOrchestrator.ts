@@ -979,6 +979,9 @@ export async function handleAIHubStream(
       onClientAction: (action) => {
         emit({ type: 'client_action', action });
       },
+      onDesktopTaskComplete: (task) => {
+        emit({ type: 'desktop_task_done', ...task });
+      },
     };
 
     // Self-allocating candidate ranking:
