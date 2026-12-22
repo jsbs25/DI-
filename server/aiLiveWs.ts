@@ -124,6 +124,7 @@ interface WsIncomingMessage {
   ownerVerified?: boolean;
   ownerName?: string;
   visionActive?: boolean;
+  bridgeToken?: string;
   initialCommand?: string;
   mimeType?: string;
   memberNumber?: string;
@@ -237,6 +238,7 @@ export function attachAiLiveWs(
     let latestOwnerVerified = false;
     let latestOwnerName = '';
     let latestVisionActive = false;
+    let latestBridgeToken = '';
     let latestInitialCommand = '';
     let latestTutorLang = 'ar';
     let latestTutorScenario = '日常轻松聊天';
@@ -1176,17 +1178,24 @@ export function attachAiLiveWs(
             void runJarvisSuperBrain(cleanUtterance, {
               store,
               authUserId: authUser?.id,
+              bridgeToken: latestBridgeToken || undefined,
               subjectKey: uid,
               isZh: isZhLang,
               pageContextText: pageCtxText,
               sendToClient: (payload) => safeSend(clientWs, payload),
             })
               .then((brainRes) => {
-                if (!brainRes.executed) return;
+                if (brainRes.toolsCalled.length === 0) return;
                 jarvisTurnToolCalled = true;
-                // If brain fetched live grounded data (weather/search/clock/math/book) before model finishes, feed it cleanly
                 const sess = liveSessionObj || geminiSession;
-                if (sess && brainRes.dataNotes.length > 0 && !currentAssistantSpeech.trim()) {
+                const isDesktopCall = brainRes.toolsCalled.some(
+                  (t) => t === 'desktop_control' || t === 'autonomous_desktop_task' || t === 'real_browser_book_import',
+                );
+                // Always report real Mac execution results (ESPECIALLY failures or sent=false!) so Jarvis NEVER lies!
+                if (sess && brainRes.dataNotes.length > 0 && (!currentAssistantSpeech.trim() || !brainRes.executed || isDesktopCall)) {
+                  const honestyDirective = !brainRes.executed
+                    ? '[本机真实执行失败回执（不要念标签！绝对禁止撒谎说已发送/已完成！如果你刚才误说了已完成，请立刻坦诚纠正并直接告知主人真实失败原因）] '
+                    : '[系统真实执行回执（不要念标签，严格依据下面真实结果用极简自然真人语气汇报，若 sent=false 绝不能说已发送）] ';
                   try {
                     sess.sendClientContent({
                       turns: [
@@ -1194,12 +1203,12 @@ export function attachAiLiveWs(
                           role: 'user',
                           parts: [
                             {
-                              text: `[系统执行回执（不要照念标签，直接用极简自然真人语气汇报结果）：${brainRes.dataNotes.join(' | ')}]`,
+                              text: `${honestyDirective}${brainRes.dataNotes.join(' | ')}`,
                             },
                           ],
                         },
                       ],
-                      turnComplete: false,
+                      turnComplete: !brainRes.executed || isDesktopCall,
                     });
                   } catch {}
                 }
@@ -1272,12 +1281,12 @@ export function attachAiLiveWs(
                 if (isJarvisMode) {
                   jarvisActiveUtterance = bufferedUserSpeech;
                   clearJarvisBrainTimer();
-                  // Fire Omnipotent Super-Brain 450ms after speech settles (so tools execute even if Native Audio skips them!)
+                  // Give Gemini Live's native synchronous toolCall 1200ms priority (so voice waits for real Mac proof!)
                   if (!jarvisTurnToolCalled && !jarvisTurnBrainTriggered) {
                     const snapshotText = jarvisActiveUtterance;
                     jarvisBrainTimer = setTimeout(() => {
                       triggerJarvisSuperBrainForTurn(snapshotText, geminiSession);
-                    }, 450);
+                    }, 1200);
                   }
                 }
                 // 用户纠正强制先核查（第 1 批）：用户说没打开/没反应时，禁止模型无核查反驳，
@@ -1430,6 +1439,7 @@ export function attachAiLiveWs(
                     const jarvisResp = await executeJarvisTool(name, args, {
                       store,
                       authUserId: authUser?.id,
+                      bridgeToken: latestBridgeToken || undefined,
                       subjectKey: uid,
                       isZh: !latestLang || latestLang.toLowerCase().startsWith('zh'),
                       sendToClient: (payload) => safeSend(clientWs, payload),
@@ -1862,6 +1872,9 @@ export function attachAiLiveWs(
         latestOwnerVerified = Boolean(msg.ownerVerified);
         latestOwnerName = typeof msg.ownerName === 'string' ? msg.ownerName.trim().slice(0, 24) : '';
         latestVisionActive = Boolean(msg.visionActive);
+        if (typeof msg.bridgeToken === 'string' && msg.bridgeToken.trim().length >= 16) {
+          latestBridgeToken = msg.bridgeToken.trim().slice(0, 128);
+        }
         latestInitialCommand = typeof msg.initialCommand === 'string' ? msg.initialCommand.trim().slice(0, 400) : '';
         if (typeof msg.tutorLang === 'string' && msg.tutorLang.trim()) {
           latestTutorLang = msg.tutorLang.trim().slice(0, 12);
@@ -1930,6 +1943,9 @@ export function attachAiLiveWs(
       }
 
       if (msg.type === 'context') {
+        if (typeof msg.bridgeToken === 'string' && msg.bridgeToken.trim().length >= 16) {
+          latestBridgeToken = msg.bridgeToken.trim().slice(0, 128);
+        }
         // 双招呼去重（第 3 批）：客户端本地招呼后上报，服务端不再重复招呼
         if (msg.clientGreeted === true) clientGreeted = true;
         // 陪练口音/语速中途更新（第 3 批）：存储新值；Live 会话进行中发静默指令让模型即时切换

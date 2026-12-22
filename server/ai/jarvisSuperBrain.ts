@@ -81,13 +81,25 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
     return { toolName: 'desktop_control', args: { action: 'observe_computer' } };
   }
 
-  // 000. WeChat Direct Message on Mac ("打开微信给老婆发消息说..." / "给老婆发微信...")
-  const wechatMsgMatch = cmd.match(
-    /(?:(?:打开|在|用)?(?:微信|wechat)(?:里面|里)?(?:然后|并)?)?(?:给|向|对)(?:我的)?([^\s，,。！？:：]{1,14}?)(?:发(?:一?条)?(?:微信)?(?:消息|信息)?)(?:说|内容是|发|[:：])?(.*)$/i,
-  );
-  if (wechatMsgMatch && /(?:微信|wechat|给.*发(?:一?条)?消息)/i.test(cmd)) {
-    const contact = (wechatMsgMatch[1] || '').trim();
-    const message = (wechatMsgMatch[2] || '').replace(/^[，,。！？\s]*(?:说|内容是|[:：])?\s*/, '').trim();
+  // 000. WeChat Direct Message on Mac
+  // Handles:
+  //  - "打开微信给我老婆发微信" -> contact="老婆", message="", autoSend=false
+  //  - "打开微信给我老婆发消息说我晚上8点回去" -> contact="老婆", message="我晚上8点回去", autoSend=true
+  //  - "发条微信给老婆说我想你" / "微信告诉老婆我到了"
+  const wechatMsgMatch =
+    cmd.match(
+      /(?:(?:帮我|给我|请)?(?:打开|在|用)?(?:微信|wechat)(?:里面|里|上)?(?:然后|并|再)?)?(?:给|向|对)(?:我的|我)?([^\s，,。！？:：]{1,14}?)(?:发(?:一?[条个份])?(?:微信|信息|消息)+(?:一下)?|告诉(?:她|他)?)(?:说|内容是|发|[:：])?(.*)$/i,
+    ) ||
+    cmd.match(
+      /(?:发(?:一?[条个])?(?:微信|消息)|微信(?:消息|通知))(?:给|发给)(?:我的|我)?([^\s，,。！？:：]{1,14}?)(?:说|内容是|[:：])(.*)$/i,
+    );
+  if (wechatMsgMatch && /(?:微信|wechat|给.*发(?:一?[条个])?(?:微信|消息|信息))/i.test(cmd)) {
+    const rawContact = (wechatMsgMatch[1] || '').trim().replace(/^(?:我的|我)(?=[\u4e00-\u9fff]{1,6})/, '');
+    const contact = rawContact.replace(/(?:发个|发条|发一下)$/, '').trim();
+    const message = (wechatMsgMatch[2] || '')
+      .replace(/^[，,。！？\s]*(?:说|内容是|发|[:：])?\s*/, '')
+      .replace(/^(?:一下|吧|啊)[。！？\s]*$/, '')
+      .trim();
     if (contact) {
       return {
         toolName: 'desktop_control',
@@ -436,13 +448,13 @@ export async function runJarvisSuperBrain(
   const fastTool = matchDeterministicJarvisTool(clean);
   if (fastTool) {
     const res = await executeJarvisTool(fastTool.toolName, fastTool.args, ctx);
-    const summary = typeof res.summary === 'string' ? res.summary : fastTool.toolName;
+    const summary = typeof res.summary === 'string' ? res.summary : typeof res.error === 'string' ? res.error : fastTool.toolName;
     return {
       executed: Boolean(res.ok),
       stage: 'deterministic',
       toolsCalled: [fastTool.toolName],
       summaries: [summary],
-      dataNotes: [`${fastTool.toolName}: ${JSON.stringify(res).slice(0, 400)}`],
+      dataNotes: [`${fastTool.toolName}: ${JSON.stringify(res).slice(0, 480)}`],
     };
   }
 
@@ -506,18 +518,21 @@ Rules:
     const summaries: string[] = [];
     const dataNotes: string[] = [];
 
+    let allOk = true;
     for (const fc of functionCalls.slice(0, 3)) {
       const name = String(fc?.name || '').trim();
       if (!name) continue;
       const args = (fc?.args && typeof fc.args === 'object' ? fc.args : {}) as Record<string, unknown>;
       const res = await executeJarvisTool(name, args, ctx);
       toolsCalled.push(name);
-      if (typeof res.summary === 'string' && res.summary) summaries.push(res.summary);
-      dataNotes.push(`${name}: ${JSON.stringify(res).slice(0, 450)}`);
+      if (res.ok === false) allOk = false;
+      const note = typeof res.summary === 'string' && res.summary ? res.summary : typeof res.error === 'string' ? res.error : '';
+      if (note) summaries.push(note);
+      dataNotes.push(`${name}: ${JSON.stringify(res).slice(0, 480)}`);
     }
 
     return {
-      executed: toolsCalled.length > 0,
+      executed: toolsCalled.length > 0 && allOk,
       stage: 'llm',
       toolsCalled,
       summaries,

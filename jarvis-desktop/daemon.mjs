@@ -1112,11 +1112,12 @@ async function handleMacType(args) {
       p.on('error', reject);
       p.stdin.end(text);
     });
+    // Use hardware key code 9 (V) with command down so pasting works reliably under Chinese Pinyin IME!
     const steps = [
       '-e',
       'tell application "System Events"',
       '-e',
-      '  keystroke "v" using command down',
+      '  key code 9 using command down',
       ...(pressEnter ? ['-e', '  delay 0.2', '-e', '  key code 36'] : []),
       '-e',
       'end tell',
@@ -1131,9 +1132,46 @@ async function handleMacType(args) {
   }
 }
 
+// Complete US-ANSI hardware key codes (100% immune to Chinese Pinyin / Arabic / non-Latin IME!)
 const KEY_CODE_MAP = {
+  a: 0,
+  s: 1,
+  d: 2,
+  f: 3,
+  h: 4,
+  g: 5,
+  z: 6,
+  x: 7,
+  c: 8,
+  v: 9,
+  b: 11,
+  q: 12,
+  w: 13,
+  e: 14,
+  r: 15,
+  y: 16,
+  t: 17,
+  1: 18,
+  2: 19,
+  3: 20,
+  4: 21,
+  6: 22,
+  5: 23,
+  9: 25,
+  7: 26,
+  8: 28,
+  0: 29,
+  o: 31,
+  u: 32,
+  i: 34,
+  p: 35,
   enter: 36,
   return: 36,
+  l: 37,
+  j: 38,
+  k: 40,
+  n: 45,
+  m: 46,
   tab: 48,
   space: 49,
   delete: 51,
@@ -1208,14 +1246,69 @@ async function handleMacShell(args) {
   }
 }
 
-async function handleSendWeChatMessage(args) {
-  const contact = String(args.contact || args.recipient || args.to || '').trim();
-  const message = String(args.message || args.text || '').trim();
-  const autoSend = args.autoSend !== false;
-  if (!contact) return { ok: false, error: '请告诉我您想给哪位微信好友发消息。' };
-  if (process.platform !== 'darwin') return { ok: false, error: '微信自动操作当前仅适配 macOS。' };
+async function inspectWeChatWindowState() {
+  const script = `
+tell application "System Events"
+  if not (exists process "WeChat") then return "NOT_RUNNING|0|0|0|false"
+  tell process "WeChat"
+    set frontName to name of first application process whose frontmost is true
+    set winCount to count of windows
+    set maxW to 0
+    set maxH to 0
+    repeat with w in windows
+      try
+        set sz to size of w
+        if (item 1 of sz) > maxW then
+          set maxW to (item 1 of sz)
+          set maxH to (item 2 of sz)
+        end if
+      end try
+    end repeat
+    set searchEnabled to "unknown"
+    try
+      set searchEnabled to (enabled of menu item "搜索" of menu "编辑" of menu bar 1) as text
+    on error
+      try
+        set searchEnabled to (enabled of menu item "Search" of menu "Edit" of menu bar 1) as text
+      end try
+    end try
+    return frontName & "|" & winCount & "|" & maxW & "|" & maxH & "|" & searchEnabled
+  end tell
+end tell`;
+  try {
+    const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 5000 });
+    const [frontmost = '', winCountStr = '0', maxWStr = '0', maxHStr = '0', searchEnabled = 'unknown'] = stdout
+      .trim()
+      .split('|');
+    return {
+      running: frontmost !== 'NOT_RUNNING',
+      frontmost,
+      winCount: Number(winCountStr) || 0,
+      maxW: Number(maxWStr) || 0,
+      maxH: Number(maxHStr) || 0,
+      searchEnabled,
+    };
+  } catch {
+    return { running: false, frontmost: '', winCount: 0, maxW: 0, maxH: 0, searchEnabled: 'unknown' };
+  }
+}
 
-  // Put message in clipboard as fallback even if Accessibility isn't granted yet
+async function handleSendWeChatMessage(args) {
+  const rawContact = String(args.contact || args.recipient || args.to || '').trim();
+  const contact = rawContact.replace(/^(?:我的|我)(?=[\u4e00-\u9fff]{1,6})/, '').trim() || rawContact;
+  const message = String(args.message || args.text || '').trim();
+  const autoSend = args.autoSend !== false && Boolean(message);
+  if (!contact) return { ok: false, sent: false, error: '请告诉我您想给哪位微信好友发消息。' };
+  if (process.platform !== 'darwin') return { ok: false, sent: false, error: '微信自动操作当前仅适配 macOS。' };
+
+  const readClip = async () => {
+    try {
+      const { stdout } = await execFileAsync('pbpaste', [], { timeout: 2500 });
+      return stdout;
+    } catch {
+      return '';
+    }
+  };
   const writeClip = (str) =>
     new Promise((resolve, reject) => {
       const p = spawn('pbcopy');
@@ -1223,85 +1316,227 @@ async function handleSendWeChatMessage(args) {
       p.on('error', reject);
       p.stdin.end(str);
     });
+  const runOsa = (lines, timeout = 8000) => {
+    const argv = [];
+    for (const l of lines) argv.push('-e', l);
+    return execFileAsync('osascript', argv, { timeout });
+  };
 
-  // 1. Open and activate WeChat
-  await execFileAsync('open', ['-a', 'WeChat'], { timeout: 6000 });
-  await new Promise((r) => setTimeout(r, 700));
-
+  const savedClipboard = await readClip();
   try {
-    // 2. Copy contact name -> Cmd+F in WeChat -> Cmd+V -> Return (opens the chat with contact)
-    await writeClip(contact);
-    await execFileAsync(
-      'osascript',
-      [
-        '-e',
+    // 1. Launch, reopen closed window (critical when WeChat lives in menu bar with 0 windows!), and bring to front
+    await execFileAsync('open', ['-a', 'WeChat'], { timeout: 6000 });
+    let state = await inspectWeChatWindowState();
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await runOsa([
+        'tell application "WeChat" to reopen',
         'tell application "WeChat" to activate',
-        '-e',
         'delay 0.35',
-        '-e',
+        'tell application "System Events" to set frontmost of process "WeChat" to true',
+      ]).catch(() => {});
+      await new Promise((r) => setTimeout(r, 450));
+      state = await inspectWeChatWindowState();
+      if (state.winCount > 0 && state.frontmost === 'WeChat') break;
+    }
+
+    // 2. HONEST PRE-FLIGHT VERIFICATION (Zero lies!)
+    if (!state.running || state.winCount === 0) {
+      return {
+        ok: false,
+        sent: false,
+        contact,
+        error: '微信主窗口未能打开，请先在 Mac 上打开微信并登录，本次未发送消息。',
+      };
+    }
+    // WeChat 4.x Login / QR / Lock screen window is ~280x380; main chat window is >= 600px wide
+    if (state.maxW > 0 && state.maxW < 450) {
+      return {
+        ok: false,
+        sent: false,
+        contact,
+        needsWeChatLogin: true,
+        error: '您的 Mac 微信当前处于未登录或锁定界面（请先扫码登录或解锁微信），本次未发送消息。',
+      };
+    }
+    if (state.searchEnabled === 'false') {
+      return {
+        ok: false,
+        sent: false,
+        contact,
+        needsWeChatLogin: true,
+        error: '微信尚未进入主聊天界面（可能未登录或被锁定），本次未发送消息。',
+      };
+    }
+
+    // 3. IME-immune Search via native Edit->Search menu + hardware key codes (works 100% under Chinese Pinyin IME!)
+    await writeClip(contact);
+    await runOsa(
+      [
+        'tell application "WeChat" to activate',
         'tell application "System Events"',
-        '-e',
-        '  keystroke "f" using command down',
-        '-e',
-        '  delay 0.35',
-        '-e',
-        '  keystroke "a" using command down',
-        '-e',
-        '  keystroke "v" using command down',
-        '-e',
-        '  delay 0.75',
-        '-e',
+        '  set frontmost of process "WeChat" to true',
+        '  delay 0.25',
+        '  try',
+        '    tell process "WeChat" to click menu item "搜索" of menu "编辑" of menu bar 1',
+        '  on error',
+        '    try',
+        '      tell process "WeChat" to click menu item "Search" of menu "Edit" of menu bar 1',
+        '    on error',
+        '      key code 3 using command down',
+        '    end try',
+        '  end try',
+        '  delay 0.4',
+        '  key code 0 using command down',
+        '  key code 51',
+        '  key code 9 using command down',
+        '  delay 1.0',
         '  key code 36',
-        '-e',
+        '  delay 0.6',
         'end tell',
       ],
-      { timeout: 8000 },
+      10_000,
     );
 
-    if (message) {
-      await new Promise((r) => setTimeout(r, 450));
-      await writeClip(message);
-      const sendSteps = [
-        '-e',
-        'tell application "WeChat" to activate',
-        '-e',
-        'delay 0.2',
-        '-e',
-        'tell application "System Events"',
-        '-e',
-        '  keystroke "v" using command down',
-        ...(autoSend ? ['-e', '  delay 0.25', '-e', '  key code 36'] : []),
-        '-e',
-        'end tell',
-      ];
-      await execFileAsync('osascript', sendSteps, { timeout: 6000 });
+    // 4. CLOSED-LOOP VERIFICATION #1: Confirm WeChat is still frontmost AND search actually opened a chat (not stuck in search bar!)
+    const postSearchState = await inspectWeChatWindowState();
+    if (postSearchState.frontmost !== 'WeChat' || (postSearchState.maxW > 0 && postSearchState.maxW < 450)) {
+      return {
+        ok: false,
+        sent: false,
+        contact,
+        error: '微信窗口失去焦点或未进入主聊天界面，为避免误操作已停止，本次未发送消息。',
+      };
+    }
+
+    const EMPTY_PROBE = '__JARVIS_WECHAT_PROBE_EMPTY__';
+    await writeClip(EMPTY_PROBE);
+    await runOsa([
+      'tell application "System Events"',
+      '  key code 0 using command down',
+      '  delay 0.1',
+      '  key code 8 using command down',
+      '  delay 0.15',
+      'end tell',
+    ]);
+    const focusedAfterEnter = (await readClip()).trim();
+    if (focusedAfterEnter === contact) {
+      // Focus NEVER left the search box -> contact does NOT exist in WeChat!
+      await runOsa(['tell application "System Events" to key code 51']).catch(() => {});
+      return {
+        ok: false,
+        sent: false,
+        contact,
+        error: `微信里没有找到名为「${contact}」的联系人，请确认微信备注名是否一致，本次未发送消息。`,
+      };
+    }
+    if (focusedAfterEnter !== EMPTY_PROBE && focusedAfterEnter.length > 220) {
+      return {
+        ok: false,
+        sent: false,
+        contact,
+        error: '焦点不在微信聊天输入框内，为防止误操作已中止，本次未发送消息。',
+      };
+    }
+
+    // 5. If user didn't give message body yet, report HONESTLY (sent: false) so Jarvis asks what to send!
+    if (!message) {
       return {
         ok: true,
+        sent: false,
+        contact,
+        summary: `已在微信为您打开「${contact}」的聊天窗口，还没发送消息，请告诉我您想发什么内容。`,
+      };
+    }
+
+    // 6. Paste message & send (using hardware key code 9 = Cmd+V, key code 36 = Return)
+    await writeClip(message);
+    await runOsa([
+      'tell application "WeChat" to activate',
+      'tell application "System Events"',
+      '  set frontmost of process "WeChat" to true',
+      '  delay 0.15',
+      '  key code 9 using command down',
+      ...(autoSend ? ['  delay 0.25', '  key code 36'] : []),
+      'end tell',
+    ]);
+
+    if (!autoSend) {
+      return {
+        ok: true,
+        sent: false,
         contact,
         message,
-        sent: autoSend,
-        summary: autoSend
-          ? `已在微信找到「${contact}」并发送消息：「${message}」`
-          : `已在微信打开「${contact}」的聊天框并填好消息：「${message}」，请确认发送。`,
+        summary: `已在微信「${contact}」的输入框填好消息：「${message}」，等您确认发送。`,
+      };
+    }
+
+    // 7. CLOSED-LOOP VERIFICATION #2: Verify the input box ACTUALLY cleared after Return (if not, try Cmd+Return!)
+    await new Promise((r) => setTimeout(r, 400));
+    const SENT_PROBE = '__JARVIS_WECHAT_SENT_PROBE__';
+    await writeClip(SENT_PROBE);
+    await runOsa([
+      'tell application "System Events"',
+      '  key code 0 using command down',
+      '  delay 0.1',
+      '  key code 8 using command down',
+      '  delay 0.15',
+      'end tell',
+    ]);
+    let remainingInBox = (await readClip()).trim();
+
+    if (remainingInBox === message) {
+      // User's WeChat is likely set to Cmd+Enter to send -> press Cmd+Return and re-verify!
+      await runOsa([
+        'tell application "System Events"',
+        '  key code 36 using command down',
+        '  delay 0.4',
+        'end tell',
+      ]);
+      await writeClip(SENT_PROBE);
+      await runOsa([
+        'tell application "System Events"',
+        '  key code 0 using command down',
+        '  delay 0.1',
+        '  key code 8 using command down',
+        '  delay 0.15',
+        'end tell',
+      ]);
+      remainingInBox = (await readClip()).trim();
+    }
+
+    if (remainingInBox === message) {
+      return {
+        ok: false,
+        sent: false,
+        contact,
+        message,
+        error: `消息「${message}」已填入微信「${contact}」的输入框，但未能自动触发发送，请您看一眼微信窗口。`,
       };
     }
 
     return {
       ok: true,
+      sent: true,
+      verified: true,
       contact,
-      summary: `已在微信为您找到并打开「${contact}」的聊天窗口`,
+      message,
+      summary: `已确认在微信给「${contact}」发送成功：「${message}」`,
     };
   } catch (err) {
-    if (message) await writeClip(message).catch(() => {});
     const errMsg = String(err?.message || err);
     if (/1002|not allowed to send keystrokes|辅助功能|assistive/i.test(errMsg)) {
       return {
         ok: false,
+        sent: false,
         needsAccessibilityPermission: true,
-        error: `已帮您打开微信${message ? `并把「${message}」存入剪贴板` : ''}。要让贾维斯自动搜索「${contact}」并发送，请在 Mac「系统设置 → 隐私与安全性 → 辅助功能」中打开 Node/终端 的开关一次即可。`,
+        error: `未能自动操作微信（macOS 辅助功能权限未授权给后台进程）。请在「系统设置 → 隐私与安全性 → 辅助功能」中打开开关后再试。`,
       };
     }
-    return { ok: false, error: `微信自动化遇到异常：${errMsg.slice(0, 120)}` };
+    return { ok: false, sent: false, error: `微信自动化遇到异常（未发送）：${errMsg.slice(0, 120)}` };
+  } finally {
+    if (savedClipboard && savedClipboard !== '__JARVIS_WECHAT_PROBE_EMPTY__' && savedClipboard !== '__JARVIS_WECHAT_SENT_PROBE__') {
+      await writeClip(savedClipboard).catch(() => {});
+    }
   }
 }
 
@@ -1963,7 +2198,7 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       name: 'J.A.R.V.I.S. Desktop',
-      version: '3.1.0',
+      version: '3.3.0',
       platform: process.platform,
       realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
       downloadsDir: BOOKS_DOWNLOAD_DIR,
@@ -1980,6 +2215,12 @@ const server = http.createServer(async (req, res) => {
         'browser_type',
         'browser_press_key',
         'browser_scroll',
+        'mac_click',
+        'mac_type',
+        'mac_hotkey',
+        'mac_applescript',
+        'mac_shell',
+        'send_wechat_message',
         'create_pdf',
         'cleanup_background_apps',
         'system_diagnostics',
@@ -2028,7 +2269,7 @@ async function startOutboundRelay() {
         ws.send(
           JSON.stringify({
             type: 'hello',
-            version: '3.2.0',
+            version: '3.3.0',
             platform: process.platform,
             realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
             downloadsDir: BOOKS_DOWNLOAD_DIR,
@@ -2045,6 +2286,12 @@ async function startOutboundRelay() {
               'browser_type',
               'browser_press_key',
               'browser_scroll',
+              'mac_click',
+              'mac_type',
+              'mac_hotkey',
+              'mac_applescript',
+              'mac_shell',
+              'send_wechat_message',
               'create_pdf',
               'cleanup_background_apps',
               'system_diagnostics',
@@ -2100,7 +2347,7 @@ async function startOutboundRelay() {
 }
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[J.A.R.V.I.S. Desktop v3.2] Sovereign local bridge online at http://127.0.0.1:${PORT}`);
-  console.log(`[J.A.R.V.I.S. Desktop v3.2] Pair URL: ${SITE_ORIGIN}/?jarvis_pair=${BRIDGE_TOKEN}`);
+  console.log(`[J.A.R.V.I.S. Desktop v3.3] Sovereign local bridge online at http://127.0.0.1:${PORT}`);
+  console.log(`[J.A.R.V.I.S. Desktop v3.3] Pair URL: ${SITE_ORIGIN}/?jarvis_pair=${BRIDGE_TOKEN}`);
   void startOutboundRelay();
 });

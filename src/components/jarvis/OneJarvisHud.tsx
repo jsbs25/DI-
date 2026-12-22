@@ -38,6 +38,7 @@ import {
   getStoredBridgeToken,
   probeJarvisDesktop,
   runAutonomousDesktopTask,
+  uploadBookPayloadToLibrary,
   type JarvisDesktopStatus,
 } from '../../services/jarvis/localDesktopBridge.ts';
 import { isMobileDevice, tryMobileNativeAction } from '../../services/jarvis/mobileDeviceBridge.ts';
@@ -316,6 +317,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         ws.send(
           JSON.stringify({
             type: 'context',
+            bridgeToken: getStoredBridgeToken() || undefined,
             pageContext: {
               tab: activeTab,
               route: typeof window !== 'undefined' ? window.location.pathname : '/',
@@ -461,6 +463,25 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
           continue;
         }
 
+        if (act?.type === 'upload_imported_book' && act.payload && typeof act.payload === 'object') {
+          setPhase('executing');
+          void uploadBookPayloadToLibrary(act.payload as Record<string, any>, (progressMsg) => {
+            setStatusLine(progressMsg);
+          }).then((res) => {
+            setStatusLine(res.summary);
+            setAssistantLine(res.summary);
+            setShowInlineCard(true);
+            scheduleInlineFade(8000);
+            setPhase((prev) => (prev === 'executing' ? 'listening' : prev));
+            if (res.importedBookId) {
+              dispatchAgentClientActions([
+                { type: 'open_book_by_id', bookId: res.importedBookId, autoRead: true },
+              ]);
+            }
+          });
+          continue;
+        }
+
         if (act?.type === 'desktop_bridge' && typeof act.desktopAction === 'string') {
           const dAction = act.desktopAction;
           const dArgs = (act.args && typeof act.args === 'object' ? act.args : {}) as Record<string, unknown>;
@@ -505,6 +526,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
                 dAction === 'observe_computer' ||
                 dAction === 'screen_snapshot' ||
                 dAction === 'find_files' ||
+                dAction === 'send_wechat_message' ||
                 dAction === 'real_browser_book_import' ||
                 dAction === 'import_local_book' ||
                 !res.ok;
@@ -961,6 +983,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
             ownerVerified: voiceprintCheck.verified,
             ownerName: storedVp?.ownerName || user?.displayName || user?.username || (isZh ? '先生' : 'Sir'),
             visionActive: Boolean(screenVisionOn && desktopStatus.connected),
+            bridgeToken: getStoredBridgeToken() || undefined,
             ...(opts?.initialCommand ? { initialCommand: opts.initialCommand } : {}),
             pageContext: {
               tab: activeTabRef.current,

@@ -126,7 +126,7 @@ export async function fetchLocalScreenSnapshot(maxWidth = 1024): Promise<LocalSc
   }
 }
 
-async function uploadBookPayloadToLibrary(
+export async function uploadBookPayloadToLibrary(
   data: Record<string, any>,
   onProgress?: (msg: string) => void,
 ): Promise<DesktopBridgeExecResult> {

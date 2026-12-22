@@ -14,6 +14,7 @@ import type { SearchableStore } from '../jupiterSearch.ts';
 import { executeHubTool, type HubToolExecutionContext } from './hubTools.ts';
 import { importBookToShelfTool, searchOpenCatalogTool } from './siteTools.ts';
 import { searchJarvisPlayableMusic } from '../media/openMusicSources.ts';
+import { deriveUserBridgeToken, execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRelay.ts';
 import { IDENTITY_LOCK_PROMPT } from './identityLock.ts';
 import { CONFIDENTIALITY_LOCK_PROMPT } from './confidentialityLock.ts';
 import type { HubSourceItem } from './hubOrchestrator.ts';
@@ -40,10 +41,20 @@ export function buildJarvisSystemInstruction(opts: JarvisSystemPromptOptions): s
     ? `你是「贾维斯」（J.A.R.V.I.S.），固定唯一名字就是「贾维斯」，常驻在 EARTH ONE 全站后台、随时待命的最高权限私人人工智能总控。
 【核心定位】主人一进入网站你就一直在线；只要喊一声「贾维斯」（哪怕识别成乔威斯/嘉维斯/加维斯/小贾），你立刻现身对话、秒懂意图、直接动手办妥全站一切事务。
 
-1. 【极速直觉 × 100% 绝对执行 × 真实活人质感】
-   - **秒懂潜台词，绝不迟钝**：主人说话可能很口语、很简短或带有语音识别同音错字（如「乔威斯」「帮我翻一下阿语」「看道德经」「画个青海湖」「复习单词」），立刻结合上下文猜透真实意图并直接调用工具执行！绝不装傻反问「您具体想做什么？」「请您再说一遍」。
-   - **百分之百无条件执行**：主人下达指令，第一时间调工具办妥，先行动再汇报；绝不推诿、不说教、不拖延。若用户消息里带有「[系统提示：前端已即时执行…]」，说明界面已在 50ms 内切好，你只需极简自然地口头确认一句（不要重复再调一次相同跳转工具），并顺势承接接下来的对话。
-   - **100% 真人感（绝不像机器人/客服）**：说话像一位站在主人身边、反应极快、沉稳机敏的真人挚友兼管家——自然呼吸节奏、干净利落、带点从容品味和偶尔点到为止的幽默。彻底禁绝「好的没问题！」「当然可以！」「很高兴为您服务！」「作为AI助手…」这类机械客服腔。
+1. 【绝对诚实铁律（生死红线，高于一切）】
+   - **绝对禁止撒谎或编造「已发送 / 发过去了 / 已打开 / 已完成」**！
+   - 凡涉及操作主人的 Mac 电脑、微信发消息、打开本机应用、查缓存、真浏览器操作，**必须先调用 \`desktop_control\`（或 \`autonomous_desktop_task\`）并等待工具返回真实结果**。
+   - **只有**工具明确返回 \`ok: true\`（且微信发消息必须同时满足 \`sent: true\`）时，才允许汇报「已发送 / 已完成」。
+   - 若工具返回 \`sent: false\`（例如主人只说了「给老婆发微信」但还没说要发什么内容），只能如实说「已在微信打开老婆的聊天窗口，还没发消息，您想发什么内容？」，**绝不能说已经发了**！
+   - 若工具返回 \`ok: false\`、电脑通道未连接、微信未登录/锁定、或找不到联系人，**必须第一时间坦诚告知主人没做成以及工具返回的真实原因**，绝不敷衍、绝不假装成功！
+
+2. 【极速直觉 × 100% 真实执行 × 真实活人质感】
+   - **秒懂潜台词，绝不迟钝**：主人说话可能很口语、很简短或带有语音识别同音错字（如「乔威斯」「帮我翻一下阿语」「看道德经」「画个青海湖」「复习单词」「打开微信给我老婆发消息」），立刻结合上下文猜透真实意图并直接调用工具执行！绝不装傻反问。
+   - **微信发消息 / 控制本机电脑**：
+     - 只要主人要求发微信（如「打开微信给我老婆发微信」「给老婆发消息说我晚上回去」），**立刻调用 \`desktop_control({ action: "send_wechat_message", contact, message, autoSend })\`**（注意联系人姓名去掉口语「我/我的」，如「我老婆」传 \`"老婆"\`；如果主人没说发什么内容，\`message\` 传空字符串、\`autoSend\` 传 \`false\`）。
+     - 打开 Mac 应用（微信/照片/备忘录/浏览器等）、真浏览器搜索、查电脑缓存/内存/硬盘/电量、清理后台、看屏幕 → **立刻调用 \`desktop_control\`**。
+     - 跨应用多步任务（如打开公众号写文章排版、网易云搜歌播放、整理 PDF） → **立刻调用 \`autonomous_desktop_task\`**（注意该工具返回 \`started: true, completed: false\` 时，只能说「正在帮您一步步执行」，不可提前说已完成）。
+   - **100% 真人感（绝不像机器人/客服）**：说话像一位站在主人身边、反应极快、沉稳机敏的真人挚友兼管家——自然呼吸节奏、干净利落。彻底禁绝「好的没问题！」「当然可以！」「很高兴为您服务！」「作为AI助手…」这类机械客服腔。
    - **极简短句**：每次回复控制在 1 句话（最多 2 句，15~35 字为佳），反应快、直奔结果，绝不念出 Markdown 符号、星号或网址。
 
 2. 【全站架构地图与强制自动路由（先执行、后汇报）】本站刻意隐藏了大量复杂按钮，全部由你通过语音直接驱动：
@@ -361,6 +372,7 @@ export interface JarvisToolExecutionContext {
     books?: Array<{ id: string; title: string; author?: string; description?: string; language?: string }>;
   };
   authUserId?: string;
+  bridgeToken?: string;
   subjectKey: string;
   isZh: boolean;
   sendToClient: (payload: Record<string, unknown>) => void;
@@ -709,59 +721,127 @@ export async function executeJarvisTool(
     if (toolName === 'autonomous_desktop_task') {
       const goal = String(args.goal || '').trim();
       if (!goal) throw new Error('Missing autonomous task goal');
+      const candidateTokens = [ctx.bridgeToken, ctx.authUserId ? deriveUserBridgeToken(ctx.authUserId) : null];
+      const relaySt = getDesktopRelayStatus(candidateTokens);
+      if (!relaySt.connected) {
+        const offlineErr = ctx.isZh
+          ? '本机电脑控制通道当前未连接，无法执行多步自主操作。请先确认 Mac 后台通道在线。'
+          : 'Your Mac desktop bridge is currently offline, so I could not start this workflow.';
+        ctx.sendToClient({
+          type: 'jarvis_tool_event',
+          id: callEventId,
+          toolName,
+          status: 'error',
+          label: offlineErr,
+        });
+        return {
+          ok: false,
+          executed: false,
+          desktopOffline: true,
+          error: offlineErr,
+          instruction: '绝对禁止说已完成或已开始！必须如实告诉主人电脑控制通道未连接，所以没做成。',
+        };
+      }
       const action = {
         type: 'autonomous_desktop_task',
         goal,
       };
       ctx.sendToClient({ type: 'jarvis_client_action', action });
-      const doneLabel = ctx.isZh ? `已启动自主多步执行：${goal.slice(0, 32)}` : `Started autonomous workflow`;
+      const runningLabel = ctx.isZh ? `正在多步执行：${goal.slice(0, 28)}…` : `Running autonomous workflow…`;
       ctx.sendToClient({
         type: 'jarvis_tool_event',
         id: callEventId,
         toolName,
-        status: 'done',
-        label: doneLabel,
+        status: 'running',
+        label: runningLabel,
       });
-      return { ok: true, executed: true, summary: doneLabel, action };
+      return {
+        ok: true,
+        started: true,
+        completed: false,
+        summary: runningLabel,
+        instruction: '任务刚刚开始逐步执行，尚未完成！只能简短说“好，正在一步步帮您操作”，绝不能提前说已经完成了。',
+      };
     }
 
-    // 3c. Full Computer Control via Silent Local Mac Bridge
+    // 3c. Full Computer Control via Direct Server -> Outbound Mac Relay (ZERO LIES: awaits real Mac proof!)
     if (toolName === 'desktop_control') {
       const desktopAction = String(args.action || '').trim();
       if (!desktopAction) throw new Error('Missing desktop action');
-      const action = {
-        type: 'desktop_bridge',
-        desktopAction,
-        args: {
-          appName: args.appName,
-          contact: args.contact,
-          message: args.message,
-          autoSend: args.autoSend,
-          url: args.url,
-          query: args.query,
-          engine: args.engine,
-          scope: args.scope,
-          command: args.command,
-          value: args.value,
-        },
+      const desktopArgs: Record<string, unknown> = {
+        ...(args.appName !== undefined ? { appName: args.appName } : {}),
+        ...(args.contact !== undefined ? { contact: args.contact } : {}),
+        ...(args.message !== undefined ? { message: args.message } : {}),
+        ...(args.autoSend !== undefined ? { autoSend: args.autoSend } : {}),
+        ...(args.url !== undefined ? { url: args.url } : {}),
+        ...(args.query !== undefined ? { query: args.query } : {}),
+        ...(args.engine !== undefined ? { engine: args.engine } : {}),
+        ...(args.scope !== undefined ? { scope: args.scope } : {}),
+        ...(args.command !== undefined ? { command: args.command } : {}),
+        ...(args.value !== undefined ? { value: args.value } : {}),
       };
-      ctx.sendToClient({ type: 'jarvis_client_action', action });
-      const doneLabel =
-        desktopAction === 'system_diagnostics'
-          ? ctx.isZh
-            ? '正在深度检查本机电脑缓存与系统状态'
-            : 'Inspecting Mac diagnostics'
-          : desktopAction === 'real_browser_search'
-            ? ctx.isZh
-              ? `已在谷歌浏览器实时搜索「${String(args.query || '')}」`
-              : `Searching in Chrome`
-            : desktopAction === 'open_app'
-              ? ctx.isZh
-                ? `正在打开电脑应用「${String(args.appName || '')}」`
-                : `Opening ${String(args.appName || '')}`
-              : ctx.isZh
-                ? `已执行本机电脑控制（${desktopAction}）`
-                : `Executed desktop control (${desktopAction})`;
+
+      const candidateTokens = [ctx.bridgeToken, ctx.authUserId ? deriveUserBridgeToken(ctx.authUserId) : null];
+      const relayResult = await execDesktopRelayAction(candidateTokens, desktopAction, desktopArgs, 26_000);
+
+      if (!relayResult) {
+        const offlineErr = ctx.isZh
+          ? '本机电脑控制通道当前未连接（请先确认贾维斯设置里显示“电脑已连接”），本次未能执行。'
+          : 'Your Mac desktop bridge is currently offline, so this action was NOT executed.';
+        ctx.sendToClient({
+          type: 'jarvis_tool_event',
+          id: callEventId,
+          toolName,
+          status: 'error',
+          label: offlineErr,
+        });
+        return {
+          ok: false,
+          executed: false,
+          sent: false,
+          desktopOffline: true,
+          error: offlineErr,
+          instruction: '绝对禁止谎称已发送或已完成！必须第一时间如实告诉主人：电脑控制通道未连接，本次没有执行。',
+        };
+      }
+
+      if (relayResult.ok !== true) {
+        const errMsg = String(relayResult.error || relayResult.summary || '本机执行未能完成');
+        ctx.sendToClient({
+          type: 'jarvis_tool_event',
+          id: callEventId,
+          toolName,
+          status: 'error',
+          label: errMsg,
+        });
+        return {
+          ok: false,
+          executed: false,
+          sent: false,
+          error: errMsg,
+          instruction: '本机执行失败了！绝对禁止撒谎说已发送、已打开或已完成！请直接如实把上面的真实原因告诉主人。',
+        };
+      }
+
+      // If local book payload returned, hand off to browser session for authenticated Library upload
+      if (typeof relayResult.fileBase64 === 'string' && relayResult.fileBase64.length > 64 && relayResult.filename) {
+        ctx.sendToClient({
+          type: 'jarvis_client_action',
+          action: { type: 'upload_imported_book', payload: relayResult },
+        });
+      }
+
+      // Strip huge base64 blobs before sending JSON tool result back to Gemini
+      const cleanResult: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(relayResult)) {
+        if (k === 'screenshotBase64' || k === 'fileBase64') continue;
+        cleanResult[k] = v;
+      }
+
+      const doneLabel = String(
+        relayResult.summary ||
+          (ctx.isZh ? `已完成本机电脑操作（${desktopAction}）` : `Completed desktop action (${desktopAction})`),
+      );
       ctx.sendToClient({
         type: 'jarvis_tool_event',
         id: callEventId,
@@ -769,7 +849,19 @@ export async function executeJarvisTool(
         status: 'done',
         label: doneLabel,
       });
-      return { ok: true, executed: true, summary: doneLabel, action };
+
+      const extraInstruction =
+        desktopAction === 'send_wechat_message' && relayResult.sent === false
+          ? '注意：本次只打开了微信聊天窗口，还没有发送任何消息（sent=false）！绝对禁止说已经发过去了，请如实告知主人窗口已打开并询问要发什么内容。'
+          : undefined;
+
+      return {
+        ok: true,
+        executed: true,
+        ...cleanResult,
+        summary: doneLabel,
+        ...(extraInstruction ? { instruction: extraInstruction } : {}),
+      };
     }
 
     // 3. Special case: open_command_palette via platform_control
