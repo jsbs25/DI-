@@ -82,6 +82,7 @@ import {
   executeJarvisTool,
   getJarvisToolDeclarations,
 } from './ai/jarvisTools.ts';
+import { runJarvisSuperBrain } from './ai/jarvisSuperBrain.ts';
 
 export interface AiLiveUserIdentity {
   id: string;
@@ -1146,6 +1147,62 @@ export function attachAiLiveWs(
             )
           );
 
+          let jarvisTurnToolCalled = false;
+          let jarvisTurnBrainTriggered = false;
+          let jarvisBrainTimer: ReturnType<typeof setTimeout> | null = null;
+          let jarvisActiveUtterance = '';
+
+          const clearJarvisBrainTimer = () => {
+            if (jarvisBrainTimer) {
+              clearTimeout(jarvisBrainTimer);
+              jarvisBrainTimer = null;
+            }
+          };
+
+          const triggerJarvisSuperBrainForTurn = (utterance: string, liveSessionObj?: Session | null) => {
+            if (!isJarvisMode || jarvisTurnToolCalled || jarvisTurnBrainTriggered) return;
+            const cleanUtterance = String(utterance || '').trim();
+            if (cleanUtterance.length < 2) return;
+            // Skip if frontend already executed locally via [系统提示：前端已在50毫秒内完成...]
+            if (/^\[(?:系统提示：前端已|System note: UI already executed)/i.test(cleanUtterance)) return;
+            jarvisTurnBrainTriggered = true;
+            clearJarvisBrainTimer();
+            const isZhLang = !latestLang || latestLang.toLowerCase().startsWith('zh');
+            const pageCtxText = latestContext ? formatPageContextForModel(latestContext) : undefined;
+            void runJarvisSuperBrain(cleanUtterance, {
+              store,
+              authUserId: authUser?.id,
+              subjectKey: uid,
+              isZh: isZhLang,
+              pageContextText: pageCtxText,
+              sendToClient: (payload) => safeSend(clientWs, payload),
+            })
+              .then((brainRes) => {
+                if (!brainRes.executed) return;
+                jarvisTurnToolCalled = true;
+                // If brain fetched live grounded data (weather/search/clock/math/book) before model finishes, feed it cleanly
+                const sess = liveSessionObj || geminiSession;
+                if (sess && brainRes.dataNotes.length > 0 && !currentAssistantSpeech.trim()) {
+                  try {
+                    sess.sendClientContent({
+                      turns: [
+                        {
+                          role: 'user',
+                          parts: [
+                            {
+                              text: `[系统执行回执（不要照念标签，直接用极简自然真人语气汇报结果）：${brainRes.dataNotes.join(' | ')}]`,
+                            },
+                          ],
+                        },
+                      ],
+                      turnComplete: false,
+                    });
+                  } catch {}
+                }
+              })
+              .catch(() => {});
+          };
+
           const buildCallbacks = (activeModel: string) => ({
             onopen: () => {
               recordBossModuleAiEvent(isTutorMode ? 'language' : 'floating', {
@@ -1208,6 +1265,17 @@ export function attachAiLiveWs(
                   }
                 }
                 bufferedUserSpeech += sc.inputTranscription.text;
+                if (isJarvisMode) {
+                  jarvisActiveUtterance = bufferedUserSpeech;
+                  clearJarvisBrainTimer();
+                  // Fire Omnipotent Super-Brain 450ms after speech settles (so tools execute even if Native Audio skips them!)
+                  if (!jarvisTurnToolCalled && !jarvisTurnBrainTriggered) {
+                    const snapshotText = jarvisActiveUtterance;
+                    jarvisBrainTimer = setTimeout(() => {
+                      triggerJarvisSuperBrainForTurn(snapshotText, geminiSession);
+                    }, 450);
+                  }
+                }
                 // 用户纠正强制先核查（第 1 批）：用户说没打开/没反应时，禁止模型无核查反驳，
                 // 必须先调 control_browser snapshot/get_text 看小浏览器真实状态再回应。
                 if (
@@ -1277,8 +1345,22 @@ export function attachAiLiveWs(
               const dropStaleAudio =
                 suppressModelTurn || (suppressAudioUntilNextTurn && Date.now() < suppressAudioUntilMs);
 
+              if (
+                isJarvisMode &&
+                !dropStaleAudio &&
+                !jarvisTurnToolCalled &&
+                !jarvisTurnBrainTriggered &&
+                (sc?.outputTranscription?.text || sc?.modelTurn?.parts?.length)
+              ) {
+                triggerJarvisSuperBrainForTurn(bufferedUserSpeech || jarvisActiveUtterance, geminiSession);
+              }
+
               if (sc?.outputTranscription?.text) {
                 if (!dropStaleAudio) {
+                  if (isJarvisMode && !jarvisTurnToolCalled && !jarvisTurnBrainTriggered) {
+                    // Model started speaking WITHOUT calling any tool -> trigger Super-Brain immediately so real actions ALWAYS execute!
+                    triggerJarvisSuperBrainForTurn(bufferedUserSpeech || jarvisActiveUtterance, geminiSession);
+                  }
                   if (bufferedUserSpeech.trim()) {
                     lastUserUtterance = bufferedUserSpeech;
                     if (latestSessionMode === 'companion') {
@@ -1339,6 +1421,8 @@ export function attachAiLiveWs(
                   const args = (call.args || {}) as Record<string, unknown>;
 
                   if (isJarvisMode && name) {
+                    jarvisTurnToolCalled = true;
+                    clearJarvisBrainTimer();
                     const jarvisResp = await executeJarvisTool(name, args, {
                       store,
                       authUserId: authUser?.id,
@@ -1474,6 +1558,16 @@ export function attachAiLiveWs(
                 suppressModelTurn = false;
                 echoCheckedThisTurn = false;
                 currentAssistantSpeech = '';
+                if (isJarvisMode) {
+                  // Final safety net: if turn completed and Super-Brain somehow hadn't run on the utterance, run now
+                  if (!jarvisTurnToolCalled && !jarvisTurnBrainTriggered && jarvisActiveUtterance.trim()) {
+                    triggerJarvisSuperBrainForTurn(jarvisActiveUtterance, geminiSession);
+                  }
+                  clearJarvisBrainTimer();
+                  jarvisTurnToolCalled = false;
+                  jarvisTurnBrainTriggered = false;
+                  jarvisActiveUtterance = '';
+                }
                 safeSend(clientWs, { type: 'turn_complete' });
                 // 主动续说：说完后用户没开口时，有限次自然接着说/找话聊（伙伴模式专属；
                 // 回声被抑制的轮次或贾维斯管家模式不主动碎碎念）
@@ -1515,6 +1609,8 @@ export function attachAiLiveWs(
                 const cmdToRun = latestInitialCommand;
                 latestInitialCommand = '';
                 greetedOnce = true;
+                // Execute real actions immediately via Sovereign Super-Brain in parallel with Gemini Live voice!
+                triggerJarvisSuperBrainForTurn(cmdToRun, liveSession);
                 try {
                   liveSession.sendClientContent({
                     turns: [{ role: 'user', parts: [{ text: cmdToRun }] }],

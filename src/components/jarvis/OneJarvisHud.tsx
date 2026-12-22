@@ -217,7 +217,10 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
   const externalMicBusyRef = useRef(false);
   const idleStandbyTimerRef = useRef<number | null>(null);
   const sleepDelayTimerRef = useRef<number | null>(null);
+  const turnTranscriptRef = useRef<string>('');
+  const turnDispatchTimerRef = useRef<number | null>(null);
   const lastInstantDispatchedRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
+  const recentActionKeysRef = useRef<Map<string, number>>(new Map());
   const wsRef = useRef<WebSocket | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const captureCtxRef = useRef<AudioContext | null>(null);
@@ -309,6 +312,26 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [settingsOpen]);
 
+  const dispatchJarvisActionsDeduped = useCallback((actions: Array<Record<string, unknown>>) => {
+    const now = Date.now();
+    const toRun: Array<Record<string, unknown>> = [];
+    for (const act of actions) {
+      const key = `${String(act?.type || '')}:${String(act?.tab || act?.space || act?.bookId || act?.prompt || act?.query || '').slice(0, 60)}`;
+      const prevAt = recentActionKeysRef.current.get(key) || 0;
+      if (now - prevAt < 4500) continue;
+      recentActionKeysRef.current.set(key, now);
+      toRun.push(act);
+    }
+    if (recentActionKeysRef.current.size > 40) {
+      for (const [k, ts] of recentActionKeysRef.current) {
+        if (now - ts > 8000) recentActionKeysRef.current.delete(k);
+      }
+    }
+    if (toRun.length > 0) {
+      dispatchAgentClientActions(toRun);
+    }
+  }, []);
+
   const scheduleInlineFade = useCallback((delayMs = 6500) => {
     if (inlineFadeTimerRef.current !== null) {
       window.clearTimeout(inlineFadeTimerRef.current);
@@ -367,6 +390,11 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
       window.clearTimeout(sleepDelayTimerRef.current);
       sleepDelayTimerRef.current = null;
     }
+    if (turnDispatchTimerRef.current !== null) {
+      window.clearTimeout(turnDispatchTimerRef.current);
+      turnDispatchTimerRef.current = null;
+    }
+    turnTranscriptRef.current = '';
   }, []);
 
   const teardownSession = useCallback(() => {
@@ -588,26 +616,22 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
 
         const source = capCtx.createMediaStreamSource(stream);
 
-        // Clean human-voice bandpass front-end (85Hz–3.6kHz) so AC hum, fan rumble, and high-freq hiss NEVER trigger Jarvis
+        // Studio voice front-end: 85Hz highpass + soft DynamicsCompressor + 1.85x presence gain
+        // (Matches Real-Time Interpreter sensitivity — guarantees quiet laptop/phone/AirPods mics are ALWAYS heard!)
         const highpass = capCtx.createBiquadFilter();
         highpass.type = 'highpass';
-        highpass.frequency.value = 100;
-        highpass.Q.value = 0.75;
+        highpass.frequency.value = 85;
+        highpass.Q.value = 0.7;
 
-        const presenceShelf = capCtx.createBiquadFilter();
-        presenceShelf.type = 'peaking';
-        presenceShelf.frequency.value = 2800;
-        presenceShelf.Q.value = 1.0;
-        presenceShelf.gain.value = 2.0;
+        const compressor = capCtx.createDynamicsCompressor();
+        compressor.threshold.value = -28;
+        compressor.knee.value = 18;
+        compressor.ratio.value = 3.5;
+        compressor.attack.value = 0.004;
+        compressor.release.value = 0.14;
 
-        const lowpass = capCtx.createBiquadFilter();
-        lowpass.type = 'lowpass';
-        lowpass.frequency.value = 3600;
-        lowpass.Q.value = 0.7;
-
-        // Gentle broadcast gain (1.35x) without pumping room noise floor
         const boostGain = capCtx.createGain();
-        boostGain.gain.value = 1.35;
+        boostGain.gain.value = 1.85;
 
         const analyser = capCtx.createAnalyser();
         analyser.fftSize = 1024;
@@ -621,34 +645,18 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         silentGain.gain.value = 0;
 
         source.connect(highpass);
-        highpass.connect(presenceShelf);
-        presenceShelf.connect(lowpass);
-        lowpass.connect(boostGain);
+        highpass.connect(compressor);
+        compressor.connect(boostGain);
         boostGain.connect(analyser);
         analyser.connect(processor);
         processor.connect(silentGain);
         silentGain.connect(capCtx.destination);
 
-        // Adaptive noise-floor & human vocal-band gate + 320ms pre-roll ring buffer
-        // Eliminates phantom self-talking on room noise while keeping first syllables crisp!
-        const freqBins = new Uint8Array(analyser.frequencyBinCount);
-        const nyquist = capCtx.sampleRate / 2;
-        const binHz = nyquist / analyser.frequencyBinCount;
-        const voiceBinStart = Math.max(1, Math.floor(260 / binHz));
-        const voiceBinEnd = Math.min(analyser.frequencyBinCount - 1, Math.ceil(3200 / binHz));
-
-        let noiseFloor = 0.007;
-        let calibFrames = 0;
-        let speechOnsetFrames = 0;
+        // Stream continuous clean PCM16 directly to Gemini Live's native neural VAD whenever unmuted!
+        // (Eliminates the previous vocalRatio gate bug that silently dropped quiet laptop/AirPods mics!)
         let bargeInFrames = 0;
-        let gateOpen = false;
-        let lastSpeechAt = 0;
-        let silenceTailFramesLeft = 0;
         let echoLockUntil = 0;
         let wasSpeaking = false;
-        const preRollFrames: Float32Array[] = [];
-        const MAX_PREROLL = 6; // ~250ms @ 48kHz / 2048 buffer
-        const zeroFrame = new Float32Array(2048);
 
         processor.onaudioprocess = (e) => {
           if (!activeRef.current) return;
@@ -662,53 +670,24 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
 
           if (isMutedRef.current) {
             inputLevelRef.current = 0;
-            gateOpen = false;
-            speechOnsetFrames = 0;
-            preRollFrames.length = 0;
             return;
           }
 
           const now = Date.now();
 
-          // Track Jarvis speaker playback -> apply crisp 280ms post-speech echo lockout so speaker echo NEVER self-triggers
+          // While Jarvis speaker is playing + 240ms echo tail: suppress echo, allow crisp intentional barge-in
           if (isSpeakingRef.current) {
             wasSpeaking = true;
-            echoLockUntil = now + 280;
+            echoLockUntil = now + 240;
           } else if (wasSpeaking) {
             wasSpeaking = false;
-            echoLockUntil = now + 280;
-          }
-
-          // Compute human vocal-band energy ratio (260Hz-3200Hz vs total spectrum)
-          analyser.getByteFrequencyData(freqBins);
-          let voiceSum = 0;
-          let totalSum = 0;
-          for (let b = 1; b < freqBins.length; b++) {
-            const v = freqBins[b];
-            totalSum += v;
-            if (b >= voiceBinStart && b <= voiceBinEnd) voiceSum += v;
-          }
-          const vocalRatio = totalSum > 24 ? voiceSum / totalSum : 0;
-
-          // Rapid 250ms initial noise-floor calibration
-          if (calibFrames < 6) {
-            calibFrames += 1;
-            noiseFloor = calibFrames === 1 ? Math.max(0.004, rms) : noiseFloor * 0.7 + rms * 0.3;
-            preRollFrames.push(inputCopy);
-            if (preRollFrames.length > MAX_PREROLL) preRollFrames.shift();
-            inputLevelRef.current = 0;
-            return;
+            echoLockUntil = now + 240;
           }
 
           const inEchoLock = isSpeakingRef.current || now < echoLockUntil;
-
-          // While Jarvis is speaking or in 280ms echo tail: block echo; allow fast intentional barge-in
           if (inEchoLock) {
             inputLevelRef.current = 0;
-            gateOpen = false;
-            preRollFrames.length = 0;
-            const bargeThreshold = Math.max(0.075, noiseFloor * 4.5);
-            if (isSpeakingRef.current && rms > bargeThreshold && vocalRatio > 0.38) {
+            if (isSpeakingRef.current && rms > 0.065) {
               bargeInFrames += 1;
               if (bargeInFrames >= 2) {
                 bargeInFrames = 0;
@@ -724,45 +703,10 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
           }
           bargeInFrames = 0;
 
-          // Snappy adaptive human-voice speech threshold (instant first-syllable pickup, rejects AC hum)
-          const openThreshold = Math.max(0.011, noiseFloor * 2.2);
-          const sustainThreshold = Math.max(0.008, noiseFloor * 1.7);
-          const isHumanSpeech = gateOpen
-            ? rms > sustainThreshold && vocalRatio > 0.24
-            : rms > openThreshold && vocalRatio > 0.28;
+          inputLevelRef.current = Math.min(1, rms * 6.5);
 
-          if (isHumanSpeech) {
-            lastSpeechAt = now;
-            speechOnsetFrames += 1;
-            if (!gateOpen && speechOnsetFrames >= 1) {
-              gateOpen = true;
-              silenceTailFramesLeft = 0;
-              // Flush 250ms pre-roll ring buffer first so zero opening syllables are lost!
-              if (wsRef.current?.readyState === WebSocket.OPEN) {
-                for (const pf of preRollFrames) {
-                  wsRef.current.send(JSON.stringify({ type: 'audio', data: float32ToPcm16Base64(pf, capCtx.sampleRate) }));
-                }
-              }
-              preRollFrames.length = 0;
-            }
-          } else {
-            speechOnsetFrames = 0;
-            if (!gateOpen) {
-              // Quietly adapt noise floor while room is silent
-              noiseFloor = Math.min(0.04, Math.max(0.003, noiseFloor * 0.96 + rms * 0.04));
-              preRollFrames.push(inputCopy);
-              if (preRollFrames.length > MAX_PREROLL) preRollFrames.shift();
-            } else if (now - lastSpeechAt > 420) {
-              // User finished speaking -> close gate rapidly (420ms) & send crisp silence tail so Gemini responds sub-second!
-              gateOpen = false;
-              silenceTailFramesLeft = 3;
-            }
-          }
-
-          inputLevelRef.current = gateOpen ? Math.min(1, rms * 6.0) : 0;
-
-          // Zero-cost local browser owner voiceprint verification (only on genuine human speech)
-          if (gateOpen && rms > openThreshold && captureAnalyserRef.current) {
+          // Local owner voiceprint verification when voice energy is clear
+          if (rms > 0.015 && captureAnalyserRef.current) {
             const feat = extractFrameFeatureVector(captureAnalyserRef.current, capCtx.sampleRate);
             if (feat) {
               liveVoiceVectorsRef.current.push(feat.vector);
@@ -779,16 +723,10 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
             }
           }
 
-          // Stream ONLY real human speech (+ clean silence tail on utterance end); send NOTHING during room silence!
+          // Stream every frame cleanly to Gemini Live native neural VAD (zero dropped syllables!)
           if (wsRef.current?.readyState === WebSocket.OPEN) {
-            if (gateOpen) {
-              const b64 = float32ToPcm16Base64(inputCopy, capCtx.sampleRate);
-              wsRef.current.send(JSON.stringify({ type: 'audio', data: b64 }));
-            } else if (silenceTailFramesLeft > 0) {
-              silenceTailFramesLeft -= 1;
-              const b64 = float32ToPcm16Base64(zeroFrame, capCtx.sampleRate);
-              wsRef.current.send(JSON.stringify({ type: 'audio', data: b64 }));
-            }
+            const b64 = float32ToPcm16Base64(inputCopy, capCtx.sampleRate);
+            wsRef.current.send(JSON.stringify({ type: 'audio', data: b64 }));
           }
         };
       } catch {
@@ -847,35 +785,45 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         }
 
         if (msg.type === 'input_transcript' && typeof msg.text === 'string') {
-          const clean = msg.text.trim();
-          if (clean) {
+          const piece = msg.text;
+          if (piece.trim()) {
             touchIdleStandbyTimer();
-            setStatusLine(isZh ? `听到：${clean}` : `Heard: ${clean}`);
-            if (isJarvisSleepPhrase(clean)) {
+            // Accumulate incremental transcript chunks into the full spoken sentence!
+            turnTranscriptRef.current = `${turnTranscriptRef.current}${piece}`.slice(-180);
+            const fullUtterance = turnTranscriptRef.current.trim();
+            setStatusLine(isZh ? `听到：${fullUtterance}` : `Heard: ${fullUtterance}`);
+            if (isJarvisSleepPhrase(fullUtterance)) {
               if (sleepDelayTimerRef.current !== null) window.clearTimeout(sleepDelayTimerRef.current);
               sleepDelayTimerRef.current = window.setTimeout(() => {
                 if (activeRef.current) returnToStandby();
-              }, 2400);
+              }, 2200);
             } else {
-              // Sub-50ms live mid-conversation fast-path for deterministic navigation/dispatch
-              const now = Date.now();
-              if (
-                clean !== lastInstantDispatchedRef.current.text ||
-                now - lastInstantDispatchedRef.current.at > 4000
-              ) {
-                const fastPlan = parseInstantJarvisCommand(clean);
-                if (fastPlan) {
-                  lastInstantDispatchedRef.current = { text: clean, at: now };
-                  dispatchAgentClientActions(fastPlan.actions);
-                  setStatusLine(isZh ? fastPlan.ackZh : fastPlan.ackEn);
+              // Debounced 220ms full-utterance local fast-path so multi-word commands ("打开AI执行", "打开图书馆") fire immediately!
+              if (turnDispatchTimerRef.current !== null) window.clearTimeout(turnDispatchTimerRef.current);
+              turnDispatchTimerRef.current = window.setTimeout(() => {
+                const textNow = turnTranscriptRef.current.trim();
+                if (!textNow) return;
+                const now = Date.now();
+                if (
+                  textNow !== lastInstantDispatchedRef.current.text ||
+                  now - lastInstantDispatchedRef.current.at > 4000
+                ) {
+                  const fastPlan = parseInstantJarvisCommand(textNow);
+                  if (fastPlan) {
+                    lastInstantDispatchedRef.current = { text: textNow, at: now };
+                    dispatchJarvisActionsDeduped(fastPlan.actions);
+                    setStatusLine(isZh ? fastPlan.ackZh : fastPlan.ackEn);
+                  }
                 }
-              }
+              }, 220);
             }
           }
           return;
         }
 
         if (msg.type === 'output_transcript' && typeof msg.text === 'string') {
+          // Jarvis began replying -> clear accumulated user utterance buffer for the next turn
+          turnTranscriptRef.current = '';
           const chunk = msg.text;
           if (chunk) {
             setAssistantLine((prev) => {
@@ -889,6 +837,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         }
 
         if (msg.type === 'turn_complete') {
+          turnTranscriptRef.current = '';
           // Next spoken reply starts a fresh concise subtitle
           scheduleInlineFade(5500);
           return;
@@ -915,7 +864,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         }
 
         if (msg.type === 'jarvis_client_action' && msg.action) {
-          dispatchAgentClientActions([msg.action]);
+          dispatchJarvisActionsDeduped([msg.action]);
           return;
         }
 
@@ -972,7 +921,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         const fastPlan = parseInstantJarvisCommand(cleanCmd);
         if (fastPlan) {
           lastInstantDispatchedRef.current = { text: cleanCmd, at: Date.now() };
-          dispatchAgentClientActions(fastPlan.actions);
+          dispatchJarvisActionsDeduped(fastPlan.actions);
           initialCommand = isZh
             ? `[系统提示：前端已在50毫秒内完成「${fastPlan.ackZh}」，请用极简自然真人语气确认一句即可，不要重复调用跳转工具] 用户原话：${cleanCmd}`
             : `[System note: UI already executed "${fastPlan.ackEn}" immediately. Confirm in 1 crisp natural sentence without calling navigation tools again.] User said: ${cleanCmd}`;
@@ -1010,6 +959,8 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
       setPhase('standby');
 
       let pendingTrailing = '';
+      // Rolling recent finalized window (6s) so "贾维斯" in segment 0 + "打开AI执行" in segment 1 ALWAYS fuse cleanly!
+      const recentFinals: Array<{ text: string; at: number }> = [];
       const scheduleWakeFire = (cmd: string, delayMs: number) => {
         pendingTrailing = cmd;
         if (wakeDebounceTimerRef.current !== null) {
@@ -1026,19 +977,30 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
       rec.onresult = (ev: any) => {
         if (activeRef.current || !wakeWordEnabledRef.current) return;
         wakeBackoffMsRef.current = 350;
-        let combined = '';
+        const now = Date.now();
+        let interimText = '';
         let hasFinal = false;
         for (let i = ev.resultIndex ?? 0; i < (ev.results?.length ?? 0); i++) {
           const r = ev.results[i];
           if (!r) continue;
-          const best = r[0]?.transcript || '';
-          combined += best;
-          if (r.isFinal) hasFinal = true;
+          const best = String(r[0]?.transcript || '').trim();
+          if (!best) continue;
+          if (r.isFinal) {
+            hasFinal = true;
+            recentFinals.push({ text: best, at: now });
+          } else {
+            interimText += ` ${best}`;
+          }
         }
+        while (recentFinals.length > 0 && now - recentFinals[0].at > 6000) {
+          recentFinals.shift();
+        }
+        const combined = `${recentFinals.map((f) => f.text).join(' ')} ${interimText}`.trim();
         const match = matchJarvisWakePhrase(combined);
         if (!match.matched) return;
         if (hasFinal) {
           // Finalized utterance -> fire immediately!
+          recentFinals.length = 0;
           scheduleWakeFire(match.trailingCommand, 40);
         } else if (match.trailingCommand.length >= 2) {
           // User is speaking a full command right after "贾维斯" -> brief 360ms debounce to capture the full phrase

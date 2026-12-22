@@ -1,10 +1,10 @@
 /**
- * J.A.R.V.I.S. (贾维斯) — Canonical Wake-Word Matcher & Sub-50ms Instant Local Command Router
+ * J.A.R.V.I.S. (贾维斯) — Canonical Wake-Word Matcher & Sub-30ms Universal Local Command Router
  *
  * 1. Recognizes canonical name "贾维斯 / J.A.R.V.I.S." plus common Mandarin/English ASR homophones
  *    (乔威斯 / 嘉维斯 / 加维斯 / 假维斯 / 贾卫斯 / 小贾 / Hey Jarvis / OK Jarvis).
- * 2. Executes deterministic site navigation & module dispatch in <50ms right on the client
- *    while live Gemini full-duplex voice connects in parallel to confirm & continue dialogue.
+ * 2. Executes deterministic site navigation & module dispatch in <30ms right on the client
+ *    with natural, flexible phrasing (never brittle exact-string anchors!).
  */
 
 export interface WakePhraseMatch {
@@ -57,23 +57,28 @@ function detectLangCode(text: string): string | undefined {
 }
 
 /**
- * Instant (<50ms) client-side command classifier for crisp zero-wait execution.
- * Returns null for open-ended questions, web search, weather, math, or book downloads
- * (which route straight to Gemini Live + Jarvis server tools).
+ * Instant (<30ms) client-side command classifier for crisp zero-wait execution.
+ * Covers natural colloquial phrasings like "打开AI执行", "打开AI", "去AI中心帮我...",
+ * "画一幅...", "打开图书馆", "打开中阿实时翻译", "复习单词", "回首页", etc.
  */
 export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan | null {
-  const cmd = String(rawCommand || '').trim();
+  const cmd = String(rawCommand || '')
+    .replace(
+      /^(?:嘿|嗨|喂|你好|您好|hey|hi|ok|okay)?\s*(?:贾维斯|嘉维斯|加维斯|假维斯|乔威斯|乔维斯|贾卫斯|贾伟斯|小贾|j\.?a\.?r\.?v\.?i\.?s\.?)[\s,，。！？、；：]*/i,
+      '',
+    )
+    .trim();
   if (cmd.length < 2) return null;
 
   // 1. Painting / Drawing / Code / Hidden AI Center Powers -> dispatch straight to AI Center
-  if (/(?:帮我|给我|请)?(?:画一?[幅张个副]|生图|生成一?[幅张]图|画个|画只|画幅|draw\s+|paint\s+|generate\s+an?\s+image)/i.test(cmd)) {
+  if (/(?:帮我|给我|请)?(?:画一?[幅张个副只]|生图|生成一?[幅张个]?图|画个|画只|画幅|draw\s+|paint\s+|generate\s+(?:an?\s+)?image)/i.test(cmd)) {
     return {
       actions: [{ type: 'dispatch_to_ai_center', prompt: cmd, taskType: 'image' }],
       ackZh: '已切至 AI 中心立即为您起笔作画',
       ackEn: 'Opening AI Center to paint right away',
     };
   }
-  if (/(?:写一?个|做一?个|开发一?个|构建一?个).*(?:网页|网站|应用|小程序|代码|工具|游戏|页面|番茄钟|计算器)/i.test(cmd)) {
+  if (/(?:写一?个|做一?个|开发一?个|构建一?个|生成一?个).*(?:网页|网站|应用|小程序|代码|工具|游戏|页面|番茄钟|计算器)/i.test(cmd)) {
     return {
       actions: [{ type: 'dispatch_to_ai_center', prompt: cmd, taskType: 'code' }],
       ackZh: '已切至 AI 中心立即为您编写代码',
@@ -88,9 +93,37 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
     };
   }
 
-  // 2. Real-Time Interpreter (with smart language pair & mode parsing)
-  if (/(?:实时翻译|同声传译|同传|口译|翻译模式|打开翻译|开始翻译|realtime\s+translat|interpreter)/i.test(cmd)) {
-    const pairMatch = cmd.match(/(中|英|阿|法|日|韩|西|德|俄)[文语]?(?:翻|译|转|到|和|与)([中英阿法日韩西德俄])[文语]?/);
+  // 2. Open AI Center / "打开AI执行" / "去AI中心帮我..." / "让AI..."
+  const aiNavMatch = cmd.match(
+    /(?:打开|去|进入|切到|切换到|跳转到?|启动|唤醒|帮我打开|给我打开|open|go\s+to|launch)\s*(?:那个|一下|我的)?\s*(?:ai\s*(?:中心|执行|助手|聊天|对话|工作台)?|人工智能(?:中心)?|聊天中心)(.*)$/i,
+  );
+  if (aiNavMatch) {
+    const rest = (aiNavMatch[1] || '').replace(/^[，,。！？\s]*(?:去|来|帮我|给我|执行|一下|吧|啊|呢)*[，,。！？\s]*/g, '').trim();
+    if (rest.length >= 4 && !/^(?:页面|界面|功能|模式|模块)[。！？\s]*$/.test(rest)) {
+      return {
+        actions: [{ type: 'dispatch_to_ai_center', prompt: rest, taskType: 'chat' }],
+        ackZh: '已切至 AI 中心立即执行',
+        ackEn: 'Dispatched to AI Center',
+      };
+    }
+    return {
+      actions: [{ type: 'navigate_tab', tab: 'aihub' }],
+      ackZh: '已为您打开 AI 中心',
+      ackEn: 'Opened AI Center',
+    };
+  }
+  const askAiMatch = cmd.match(/(?:让|叫|交给|派给)\s*ai\s*(?:中心)?\s*(?:去|来|帮我|给我|执行)?\s*(.+)$/i);
+  if (askAiMatch && (askAiMatch[1] || '').trim().length >= 3) {
+    return {
+      actions: [{ type: 'dispatch_to_ai_center', prompt: askAiMatch[1].trim(), taskType: 'chat' }],
+      ackZh: '已派发至 AI 中心执行',
+      ackEn: 'Dispatched to AI Center',
+    };
+  }
+
+  // 3. Real-Time Interpreter (with smart language pair & mode parsing)
+  if (/(?:实时翻译|同声传译|同传|口译|翻译模式|打开翻译|开始翻译|双语翻译|翻译工作台|realtime\s+translat|interpreter)/i.test(cmd)) {
+    const pairMatch = cmd.match(/(中|英|阿|法|日|韩|西|德|俄)[文语]?(?:翻|译|转|到|和|与)?([中英阿法日韩西德俄])[文语]?(?:实时)?(?:翻译|同传|口译)?/);
     const charToCode: Record<string, string> = {
       中: 'zh',
       英: 'en',
@@ -124,7 +157,7 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
     };
   }
 
-  // 3. Language Center (including hidden sub-tabs: flashcards, dictionary, exam, roots, English)
+  // 4. Language Center (including hidden sub-tabs: flashcards, dictionary, exam, roots, English)
   if (/(?:语言中心|学阿拉伯语|学阿语|学英语|学英文|(?:复习|背|练).*?(?:单词|词汇)|单词卡|闪卡|词根|查词典|阿语词典|语言考试|多邻国|language\s+center)/i.test(cmd)) {
     const isEn = /英语|英文|english/i.test(cmd);
     let tab: string = isEn ? 'english' : 'practice';
@@ -140,8 +173,8 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
     };
   }
 
-  // 4. Digital Library (pure navigation; specific book downloads still flow to Gemini find_download_and_open_book)
-  if (/^(?:打开|去|进入|切换到?)?(?:数字)?图书馆[。！？\s]*$/i.test(cmd) || /^(?:open|go to)\s+(?:the\s+)?library$/i.test(cmd)) {
+  // 5. Digital Library navigation (specific book search/download runs in parallel via Server Super-Brain!)
+  if (/(?:打开|去|进入|切到|切换到|跳转|open|go\s+to).*(?:数字)?(?:图书馆|书阁|书库|书架|library)/i.test(cmd)) {
     return {
       actions: [{ type: 'navigate_tab', tab: 'library' }],
       ackZh: '已为您打开数字图书馆',
@@ -149,59 +182,71 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
     };
   }
 
-  // 5. AI Center navigation
-  if (/^(?:打开|去|进入|切换到?)?(?:ai\s*中心|人工智能中心|聊天中心)[。！？\s]*$/i.test(cmd) || /^(?:open|go to)\s+ai\s*(?:hub|center)$/i.test(cmd)) {
-    return {
-      actions: [{ type: 'navigate_tab', tab: 'aihub' }],
-      ackZh: '已为您切至 AI 中心',
-      ackEn: 'Opened AI Center',
-    };
-  }
-
-  // 6. Home / Messages / Browser / Command Palette / UI Language
-  if (/^(?:回|返回|打开|去|进入)?(?:首页|主页|地球|主界面)[。！？\s]*$/i.test(cmd) || /^(?:go\s+)?home$/i.test(cmd)) {
+  // 6. Home / Messages / Calls / Browser / Profile / Command Palette / UI Language
+  if (/(?:回|返回|打开|去|进入|切回).*(?:首页|主页|地球|主界面|home)/i.test(cmd) && cmd.length <= 18) {
     return {
       actions: [{ type: 'navigate_tab', tab: 'globe' }],
       ackZh: '已返回主界面',
       ackEn: 'Returned home',
     };
   }
-  if (/^(?:打开|去|进入|查看)?(?:消息|聊天记录|通讯录?|私信)[。！？\s]*$/i.test(cmd) || /^open\s+messages$/i.test(cmd)) {
+  if (/(?:打开|去|进入|查看|切到).*(?:消息|聊天记录|通讯录?|私信|messages)/i.test(cmd)) {
     return {
       actions: [{ type: 'open_messages' }],
       ackZh: '已打开通讯消息',
       ackEn: 'Opened Messages',
     };
   }
-  if (/^(?:打开|去|进入)?(?:站内)?浏览器[。！？\s]*$/i.test(cmd) || /^open\s+browser$/i.test(cmd)) {
+  if (/(?:打|拨打|发起|开启).*(?:视频通话|视频电话|video\s+call)/i.test(cmd)) {
+    return {
+      actions: [{ type: 'quick_call', kind: 'video' }],
+      ackZh: '已发起视频通话',
+      ackEn: 'Starting video call',
+    };
+  }
+  if (/(?:打|拨打|发起|开启).*(?:语音通话|语音电话|voice\s+call|audio\s+call)/i.test(cmd)) {
+    return {
+      actions: [{ type: 'quick_call', kind: 'audio' }],
+      ackZh: '已发起语音通话',
+      ackEn: 'Starting voice call',
+    };
+  }
+  if (/(?:打开|去|进入).*(?:站内)?(?:浏览器|browser)/i.test(cmd)) {
     return {
       actions: [{ type: 'navigate_tab', tab: 'one-web' }],
       ackZh: '已打开站内浏览器',
       ackEn: 'Opened Browser',
     };
   }
-  if (/^(?:打开)?(?:全站搜索|命令面板|搜索面板)[。！？\s]*$/i.test(cmd)) {
+  if (/(?:打开|去|进入|查看).*(?:个人中心|我的主页|我的资料|profile)/i.test(cmd)) {
+    return {
+      actions: [{ type: 'navigate_tab', tab: 'profile' }],
+      ackZh: '已打开个人中心',
+      ackEn: 'Opened Profile',
+    };
+  }
+  if (/(?:打开|弹出).*(?:全站搜索|命令面板|搜索面板|command\s+palette)/i.test(cmd)) {
     return {
       actions: [{ type: 'open_command_palette' }],
       ackZh: '已打开全站搜索面板',
       ackEn: 'Opened command palette',
     };
   }
-  if (/^(?:把界面|切换界面|界面)?(?:切换|改|换)成?(?:中文|简体中文)[。！？\s]*$/i.test(cmd)) {
+  if (/(?:切换|改|换|调).*(?:界面|语言|成|为).*(?:中文|简体中文)|(?:把界面|界面).*(?:中文|简体中文)/i.test(cmd)) {
     return {
       actions: [{ type: 'set_language', lang: 'zh' }],
       ackZh: '界面已切换为中文',
       ackEn: 'Switched UI to Chinese',
     };
   }
-  if (/^(?:把界面|切换界面|界面)?(?:切换|改|换)成?(?:英文|英语)[。！？\s]*$/i.test(cmd) || /^switch\s+(?:ui\s+)?to\s+english$/i.test(cmd)) {
+  if (/(?:切换|改|换|调).*(?:界面|语言|成|为).*(?:英文|英语)|(?:把界面|界面).*(?:英文|英语)|switch\s+(?:ui\s+)?to\s+english/i.test(cmd)) {
     return {
       actions: [{ type: 'set_language', lang: 'en' }],
       ackZh: '界面已切换为英文',
       ackEn: 'Switched UI to English',
     };
   }
-  if (/^(?:把界面|切换界面|界面)?(?:切换|改|换)成?(?:阿拉伯语|阿语)[。！？\s]*$/i.test(cmd)) {
+  if (/(?:切换|改|换|调).*(?:界面|语言|成|为).*(?:阿拉伯语|阿语)|(?:把界面|界面).*(?:阿拉伯语|阿语)/i.test(cmd)) {
     return {
       actions: [{ type: 'set_language', lang: 'ar' }],
       ackZh: '界面已切换为阿拉伯语',
