@@ -39,6 +39,7 @@ try {
   assert.equal(bridgedPayload.memberNumber, '00001');
   assert.equal(bridgedPayload.lang, 'zh');
   assert.equal(bridgedPayload.userTier, 'free');
+  assert.equal(jarvisEvents.some((event) => event.type === 'jarvis_tool_event'), true);
 
   const guestBridge = await executeJarvisTool(
     'background_task',
@@ -64,6 +65,7 @@ try {
     },
   );
   assert.equal(crossUserStatus.ok, false, 'a different owner must not inspect the task');
+  assert.equal(cancel(bridgedTask.id)?.status, 'cancelled');
 
   const enqueueIntent = matchJarvisBackgroundTaskIntent('贾维斯，后台帮我研究一下阿拉伯语实时翻译技术');
   assert.equal(enqueueIntent?.toolName, 'background_task');
