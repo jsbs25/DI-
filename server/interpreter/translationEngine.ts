@@ -388,10 +388,13 @@ export async function translateTextUniversal(opts: {
   });
   const textToTranslate = cleaned.text;
 
-  // 1. Flagship Gemini 4 Hydrogen primary translation (MINIMAL for ultra-low-latency live, LOW for deep accuracy)
+  // 1. Flagship Gemini primary translation: fastest Flash-Lite FIRST for live fast_caption (`skipAiClean`),
+  //    Hydrogen FIRST for deep finalized accuracy.
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    const modelCandidates: ReadonlyArray<'gemini-4-hydrogen' | 'gemini-3.5-flash-lite'> = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+    const modelCandidates: ReadonlyArray<'gemini-4-hydrogen' | 'gemini-3.5-flash-lite'> = opts.skipAiClean
+      ? ['gemini-3.5-flash-lite', 'gemini-4-hydrogen']
+      : ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
     for (const modelName of modelCandidates) {
       try {
         const resp = await ai.models.generateContent({
@@ -1050,7 +1053,8 @@ export async function translateSpeculativePhrase(opts: {
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
+    // Fastest TTFT first (`gemini-3.5-flash-lite` MINIMAL ~140ms), fallback to `gemini-4-hydrogen`
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
       try {
         const resp = await ai.models.generateContent({
           model: modelName,
@@ -1116,6 +1120,7 @@ export async function translateSpeculativePhraseStream(opts: {
   lockedTarget?: string;
   lockedDir?: 'A' | 'B' | null;
   contextHint?: string;
+  previousTranslation?: string;
   tone?: InterpreterTone;
   glossary?: InterpreterGlossaryEntry[];
   shouldAbort?: () => boolean;
@@ -1164,18 +1169,24 @@ export async function translateSpeculativePhraseStream(opts: {
   const styleBlock = styleNote ? ` ${styleNote}` : '';
   const ctxBlock = opts.contextHint ? `Recent conversation context (keep names, pronouns, and terminology consistent):\n${opts.contextHint.slice(0, 950)}\n\n` : '';
 
+  const prevPrefix = String(opts.previousTranslation || '').trim().slice(0, 260);
+  const stabilityHint = prevPrefix
+    ? ` Live subtitle prefix already shown to viewer (keep the opening wording consistent if still faithful, and seamlessly extend for the newly spoken words without restarting or repeating): ${prevPrefix}\n`
+    : '';
   const fidelityRules = ' Preserve ONLY the exact meaning actually spoken with razor-sharp accuracy. Never hallucinate, repeat phrases, add greetings, names, commentary, or extra details not present in the source. Preserve negation, numbers, dates, proper nouns, idioms, and speaker intent accurately. If the speaker is mid-sentence, translate only the available fragment cleanly without guessing how it ends.';
-  const prompt = `${ctxBlock}Simultaneous live interpreter. Translate this live ${sourceName} speech swiftly, accurately, and idiomatically into ${targetName} (correct obvious ASR slips only when context makes the intended word unmistakable).${dialectNote}${styleBlock}${fidelityRules}${zhOnly} Output ONLY the direct translation, no quotes, brackets, or notes:\n${clean}`;
+  const prompt = `${ctxBlock}${stabilityHint}Simultaneous live interpreter. Translate this live ${sourceName} speech swiftly, accurately, and idiomatically into ${targetName} (correct obvious ASR slips only when context makes the intended word unmistakable).${dialectNote}${styleBlock}${fidelityRules}${zhOnly} Output ONLY the direct translation, no quotes, brackets, or notes:\n${clean}`;
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
+    // Ultra-low-latency streaming order: `gemini-3.5-flash-lite` (~140ms TTFT) FIRST, `gemini-4-hydrogen` second
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
       try {
         const stream = await ai.models.generateContentStream({
           model: modelName,
           contents: prompt,
           config: {
-            temperature: 0.15,
+            temperature: 0.1,
+            maxOutputTokens: 240,
             thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
           },
         });
@@ -1204,6 +1215,33 @@ export async function translateSpeculativePhraseStream(opts: {
         // fall through cleanly to next model
       }
     }
+  }
+
+  // Zero-key fast race fallback before heavy router so simultaneous preview still streams in <500ms
+  if (!opts.shouldAbort?.()) {
+    try {
+      const freeFast = await Promise.race([
+        translateViaFreeGoogleRace(clean, sourceLang, targetLang),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1600)),
+      ]);
+      if (freeFast?.translatedText && !opts.shouldAbort?.()) {
+        const safeFree =
+          targetLang === 'zh'
+            ? sanitizeChineseOutput(freeFast.translatedText).text
+            : freeFast.translatedText.trim();
+        if (safeFree) {
+          opts.onPartial(safeFree, Date.now() - started, { dir, sourceLanguage: sourceLang, targetLanguage: targetLang });
+          return {
+            ok: true,
+            translatedText: safeFree,
+            sourceLanguage: freeFast.detectedSourceLanguage || sourceLang,
+            targetLanguage: targetLang,
+            dir,
+            latencyMs: Date.now() - started,
+          };
+        }
+      }
+    } catch {}
   }
 
   const fb = await translateSpeculativePhrase({

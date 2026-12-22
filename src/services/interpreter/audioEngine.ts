@@ -1798,7 +1798,8 @@ export class InterpreterAudioEngine {
           this.clearClientSpeechStartForTurn(finalizedDir);
           const speculativeDir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
           if (finalizedDir === speculativeDir || this.activeChannel === 'AUTO') {
-            this.lastAuthoritativeDeltaAt = Date.now();
+            // Turn is finalized: immediately re-enable simultaneous preview for the NEXT sentence with zero 850ms blackout!
+            this.lastAuthoritativeDeltaAt = 0;
             this.lastSpeculativeText = '';
             this.lastSpeculativeSentText = '';
             this.lastSpeculativeSentAt = 0;
@@ -2357,6 +2358,10 @@ export class InterpreterAudioEngine {
         this.lastSpeculativeSentText = clean;
         this.lastSpeculativeSentAt = Date.now();
       } catch {}
+      // If newer words already arrived while sending, ensure a trailing pass is armed
+      if (this.lastSpeculativeText.trim() && this.lastSpeculativeText.trim() !== this.lastSpeculativeSentText) {
+        this.scheduleSpeculativeTranslationPreview();
+      }
     }, delayMs);
   }
 
@@ -2430,8 +2435,14 @@ export class InterpreterAudioEngine {
         }
       };
 
-      rec.onerror = () => {
-        // Browser ASR is optional; the authoritative continuous audio stream remains active.
+      rec.onerror = (evt: any) => {
+        const errCode = String(evt?.error || '');
+        // Stop futile restart loops on hard permission/capture conflicts (server parallel streaming ASR remains active!)
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed' || errCode === 'audio-capture') {
+          if (this.speechRec === rec) {
+            this.stopSpeculativeSpeechHint();
+          }
+        }
       };
 
       this.speechRec = rec;

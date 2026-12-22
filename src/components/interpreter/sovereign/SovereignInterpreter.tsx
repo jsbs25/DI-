@@ -1462,15 +1462,109 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         speechFallbackRef.current = rec;
 
         let interimTimer: ReturnType<typeof setTimeout> | null = null;
-        let interimSeq = 0;
+        let utteranceEpoch = 0;
+        let interimInFlight = false;
+        let interimDirty = false;
+        let latestInterimText = '';
+        let latestInterimRoute: ReturnType<typeof resolveAdaptiveTurnDirection> | null = null;
         let lastInterimSent = '';
+        let lastInterimStartedAt = 0;
+        let fallbackLaState = { prevText: '', prevStable: '' };
 
         const clearInterimJob = () => {
-          interimSeq += 1;
+          utteranceEpoch += 1;
+          interimInFlight = false;
+          interimDirty = false;
+          latestInterimText = '';
+          latestInterimRoute = null;
+          lastInterimSent = '';
+          lastInterimStartedAt = 0;
+          fallbackLaState = { prevText: '', prevStable: '' };
           if (interimTimer) {
             clearTimeout(interimTimer);
             interimTimer = null;
           }
+        };
+
+        const launchNextInterimFastCaption = () => {
+          if (!speechFallbackActiveRef.current || interimInFlight || !interimDirty) return;
+          const textSnapshot = latestInterimText.trim();
+          const routeSnapshot = latestInterimRoute;
+          if (!routeSnapshot || textSnapshot.length < 2 || textSnapshot === lastInterimSent) {
+            interimDirty = false;
+            return;
+          }
+
+          interimDirty = false;
+          interimInFlight = true;
+          lastInterimSent = textSnapshot;
+          lastInterimStartedAt = Date.now();
+          const myEpoch = utteranceEpoch;
+          const latest = latestParamsRef.current;
+
+          void sovereignInterpreterFetch<{
+            ok: boolean;
+            translatedText: string;
+            detectedSourceLanguage?: string;
+          }>('/api/interpreter/sovereign/translate', {
+            method: 'POST',
+            body: JSON.stringify({
+              text: textSnapshot,
+              sourceLanguage: routeSnapshot.sourceLanguage,
+              targetLanguage: routeSnapshot.targetLanguage,
+              lane: 'fast_caption',
+              mode: latest.coreMode === 'classroom' ? latest.classroomSubMode : 'realtime',
+              tone: latest.tone,
+              glossary: latest.glossary.slice(0, 24),
+              speakAudio: false,
+            }),
+          })
+            .then((res) => {
+              // NEVER drop response just because more interim words arrived — ONLY drop if utterance finalized!
+              if (!speechFallbackActiveRef.current || myEpoch !== utteranceEpoch) return;
+              if (res?.ok && res.translatedText) {
+                const la = advanceLocalAgreement(
+                  fallbackLaState.prevText,
+                  fallbackLaState.prevStable,
+                  res.translatedText,
+                  false,
+                );
+                fallbackLaState = { prevText: res.translatedText, prevStable: la.stable };
+                setLivePartial((prev) =>
+                  prev && prev.id === 'speech_interim'
+                    ? {
+                        ...prev,
+                        sourceLanguage: res.detectedSourceLanguage || prev.sourceLanguage,
+                        translatedText: la.full,
+                        stablePrefix: la.stable,
+                        draftSuffix: la.draft,
+                        endMs: Date.now(),
+                      }
+                    : prev,
+                );
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              if (myEpoch === utteranceEpoch) {
+                interimInFlight = false;
+              }
+              if (
+                speechFallbackActiveRef.current &&
+                myEpoch === utteranceEpoch &&
+                !interimInFlight &&
+                interimDirty &&
+                latestInterimText.trim() !== lastInterimSent &&
+                !interimTimer
+              ) {
+                const elapsed = Math.max(0, Date.now() - lastInterimStartedAt);
+                const delay = Math.max(30, 240 - elapsed);
+                interimTimer = setTimeout(() => {
+                  interimTimer = null;
+                  launchNextInterimFastCaption();
+                }, delay);
+              }
+            });
         };
 
         rec.onresult = (event: any) => {
@@ -1551,53 +1645,23 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               }));
 
               if (cleanInterim.length >= 2 && cleanInterim !== lastInterimSent) {
-                if (interimTimer) clearTimeout(interimTimer);
-                const mySeq = ++interimSeq;
-                interimTimer = setTimeout(() => {
-                  interimTimer = null;
-                  if (!speechFallbackActiveRef.current || mySeq !== interimSeq) return;
-                  lastInterimSent = cleanInterim;
-                  const latest = latestParamsRef.current;
-                  void sovereignInterpreterFetch<{
-                    ok: boolean;
-                    translatedText: string;
-                    detectedSourceLanguage?: string;
-                  }>('/api/interpreter/sovereign/translate', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                      text: cleanInterim,
-                      sourceLanguage: route.sourceLanguage,
-                      targetLanguage: route.targetLanguage,
-                      lane: 'semantic_speech',
-                      mode: latest.coreMode === 'classroom' ? latest.classroomSubMode : 'realtime',
-                      tone: latest.tone,
-                      glossary: latest.glossary.slice(0, 24),
-                      speakAudio: false,
-                    }),
-                  })
-                    .then((res) => {
-                      if (!speechFallbackActiveRef.current || mySeq !== interimSeq) return;
-                      if (res?.ok && res.translatedText) {
-                        setLivePartial((prev) =>
-                          prev && prev.id === 'speech_interim'
-                            ? {
-                                ...prev,
-                                sourceLanguage: res.detectedSourceLanguage || prev.sourceLanguage,
-                                translatedText: res.translatedText,
-                                endMs: Date.now(),
-                              }
-                            : prev,
-                        );
-                      }
-                    })
-                    .catch(() => {});
-                }, 180);
+                latestInterimText = cleanInterim;
+                latestInterimRoute = route;
+                interimDirty = true;
+                // Leading-edge scheduling: NEVER clear an armed timer or abort an in-flight pass while speaking!
+                if (!interimInFlight && !interimTimer) {
+                  const elapsed = lastInterimStartedAt > 0 ? Math.max(0, Date.now() - lastInterimStartedAt) : 9999;
+                  const delay = lastInterimStartedAt === 0 ? 60 : Math.max(30, 240 - elapsed);
+                  interimTimer = setTimeout(() => {
+                    interimTimer = null;
+                    launchNextInterimFastCaption();
+                  }, delay);
+                }
               }
             }
           }
           if (finalText.trim()) {
             clearInterimJob();
-            lastInterimSent = '';
             setAudioLevel(0.14);
             void translateSpokenUtterance(finalText.trim(), sid);
           }
@@ -1770,8 +1834,14 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 : (keepCur && cur ? cur.translatedText : '');
 
               const tracker = laTrackerRef.current;
-              const prevText = tracker.segId === partial.segmentId ? tracker.prevText : '';
-              const prevStable = tracker.segId === partial.segmentId ? tracker.prevStable : '';
+              const prevText =
+                tracker.segId === partial.segmentId || (replacingSpec && tracker.segId === 'spec_live')
+                  ? tracker.prevText
+                  : '';
+              const prevStable =
+                tracker.segId === partial.segmentId || (replacingSpec && tracker.segId === 'spec_live')
+                  ? tracker.prevStable
+                  : '';
 
               let stablePrefix = keepCur && cur ? cur.stablePrefix : undefined;
               let draftSuffix = keepCur && cur ? cur.draftSuffix : undefined;

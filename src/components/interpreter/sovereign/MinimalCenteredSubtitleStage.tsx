@@ -74,6 +74,9 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
     paragraphs.length,
     paragraphs[paragraphs.length - 1]?.translatedText,
     paragraphs[paragraphs.length - 1]?.sourceText,
+    paragraphs[paragraphs.length - 1]?.draftTranslatedStable,
+    paragraphs[paragraphs.length - 1]?.draftTranslatedTail,
+    paragraphs[paragraphs.length - 1]?.draftSourceTail,
   ]);
 
   const handleCopy = async (para: StitchedParagraph) => {
@@ -203,8 +206,8 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                   )}
                 </div>
 
-                {/* Source Text (High Legibility Contrast) */}
-                {showSource && para.sourceText && (
+                {/* Source Text (High Legibility Contrast — renders BOTH finalized & live streaming draftSourceTail immediately!) */}
+                {showSource && (para.sourceText || para.draftSourceTail) && (
                   <p
                     dir={srcRtl ? 'rtl' : 'ltr'}
                     className={`mx-auto max-w-[780px] whitespace-pre-wrap break-words text-[#44423C] ${
@@ -217,8 +220,13 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                           : 'mb-2.5 text-[15px] sm:text-[16.5px] leading-[1.6]'
                     }`}
                   >
-                    <span>{para.sourceText}</span>
-                    {para.draftSourceTail && <span className="opacity-55">{para.draftSourceTail}</span>}
+                    {para.sourceText && <span>{para.sourceText}</span>}
+                    {para.draftSourceTail && (
+                      <span className={para.sourceText ? 'opacity-65' : 'opacity-85'}>
+                        {para.sourceText ? ' ' : ''}
+                        {para.draftSourceTail}
+                      </span>
+                    )}
                   </p>
                 )}
 
