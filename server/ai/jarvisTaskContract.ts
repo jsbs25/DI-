@@ -33,6 +33,57 @@ function cleanGoal(raw: string): string {
     .slice(0, 800);
 }
 
+export function verifyJarvisTaskCompletion(
+  contract: JarvisTaskContract,
+  observation: {
+    frontmostWindowTitle?: string;
+    chromeActiveTab?: { url?: string; title?: string } | null;
+    playwrightPage?: {
+      url?: string;
+      title?: string;
+      textSnippet?: string;
+      needsLoginOrCaptcha?: boolean;
+    } | null;
+  },
+): { verified: boolean; reason: string } {
+  if (contract.domain !== 'wechat_official_account') {
+    return { verified: true, reason: 'No domain-specific final-state verifier applies.' };
+  }
+
+  const page = observation.playwrightPage;
+  const rawUrl = String(page?.url || observation.chromeActiveTab?.url || '');
+  let officialHost = false;
+  try {
+    const parsed = new URL(rawUrl);
+    officialHost = parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'mp.weixin.qq.com';
+  } catch {
+    officialHost = false;
+  }
+  if (!officialHost) {
+    return { verified: false, reason: '最终页面未能确认位于微信公众号官方后台，不能报告任务完成。' };
+  }
+  if (page?.needsLoginOrCaptcha) {
+    return { verified: false, reason: '页面仍需要本人登录或验证码，任务尚未完成。' };
+  }
+
+  const evidence = [
+    page?.title || '',
+    page?.textSnippet || '',
+    observation.frontmostWindowTitle || '',
+  ].join(' ');
+  if (contract.publishRequested) {
+    if (/(发布成功|发表成功|群发成功|已发表|已群发|群发完成|发布完成|提交成功)/i.test(evidence)) {
+      return { verified: true, reason: '公众号官方页面显示了发布成功状态。' };
+    }
+    return { verified: false, reason: '未发现公众号官方发布成功回执；不能把点击发表按钮当作发布成功。' };
+  }
+
+  if (/(草稿已保存|已保存草稿|保存成功|草稿保存成功|已保存|保存完成)/i.test(evidence)) {
+    return { verified: true, reason: '公众号官方页面显示了草稿保存状态。' };
+  }
+  return { verified: false, reason: '未发现公众号官方草稿保存证据；请核实保存状态后再结束。' };
+}
+
 export function buildJarvisTaskContract(rawGoal: string): JarvisTaskContract {
   const objective = cleanGoal(rawGoal) || String(rawGoal || '').trim().slice(0, 800);
   const publishRequested = !PUBLISH_NEGATION_RE.test(objective) && PUBLISH_RE.test(objective);
