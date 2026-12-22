@@ -898,7 +898,11 @@ export async function handleAIHubStream(
 
     const attachmentBlock = attachmentText ? `\n\n[USER ATTACHED DOCUMENT / CONTEXT]\n${attachmentText}` : '';
 
-    const enableReactTools = plan.enableTools && mode !== 'fast' && !hasCustomKey;
+    // Keep the low-latency fast lane, but do not disable computer tools when the
+    // user explicitly asks Muse to operate their paired Mac.
+    const fastDesktopIntent =
+      /(电脑|Mac|macOS|屏幕|鼠标|键盘|本机|桌面|控机|打开应用|操作电脑|computer|desktop|screen|mouse|keyboard|open app)/i.test(prompt);
+    const enableReactTools = plan.enableTools && !hasCustomKey && (mode !== 'fast' || fastDesktopIntent);
     const baseSystemInstruction = buildConverterSystemInstruction({
       isZh,
       memories: recalledMemories,
