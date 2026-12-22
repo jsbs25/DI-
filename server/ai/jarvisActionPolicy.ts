@@ -242,3 +242,51 @@ export function validateAutonomousActionItem(raw: unknown): AutonomousActionVali
 
   return { ok: true, value: { action, args } };
 }
+
+
+export interface JarvisPendingConfirmation {
+  summary: string;
+  userConfirmed: boolean;
+  at: number;
+}
+
+function stableSerialize(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return `[${value.map(stableSerialize).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${stableSerialize(record[key])}`).join(',')}}`;
+}
+
+export function jarvisConfirmationKey(toolName: string, args: Record<string, unknown>): string {
+  return `${toolName}:${stableSerialize(args || {})}`;
+}
+
+/**
+ * Shared confirmation gate used by both Gemini Live native tool calls and the
+ * Super-Brain fast/LLM paths. A model cannot self-confirm; only the user's next
+ * explicit voice utterance can mark the matching pending item as confirmed.
+ */
+export function authorizeJarvisAction(
+  toolName: string,
+  args: Record<string, unknown>,
+  pending: Map<string, JarvisPendingConfirmation>,
+  now: number = Date.now(),
+): { allowed: true } | { allowed: false; summary: string; reason: string } {
+  for (const [key, entry] of pending) {
+    if (now - entry.at > 3 * 60 * 1000) pending.delete(key);
+  }
+
+  const requirement = getJarvisConfirmationRequirement(toolName, args);
+  if (!requirement.required) return { allowed: true };
+
+  const key = jarvisConfirmationKey(toolName, args);
+  const existing = pending.get(key);
+  if (!existing?.userConfirmed) {
+    const summary = requirement.summary || `执行操作：${toolName}`;
+    pending.set(key, { summary, userConfirmed: false, at: existing?.at ?? now });
+    return { allowed: false, summary, reason: requirement.reason || 'confirmation_required' };
+  }
+
+  pending.delete(key);
+  return { allowed: true };
+}
