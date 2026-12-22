@@ -248,8 +248,8 @@ export async function runServerComputerUseStream(opts: {
       summary: stepSummary,
     });
 
-    // Fail closed: never continue a multi-step workflow after a step has failed,
-    // because subsequent actions would be based on an invalid or unknown screen state.
+    // Fail closed on non-recoverable failures. Only a single whitelisted navigation/readiness
+    // action with a clearly transient error may be replanned; no side-effect action is retried.
     if (!stepOk) {
       if (
         batch.length === 1 &&
