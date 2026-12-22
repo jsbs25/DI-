@@ -20,7 +20,11 @@
  *                       Guarantees 99.9% reliable real tool execution for ANY nuanced,
  *                       colloquial, or multi-step spoken command!
  */
-import { getGeminiClient } from '../geminiClient.ts';
+import { oneAiRouter } from '../oneAi/router.ts';
+import {
+  buildJarvisRouterToolSpecs,
+  parseJarvisRouterToolArguments,
+} from './jarvisModelRouting.ts';
 import { authorizeJarvisAction, type JarvisPendingConfirmation } from './jarvisActionPolicy.ts';
 import { matchJarvisBackgroundTaskIntent } from './jarvisBackgroundTaskIntent.ts';
 import {
@@ -479,12 +483,8 @@ export async function runJarvisSuperBrain(
     };
   }
 
-  // Stage 2: ~300ms Gemini 2.5 Flash Full-Tool Function-Calling Super-Brain
-  const ai = getGeminiClient();
-  if (!ai) {
-    return { executed: false, stage: 'none', toolsCalled: [], summaries: [], dataNotes: [] };
-  }
-
+  // Stage 2: provider-neutral tool planning through ONE AI Router.
+  // userTier='free' is intentional: Jarvis never silently escalates to paid endpoints.
   try {
     const systemInstruction = `You are J.A.R.V.I.S.'s silent, omnipotent action-execution engine inside EARTH ONE.
 Your ONLY job is to decide whether the user's spoken request requires calling one or more real tools, and call them IMMEDIATELY with accurate parameters.
@@ -502,36 +502,51 @@ Rules:
       ctx.pageContextText ? `\nCurrent screen context: ${ctx.pageContextText}` : ''
     }`;
 
-    let response: any = null;
-    for (const brainModel of ['gemini-3.5-flash-lite', 'gemini-3-flash', 'gemini-2.5-flash-lite']) {
-      try {
-        const reqPromise = ai.models.generateContent({
-          model: brainModel,
-          contents: [{ role: 'user', parts: [{ text: clean }] }],
-          config: {
-            systemInstruction,
-            temperature: 0,
-            maxOutputTokens: 160,
-            tools: getJarvisToolDeclarations(),
-          } as any,
-        });
-        reqPromise.catch(() => {});
-
-        response = await Promise.race([
-          reqPromise,
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2800)),
-        ]);
-        if (response) break;
-      } catch {
-        // try next active Gemini model
-      }
+    const toolSpecs = buildJarvisRouterToolSpecs(getJarvisToolDeclarations());
+    if (toolSpecs.length === 0 || !oneAiRouter.hasAnyUsableEngine()) {
+      return {
+        executed: false,
+        stage: 'none',
+        toolsCalled: [],
+        summaries: [],
+        dataNotes: ['ONE AI Router has no usable free tool-calling endpoint.'],
+      };
     }
 
-    const functionCalls: Array<{ name?: string; args?: Record<string, unknown> }> = Array.isArray(
-      response?.functionCalls,
-    )
-      ? response.functionCalls
-      : [];
+    const routed = await oneAiRouter.executeUnifiedTurn({
+      requestId: `jarvis_tool_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      userId: ctx.authUserId || null,
+      subjectKey: `jarvis:${ctx.authUserId || ctx.subjectKey || 'guest'}`,
+      userTier: 'free',
+      prompt: clean,
+      messages: [
+        { role: 'system', content: systemInstruction },
+        { role: 'user', content: clean },
+      ],
+      mode: 'agent',
+      explicitPrivacyMode: ctx.pageContextText ? 'no_training' : undefined,
+      tools: toolSpecs,
+      temperature: 0,
+      maxTokens: 1024,
+      reasoningEffort: 'none',
+      stream: false,
+      preferFastest: true,
+    });
+
+    if (!routed.success) {
+      return {
+        executed: false,
+        stage: 'none',
+        toolsCalled: [],
+        summaries: [],
+        dataNotes: ['ONE AI Router could not complete a free tool-planning turn.'],
+      };
+    }
+
+    const functionCalls = routed.toolCalls.slice(0, 3).map((call) => ({
+      name: call.name,
+      args: parseJarvisRouterToolArguments(call.argumentsJson),
+    }));
 
     if (functionCalls.length === 0) {
       return { executed: false, stage: 'none', toolsCalled: [], summaries: [], dataNotes: [] };
