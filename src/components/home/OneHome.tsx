@@ -18,11 +18,14 @@ import {
   Loader2,
   MapPin,
   MessageCircle,
+  Monitor,
   RefreshCw,
   Search,
+  Square,
   Sun,
   Volume2,
   Wind,
+  X,
 } from 'lucide-react';
 import type {
   Conversation,
@@ -36,6 +39,7 @@ import type {
 import type { UnifiedSearchResultItem } from '../../core/unifiedCore.ts';
 import { apiUrl } from '../../apiBase.ts';
 import { atelierInkBus } from '../atelier/atelierInkBus.ts';
+import { isComputerControlCommand, runAutonomousDesktopTask } from '../../services/jarvis/localDesktopBridge.ts';
 
 const HOME_PROVERBS: { ar: string; zh: string; en: string }[] = [
   { ar: 'الْحِكْمَةُ تَنْبُعُ مِنْ تَأَمُّلِ الْكَلِمَاتِ', zh: '智慧源于对文字的深思。', en: 'Wisdom flows from the contemplation of words.' },
@@ -171,6 +175,13 @@ export const OneHome: React.FC<Props> = ({
   const [commandFocused, setCommandFocused] = useState(false);
   const [searchResults, setSearchResults] = useState<UnifiedSearchResultItem[]>([]);
   const [searching, setSearching] = useState(false);
+  const [computerRun, setComputerRun] = useState<{
+    running: boolean;
+    ok?: boolean;
+    goal: string;
+    status: string;
+  } | null>(null);
+  const computerAbortRef = useRef<AbortController | null>(null);
   const [isMobileWidth, setIsMobileWidth] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 640 : false,
   );
@@ -427,6 +438,39 @@ export const OneHome: React.FC<Props> = ({
         }
       }
 
+      // Operator-Class One-Sentence Direct Computer Control right from the Homepage Bar!
+      if (isComputerControlCommand(trimmed)) {
+        computerAbortRef.current?.abort();
+        const ac = new AbortController();
+        computerAbortRef.current = ac;
+        setCommandInput('');
+        setCommandFocused(false);
+        setComputerRun({
+          running: true,
+          goal: trimmed,
+          status: isEn ? 'Connecting to Mac engine…' : '正在本机极速执行…',
+        });
+        void runAutonomousDesktopTask(
+          trimmed,
+          (progressText) => {
+            setComputerRun((prev) => (prev ? { ...prev, status: progressText } : prev));
+          },
+          undefined,
+          ac.signal,
+        ).then((res) => {
+          setComputerRun({
+            running: false,
+            ok: res.ok,
+            goal: trimmed,
+            status: res.summary,
+          });
+          if (res.importedBookId && onOpenBook) {
+            onOpenBook(res.importedBookId);
+          }
+        });
+        return;
+      }
+
       try {
         window.sessionStorage.setItem('one_ai_pending_prompt', trimmed);
       } catch {}
@@ -435,7 +479,7 @@ export const OneHome: React.FC<Props> = ({
       setCommandFocused(false);
       onSelectTab('aihub');
     },
-    [currentUser, onSelectTab],
+    [currentUser, isEn, onOpenBook, onSelectTab],
   );
 
   // Wire Home swimming Sumi-e ink fish morphed dock callbacks
@@ -651,6 +695,42 @@ export const OneHome: React.FC<Props> = ({
             </button>
           </form>
 
+          {computerRun && (
+            <div className="mt-2.5 flex items-center justify-between gap-2.5 rounded-[9px] border border-[var(--hairline-strong)] bg-[#FAF9F5]/95 px-3.5 py-2.5 text-[12.5px] shadow-[0_2px_10px_rgba(20,20,19,0.04)]">
+              <div className="flex min-w-0 items-center gap-2">
+                {computerRun.running ? (
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--ink-primary)]" />
+                ) : (
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      computerRun.ok ? 'bg-emerald-600' : 'bg-[var(--accent-vermilion)]'
+                    }`}
+                  />
+                )}
+                <span className="truncate text-[var(--ink-primary)]">{computerRun.status}</span>
+              </div>
+              {computerRun.running ? (
+                <button
+                  type="button"
+                  onClick={() => computerAbortRef.current?.abort()}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-[var(--hairline-strong)] px-2 py-0.5 text-[11px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  <Square className="h-2.5 w-2.5 fill-current" />
+                  <span>{isEn ? 'Stop' : '停止'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setComputerRun(null)}
+                  aria-label={isEn ? 'Dismiss' : '关闭'}
+                  className="shrink-0 rounded-[5px] p-1 text-[var(--ink-archive)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
           {commandFocused && commandInput.trim() && (
             <div className="absolute inset-x-0 top-[56px] z-40 rounded-[10px] border border-[var(--hairline-strong)] bg-[#FAF9F5] p-1.5 shadow-[0_14px_36px_rgba(20,20,19,0.1)] space-y-1">
               <button
@@ -659,9 +739,19 @@ export const OneHome: React.FC<Props> = ({
                 className="flex w-full items-center justify-between gap-2 rounded-[7px] px-3 py-2.5 text-left text-[13px] text-[var(--ink-primary)] bg-[#141413]/[0.045] hover:bg-[#141413]/[0.08] transition cursor-pointer"
               >
                 <span className="flex items-center gap-2 min-w-0 font-medium">
-                  <Cpu className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
+                  {isComputerControlCommand(commandInput) ? (
+                    <Monitor className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
+                  ) : (
+                    <Cpu className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
+                  )}
                   <span className="truncate">
-                    {isEn ? `Ask ONE: "${commandInput.trim()}"` : `发送给 ONE：「${commandInput.trim()}」`}
+                    {isComputerControlCommand(commandInput)
+                      ? isEn
+                        ? `Control Mac directly: "${commandInput.trim()}"`
+                        : `一句话直接操控电脑：「${commandInput.trim()}」`
+                      : isEn
+                        ? `Ask ONE: "${commandInput.trim()}"`
+                        : `发送给 ONE：「${commandInput.trim()}」`}
                   </span>
                 </span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />

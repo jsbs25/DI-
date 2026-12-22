@@ -76,6 +76,7 @@ import {
   synthesizeGentleSpeechAudio,
 } from './server/ai/neuralGentleTts.ts';
 import { planNextAutonomousStep } from './server/ai/jarvisAutonomousPlanner.ts';
+import { runServerComputerUseStream } from './server/ai/jarvisComputerUseEngine.ts';
 import {
   attachJarvisDesktopRelayWs,
   deriveUserBridgeToken,
@@ -9311,6 +9312,46 @@ app.post('/api/jarvis/desktop/exec', async (req, res) => {
     });
   }
   return res.json(result);
+});
+
+// Streaming Server-Side Sovereign Computer-Use Engine (Operator-class SSE: 1-hop fast-path + multi-action batching!)
+app.post('/api/jarvis/computer-use/stream', async (req, res) => {
+  const authUser = getAuthUser(req);
+  const headerToken = typeof req.headers['x-jarvis-bridge-token'] === 'string' ? req.headers['x-jarvis-bridge-token'] : '';
+  const bodyToken = typeof req.body?.bridgeToken === 'string' ? req.body.bridgeToken : '';
+  const userToken = authUser?.id ? deriveUserBridgeToken(authUser.id) : '';
+  const goal = String(req.body?.goal || '').trim().slice(0, 800);
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const ac = new AbortController();
+  req.on('close', () => ac.abort());
+
+  const sendEv = (ev: Record<string, unknown>) => {
+    if (res.writableEnded) return;
+    try {
+      res.write(`data: ${JSON.stringify(ev)}\n\n`);
+    } catch {}
+  };
+
+  try {
+    await runServerComputerUseStream({
+      goal,
+      candidateTokens: [headerToken, bodyToken, userToken],
+      onEvent: (ev) => sendEv(ev as unknown as Record<string, unknown>),
+      signal: ac.signal,
+    });
+  } catch (err: any) {
+    sendEv({ type: 'done', ok: false, summary: `执行引擎异常：${String(err?.message || err).slice(0, 120)}` });
+  } finally {
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
 });
 
 // Multimodal multi-step autonomous desktop & real-browser step planner for J.A.R.V.I.S.

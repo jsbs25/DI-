@@ -32,6 +32,7 @@ const DOCS_OUTPUT_DIR = path.join(DOWNLOADS_DIR, 'ONE-Jarvis-Docs');
 const CHROME_PROFILE_DIR = path.join(HOME_DIR, '.one-jarvis', 'chrome-profile');
 const BRIDGE_TOKEN_PATH = path.join(HOME_DIR, '.one-jarvis', 'bridge-token.txt');
 const MAC_MOUSE_BIN = path.join(HOME_DIR, '.one-jarvis', 'mac-mouse');
+const MAC_CONTROL_BIN = path.join(HOME_DIR, '.one-jarvis', 'mac-control-v4');
 const UI_HTML_PATH = path.join(__dirname, 'ui.html');
 
 fs.mkdirSync(BOOKS_DOWNLOAD_DIR, { recursive: true });
@@ -458,8 +459,10 @@ async function handleCheckAppInstalled(args) {
 
 async function handleObserveComputer(args = {}) {
   const includeScreenshot = args.includeScreenshot !== false;
-  const [macCtx, pageSnap, screen] = await Promise.all([
+  const includeAx = args.includeAx !== false;
+  const [macCtx, axElements, pageSnap, screen] = await Promise.all([
     getMacFrontmostContext(),
+    includeAx ? getMacAxTree() : Promise.resolve([]),
     activePlaywrightPage && !activePlaywrightPage.isClosed() ? collectPageSnapshot(activePlaywrightPage) : Promise.resolve(null),
     includeScreenshot ? captureCompressedScreenJpeg(Number(args.maxWidth) || 720) : Promise.resolve(null),
   ]);
@@ -472,6 +475,7 @@ async function handleObserveComputer(args = {}) {
     frontmostApp: macCtx.frontmostApp,
     frontmostWindowTitle: macCtx.frontmostWindowTitle,
     chromeActiveTab: macCtx.chromeActiveTab,
+    axElements: Array.isArray(axElements) ? axElements : [],
     playwrightPage: pageSnap,
     screenshotBase64: screen?.imageBase64 || null,
     screenshotSizeBytes: screen?.sizeBytes || 0,
@@ -1003,53 +1007,192 @@ async function handleSystemDiagnostics(args) {
 }
 
 // ---------- Action 4: Native macOS System Control ----------
-// ---------- Action 5b: Universal macOS GUI Control (Mouse / Keyboard / Hotkey / AppleScript / Safe Shell) ----------
-let macMouseReady = false;
-async function ensureMacMouseHelper() {
+// ---------- Action 5b: Native Compiled Swift macOS Computer-Use Engine v4.0 (15ms CGEvent + AXUIElement!) ----------
+let macControlReady = false;
+let macControlPromise = null;
+
+async function ensureMacControlHelper() {
   if (process.platform !== 'darwin') return false;
-  if (macMouseReady && fs.existsSync(MAC_MOUSE_BIN)) return true;
-  if (fs.existsSync(MAC_MOUSE_BIN)) {
-    macMouseReady = true;
+  if (macControlReady && fs.existsSync(MAC_CONTROL_BIN)) return true;
+  if (fs.existsSync(MAC_CONTROL_BIN)) {
+    macControlReady = true;
     return true;
   }
-  const swiftSrc = `import CoreGraphics
+  if (macControlPromise) return macControlPromise;
+  macControlPromise = (async () => {
+    const swiftSrc = `import AppKit
+import ApplicationServices
+import CoreGraphics
 import Foundation
+
 let args = CommandLine.arguments
-guard args.count >= 4, let xPct = Double(args[2]), let yPct = Double(args[3]) else { exit(1) }
-let mode = args[1]
+guard args.count >= 2 else { exit(1) }
+let cmd = args[1]
 let bounds = CGDisplayBounds(CGMainDisplayID())
-let pt = CGPoint(x: bounds.origin.x + bounds.size.width * (xPct / 100.0), y: bounds.origin.y + bounds.size.height * (yPct / 100.0))
-CGWarpMouseCursorPosition(pt)
-usleep(35000)
-let isRight = (mode == "right")
-let btn: CGMouseButton = isRight ? .right : .left
-let downType: CGEventType = isRight ? .rightMouseDown : .leftMouseDown
-let upType: CGEventType = isRight ? .rightMouseUp : .leftMouseUp
-let clicks = (mode == "double") ? 2 : 1
-for i in 1...clicks {
-  if let d = CGEvent(mouseEventSource: nil, mouseType: downType, mouseCursorPosition: pt, mouseButton: btn),
-     let u = CGEvent(mouseEventSource: nil, mouseType: upType, mouseCursorPosition: pt, mouseButton: btn) {
-    d.setIntegerValueField(.mouseEventClickState, value: Int64(i))
-    u.setIntegerValueField(.mouseEventClickState, value: Int64(i))
-    d.post(tap: .cghidEventTap)
-    usleep(25000)
-    u.post(tap: .cghidEventTap)
-    if i < clicks { usleep(45000) }
+
+func postClick(mode: String, xPct: Double, yPct: Double) {
+  let pt = CGPoint(x: bounds.origin.x + bounds.size.width * (xPct / 100.0), y: bounds.origin.y + bounds.size.height * (yPct / 100.0))
+  CGWarpMouseCursorPosition(pt)
+  usleep(22000)
+  let isRight = (mode == "right")
+  let btn: CGMouseButton = isRight ? .right : .left
+  let downType: CGEventType = isRight ? .rightMouseDown : .leftMouseDown
+  let upType: CGEventType = isRight ? .rightMouseUp : .leftMouseUp
+  let clicks = (mode == "double") ? 2 : 1
+  for i in 1...clicks {
+    if let d = CGEvent(mouseEventSource: nil, mouseType: downType, mouseCursorPosition: pt, mouseButton: btn),
+       let u = CGEvent(mouseEventSource: nil, mouseType: upType, mouseCursorPosition: pt, mouseButton: btn) {
+      d.setIntegerValueField(.mouseEventClickState, value: Int64(i))
+      u.setIntegerValueField(.mouseEventClickState, value: Int64(i))
+      d.post(tap: .cghidEventTap)
+      usleep(18000)
+      u.post(tap: .cghidEventTap)
+      if i < clicks { usleep(35000) }
+    }
   }
 }
+
+func postScroll(xPct: Double, yPct: Double, dy: Int32) {
+  let pt = CGPoint(x: bounds.origin.x + bounds.size.width * (xPct / 100.0), y: bounds.origin.y + bounds.size.height * (yPct / 100.0))
+  CGWarpMouseCursorPosition(pt)
+  usleep(15000)
+  if let ev = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0) {
+    ev.post(tap: .cghidEventTap)
+  }
+}
+
+func postHotkey(code: CGKeyCode, mask: Int) {
+  var flags: CGEventFlags = []
+  if (mask & 1) != 0 { flags.insert(.maskCommand) }
+  if (mask & 2) != 0 { flags.insert(.maskShift) }
+  if (mask & 4) != 0 { flags.insert(.maskAlternate) }
+  if (mask & 8) != 0 { flags.insert(.maskControl) }
+  if let d = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+     let u = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) {
+    d.flags = flags
+    u.flags = flags
+    d.post(tap: .cghidEventTap)
+    usleep(18000)
+    u.post(tap: .cghidEventTap)
+  }
+}
+
+func axAttr(_ el: AXUIElement, _ attr: String) -> AnyObject? {
+  var out: AnyObject?
+  if AXUIElementCopyAttributeValue(el, attr as CFString, &out) == .success { return out }
+  return nil
+}
+
+func axString(_ el: AXUIElement, _ attr: String) -> String {
+  if let v = axAttr(el, attr) as? String { return v.trimmingCharacters(in: .whitespacesAndNewlines) }
+  return ""
+}
+
+func axFrame(_ el: AXUIElement) -> CGRect? {
+  var posVal: AnyObject?
+  var sizeVal: AnyObject?
+  guard AXUIElementCopyAttributeValue(el, kAXPositionAttribute as CFString, &posVal) == .success,
+        AXUIElementCopyAttributeValue(el, kAXSizeAttribute as CFString, &sizeVal) == .success else { return nil }
+  var pt = CGPoint.zero
+  var sz = CGSize.zero
+  if AXValueGetValue(posVal as! AXValue, .cgPoint, &pt) && AXValueGetValue(sizeVal as! AXValue, .cgSize, &sz) {
+    return CGRect(origin: pt, size: sz)
+  }
+  return nil
+}
+
+func dumpAxTree() {
+  guard let app = NSWorkspace.shared.frontmostApplication else { print("[]"); return }
+  let axApp = AXUIElementCreateApplication(app.processIdentifier)
+  guard let win = axAttr(axApp, kAXFocusedWindowAttribute as String) ?? axAttr(axApp, kAXMainWindowAttribute as String) else {
+    print("[]"); return
+  }
+  let interesting: Set<String> = [
+    "AXButton", "AXTextField", "AXTextArea", "AXSearchField", "AXLink",
+    "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTabButton"
+  ]
+  var results: [[String: Any]] = []
+  var visited = 0
+  func walk(_ el: AXUIElement, depth: Int) {
+    if results.count >= 40 || visited >= 320 || depth > 6 { return }
+    visited += 1
+    let role = axString(el, kAXRoleAttribute as String)
+    if interesting.contains(role), let rect = axFrame(el), rect.width >= 8, rect.height >= 8,
+       rect.midX >= bounds.origin.x, rect.midX <= bounds.origin.x + bounds.size.width,
+       rect.midY >= bounds.origin.y, rect.midY <= bounds.origin.y + bounds.size.height {
+      let title = axString(el, kAXTitleAttribute as String)
+      let desc = axString(el, kAXDescriptionAttribute as String)
+      let val = (role.contains("Text") || role.contains("Search")) ? String(axString(el, kAXValueAttribute as String).prefix(40)) : ""
+      let label = !title.isEmpty ? title : (!desc.isEmpty ? desc : val)
+      if !label.isEmpty || role.contains("Text") || role.contains("Search") {
+        let xPct = round(((rect.midX - bounds.origin.x) / bounds.size.width) * 1000.0) / 10.0
+        let yPct = round(((rect.midY - bounds.origin.y) / bounds.size.height) * 1000.0) / 10.0
+        results.append([
+          "role": role.replacingOccurrences(of: "AX", with: ""),
+          "label": String(label.prefix(48)),
+          "xPct": xPct,
+          "yPct": yPct
+        ])
+      }
+    }
+    if let kids = axAttr(el, kAXChildrenAttribute as String) as? [AXUIElement] {
+      for k in kids.prefix(45) {
+        walk(k, depth: depth + 1)
+        if results.count >= 40 || visited >= 320 { break }
+      }
+    }
+  }
+  walk(win as! AXUIElement, depth: 0)
+  if let data = try? JSONSerialization.data(withJSONObject: results), let str = String(data: data, encoding: .utf8) {
+    print(str)
+  } else {
+    print("[]")
+  }
+}
+
+if cmd == "click" && args.count >= 5 {
+  postClick(mode: args[2], xPct: Double(args[3]) ?? 50, yPct: Double(args[4]) ?? 50)
+} else if cmd == "scroll" && args.count >= 5 {
+  postScroll(xPct: Double(args[2]) ?? 50, yPct: Double(args[3]) ?? 50, dy: Int32(args[4]) ?? -360)
+} else if cmd == "hotkey" && args.count >= 4 {
+  postHotkey(code: CGKeyCode(Int(args[2]) ?? 36), mask: Int(args[3]) ?? 0)
+} else if cmd == "ax_tree" {
+  dumpAxTree()
+} else {
+  exit(1)
+}
 `;
-  const tmpSwift = path.join(os.tmpdir(), `jarvis_mouse_${Date.now()}.swift`);
-  try {
-    fs.writeFileSync(tmpSwift, swiftSrc, 'utf8');
-    await execFileAsync('/usr/bin/swiftc', ['-O', tmpSwift, '-o', MAC_MOUSE_BIN], { timeout: 25_000 });
-    macMouseReady = true;
-    return true;
-  } catch {
-    return false;
-  } finally {
+    const tmpSwift = path.join(os.tmpdir(), `jarvis_mac_ctrl_${Date.now()}.swift`);
     try {
-      fs.unlinkSync(tmpSwift);
-    } catch {}
+      fs.writeFileSync(tmpSwift, swiftSrc, 'utf8');
+      await execFileAsync('/usr/bin/swiftc', ['-O', '-framework', 'AppKit', '-framework', 'ApplicationServices', tmpSwift, '-o', MAC_CONTROL_BIN], {
+        timeout: 30_000,
+      });
+      macControlReady = true;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      try {
+        fs.unlinkSync(tmpSwift);
+      } catch {}
+    }
+  })();
+  const res = await macControlPromise;
+  macControlPromise = null;
+  return res;
+}
+
+async function getMacAxTree() {
+  if (process.platform !== 'darwin') return [];
+  const ok = await ensureMacControlHelper();
+  if (!ok) return [];
+  try {
+    const { stdout } = await execFileAsync(MAC_CONTROL_BIN, ['ax_tree'], { timeout: 1500 });
+    const parsed = JSON.parse(stdout.trim() || '[]');
+    return Array.isArray(parsed) ? parsed.slice(0, 40) : [];
+  } catch {
+    return [];
   }
 }
 
@@ -1060,23 +1203,39 @@ async function handleMacClick(args) {
   const clampedX = Math.max(0.5, Math.min(99.5, xPct));
   const clampedY = Math.max(0.5, Math.min(99.5, yPct));
   const mode = args.rightClick ? 'right' : args.doubleClick ? 'double' : 'left';
-  const ok = await ensureMacMouseHelper();
-  if (!ok) return { ok: false, error: '本机鼠标控制模块初始化失败' };
+  const ok = await ensureMacControlHelper();
+  if (!ok) return { ok: false, error: '本机原生操控引擎初始化失败' };
   try {
-    await execFileAsync(MAC_MOUSE_BIN, [mode, String(clampedX), String(clampedY)], { timeout: 5000 });
-    await new Promise((r) => setTimeout(r, 350));
+    await execFileAsync(MAC_CONTROL_BIN, ['click', mode, String(clampedX), String(clampedY)], { timeout: 3000 });
+    await new Promise((r) => setTimeout(r, 120));
     return {
       ok: true,
       xPct: clampedX,
       yPct: clampedY,
       mode,
-      summary: `已点击屏幕位置 (${clampedX.toFixed(1)}%, ${clampedY.toFixed(1)}%)`,
+      summary: `已点击 (${clampedX.toFixed(1)}%, ${clampedY.toFixed(1)}%)`,
     };
   } catch (err) {
     return {
       ok: false,
-      error: `点击失败（请确认 macOS「系统设置 → 隐私与安全性 → 辅助功能」已开启）：${String(err?.message || err).slice(0, 120)}`,
+      error: `点击失败（请确认 macOS 辅助功能已开启）：${String(err?.message || err).slice(0, 120)}`,
     };
+  }
+}
+
+async function handleMacScroll(args) {
+  const xPct = Math.max(5, Math.min(95, Number(args.xPct ?? args.x ?? 50)));
+  const yPct = Math.max(5, Math.min(95, Number(args.yPct ?? args.y ?? 50)));
+  const dir = String(args.direction || 'down').toLowerCase();
+  const amount = Math.min(1200, Math.max(80, Number(args.amount) || 420));
+  const dy = dir === 'up' ? amount : -amount;
+  const ok = await ensureMacControlHelper();
+  if (!ok) return { ok: false, error: '本机原生滚动引擎初始化失败' };
+  try {
+    await execFileAsync(MAC_CONTROL_BIN, ['scroll', String(xPct), String(yPct), String(dy)], { timeout: 3000 });
+    return { ok: true, summary: `已向${dir === 'up' ? '上' : '下'}滚动屏幕` };
+  } catch (err) {
+    return { ok: false, error: `滚动失败：${String(err?.message || err).slice(0, 120)}` };
   }
 }
 
@@ -1092,18 +1251,27 @@ async function handleMacType(args) {
       p.on('error', reject);
       p.stdin.end(text);
     });
-    // Use hardware key code 9 (V) with command down so pasting works reliably under Chinese Pinyin IME!
+    // Native Swift 15ms CGEvent paste (100% immune to Chinese Pinyin IME & 20x faster than osascript!)
+    const swiftOk = await ensureMacControlHelper();
+    if (swiftOk) {
+      await execFileAsync(MAC_CONTROL_BIN, ['hotkey', '9', '1'], { timeout: 2000 });
+      if (pressEnter) {
+        await new Promise((r) => setTimeout(r, 80));
+        await execFileAsync(MAC_CONTROL_BIN, ['hotkey', '36', '0'], { timeout: 2000 });
+      }
+      return { ok: true, summary: `已输入：${text.slice(0, 32)}${text.length > 32 ? '…' : ''}` };
+    }
     const steps = [
       '-e',
       'tell application "System Events"',
       '-e',
       '  key code 9 using command down',
-      ...(pressEnter ? ['-e', '  delay 0.2', '-e', '  key code 36'] : []),
+      ...(pressEnter ? ['-e', '  delay 0.12', '-e', '  key code 36'] : []),
       '-e',
       'end tell',
     ];
     await execFileAsync('osascript', steps, { timeout: 5000 });
-    return { ok: true, summary: `已在当前应用输入：${text.slice(0, 32)}${text.length > 32 ? '…' : ''}` };
+    return { ok: true, summary: `已输入：${text.slice(0, 32)}${text.length > 32 ? '…' : ''}` };
   } catch (err) {
     return {
       ok: false,
@@ -1170,11 +1338,34 @@ async function handleMacHotkey(args) {
   if (process.platform !== 'darwin') return { ok: false, error: '仅适配 macOS' };
   const parts = raw.split('+').map((s) => s.trim()).filter(Boolean);
   const key = parts[parts.length - 1];
+  let modMask = 0;
   const mods = [];
-  if (parts.includes('cmd') || parts.includes('command') || parts.includes('meta')) mods.push('command down');
-  if (parts.includes('shift')) mods.push('shift down');
-  if (parts.includes('alt') || parts.includes('option')) mods.push('option down');
-  if (parts.includes('ctrl') || parts.includes('control')) mods.push('control down');
+  if (parts.includes('cmd') || parts.includes('command') || parts.includes('meta')) {
+    modMask |= 1;
+    mods.push('command down');
+  }
+  if (parts.includes('shift')) {
+    modMask |= 2;
+    mods.push('shift down');
+  }
+  if (parts.includes('alt') || parts.includes('option')) {
+    modMask |= 4;
+    mods.push('option down');
+  }
+  if (parts.includes('ctrl') || parts.includes('control')) {
+    modMask |= 8;
+    mods.push('control down');
+  }
+
+  // Fast 15ms native Swift CGEvent hotkey when key code is known!
+  if (KEY_CODE_MAP[key] != null && (await ensureMacControlHelper())) {
+    try {
+      await execFileAsync(MAC_CONTROL_BIN, ['hotkey', String(KEY_CODE_MAP[key]), String(modMask)], { timeout: 2000 });
+      await new Promise((r) => setTimeout(r, 90));
+      return { ok: true, summary: `已按下快捷键 ${raw}` };
+    } catch {}
+  }
+
   const modClause = mods.length > 0 ? ` using {${mods.join(', ')}}` : '';
   const line =
     KEY_CODE_MAP[key] != null
@@ -1182,11 +1373,48 @@ async function handleMacHotkey(args) {
       : `keystroke "${key.replace(/"/g, '\\"').slice(0, 1)}"${modClause}`;
   try {
     await execFileAsync('osascript', ['-e', `tell application "System Events" to ${line}`], { timeout: 5000 });
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 120));
     return { ok: true, summary: `已按下快捷键 ${raw}` };
   } catch (err) {
     return { ok: false, error: `快捷键执行失败（需开启辅助功能权限）：${String(err?.message || err).slice(0, 120)}` };
   }
+}
+
+// Local atomic multi-action batch executor (0ms network latency between chained steps!)
+async function handleBatchActions(args) {
+  const list = Array.isArray(args.actions) ? args.actions.slice(0, 6) : [];
+  if (list.length === 0) return { ok: false, error: '批量动作列表为空' };
+  const results = [];
+  let lastImported = null;
+  for (const step of list) {
+    const act = String(step?.action || '').trim();
+    const actArgs = step?.args && typeof step.args === 'object' ? step.args : {};
+    if (!act) continue;
+    if (act === 'wait') {
+      const ms = Math.min(3000, Math.max(50, Number(actArgs.ms) || 250));
+      await new Promise((r) => setTimeout(r, ms));
+      results.push({ action: 'wait', ok: true, summary: `等待 ${ms}ms` });
+      continue;
+    }
+    const res = await executeLocalAction(act, actArgs);
+    results.push({ action: act, ok: Boolean(res?.ok), summary: String(res?.summary || res?.error || act), sent: res?.sent });
+    if (res?.fileBase64 && res?.filename) lastImported = res;
+    if (!res?.ok) {
+      return {
+        ok: false,
+        sent: res?.sent,
+        results,
+        error: String(res?.error || `执行 ${act} 失败`),
+      };
+    }
+  }
+  const summaries = results.filter((r) => r.action !== 'wait').map((r) => r.summary);
+  return {
+    ok: true,
+    results,
+    ...(lastImported ? { fileBase64: lastImported.fileBase64, filename: lastImported.filename, title: lastImported.title, author: lastImported.author, language: lastImported.language, mimeType: lastImported.mimeType, localPath: lastImported.localPath } : {}),
+    summary: summaries[summaries.length - 1] || '已完成连续操作',
+  };
 }
 
 async function handleMacAppleScript(args) {
@@ -2128,10 +2356,14 @@ async function executeLocalAction(action, args = {}) {
       return handleBrowserKeyOrScroll(action, args);
     case 'mac_click':
       return handleMacClick(args);
+    case 'mac_scroll':
+      return handleMacScroll(args);
     case 'mac_type':
       return handleMacType(args);
     case 'mac_hotkey':
       return handleMacHotkey(args);
+    case 'batch_actions':
+      return handleBatchActions(args);
     case 'mac_applescript':
       return handleMacAppleScript(args);
     case 'mac_shell':
@@ -2184,7 +2416,7 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       name: 'J.A.R.V.I.S. Desktop',
-      version: '3.4.0',
+      version: '4.0.0',
       platform: process.platform,
       realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
       downloadsDir: BOOKS_DOWNLOAD_DIR,
@@ -2202,10 +2434,13 @@ const server = http.createServer(async (req, res) => {
         'browser_press_key',
         'browser_scroll',
         'mac_click',
+        'mac_scroll',
         'mac_type',
         'mac_hotkey',
         'mac_applescript',
         'mac_shell',
+        'batch_actions',
+        'ax_tree',
         'send_wechat_message',
         'create_pdf',
         'cleanup_background_apps',
@@ -2255,7 +2490,7 @@ async function startOutboundRelay() {
         ws.send(
           JSON.stringify({
             type: 'hello',
-            version: '3.4.0',
+            version: '4.0.0',
             platform: process.platform,
             realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
             downloadsDir: BOOKS_DOWNLOAD_DIR,
@@ -2333,7 +2568,8 @@ async function startOutboundRelay() {
 }
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[J.A.R.V.I.S. Desktop v3.4] Sovereign local bridge online at http://127.0.0.1:${PORT}`);
-  console.log(`[J.A.R.V.I.S. Desktop v3.4] Pair URL: ${SITE_ORIGIN}/?jarvis_pair=${BRIDGE_TOKEN}`);
+  console.log(`[J.A.R.V.I.S. Desktop v4.0] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
+  console.log(`[J.A.R.V.I.S. Desktop v4.0] Pair URL: ${SITE_ORIGIN}/?jarvis_pair=${BRIDGE_TOKEN}`);
+  void ensureMacControlHelper();
   void startOutboundRelay();
 });

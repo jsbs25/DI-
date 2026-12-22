@@ -233,108 +233,116 @@ export async function executeDesktopBridgeAction(
   }
 }
 
+/**
+ * Detects whether a single typed or spoken sentence intends to operate the user's Mac computer
+ * (WeChat messaging, native Mac apps, Chrome search, music apps, PDF compilation, cache/system checks,
+ * background cleanup, screen inspection, local files, or multi-step desktop workflows).
+ */
+export function isComputerControlCommand(raw: string): boolean {
+  const s = String(raw || '').trim();
+  if (s.length < 2) return false;
+  // Never hijack pure website module navigation
+  if (/^(?:帮我|我要|打开|进入|去)?(?:ai\s*中心|实时翻译|同声传译|语言中心|图书馆|数字图书馆|个人日程|待办|通讯中心)[。！？\s]*$/i.test(s)) {
+    return false;
+  }
+  return (
+    /(?:微信|wechat).*(?:发|告诉|打开|消息|信息|公众号)|(?:给|向|对).{1,12}发(?:一?[条个份])?(?:微信|消息|信息)/i.test(s) ||
+    /(?:谷歌浏览器|chrome|真浏览器|百度|必应|b站|bilibili|youtube|油管|小红书|知乎|微博).*(?:搜|查|找|打开|看|播|写|发|排版)/i.test(s) ||
+    /(?:网易云|qq音乐|酷狗|spotify).*(?:听|放|播|搜|打开)/i.test(s) ||
+    /(?:清理后台|关闭后台|退出闲置|关掉后台)/i.test(s) ||
+    /(?:电脑|系统|本机|mac).*(?:缓存|内存|硬盘|磁盘|电量|电池|音量|静音|深色|浅色|截屏|屏幕|文件|下载)/i.test(s) ||
+    /(?:检查|查|看|清理).*(?:电脑缓存|缓存情况|磁盘空间|内存占用|cpu)/i.test(s) ||
+    /(?:看.*屏幕|我现在在哪个页面|当前在哪个应用)/i.test(s) ||
+    /(?:整理成|生成|做成)\s*pdf/i.test(s) ||
+    /(?:帮我|给我|在电脑上|请)?(?:打开|启动)(?:一下|那个|我的)?\s*(?:照片|相册|图库|photos|预览|preview|微信|wechat|备忘录|notes|访达|finder|终端|terminal|音乐|music|日历|calendar|提醒事项|reminders|系统设置|邮件|mail|信息|短信|facetime|地图|计算器|活动监视器|钉钉|飞书|腾讯会议|剪映|网易云音乐|qq音乐|qq|safari|谷歌浏览器|chrome|vscode|cursor|xcode|notion|obsidian|slack|discord|word|excel|ppt|wps|pages|numbers|keynote|spotify|telegram|whatsapp)/i.test(s)
+  );
+}
+
+/**
+ * Operator-Class Streaming Server-Side Computer-Use Runner (`POST /api/jarvis/computer-use/stream` SSE).
+ * Eliminates browser↔server screenshot bouncing and executes multi-action batches natively on Mac!
+ */
 export async function runAutonomousDesktopTask(
   goal: string,
   onProgress?: (msg: string) => void,
   onVisionFrame?: (b64Jpeg: string) => void,
+  signal?: AbortSignal,
 ): Promise<DesktopBridgeExecResult> {
-  const MAX_STEPS = 8;
-  const history: Array<{ step: number; action: string; args?: Record<string, unknown>; ok: boolean; summary: string }> = [];
   let importedBookId: string | undefined;
   let importedBookTitle: string | undefined;
 
-  for (let step = 1; step <= MAX_STEPS; step++) {
-    onProgress?.(`贾维斯自主执行中（第 ${step} 步）：正在观察屏幕与浏览器…`);
-    let obs: any;
-    try {
-      obs = await callRelayExec('observe_computer', { includeScreenshot: true, maxWidth: 768 });
-    } catch {
-      return {
-        ok: false,
-        desktopOffline: true,
-        summary: '未检测到本机电脑控制通道在线，请先启动 Mac 后台通道后再执行自主操作。',
-      };
-    }
-
-    if (obs?.desktopOffline || !obs?.ok) {
-      return {
-        ok: false,
-        desktopOffline: Boolean(obs?.desktopOffline),
-        summary: String(obs?.error || '暂时无法观察本机屏幕与窗口状态。'),
-      };
-    }
-    if (typeof obs.screenshotBase64 === 'string' && obs.screenshotBase64.length > 200) {
-      onVisionFrame?.(obs.screenshotBase64);
-    }
-
-    const planRes = await fetch('/api/jarvis/autonomous-step', {
+  try {
+    const res = await fetch('/api/jarvis/computer-use/stream', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildRelayHeaders(),
       credentials: 'include',
-      body: JSON.stringify({
-        goal,
-        stepIndex: step,
-        history,
-        observation: {
-          frontmostApp: obs.frontmostApp,
-          frontmostWindowTitle: obs.frontmostWindowTitle,
-          chromeActiveTab: obs.chromeActiveTab,
-          playwrightPage: obs.playwrightPage,
-          screenshotBase64: obs.screenshotBase64,
-        },
-      }),
+      signal,
+      body: JSON.stringify({ goal }),
     });
-    const planJson = await planRes.json().catch(() => null);
-    const plan = planJson?.plan;
-    if (!planRes.ok || !plan) {
-      return { ok: false, summary: '自主规划大脑暂时不可用，请稍后再试。' };
+
+    if (!res.ok || !res.body) {
+      return { ok: false, summary: '电脑自主执行引擎连接失败，请重试。' };
     }
 
-    if (plan.speakProgress) {
-      onProgress?.(plan.speakProgress);
-    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalResult: DesktopBridgeExecResult | null = null;
 
-    if (plan.status === 'done' || plan.status === 'need_user_action' || !plan.nextAction?.action) {
-      return {
-        ok: plan.status === 'done',
-        needsHumanVerification: plan.status === 'need_user_action',
-        importedBookId,
-        importedBookTitle,
-        summary: String(plan.finalReport || plan.speakProgress || '自主任务已完成'),
-      };
-    }
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const chunks = buffer.split('\n\n');
+      buffer = chunks.pop() || '';
 
-    const actName = String(plan.nextAction.action);
-    const actArgs = (plan.nextAction.args && typeof plan.nextAction.args === 'object' ? plan.nextAction.args : {}) as Record<
-      string,
-      unknown
-    >;
+      for (const chunk of chunks) {
+        const line = chunk
+          .split('\n')
+          .find((l) => l.startsWith('data:'));
+        if (!line) continue;
+        let ev: any;
+        try {
+          ev = JSON.parse(line.slice(5).trim());
+        } catch {
+          continue;
+        }
+        if (!ev || typeof ev !== 'object') continue;
 
-    const execData = await callRelayExec(actName, actArgs);
-    let stepSummary = String(execData?.summary || execData?.error || actName);
-    if (execData?.ok && typeof execData.fileBase64 === 'string' && execData.filename) {
-      const up = await uploadBookPayloadToLibrary(execData, onProgress);
-      stepSummary = up.summary;
-      if (up.importedBookId) {
-        importedBookId = up.importedBookId;
-        importedBookTitle = up.importedBookTitle;
+        if (ev.type === 'progress' && typeof ev.text === 'string') {
+          onProgress?.(ev.text);
+        } else if (ev.type === 'action' && typeof ev.summary === 'string') {
+          onProgress?.(ev.summary);
+        } else if (ev.type === 'vision' && typeof ev.screenshotBase64 === 'string') {
+          onVisionFrame?.(ev.screenshotBase64);
+        } else if (ev.type === 'book_payload' && ev.bookPayload) {
+          const up = await uploadBookPayloadToLibrary(ev.bookPayload, onProgress);
+          if (up.importedBookId) {
+            importedBookId = up.importedBookId;
+            importedBookTitle = up.importedBookTitle;
+          }
+        } else if (ev.type === 'done') {
+          finalResult = {
+            ok: Boolean(ev.ok),
+            desktopOffline: Boolean(ev.desktopOffline),
+            needsHumanVerification: Boolean(ev.needsHumanVerification),
+            importedBookId,
+            importedBookTitle,
+            summary: String(ev.summary || (ev.ok ? '已完成。' : '未能完成。')),
+          };
+        }
       }
     }
 
-    history.push({
-      step,
-      action: actName,
-      args: actArgs,
-      ok: Boolean(execData?.ok),
-      summary: stepSummary.slice(0, 260),
-    });
+    return finalResult || { ok: false, importedBookId, importedBookTitle, summary: '执行已结束，请查看屏幕确认结果。' };
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      return { ok: false, summary: '已停止执行。' };
+    }
+    return {
+      ok: false,
+      desktopOffline: true,
+      summary: '连接本机电脑控制引擎时网络波动，请稍后再试。',
+    };
   }
-
-  const last = history[history.length - 1];
-  return {
-    ok: Boolean(last?.ok),
-    importedBookId,
-    importedBookTitle,
-    summary: last?.summary || '已完成多步自主操作，您可以看看屏幕确认结果。',
-  };
 }
