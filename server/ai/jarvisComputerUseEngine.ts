@@ -153,8 +153,16 @@ export async function runServerComputerUseStream(opts: {
         const matches = String(item.action || '').match(/\b(?:browser_type|mac_type)\b/g);
         return count + (matches?.length || 0);
       }, 0);
+      const successfulInteractionCount = history.reduce((count, item) => {
+        if (!item.ok) return count;
+        const matches = String(item.action || '').match(/\b(?:browser_click|mac_click|mac_hotkey|browser_press_key|browser_type|mac_type)\b/g);
+        return count + (matches?.length || 0);
+      }, 0);
+      const previewPrerequisitesMet = taskContract.requiresTitleAndBodyWrite
+        ? successfulEditCount >= 2
+        : successfulInteractionCount >= 2;
       if (
-        successfulEditCount >= 2 &&
+        previewPrerequisitesMet &&
         /(?:\bpreview\b|文章预览|预览效果|手机预览|预览页面|二维码预览|扫描.{0,8}预览)/i.test(previewSignals)
       ) {
         previewObserved = true;
@@ -228,6 +236,25 @@ export async function runServerComputerUseStream(opts: {
           ok: false,
           needsHumanVerification: true,
           summary: '当前任务只要求编辑/保存草稿，已阻止点击发表、群发或提交发布。',
+        });
+        return;
+      }
+      const publishBeforePreview = taskContract.publishRequested && !previewObserved
+        ? batch.find((item) => isPublicSubmissionAction(item, {
+            frontmostWindowTitle: typeof obs.frontmostWindowTitle === 'string' ? obs.frontmostWindowTitle : '',
+            axElements: Array.isArray(obs.axElements) ? obs.axElements as Array<{ role?: string; label?: string; xPct?: number; yPct?: number }> : [],
+            playwrightPage: (obs.playwrightPage as {
+              textSnippet?: string;
+              elements?: Array<{ ref: string; tag?: string; text?: string; placeholder?: string }>;
+            } | null) || null,
+          }))
+        : undefined;
+      if (publishBeforePreview) {
+        opts.onEvent({
+          type: 'done',
+          ok: false,
+          needsHumanVerification: true,
+          summary: '尚未观察到本轮文章预览；已阻止提前发表或群发。',
         });
         return;
       }
