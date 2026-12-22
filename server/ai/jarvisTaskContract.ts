@@ -35,7 +35,7 @@ function cleanGoal(raw: string): string {
 
 export function buildJarvisTaskContract(rawGoal: string): JarvisTaskContract {
   const objective = cleanGoal(rawGoal) || String(rawGoal || '').trim().slice(0, 800);
-  const publishRequested = PUBLISH_RE.test(objective);
+  const publishRequested = !PUBLISH_NEGATION_RE.test(objective) && PUBLISH_RE.test(objective);
 
   if (WECHAT_ACCOUNT_RE.test(objective) && WECHAT_WRITING_RE.test(objective)) {
     const workflow = [
