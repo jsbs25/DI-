@@ -9397,6 +9397,7 @@ app.post('/api/jarvis/computer-use/stream', async (req, res) => {
   try {
     await runServerComputerUseStream({
       goal,
+      contextText: String(req.body?.contextText || '').slice(0, 12_000),
       candidateTokens: [headerToken, bodyToken, userToken],
       onEvent: (ev) => sendEv(ev as unknown as Record<string, unknown>),
       signal: ac.signal,
