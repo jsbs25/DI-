@@ -105,6 +105,7 @@ const AuthModal = lazyWithRetry(() => import('./components/auth/AuthModal.tsx').
 const OnboardingModal = lazyWithRetry(() => import('./components/auth/OnboardingModal.tsx').then(m => ({ default: m.OnboardingModal })));
 const AccountSecurityModal = lazyWithRetry(() => import('./components/auth/AccountSecurityModal.tsx').then(m => ({ default: m.AccountSecurityModal })));
 const PersonalOsPanel = lazyWithRetry(() => import('./components/home/PersonalOsPanel.tsx').then(m => ({ default: m.PersonalOsPanel })));
+const OneJarvisHud = lazyWithRetry(() => import('./components/jarvis/OneJarvisHud.tsx').then(m => ({ default: m.OneJarvisHud })));
 
 // 模块懒加载占位：骨架屏（阶段 3），不再用转圈
 const WorkspaceFallback: React.FC = () => (
@@ -1695,6 +1696,12 @@ export default function App() {
           lang={lang}
           onOpenMusic={() => navigateToTab('globe')}
         />
+      )}
+      {/* ONE 独一 · 东方水墨全息语音中枢（随时唤醒、本地声纹认主、全站操控与实时视觉） */}
+      {!libraryReaderActive && (
+        <Suspense fallback={null}>
+          <OneJarvisHud lang={lang} activeTab={currentTab} user={currentUser} />
+        </Suspense>
       )}
       {/* Interactions 36 · 08 Toast 轻提示宿主（主界面） */}
       <OneToastHost />

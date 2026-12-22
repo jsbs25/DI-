@@ -77,6 +77,11 @@ import {
   isPersonaStateEnabled,
 } from './ai/personaState.ts';
 import { buildProactiveContextNote } from './ai/partnerBackground.ts';
+import {
+  buildJarvisSystemInstruction,
+  executeJarvisTool,
+  getJarvisToolDeclarations,
+} from './ai/jarvisTools.ts';
 
 export interface AiLiveUserIdentity {
   id: string;
@@ -90,6 +95,7 @@ interface WsIncomingMessage {
     | 'user_turn'
     | 'init'
     | 'audio'
+    | 'vision_frame'
     | 'text'
     | 'context'
     | 'tool_response'
@@ -109,7 +115,12 @@ interface WsIncomingMessage {
   lang?: string;
   aiName?: string;
   voiceName?: string;
-  sessionMode?: 'companion' | 'arabic-tutor' | 'world-tutor';
+  sessionMode?: 'companion' | 'arabic-tutor' | 'world-tutor' | 'jarvis';
+  ownerVerified?: boolean;
+  ownerName?: string;
+  visionActive?: boolean;
+  initialCommand?: string;
+  mimeType?: string;
   memberNumber?: string;
   tutorLang?: string;
   tutorScenario?: string;
@@ -217,7 +228,11 @@ export function attachAiLiveWs(
     let latestLang = 'zh';
     let latestAiName = 'ONE';
     let latestVoice = 'Charon';
-    let latestSessionMode: 'companion' | 'arabic-tutor' | 'world-tutor' = 'companion';
+    let latestSessionMode: 'companion' | 'arabic-tutor' | 'world-tutor' | 'jarvis' = 'companion';
+    let latestOwnerVerified = false;
+    let latestOwnerName = '';
+    let latestVisionActive = false;
+    let latestInitialCommand = '';
     let latestTutorLang = 'ar';
     let latestTutorScenario = '日常轻松聊天';
     let latestTutorLevel: 'beginner' | 'intermediate' | 'advanced' = 'intermediate';
@@ -978,9 +993,10 @@ export function attachAiLiveWs(
               semantic: isSemanticMemoryEnabled(),
             });
       const isTutorMode = latestSessionMode === 'arabic-tutor' || latestSessionMode === 'world-tutor';
+      const isJarvisMode = latestSessionMode === 'jarvis';
       // 人格状态机（第二阶段）：开关开时把当前情绪状态段带进语音系统指令（只读+衰减，不在此更新事件）
       let personaStateSection: string | undefined;
-      if (!isTutorMode && isPersonaStateEnabled()) {
+      if (!isTutorMode && !isJarvisMode && isPersonaStateEnabled()) {
         try {
           const personaId = resolveCompanionPersonaId({ memberNumber: latestMemberNumber, aiName: latestAiName });
           const record = personaId ? getPersonaStateStore().getState(uid, personaId) : null;
@@ -989,8 +1005,17 @@ export function attachAiLiveWs(
           personaStateSection = undefined;
         }
       }
-      const learningLoopVoiceSection = !isTutorMode && authUser?.id ? buildLearningLoopPromptSection(authUser.id) : '';
-      const systemInstruction = (isTutorMode
+      const learningLoopVoiceSection = !isTutorMode && !isJarvisMode && authUser?.id ? buildLearningLoopPromptSection(authUser.id) : '';
+      const systemInstruction = isJarvisMode
+        ? buildJarvisSystemInstruction({
+            lang,
+            pageContextText: pageContext ? formatPageContextForModel(pageContext) : undefined,
+            memories: recalledMemories,
+            ownerVerified: latestOwnerVerified,
+            ownerName: latestOwnerName || authUser?.name || undefined,
+            visionActive: latestVisionActive,
+          })
+        : (isTutorMode
         ? buildWorldLanguageVoiceTutorSystemInstruction(
             latestTutorLang,
             latestTutorLevel,
@@ -1090,7 +1115,9 @@ export function attachAiLiveWs(
             outputAudioTranscription: {},
             systemInstruction,
           };
-          if (!isTutorMode) {
+          if (isJarvisMode) {
+            liveConfig.tools = getJarvisToolDeclarations();
+          } else if (!isTutorMode) {
             liveConfig.tools = [{ functionDeclarations: getVoiceToolDeclarations() }];
           }
 
@@ -1294,6 +1321,17 @@ export function attachAiLiveWs(
                   const name = call.name || '';
                   const args = (call.args || {}) as Record<string, unknown>;
 
+                  if (isJarvisMode && name) {
+                    const jarvisResp = await executeJarvisTool(name, args, {
+                      store,
+                      subjectKey: uid,
+                      isZh: !latestLang || latestLang.toLowerCase().startsWith('zh'),
+                      sendToClient: (payload) => safeSend(clientWs, payload),
+                    });
+                    immediateResponses.push({ id: call.id, name, response: jarvisResp });
+                    continue;
+                  }
+
                   // 口头确认门：github_write / workspace_files delete 第一次调用不执行，
                   // 先把摘要回给模型念给用户听；用户口头确认后（pending.userConfirmed），
                   // 模型用完全相同参数再调才真执行。
@@ -1420,8 +1458,8 @@ export function attachAiLiveWs(
                 currentAssistantSpeech = '';
                 safeSend(clientWs, { type: 'turn_complete' });
                 // 主动续说：说完后用户没开口时，有限次自然接着说/找话聊（伙伴模式专属；
-                // 回声被抑制的轮次不触发，避免自己跟自己聊）
-                if (!wasSuppressed) scheduleProactiveNudge(finishedSpeech);
+                // 回声被抑制的轮次或贾维斯管家模式不主动碎碎念）
+                if (!wasSuppressed && !isJarvisMode) scheduleProactiveNudge(finishedSpeech);
               }
             },
             onerror: (err: any) => {
@@ -1455,18 +1493,29 @@ export function attachAiLiveWs(
               // 语言中心陪练不走这里（保持原有教学流程）。
               // 双招呼去重（第 3 批）：客户端连接慢时已本地出声招呼（clientGreeted）
               // 或本连接已招呼过（greetedOnce，如重连）→ 不再重复招呼。
-              if (greetOnOpen && !isTutorMode && !bufferedUserSpeech.trim() && !clientGreeted && !greetedOnce) {
+              if (isJarvisMode && latestInitialCommand) {
+                const cmdToRun = latestInitialCommand;
+                latestInitialCommand = '';
                 greetedOnce = true;
+                try {
+                  liveSession.sendClientContent({
+                    turns: [{ role: 'user', parts: [{ text: cmdToRun }] }],
+                    turnComplete: true,
+                  });
+                } catch {}
+              } else if (greetOnOpen && !isTutorMode && !bufferedUserSpeech.trim() && !clientGreeted && !greetedOnce) {
+                greetedOnce = true;
+                const greetingPrompt = isJarvisMode
+                  ? latestLang && !latestLang.toLowerCase().startsWith('zh')
+                    ? '[System note — do not read aloud: The user just summoned ONE holographic voice mode. Give a crisp, calm, 1-sentence J.A.R.V.I.S.-style greeting with subtle wit, e.g. "All systems online. At your service."]'
+                    : `[系统提示（不要念出来）：主人刚刚唤醒了「独一」全息语音中枢${latestOwnerVerified ? '，且本地声纹核验已通过' : ''}。请用冷静克制、干练带一丝从容幽默的贾维斯管家口吻，极简问好一句（不超过18个字，例如：系统在线，${latestOwnerName || '先生'}。随时听候差遣。）]`
+                  : '[系统提示（不要念出来）：用户刚刚点开你的头像，接通了实时语音，就像电话接通一样。现在请你先主动开口，用你的性格自然地打个招呼，一两句就好，别等用户先说话。]';
                 try {
                   liveSession.sendClientContent({
                     turns: [
                       {
                         role: 'user',
-                        parts: [
-                          {
-                            text: '[系统提示（不要念出来）：用户刚刚点开你的头像，接通了实时语音，就像电话接通一样。现在请你先主动开口，用你的性格自然地打个招呼，一两句就好，别等用户先说话。]',
-                          },
-                        ],
+                        parts: [{ text: greetingPrompt }],
                       },
                     ],
                     turnComplete: true,
@@ -1689,9 +1738,13 @@ export function attachAiLiveWs(
         if (typeof msg.aiName === 'string' && msg.aiName.trim()) latestAiName = msg.aiName.trim().slice(0, 20);
         if (msg.voiceName) latestVoice = msg.voiceName;
         latestSessionMode =
-          msg.sessionMode === 'world-tutor' || msg.sessionMode === 'arabic-tutor'
+          msg.sessionMode === 'world-tutor' || msg.sessionMode === 'arabic-tutor' || msg.sessionMode === 'jarvis'
             ? msg.sessionMode
             : 'companion';
+        latestOwnerVerified = Boolean(msg.ownerVerified);
+        latestOwnerName = typeof msg.ownerName === 'string' ? msg.ownerName.trim().slice(0, 24) : '';
+        latestVisionActive = Boolean(msg.visionActive);
+        latestInitialCommand = typeof msg.initialCommand === 'string' ? msg.initialCommand.trim().slice(0, 400) : '';
         if (typeof msg.tutorLang === 'string' && msg.tutorLang.trim()) {
           latestTutorLang = msg.tutorLang.trim().slice(0, 12);
         } else if (msg.lang && latestSessionMode !== 'companion') {
@@ -1794,6 +1847,20 @@ export function attachAiLiveWs(
               });
             } catch {}
           }
+        }
+        return;
+      }
+
+      if (msg.type === 'vision_frame' && typeof msg.data === 'string' && msg.data.length > 100) {
+        if (geminiSession) {
+          try {
+            (geminiSession as any).sendRealtimeInput({
+              media: {
+                data: msg.data,
+                mimeType: typeof msg.mimeType === 'string' && msg.mimeType.startsWith('image/') ? msg.mimeType : 'image/jpeg',
+              },
+            });
+          } catch {}
         }
         return;
       }
