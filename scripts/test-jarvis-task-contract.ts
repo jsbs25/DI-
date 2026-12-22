@@ -6,6 +6,9 @@ const publishTask = buildJarvisTaskContract(
 );
 assert.equal(publishTask.domain, 'wechat_official_account');
 assert.equal(publishTask.publishRequested, true);
+assert.equal(publishTask.requiresTitleAndBodyWrite, true);
+const newArticleWithFormatting = buildJarvisTaskContract('帮我写一篇公众号文章并重新排版');
+assert.equal(newArticleWithFormatting.requiresTitleAndBodyWrite, true);
 
 const publishToAccount = buildJarvisTaskContract('帮我把这篇文章发到公众号');
 assert.equal(publishToAccount.publishRequested, true);
@@ -59,6 +62,7 @@ const draftOnly = buildJarvisTaskContract(
 );
 assert.equal(draftOnly.domain, 'wechat_official_account');
 assert.equal(draftOnly.publishRequested, false);
+assert.equal(draftOnly.requiresTitleAndBodyWrite, false);
 assert.ok(draftOnly.workflow.some((step) => /只保存为草稿/.test(step)));
 
 const officialDraftProof = verifyJarvisTaskCompletion(draftOnly, {
@@ -83,7 +87,20 @@ const unsavedDraftProof = verifyJarvisTaskCompletion(draftOnly, {
 });
 assert.equal(unsavedDraftProof.verified, false);
 
-const oldDraftProof = verifyJarvisTaskCompletion(draftOnly, {
+const reformatOnlyProof = verifyJarvisTaskCompletion(draftOnly, {
+  previewObserved: true,
+  actionHistory: [],
+  playwrightPage: {
+    url: 'https://mp.weixin.qq.com/cgi-bin/appmsg',
+    title: '草稿已保存',
+    textSnippet: '保存成功',
+  },
+});
+assert.equal(reformatOnlyProof.verified, true);
+
+const freshDraftTask = buildJarvisTaskContract('打开微信公众号帮我写一篇文章，只保存草稿，不要发布。');
+assert.equal(freshDraftTask.requiresTitleAndBodyWrite, true);
+const oldDraftProof = verifyJarvisTaskCompletion(freshDraftTask, {
   previewObserved: true,
   actionHistory: [],
   playwrightPage: {
