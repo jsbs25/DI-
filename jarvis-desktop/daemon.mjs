@@ -16,6 +16,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -29,11 +30,35 @@ const DOWNLOADS_DIR = path.join(HOME_DIR, 'Downloads');
 const BOOKS_DOWNLOAD_DIR = path.join(DOWNLOADS_DIR, 'ONE-Jarvis-Books');
 const DOCS_OUTPUT_DIR = path.join(DOWNLOADS_DIR, 'ONE-Jarvis-Docs');
 const CHROME_PROFILE_DIR = path.join(HOME_DIR, '.one-jarvis', 'chrome-profile');
+const BRIDGE_TOKEN_PATH = path.join(HOME_DIR, '.one-jarvis', 'bridge-token.txt');
 const UI_HTML_PATH = path.join(__dirname, 'ui.html');
 
 fs.mkdirSync(BOOKS_DOWNLOAD_DIR, { recursive: true });
 fs.mkdirSync(DOCS_OUTPUT_DIR, { recursive: true });
 fs.mkdirSync(CHROME_PROFILE_DIR, { recursive: true });
+
+function loadOrCreateBridgeToken() {
+  const envTok = String(process.env.JARVIS_BRIDGE_TOKEN || '').trim();
+  if (envTok.length >= 16) {
+    try {
+      fs.writeFileSync(BRIDGE_TOKEN_PATH, envTok, 'utf8');
+    } catch {}
+    return envTok;
+  }
+  try {
+    if (fs.existsSync(BRIDGE_TOKEN_PATH)) {
+      const existing = fs.readFileSync(BRIDGE_TOKEN_PATH, 'utf8').trim();
+      if (existing.length >= 16) return existing;
+    }
+  } catch {}
+  const fresh = crypto.randomBytes(20).toString('hex');
+  try {
+    fs.writeFileSync(BRIDGE_TOKEN_PATH, fresh, 'utf8');
+  } catch {}
+  return fresh;
+}
+
+const BRIDGE_TOKEN = loadOrCreateBridgeToken();
 
 const ALLOWED_ORIGINS = new Set([
   'https://www.xn--dqry4os3s3gb.com',
@@ -1573,6 +1598,51 @@ async function readJsonBody(req) {
   return text ? JSON.parse(text) : {};
 }
 
+async function executeLocalAction(action, args = {}) {
+  switch (action) {
+    case 'observe_computer':
+      return handleObserveComputer(args);
+    case 'screen_snapshot':
+      return handleObserveComputer({ includeScreenshot: true, maxWidth: args.maxWidth || 1024 });
+    case 'check_app':
+      return handleCheckAppInstalled(args);
+    case 'open_app':
+      return handleOpenApp(args);
+    case 'open_file':
+      return handleOpenFile(args);
+    case 'open_url':
+    case 'real_browser_search':
+      return handleRealBrowserSearch(args);
+    case 'browser_open':
+      return handleBrowserOpen(args);
+    case 'browser_click':
+      return handleBrowserClick(args);
+    case 'browser_type':
+      return handleBrowserType(args);
+    case 'browser_press_key':
+    case 'browser_scroll':
+      return handleBrowserKeyOrScroll(action, args);
+    case 'create_pdf':
+      return handleCreatePdf(args);
+    case 'cleanup_background_apps':
+      return handleCleanupBackgroundApps(args);
+    case 'system_diagnostics':
+      return handleSystemDiagnostics(args);
+    case 'system_control':
+      return handleSystemControl(args);
+    case 'find_files':
+      return handleFindFiles(args);
+    case 'import_local_book':
+      return handleImportLocalBook(args);
+    case 'real_browser_book_import':
+      return handleRealBrowserBookImport(args);
+    case 'screen_capture':
+      return handleScreenCapture();
+    default:
+      return { ok: false, error: `未知的桌面动作：${action}` };
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   setCorsHeaders(req, res);
   if (req.method === 'OPTIONS') {
@@ -1638,67 +1708,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const action = String(body.action || '').trim();
       const args = body.args && typeof body.args === 'object' ? body.args : body;
-      let result;
-      switch (action) {
-        case 'observe_computer':
-          result = await handleObserveComputer(args);
-          break;
-        case 'screen_snapshot':
-          result = await handleObserveComputer({ includeScreenshot: true, maxWidth: args.maxWidth || 1024 });
-          break;
-        case 'check_app':
-          result = await handleCheckAppInstalled(args);
-          break;
-        case 'open_app':
-          result = await handleOpenApp(args);
-          break;
-        case 'open_file':
-          result = await handleOpenFile(args);
-          break;
-        case 'open_url':
-        case 'real_browser_search':
-          result = await handleRealBrowserSearch(args);
-          break;
-        case 'browser_open':
-          result = await handleBrowserOpen(args);
-          break;
-        case 'browser_click':
-          result = await handleBrowserClick(args);
-          break;
-        case 'browser_type':
-          result = await handleBrowserType(args);
-          break;
-        case 'browser_press_key':
-        case 'browser_scroll':
-          result = await handleBrowserKeyOrScroll(action, args);
-          break;
-        case 'create_pdf':
-          result = await handleCreatePdf(args);
-          break;
-        case 'cleanup_background_apps':
-          result = await handleCleanupBackgroundApps(args);
-          break;
-        case 'system_diagnostics':
-          result = await handleSystemDiagnostics(args);
-          break;
-        case 'system_control':
-          result = await handleSystemControl(args);
-          break;
-        case 'find_files':
-          result = await handleFindFiles(args);
-          break;
-        case 'import_local_book':
-          result = await handleImportLocalBook(args);
-          break;
-        case 'real_browser_book_import':
-          result = await handleRealBrowserBookImport(args);
-          break;
-        case 'screen_capture':
-          result = await handleScreenCapture();
-          break;
-        default:
-          result = { ok: false, error: `未知的桌面动作：${action}` };
-      }
+      const result = await executeLocalAction(action, args);
       sendJson(res, 200, result);
     } catch (err) {
       sendJson(res, 500, { ok: false, error: String(err?.message || err) });
@@ -1709,6 +1719,93 @@ const server = http.createServer(async (req, res) => {
   sendJson(res, 404, { ok: false, error: 'Not found' });
 });
 
+// ---------- Persistent Outbound WSS Relay to EARTH ONE (Zero Chrome Loopback CORS Blocks!) ----------
+async function startOutboundRelay() {
+  const wsBase = SITE_ORIGIN.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+  const relayUrl = `${wsBase}/ws/jarvis-desktop?token=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  const pw = await loadPlaywright();
+
+  const connect = () => {
+    try {
+      const ws = new WebSocket(relayUrl);
+      ws.addEventListener('open', () => {
+        console.log(`[J.A.R.V.I.S. Desktop] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
+        ws.send(
+          JSON.stringify({
+            type: 'hello',
+            version: '3.2.0',
+            platform: process.platform,
+            realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
+            downloadsDir: BOOKS_DOWNLOAD_DIR,
+            capabilities: [
+              'observe_computer',
+              'screen_snapshot',
+              'check_app',
+              'open_app',
+              'open_file',
+              'open_url',
+              'real_browser_search',
+              'browser_open',
+              'browser_click',
+              'browser_type',
+              'browser_press_key',
+              'browser_scroll',
+              'create_pdf',
+              'cleanup_background_apps',
+              'system_diagnostics',
+              'system_control',
+              'find_files',
+              'import_local_book',
+              'real_browser_book_import',
+              'screen_capture',
+            ],
+          }),
+        );
+      });
+      ws.addEventListener('message', async (ev) => {
+        let msg;
+        try {
+          msg = JSON.parse(String(ev.data || '{}'));
+        } catch {
+          return;
+        }
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'ping') {
+          try {
+            ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
+          } catch {}
+          return;
+        }
+        if (msg.type === 'exec' && typeof msg.reqId === 'string') {
+          let result;
+          try {
+            result = await executeLocalAction(String(msg.action || ''), msg.args && typeof msg.args === 'object' ? msg.args : {});
+          } catch (err) {
+            result = { ok: false, error: String(err?.message || err) };
+          }
+          try {
+            ws.send(JSON.stringify({ type: 'exec_result', reqId: msg.reqId, result }));
+          } catch {}
+        }
+      });
+      ws.addEventListener('close', () => {
+        setTimeout(connect, 2500);
+      });
+      ws.addEventListener('error', () => {
+        try {
+          ws.close();
+        } catch {}
+      });
+    } catch {
+      setTimeout(connect, 3000);
+    }
+  };
+
+  connect();
+}
+
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[J.A.R.V.I.S. Desktop v2] Sovereign local bridge online at http://127.0.0.1:${PORT}`);
+  console.log(`[J.A.R.V.I.S. Desktop v3.2] Sovereign local bridge online at http://127.0.0.1:${PORT}`);
+  console.log(`[J.A.R.V.I.S. Desktop v3.2] Pair URL: ${SITE_ORIGIN}/?jarvis_pair=${BRIDGE_TOKEN}`);
+  void startOutboundRelay();
 });

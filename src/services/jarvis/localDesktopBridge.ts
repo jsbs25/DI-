@@ -1,14 +1,43 @@
 /**
- * J.A.R.V.I.S. Local Desktop Bridge (http://127.0.0.1:18791)
+ * J.A.R.V.I.S. Local Desktop Bridge Client (Zero-CORS Same-Origin HTTPS Relay!)
  *
- * Connects the J.A.R.V.I.S. INSIDE https://www.xn--dqry4os3s3gb.com directly to the user's Mac:
- *  - Real-time Screen Vision + Active App/Chrome Tab observation (`fetchLocalScreenSnapshot`)
- *  - Multimodal Multi-Step Autonomous Desktop & Real-Browser Agent Loop (`runAutonomousDesktopTask`)
- *  - Direct Mac Control (`open_app`, `real_browser_search`, `system_diagnostics`, `system_control`, `find_files`, `open_file`)
- *  - Real Chrome Book Download & Automatic Upload into EARTH ONE Digital Library
+ * Routes Website Jarvis commands cleanly through `/api/jarvis/desktop/status` & `/api/jarvis/desktop/exec`
+ * (which relay straight down the owner's persistent outbound WSS Mac bridge at `/ws/jarvis-desktop`).
+ *
+ * Zero Chrome 142+ Loopback CORS blocks, zero Safari Mixed-Content errors!
  */
 
-const DESKTOP_BASE = 'http://127.0.0.1:18791';
+const BRIDGE_TOKEN_STORAGE_KEY = 'one_jarvis_bridge_token';
+
+/** Capture one-time `?jarvis_pair=<TOKEN>` from URL on arrival, persist to localStorage, and clean URL immediately. */
+export function capturePairTokenFromUrl(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const url = new URL(window.location.href);
+    const param = (url.searchParams.get('jarvis_pair') || '').trim();
+    if (param.length >= 16) {
+      window.localStorage.setItem(BRIDGE_TOKEN_STORAGE_KEY, param);
+      url.searchParams.delete('jarvis_pair');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      return param;
+    }
+    return (window.localStorage.getItem(BRIDGE_TOKEN_STORAGE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function getStoredBridgeToken(): string {
+  return capturePairTokenFromUrl();
+}
+
+function buildRelayHeaders(): Record<string, string> {
+  const token = getStoredBridgeToken();
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { 'X-Jarvis-Bridge-Token': token } : {}),
+  };
+}
 
 export interface JarvisDesktopStatus {
   connected: boolean;
@@ -41,15 +70,30 @@ export interface LocalScreenSnapshot {
   summary: string;
 }
 
+async function callRelayExec(action: string, args: Record<string, unknown> = {}): Promise<any> {
+  const res = await fetch('/api/jarvis/desktop/exec', {
+    method: 'POST',
+    headers: buildRelayHeaders(),
+    credentials: 'include',
+    body: JSON.stringify({ action, args }),
+  });
+  return res.json().catch(() => null);
+}
+
 export async function probeJarvisDesktop(): Promise<JarvisDesktopStatus> {
   if (typeof window === 'undefined') return { connected: false };
   const ctrl = new AbortController();
-  const timer = window.setTimeout(() => ctrl.abort(), 900);
+  const timer = window.setTimeout(() => ctrl.abort(), 3500);
   try {
-    const res = await fetch(`${DESKTOP_BASE}/health`, { method: 'GET', signal: ctrl.signal });
+    const res = await fetch('/api/jarvis/desktop/status', {
+      method: 'GET',
+      headers: buildRelayHeaders(),
+      credentials: 'include',
+      signal: ctrl.signal,
+    });
     if (!res.ok) return { connected: false };
     const data = await res.json().catch(() => null);
-    if (!data?.ok) return { connected: false };
+    if (!data?.connected) return { connected: false };
     return {
       connected: true,
       version: data.version,
@@ -67,12 +111,7 @@ export async function probeJarvisDesktop(): Promise<JarvisDesktopStatus> {
 
 export async function fetchLocalScreenSnapshot(maxWidth = 1024): Promise<LocalScreenSnapshot | null> {
   try {
-    const res = await fetch(`${DESKTOP_BASE}/api/action`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'screen_snapshot', args: { maxWidth } }),
-    });
-    const data = await res.json().catch(() => null);
+    const data = await callRelayExec('screen_snapshot', { maxWidth });
     if (!data?.ok) return null;
     return {
       ok: true,
@@ -145,23 +184,26 @@ export async function executeDesktopBridgeAction(
             ? '正在深度检查您的电脑缓存与系统状态…'
             : desktopAction === 'observe_computer' || desktopAction === 'screen_snapshot'
               ? '正在查看您的电脑屏幕与当前应用…'
-              : desktopAction === 'open_app'
-                ? `正在打开电脑应用「${String(args.appName || '')}」…`
-                : desktopAction === 'import_local_book'
-                  ? '正在读取电脑下载目录中的电子书…'
-                  : '正在指挥本机后台通道执行…',
+              : desktopAction === 'cleanup_background_apps'
+                ? '正在安全清理后台闲置应用…'
+                : desktopAction === 'open_app'
+                  ? `正在打开电脑应用「${String(args.appName || '')}」…`
+                  : desktopAction === 'import_local_book'
+                    ? '正在读取电脑下载目录中的电子书…'
+                    : '正在指挥本机后台通道执行…',
     );
 
-    const res = await fetch(`${DESKTOP_BASE}/api/action`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: desktopAction, args }),
-    });
-    const data = await res.json().catch(() => null);
+    const data = await callRelayExec(desktopAction, args);
     if (!data) {
       return { ok: false, summary: '本机后台通道返回异常，请重试。' };
     }
-
+    if (data.desktopOffline) {
+      return {
+        ok: false,
+        desktopOffline: true,
+        summary: String(data.error || '未检测到本机电脑控制通道在线，请先在 Mac 上启动后台控制通道。'),
+      };
+    }
     if (!data.ok) {
       return {
         ok: false,
@@ -186,18 +228,11 @@ export async function executeDesktopBridgeAction(
     return {
       ok: false,
       desktopOffline: true,
-      summary: '未检测到本机电脑控制通道运行，请先开启 Mac 后台控制通道。',
+      summary: '连接本机电脑控制通道时网络波动，请稍后再试。',
     };
   }
 }
 
-/**
- * Multi-Step Autonomous Desktop & Real-Browser Agent Loop:
- *   Observe (Screen JPEG + Active App + Chrome DOM tree)
- *   -> Plan (`POST /api/jarvis/autonomous-step` via Gemini 2.5 Flash)
- *   -> Act (`127.0.0.1:18791/api/action`)
- *   -> Repeat autonomously up to 8 steps until goal is done or needs user login/CAPTCHA!
- */
 export async function runAutonomousDesktopTask(
   goal: string,
   onProgress?: (msg: string) => void,
@@ -212,28 +247,26 @@ export async function runAutonomousDesktopTask(
     onProgress?.(`贾维斯自主执行中（第 ${step} 步）：正在观察屏幕与浏览器…`);
     let obs: any;
     try {
-      const obsRes = await fetch(`${DESKTOP_BASE}/api/action`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'observe_computer', args: { includeScreenshot: true, maxWidth: 1152 } }),
-      });
-      obs = await obsRes.json().catch(() => null);
+      obs = await callRelayExec('observe_computer', { includeScreenshot: true, maxWidth: 1152 });
     } catch {
       return {
         ok: false,
         desktopOffline: true,
-        summary: '未检测到本机电脑控制通道运行，请先开启 Mac 后台控制通道后再执行自主操作。',
+        summary: '未检测到本机电脑控制通道在线，请先启动 Mac 后台通道后再执行自主操作。',
       };
     }
 
-    if (!obs?.ok) {
-      return { ok: false, summary: '暂时无法观察本机屏幕与窗口状态。' };
+    if (obs?.desktopOffline || !obs?.ok) {
+      return {
+        ok: false,
+        desktopOffline: Boolean(obs?.desktopOffline),
+        summary: String(obs?.error || '暂时无法观察本机屏幕与窗口状态。'),
+      };
     }
     if (typeof obs.screenshotBase64 === 'string' && obs.screenshotBase64.length > 200) {
       onVisionFrame?.(obs.screenshotBase64);
     }
 
-    // Ask Multimodal Gemini 2.5 Flash Planner for the single smartest next step
     const planRes = await fetch('/api/jarvis/autonomous-step', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -271,20 +304,13 @@ export async function runAutonomousDesktopTask(
       };
     }
 
-    // Execute planned local desktop / Chrome action
     const actName = String(plan.nextAction.action);
     const actArgs = (plan.nextAction.args && typeof plan.nextAction.args === 'object' ? plan.nextAction.args : {}) as Record<
       string,
       unknown
     >;
 
-    const execRes = await fetch(`${DESKTOP_BASE}/api/action`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: actName, args: actArgs }),
-    });
-    const execData = await execRes.json().catch(() => ({ ok: false, error: '执行无返回' }));
-
+    const execData = await callRelayExec(actName, actArgs);
     let stepSummary = String(execData?.summary || execData?.error || actName);
     if (execData?.ok && typeof execData.fileBase64 === 'string' && execData.filename) {
       const up = await uploadBookPayloadToLibrary(execData, onProgress);

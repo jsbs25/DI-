@@ -76,6 +76,12 @@ import {
   synthesizeGentleSpeechAudio,
 } from './server/ai/neuralGentleTts.ts';
 import { planNextAutonomousStep } from './server/ai/jarvisAutonomousPlanner.ts';
+import {
+  attachJarvisDesktopRelayWs,
+  deriveUserBridgeToken,
+  execDesktopRelayAction,
+  getDesktopRelayStatus,
+} from './server/ai/jarvisDesktopRelay.ts';
 import { createAiCoreRouter } from './server/ai/coreRouter.ts';
 import { registerUnifiedCoreRoutes } from './server/unifiedCore/routes.ts';
 import { registerOneCoreRoutes } from './server/oneCore/routes.ts';
@@ -9278,6 +9284,35 @@ app.post('/api/ai/voice-turn', async (req, res) => {
 });
 
 // ONE Reader low-latency TTS: Neural-First direct MP3 / PCM stream for sub-300ms reaction speed.
+// Zero-CORS Outbound Mac Bridge Relay HTTP Endpoints (used by Website Jarvis inside Chrome/Safari/Mobile)
+app.get('/api/jarvis/desktop/status', (req, res) => {
+  const authUser = getAuthUser(req);
+  const headerToken = typeof req.headers['x-jarvis-bridge-token'] === 'string' ? req.headers['x-jarvis-bridge-token'] : '';
+  const queryToken = typeof req.query.token === 'string' ? req.query.token : '';
+  const userToken = authUser?.id ? deriveUserBridgeToken(authUser.id) : '';
+  const status = getDesktopRelayStatus([headerToken, queryToken, userToken]);
+  return res.json({ success: true, ...status });
+});
+
+app.post('/api/jarvis/desktop/exec', async (req, res) => {
+  const authUser = getAuthUser(req);
+  const headerToken = typeof req.headers['x-jarvis-bridge-token'] === 'string' ? req.headers['x-jarvis-bridge-token'] : '';
+  const bodyToken = typeof req.body?.bridgeToken === 'string' ? req.body.bridgeToken : '';
+  const userToken = authUser?.id ? deriveUserBridgeToken(authUser.id) : '';
+  const action = String(req.body?.action || '').trim();
+  const args = req.body?.args && typeof req.body.args === 'object' ? req.body.args : {};
+  if (!action) return res.status(400).json({ ok: false, error: 'action is required' });
+  const result = await execDesktopRelayAction([headerToken, bodyToken, userToken], action, args, 32_000);
+  if (!result) {
+    return res.json({
+      ok: false,
+      desktopOffline: true,
+      error: '本机电脑控制通道未在线，请先在您的 Mac 上启动后台控制通道。',
+    });
+  }
+  return res.json(result);
+});
+
 // Multimodal multi-step autonomous desktop & real-browser step planner for J.A.R.V.I.S.
 app.post('/api/jarvis/autonomous-step', async (req, res) => {
   try {
@@ -9396,21 +9431,24 @@ app.get('/api/jarvis-desktop/launcher', (req, res) => {
   const daemonPath = path.join(dir, 'daemon.mjs');
   const uiPath = path.join(dir, 'ui.html');
 
+  const authUser = getAuthUser(req);
+  const embeddedToken = authUser?.id
+    ? deriveUserBridgeToken(authUser.id)
+    : `${crypto.randomUUID().replace(/-/g, '')}${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
+
   const launcherCmd = `#!/bin/bash
 set -e
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$HOME/.one-jarvis"
-PORT=18791
-if ! curl -s "http://127.0.0.1:\${PORT}/health" >/dev/null 2>&1; then
-  JARVIS_SITE_ORIGIN="${origin}" nohup node "$DIR/daemon.mjs" > "$HOME/.one-jarvis/daemon.log" 2>&1 < /dev/null &
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    if curl -s "http://127.0.0.1:\${PORT}/health" >/dev/null 2>&1; then break; fi
-    sleep 0.3
-  done
-fi
-# Open user's own EARTH ONE website directly — Jarvis inside the website now controls the entire Mac!
-open "${origin}"
+TOKEN="${embeddedToken}"
+printf "%s" "$TOKEN" > "$HOME/.one-jarvis/bridge-token.txt"
+LISTEN_PID=$(/usr/sbin/lsof -tiTCP:18791 -sTCP:LISTEN 2>/dev/null || true)
+if [ -n "$LISTEN_PID" ]; then kill -9 $LISTEN_PID 2>/dev/null || true; sleep 0.3; fi
+JARVIS_SITE_ORIGIN="${origin}" JARVIS_BRIDGE_TOKEN="$TOKEN" nohup node "$DIR/daemon.mjs" > "$HOME/.one-jarvis/daemon.log" 2>&1 < /dev/null &
+sleep 1.2
+# Open user's own EARTH ONE website with 1-time auto-pair token (saved to browser & stripped from URL immediately!)
+open "${origin}/?jarvis_pair=\${TOKEN}"
 `;
 
   const entries: Array<{ name: string; content: Buffer; executable?: boolean }> = [
@@ -14587,6 +14625,8 @@ async function startServer() {
   companionRoomHub.attachCompanionWs(interpreterCompanionWss as any);
   const aiCompanionWss = new WebSocketServer({ noServer: true });
   attachAiCompanionWs(aiCompanionWss as any);
+  const jarvisDesktopWss = new WebSocketServer({ noServer: true, maxPayload: 50 * 1024 * 1024 });
+  attachJarvisDesktopRelayWs(jarvisDesktopWss);
 
   httpServer.on('upgrade', (request, socket, head) => {
     const reqPath = (request.url || '').split('?')[0];
@@ -14597,6 +14637,10 @@ async function startServer() {
     } else if (reqPath === '/ws/ai-live') {
       aiLiveWss.handleUpgrade(request, socket, head, (ws) => {
         aiLiveWss.emit('connection', ws, request);
+      });
+    } else if (reqPath === '/ws/jarvis-desktop') {
+      jarvisDesktopWss.handleUpgrade(request, socket, head, (ws) => {
+        jarvisDesktopWss.emit('connection', ws, request);
       });
     } else if (reqPath === '/ws/interpreter') {
       interpreterWss.handleUpgrade(request, socket, head, (ws) => {
