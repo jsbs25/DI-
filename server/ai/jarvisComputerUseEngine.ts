@@ -14,6 +14,7 @@ import { execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRe
 import { planNextAutonomousStep } from './jarvisAutonomousPlanner.ts';
 import { matchDeterministicJarvisTool } from './jarvisSuperBrain.ts';
 import { validateAutonomousActionItem } from './jarvisActionPolicy.ts';
+import { buildJarvisTaskContract } from './jarvisTaskContract.ts';
 
 export interface ComputerUseStreamEvent {
   type: 'progress' | 'action' | 'vision' | 'book_payload' | 'done';
@@ -41,6 +42,7 @@ export async function runServerComputerUseStream(opts: {
     return;
   }
 
+  const taskContract = buildJarvisTaskContract(goal);
   const relayStatus = getDesktopRelayStatus(opts.candidateTokens);
   if (!relayStatus.connected) {
     opts.onEvent({
@@ -101,7 +103,7 @@ export async function runServerComputerUseStream(opts: {
   }
 
   // ---------- Stage 1: Server-Side Multimodal Observe -> Plan(Batch) -> Execute Loop ----------
-  const MAX_TURNS = 7;
+  const MAX_TURNS = 12;
   const history: Array<{ step: number; action: string; args?: Record<string, unknown>; ok: boolean; summary: string }> = [];
 
   for (let step = 1; step <= MAX_TURNS; step++) {
@@ -139,6 +141,7 @@ export async function runServerComputerUseStream(opts: {
 
     const plan = await planNextAutonomousStep({
       goal,
+      taskContract,
       stepIndex: step,
       history,
       observation: {
