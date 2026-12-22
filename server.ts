@@ -9354,6 +9354,8 @@ app.post('/api/ai/tts/stream', async (req, res) => {
         locale: safeLocale || undefined,
         voiceGender: normalizedGender,
         voiceName: typeof voiceName === 'string' ? voiceName : undefined,
+        module: normalizedMod,
+        emotion: typeof emotion === 'string' ? emotion : undefined,
         signal: controller.signal,
         onMp3: async (data, mimeType) => {
           chunksSent += 1;
@@ -9448,6 +9450,8 @@ app.post('/api/ai/tts/stream', async (req, res) => {
         locale: safeLocale || undefined,
         voiceGender: normalizedGender,
         voiceName: typeof voiceName === 'string' ? voiceName : undefined,
+        module: normalizedMod,
+        emotion: typeof emotion === 'string' ? emotion : undefined,
         signal: controller.signal,
         onMp3: async (data, mimeType) => {
           chunksSent += 1;
@@ -9555,8 +9559,8 @@ app.post('/api/ai/tts', async (req, res) => {
       // Fish 失败则继续走 Gemini
     }
   }
-  // Library fast path: Neural-First gentle voices (~260ms cold, <3ms cached)
-  if (String(speechModule || '') === 'library' && !hasExplicitLanguageVoice) {
+  // Library & AI Center human voice fast path: Gemini 2.5 Studio Human Voice -> Flagship Microsoft Neural (~350ms, zero robotic fallback)
+  if ((String(speechModule || '') === 'library' || String(speechModule || '') === 'aihub' || String(speechModule || '') === 'general') && !hasExplicitLanguageVoice) {
     const gentleStartedAt = Date.now();
     try {
       const gentle = await synthesizeGentleSpeechAudio({
@@ -9565,6 +9569,8 @@ app.post('/api/ai/tts', async (req, res) => {
         locale: safeLocale || undefined,
         voiceGender: normalizedGender,
         voiceName: typeof voiceName === 'string' ? voiceName : undefined,
+        module: String(speechModule || 'general'),
+        emotion: typeof emotion === 'string' ? emotion : undefined,
       });
       if (gentle) {
         recordBossModuleAiEvent('voice', {
@@ -9727,58 +9733,18 @@ app.post('/api/ai/tts', async (req, res) => {
   for (let i = 0; i < expressiveSpec.ttsModels.length; i++) {
     const ttsModel = expressiveSpec.ttsModels[i];
     try {
-      let response: any;
-      try {
-        // Use v1beta speechMetadata on content part per Gemini 3.8 TTS SDK specification
-        response = await ai.models.generateContent({
-          model: ttsModel,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: cleanText,
-                  speechMetadata: {
-                    style: ttsStyleInstruction,
-                  },
-                } as any,
-              ],
-            },
-          ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: safeVoice },
-              },
-              // 发音变体：让谷歌声音按所选地区（英式/美式等）发音；失败时下面兜底重试不带此项
-              ...(safeLocale ? { languageCode: safeLocale } : {}),
+      const response: any = await ai.models.generateContent({
+        model: ttsModel,
+        contents: [{ role: 'user', parts: [{ text: cleanText }] }],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: safeVoice },
             },
           },
-        });
-      } catch (metaErr: any) {
-        // Retry without speechMetadata only for an explicit metadata compatibility
-        // error. Network, timeout, quota, and model failures must not repeat the
-        // same full synthesis call; let the outer loop move to the configured
-        // fallback model instead.
-        const metadataErrorText = String(metaErr?.message || metaErr);
-        const isMetadataCompatibilityError =
-          /speechMetadata/i.test(metadataErrorText) &&
-          /(unknown|unrecognized|unsupported|not supported|cannot find|invalid field|unexpected field|not allowed)/i.test(metadataErrorText);
-        if (!isMetadataCompatibilityError) throw metaErr;
-        response = await ai.models.generateContent({
-          model: ttsModel,
-          contents: [{ role: 'user', parts: [{ text: cleanText }] }],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: safeVoice },
-              },
-            },
-          },
-        });
-      }
+        } as any,
+      });
       const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
       const data = inlineData?.data;
       if (!data) continue;
@@ -10420,7 +10386,25 @@ app.get('/api/ai/tts', async (req, res) => {
     return res.send(cached);
   }
 
-  // 用户定版（2026-11-27）：全站声音只用谷歌声音，Fish 克隆音与百度/有道机械音停用
+  // Upgrade GET /api/ai/tts to use flagship Human Neural Voices first (never robotic Google Translate unless offline/degraded)
+  try {
+    const gentle = await synthesizeGentleSpeechAudio({
+      text: cleanText,
+      lang: langParam,
+      voiceGender: typeof req.query.voiceGender === 'string' ? req.query.voiceGender : 'auto',
+      module: 'general',
+    });
+    if (gentle?.audioBase64) {
+      const buf = Buffer.from(gentle.audioBase64, 'base64');
+      res.setHeader('Content-Type', gentle.mimeType || 'audio/mpeg');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.send(buf);
+    }
+  } catch {
+    // Fall through to legacy HTTP fallback below
+  }
+
+  // Emergency HTTP fallback
   const providers = [
     `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=${langParam === 'zh' ? 'zh-CN' : 'en'}&client=tw-ob&ttsspeed=1`,
   ];

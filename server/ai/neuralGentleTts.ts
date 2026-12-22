@@ -184,10 +184,12 @@ export function resolveGentleVoiceProfile(params: {
       ssmlLang: isTw ? 'zh-TW' : 'zh-CN',
       female: isTw
         ? ['zh-TW-HsiaoChenNeural', 'zh-CN-XiaoxiaoNeural']
-        : ['zh-CN-XiaoxiaoNeural', 'zh-CN-XiaoyiNeural'],
+        : ['zh-CN-XiaoxiaoNeural', 'zh-CN-XiaochenNeural'],
       male: isTw
         ? ['zh-TW-YunJheNeural', 'zh-CN-YunxiNeural']
-        : ['zh-CN-YunxiNeural', 'zh-CN-YunyangNeural'],
+        : String(params.module || '') === 'library'
+          ? ['zh-CN-YunjianNeural', 'zh-CN-YunxiNeural']
+          : ['zh-CN-YunxiNeural', 'zh-CN-YunjianNeural'],
     },
     en: {
       ssmlLang: isGb ? 'en-GB' : 'en-US',
@@ -348,16 +350,11 @@ async function fetchBingNeuralMp3(params: {
   signal?: AbortSignal;
 }): Promise<Buffer | null> {
   const escaped = escapeXml(params.text);
-  // Natural human conversational style (chat/friendly) for supported Chinese & English neural voices
-  const supportsChatStyle =
-    params.conversationalStyle &&
-    (params.voiceName === 'zh-CN-XiaoxiaoNeural' ||
-      params.voiceName === 'zh-CN-YunxiNeural' ||
-      params.voiceName === 'en-US-JennyNeural');
+  // Note: Bing /tfettts rejects <mstts:express-as> with HTTP 400, which previously forced
+  // flagship human voices (XiaoxiaoNeural / YunxiNeural / AvaMultilingualNeural) to drop to
+  // robotic fallback voices. Clean standard SSML <prosody> succeeds in ~350ms on first attempt!
   const innerProsody = `<prosody rate="${params.prosodyRate}" pitch="${params.prosodyPitch}">${escaped}</prosody>`;
-  const ssml = supportsChatStyle
-    ? `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${params.ssmlLang}"><voice xml:lang="${params.ssmlLang}" xml:gender="${params.ssmlGender}" name="${params.voiceName}"><mstts:express-as style="chat" styledegree="1.15">${innerProsody}</mstts:express-as></voice></speak>`
-    : `<speak version="1.0" xml:lang="${params.ssmlLang}"><voice xml:lang="${params.ssmlLang}" xml:gender="${params.ssmlGender}" name="${params.voiceName}">${innerProsody}</voice></speak>`;
+  const ssml = `<speak version="1.0" xml:lang="${params.ssmlLang}"><voice xml:lang="${params.ssmlLang}" xml:gender="${params.ssmlGender}" name="${params.voiceName}">${innerProsody}</voice></speak>`;
 
   for (let attempt = 0; attempt < 2; attempt++) {
     if (params.signal?.aborted) return null;
@@ -574,45 +571,77 @@ function recordGeminiTtsFailure(err: any): void {
   }
 }
 
+function wrapPcm24kToWavBase64(rawBase64: string, rawMimeType?: string): { base64: string; mimeType: string } {
+  const mime = String(rawMimeType || '').toLowerCase();
+  if (mime.includes('mpeg') || mime.includes('mp3') || mime.includes('ogg') || mime.includes('webm')) {
+    return { base64: rawBase64, mimeType: rawMimeType || 'audio/mpeg' };
+  }
+  const pcmBuf = Buffer.from(rawBase64, 'base64');
+  if (pcmBuf.length >= 12 && pcmBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return { base64: rawBase64, mimeType: 'audio/wav' };
+  }
+  const rateMatch = mime.match(/rate=(\d{4,6})/);
+  const sampleRate = rateMatch ? Math.max(8000, Math.min(48000, Number(rateMatch[1]))) : 24000;
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcmBuf.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcmBuf.length, 40);
+  return {
+    base64: Buffer.concat([header, pcmBuf]).toString('base64'),
+    mimeType: 'audio/wav',
+  };
+}
+
 async function synthesizeGeminiWavFast(params: {
   text: string;
   profile: GentleVoiceProfile;
+  timeoutMs?: number;
   signal?: AbortSignal;
 }): Promise<{ base64: string; mimeType: string; model: string } | null> {
   const ai = getGeminiAudioClient();
   if (!ai || params.signal?.aborted) return null;
   try {
-    const model = 'gemini-3.8-flash-lite-tts';
-    const p = (ai.interactions.create as any)(
-      {
-        model,
-        input: [
-          {
-            type: 'text',
-            text: params.text,
-            annotations: [{ type: 'speech_metadata', style: params.profile.styleInstruction }],
+    const model = 'gemini-2.5-flash-preview-tts';
+    const p = ai.models.generateContent({
+      model,
+      contents: [{ role: 'user', parts: [{ text: params.text }] }],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: params.profile.geminiVoice },
           },
-        ],
-        response_format: { type: 'audio' },
-        generation_config: {
-          speech_config: [{ language: params.profile.ssmlLang, voice: params.profile.geminiVoice }],
         },
-        store: false,
-      },
-      params.signal ? { signal: params.signal } : undefined,
-    );
+      } as any,
+    });
     p.catch((err: any) => recordGeminiTtsFailure(err));
-    const interaction: any = await Promise.race([
+    const response: any = await Promise.race([
       p,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2200)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), params.timeoutMs ?? 3600)),
     ]);
-    if (!interaction) {
-      geminiTtsCooldownUntil = Date.now() + 60_000;
+    if (!response) {
+      geminiTtsCooldownUntil = Date.now() + 45_000;
       return null;
     }
-    const data = interaction?.output_audio?.data;
+    const inlineData = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+    const data = inlineData?.data;
     if (typeof data === 'string' && data.length > 64) {
-      return { base64: data, mimeType: 'audio/wav', model };
+      const wrapped = wrapPcm24kToWavBase64(data, inlineData?.mimeType);
+      return { base64: wrapped.base64, mimeType: wrapped.mimeType, model };
     }
   } catch (err: any) {
     recordGeminiTtsFailure(err);
@@ -708,12 +737,15 @@ async function resolveFastGentleAudioEntry(params: {
 
   const task = (async (): Promise<CachedAudioEntry | null> => {
     const isConversational = params.module === 'aihub' || params.module === 'general';
-    // For AI Center human-like voice, try expressive Gemini human voice first when available & healthy,
-    // then fall back seamlessly to Microsoft Neural conversational `chat` style (~260ms).
-    if (isConversational && !params.signal?.aborted) {
+    const preferGeminiHuman =
+      isConversational || params.module === 'library' || params.module === 'interpreter' || params.module === 'language';
+    // Tier 1 (True Studio Human Voice): Gemini 2.5 Flash Preview TTS (real breath, emotion & natural cadence)
+    // Protected by a fast timeout + 429 circuit-breaker so it fails over seamlessly in <3.6s.
+    if (preferGeminiHuman && !params.signal?.aborted) {
       const geminiHuman = await synthesizeGeminiWavFast({
         text: params.cleanText,
         profile: params.profile,
+        timeoutMs: params.module === 'interpreter' ? 3000 : 3800,
         signal: params.signal,
       });
       if (geminiHuman) {
@@ -729,7 +761,8 @@ async function resolveFastGentleAudioEntry(params: {
       }
     }
 
-    // Tier 1 (FASTEST — ~260ms cold!): Microsoft Neural Gentle Human Voices (with conversational `chat` style for AI Hub)
+    // Tier 2 (Ultra-Fast ~350ms Human Neural Studio): Flagship Microsoft Neural Voices
+    // (zh-CN-XiaoxiaoNeural / zh-CN-YunxiNeural / zh-CN-YunjianNeural / en-US-AvaMultilingualNeural / ar-SA-HamedNeural)
     let activeVoice = params.profile.neuralVoice;
     let mp3 = await fetchBingNeuralMp3({
       text: params.cleanText,
@@ -766,7 +799,7 @@ async function resolveFastGentleAudioEntry(params: {
       return entry;
     }
 
-    // Tier 2 (~180ms): Google Translate Speech HTTP fallback
+    // Tier 3 (Emergency HTTP fallback if both Gemini & Microsoft Neural are unreachable)
     if (!params.signal?.aborted) {
       const gMp3 = await fetchGoogleTranslateFallbackMp3(
         params.cleanText,
@@ -779,26 +812,6 @@ async function resolveFastGentleAudioEntry(params: {
           mimeType: 'audio/mpeg',
           model: 'google-translate-tts-fallback',
           voice: activeVoice,
-          resolvedGender: params.profile.resolvedGender,
-        };
-        putLru(audioCache, cacheKey, entry, AUDIO_CACHE_LIMIT);
-        return entry;
-      }
-    }
-
-    // Tier 3 (2.2s hard guard + 429 circuit-breaker): Gemini 3.8 Expressive TTS
-    if (!params.signal?.aborted) {
-      const geminiRes = await synthesizeGeminiWavFast({
-        text: params.cleanText,
-        profile: params.profile,
-        signal: params.signal,
-      });
-      if (geminiRes) {
-        const entry: CachedAudioEntry = {
-          audioBase64: geminiRes.base64,
-          mimeType: geminiRes.mimeType,
-          model: geminiRes.model,
-          voice: params.profile.geminiVoice,
           resolvedGender: params.profile.resolvedGender,
         };
         putLru(audioCache, cacheKey, entry, AUDIO_CACHE_LIMIT);

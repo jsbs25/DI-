@@ -162,6 +162,18 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, onOp
       setMainTab('duolingo_platform');
       return;
     }
+    if (quickAction.tab === 'flashcards') {
+      setMainTab('flashcards');
+      return;
+    }
+    if (quickAction.tab === 'exam') {
+      setMainTab('exam');
+      return;
+    }
+    if (quickAction.tab === 'roots_plan') {
+      setMainTab('roots_plan');
+      return;
+    }
     if (quickAction.tab === 'practice' || quickAction.tab === 'alphabet') {
       setMainTab('basics');
       return;

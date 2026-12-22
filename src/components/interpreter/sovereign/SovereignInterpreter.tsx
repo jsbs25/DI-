@@ -2719,6 +2719,17 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     return () => window.removeEventListener('one-interpreter-command', onCommand);
   }, []);
 
+  // Coordinate microphone cleanly with always-on J.A.R.V.I.S. wake-word sentinel so they never contend for mic access
+  useEffect(() => {
+    const micActive = engineStatus === 'connecting' || engineStatus === 'live' || engineStatus === 'reconnecting';
+    window.dispatchEvent(new CustomEvent('one-mic-busy', { detail: { busy: micActive } }));
+    return () => {
+      if (micActive) {
+        window.dispatchEvent(new CustomEvent('one-mic-busy', { detail: { busy: false } }));
+      }
+    };
+  }, [engineStatus]);
+
   const handleClearTranscript = () => {
     ttsQueueRef.current?.cancelAll();
     setSegments([]);

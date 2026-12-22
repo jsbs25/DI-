@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 export type JarvisDaemonPhase =
   | 'off'
+  | 'standby'
   | 'connecting'
   | 'listening'
   | 'executing'
@@ -10,6 +11,7 @@ export type JarvisDaemonPhase =
 
 export interface JarvisBusState {
   active: boolean;
+  wakeWordEnabled: boolean;
   phase: JarvisDaemonPhase;
   statusText: string;
   inputLevel: number;
@@ -20,7 +22,8 @@ export interface JarvisBusState {
 
 const DEFAULT_STATE: JarvisBusState = {
   active: false,
-  phase: 'off',
+  wakeWordEnabled: true,
+  phase: 'standby',
   statusText: '',
   inputLevel: 0,
   outputLevel: 0,
@@ -33,7 +36,8 @@ const listeners = new Set<() => void>();
 
 type JarvisBusAction =
   | { type: 'toggle' }
-  | { type: 'enable' }
+  | { type: 'enable'; initialCommand?: string }
+  | { type: 'standby' }
   | { type: 'disable' }
   | { type: 'toggle_settings' }
   | { type: 'toggle_mute' };

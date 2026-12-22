@@ -725,28 +725,13 @@ export async function synthesizeInterpreterSpeech(opts: {
 
   const ttsAi = getInterpreterTtsAiClient();
   if (ttsAi) {
-    // Flagship expressive TTS cascade with strictly locked voice timbre + guaranteed RIFF/WAV framing
-    for (const ttsModel of [
-      'gemini-3.8-flash-tts',
-      'gemini-3.8-flash-lite-tts',
-      'gemini-2.5-flash-preview-tts',
-    ] as const) {
+    // Flagship human TTS: call real gemini-2.5-flash-preview-tts cleanly (zero invalid speechMetadata 400s!)
+    // with a snappy 3.2s guard so simultaneous interpretation stays fast and seamlessly fails over to flagship Microsoft Neural.
+    for (const ttsModel of ['gemini-2.5-flash-preview-tts'] as const) {
       try {
-        const resp = await ttsAi.models.generateContent({
+        const reqPromise = ttsAi.models.generateContent({
           model: ttsModel,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: cleanText,
-                  speechMetadata: {
-                    style: 'Warm, crisp, natural human simultaneous interpreter delivery — clear articulation, natural conversational phrasing, zero robotic stiffness, zero added words',
-                  },
-                } as any,
-              ],
-            },
-          ],
+          contents: [{ role: 'user', parts: [{ text: cleanText }] }],
           config: {
             responseModalities: ['AUDIO'],
             speechConfig: {
@@ -756,6 +741,11 @@ export async function synthesizeInterpreterSpeech(opts: {
             },
           } as any,
         });
+        reqPromise.catch(() => {});
+        const resp = await Promise.race([
+          reqPromise,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 3200)),
+        ]);
         const inlineData = (resp as any)?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
         const b64 = inlineData?.data;
         if (b64) {
@@ -764,14 +754,14 @@ export async function synthesizeInterpreterSpeech(opts: {
             ok: true,
             mimeType: playable.mimeType,
             base64Audio: playable.base64Audio,
-            provider: 'ONE 实时语音合成',
+            provider: 'ONE 实时真人语音',
           };
         }
       } catch {
-        // try next TTS model with identical locked voice
+        // fail over cleanly below
       }
     }
-    // Seamless failover to secondary TTS below rather than returning early
+    // Seamless failover to flagship Neural Human TTS below rather than returning early
   }
 
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim();

@@ -229,7 +229,7 @@ export async function streamTtsPcmChunks(params: {
   voiceName?: string;
   // Library may pass its configured storyteller/tutor style and Boss-selected model order.
   styleInstruction?: string;
-  ttsModels?: Array<'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts'>;
+  ttsModels?: Array<'gemini-2.5-flash-preview-tts' | 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts'>;
   // 第 3 批：学员选的发音变体 locale（如 en-GB），TTS 按此 locale 发音
   accentLocale?: string;
   signal?: AbortSignal;
@@ -251,7 +251,7 @@ export async function streamTtsPcmChunks(params: {
 
   const ttsModels = params.ttsModels?.length
     ? params.ttsModels
-    : ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+    : ['gemini-2.5-flash-preview-tts'];
 
   for (const model of ttsModels) {
     if (params.signal?.aborted) return { chunksSent: 0, model: 'aborted' };
@@ -261,20 +261,13 @@ export async function streamTtsPcmChunks(params: {
     try {
       const stream = await ai.models.generateContentStream({
         model,
-        contents: cleanText,
+        contents: [{ role: 'user', parts: [{ text: cleanText }] }],
         config: {
           responseModalities: ['AUDIO'],
           speechConfig: {
             voiceConfig: {
               prebuiltVoiceConfig: { voiceName: resolvedVoice },
             },
-            // 第 3 批：发音变体 locale 进 TTS（如 en-GB 英式发音）
-            ...(params.accentLocale && /^[a-z]{2}(-[A-Z]{2})?$/.test(params.accentLocale.trim())
-              ? { languageCode: params.accentLocale.trim() }
-              : {}),
-          },
-          speechMetadata: {
-            style: params.styleInstruction || langMeta.styleHint,
           },
         } as any,
       });

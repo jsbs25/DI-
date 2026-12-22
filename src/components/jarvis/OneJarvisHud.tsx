@@ -25,6 +25,46 @@ import {
   type VoiceprintCheckResult,
 } from '../../services/jarvis/voiceprintEngine.ts';
 import { jarvisBus, type JarvisDaemonPhase } from '../../services/jarvis/jarvisBus.ts';
+import {
+  isJarvisSleepPhrase,
+  matchJarvisWakePhrase,
+  parseInstantJarvisCommand,
+} from '../../services/jarvis/instantCommandRouter.ts';
+
+const WAKE_DISABLED_KEY = 'one_jarvis_wake_disabled';
+
+function getSpeechRecognitionCtor(): (new () => any) | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: new () => any;
+    webkitSpeechRecognition?: new () => any;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
+/** Subtle, refined two-tone warm chime when "贾维斯" wakes up (95ms, whisper-soft). */
+function playWarmWakeChime(ctx: AudioContext | null): void {
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const notes = [523.25, 783.99];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.055);
+      gain.gain.exponentialRampToValueAtTime(0.045, now + idx * 0.055 + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.055 + 0.095);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.055);
+      osc.stop(now + idx * 0.055 + 0.11);
+    });
+  } catch {
+    // ignore chime error
+  }
+}
 
 interface OneJarvisHudProps {
   lang: Language;
@@ -125,8 +165,15 @@ function getProfileKey(): string {
 export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, user }) => {
   const isZh = lang === 'zh';
 
+  const [wakeWordEnabled, setWakeWordEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem(WAKE_DISABLED_KEY) !== '1';
+  });
   const [active, setActive] = useState(false);
-  const [phase, setPhase] = useState<JarvisDaemonPhase>('off');
+  const [phase, setPhase] = useState<JarvisDaemonPhase>(() => {
+    if (typeof window === 'undefined') return 'standby';
+    return window.localStorage.getItem(WAKE_DISABLED_KEY) === '1' ? 'off' : 'standby';
+  });
   const [isMuted, setIsMuted] = useState(false);
   const [statusLine, setStatusLine] = useState('');
   const [assistantLine, setAssistantLine] = useState('');
@@ -160,6 +207,17 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
 
   // Refs
   const activeRef = useRef(false);
+  const wakeWordEnabledRef = useRef(wakeWordEnabled);
+  const wakeRecRef = useRef<any>(null);
+  const wakeRunningRef = useRef(false);
+  const wakeRestartTimerRef = useRef<number | null>(null);
+  const wakeDebounceTimerRef = useRef<number | null>(null);
+  const wakeDeniedRef = useRef(false);
+  const wakeBackoffMsRef = useRef(350);
+  const externalMicBusyRef = useRef(false);
+  const idleStandbyTimerRef = useRef<number | null>(null);
+  const sleepDelayTimerRef = useRef<number | null>(null);
+  const lastInstantDispatchedRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
   const wsRef = useRef<WebSocket | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const captureCtxRef = useRef<AudioContext | null>(null);
@@ -188,10 +246,15 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     activeRef.current = active;
   }, [active]);
 
+  useEffect(() => {
+    wakeWordEnabledRef.current = wakeWordEnabled;
+  }, [wakeWordEnabled]);
+
   // Sync compact state to jarvisBus so ONE-adjacent switch buttons reflect live state everywhere
   useEffect(() => {
     jarvisBus.setState({
       active,
+      wakeWordEnabled,
       phase,
       statusText: statusLine,
       inputLevel: meter.inLvl,
@@ -199,7 +262,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
       settingsOpen,
       ownerVerified: voiceprintCheck.verified,
     });
-  }, [active, phase, statusLine, meter.inLvl, meter.outLvl, settingsOpen, voiceprintCheck.verified]);
+  }, [active, wakeWordEnabled, phase, statusLine, meter.inLvl, meter.outLvl, settingsOpen, voiceprintCheck.verified]);
 
   // Lightweight 12fps meter sync while active
   useEffect(() => {
@@ -272,7 +335,42 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     isSpeakingRef.current = false;
   }, []);
 
+  const stopWakeSentinel = useCallback(() => {
+    if (wakeRestartTimerRef.current !== null) {
+      window.clearTimeout(wakeRestartTimerRef.current);
+      wakeRestartTimerRef.current = null;
+    }
+    if (wakeDebounceTimerRef.current !== null) {
+      window.clearTimeout(wakeDebounceTimerRef.current);
+      wakeDebounceTimerRef.current = null;
+    }
+    wakeRunningRef.current = false;
+    const rec = wakeRecRef.current;
+    wakeRecRef.current = null;
+    if (rec) {
+      try {
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+        rec.abort?.();
+        rec.stop?.();
+      } catch {}
+    }
+  }, []);
+
+  const clearActivityTimers = useCallback(() => {
+    if (idleStandbyTimerRef.current !== null) {
+      window.clearTimeout(idleStandbyTimerRef.current);
+      idleStandbyTimerRef.current = null;
+    }
+    if (sleepDelayTimerRef.current !== null) {
+      window.clearTimeout(sleepDelayTimerRef.current);
+      sleepDelayTimerRef.current = null;
+    }
+  }, []);
+
   const teardownSession = useCallback(() => {
+    clearActivityTimers();
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
@@ -319,12 +417,12 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     }
     inputLevelRef.current = 0;
     outputLevelRef.current = 0;
-  }, [flushPlaybackAudio]);
+  }, [clearActivityTimers, flushPlaybackAudio]);
 
-  const stopJarvis = useCallback(() => {
+  const returnToStandby = useCallback(() => {
     activeRef.current = false;
     setActive(false);
-    setPhase('off');
+    setPhase(wakeWordEnabledRef.current ? 'standby' : 'off');
     setStatusLine('');
     setAssistantLine('');
     setShowInlineCard(false);
@@ -333,6 +431,22 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     setSources([]);
     teardownSession();
   }, [teardownSession]);
+
+  const stopJarvis = useCallback(() => {
+    returnToStandby();
+  }, [returnToStandby]);
+
+  const touchIdleStandbyTimer = useCallback(() => {
+    if (idleStandbyTimerRef.current !== null) {
+      window.clearTimeout(idleStandbyTimerRef.current);
+    }
+    // After 55s of quiet inactivity, smoothly slip back into silent always-on standby
+    idleStandbyTimerRef.current = window.setTimeout(() => {
+      if (activeRef.current && !isSpeakingRef.current) {
+        returnToStandby();
+      }
+    }, 55_000);
+  }, [returnToStandby]);
 
   /** Synchronously unlock & prime the Web Audio output context inside the user click gesture (critical for iOS Safari / mobile). */
   const ensureUnlockedPlaybackContext = useCallback(() => {
@@ -397,12 +511,13 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         src.buffer = audioBuf;
         src.connect(playOutNodeRef.current || ctx.destination);
 
-        // 32ms micro jitter cushion avoids clicks/underruns on mobile networks
-        const startAt = Math.max(ctx.currentTime + 0.032, nextPlayTimeRef.current);
+        // 18ms micro jitter cushion keeps conversational turn-taking crisp and click-free
+        const startAt = Math.max(ctx.currentTime + 0.018, nextPlayTimeRef.current);
         nextPlayTimeRef.current = startAt + audioBuf.duration;
         activeAudioSourcesRef.current.add(src);
         isSpeakingRef.current = true;
         setPhase('speaking');
+        touchIdleStandbyTimer();
 
         src.onended = () => {
           activeAudioSourcesRef.current.delete(src);
@@ -411,6 +526,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
             outputLevelRef.current = 0;
             setPhase((prev) => (prev === 'speaking' ? (isMutedRef.current ? 'muted' : 'listening') : prev));
             scheduleInlineFade(6000);
+            touchIdleStandbyTimer();
           }
         };
         src.start(startAt);
@@ -418,24 +534,29 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         // ignore audio decode glitch
       }
     },
-    [ensureUnlockedPlaybackContext, scheduleInlineFade],
+    [ensureUnlockedPlaybackContext, scheduleInlineFade, touchIdleStandbyTimer],
   );
 
   const startJarvis = useCallback(
-    async (opts?: { voiceOverride?: string }) => {
+    async (opts?: { voiceOverride?: string; initialCommand?: string; wakeTriggered?: boolean }) => {
+      stopWakeSentinel();
       teardownSession();
-      // Unlock Web Audio playback synchronously inside the click gesture BEFORE any await (critical on iOS/mobile)
+      // Unlock Web Audio playback synchronously inside the user/wake flow BEFORE any await (critical on iOS/mobile)
       ensureUnlockedPlaybackContext();
+      if (opts?.wakeTriggered) {
+        playWarmWakeChime(playCtxRef.current);
+      }
 
       activeRef.current = true;
       setActive(true);
       setIsMuted(false);
       isMutedRef.current = false;
       setPhase('connecting');
-      setStatusLine(isZh ? '正在唤醒贾维斯后台语音系统…' : 'Bringing J.A.R.V.I.S. online…');
+      setStatusLine(isZh ? '贾维斯已应声上线…' : 'J.A.R.V.I.S. coming online…');
       setAssistantLine('');
       setShowInlineCard(false);
       setSources([]);
+      touchIdleStandbyTimer();
 
       const storedVp = loadOwnerVoiceprint();
       const voiceToUse = opts?.voiceOverride || selectedVoice || 'Charon';
@@ -516,7 +637,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         const voiceBinStart = Math.max(1, Math.floor(260 / binHz));
         const voiceBinEnd = Math.min(analyser.frequencyBinCount - 1, Math.ceil(3200 / binHz));
 
-        let noiseFloor = 0.008;
+        let noiseFloor = 0.007;
         let calibFrames = 0;
         let speechOnsetFrames = 0;
         let bargeInFrames = 0;
@@ -526,7 +647,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         let echoLockUntil = 0;
         let wasSpeaking = false;
         const preRollFrames: Float32Array[] = [];
-        const MAX_PREROLL = 8; // ~340ms @ 48kHz / 2048 buffer
+        const MAX_PREROLL = 6; // ~250ms @ 48kHz / 2048 buffer
         const zeroFrame = new Float32Array(2048);
 
         processor.onaudioprocess = (e) => {
@@ -549,13 +670,13 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
 
           const now = Date.now();
 
-          // Track Jarvis speaker playback -> apply 600ms post-speech echo lockout so speaker echo NEVER self-triggers
+          // Track Jarvis speaker playback -> apply crisp 280ms post-speech echo lockout so speaker echo NEVER self-triggers
           if (isSpeakingRef.current) {
             wasSpeaking = true;
-            echoLockUntil = now + 600;
+            echoLockUntil = now + 280;
           } else if (wasSpeaking) {
             wasSpeaking = false;
-            echoLockUntil = now + 600;
+            echoLockUntil = now + 280;
           }
 
           // Compute human vocal-band energy ratio (260Hz-3200Hz vs total spectrum)
@@ -567,10 +688,10 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
             totalSum += v;
             if (b >= voiceBinStart && b <= voiceBinEnd) voiceSum += v;
           }
-          const vocalRatio = totalSum > 30 ? voiceSum / totalSum : 0;
+          const vocalRatio = totalSum > 24 ? voiceSum / totalSum : 0;
 
-          // Calibrate room noise floor during initial 400ms and continuously while silent
-          if (calibFrames < 10) {
+          // Rapid 250ms initial noise-floor calibration
+          if (calibFrames < 6) {
             calibFrames += 1;
             noiseFloor = calibFrames === 1 ? Math.max(0.004, rms) : noiseFloor * 0.7 + rms * 0.3;
             preRollFrames.push(inputCopy);
@@ -581,15 +702,15 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
 
           const inEchoLock = isSpeakingRef.current || now < echoLockUntil;
 
-          // While Jarvis is speaking or in 600ms echo tail: block ambient/echo completely; only strong intentional barge-in breaks through
+          // While Jarvis is speaking or in 280ms echo tail: block echo; allow fast intentional barge-in
           if (inEchoLock) {
             inputLevelRef.current = 0;
             gateOpen = false;
             preRollFrames.length = 0;
-            const bargeThreshold = Math.max(0.095, noiseFloor * 5.2);
-            if (isSpeakingRef.current && rms > bargeThreshold && vocalRatio > 0.44) {
+            const bargeThreshold = Math.max(0.075, noiseFloor * 4.5);
+            if (isSpeakingRef.current && rms > bargeThreshold && vocalRatio > 0.38) {
               bargeInFrames += 1;
-              if (bargeInFrames >= 3) {
+              if (bargeInFrames >= 2) {
                 bargeInFrames = 0;
                 flushPlaybackAudio();
                 if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -603,20 +724,20 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
           }
           bargeInFrames = 0;
 
-          // Adaptive human-voice speech threshold (rejects room hum, AC, clicks & distant noise)
-          const openThreshold = Math.max(0.017, noiseFloor * 2.9);
-          const sustainThreshold = Math.max(0.011, noiseFloor * 2.0);
+          // Snappy adaptive human-voice speech threshold (instant first-syllable pickup, rejects AC hum)
+          const openThreshold = Math.max(0.011, noiseFloor * 2.2);
+          const sustainThreshold = Math.max(0.008, noiseFloor * 1.7);
           const isHumanSpeech = gateOpen
-            ? rms > sustainThreshold && vocalRatio > 0.30
-            : rms > openThreshold && vocalRatio > 0.40;
+            ? rms > sustainThreshold && vocalRatio > 0.24
+            : rms > openThreshold && vocalRatio > 0.28;
 
           if (isHumanSpeech) {
             lastSpeechAt = now;
             speechOnsetFrames += 1;
-            if (!gateOpen && speechOnsetFrames >= 2) {
+            if (!gateOpen && speechOnsetFrames >= 1) {
               gateOpen = true;
               silenceTailFramesLeft = 0;
-              // Flush 320ms pre-roll ring buffer first so zero opening syllables are lost!
+              // Flush 250ms pre-roll ring buffer first so zero opening syllables are lost!
               if (wsRef.current?.readyState === WebSocket.OPEN) {
                 for (const pf of preRollFrames) {
                   wsRef.current.send(JSON.stringify({ type: 'audio', data: float32ToPcm16Base64(pf, capCtx.sampleRate) }));
@@ -628,13 +749,13 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
             speechOnsetFrames = 0;
             if (!gateOpen) {
               // Quietly adapt noise floor while room is silent
-              noiseFloor = Math.min(0.045, Math.max(0.003, noiseFloor * 0.96 + rms * 0.04));
+              noiseFloor = Math.min(0.04, Math.max(0.003, noiseFloor * 0.96 + rms * 0.04));
               preRollFrames.push(inputCopy);
               if (preRollFrames.length > MAX_PREROLL) preRollFrames.shift();
-            } else if (now - lastSpeechAt > 920) {
-              // User finished speaking -> close gate cleanly & send brief digital silence tail so Gemini Live finalizes immediately
+            } else if (now - lastSpeechAt > 420) {
+              // User finished speaking -> close gate rapidly (420ms) & send crisp silence tail so Gemini responds sub-second!
               gateOpen = false;
-              silenceTailFramesLeft = 4;
+              silenceTailFramesLeft = 3;
             }
           }
 
@@ -694,6 +815,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
             ownerVerified: voiceprintCheck.verified,
             ownerName: storedVp?.ownerName || user?.displayName || user?.username || (isZh ? '先生' : 'Sir'),
             visionActive: false,
+            ...(opts?.initialCommand ? { initialCommand: opts.initialCommand } : {}),
             pageContext: {
               tab: activeTabRef.current,
               route: typeof window !== 'undefined' ? window.location.pathname : '/',
@@ -714,7 +836,8 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
 
         if (msg.type === 'ready') {
           setPhase(isMutedRef.current ? 'muted' : 'listening');
-          setStatusLine(isZh ? '贾维斯已就绪 · 轻声直说即可' : 'J.A.R.V.I.S. ready · Speak softly anytime');
+          setStatusLine(isZh ? '贾维斯在线 · 直说即可' : 'J.A.R.V.I.S. online · Speak naturally');
+          touchIdleStandbyTimer();
           return;
         }
 
@@ -726,7 +849,28 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         if (msg.type === 'input_transcript' && typeof msg.text === 'string') {
           const clean = msg.text.trim();
           if (clean) {
+            touchIdleStandbyTimer();
             setStatusLine(isZh ? `听到：${clean}` : `Heard: ${clean}`);
+            if (isJarvisSleepPhrase(clean)) {
+              if (sleepDelayTimerRef.current !== null) window.clearTimeout(sleepDelayTimerRef.current);
+              sleepDelayTimerRef.current = window.setTimeout(() => {
+                if (activeRef.current) returnToStandby();
+              }, 2400);
+            } else {
+              // Sub-50ms live mid-conversation fast-path for deterministic navigation/dispatch
+              const now = Date.now();
+              if (
+                clean !== lastInstantDispatchedRef.current.text ||
+                now - lastInstantDispatchedRef.current.at > 4000
+              ) {
+                const fastPlan = parseInstantJarvisCommand(clean);
+                if (fastPlan) {
+                  lastInstantDispatchedRef.current = { text: clean, at: now };
+                  dispatchAgentClientActions(fastPlan.actions);
+                  setStatusLine(isZh ? fastPlan.ackZh : fastPlan.ackEn);
+                }
+              }
+            }
           }
           return;
         }
@@ -805,26 +949,226 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
       ensureUnlockedPlaybackContext,
       flushPlaybackAudio,
       isZh,
+      returnToStandby,
       scheduleInlineFade,
       schedulePcm24kChunk,
       selectedVoice,
+      stopWakeSentinel,
       teardownSession,
+      touchIdleStandbyTimer,
       user?.displayName,
       user?.username,
       voiceprintCheck.verified,
     ],
   );
 
+  // Instant Wake-Word Handler: executes deterministic local commands in <50ms AND wakes full-duplex Jarvis in parallel!
+  const handleWakeTriggered = useCallback(
+    (trailingCommand: string) => {
+      if (activeRef.current) return;
+      const cleanCmd = trailingCommand.trim();
+      let initialCommand: string | undefined = cleanCmd || undefined;
+      if (cleanCmd) {
+        const fastPlan = parseInstantJarvisCommand(cleanCmd);
+        if (fastPlan) {
+          lastInstantDispatchedRef.current = { text: cleanCmd, at: Date.now() };
+          dispatchAgentClientActions(fastPlan.actions);
+          initialCommand = isZh
+            ? `[系统提示：前端已在50毫秒内完成「${fastPlan.ackZh}」，请用极简自然真人语气确认一句即可，不要重复调用跳转工具] 用户原话：${cleanCmd}`
+            : `[System note: UI already executed "${fastPlan.ackEn}" immediately. Confirm in 1 crisp natural sentence without calling navigation tools again.] User said: ${cleanCmd}`;
+        }
+      }
+      void startJarvis({ wakeTriggered: true, initialCommand });
+    },
+    [isZh, startJarvis],
+  );
+
+  // Always-On Background Wake-Word Sentinel (listens silently for "贾维斯" / "Jarvis" with zero UI clutter)
+  const startWakeSentinel = useCallback(() => {
+    if (
+      typeof window === 'undefined' ||
+      !wakeWordEnabledRef.current ||
+      activeRef.current ||
+      externalMicBusyRef.current ||
+      wakeDeniedRef.current ||
+      wakeRunningRef.current ||
+      document.visibilityState !== 'visible'
+    ) {
+      return;
+    }
+    const RecCtor = getSpeechRecognitionCtor();
+    if (!RecCtor) return;
+
+    try {
+      const rec = new RecCtor();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.maxAlternatives = 2;
+      rec.lang = isZh ? 'zh-CN' : 'en-US';
+      wakeRecRef.current = rec;
+      wakeRunningRef.current = true;
+      setPhase('standby');
+
+      let pendingTrailing = '';
+      const scheduleWakeFire = (cmd: string, delayMs: number) => {
+        pendingTrailing = cmd;
+        if (wakeDebounceTimerRef.current !== null) {
+          window.clearTimeout(wakeDebounceTimerRef.current);
+        }
+        wakeDebounceTimerRef.current = window.setTimeout(() => {
+          wakeDebounceTimerRef.current = null;
+          if (!activeRef.current && wakeWordEnabledRef.current) {
+            handleWakeTriggered(pendingTrailing);
+          }
+        }, delayMs);
+      };
+
+      rec.onresult = (ev: any) => {
+        if (activeRef.current || !wakeWordEnabledRef.current) return;
+        wakeBackoffMsRef.current = 350;
+        let combined = '';
+        let hasFinal = false;
+        for (let i = ev.resultIndex ?? 0; i < (ev.results?.length ?? 0); i++) {
+          const r = ev.results[i];
+          if (!r) continue;
+          const best = r[0]?.transcript || '';
+          combined += best;
+          if (r.isFinal) hasFinal = true;
+        }
+        const match = matchJarvisWakePhrase(combined);
+        if (!match.matched) return;
+        if (hasFinal) {
+          // Finalized utterance -> fire immediately!
+          scheduleWakeFire(match.trailingCommand, 40);
+        } else if (match.trailingCommand.length >= 2) {
+          // User is speaking a full command right after "贾维斯" -> brief 360ms debounce to capture the full phrase
+          scheduleWakeFire(match.trailingCommand, 360);
+        } else {
+          // User called "贾维斯" -> wait 300ms to see if a command follows, otherwise wake immediately!
+          scheduleWakeFire('', 300);
+        }
+      };
+
+      rec.onerror = (ev: any) => {
+        const errCode = String(ev?.error || '');
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+          wakeDeniedRef.current = true;
+          stopWakeSentinel();
+        }
+      };
+
+      rec.onend = () => {
+        wakeRunningRef.current = false;
+        if (wakeRecRef.current === rec) wakeRecRef.current = null;
+        if (
+          wakeWordEnabledRef.current &&
+          !activeRef.current &&
+          !externalMicBusyRef.current &&
+          !wakeDeniedRef.current &&
+          document.visibilityState === 'visible'
+        ) {
+          const delay = wakeBackoffMsRef.current;
+          wakeBackoffMsRef.current = Math.min(1800, Math.round(wakeBackoffMsRef.current * 1.4));
+          wakeRestartTimerRef.current = window.setTimeout(() => {
+            startWakeSentinel();
+          }, delay);
+        }
+      };
+
+      rec.start();
+    } catch {
+      wakeRunningRef.current = false;
+    }
+  }, [handleWakeTriggered, isZh, stopWakeSentinel]);
+
+  // Auto-arm always-on wake-word sentinel on site entry (immediate if mic granted, or silently on very first page interaction)
+  useEffect(() => {
+    if (!wakeWordEnabled) {
+      stopWakeSentinel();
+      if (!activeRef.current) setPhase('off');
+      return;
+    }
+    if (active) {
+      stopWakeSentinel();
+      return;
+    }
+
+    setPhase('standby');
+
+    let cancelled = false;
+    const tryImmediateStart = async () => {
+      try {
+        if (navigator.permissions?.query) {
+          const status = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+          if (!cancelled && status.state === 'granted') {
+            startWakeSentinel();
+            return;
+          }
+        }
+      } catch {
+        // Safari/older browsers don't support microphone permissions query -> fall back to passive first-gesture arming
+      }
+    };
+    void tryImmediateStart();
+
+    // Arm seamlessly on the user's very first pointer/key interaction ANYWHERE on the site (zero need to click Jarvis!)
+    const onFirstGesture = () => {
+      if (!activeRef.current && wakeWordEnabledRef.current && !wakeRunningRef.current && !wakeDeniedRef.current) {
+        startWakeSentinel();
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (!activeRef.current && wakeWordEnabledRef.current && !wakeRunningRef.current && !wakeDeniedRef.current) {
+          startWakeSentinel();
+        }
+      } else {
+        stopWakeSentinel();
+      }
+    };
+    const onExternalMicBusy = (e: Event) => {
+      const busy = Boolean((e as CustomEvent<{ busy?: boolean }>).detail?.busy);
+      externalMicBusyRef.current = busy;
+      if (busy) {
+        stopWakeSentinel();
+      } else if (!activeRef.current && wakeWordEnabledRef.current) {
+        startWakeSentinel();
+      }
+    };
+
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('keydown', onFirstGesture, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('one-mic-busy', onExternalMicBusy);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('one-mic-busy', onExternalMicBusy);
+      stopWakeSentinel();
+    };
+  }, [active, startWakeSentinel, stopWakeSentinel, wakeWordEnabled]);
+
   // Subscribe to jarvisBus actions dispatched by Navbar / DesktopSidebar / AIHub toggle buttons
   useEffect(() => {
     return jarvisBus.onAction((act) => {
       if (act.type === 'toggle') {
-        if (activeRef.current) stopJarvis();
-        else void startJarvis();
+        if (activeRef.current) returnToStandby();
+        else void startJarvis({ wakeTriggered: true });
       } else if (act.type === 'enable') {
-        if (!activeRef.current) void startJarvis();
+        if (!activeRef.current) void startJarvis({ wakeTriggered: true, initialCommand: act.initialCommand });
+      } else if (act.type === 'standby') {
+        returnToStandby();
       } else if (act.type === 'disable') {
-        stopJarvis();
+        setWakeWordEnabled(false);
+        try {
+          window.localStorage.setItem(WAKE_DISABLED_KEY, '1');
+        } catch {}
+        stopWakeSentinel();
+        returnToStandby();
+        setPhase('off');
       } else if (act.type === 'toggle_settings') {
         setSettingsOpen((v) => !v);
       } else if (act.type === 'toggle_mute') {
@@ -836,27 +1180,28 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         });
       }
     });
-  }, [startJarvis, stopJarvis]);
+  }, [returnToStandby, startJarvis, stopWakeSentinel]);
 
-  // Global keyboard shortcut: Option/Alt + Space toggles Jarvis background consciousness
+  // Global keyboard shortcut: Option/Alt + Space wakes Jarvis or returns to standby
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && e.code === 'Space') {
         e.preventDefault();
-        if (activeRef.current) stopJarvis();
-        else void startJarvis();
+        if (activeRef.current) returnToStandby();
+        else void startJarvis({ wakeTriggered: true });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [startJarvis, stopJarvis]);
+  }, [returnToStandby, startJarvis]);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
+      stopWakeSentinel();
       teardownSession();
     };
-  }, [teardownSession]);
+  }, [stopWakeSentinel, teardownSession]);
 
   // Local 3-step owner voiceprint enrollment inside settings popover
   const handleRecordEnrollStep = async () => {
@@ -1024,7 +1369,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
             <button
               type="button"
               onClick={stopJarvis}
-              title={isZh ? '关闭贾维斯' : 'Turn off J.A.R.V.I.S.'}
+              title={isZh ? '返回后台待命（喊「贾维斯」随时唤醒）' : 'Return to standby (say "Jarvis" anytime)'}
               className="flex h-6 w-6 items-center justify-center rounded-full text-[#F4F3EE]/65 hover:bg-[#B83227]/80 hover:text-white transition-colors cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
@@ -1079,6 +1424,39 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
               >
                 {isMuted ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
                 <span>{isMuted ? (isZh ? '已静音' : 'Muted') : isZh ? '收音中' : 'Mic On'}</span>
+              </button>
+            </div>
+
+            {/* Always-On Wake Word Toggle */}
+            <div className="flex items-center justify-between rounded-xl border border-[#141413]/10 bg-white/70 px-2.5 py-2 text-[11.5px]">
+              <div className="min-w-0 pr-2">
+                <div className="font-medium text-[#141413]">{isZh ? '喊「贾维斯」随时唤醒' : 'Always-On "Jarvis" Wake'}</div>
+                <div className="text-[10.5px] text-[#5E5C56]">
+                  {isZh ? '进入网站即在线待命，无需手动开关' : 'Always ready on site entry'}
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={wakeWordEnabled}
+                onClick={() => {
+                  const next = !wakeWordEnabled;
+                  setWakeWordEnabled(next);
+                  wakeDeniedRef.current = false;
+                  try {
+                    if (next) window.localStorage.removeItem(WAKE_DISABLED_KEY);
+                    else window.localStorage.setItem(WAKE_DISABLED_KEY, '1');
+                  } catch {}
+                }}
+                className={`relative h-5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${
+                  wakeWordEnabled ? 'bg-[#141413]' : 'bg-[#141413]/20'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-4 w-4 rounded-full bg-[#FAF9F5] transition-transform ${
+                    wakeWordEnabled ? 'left-[18px]' : 'left-0.5'
+                  }`}
+                />
               </button>
             </div>
 

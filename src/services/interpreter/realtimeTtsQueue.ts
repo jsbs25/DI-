@@ -291,34 +291,36 @@ export class RealtimeTtsQueue {
           (typeof navigator === 'undefined' || navigator.onLine !== false);
 
         if (canTryOnline && this.opts.fetchNeuralTts) {
-          try {
-            const neural = await this.opts.fetchNeuralTts(item.text, item.language);
-            if (gen !== this.generation || this.disposed) break;
-            if (neural?.audioBase64) {
-              if (this.opts.playNeuralViaEngine) {
-                await this.opts.playNeuralViaEngine(
-                  neural.audioBase64,
-                  neural.mimeType || 'audio/wav',
-                  item.segmentId,
-                  item.channel,
-                );
-                playedNeural = true;
-              } else {
-                playedNeural = await this.playBase64AudioElement(
-                  neural.audioBase64,
-                  neural.mimeType || 'audio/wav',
-                  item.rate,
-                  item.volume,
-                  item.outputDeviceId,
-                );
+          for (let attempt = 0; attempt < 2 && !playedNeural; attempt++) {
+            try {
+              const neural = await this.opts.fetchNeuralTts(item.text, item.language);
+              if (gen !== this.generation || this.disposed) break;
+              if (neural?.audioBase64) {
+                if (this.opts.playNeuralViaEngine) {
+                  await this.opts.playNeuralViaEngine(
+                    neural.audioBase64,
+                    neural.mimeType || 'audio/wav',
+                    item.segmentId,
+                    item.channel,
+                  );
+                  playedNeural = true;
+                } else {
+                  playedNeural = await this.playBase64AudioElement(
+                    neural.audioBase64,
+                    neural.mimeType || 'audio/wav',
+                    item.rate,
+                    item.volume,
+                    item.outputDeviceId,
+                  );
+                }
               }
+            } catch {
+              playedNeural = false;
             }
-          } catch {
-            playedNeural = false;
           }
         }
 
-        // Always fall back cleanly to best OS SpeechSynthesis if neural TTS failed or is offline so speech never goes silent
+        // Reserve OS SpeechSynthesis strictly for offline mode or double neural failure so voices never sound robotic online
         if (!playedNeural && gen === this.generation && !this.disposed) {
           await this.speakWithBrowserSynthesis(item);
         }

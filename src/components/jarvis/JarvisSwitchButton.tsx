@@ -17,7 +17,7 @@ export const JarvisSwitchButton: React.FC<JarvisSwitchButtonProps> = ({
   compact = false,
   className = '',
 }) => {
-  const { active, phase, inputLevel, outputLevel } = useJarvisBusState();
+  const { active, wakeWordEnabled, phase, inputLevel, outputLevel } = useJarvisBusState();
   const isZh = lang === 'zh';
   const isAr = lang === 'ar';
   const label = isZh ? '贾维斯' : isAr ? 'جارفيس' : 'Jarvis';
@@ -28,6 +28,7 @@ export const JarvisSwitchButton: React.FC<JarvisSwitchButtonProps> = ({
   const bar3 = active ? Math.max(4, Math.min(12, 4 + level * 9)) : 4;
 
   const isBusy = phase === 'executing' || phase === 'connecting';
+  const isStandby = !active && wakeWordEnabled && phase === 'standby';
 
   return (
     <button
@@ -40,11 +41,15 @@ export const JarvisSwitchButton: React.FC<JarvisSwitchButtonProps> = ({
       title={
         active
           ? isZh
-            ? '贾维斯后台运行中 · 点击关闭 (Option + Space)'
-            : 'J.A.R.V.I.S. active in background · Click to turn off'
-          : isZh
-            ? '开启贾维斯后台语音中枢 · 轻声直说即可操控全站 (Option + Space)'
-            : 'Enable J.A.R.V.I.S. background voice control (Alt + Space)'
+            ? '贾维斯正在对话中 · 点击返回待命 (Option + Space)'
+            : 'J.A.R.V.I.S. active · Click to return to standby'
+          : isStandby
+            ? isZh
+              ? '贾维斯随时在线 · 直接喊「贾维斯」立即唤醒，点击可直接对话'
+              : 'J.A.R.V.I.S. always online · Say "Jarvis" anytime or click to talk'
+            : isZh
+              ? '唤醒贾维斯后台语音中枢 (Option + Space)'
+              : 'Wake J.A.R.V.I.S. voice control (Alt + Space)'
       }
       className={`group inline-flex items-center gap-1.5 rounded-[6px] border transition-colors duration-150 cursor-pointer shrink-0 select-none ${
         compact ? 'h-8 w-8 justify-center px-0' : 'h-8 px-2.5'
@@ -73,7 +78,11 @@ export const JarvisSwitchButton: React.FC<JarvisSwitchButtonProps> = ({
         </span>
       ) : (
         <span
-          className="h-1.5 w-1.5 rounded-full bg-[var(--ink-archive)] group-hover:bg-[var(--accent-vermilion)] transition-colors"
+          className={`h-1.5 w-1.5 rounded-full transition-colors ${
+            isStandby
+              ? 'bg-[#2E7D4F] group-hover:bg-[var(--accent-vermilion)]'
+              : 'bg-[var(--ink-archive)] group-hover:bg-[var(--accent-vermilion)]'
+          }`}
           aria-hidden="true"
         />
       )}

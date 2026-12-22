@@ -646,10 +646,11 @@ export async function executeHubTool(
         summaryEn = query ? `Opened Library for "${query}"` : 'Opened Digital Library';
       } else if (actionKind === 'open_language_center') {
         const language = args.language === 'en' ? 'en' : 'ar';
+        const requestedTab = typeof args.tab === 'string' && args.tab.trim() ? args.tab.trim() : '';
         clientAction = {
           type: 'open_language_lesson',
           language,
-          tab: language === 'en' ? 'english' : 'practice',
+          tab: requestedTab || (language === 'en' ? 'english' : 'practice'),
         };
         summaryZh = `已打开语言中心（${language === 'en' ? '英语' : '阿拉伯语'}）`;
         summaryEn = `Opened Language Center (${language})`;

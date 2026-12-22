@@ -19,7 +19,16 @@ import { startCoupleVoiceCall } from '../components/ai/coupleVoiceCall.ts';
 export interface LearningAgentAction {
   seq: number;
   language?: 'ar' | 'en';
-  tab?: 'alphabet' | 'practice' | 'english' | 'islamic_library' | 'duolingo_platform';
+  tab?:
+    | 'alphabet'
+    | 'practice'
+    | 'flashcards'
+    | 'dictionary'
+    | 'exam'
+    | 'roots_plan'
+    | 'english'
+    | 'islamic_library'
+    | 'duolingo_platform';
 }
 
 export interface InterpreterAgentAction {

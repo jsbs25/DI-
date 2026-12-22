@@ -1042,10 +1042,11 @@ export function attachAiLiveWs(
         `\n\n${IDENTITY_LOCK_PROMPT}\n\n${CONFIDENTIALITY_LOCK_PROMPT}\n\n${FACT_GATE_PROMPT}`;
 
       // 实时语音换开源声音：伙伴模式+双开关开时先探 Piper 健康，通了才启用拦截
-      // （转写文字→Piper 流式合成）；探不通整会话走原谷歌原生音频，用户无感。
+      // 贾维斯与陪练永远直走 Gemini Live 原生真人情感语音，绝不被机械音劫持！
       piperLiveActive = false;
       if (
         !isTutorMode &&
+        !isJarvisMode &&
         isOneAiSwitchOn('ONE_OPENSOURCE_TTS') &&
         isOneAiSwitchOn('ONE_LIVE_PIPER_VOICE')
       ) {
@@ -1078,11 +1079,11 @@ export function attachAiLiveWs(
               automaticActivityDetection: isJarvisMode
                 ? {
                     disabled: false,
-                    // 配合前端自适应人声频段降噪门+320ms预录缓冲：只接收真实人声，精准起音、绝不误触杂音
+                    // 贾维斯超快轮次响应：高灵敏起音 + 高灵敏收音（380ms），说完立刻理解并响应
                     startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-                    endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
-                    prefixPaddingMs: 220,
-                    silenceDurationMs: 780,
+                    endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
+                    prefixPaddingMs: 160,
+                    silenceDurationMs: 380,
                   }
                 : isTutorMode
                 ? {
@@ -1134,9 +1135,8 @@ export function attachAiLiveWs(
             new Set(
               isJarvisMode
                 ? [
-                    'gemini-4-live',
-                    'gemini-3.1-flash-live-preview',
                     'gemini-2.5-flash-native-audio-preview-12-2025',
+                    'gemini-3.1-flash-live-preview',
                   ]
                 : [
                     liveModel,
@@ -1525,8 +1525,8 @@ export function attachAiLiveWs(
                 greetedOnce = true;
                 const greetingPrompt = isJarvisMode
                   ? latestLang && !latestLang.toLowerCase().startsWith('zh')
-                    ? '[System note — do not read aloud: The user just summoned ONE holographic voice mode. Give a crisp, calm, 1-sentence J.A.R.V.I.S.-style greeting with subtle wit, e.g. "All systems online. At your service."]'
-                    : `[系统提示（不要念出来）：主人刚刚唤醒了「独一」全息语音中枢${latestOwnerVerified ? '，且本地声纹核验已通过' : ''}。请用冷静克制、干练带一丝从容幽默的贾维斯管家口吻，极简问好一句（不超过18个字，例如：系统在线，${latestOwnerName || '先生'}。随时听候差遣。）]`
+                    ? '[System note — do not read aloud: The user just called "Jarvis". Reply in 3 to 5 crisp, natural human words, e.g. "Right here, Sir. Go ahead."]'
+                    : `[系统提示（不要念出来）：主人刚刚喊了一声「贾维斯」唤醒了你${latestOwnerVerified ? '（声纹已核验）' : ''}。请像真人贴身大管家一样，用极自然、放松、不端着的一句极短口语秒应（不超过8个字，例如：「我在，先生。」「在呢，您说。」），绝不念套话。]`
                   : '[系统提示（不要念出来）：用户刚刚点开你的头像，接通了实时语音，就像电话接通一样。现在请你先主动开口，用你的性格自然地打个招呼，一两句就好，别等用户先说话。]';
                 try {
                   liveSession.sendClientContent({
