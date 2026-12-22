@@ -4,16 +4,16 @@
  * Small deterministic parser kept separate from the voice/model orchestration layer
  * so task routing can be regression-tested without opening a model connection.
  */
-export interface JarvisBackgroundTaskIntent {
+export type JarvisBackgroundTaskIntent = {
   toolName: 'background_task';
-  args: {
+  args: Record<string, unknown> & {
     action: 'list' | 'status' | 'enqueue' | 'cancel';
     taskId?: string;
     goal?: string;
     kind?: 'chat_task' | 'orchestrated' | 'browser' | 'dev' | 'maintenance' | 'custom';
     limit?: number;
   };
-}
+};
 
 const TASK_ID_RE = /\brt_[a-z0-9_-]{8,64}\b/i;
 
