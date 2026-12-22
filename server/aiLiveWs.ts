@@ -1493,6 +1493,10 @@ export function attachAiLiveWs(
                     const jarvisResp = await executeJarvisTool(name, args, {
                       store,
                       recentConversation: jarvisRecentConversation,
+                      memories: recalledMemories.slice(0, 8).map((memory) => ({
+                        category: memory.category,
+                        summary: String(memory.summary || '').slice(0, 400),
+                      })),
                       currentUtterance: bufferedUserSpeech,
                       pageContextText: latestContext ? formatPageContextForModel(latestContext) : undefined,
                       authUserId: authUser?.id,
