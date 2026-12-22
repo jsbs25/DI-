@@ -122,6 +122,7 @@ export function verifyJarvisTaskCompletion(
       needsLoginOrCaptcha?: boolean;
     } | null;
     actionHistory?: Array<{ action: string; ok: boolean; summary?: string }>;
+    previewObserved?: boolean;
   },
 ): { verified: boolean; reason: string } {
   if (contract.domain !== 'wechat_official_account') {
@@ -142,6 +143,13 @@ export function verifyJarvisTaskCompletion(
   }
   if (page?.needsLoginOrCaptcha) {
     return { verified: false, reason: '页面仍需要本人登录或验证码，任务尚未完成。' };
+  }
+
+  if (!observation.previewObserved) {
+    return {
+      verified: false,
+      reason: '尚未观察到本轮文章预览页面；请先检查真实排版效果，再报告完成。',
+    };
   }
 
   const successfulWriteCount = (observation.actionHistory || []).reduce((count, item) => {
