@@ -38,6 +38,17 @@ assert.equal(getJarvisConfirmationRequirement('autonomous_desktop_task', {
 assert.equal(getJarvisConfirmationRequirement('autonomous_desktop_task', {
   goal: '删除下载目录中的重复文件',
 }).required, true);
+assert.equal(getJarvisConfirmationRequirement('autonomous_desktop_task', {
+  goal: '把这篇文章发到公众号',
+}).required, true);
+assert.equal(getJarvisConfirmationRequirement('autonomous_desktop_task', {
+  goal: '我想了解一本书的内容',
+}).required, false);
+
+assert.equal(validateAutonomousActionItem({
+  action: 'real_browser_search',
+  args: {},
+}).ok, false);
 
 const openApp = validateAutonomousActionItem({
   action: 'open_app',
