@@ -78,6 +78,28 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
       ackEn: 'Looking at your Mac screen',
     };
   }
+  // 000. WeChat Direct Message on Mac ("打开微信给老婆发消息说..." / "给老婆发微信...")
+  const wechatMsgMatch = cmd.match(
+    /(?:(?:打开|在|用)?(?:微信|wechat)(?:里面|里)?(?:然后|并)?)?(?:给|向|对)(?:我的)?([^\s，,。！？:：]{1,14}?)(?:发(?:一?条)?(?:微信)?(?:消息|信息)?)(?:说|内容是|发|[:：])?(.*)$/i,
+  );
+  if (wechatMsgMatch && /(?:微信|wechat|给.*发(?:一?条)?消息)/i.test(cmd)) {
+    const contact = (wechatMsgMatch[1] || '').trim();
+    const message = (wechatMsgMatch[2] || '').replace(/^[，,。！？\s]*(?:说|内容是|[:：])?\s*/, '').trim();
+    if (contact) {
+      return {
+        actions: [
+          {
+            type: 'desktop_bridge',
+            desktopAction: 'send_wechat_message',
+            args: { contact, message, autoSend: Boolean(message) },
+          },
+        ],
+        ackZh: message ? `正在微信给「${contact}」发送消息` : `正在微信打开「${contact}」的聊天窗口`,
+        ackEn: `Opening WeChat for ${contact}`,
+      };
+    }
+  }
+
   if (/清理后台|关闭后台|退出闲置|关掉后台/i.test(cmd)) {
     return {
       actions: [{ type: 'desktop_bridge', desktopAction: 'cleanup_background_apps', args: {} }],

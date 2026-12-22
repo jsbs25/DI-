@@ -1022,6 +1022,103 @@ async function handleSystemDiagnostics(args) {
 }
 
 // ---------- Action 4: Native macOS System Control ----------
+async function handleSendWeChatMessage(args) {
+  const contact = String(args.contact || args.recipient || args.to || '').trim();
+  const message = String(args.message || args.text || '').trim();
+  const autoSend = args.autoSend !== false;
+  if (!contact) return { ok: false, error: '请告诉我您想给哪位微信好友发消息。' };
+  if (process.platform !== 'darwin') return { ok: false, error: '微信自动操作当前仅适配 macOS。' };
+
+  // Put message in clipboard as fallback even if Accessibility isn't granted yet
+  const writeClip = (str) =>
+    new Promise((resolve, reject) => {
+      const p = spawn('pbcopy');
+      p.on('close', () => resolve());
+      p.on('error', reject);
+      p.stdin.end(str);
+    });
+
+  // 1. Open and activate WeChat
+  await execFileAsync('open', ['-a', 'WeChat'], { timeout: 6000 });
+  await new Promise((r) => setTimeout(r, 700));
+
+  try {
+    // 2. Copy contact name -> Cmd+F in WeChat -> Cmd+V -> Return (opens the chat with contact)
+    await writeClip(contact);
+    await execFileAsync(
+      'osascript',
+      [
+        '-e',
+        'tell application "WeChat" to activate',
+        '-e',
+        'delay 0.35',
+        '-e',
+        'tell application "System Events"',
+        '-e',
+        '  keystroke "f" using command down',
+        '-e',
+        '  delay 0.35',
+        '-e',
+        '  keystroke "a" using command down',
+        '-e',
+        '  keystroke "v" using command down',
+        '-e',
+        '  delay 0.75',
+        '-e',
+        '  key code 36',
+        '-e',
+        'end tell',
+      ],
+      { timeout: 8000 },
+    );
+
+    if (message) {
+      await new Promise((r) => setTimeout(r, 450));
+      await writeClip(message);
+      const sendSteps = [
+        '-e',
+        'tell application "WeChat" to activate',
+        '-e',
+        'delay 0.2',
+        '-e',
+        'tell application "System Events"',
+        '-e',
+        '  keystroke "v" using command down',
+        ...(autoSend ? ['-e', '  delay 0.25', '-e', '  key code 36'] : []),
+        '-e',
+        'end tell',
+      ];
+      await execFileAsync('osascript', sendSteps, { timeout: 6000 });
+      return {
+        ok: true,
+        contact,
+        message,
+        sent: autoSend,
+        summary: autoSend
+          ? `已在微信找到「${contact}」并发送消息：「${message}」`
+          : `已在微信打开「${contact}」的聊天框并填好消息：「${message}」，请确认发送。`,
+      };
+    }
+
+    return {
+      ok: true,
+      contact,
+      summary: `已在微信为您找到并打开「${contact}」的聊天窗口`,
+    };
+  } catch (err) {
+    if (message) await writeClip(message).catch(() => {});
+    const errMsg = String(err?.message || err);
+    if (/1002|not allowed to send keystrokes|辅助功能|assistive/i.test(errMsg)) {
+      return {
+        ok: false,
+        needsAccessibilityPermission: true,
+        error: `已帮您打开微信${message ? `并把「${message}」存入剪贴板` : ''}。要让贾维斯自动搜索「${contact}」并发送，请在 Mac「系统设置 → 隐私与安全性 → 辅助功能」中打开 Node/终端 的开关一次即可。`,
+      };
+    }
+    return { ok: false, error: `微信自动化遇到异常：${errMsg.slice(0, 120)}` };
+  }
+}
+
 async function handleCreatePdf(args) {
   const title = sanitizeFilename(String(args.title || '贾维斯整理文档'), '贾维斯整理文档');
   const rawBody = String(args.content || args.markdown || args.html || '').trim();
@@ -1622,6 +1719,8 @@ async function executeLocalAction(action, args = {}) {
     case 'browser_press_key':
     case 'browser_scroll':
       return handleBrowserKeyOrScroll(action, args);
+    case 'send_wechat_message':
+      return handleSendWeChatMessage(args);
     case 'create_pdf':
       return handleCreatePdf(args);
     case 'cleanup_background_apps':

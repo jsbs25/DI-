@@ -81,6 +81,21 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
     return { toolName: 'desktop_control', args: { action: 'observe_computer' } };
   }
 
+  // 000. WeChat Direct Message on Mac ("打开微信给老婆发消息说..." / "给老婆发微信...")
+  const wechatMsgMatch = cmd.match(
+    /(?:(?:打开|在|用)?(?:微信|wechat)(?:里面|里)?(?:然后|并)?)?(?:给|向|对)(?:我的)?([^\s，,。！？:：]{1,14}?)(?:发(?:一?条)?(?:微信)?(?:消息|信息)?)(?:说|内容是|发|[:：])?(.*)$/i,
+  );
+  if (wechatMsgMatch && /(?:微信|wechat|给.*发(?:一?条)?消息)/i.test(cmd)) {
+    const contact = (wechatMsgMatch[1] || '').trim();
+    const message = (wechatMsgMatch[2] || '').replace(/^[，,。！？\s]*(?:说|内容是|[:：])?\s*/, '').trim();
+    if (contact) {
+      return {
+        toolName: 'desktop_control',
+        args: { action: 'send_wechat_message', contact, message, autoSend: Boolean(message) },
+      };
+    }
+  }
+
   // 00. Multi-Step Autonomous Desktop & Real-Browser Workflows!
   // Examples:
   //  - "在网易云音乐听一首丑八怪" / "放一首周杰伦的歌"
