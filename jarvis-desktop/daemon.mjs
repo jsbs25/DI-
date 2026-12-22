@@ -31,6 +31,7 @@ const BOOKS_DOWNLOAD_DIR = path.join(DOWNLOADS_DIR, 'ONE-Jarvis-Books');
 const DOCS_OUTPUT_DIR = path.join(DOWNLOADS_DIR, 'ONE-Jarvis-Docs');
 const CHROME_PROFILE_DIR = path.join(HOME_DIR, '.one-jarvis', 'chrome-profile');
 const BRIDGE_TOKEN_PATH = path.join(HOME_DIR, '.one-jarvis', 'bridge-token.txt');
+const MAC_MOUSE_BIN = path.join(HOME_DIR, '.one-jarvis', 'mac-mouse');
 const UI_HTML_PATH = path.join(__dirname, 'ui.html');
 
 fs.mkdirSync(BOOKS_DOWNLOAD_DIR, { recursive: true });
@@ -1022,6 +1023,191 @@ async function handleSystemDiagnostics(args) {
 }
 
 // ---------- Action 4: Native macOS System Control ----------
+// ---------- Action 5b: Universal macOS GUI Control (Mouse / Keyboard / Hotkey / AppleScript / Safe Shell) ----------
+let macMouseReady = false;
+async function ensureMacMouseHelper() {
+  if (process.platform !== 'darwin') return false;
+  if (macMouseReady && fs.existsSync(MAC_MOUSE_BIN)) return true;
+  if (fs.existsSync(MAC_MOUSE_BIN)) {
+    macMouseReady = true;
+    return true;
+  }
+  const swiftSrc = `import CoreGraphics
+import Foundation
+let args = CommandLine.arguments
+guard args.count >= 4, let xPct = Double(args[2]), let yPct = Double(args[3]) else { exit(1) }
+let mode = args[1]
+let bounds = CGDisplayBounds(CGMainDisplayID())
+let pt = CGPoint(x: bounds.origin.x + bounds.size.width * (xPct / 100.0), y: bounds.origin.y + bounds.size.height * (yPct / 100.0))
+CGWarpMouseCursorPosition(pt)
+usleep(35000)
+let isRight = (mode == "right")
+let btn: CGMouseButton = isRight ? .right : .left
+let downType: CGEventType = isRight ? .rightMouseDown : .leftMouseDown
+let upType: CGEventType = isRight ? .rightMouseUp : .leftMouseUp
+let clicks = (mode == "double") ? 2 : 1
+for i in 1...clicks {
+  if let d = CGEvent(mouseEventSource: nil, mouseType: downType, mouseCursorPosition: pt, mouseButton: btn),
+     let u = CGEvent(mouseEventSource: nil, mouseType: upType, mouseCursorPosition: pt, mouseButton: btn) {
+    d.setIntegerValueField(.mouseEventClickState, value: Int64(i))
+    u.setIntegerValueField(.mouseEventClickState, value: Int64(i))
+    d.post(tap: .cghidEventTap)
+    usleep(25000)
+    u.post(tap: .cghidEventTap)
+    if i < clicks { usleep(45000) }
+  }
+}
+`;
+  const tmpSwift = path.join(os.tmpdir(), `jarvis_mouse_${Date.now()}.swift`);
+  try {
+    fs.writeFileSync(tmpSwift, swiftSrc, 'utf8');
+    await execFileAsync('/usr/bin/swiftc', ['-O', tmpSwift, '-o', MAC_MOUSE_BIN], { timeout: 25_000 });
+    macMouseReady = true;
+    return true;
+  } catch {
+    return false;
+  } finally {
+    try {
+      fs.unlinkSync(tmpSwift);
+    } catch {}
+  }
+}
+
+async function handleMacClick(args) {
+  const xPct = Number(args.xPct ?? args.x ?? 50);
+  const yPct = Number(args.yPct ?? args.y ?? 50);
+  if (!Number.isFinite(xPct) || !Number.isFinite(yPct)) return { ok: false, error: '无效的屏幕坐标' };
+  const clampedX = Math.max(0.5, Math.min(99.5, xPct));
+  const clampedY = Math.max(0.5, Math.min(99.5, yPct));
+  const mode = args.rightClick ? 'right' : args.doubleClick ? 'double' : 'left';
+  const ok = await ensureMacMouseHelper();
+  if (!ok) return { ok: false, error: '本机鼠标控制模块初始化失败' };
+  try {
+    await execFileAsync(MAC_MOUSE_BIN, [mode, String(clampedX), String(clampedY)], { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 350));
+    return {
+      ok: true,
+      xPct: clampedX,
+      yPct: clampedY,
+      mode,
+      summary: `已点击屏幕位置 (${clampedX.toFixed(1)}%, ${clampedY.toFixed(1)}%)`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `点击失败（请确认 macOS「系统设置 → 隐私与安全性 → 辅助功能」已开启）：${String(err?.message || err).slice(0, 120)}`,
+    };
+  }
+}
+
+async function handleMacType(args) {
+  const text = String(args.text || '');
+  const pressEnter = Boolean(args.pressEnter);
+  if (!text) return { ok: false, error: '缺少要输入的文本' };
+  if (process.platform !== 'darwin') return { ok: false, error: '仅适配 macOS' };
+  try {
+    await new Promise((resolve, reject) => {
+      const p = spawn('pbcopy');
+      p.on('close', () => resolve());
+      p.on('error', reject);
+      p.stdin.end(text);
+    });
+    const steps = [
+      '-e',
+      'tell application "System Events"',
+      '-e',
+      '  keystroke "v" using command down',
+      ...(pressEnter ? ['-e', '  delay 0.2', '-e', '  key code 36'] : []),
+      '-e',
+      'end tell',
+    ];
+    await execFileAsync('osascript', steps, { timeout: 5000 });
+    return { ok: true, summary: `已在当前应用输入：${text.slice(0, 32)}${text.length > 32 ? '…' : ''}` };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `无法向当前应用键入文本（请在 macOS 辅助功能中允许控制）：${String(err?.message || err).slice(0, 120)}`,
+    };
+  }
+}
+
+const KEY_CODE_MAP = {
+  enter: 36,
+  return: 36,
+  tab: 48,
+  space: 49,
+  delete: 51,
+  backspace: 51,
+  escape: 53,
+  esc: 53,
+  left: 123,
+  right: 124,
+  down: 125,
+  up: 126,
+};
+
+async function handleMacHotkey(args) {
+  const raw = String(args.keys || args.key || '').trim().toLowerCase();
+  if (!raw) return { ok: false, error: '缺少快捷键参数' };
+  if (process.platform !== 'darwin') return { ok: false, error: '仅适配 macOS' };
+  const parts = raw.split('+').map((s) => s.trim()).filter(Boolean);
+  const key = parts[parts.length - 1];
+  const mods = [];
+  if (parts.includes('cmd') || parts.includes('command') || parts.includes('meta')) mods.push('command down');
+  if (parts.includes('shift')) mods.push('shift down');
+  if (parts.includes('alt') || parts.includes('option')) mods.push('option down');
+  if (parts.includes('ctrl') || parts.includes('control')) mods.push('control down');
+  const modClause = mods.length > 0 ? ` using {${mods.join(', ')}}` : '';
+  const line =
+    KEY_CODE_MAP[key] != null
+      ? `key code ${KEY_CODE_MAP[key]}${modClause}`
+      : `keystroke "${key.replace(/"/g, '\\"').slice(0, 1)}"${modClause}`;
+  try {
+    await execFileAsync('osascript', ['-e', `tell application "System Events" to ${line}`], { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 300));
+    return { ok: true, summary: `已按下快捷键 ${raw}` };
+  } catch (err) {
+    return { ok: false, error: `快捷键执行失败（需开启辅助功能权限）：${String(err?.message || err).slice(0, 120)}` };
+  }
+}
+
+async function handleMacAppleScript(args) {
+  const script = String(args.script || '').trim();
+  if (!script || script.length > 4000) return { ok: false, error: '脚本为空或过长' };
+  if (/(?:rm\s+-rf|mkfs|diskutil\s+erase|shutdown|reboot|passwd|security\s+find-)/i.test(script)) {
+    return { ok: false, error: '安全策略已拦截高危破坏性系统指令。' };
+  }
+  try {
+    const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 10_000, maxBuffer: 2 * 1024 * 1024 });
+    return { ok: true, output: stdout.trim().slice(0, 2000), summary: `已执行 macOS 自动化脚本${stdout.trim() ? `：${stdout.trim().slice(0, 140)}` : ''}` };
+  } catch (err) {
+    return { ok: false, error: `macOS 脚本执行失败：${String(err?.message || err).slice(0, 160)}` };
+  }
+}
+
+const DANGEROUS_SHELL_RE =
+  /(?:rm\s+-[a-z]*r[a-z]*f\s+(?:\/|~|\$HOME|\*)|mkfs|dd\s+if=|diskutil\s+erase|:\(\)\s*\{|sudo\s+|shutdown\b|reboot\b|halt\b|nvram\b|csrutil\b|security\s+find-(?:generic|internet)-password|\/etc\/shadow|id_rsa)/i;
+
+async function handleMacShell(args) {
+  const cmd = String(args.command || '').trim();
+  if (!cmd || cmd.length > 1200) return { ok: false, error: '命令为空或过长' };
+  if (DANGEROUS_SHELL_RE.test(cmd)) {
+    return { ok: false, error: '安全护栏已阻止高危破坏性或敏感凭据命令。' };
+  }
+  try {
+    const { stdout, stderr } = await execFileAsync('/bin/zsh', ['-lc', cmd], {
+      cwd: HOME_DIR,
+      timeout: 15_000,
+      maxBuffer: 2 * 1024 * 1024,
+      env: { ...process.env, PATH: `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${process.env.PATH || ''}` },
+    });
+    const out = (stdout || stderr || '').trim().slice(0, 2400);
+    return { ok: true, output: out, summary: out ? `本机命令执行完成：${out.slice(0, 180)}` : '本机命令已执行完成' };
+  } catch (err) {
+    return { ok: false, error: `命令执行失败：${String(err?.stderr || err?.message || err).slice(0, 180)}` };
+  }
+}
+
 async function handleSendWeChatMessage(args) {
   const contact = String(args.contact || args.recipient || args.to || '').trim();
   const message = String(args.message || args.text || '').trim();
@@ -1719,6 +1905,16 @@ async function executeLocalAction(action, args = {}) {
     case 'browser_press_key':
     case 'browser_scroll':
       return handleBrowserKeyOrScroll(action, args);
+    case 'mac_click':
+      return handleMacClick(args);
+    case 'mac_type':
+      return handleMacType(args);
+    case 'mac_hotkey':
+      return handleMacHotkey(args);
+    case 'mac_applescript':
+      return handleMacAppleScript(args);
+    case 'mac_shell':
+      return handleMacShell(args);
     case 'send_wechat_message':
       return handleSendWeChatMessage(args);
     case 'create_pdf':

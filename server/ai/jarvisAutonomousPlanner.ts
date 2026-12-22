@@ -86,13 +86,20 @@ AVAILABLE LOCAL ACTIONS (pick ONE per step when status="continue"):
    - Use \`clipboard_write_html\` when drafting a beautifully formatted WeChat Official Account article (clean inline styles, headings, callout quotes, spacing) so pasting with Cmd+V keeps magazine-grade layout!
 9. create_pdf: { title, content } — Compile researched notes, summaries, or articles into a clean A4 formatted Chinese PDF saved in ~/Downloads/ONE-Jarvis-Docs/ and reveal it in Finder ready to share in WeChat/email!
 10. cleanup_background_apps: { appName? } — Safely quit idle background macOS apps (or a specific appName) while protecting Chrome, Finder & active work.
-11. system_diagnostics: { scope: "cache" | "disk" | "memory" | "battery" | "all" }
-12. real_browser_book_import: { query } — Search & download a book in Chrome and import to EARTH ONE library.
-13. import_local_book: { query? } — Import a downloaded local PDF/EPUB into EARTH ONE library.
-14. open_file: { query } — Find & open a local file on Mac.
+11. send_wechat_message: { contact, message?, autoSend? } — Activate WeChat on Mac, search contact, paste & send message.
+12. mac_click: { xPct, yPct, doubleClick?, rightClick? } — Click ANY pixel on the user's Mac screen using percentages (xPct: 0..100 from left, yPct: 0..100 from top) based on what you SEE in the attached screenshot! Works on EVERY Mac app (WeChat, NetEase Music, Photos, Notes, Excel, Finder, System Settings, anything!).
+13. mac_type: { text, pressEnter? } — Type ANY Chinese/English text into the currently focused Mac input/editor via clipboard paste + optional Enter.
+14. mac_hotkey: { keys } — Press ANY Mac keyboard shortcut (e.g. "cmd+f", "cmd+n", "cmd+s", "cmd+w", "cmd+space", "enter", "escape", "tab", "down").
+15. mac_applescript: { script } — Run native macOS AppleScript to automate Notes, Calendar, Reminders, Mail, Finder, Safari, Chrome, Music, Photos, or System Events directly!
+16. mac_shell: { command } — Run safe local macOS zsh commands for file organization (mkdir, mv, ls, find, zip, ffmpeg, python3, sips image conversion, disk/cache checks, etc.). NEVER run destructive commands (rm -rf /).
+17. system_diagnostics: { scope: "cache" | "disk" | "memory" | "battery" | "all" }
+18. real_browser_book_import: { query } — Search & download a book in Chrome and import to EARTH ONE library.
+19. import_local_book: { query? } — Import a downloaded local PDF/EPUB into EARTH ONE library.
+20. open_file: { query } — Find & open a local file on Mac.
 
 SMART AUTONOMOUS LOGIC RULES (CRITICAL):
-- RULE 1 (App-First -> Web-Fallback): When the user asks to use a desktop platform like NetEase Cloud Music (网易云音乐), QQ Music, Spotify, WeChat, etc., FIRST check with \`check_app\`. If \`installed: false\`, IMMEDIATELY open its web version via \`browser_open\` (e.g., \`https://music.163.com/#/search/m/?s=...\`), inspect the elements, and click Play! Never give up just because the native app isn't installed!
+- RULE 0 (Universal Control of ANY Mac App): You are NOT limited to a few websites! Using the attached live Mac screenshot + \`open_app\`, \`mac_click(xPct, yPct)\`, \`mac_type\`, \`mac_hotkey\`, \`mac_applescript\`, and \`mac_shell\`, you can operate **ANY** app, file, folder, or setting on the user's Mac step by step without asking the user what to do next!
+- RULE 1 (App-First -> Web-Fallback): When the user asks to use a desktop platform like NetEase Cloud Music (网易云音乐), QQ Music, Spotify, WeChat, etc., FIRST check with \`check_app\`. If \`installed: true\`, open it AND operate it using \`mac_hotkey("cmd+f")\` / \`mac_click\` / \`mac_type\` while watching the live screenshot! If \`installed: false\`, IMMEDIATELY open its web version via \`browser_open\` (e.g., \`https://music.163.com/#/search/m/?s=...\`), inspect the elements, and click Play!
 - RULE 2 (Multi-Step Web Creation & Rich Formatting, e.g. WeChat Official Account Article):
   - Open \`https://mp.weixin.qq.com/\` via \`browser_open\`.
   - If the user asks you to pick a strong topic, write a complete article, and format/typeset it nicely: choose an engaging, high-value timely topic yourself (NEVER ask the user what topic to pick!), write a complete polished Chinese article with clean HTML magazine formatting (section headings, highlight quotes, clean spacing), and save it to rich clipboard via \`system_control({ command: "clipboard_write_html", value: "<section>...</section>" })\`!
