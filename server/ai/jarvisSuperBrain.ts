@@ -452,7 +452,11 @@ export async function runJarvisSuperBrain(
   // Stage 1: 0ms Deterministic Omnipotent Execution
   const fastTool = matchDeterministicJarvisTool(clean);
   if (fastTool) {
-    const res = await executeJarvisTool(fastTool.toolName, fastTool.args, ctx);
+    const executionContext =
+      fastTool.toolName === 'background_task'
+        ? { ...ctx, explicitBackgroundIntent: true }
+        : ctx;
+    const res = await executeJarvisTool(fastTool.toolName, fastTool.args, executionContext);
     const summary = typeof res.summary === 'string' ? res.summary : typeof res.error === 'string' ? res.error : fastTool.toolName;
     return {
       executed: Boolean(res.ok),
