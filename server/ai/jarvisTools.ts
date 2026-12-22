@@ -391,6 +391,8 @@ export interface JarvisToolExecutionContext {
   };
   authUserId?: string;
   memberNumber?: string;
+  /** True only when the deterministic parser matched an explicit spoken background-task command. */
+  explicitBackgroundIntent?: boolean;
   bridgeToken?: string;
   subjectKey: string;
   isZh: boolean;
@@ -899,10 +901,10 @@ export async function executeJarvisTool(
         memberNumber: ctx.memberNumber,
         lang: ctx.isZh ? 'zh' : 'en',
         sessionId: `jarvis-${ctx.subjectKey}`,
-        // A specific spoken background-task command is the user's confirmation to enqueue,
-        // inspect or cancel their own private queue item. This does not confirm any downstream
-        // high-risk tool action executed by the background AgentExecutor.
-        confirmed: true,
+        // Only the deterministic parser may mark an explicit spoken queue command as confirmed.
+        // Model-generated calls still pass the Sentinel confirmation gate. This never confirms
+        // downstream high-risk actions executed later by the background AgentExecutor.
+        confirmed: ctx.explicitBackgroundIntent === true,
         sendToClient: ctx.sendToClient,
       });
       if (!result) throw new Error('Background task tool is unavailable');
