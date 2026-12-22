@@ -83,6 +83,7 @@ import {
   getJarvisToolDeclarations,
 } from './ai/jarvisTools.ts';
 import { runJarvisSuperBrain } from './ai/jarvisSuperBrain.ts';
+import { authorizeJarvisAction } from './ai/jarvisActionPolicy.ts';
 
 export interface AiLiveUserIdentity {
   id: string;
@@ -1179,6 +1180,7 @@ export function attachAiLiveWs(
               store,
               authUserId: authUser?.id,
               memberNumber: authUser?.memberNumber,
+              pendingVoiceConfirms,
               bridgeToken: latestBridgeToken || undefined,
               subjectKey: uid,
               isZh: isZhLang,
@@ -1193,6 +1195,23 @@ export function attachAiLiveWs(
               },
             })
               .then((brainRes) => {
+                if (brainRes.confirmationRequired) {
+                  const sess = liveSessionObj || geminiSession;
+                  if (sess) {
+                    try {
+                      sess.sendClientContent({
+                        turns: [{
+                          role: 'user',
+                          parts: [{
+                            text: `[系统提示（不要念出标签）：这项操作尚未执行，需要用户明确确认。请把下面的操作摘要用自然、简短的口语告诉用户，并询问是否确认；在用户确认前绝不能执行或声称完成。] ${brainRes.confirmationRequired}`,
+                          }],
+                        }],
+                        turnComplete: true,
+                      });
+                    } catch {}
+                  }
+                  return;
+                }
                 if (brainRes.toolsCalled.length === 0) return;
                 jarvisTurnToolCalled = true;
                 const sess = liveSessionObj || geminiSession;
@@ -1444,9 +1463,25 @@ export function attachAiLiveWs(
                   if (isJarvisMode && name) {
                     jarvisTurnToolCalled = true;
                     clearJarvisBrainTimer();
+                    const authorization = authorizeJarvisAction(name, args, pendingVoiceConfirms);
+                    if (!authorization.allowed) {
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: {
+                          ok: false,
+                          needsConfirm: true,
+                          summary: authorization.summary,
+                          instruction:
+                            '这项操作尚未执行。请先把 summary 告诉用户并询问是否确认；只有用户明确确认后，才允许用完全相同的参数再次调用。绝不能提前说已执行或已完成。',
+                        },
+                      });
+                      continue;
+                    }
                     const jarvisResp = await executeJarvisTool(name, args, {
                       store,
                       authUserId: authUser?.id,
+                      memberNumber: authUser?.memberNumber,
                       bridgeToken: latestBridgeToken || undefined,
                       subjectKey: uid,
                       isZh: !latestLang || latestLang.toLowerCase().startsWith('zh'),
@@ -1882,8 +1917,10 @@ export function attachAiLiveWs(
           msg.sessionMode === 'world-tutor' || msg.sessionMode === 'arabic-tutor' || msg.sessionMode === 'jarvis'
             ? msg.sessionMode
             : 'companion';
-        latestOwnerVerified = Boolean(msg.ownerVerified);
-        latestOwnerName = typeof msg.ownerName === 'string' ? msg.ownerName.trim().slice(0, 24) : '';
+        // Voiceprint verification is currently client-local. Never trust a client boolean as
+        // server-side identity evidence or authorization; account identity comes from the session.
+        latestOwnerVerified = false;
+        latestOwnerName = authUser?.name?.trim().slice(0, 24) || '';
         latestVisionActive = Boolean(msg.visionActive);
         if (typeof msg.bridgeToken === 'string' && msg.bridgeToken.trim().length >= 16) {
           latestBridgeToken = msg.bridgeToken.trim().slice(0, 128);
