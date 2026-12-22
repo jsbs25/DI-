@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import {
+  authorizeJarvisAction,
   getJarvisConfirmationRequirement,
+  jarvisConfirmationKey,
   validateAutonomousActionItem,
 } from '../server/ai/jarvisActionPolicy.ts';
+import { confirmLatestVoicePending } from '../server/ai/voiceConfirmGate.ts';
 
 assert.equal(getJarvisConfirmationRequirement('desktop_control', {
   action: 'open_app', appName: 'Notes',
@@ -73,3 +76,22 @@ assert.equal(browserClick.ok, true);
 if (browserClick.ok) assert.deepEqual(browserClick.value.args, { ref: 'e12' });
 
 console.log('Jarvis action policy checks: PASS');
+
+const pending = new Map<string, { summary: string; userConfirmed: boolean; at: number }>();
+const sendArgs = { action: 'send_wechat_message', contact: '老婆', message: '我今晚八点回家', autoSend: true };
+const firstAttempt = authorizeJarvisAction('desktop_control', sendArgs, pending, 10_000);
+assert.equal(firstAttempt.allowed, false);
+assert.equal(pending.size, 1);
+assert.equal(confirmLatestVoicePending(pending), jarvisConfirmationKey('desktop_control', sendArgs));
+const confirmedAttempt = authorizeJarvisAction('desktop_control', {
+  autoSend: true, message: '我今晚八点回家', contact: '老婆', action: 'send_wechat_message',
+}, pending, 10_500);
+assert.equal(confirmedAttempt.allowed, true);
+assert.equal(pending.size, 0);
+
+const expires = new Map<string, { summary: string; userConfirmed: boolean; at: number }>();
+assert.equal(authorizeJarvisAction('platform_control', { action: 'start_call', mode: 'audio' }, expires, 1_000).allowed, false);
+assert.equal(authorizeJarvisAction('platform_control', { action: 'start_call', mode: 'audio' }, expires, 181_001).allowed, false);
+assert.equal(expires.size, 1, 'expired confirmations must not authorize a later action');
+
+console.log('Jarvis action authorization checks: PASS');
