@@ -31,6 +31,15 @@ export function getStoredBridgeToken(): string {
   return capturePairTokenFromUrl();
 }
 
+export function saveBridgeToken(token: string): void {
+  if (typeof window === 'undefined') return;
+  const clean = String(token || '').trim();
+  if (clean.length < 16) return;
+  try {
+    window.localStorage.setItem(BRIDGE_TOKEN_STORAGE_KEY, clean);
+  } catch {}
+}
+
 function buildRelayHeaders(): Record<string, string> {
   const token = getStoredBridgeToken();
   return {

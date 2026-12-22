@@ -8,6 +8,7 @@ import {
   Home,
   Languages,
   MessageCircle,
+  Monitor,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -50,6 +51,7 @@ const CORE_ITEMS: NavItem[] = [
   { id: 'interpreter', tab: 'interpreter', icon: Languages, label: { zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية' } },
   { id: 'language', tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言中心', en: 'Language', ar: 'مركز اللغات' } },
   { id: 'library', tab: 'library', icon: BookOpen, label: { zh: '数字图书馆', en: 'Library', ar: 'المكتبة' } },
+  { id: 'console', tab: 'console', icon: Monitor, label: { zh: '控机台', en: 'Mac Console', ar: 'لوحة التحكم' } },
   { id: 'chat', tab: 'chat', icon: MessageCircle, label: { zh: '通讯中心', en: 'Messages', ar: 'مركز التواصل' } },
   { id: 'browser', tab: 'one-web', icon: Globe2, label: { zh: '浏览器', en: 'Browser', ar: 'المتصفح' } },
 ];

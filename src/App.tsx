@@ -106,6 +106,7 @@ const OnboardingModal = lazyWithRetry(() => import('./components/auth/Onboarding
 const AccountSecurityModal = lazyWithRetry(() => import('./components/auth/AccountSecurityModal.tsx').then(m => ({ default: m.AccountSecurityModal })));
 const PersonalOsPanel = lazyWithRetry(() => import('./components/home/PersonalOsPanel.tsx').then(m => ({ default: m.PersonalOsPanel })));
 const OneJarvisHud = lazyWithRetry(() => import('./components/jarvis/OneJarvisHud.tsx').then(m => ({ default: m.OneJarvisHud })));
+const MacConsolePage = lazyWithRetry(() => import('./components/jarvis/MacConsolePage.tsx').then(m => ({ default: m.MacConsolePage })));
 
 // 模块懒加载占位：骨架屏（阶段 3），不再用转圈
 const WorkspaceFallback: React.FC = () => (
@@ -222,7 +223,7 @@ export default function App() {
   const DISABLED_TABS = new Set(['research', 'media', 'venus', 'saturn', 'feed', 'mercury', 'moon', 'academy', 'universe', 'knowledge', 'network', 'crawler', 'creator', 'game', 'community', 'brand']);
   const normalizeModule = (m: string | null | undefined): string => {
     const raw = (m || '').trim().toLowerCase();
-    const alias: Record<string, string> = { search: 'one-search', web: 'one-web', browser: 'one-web', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', 'one-search': 'one-search', 'one-web': 'one-web', research: 'globe', study: 'globe', media: 'globe', venus: 'globe', music: 'globe', saturn: 'globe', video: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', 'personal-os': 'globe', vpn: 'globe', proxy: 'globe' };
+    const alias: Record<string, string> = { console: 'console', mac: 'console', 'mac-console': 'console', kongjitai: 'console', search: 'one-search', web: 'one-web', browser: 'one-web', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', 'one-search': 'one-search', 'one-web': 'one-web', research: 'globe', study: 'globe', media: 'globe', venus: 'globe', music: 'globe', saturn: 'globe', video: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', 'personal-os': 'globe', vpn: 'globe', proxy: 'globe' };
     const resolved = alias[raw] || raw || 'globe';
     return DISABLED_TABS.has(resolved) ? 'globe' : resolved;
   };
@@ -236,6 +237,9 @@ export default function App() {
     }
     if (pathLower === '/interpreter' || pathLower.startsWith('/interpreter/')) {
       return 'interpreter';
+    }
+    if (pathLower === '/console' || pathLower.startsWith('/console/')) {
+      return 'console';
     }
     if (/^\/search\/results\/[^/]+$/.test(pathLower)) {
       return 'one-search-results';
@@ -1567,6 +1571,17 @@ export default function App() {
               theme={theme}
               onToggleTheme={toggleTheme}
               onNavigateHome={() => navigateToTab('globe')}
+            />
+          </div>
+        )}
+        {currentTab === 'console' && (
+          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
+            <MacConsolePage
+              lang={lang}
+              onOpenBook={(bookId) => {
+                setLibraryFocusBookId(bookId);
+                navigateToTab('library');
+              }}
             />
           </div>
         )}

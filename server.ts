@@ -78,6 +78,11 @@ import {
 import { planNextAutonomousStep } from './server/ai/jarvisAutonomousPlanner.ts';
 import { runServerComputerUseStream } from './server/ai/jarvisComputerUseEngine.ts';
 import {
+  buildMacBootstrapScript,
+  createShortLivedPairSession,
+  verifyShortLivedPairCode,
+} from './server/ai/jarvisConsolePairing.ts';
+import {
   attachJarvisDesktopRelayWs,
   deriveUserBridgeToken,
   execDesktopRelayAction,
@@ -9312,6 +9317,49 @@ app.post('/api/jarvis/desktop/exec', async (req, res) => {
     });
   }
   return res.json(result);
+});
+
+// 「控机台」 Short-Lived Encrypted Mac Pairing Endpoints (10-min AES-256-GCM ticket)
+app.post('/api/jarvis/console/pair-session', (req, res) => {
+  const authUser = getAuthUser(req);
+  const headerToken = typeof req.headers['x-jarvis-bridge-token'] === 'string' ? req.headers['x-jarvis-bridge-token'] : '';
+  const bodyToken = typeof req.body?.bridgeToken === 'string' ? req.body.bridgeToken : '';
+  const userToken = authUser?.id ? deriveUserBridgeToken(authUser.id) : '';
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'www.xn--dqry4os3s3gb.com').split(',')[0].trim();
+  const origin = `${proto}://${host}`;
+  const session = createShortLivedPairSession({
+    existingBridgeToken: headerToken || bodyToken || userToken || undefined,
+    origin,
+  });
+  return res.json({ success: true, ...session });
+});
+
+app.get('/api/jarvis/console/setup.sh', (req, res) => {
+  const code = typeof req.query.code === 'string' ? req.query.code : '';
+  const verified = verifyShortLivedPairCode(code);
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  if (!verified.ok) {
+    return res.status(400).send(`#!/bin/bash\necho "❌ ${verified.error.replace(/"/g, '')}"\nexit 1\n`);
+  }
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'www.xn--dqry4os3s3gb.com').split(',')[0].trim();
+  return res.send(buildMacBootstrapScript({ origin: `${proto}://${host}`, bridgeToken: verified.bridgeToken }));
+});
+
+app.get('/api/jarvis/console/connect-mac.command', (req, res) => {
+  const code = typeof req.query.code === 'string' ? req.query.code : '';
+  const verified = verifyShortLivedPairCode(code);
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', 'attachment; filename="Connect-My-Mac.command"; filename*=UTF-8\'\'%E8%BF%9E%E6%8E%A5%E6%88%91%E7%9A%84Mac.command');
+  res.setHeader('Cache-Control', 'no-store');
+  if (!verified.ok) {
+    return res.status(400).send(`#!/bin/bash\necho "❌ ${verified.error.replace(/"/g, '')}"\nread -p "按回车关闭..."\nexit 1\n`);
+  }
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'www.xn--dqry4os3s3gb.com').split(',')[0].trim();
+  return res.send(buildMacBootstrapScript({ origin: `${proto}://${host}`, bridgeToken: verified.bridgeToken }));
 });
 
 // Streaming Server-Side Sovereign Computer-Use Engine (Operator-class SSE: 1-hop fast-path + multi-action batching!)

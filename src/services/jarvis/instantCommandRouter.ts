@@ -75,6 +75,9 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
   // before speaking and NEVER hallucinates completion or double-fires!
 
   // 0b. Instant headless music playback controls (pause / stop / resume / next / previous)
+  if (/^(?:帮我|请)?(?:打开|进入|去|切到)?(?:控机台|控制台|连接我的mac)[。！？\s]*$/i.test(cmd)) {
+    return { actions: [{ type: 'navigate_tab', tab: 'console' }], ackZh: '已打开控机台', ackEn: 'Opened Mac Console' };
+  }
   if (/^(?:暂停音乐|把音乐暂停|音乐暂停|暂停播放)[。！？\s]*$/i.test(cmd)) {
     return { actions: [{ type: 'play_music', control: 'pause' }], ackZh: '已暂停背景音乐', ackEn: 'Paused music' };
   }

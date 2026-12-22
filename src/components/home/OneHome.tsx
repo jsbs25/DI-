@@ -424,6 +424,12 @@ export const OneHome: React.FC<Props> = ({
           onSelectTab('library');
           return;
         }
+        if (/^(帮我|我要|打开|进入|去)?(控机台|控制台|连接我的mac|连接mac)$/i.test(trimmed)) {
+          setCommandInput('');
+          setCommandFocused(false);
+          onSelectTab('console');
+          return;
+        }
         if (/^(帮我|我要|打开|看看|查看)?(日程|个人日程|待办|任务)$/.test(trimmed)) {
           setCommandInput('');
           setCommandFocused(false);
@@ -546,6 +552,13 @@ export const OneHome: React.FC<Props> = ({
         subtitle: isEn ? 'Bookshelf & reader' : '书架与阅读器',
         icon: BookOpen,
         onClick: () => onSelectTab('library'),
+      },
+      {
+        id: 'console',
+        label: isAr ? 'لوحة التحكم' : isEn ? 'Mac Console' : '控机台',
+        subtitle: isEn ? 'Connect Mac · 1-line control' : '连接我的 Mac · 一句话控机',
+        icon: Monitor,
+        onClick: () => onSelectTab('console'),
       },
     ];
 

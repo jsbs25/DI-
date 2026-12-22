@@ -1,0 +1,555 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  Download,
+  Loader2,
+  Monitor,
+  RefreshCw,
+  ShieldCheck,
+  Square,
+  Terminal,
+  X,
+} from 'lucide-react';
+import type { Language } from '../../types/index.ts';
+import {
+  getStoredBridgeToken,
+  probeJarvisDesktop,
+  runAutonomousDesktopTask,
+  saveBridgeToken,
+  type JarvisDesktopStatus,
+} from '../../services/jarvis/localDesktopBridge.ts';
+
+interface Props {
+  lang: Language;
+  onOpenBook?: (bookId: string) => void;
+}
+
+interface PairSessionData {
+  code: string;
+  bridgeToken: string;
+  expiresAt: number;
+  ttlSeconds: number;
+  terminalCommand: string;
+  commandFileUrl: string;
+}
+
+interface ConsoleRunEntry {
+  id: string;
+  goal: string;
+  running: boolean;
+  ok?: boolean;
+  steps: string[];
+  summary: string;
+  screenshotBase64?: string;
+  startedAt: number;
+}
+
+const QUICK_COMMANDS_ZH = [
+  { label: '检查电脑缓存', cmd: '检查电脑缓存情况' },
+  { label: '内存与 CPU', cmd: '检查电脑内存占用' },
+  { label: '清理后台', cmd: '清理后台闲置软件' },
+  { label: '打开照片', cmd: '打开照片' },
+  { label: '看看屏幕', cmd: '看看我现在的屏幕在哪个页面' },
+  { label: '检查电量', cmd: '检查电脑电量' },
+];
+
+const QUICK_COMMANDS_EN = [
+  { label: 'Audit Cache', cmd: '检查电脑缓存情况' },
+  { label: 'RAM & CPU', cmd: '检查电脑内存占用' },
+  { label: 'Clean Background', cmd: '清理后台闲置软件' },
+  { label: 'Open Photos', cmd: '打开照片' },
+  { label: 'Inspect Screen', cmd: '看看我现在的屏幕在哪个页面' },
+  { label: 'Battery', cmd: '检查电脑电量' },
+];
+
+function formatCountdown(msRemaining: number): string {
+  const sec = Math.max(0, Math.floor(msRemaining / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
+  const isEn = lang === 'en';
+  const [status, setStatus] = useState<JarvisDesktopStatus>({ connected: false });
+  const [checkingStatus, setCheckingStatus] = useState(true);
+  const [pairOpen, setPairOpen] = useState(false);
+  const [pairLoading, setPairLoading] = useState(false);
+  const [pairSession, setPairSession] = useState<PairSessionData | null>(null);
+  const [pairCopied, setPairCopied] = useState(false);
+  const [nowTs, setNowTs] = useState(() => Date.now());
+
+  const [goalInput, setGoalInput] = useState('');
+  const [runs, setRuns] = useState<ConsoleRunEntry[]>([]);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const refreshStatus = useCallback(async () => {
+    setCheckingStatus(true);
+    try {
+      const st = await probeJarvisDesktop();
+      setStatus(st);
+      return st;
+    } finally {
+      setCheckingStatus(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshStatus();
+  }, [refreshStatus]);
+
+  // Countdown tick + live auto-detect polling while pairing drawer is open
+  useEffect(() => {
+    if (!pairOpen || !pairSession) return;
+    const tickId = window.setInterval(() => setNowTs(Date.now()), 1000);
+    const pollId = window.setInterval(() => {
+      void probeJarvisDesktop().then((st) => {
+        setStatus(st);
+        if (st.connected) {
+          setPairOpen(false);
+        }
+      });
+    }, 2500);
+    return () => {
+      window.clearInterval(tickId);
+      window.clearInterval(pollId);
+    };
+  }, [pairOpen, pairSession]);
+
+  const handleOpenPairFlow = useCallback(async () => {
+    setPairOpen(true);
+    setPairLoading(true);
+    setPairCopied(false);
+    try {
+      const existingToken = getStoredBridgeToken();
+      const res = await fetch('/api/jarvis/console/pair-session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(existingToken ? { 'X-Jarvis-Bridge-Token': existingToken } : {}),
+        },
+        credentials: 'include',
+        body: JSON.stringify({ bridgeToken: existingToken || undefined }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && data.terminalCommand) {
+        saveBridgeToken(data.bridgeToken);
+        setPairSession({
+          code: data.code,
+          bridgeToken: data.bridgeToken,
+          expiresAt: Number(data.expiresAt || Date.now() + 600_000),
+          ttlSeconds: Number(data.ttlSeconds || 600),
+          terminalCommand: String(data.terminalCommand),
+          commandFileUrl: String(data.commandFileUrl),
+        });
+        setNowTs(Date.now());
+        // Auto-copy encrypted one-line command to clipboard immediately!
+        if (navigator.clipboard?.writeText) {
+          void navigator.clipboard
+            .writeText(String(data.terminalCommand))
+            .then(() => setPairCopied(true))
+            .catch(() => {});
+        }
+      }
+    } finally {
+      setPairLoading(false);
+    }
+  }, []);
+
+  const handleCopyCommand = useCallback(() => {
+    if (!pairSession?.terminalCommand) return;
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(pairSession.terminalCommand).then(() => {
+        setPairCopied(true);
+        window.setTimeout(() => setPairCopied(false), 2600);
+      });
+    }
+  }, [pairSession]);
+
+  const executeGoal = useCallback(
+    (rawGoal: string) => {
+      const trimmed = rawGoal.trim();
+      if (!trimmed) return;
+      activeAbortRef.current?.abort();
+      const ac = new AbortController();
+      activeAbortRef.current = ac;
+
+      const runId = `run_${Date.now().toString(36)}`;
+      setGoalInput('');
+      setRuns((prev) => [
+        {
+          id: runId,
+          goal: trimmed,
+          running: true,
+          steps: [isEn ? 'Dispatching to Mac engine…' : '正在下发至 Mac 原生引擎…'],
+          summary: '',
+          startedAt: Date.now(),
+        },
+        ...prev.slice(0, 14),
+      ]);
+
+      void runAutonomousDesktopTask(
+        trimmed,
+        (progressText) => {
+          setRuns((prev) =>
+            prev.map((r) =>
+              r.id === runId
+                ? {
+                    ...r,
+                    steps:
+                      r.steps[r.steps.length - 1] === progressText
+                        ? r.steps
+                        : [...r.steps, progressText].slice(-10),
+                  }
+                : r,
+            ),
+          );
+        },
+        (b64Jpeg) => {
+          setRuns((prev) => prev.map((r) => (r.id === runId ? { ...r, screenshotBase64: b64Jpeg } : r)));
+        },
+        ac.signal,
+      ).then((res) => {
+        setRuns((prev) =>
+          prev.map((r) =>
+            r.id === runId
+              ? {
+                  ...r,
+                  running: false,
+                  ok: res.ok,
+                  summary: res.summary,
+                }
+              : r,
+          ),
+        );
+        if (res.desktopOffline) {
+          setStatus({ connected: false });
+        }
+        if (res.importedBookId && onOpenBook) {
+          onOpenBook(res.importedBookId);
+        }
+      });
+    },
+    [isEn, onOpenBook],
+  );
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    executeGoal(goalInput);
+  };
+
+  const remainingMs = pairSession ? Math.max(0, pairSession.expiresAt - nowTs) : 0;
+  const isExpired = Boolean(pairSession && remainingMs <= 0);
+  const anyRunning = runs.some((r) => r.running);
+  const quickList = isEn ? QUICK_COMMANDS_EN : QUICK_COMMANDS_ZH;
+
+  return (
+    <div className="mx-auto flex w-full max-w-[760px] flex-col px-4 sm:px-8 pt-6 sm:pt-10 pb-24">
+      {/* Header & Connection Status */}
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--hairline)] pb-5">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <h1 className="atelier-serif-zh text-[22px] sm:text-[26px] font-normal tracking-[0.03em] text-[var(--ink-primary)]">
+              {isEn ? 'Mac Console' : '控机台'}
+            </h1>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] tracking-[0.02em] ${
+                status.connected
+                  ? 'border-emerald-600/30 bg-emerald-50/70 text-emerald-800'
+                  : 'border-[var(--hairline-strong)] bg-[#FAF9F5] text-[var(--ink-stone)]'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  status.connected ? 'bg-emerald-600' : 'bg-[var(--ink-archive)]'
+                }`}
+              />
+              {checkingStatus
+                ? isEn
+                  ? 'Checking…'
+                  : '检测中…'
+                : status.connected
+                  ? isEn
+                    ? `Mac Online · v${status.version || '4.0'}`
+                    : `Mac 已连接 · v${status.version || '4.0'}`
+                  : isEn
+                    ? 'Not Connected'
+                    : '未连接'}
+            </span>
+          </div>
+          <p className="mt-1 text-[12.5px] text-[var(--ink-stone)]">
+            {isEn
+              ? 'One sentence to operate your entire Mac via native Swift AX + multi-action engine.'
+              : '一句话直接操控您的整台 Mac · 原生 Swift 界面树与多步并发执行引擎'}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void refreshStatus()}
+            title={isEn ? 'Refresh status' : '刷新连接状态'}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--hairline-strong)] bg-[#FAF9F5] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${checkingStatus ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleOpenPairFlow()}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-[8px] px-3.5 text-[12.5px] tracking-[0.03em] transition-all cursor-pointer ${
+              status.connected
+                ? 'border border-[var(--hairline-strong)] bg-[#FAF9F5] text-[var(--ink-primary)] hover:border-[var(--ink-primary)]'
+                : 'bg-[var(--ink-primary)] text-[var(--bg-paper)] hover:bg-[#2A2926]'
+            }`}
+          >
+            <Monitor className="h-3.5 w-3.5 stroke-[1.6]" />
+            <span>
+              {status.connected
+                ? isEn
+                  ? 'Reconnect / Pair Mac'
+                  : '连接我的 Mac'
+                : isEn
+                  ? 'Connect My Mac'
+                  : '连接我的 Mac'}
+            </span>
+          </button>
+        </div>
+      </header>
+
+      {/* Short-Lived Encrypted Mac Pairing Drawer */}
+      {pairOpen && (
+        <section className="mt-5 rounded-[12px] border border-[var(--hairline-strong)] bg-[#FAF9F5] p-4 sm:p-5 shadow-[0_6px_24px_rgba(20,20,19,0.05)]">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--ink-primary)]" />
+              <h2 className="text-[14px] font-medium text-[var(--ink-primary)]">
+                {isEn ? 'Short-Lived Encrypted Mac Pairing' : '专属加密配置指令（短期有效）'}
+              </h2>
+              {pairSession && (
+                <span
+                  className={`atelier-mono rounded-[5px] px-2 py-0.5 text-[11px] tabular-nums ${
+                    isExpired
+                      ? 'bg-red-50 text-[var(--accent-vermilion)]'
+                      : 'bg-[#141413]/[0.06] text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {isExpired ? (isEn ? 'Expired' : '已过期') : `${formatCountdown(remainingMs)}`}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setPairOpen(false)}
+              aria-label={isEn ? 'Close' : '关闭'}
+              className="rounded-[6px] p-1 text-[var(--ink-archive)] hover:text-[var(--ink-primary)] cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {pairLoading ? (
+            <div className="flex items-center gap-2 py-6 text-[13px] text-[var(--ink-stone)]">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>{isEn ? 'Minting AES-256-GCM short-lived pairing ticket…' : '正在签发 AES-256-GCM 短期专属加密指令…'}</span>
+            </div>
+          ) : pairSession ? (
+            <div className="mt-3.5 space-y-3.5">
+              {/* Encrypted One-Line Terminal Command */}
+              <div className="rounded-[9px] border border-[var(--hairline-strong)] bg-[#141413] px-3.5 py-3 text-[#F4F3EE]">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10 text-[11px] text-[#F4F3EE]/65">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Terminal className="h-3.5 w-3.5" />
+                    <span>{isEn ? 'macOS Terminal · 10-min encrypted ticket' : 'macOS 终端 · 10 分钟短期加密指令'}</span>
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenPairFlow()}
+                      className="text-[11px] text-[#F4F3EE]/75 hover:text-white cursor-pointer"
+                    >
+                      {isEn ? 'Refresh' : '重新生成'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyCommand}
+                      className="inline-flex items-center gap-1 rounded-[5px] bg-white/15 px-2 py-0.5 text-[11px] text-white hover:bg-white/25 transition cursor-pointer"
+                    >
+                      {pairCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                      <span>{pairCopied ? (isEn ? 'Copied' : '已自动复制') : isEn ? 'Copy' : '复制指令'}</span>
+                    </button>
+                  </div>
+                </div>
+                <code className="atelier-mono mt-2 block break-all text-[11.5px] leading-relaxed text-[#F4F3EE]/95 select-all">
+                  {pairSession.terminalCommand}
+                </code>
+              </div>
+
+              {/* Action Row: Option 1 (Zero-typing .command file) + Option 2 (Paste in Terminal) */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <a
+                  href={pairSession.commandFileUrl}
+                  download="连接我的Mac.command"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-[var(--ink-primary)] px-3.5 text-[12.5px] text-[var(--bg-paper)] hover:bg-[#2A2926] transition-colors"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{isEn ? 'Download Auto-Terminal File (.command)' : '免粘贴 · 下载自动终端脚本 (.command)'}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={handleCopyCommand}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--hairline-strong)] bg-white/70 px-3.5 text-[12.5px] text-[var(--ink-primary)] hover:border-[var(--ink-primary)] transition-colors cursor-pointer"
+                >
+                  {pairCopied ? <Check className="h-3.5 w-3.5 text-emerald-700" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{pairCopied ? (isEn ? 'Command Ready in Clipboard' : '加密指令已复制 · 去终端 ⌘V 回车') : isEn ? 'Copy Command' : '复制终端指令'}</span>
+                </button>
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--ink-stone)]">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <span>{isEn ? 'Waiting for Mac handshake…' : '正在自动监听 Mac 接入（执行完 2 秒自动亮绿灯）'}</span>
+                </span>
+              </div>
+
+              <p className="text-[11.5px] leading-relaxed text-[var(--ink-archive)]">
+                {isEn
+                  ? 'macOS protects your computer so no webpage can open Terminal silently without your click. Double-click the downloaded .command file (or paste in Terminal once) — it installs the local v4.0 LaunchAgent and stays permanently paired.'
+                  : '说明：受 macOS 系统安全保护，任何网页都无法未经点击静默拉起终端。您只需双击刚下载的「连接我的Mac.command」或在终端粘贴回车一次，后台即自动写入加密密钥并配置开机自启，以后打开网站秒连，无需再次操作。'}
+              </p>
+            </div>
+          ) : null}
+        </section>
+      )}
+
+      {/* One-Sentence Sovereign Computer-Use Input */}
+      <section className="mt-6">
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-center gap-2 rounded-[10px] border border-[var(--hairline-strong)] bg-[#FAF9F5] pl-4 pr-1.5 py-1.5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] focus-within:border-[var(--ink-primary)] focus-within:bg-[#FCFBF8] transition-all"
+        >
+          <Terminal className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--ink-archive)]" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={goalInput}
+            onChange={(e) => setGoalInput(e.target.value)}
+            placeholder={
+              isEn
+                ? 'Type one sentence to control your Mac (e.g. Open WeChat and message my wife…)'
+                : '输入一句话操控整台电脑（如：打开微信给老婆发消息说8点回家 / 在谷歌搜索AI新闻）'
+            }
+            className="min-w-0 flex-1 bg-transparent py-2 text-[14.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
+          />
+          {anyRunning ? (
+            <button
+              type="button"
+              onClick={() => activeAbortRef.current?.abort()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[7px] border border-[var(--accent-vermilion)]/40 bg-red-50/70 px-3.5 text-[12.5px] text-[var(--accent-vermilion)] hover:bg-red-50 transition cursor-pointer shrink-0"
+            >
+              <Square className="h-3 w-3 fill-current" />
+              <span>{isEn ? 'Stop' : '停止'}</span>
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!goalInput.trim()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[7px] bg-[var(--ink-primary)] px-4 text-[13px] text-[var(--bg-paper)] hover:bg-[#2A2926] disabled:opacity-40 transition cursor-pointer shrink-0"
+            >
+              <span>{isEn ? 'Run' : '执行'}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </form>
+
+        {/* Minimal Quick Action Chips */}
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {quickList.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              disabled={anyRunning}
+              onClick={() => executeGoal(item.cmd)}
+              className="rounded-[7px] border border-[var(--hairline)] bg-[#FAF9F5]/80 px-2.5 py-1 text-[12px] text-[var(--ink-stone)] hover:border-[var(--hairline-strong)] hover:text-[var(--ink-primary)] disabled:opacity-45 transition cursor-pointer"
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Live Execution Timeline */}
+      <section className="mt-7 space-y-3">
+        {runs.length === 0 ? (
+          <div className="rounded-[10px] border border-dashed border-[var(--hairline-strong)] px-5 py-10 text-center">
+            <p className="text-[13.5px] text-[var(--ink-stone)]">
+              {status.connected
+                ? isEn
+                  ? 'Your Mac v4.0 engine is standing by. Type any command above to execute immediately.'
+                  : '您的 Mac 原生引擎已就绪。在上方输入一句话，即刻全自动操作整台电脑。'
+                : isEn
+                  ? 'Click "Connect My Mac" above to generate a 10-minute encrypted pairing command.'
+                  : '点击右上角「连接我的 Mac」生成 10 分钟短期专属加密指令，连接后即可一句话掌控整台电脑。'}
+            </p>
+          </div>
+        ) : (
+          runs.map((run) => (
+            <article
+              key={run.id}
+              className="rounded-[10px] border border-[var(--hairline-strong)] bg-[#FAF9F5]/90 p-4 space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  {run.running ? (
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--ink-primary)]" />
+                  ) : (
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        run.ok ? 'bg-emerald-600' : 'bg-[var(--accent-vermilion)]'
+                      }`}
+                    />
+                  )}
+                  <h3 className="truncate text-[13.5px] font-medium text-[var(--ink-primary)]">{run.goal}</h3>
+                </div>
+                <span className="atelier-mono shrink-0 text-[11px] text-[var(--ink-archive)]">
+                  {run.running ? (isEn ? 'Running' : '执行中') : run.ok ? (isEn ? 'Verified' : '已完成') : isEn ? 'Attention' : '未完成'}
+                </span>
+              </div>
+
+              {run.steps.length > 0 && (
+                <ul className="space-y-1 pl-4 text-[12px] text-[var(--ink-stone)]">
+                  {run.steps.map((s, idx) => (
+                    <li key={idx} className="list-disc">
+                      {s}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {run.summary && (
+                <p
+                  className={`rounded-[7px] px-3 py-2 text-[12.5px] leading-relaxed ${
+                    run.ok
+                      ? 'bg-emerald-50/70 text-emerald-900'
+                      : 'bg-red-50/70 text-[#8B251B]'
+                  }`}
+                >
+                  {run.summary}
+                </p>
+              )}
+
+              {run.screenshotBase64 && (
+                <div className="overflow-hidden rounded-[8px] border border-[var(--hairline)] bg-black/5">
+                  <img
+                    src={`data:image/jpeg;base64,${run.screenshotBase64}`}
+                    alt={isEn ? 'Mac live screen frame' : 'Mac 实时画面'}
+                    className="max-h-[260px] w-full object-contain"
+                  />
+                </div>
+              )}
+            </article>
+          ))
+        )}
+      </section>
+    </div>
+  );
+};

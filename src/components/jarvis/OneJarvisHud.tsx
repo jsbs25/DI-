@@ -1806,18 +1806,21 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
               </div>
 
               <div className="grid grid-cols-2 gap-1.5">
-                <a
-                  href="/api/jarvis-desktop/launcher"
-                  download="ONE-Jarvis-Mac-Installer.zip"
-                  className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 px-2 text-[11px] font-medium transition-opacity ${
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    dispatchAgentClientActions([{ type: 'navigate_tab', tab: 'console' }]);
+                  }}
+                  className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 px-2 text-[11px] font-medium transition-opacity cursor-pointer ${
                     desktopStatus.connected
                       ? 'border border-[#2E7D4F]/30 bg-[#2E7D4F]/8 text-[#2E7D4F] hover:bg-[#2E7D4F]/15'
                       : 'bg-[#141413] text-[#F4F3EE] hover:opacity-90'
                   }`}
                 >
                   <Monitor className="h-3 w-3 shrink-0" />
-                  <span>{desktopStatus.connected ? (isZh ? '电脑已连接' : 'Mac Ready') : isZh ? '控制我的电脑' : 'Control Mac'}</span>
-                </a>
+                  <span>{desktopStatus.connected ? (isZh ? '进入控机台' : 'Mac Console') : isZh ? '连接我的 Mac' : 'Connect Mac'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setMobilePanelOpen((v) => !v)}
@@ -1835,11 +1838,11 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
               <div className="text-[10.5px] leading-relaxed text-[#5E5C56]">
                 {desktopStatus.connected
                   ? isZh
-                    ? '本机 Mac 已接入并开启屏幕视觉，直接喊「贾维斯」即可控制所有软件、浏览器、缓存与文件。'
-                    : 'Your Mac is live-connected with screen vision and full autonomous control.'
+                    ? '本机 Mac 已接入 v4.0 原生引擎，点「进入控机台」或直接喊「贾维斯」即可控制所有软件与文件。'
+                    : 'Your Mac v4.0 engine is live. Open Mac Console or speak to Jarvis.'
                   : isZh
-                    ? '点「控制我的电脑」下载安装一次（自带开机自启与卸载脚本），之后打开网站即可永久接管本机。'
-                    : 'Click "Control Mac" once to install the auto-starting local bridge.'}
+                    ? '点「连接我的 Mac」进入控机台，生成 10 分钟短期加密配置指令，在终端执行一次即可永久自动接管。'
+                    : 'Click "Connect Mac" to generate a short-lived encrypted pairing command.'}
               </div>
 
               {mobilePanelOpen && (
