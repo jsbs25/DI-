@@ -1494,7 +1494,7 @@ export function attachAiLiveWs(
                       store,
                       recentConversation: jarvisRecentConversation,
                       currentUtterance: bufferedUserSpeech,
-                      pageContextText: pageContext ? formatPageContextForModel(pageContext) : undefined,
+                      pageContextText: latestContext ? formatPageContextForModel(latestContext) : undefined,
                       authUserId: authUser?.id,
                       memberNumber: authUser?.memberNumber,
                       bridgeToken: latestBridgeToken || undefined,
