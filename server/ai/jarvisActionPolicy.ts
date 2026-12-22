@@ -12,7 +12,7 @@ export interface JarvisConfirmationRequirement {
 }
 
 const EXTERNAL_OR_DESTRUCTIVE_INTENT =
-  /(?:发送|发给|发出|群发|发布|提交|删除|移除|清空|清除|覆盖|替换|支付|付款|购买|下单|转账|汇款|预订|预约|取消订单|安装|卸载|共享|分享|公开|推送|退订|注销|终止|销毁|send|publish|submit|delete|remove|erase|overwrite|replace|pay|purchase|buy|order|transfer|book|install|uninstall|share|post|cancel subscription|close account)\b?/i;
+  /(?:发送|发给|发出|群发|发布|提交|删除|移除|清空|清除|覆盖|替换|支付|付款|购买|下单|转账|汇款|预订|预约|取消订单|安装|卸载|共享|分享|公开|推送|退订|注销|终止|销毁|send|publish|submit|delete|remove|erase|overwrite|replace|pay|purchase|buy|order|transfer|book|install|uninstall|share|post|cancel subscription|close account)/i;
 
 function nonEmpty(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
