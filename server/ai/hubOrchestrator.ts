@@ -46,6 +46,7 @@ import {
   getUnifiedHubToolSpecs,
   type HubToolExecutionContext,
 } from './hubTools.ts';
+import { executeJarvisTool } from './jarvisTools.ts';
 import {
   extractSmartArtifacts,
   generateSmartFollowups,
@@ -220,11 +221,74 @@ function writeNdjson(res: Response, payload: Record<string, unknown>, signal?: A
   }
 }
 
+/**
+ * Muse's AI Center shares the existing authenticated Mac relay and J.A.R.V.I.S.
+ * policy/verification engine. No second daemon, token format, or desktop executor.
+ */
+async function executeAIHubTool(
+  toolName: string,
+  args: Record<string, unknown>,
+  toolCtx: HubToolExecutionContext,
+) {
+  if (toolName !== 'desktop_control' && toolName !== 'autonomous_desktop_task') {
+    return executeHubTool(toolName, args, toolCtx);
+  }
+
+  const started = Date.now();
+  if (!toolCtx.authUserId) {
+    return {
+      ok: false,
+      toolName,
+      summary: toolCtx.isZh ? '请先登录并配对自己的 Mac，才能使用电脑控制。' : 'Sign in and pair your Mac before using computer control.',
+      data: { error: 'authenticated_mac_pairing_required', executed: false },
+      durationMs: Math.max(1, Date.now() - started),
+    };
+  }
+
+  const result = await executeJarvisTool(toolName, args, {
+    store: toolCtx.store,
+    authUserId: toolCtx.authUserId,
+    isBoss: toolCtx.isBoss,
+    subjectKey: toolCtx.subjectKey,
+    isZh: toolCtx.isZh,
+    entrypoint: 'computer_use',
+    sendToClient: (payload) => {
+      if (payload.type === 'jarvis_client_action' && payload.action && typeof payload.action === 'object') {
+        toolCtx.onClientAction?.(payload.action as Record<string, unknown>);
+      } else if (payload.type === 'jarvis_task_done') {
+        toolCtx.onDesktopTaskComplete?.(payload);
+      }
+    },
+    onBackgroundTaskComplete: (task) => {
+      toolCtx.onDesktopTaskComplete?.({
+        taskId: task.id,
+        ok: task.ok,
+        verified: task.verified,
+        status: task.status,
+        summary: task.summary,
+      });
+    },
+  });
+
+  const data: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(result)) {
+    if (key === 'screenshotBase64' || key === 'fileBase64') continue;
+    data[key] = value;
+  }
+  return {
+    ok: result.ok === true,
+    toolName,
+    summary: String(result.summary || result.error || (result.started ? '电脑任务已启动，尚未完成。' : '电脑操作已返回。')),
+    data,
+    durationMs: Math.max(1, Date.now() - started),
+  };
+}
+
 export async function handleAIHubStream(
   req: Request,
   res: Response,
   store: SearchableStore,
-  ctx?: { subjectKey?: string }
+  ctx?: { subjectKey?: string; authUserId?: string; isBoss?: boolean }
 ): Promise<void> {
   const startedAt = Date.now();
   const body = (req.body || {}) as HubStreamRequest;
@@ -884,6 +948,8 @@ export async function handleAIHubStream(
     const toolCtx: HubToolExecutionContext = {
       store,
       subjectKey,
+      authUserId: ctx?.authUserId,
+      isBoss: ctx?.isBoss,
       isZh,
       webSearchAllowed: webSearchPref !== 'off',
       sources,
@@ -1125,7 +1191,7 @@ export async function handleAIHubStream(
                       name: fc.name,
                       status: 'running',
                     });
-                    const tr = await executeHubTool(fc.name, fc.arguments, toolCtx);
+                    const tr = await executeAIHubTool(fc.name, fc.arguments, toolCtx);
                     toolsUsed.push(fc.name);
                     recordHubToolTelemetry(tr.ok);
                     emit({
@@ -1327,7 +1393,7 @@ export async function handleAIHubStream(
               parsedArgs = JSON.parse(tc.argumentsJson || '{}');
             } catch {}
             emit({ type: 'tool_call', id: tc.id, name: tc.name, status: 'running' });
-            const tr = await executeHubTool(tc.name, parsedArgs, toolCtx);
+            const tr = await executeAIHubTool(tc.name, parsedArgs, toolCtx);
             toolsUsed.push(tc.name);
             recordHubToolTelemetry(tr.ok);
             emit({
