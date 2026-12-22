@@ -14,7 +14,7 @@ import { execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRe
 import { planNextAutonomousStep } from './jarvisAutonomousPlanner.ts';
 import { matchDeterministicJarvisTool } from './jarvisSuperBrain.ts';
 import { validateAutonomousActionItem } from './jarvisActionPolicy.ts';
-import { buildJarvisTaskContract, isPublicSubmissionAction, shouldReplanAfterTransientFailure, verifyJarvisTaskCompletion } from './jarvisTaskContract.ts';
+import { buildJarvisTaskContract, canSubmitWeChatArticle, isPublicSubmissionAction, shouldReplanAfterTransientFailure, verifyJarvisTaskCompletion } from './jarvisTaskContract.ts';
 
 export interface ComputerUseStreamEvent {
   type: 'progress' | 'action' | 'vision' | 'book_payload' | 'done';
@@ -239,7 +239,7 @@ export async function runServerComputerUseStream(opts: {
         });
         return;
       }
-      const publishBeforePreview = taskContract.publishRequested && !previewObserved
+      const publishBeforePreview = !canSubmitWeChatArticle(taskContract, previewObserved)
         ? batch.find((item) => isPublicSubmissionAction(item, {
             frontmostWindowTitle: typeof obs.frontmostWindowTitle === 'string' ? obs.frontmostWindowTitle : '',
             axElements: Array.isArray(obs.axElements) ? obs.axElements as Array<{ role?: string; label?: string; xPct?: number; yPct?: number }> : [],
