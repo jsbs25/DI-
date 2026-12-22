@@ -21,6 +21,7 @@
  *                       colloquial, or multi-step spoken command!
  */
 import { getGeminiClient } from '../geminiClient.ts';
+import { authorizeJarvisAction, type JarvisPendingConfirmation } from './jarvisActionPolicy.ts';
 import { matchJarvisBackgroundTaskIntent } from './jarvisBackgroundTaskIntent.ts';
 import {
   executeJarvisTool,
@@ -34,6 +35,7 @@ export interface JarvisSuperBrainResult {
   toolsCalled: string[];
   summaries: string[];
   dataNotes: string[];
+  confirmationRequired?: string;
 }
 
 const LEADING_WAKE_STRIP_RE =
@@ -442,7 +444,10 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
  */
 export async function runJarvisSuperBrain(
   rawUtterance: string,
-  ctx: JarvisToolExecutionContext & { pageContextText?: string },
+  ctx: JarvisToolExecutionContext & {
+    pageContextText?: string;
+    pendingVoiceConfirms: Map<string, JarvisPendingConfirmation>;
+  },
 ): Promise<JarvisSuperBrainResult> {
   const clean = stripCommandNoise(rawUtterance);
   if (clean.length < 2 || SMALL_TALK_ONLY_RE.test(clean)) {
@@ -452,6 +457,17 @@ export async function runJarvisSuperBrain(
   // Stage 1: 0ms Deterministic Omnipotent Execution
   const fastTool = matchDeterministicJarvisTool(clean);
   if (fastTool) {
+    const authorization = authorizeJarvisAction(fastTool.toolName, fastTool.args, ctx.pendingVoiceConfirms);
+    if (!authorization.allowed) {
+      return {
+        executed: false,
+        stage: 'deterministic',
+        toolsCalled: [],
+        summaries: [],
+        dataNotes: [],
+        confirmationRequired: authorization.summary,
+      };
+    }
     const res = await executeJarvisTool(fastTool.toolName, fastTool.args, ctx);
     const summary = typeof res.summary === 'string' ? res.summary : typeof res.error === 'string' ? res.error : fastTool.toolName;
     return {
@@ -518,6 +534,25 @@ Rules:
 
     if (functionCalls.length === 0) {
       return { executed: false, stage: 'none', toolsCalled: [], summaries: [], dataNotes: [] };
+    }
+
+    // Preflight every proposed call before executing any of them. A gated side effect
+    // pauses the whole batch so a read action cannot slip through beside an unconfirmed write.
+    for (const fc of functionCalls.slice(0, 3)) {
+      const name = String(fc?.name || '').trim();
+      if (!name) continue;
+      const args = (fc?.args && typeof fc.args === 'object' ? fc.args : {}) as Record<string, unknown>;
+      const authorization = authorizeJarvisAction(name, args, ctx.pendingVoiceConfirms);
+      if (!authorization.allowed) {
+        return {
+          executed: false,
+          stage: 'llm',
+          toolsCalled: [],
+          summaries: [],
+          dataNotes: [],
+          confirmationRequired: authorization.summary,
+        };
+      }
     }
 
     const toolsCalled: string[] = [];
