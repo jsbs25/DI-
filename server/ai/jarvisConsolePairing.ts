@@ -185,11 +185,29 @@ curl -fsSL "${safeOrigin}/api/jarvis-desktop/daemon.mjs" -o "$INSTALL_DIR/daemon
 echo "▸ [3/4] 配置开机自启后台守护（LaunchAgent）与一键卸载脚本..."
 cat > "$INSTALL_DIR/uninstall.command" <<'UNEOF'
 #!/bin/bash
-launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.earthone.jarvis.desktop.plist" 2>/dev/null || true
-rm -f "$HOME/Library/LaunchAgents/com.earthone.jarvis.desktop.plist"
-pkill -f "one-jarvis/daemon.mjs" 2>/dev/null || true
-rm -rf "$HOME/.one-jarvis"
-echo "✓ 已彻底断开并卸载 EARTH ONE Mac 控机后台。"
+GUI_DOMAIN="gui/$(id -u)"
+LEGACY_PLIST_PATH="$HOME/Library/LaunchAgents/com.earthone.jarvis-bridge.plist"
+launchctl bootout "$GUI_DOMAIN" "$HOME/Library/LaunchAgents/com.earthone.jarvis.desktop.plist" 2>/dev/null || true
+launchctl bootout "$GUI_DOMAIN" "$LEGACY_PLIST_PATH" 2>/dev/null || true
+launchctl bootout "$GUI_DOMAIN/com.earthone.jarvis.desktop" 2>/dev/null || true
+launchctl bootout "$GUI_DOMAIN/com.earthone.jarvis-bridge" 2>/dev/null || true
+rm -f "$HOME/Library/LaunchAgents/com.earthone.jarvis.desktop.plist" "$LEGACY_PLIST_PATH"
+for pid in $(/usr/sbin/lsof -tiTCP:18791 -sTCP:LISTEN 2>/dev/null || true); do
+  proc_command="$(/bin/ps -p "$pid" -o command= 2>/dev/null || true)"
+  case "$proc_command" in
+    *"$HOME/.one-jarvis/daemon.mjs"*|*"$HOME/.one-jarvis/app/daemon.mjs"*)
+      kill "$pid" 2>/dev/null || true
+      ;;
+  esac
+done
+sleep 0.5
+# Remove only Jarvis executable/config files; preserve Chrome profile, receipts and all other local data.
+rm -f "$HOME/.one-jarvis/daemon.mjs" "$HOME/.one-jarvis/bridge-token.txt" \
+  "$HOME/.one-jarvis/mac-mouse" "$HOME/.one-jarvis/mac-control-v4" \
+  "$HOME/.one-jarvis/daemon.log" "$HOME/.one-jarvis/daemon.err.log" \
+  "$HOME/.one-jarvis/app/daemon.mjs" "$HOME/.one-jarvis/app/ui.html" \
+  "$HOME/.one-jarvis/uninstall.command"
+echo "✓ Jarvis Mac 控制后台已卸载；浏览器配置与本机执行记录已保留。"
 UNEOF
 chmod +x "$INSTALL_DIR/uninstall.command"
 
