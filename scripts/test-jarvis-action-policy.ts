@@ -1,11 +1,40 @@
 import assert from 'node:assert/strict';
 import {
+  buildJarvisRouterToolSpecs,
+  normalizeJarvisJsonSchema,
+  parseJarvisRouterToolArguments,
+} from '../server/ai/jarvisModelRouting.ts';
+import assert from 'node:assert/strict';
+import {
   authorizeJarvisAction,
   getJarvisConfirmationRequirement,
   jarvisConfirmationKey,
   validateAutonomousActionItem,
 } from '../server/ai/jarvisActionPolicy.ts';
 import { confirmLatestVoicePending } from '../server/ai/voiceConfirmGate.ts';
+
+const routedTools = buildJarvisRouterToolSpecs([{
+  functionDeclarations: [{
+    name: 'open_library',
+    description: 'Open the library',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: { type: 'STRING', description: 'A book title' },
+        limit: { type: 'INTEGER' },
+      },
+      required: ['query'],
+    },
+  }],
+}]);
+assert.equal(routedTools.length, 1);
+assert.equal(routedTools[0].name, 'open_library');
+assert.equal(routedTools[0].parameters.type, 'object');
+assert.equal((routedTools[0].parameters.properties as Record<string, any>).query.type, 'string');
+assert.equal((routedTools[0].parameters.properties as Record<string, any>).limit.type, 'integer');
+assert.deepEqual(parseJarvisRouterToolArguments('{"query":"Arabic grammar"}'), { query: 'Arabic grammar' });
+assert.deepEqual(parseJarvisRouterToolArguments('not-json'), {});
+assert.equal((normalizeJarvisJsonSchema({ type: 'ARRAY', items: { type: 'OBJECT' } }) as any).items.type, 'object');
 
 assert.equal(getJarvisConfirmationRequirement('desktop_control', {
   action: 'open_app', appName: 'Notes',
