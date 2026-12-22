@@ -11,6 +11,8 @@ try {
   const { matchJarvisBackgroundTaskIntent } = await import('../server/ai/jarvisBackgroundTaskIntent.ts');
   const { enqueue, getTask, listTasks, cancel } = await import('../server/agentRuntime/taskQueue.ts');
   const { executeJarvisTool, getJarvisToolDeclarations } = await import('../server/ai/jarvisTools.ts');
+  const queueOwner = `jarvis-queue-test-${process.pid}-${Date.now()}`;
+  const queueOtherOwner = queueOwner + '-other';
 
   assert.equal(
     JSON.stringify(getJarvisToolDeclarations()).includes('"background_task"'),
@@ -25,16 +27,16 @@ try {
     { action: 'enqueue', goal: '贾维斯工具集成测试', kind: 'orchestrated' },
     {
       store: jarvisStore,
-      authUserId: 'jarvis-tool-bridge-owner',
+      authUserId: queueOwner,
       memberNumber: '00001',
-      subjectKey: 'jarvis-tool-bridge-owner',
+      subjectKey: queueOwner,
       isZh: true,
       sendToClient: (event) => jarvisEvents.push(event),
     },
   );
   assert.equal(bridged.ok, true, `Jarvis background_task enqueue failed: ${JSON.stringify(bridged)}`);
   const bridgedTask = bridged.task as { id: string; user_id: string; payload_json: string };
-  assert.equal(bridgedTask.user_id, 'jarvis-tool-bridge-owner');
+  assert.equal(bridgedTask.user_id, queueOwner);
   const bridgedPayload = JSON.parse(bridgedTask.payload_json) as Record<string, unknown>;
   assert.equal(bridgedPayload.memberNumber, '00001');
   assert.equal(bridgedPayload.lang, 'zh');
@@ -57,8 +59,8 @@ try {
     { action: 'status', taskId: bridgedTask.id },
     {
       store: jarvisStore,
-      authUserId: 'jarvis-owner-b',
-      subjectKey: 'jarvis-owner-b',
+      authUserId: queueOtherOwner,
+      subjectKey: queueOtherOwner,
       isZh: true,
       sendToClient: () => {},
     },
@@ -89,15 +91,15 @@ try {
   assert.equal(persistentIntent?.args.action, 'enqueue');
 
   const queued = enqueue({
-    userId: 'jarvis-owner-a',
+    userId: queueOwner,
     title: '贾维斯后台研究任务',
     prompt: '研究阿拉伯语实时翻译技术并整理可验证的改进建议',
     kind: 'orchestrated',
   });
   assert.equal(queued.status, 'queued');
-  assert.equal(getTask(queued.id)?.user_id, 'jarvis-owner-a');
-  assert.equal(listTasks({ userId: 'jarvis-owner-a' }).total, 1);
-  assert.equal(listTasks({ userId: 'jarvis-owner-b' }).total, 0);
+  assert.equal(getTask(queued.id)?.user_id, queueOwner);
+  assert.equal(listTasks({ userId: queueOwner }).total, 1);
+  assert.equal(listTasks({ userId: queueOtherOwner }).total, 0);
 
   const cancelled = cancel(queued.id);
   assert.equal(cancelled?.status, 'cancelled');
@@ -105,7 +107,7 @@ try {
 
   // Cancelling a running task must abort the active worker's AbortSignal, not only update SQLite.
   const { createRuntimeWorker } = await import('../server/agentRuntime/worker.ts');
-  const activeTask = enqueue({ userId: 'jarvis-owner-a', title: '可中止任务', prompt: '等待取消' });
+  const activeTask = enqueue({ userId: queueOwner, title: '可中止任务', prompt: '等待取消' });
   let abortObserved = false;
   const worker = createRuntimeWorker({
     workerId: 'jarvis-cancel-test',
