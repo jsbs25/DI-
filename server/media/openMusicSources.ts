@@ -372,13 +372,25 @@ export async function searchItunesMusic(query: string, limit = 4): Promise<any[]
   }
 }
 
+function isGenericMusicQuery(query: string): boolean {
+  const q = query.trim();
+  if (!q) return true;
+  return /^(?:(?:我要|我想|帮我|给我)?(?:听|放|播|来)?(?:一点|点|几首|一?首)?(?:好听的|舒缓的|放松的|免费的|开源的)?(?:音乐|歌|歌曲|曲子|纯音乐|轻音乐)|music|songs?|some\s+music|play\s+music|chill)$/i.test(
+    q,
+  );
+}
+
 function isMoodOrAmbientQuery(query: string): boolean {
-  return /(钢琴|爵士|古典|轻音乐|纯音乐|助眠|放松|白噪音|冥想|学习|专注|电台|背景音乐|随便放|来点音乐|piano|jazz|classical|lofi|lo-fi|ambient|chill|relax|study|radio|bgm)/i.test(
+  if (isGenericMusicQuery(query)) return true;
+  return /(钢琴|爵士|古典|轻音乐|纯音乐|助眠|放松|白噪音|冥想|学习|专注|电台|背景音乐|随便放|来点音乐|听音乐|放首歌|放点歌|piano|jazz|classical|lofi|lo-fi|ambient|chill|relax|study|radio|bgm)/i.test(
     query,
   );
 }
 
 function toGlobalOpenQuery(query: string): string {
+  if (isGenericMusicQuery(query)) {
+    return 'chill piano lofi instrumental';
+  }
   const matchedTags: string[] = [];
   for (const [re, tag] of MOOD_TAG_MAP) {
     if (re.test(query)) matchedTags.push(tag);
@@ -420,10 +432,22 @@ export async function searchJarvisPlayableMusic(
   ]);
 
   const enrichAll = (rows: any[]) => rows.map((r) => enrichMusicTrack(r, region));
+  // Prefer YouTube over Bilibili in headless background playback because Bilibili iframes
+  // cannot be unmuted programmatically across origins; keep Bilibili only as last-resort embed.
+  const ytUnified = unified.filter((t) => String(t?.providerId || t?.source || '').toLowerCase().includes('youtube'));
+  const otherUnified = unified.filter((t) => !String(t?.providerId || t?.source || '').toLowerCase().includes('youtube'));
+  const directAudioPool = [
+    ...enrichAll(audius),
+    ...enrichAll(itunes),
+    ...enrichAll(archive),
+    ...enrichAll(radio),
+    ...enrichAll(jamendo),
+    ...enrichAll(wikimedia),
+  ];
 
   // Ranking strategy:
-  // - Mood / Instrumental / Radio -> direct open-source full-length HTML5 audio FIRST (instant zero-friction playback everywhere!)
-  // - Named Song / Artist (e.g. 周杰伦 稻香) -> full-length YouTube/Bilibili + Audius exact match FIRST, direct audio fallback right behind!
+  // - Generic / Mood / Instrumental / Radio -> direct open-source HTML5 <audio> MP3 FIRST (100% native playback, zero iframe friction!)
+  // - Named Song / Artist (e.g. 周杰伦 稻香) -> direct iTunes/Audius match + full-length YouTube interleaved so audio ALWAYS plays cleanly!
   const ordered = moodFirst
     ? [
         ...enrichAll(audius),
@@ -431,18 +455,25 @@ export async function searchJarvisPlayableMusic(
         ...enrichAll(archive),
         ...enrichAll(jamendo),
         ...enrichAll(wikimedia),
-        ...unified,
+        ...ytUnified,
         ...enrichAll(itunes),
       ]
     : [
-        ...unified,
-        ...enrichAll(audius),
+        ...ytUnified.slice(0, 2),
+        ...enrichAll(itunes).slice(0, 3),
+        ...enrichAll(audius).slice(0, 3),
+        ...ytUnified.slice(2),
         ...enrichAll(archive),
-        ...enrichAll(itunes),
         ...enrichAll(jamendo),
         ...enrichAll(wikimedia),
         ...enrichAll(radio),
+        ...otherUnified,
       ];
+
+  // Guarantee at least one direct HTML5 audio track exists in every queue as an instant fallback
+  if (ordered.length === 0 && directAudioPool.length > 0) {
+    ordered.push(...directAudioPool);
+  }
 
   const seen = new Set<string>();
   const tracks: any[] = [];

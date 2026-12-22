@@ -5,13 +5,19 @@ import {
   Fingerprint,
   Mic,
   MicOff,
+  Music2,
+  Pause,
+  Play,
   Settings2,
   ShieldCheck,
+  SkipBack,
+  SkipForward,
   Trash2,
   X,
 } from 'lucide-react';
 import { wsUrl } from '../../apiBase.ts';
 import { dispatchAgentClientActions } from '../../agent/agentClient.ts';
+import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
 import type { Language, User } from '../../types/index.ts';
 import {
   aggregateVoiceVectors,
@@ -169,6 +175,11 @@ function getProfileKey(): string {
  */
 export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, user }) => {
   const isZh = lang === 'zh';
+  const player = useOptionalPlayerContext();
+  const hasActiveMusic = Boolean(player?.sessionActivated && player?.currentTrack && !player?.userStopped);
+  const isMusicPlaying = Boolean(hasActiveMusic && player?.state.isPlaying);
+  const musicNeedsTap = Boolean(hasActiveMusic && player?.needsUserTap);
+  const musicTrack = hasActiveMusic ? player?.currentTrack : null;
 
   const [wakeWordEnabled, setWakeWordEnabled] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
@@ -339,9 +350,11 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
       const now = Date.now();
       const regularActions: Array<Record<string, unknown>> = [];
       for (const act of actions) {
-        const key = `${String(act?.type || '')}:${String(act?.desktopAction || act?.tab || act?.space || act?.bookId || act?.prompt || act?.query || '').slice(0, 60)}`;
+        const isPlayMusicCtrl = act?.type === 'play_music' && act?.control && act.control !== 'play';
+        const key = `${String(act?.type || '')}:${String(act?.control || '')}:${String(act?.desktopAction || act?.tab || act?.space || act?.bookId || act?.prompt || act?.query || '').slice(0, 60)}`;
         const prevAt = recentActionKeysRef.current.get(key) || 0;
-        if (now - prevAt < 4500) continue;
+        const dedupeWindowMs = isPlayMusicCtrl ? 650 : 4500;
+        if (now - prevAt < dedupeWindowMs) continue;
         recentActionKeysRef.current.set(key, now);
 
         if (act?.type === 'desktop_bridge' && typeof act.desktopAction === 'string') {
@@ -1147,7 +1160,12 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     void tryImmediateStart();
 
     // Arm seamlessly on the user's very first pointer/key interaction ANYWHERE on the site (zero need to click Jarvis!)
+    let audioUnlockedOnce = false;
     const onFirstGesture = () => {
+      if (!audioUnlockedOnce) {
+        audioUnlockedOnce = true;
+        window.dispatchEvent(new Event('eo-audio-unlock'));
+      }
       if (!activeRef.current && wakeWordEnabledRef.current && !wakeRunningRef.current && !wakeDeniedRef.current) {
         startWakeSentinel();
       }
@@ -1286,8 +1304,8 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     setEnrollSamples([]);
   };
 
-  // When Jarvis is OFF, render ZERO DOM clutter on screen!
-  if (!active || typeof document === 'undefined') {
+  // When Jarvis is OFF and no music is active, render ZERO DOM clutter on screen!
+  if ((!active && !hasActiveMusic) || typeof document === 'undefined') {
     return null;
   }
 
@@ -1296,121 +1314,290 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
   const b2 = Math.max(5, Math.min(16, 6 + level * 13));
   const b3 = Math.max(4, Math.min(13, 4 + level * 10));
   const b4 = Math.max(4, Math.min(15, 5 + level * 11));
+  const musicProgressPct =
+    musicTrack && player && player.state.durationSec > 0
+      ? Math.min(100, Math.max(0, (player.state.positionSec / player.state.durationSec) * 100))
+      : 0;
 
   return createPortal(
     <>
       {/* Subtle 2px Top Edge Ambient Breathing Line (zero obstruction, pointer-events-none) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 z-[9980] h-[2px] transition-opacity duration-300"
-        style={{
-          background:
-            phase === 'executing' || phase === 'speaking'
-              ? 'linear-gradient(90deg, transparent 5%, rgba(184,50,39,0.55) 35%, rgba(20,20,19,0.7) 50%, rgba(184,50,39,0.55) 65%, transparent 95%)'
-              : 'linear-gradient(90deg, transparent 15%, rgba(20,20,19,0.28) 50%, transparent 85%)',
-          opacity: phase === 'muted' ? 0.25 : 1,
-        }}
-      />
+      {(active || isMusicPlaying) && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 z-[9980] h-[2px] transition-opacity duration-300"
+          style={{
+            background:
+              phase === 'executing' || phase === 'speaking' || isMusicPlaying
+                ? 'linear-gradient(90deg, transparent 5%, rgba(184,50,39,0.55) 35%, rgba(20,20,19,0.7) 50%, rgba(184,50,39,0.55) 65%, transparent 95%)'
+                : 'linear-gradient(90deg, transparent 15%, rgba(20,20,19,0.28) 50%, transparent 85%)',
+            opacity: active && phase === 'muted' && !isMusicPlaying ? 0.25 : 1,
+          }}
+        />
+      )}
 
-      {/* Compact Top Ambient Dynamic Island — NEVER blocks the main screen */}
+      {/* Compact Top Ambient Dynamic Island — Morphs seamlessly into Music Controls when music is playing! */}
       <div
         ref={settingsRef}
-        className="fixed left-1/2 top-[calc(var(--one-topbar-h,54px)+0.45rem+var(--one-safe-top,0px))] z-[9985] flex -translate-x-1/2 flex-col items-center max-w-[calc(100vw-1.5rem)]"
+        className="fixed left-1/2 top-[calc(var(--one-topbar-h,54px)+0.45rem+var(--one-safe-top,0px))] z-[9985] flex -translate-x-1/2 flex-col items-center max-w-[calc(100vw-1rem)]"
       >
-        <div className="flex h-[38px] items-center gap-2.5 rounded-full border border-[#F4F3EE]/15 bg-[#141413]/92 pl-3.5 pr-2 text-[#F4F3EE] shadow-[0_12px_32px_rgba(20,20,19,0.22)] backdrop-blur-xl">
-          {/* Left: Live Acoustic Waveform */}
-          <button
-            type="button"
-            onClick={() => {
-              if (isSpeakingRef.current) {
-                flushPlaybackAudio();
-                wsRef.current?.send(JSON.stringify({ type: 'interrupt' }));
-                setPhase('listening');
-              } else {
-                const next = !isMuted;
-                setIsMuted(next);
-                isMutedRef.current = next;
-                setPhase(next ? 'muted' : 'listening');
-              }
-            }}
-            title={
-              phase === 'speaking'
-                ? isZh
-                  ? '点击打断说话'
-                  : 'Tap to interrupt'
-                : isMuted
-                  ? isZh
-                    ? '取消静音'
-                    : 'Unmute'
-                  : isZh
-                    ? '静音麦克风'
-                    : 'Mute mic'
-            }
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/8 hover:bg-white/15 transition-colors cursor-pointer"
-          >
-            {isMuted ? (
-              <MicOff className="h-3.5 w-3.5 text-[#F4F3EE]/60" />
-            ) : (
-              <span className="inline-flex items-center gap-[2px] h-3.5" aria-hidden="true">
-                <span className="w-[2px] rounded-full bg-[#E0523C] transition-all duration-75" style={{ height: `${b1}px` }} />
-                <span className="w-[2px] rounded-full bg-[#F4F3EE] transition-all duration-75" style={{ height: `${b2}px` }} />
-                <span className="w-[2px] rounded-full bg-[#F4F3EE] transition-all duration-75" style={{ height: `${b3}px` }} />
-                <span className="w-[2px] rounded-full bg-[#E0523C] transition-all duration-75" style={{ height: `${b4}px` }} />
-              </span>
+        {hasActiveMusic && musicTrack ? (
+          /* ── Morphed J.A.R.V.I.S. Music Control Island ── */
+          <div className="relative flex h-[44px] items-center gap-2 rounded-full border border-[#F4F3EE]/16 bg-[#141413]/94 pl-2 pr-2 text-[#F4F3EE] shadow-[0_14px_36px_rgba(20,20,19,0.28)] backdrop-blur-xl transition-all duration-300 overflow-hidden">
+            {/* Whisper-thin playback progress hair-line along bottom edge */}
+            {musicProgressPct > 0 && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-0 left-3 right-3 h-[2px] overflow-hidden rounded-full bg-white/10"
+              >
+                <div
+                  className="h-full bg-[#E0523C] transition-[width] duration-300"
+                  style={{ width: `${musicProgressPct}%` }}
+                />
+              </div>
             )}
-          </button>
 
-          {/* Center: Single-line crisp live telemetry */}
-          <span className="max-w-[210px] sm:max-w-[320px] truncate text-[12px] tracking-[0.03em] text-[#F4F3EE]/92 select-none">
-            {statusLine ||
-              (isMuted
-                ? isZh
-                  ? '贾维斯已静音'
-                  : 'J.A.R.V.I.S. muted'
-                : phase === 'executing'
-                  ? isZh
-                    ? '正在操控全站执行…'
-                    : 'Executing across site…'
-                  : phase === 'speaking'
-                    ? isZh
-                      ? '贾维斯回应中…'
-                      : 'J.A.R.V.I.S. speaking…'
-                    : isZh
-                      ? '贾维斯后台倾听中'
-                      : 'J.A.R.V.I.S. listening')}
-          </span>
-
-          {voiceprintCheck.verified && (
-            <span
-              className="hidden sm:inline-flex items-center gap-0.5 rounded-full bg-[#E0523C]/20 px-1.5 py-0.5 text-[10px] text-[#F3A195] shrink-0"
-              title={isZh ? '已通过本地声纹认主' : 'Owner voiceprint verified'}
-            >
-              <ShieldCheck className="h-2.5 w-2.5" />
-            </span>
-          )}
-
-          {/* Right: ONLY 2 quiet mini-controls (Settings popover + Turn Off) */}
-          <div className="flex items-center gap-0.5 pl-1 border-l border-white/12">
+            {/* Left: Jarvis Voice / Mic Button (stays unified with Jarvis consciousness) */}
             <button
               type="button"
-              onClick={() => setSettingsOpen((v) => !v)}
-              title={isZh ? '贾维斯设置（音色 · 声纹）' : 'J.A.R.V.I.S. settings'}
-              className={`flex h-6 w-6 items-center justify-center rounded-full transition-colors cursor-pointer ${
-                settingsOpen ? 'bg-white/20 text-white' : 'text-[#F4F3EE]/65 hover:bg-white/12 hover:text-white'
+              onClick={() => {
+                if (!active) {
+                  void startJarvis({ wakeTriggered: true });
+                } else if (isSpeakingRef.current) {
+                  flushPlaybackAudio();
+                  wsRef.current?.send(JSON.stringify({ type: 'interrupt' }));
+                  setPhase('listening');
+                } else {
+                  const next = !isMuted;
+                  setIsMuted(next);
+                  isMutedRef.current = next;
+                  setPhase(next ? 'muted' : 'listening');
+                }
+              }}
+              title={
+                !active
+                  ? isZh
+                    ? '唤醒贾维斯语音'
+                    : 'Wake J.A.R.V.I.S.'
+                  : isMuted
+                    ? isZh
+                      ? '取消静音'
+                      : 'Unmute mic'
+                    : isZh
+                      ? '静音贾维斯麦克风'
+                      : 'Mute mic'
+              }
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                active && !isMuted
+                  ? 'bg-[#E0523C]/20 text-[#F4F3EE] hover:bg-[#E0523C]/30'
+                  : 'bg-white/8 text-[#F4F3EE]/70 hover:bg-white/16 hover:text-white'
               }`}
             >
-              <Settings2 className="h-3.5 w-3.5" />
+              {!active ? (
+                <Mic className="h-3.5 w-3.5" />
+              ) : isMuted ? (
+                <MicOff className="h-3.5 w-3.5 text-[#F4F3EE]/60" />
+              ) : (
+                <span className="inline-flex items-center gap-[2px] h-3.5" aria-hidden="true">
+                  <span className="w-[2px] rounded-full bg-[#E0523C] transition-all duration-75" style={{ height: `${b1}px` }} />
+                  <span className="w-[2px] rounded-full bg-[#F4F3EE] transition-all duration-75" style={{ height: `${b2}px` }} />
+                  <span className="w-[2px] rounded-full bg-[#F4F3EE] transition-all duration-75" style={{ height: `${b3}px` }} />
+                  <span className="w-[2px] rounded-full bg-[#E0523C] transition-all duration-75" style={{ height: `${b4}px` }} />
+                </span>
+              )}
             </button>
+
+            {/* Mini Cover / Vinyl Indicator + Track Title & Artist */}
+            <div className="flex items-center gap-2 min-w-0 pr-0.5">
+              <div className="relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-white/10">
+                {musicTrack.coverUrl ? (
+                  <img
+                    src={musicTrack.coverUrl}
+                    alt=""
+                    className={`h-full w-full object-cover ${isMusicPlaying ? 'animate-[spin_10s_linear_infinite]' : ''}`}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).style.display = 'none';
+                    }}
+                  />
+                ) : (
+                  <Music2 className="h-3.5 w-3.5 text-[#E0523C]" />
+                )}
+              </div>
+              <div className="flex flex-col min-w-0 max-w-[116px] sm:max-w-[185px] select-none">
+                <span className="truncate text-[12px] font-medium leading-tight text-[#F4F3EE]">
+                  {musicTrack.title || (isZh ? '正在播放音乐' : 'Playing Music')}
+                </span>
+                <span
+                  className={`truncate text-[10px] leading-tight ${
+                    musicNeedsTap ? 'text-[#F3A195] font-medium' : 'text-[#F4F3EE]/58'
+                  }`}
+                >
+                  {musicNeedsTap
+                    ? isZh
+                      ? '轻点播放键开始出声'
+                      : 'Tap play to start audio'
+                    : musicTrack.artist || musicTrack.source || 'J.A.R.V.I.S. Music'}
+                </span>
+              </div>
+            </div>
+
+            {/* Tactile Transport Controls: Prev / Play-Pause / Next */}
+            <div className="flex items-center gap-1 pl-1.5 border-l border-white/12">
+              <button
+                type="button"
+                onClick={() => player?.playPrevious()}
+                title={isZh ? '上一首' : 'Previous track'}
+                className="flex h-7 w-7 items-center justify-center rounded-full text-[#F4F3EE]/78 hover:bg-white/14 hover:text-white transition-colors cursor-pointer"
+              >
+                <SkipBack className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => player?.togglePlay()}
+                title={isMusicPlaying ? (isZh ? '暂停' : 'Pause') : isZh ? '播放' : 'Play'}
+                className={`flex h-7 w-7 items-center justify-center rounded-full transition-all cursor-pointer ${
+                  musicNeedsTap
+                    ? 'bg-[#E0523C] text-white ring-2 ring-[#E0523C]/50 animate-pulse'
+                    : 'bg-[#F4F3EE] text-[#141413] hover:scale-105'
+                }`}
+              >
+                {isMusicPlaying && !musicNeedsTap ? (
+                  <Pause className="h-3.5 w-3.5 fill-current" />
+                ) : (
+                  <Play className="h-3.5 w-3.5 fill-current translate-x-[0.5px]" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => player?.playNext()}
+                title={isZh ? '下一首' : 'Next track'}
+                className="flex h-7 w-7 items-center justify-center rounded-full text-[#F4F3EE]/78 hover:bg-white/14 hover:text-white transition-colors cursor-pointer"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {/* Right: Close Music (returns cleanly to Jarvis pill or vanishes if Jarvis is in standby) */}
+            <div className="flex items-center gap-0.5 pl-1 border-l border-white/12">
+              {active && (
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen((v) => !v)}
+                  title={isZh ? '贾维斯设置' : 'J.A.R.V.I.S. settings'}
+                  className={`hidden sm:flex h-6 w-6 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                    settingsOpen ? 'bg-white/20 text-white' : 'text-[#F4F3EE]/65 hover:bg-white/12 hover:text-white'
+                  }`}
+                >
+                  <Settings2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => player?.stopPlayback()}
+                title={isZh ? '关闭音乐' : 'Stop music'}
+                className="flex h-6 w-6 items-center justify-center rounded-full text-[#F4F3EE]/65 hover:bg-[#B83227]/85 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          /* ── Standard J.A.R.V.I.S. Voice Island ── */
+          <div className="flex h-[38px] items-center gap-2.5 rounded-full border border-[#F4F3EE]/15 bg-[#141413]/92 pl-3.5 pr-2 text-[#F4F3EE] shadow-[0_12px_32px_rgba(20,20,19,0.22)] backdrop-blur-xl transition-all duration-300">
+            {/* Left: Live Acoustic Waveform */}
             <button
               type="button"
-              onClick={stopJarvis}
-              title={isZh ? '返回后台待命（喊「贾维斯」随时唤醒）' : 'Return to standby (say "Jarvis" anytime)'}
-              className="flex h-6 w-6 items-center justify-center rounded-full text-[#F4F3EE]/65 hover:bg-[#B83227]/80 hover:text-white transition-colors cursor-pointer"
+              onClick={() => {
+                if (isSpeakingRef.current) {
+                  flushPlaybackAudio();
+                  wsRef.current?.send(JSON.stringify({ type: 'interrupt' }));
+                  setPhase('listening');
+                } else {
+                  const next = !isMuted;
+                  setIsMuted(next);
+                  isMutedRef.current = next;
+                  setPhase(next ? 'muted' : 'listening');
+                }
+              }}
+              title={
+                phase === 'speaking'
+                  ? isZh
+                    ? '点击打断说话'
+                    : 'Tap to interrupt'
+                  : isMuted
+                    ? isZh
+                      ? '取消静音'
+                      : 'Unmute'
+                    : isZh
+                      ? '静音麦克风'
+                      : 'Mute mic'
+              }
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/8 hover:bg-white/15 transition-colors cursor-pointer"
             >
-              <X className="h-3.5 w-3.5" />
+              {isMuted ? (
+                <MicOff className="h-3.5 w-3.5 text-[#F4F3EE]/60" />
+              ) : (
+                <span className="inline-flex items-center gap-[2px] h-3.5" aria-hidden="true">
+                  <span className="w-[2px] rounded-full bg-[#E0523C] transition-all duration-75" style={{ height: `${b1}px` }} />
+                  <span className="w-[2px] rounded-full bg-[#F4F3EE] transition-all duration-75" style={{ height: `${b2}px` }} />
+                  <span className="w-[2px] rounded-full bg-[#F4F3EE] transition-all duration-75" style={{ height: `${b3}px` }} />
+                  <span className="w-[2px] rounded-full bg-[#E0523C] transition-all duration-75" style={{ height: `${b4}px` }} />
+                </span>
+              )}
             </button>
+
+            {/* Center: Single-line crisp live telemetry */}
+            <span className="max-w-[210px] sm:max-w-[320px] truncate text-[12px] tracking-[0.03em] text-[#F4F3EE]/92 select-none">
+              {statusLine ||
+                (isMuted
+                  ? isZh
+                    ? '贾维斯已静音'
+                    : 'J.A.R.V.I.S. muted'
+                  : phase === 'executing'
+                    ? isZh
+                      ? '正在操控全站执行…'
+                      : 'Executing across site…'
+                    : phase === 'speaking'
+                      ? isZh
+                        ? '贾维斯回应中…'
+                        : 'J.A.R.V.I.S. speaking…'
+                      : isZh
+                        ? '贾维斯后台倾听中'
+                        : 'J.A.R.V.I.S. listening')}
+            </span>
+
+            {voiceprintCheck.verified && (
+              <span
+                className="hidden sm:inline-flex items-center gap-0.5 rounded-full bg-[#E0523C]/20 px-1.5 py-0.5 text-[10px] text-[#F3A195] shrink-0"
+                title={isZh ? '已通过本地声纹认主' : 'Owner voiceprint verified'}
+              >
+                <ShieldCheck className="h-2.5 w-2.5" />
+              </span>
+            )}
+
+            {/* Right: ONLY 2 quiet mini-controls (Settings popover + Turn Off) */}
+            <div className="flex items-center gap-0.5 pl-1 border-l border-white/12">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen((v) => !v)}
+                title={isZh ? '贾维斯设置（音色 · 声纹）' : 'J.A.R.V.I.S. settings'}
+                className={`flex h-6 w-6 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                  settingsOpen ? 'bg-white/20 text-white' : 'text-[#F4F3EE]/65 hover:bg-white/12 hover:text-white'
+                }`}
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={stopJarvis}
+                title={isZh ? '返回后台待命（喊「贾维斯」随时唤醒）' : 'Return to standby (say "Jarvis" anytime)'}
+                className="flex h-6 w-6 items-center justify-center rounded-full text-[#F4F3EE]/65 hover:bg-[#B83227]/80 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Compact Inline Spoken Reply Card (ONLY appears when Jarvis speaks; auto-fades out) */}
         {showInlineCard && assistantLine.trim() && !settingsOpen && (
