@@ -10,7 +10,7 @@ assert.ok(publishTask.workflow.length >= 9);
 assert.ok(publishTask.workflow.some((step) => /预览/.test(step)));
 assert.ok(publishTask.workflow.some((step) => /官方成功回执/.test(step)));
 assert.ok(publishTask.acceptanceCriteria.some((item) => /发布状态/.test(item)));
-assert.ok(publishTask.invariants.some((item) => /不绕过登录/.test(item)));
+assert.ok(publishTask.invariants.some((item) => /不尝试绕过/.test(item)));
 
 const officialPublishProof = verifyJarvisTaskCompletion(publishTask, {
   playwrightPage: {
