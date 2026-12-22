@@ -60,6 +60,7 @@ import {
 } from './tokenSociety.ts';
 import { submitToNexus } from '../nexus/nexusTerminal.ts';
 import { executeJarvisTool } from './jarvisTools.ts';
+import { classifyJarvisActionRisk } from './jarvisSecurity.ts';
 
 export type HubTaskMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing' | 'draw' | 'council' | 'futures';
 
@@ -928,6 +929,16 @@ export async function handleAIHubStream(
           toolName,
           summary: isZh ? '需要先登录，才能安全连接您自己的 Mac。' : 'Sign in before connecting your own Mac.',
           data: { ok: false, executed: false, desktopOffline: true, error: 'authenticated_owner_required' },
+          durationMs: 1,
+        };
+      }
+      const desktopRisk = classifyJarvisActionRisk(toolName, String(args.action || ''), args);
+      if (desktopRisk !== 'read' && desktopRisk !== 'safe_ui') {
+        return {
+          ok: false,
+          toolName,
+          summary: isZh ? '这项电脑操作涉及输入、发送或系统修改；目前先暂停执行，等待明确确认流程接通。' : 'This desktop action can write, send, or modify the system; execution is paused until explicit confirmation is wired.',
+          data: { ok: false, executed: false, needsConfirm: true, riskTier: desktopRisk, error: 'explicit_confirmation_required' },
           durationMs: 1,
         };
       }
