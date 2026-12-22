@@ -6,6 +6,7 @@ on:
     paths:
       - 'server/ai/jarvis*.ts'
       - 'server/ai/toolExecutor.ts'
+      - 'server/aiLiveWs.ts'
       - 'server/agentRuntime/**'
       - 'scripts/test-jarvis-runtime-bridge.ts'
       - '.github/workflows/jarvis-runtime-check.yml'
