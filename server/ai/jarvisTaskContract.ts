@@ -54,7 +54,7 @@ export function shouldReplanAfterTransientFailure(
   if (/(?:login|captcha|verification|permission|denied|blocked|offline|confirm|required|登录|扫码|验证码|权限|拒绝|离线|确认)/i.test(error)) {
     return false;
   }
-  return /(?:timeout|timed out|navigation.*failed|page.*loading|not ready|not found|temporarily unavailable|超时|加载中|尚未就绪|暂时不可用|页面未加载|未找到)/i.test(error);
+  return /(?:timeout|timed out|navigation.*failed|page.*loading|not ready|not found|temporarily unavailable|超时|加载中|尚未就绪|暂时不可用|页面(?:尚未)?加载|未找到)/i.test(error);
 }
 
 const PUBLIC_SUBMISSION_LABEL_RE = /(?:发表|发布|群发|确认群发|确认发表|提交发布|publish|send\s+now|submit)/i;
