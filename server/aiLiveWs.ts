@@ -1178,6 +1178,7 @@ export function attachAiLiveWs(
             void runJarvisSuperBrain(cleanUtterance, {
               store,
               authUserId: authUser?.id,
+              memberNumber: authUser?.memberNumber,
               bridgeToken: latestBridgeToken || undefined,
               subjectKey: uid,
               isZh: isZhLang,
