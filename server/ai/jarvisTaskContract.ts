@@ -16,6 +16,7 @@ export interface JarvisTaskContract {
   domain: JarvisTaskDomain;
   objective: string;
   publishRequested: boolean;
+  requiresTitleAndBodyWrite: boolean;
   workflow: string[];
   acceptanceCriteria: string[];
   invariants: string[];
@@ -157,7 +158,7 @@ export function verifyJarvisTaskCompletion(
     const matches = String(item.action || '').match(/\b(?:browser_type|mac_type)\b/g);
     return count + (matches?.length || 0);
   }, 0);
-  if (successfulWriteCount < 2) {
+  if (contract.requiresTitleAndBodyWrite && successfulWriteCount < 2) {
     return {
       verified: false,
       reason: '尚未验证本轮任务分别写入了文章标题和正文；不能把旧草稿的保存状态当作本次成果。',
@@ -185,6 +186,9 @@ export function verifyJarvisTaskCompletion(
 export function buildJarvisTaskContract(rawGoal: string): JarvisTaskContract {
   const objective = cleanGoal(rawGoal) || String(rawGoal || '').trim().slice(0, 800);
   const publishRequested = !PUBLISH_NEGATION_RE.test(objective) && PUBLISH_RE.test(objective);
+  const requiresTitleAndBodyWrite =
+    /(?:写|撰写|创作|起草|生成|write|draft|compose)/i.test(objective) &&
+    !/(?:只排版|重新排版|调整排版|优化排版|润色现有|格式整理|format|reformat)/i.test(objective);
 
   if (WECHAT_ACCOUNT_RE.test(objective) && WECHAT_WRITING_RE.test(objective)) {
     const workflow = [
@@ -217,6 +221,7 @@ export function buildJarvisTaskContract(rawGoal: string): JarvisTaskContract {
       domain: 'wechat_official_account',
       objective,
       publishRequested,
+      requiresTitleAndBodyWrite,
       workflow,
       acceptanceCriteria,
       invariants: [
@@ -237,6 +242,7 @@ export function buildJarvisTaskContract(rawGoal: string): JarvisTaskContract {
     domain: WECHAT_ACCOUNT_RE.test(objective) ? 'wechat_official_account' : /浏览器|网页|chrome|网站/i.test(objective) ? 'general_browser' : 'general_desktop',
     objective,
     publishRequested,
+    requiresTitleAndBodyWrite: false,
     workflow: [
       '确认用户的最终目标、目标应用/网站和不能改变的约束。',
       '观察当前设备与页面实际状态，区分已完成步骤与待完成步骤。',
