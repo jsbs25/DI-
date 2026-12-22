@@ -886,20 +886,19 @@ export async function handleAIHubStream(
     const geminiCandidates =
       mode === 'fast'
         ? [...healthyGeminiNodes].sort((a, b) => (a.transport === 'gemini_lite' ? -1 : b.transport === 'gemini_lite' ? 1 : 0))
-        : mode === 'think' || mode === 'build' || mode === 'research'
-          ? [...healthyGeminiNodes].sort((a, b) =>
-              a.transport === 'gemini_helium' ? -1 : b.transport === 'gemini_helium' ? 1 : 0,
-            )
-          : healthyGeminiNodes;
+        : [...healthyGeminiNodes].sort((a, b) => {
+            const rank = (t: string) => (t === 'gemini_hydrogen' ? 0 : t === 'gemini_helium' ? 1 : 2);
+            return rank(a.transport) - rank(b.transport);
+          });
 
     let usedPrimaryNode: DiscoveredComputeNode =
       geminiCandidates[0] ||
       refineryPlan.rankedNodes[0] || {
-        nodeId: 'one_node_frontier_core',
-        codenameZh: 'ONE 智核 · 旗舰三号',
-        codenameEn: 'ONE Core · Frontier-3',
-        transport: 'gemini_helium',
-        internalModelRef: 'gemini-helium',
+        nodeId: 'one_node_frontier_hydrogen',
+        codenameZh: 'ONE 智核 · 旗舰氢核',
+        codenameEn: 'ONE Core · Frontier-Hydrogen',
+        transport: 'gemini_hydrogen',
+        internalModelRef: 'gemini-4-hydrogen',
         available: true,
         healthy: true,
         defaultStrengths: ['reasoning', 'coding', 'research'],
@@ -1154,8 +1153,8 @@ export async function handleAIHubStream(
     if (!streamedOutput && !converter.tripped && !turnAbort.signal.aborted && sharedAi && !hasCustomKey) {
       const directModels =
         mode === 'fast'
-          ? ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen']
-          : ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+          ? ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-helium']
+          : ['gemini-4-hydrogen', 'gemini-helium', 'gemini-3.5-flash-lite'];
       const directParts: Array<Record<string, unknown>> = [];
       for (const att of mediaAttachments) {
         directParts.push({ inlineData: { mimeType: att.mimeType, data: att.dataBase64 } });

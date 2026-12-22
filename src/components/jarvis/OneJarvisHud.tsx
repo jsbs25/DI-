@@ -467,34 +467,30 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
 
         const source = capCtx.createMediaStreamSource(stream);
 
-        // 85Hz high-pass filter removes low rumble / AC hum without touching human vocal fundamentals
+        // Clean human-voice bandpass front-end (85Hz–3.6kHz) so AC hum, fan rumble, and high-freq hiss NEVER trigger Jarvis
         const highpass = capCtx.createBiquadFilter();
         highpass.type = 'highpass';
-        highpass.frequency.value = 85;
-        highpass.Q.value = 0.7;
+        highpass.frequency.value = 100;
+        highpass.Q.value = 0.75;
 
-        // 3kHz vocal presence shelf (+3dB consonant intelligibility boost, matching Real-Time Interpreter DSP)
         const presenceShelf = capCtx.createBiquadFilter();
         presenceShelf.type = 'peaking';
-        presenceShelf.frequency.value = 3000;
+        presenceShelf.frequency.value = 2800;
         presenceShelf.Q.value = 1.0;
-        presenceShelf.gain.value = 3.0;
+        presenceShelf.gain.value = 2.0;
 
-        // Dynamics compressor lifts quiet/whispered voices cleanly while preventing loud peaks from clipping
-        const compressor = capCtx.createDynamicsCompressor();
-        compressor.threshold.value = -44;
-        compressor.knee.value = 28;
-        compressor.ratio.value = 8;
-        compressor.attack.value = 0.004;
-        compressor.release.value = 0.16;
+        const lowpass = capCtx.createBiquadFilter();
+        lowpass.type = 'lowpass';
+        lowpass.frequency.value = 3600;
+        lowpass.Q.value = 0.7;
 
-        // Soft-voice sensitivity boost (2.8x) so even whispered speaking triggers Gemini Live immediately
+        // Gentle broadcast gain (1.35x) without pumping room noise floor
         const boostGain = capCtx.createGain();
-        boostGain.gain.value = 2.8;
+        boostGain.gain.value = 1.35;
 
         const analyser = capCtx.createAnalyser();
         analyser.fftSize = 1024;
-        analyser.smoothingTimeConstant = 0.35;
+        analyser.smoothingTimeConstant = 0.25;
         captureAnalyserRef.current = analyser;
 
         const processor = capCtx.createScriptProcessor(2048, 1, 1);
@@ -505,44 +501,153 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
 
         source.connect(highpass);
         highpass.connect(presenceShelf);
-        presenceShelf.connect(compressor);
-        compressor.connect(boostGain);
+        presenceShelf.connect(lowpass);
+        lowpass.connect(boostGain);
         boostGain.connect(analyser);
         analyser.connect(processor);
         processor.connect(silentGain);
         silentGain.connect(capCtx.destination);
 
+        // Adaptive noise-floor & human vocal-band gate + 320ms pre-roll ring buffer
+        // Eliminates phantom self-talking on room noise while keeping first syllables crisp!
+        const freqBins = new Uint8Array(analyser.frequencyBinCount);
+        const nyquist = capCtx.sampleRate / 2;
+        const binHz = nyquist / analyser.frequencyBinCount;
+        const voiceBinStart = Math.max(1, Math.floor(260 / binHz));
+        const voiceBinEnd = Math.min(analyser.frequencyBinCount - 1, Math.ceil(3200 / binHz));
+
+        let noiseFloor = 0.008;
+        let calibFrames = 0;
+        let speechOnsetFrames = 0;
+        let bargeInFrames = 0;
+        let gateOpen = false;
+        let lastSpeechAt = 0;
+        let silenceTailFramesLeft = 0;
+        let echoLockUntil = 0;
+        let wasSpeaking = false;
+        const preRollFrames: Float32Array[] = [];
+        const MAX_PREROLL = 8; // ~340ms @ 48kHz / 2048 buffer
+        const zeroFrame = new Float32Array(2048);
+
         processor.onaudioprocess = (e) => {
           if (!activeRef.current) return;
-          const inputData = e.inputBuffer.getChannelData(0);
+          const rawInput = e.inputBuffer.getChannelData(0);
+          const inputCopy = new Float32Array(rawInput.length);
+          inputCopy.set(rawInput);
+
           let sumSq = 0;
-          for (let i = 0; i < inputData.length; i += 4) sumSq += inputData[i] * inputData[i];
-          const rms = Math.sqrt(sumSq / Math.max(1, inputData.length / 4));
+          for (let i = 0; i < inputCopy.length; i += 2) sumSq += inputCopy[i] * inputCopy[i];
+          const rms = Math.sqrt(sumSq / Math.max(1, inputCopy.length / 2));
 
           if (isMutedRef.current) {
+            inputLevelRef.current = 0;
+            gateOpen = false;
+            speechOnsetFrames = 0;
+            preRollFrames.length = 0;
+            return;
+          }
+
+          const now = Date.now();
+
+          // Track Jarvis speaker playback -> apply 600ms post-speech echo lockout so speaker echo NEVER self-triggers
+          if (isSpeakingRef.current) {
+            wasSpeaking = true;
+            echoLockUntil = now + 600;
+          } else if (wasSpeaking) {
+            wasSpeaking = false;
+            echoLockUntil = now + 600;
+          }
+
+          // Compute human vocal-band energy ratio (260Hz-3200Hz vs total spectrum)
+          analyser.getByteFrequencyData(freqBins);
+          let voiceSum = 0;
+          let totalSum = 0;
+          for (let b = 1; b < freqBins.length; b++) {
+            const v = freqBins[b];
+            totalSum += v;
+            if (b >= voiceBinStart && b <= voiceBinEnd) voiceSum += v;
+          }
+          const vocalRatio = totalSum > 30 ? voiceSum / totalSum : 0;
+
+          // Calibrate room noise floor during initial 400ms and continuously while silent
+          if (calibFrames < 10) {
+            calibFrames += 1;
+            noiseFloor = calibFrames === 1 ? Math.max(0.004, rms) : noiseFloor * 0.7 + rms * 0.3;
+            preRollFrames.push(inputCopy);
+            if (preRollFrames.length > MAX_PREROLL) preRollFrames.shift();
             inputLevelRef.current = 0;
             return;
           }
 
-          inputLevelRef.current = Math.min(1, rms * 5.2);
+          const inEchoLock = isSpeakingRef.current || now < echoLockUntil;
 
-          // Clear barge-in while Jarvis is speaking (threshold tuned for boosted chain)
-          if (isSpeakingRef.current && rms > 0.14) {
-            flushPlaybackAudio();
-            if (wsRef.current?.readyState === WebSocket.OPEN) {
-              wsRef.current.send(JSON.stringify({ type: 'interrupt' }));
+          // While Jarvis is speaking or in 600ms echo tail: block ambient/echo completely; only strong intentional barge-in breaks through
+          if (inEchoLock) {
+            inputLevelRef.current = 0;
+            gateOpen = false;
+            preRollFrames.length = 0;
+            const bargeThreshold = Math.max(0.095, noiseFloor * 5.2);
+            if (isSpeakingRef.current && rms > bargeThreshold && vocalRatio > 0.44) {
+              bargeInFrames += 1;
+              if (bargeInFrames >= 3) {
+                bargeInFrames = 0;
+                flushPlaybackAudio();
+                if (wsRef.current?.readyState === WebSocket.OPEN) {
+                  wsRef.current.send(JSON.stringify({ type: 'interrupt' }));
+                }
+              }
+            } else {
+              bargeInFrames = 0;
+            }
+            return;
+          }
+          bargeInFrames = 0;
+
+          // Adaptive human-voice speech threshold (rejects room hum, AC, clicks & distant noise)
+          const openThreshold = Math.max(0.017, noiseFloor * 2.9);
+          const sustainThreshold = Math.max(0.011, noiseFloor * 2.0);
+          const isHumanSpeech = gateOpen
+            ? rms > sustainThreshold && vocalRatio > 0.30
+            : rms > openThreshold && vocalRatio > 0.40;
+
+          if (isHumanSpeech) {
+            lastSpeechAt = now;
+            speechOnsetFrames += 1;
+            if (!gateOpen && speechOnsetFrames >= 2) {
+              gateOpen = true;
+              silenceTailFramesLeft = 0;
+              // Flush 320ms pre-roll ring buffer first so zero opening syllables are lost!
+              if (wsRef.current?.readyState === WebSocket.OPEN) {
+                for (const pf of preRollFrames) {
+                  wsRef.current.send(JSON.stringify({ type: 'audio', data: float32ToPcm16Base64(pf, capCtx.sampleRate) }));
+                }
+              }
+              preRollFrames.length = 0;
+            }
+          } else {
+            speechOnsetFrames = 0;
+            if (!gateOpen) {
+              // Quietly adapt noise floor while room is silent
+              noiseFloor = Math.min(0.045, Math.max(0.003, noiseFloor * 0.96 + rms * 0.04));
+              preRollFrames.push(inputCopy);
+              if (preRollFrames.length > MAX_PREROLL) preRollFrames.shift();
+            } else if (now - lastSpeechAt > 920) {
+              // User finished speaking -> close gate cleanly & send brief digital silence tail so Gemini Live finalizes immediately
+              gateOpen = false;
+              silenceTailFramesLeft = 4;
             }
           }
 
-          // Zero-cost local browser owner voiceprint verification
-          if (rms > 0.03 && captureAnalyserRef.current) {
+          inputLevelRef.current = gateOpen ? Math.min(1, rms * 6.0) : 0;
+
+          // Zero-cost local browser owner voiceprint verification (only on genuine human speech)
+          if (gateOpen && rms > openThreshold && captureAnalyserRef.current) {
             const feat = extractFrameFeatureVector(captureAnalyserRef.current, capCtx.sampleRate);
             if (feat) {
               liveVoiceVectorsRef.current.push(feat.vector);
               if (liveVoiceVectorsRef.current.length > 18) {
                 liveVoiceVectorsRef.current.shift();
               }
-              const now = Date.now();
               if (liveVoiceVectorsRef.current.length >= 6 && now - lastVoiceVerifyAtRef.current > 2000) {
                 lastVoiceVerifyAtRef.current = now;
                 const check = verifyLiveVoiceVectors(liveVoiceVectorsRef.current);
@@ -553,10 +658,16 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
             }
           }
 
-          // Stream 16kHz PCM16 audio chunk over WebSocket
+          // Stream ONLY real human speech (+ clean silence tail on utterance end); send NOTHING during room silence!
           if (wsRef.current?.readyState === WebSocket.OPEN) {
-            const b64 = float32ToPcm16Base64(inputData, capCtx.sampleRate);
-            wsRef.current.send(JSON.stringify({ type: 'audio', data: b64 }));
+            if (gateOpen) {
+              const b64 = float32ToPcm16Base64(inputCopy, capCtx.sampleRate);
+              wsRef.current.send(JSON.stringify({ type: 'audio', data: b64 }));
+            } else if (silenceTailFramesLeft > 0) {
+              silenceTailFramesLeft -= 1;
+              const b64 = float32ToPcm16Base64(zeroFrame, capCtx.sampleRate);
+              wsRef.current.send(JSON.stringify({ type: 'audio', data: b64 }));
+            }
           }
         };
       } catch {

@@ -250,23 +250,45 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
     }
   }, [highlightedParagraphId]);
 
+  const prevParaCountRef = useRef<number>(paragraphs.length);
+  const contentListRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (highlightedParagraphId) return;
     const el = scrollContainerRef.current;
+    if (paragraphs.length > prevParaCountRef.current) {
+      userScrolledUpRef.current = false;
+    }
+    prevParaCountRef.current = paragraphs.length;
     if (!el || userScrolledUpRef.current) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    el.scrollTop = el.scrollHeight;
   }, [
     paragraphs.length,
     paragraphs[paragraphs.length - 1]?.translatedText.length,
+    paragraphs[paragraphs.length - 1]?.draftTranslatedStable,
     paragraphs[paragraphs.length - 1]?.draftTranslatedTail,
+    paragraphs[paragraphs.length - 1]?.draftSourceTail,
     highlightedParagraphId,
   ]);
+
+  useEffect(() => {
+    const listEl = contentListRef.current;
+    if (!listEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      const el = scrollContainerRef.current;
+      if (el && !userScrolledUpRef.current && !highlightedParagraphId) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+    ro.observe(listEl);
+    return () => ro.disconnect();
+  }, [highlightedParagraphId, paragraphs.length > 0]);
 
   const handleScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
     const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    userScrolledUpRef.current = distFromBottom > 120;
+    userScrolledUpRef.current = distFromBottom > 300;
   };
 
   const handleHeroSubmit = async (e: React.FormEvent) => {
@@ -662,7 +684,7 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
           </div>
         ) : (
           /* ==================== CLEAN, SPACIOUS LIVE TRANSLATION STREAM ==================== */
-          <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-5 pb-28 space-y-3.5">
+          <div ref={contentListRef} className="max-w-5xl mx-auto px-4 sm:px-8 pt-5 space-y-3.5">
             {/* Compact Non-Wrapping Info Strip */}
             <div className="flex items-center justify-between gap-2 px-1 text-[11.5px] text-[var(--nh-ink-subtle)]">
               <div className="flex items-center gap-2 min-w-0 truncate">
@@ -832,6 +854,7 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
                 </article>
               );
             })}
+            <div className="h-[220px] sm:h-[240px] shrink-0" aria-hidden="true" />
           </div>
         )}
       </div>

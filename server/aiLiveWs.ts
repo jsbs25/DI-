@@ -1078,11 +1078,11 @@ export function attachAiLiveWs(
               automaticActivityDetection: isJarvisMode
                 ? {
                     disabled: false,
-                    // 贾维斯对标实时同声传译最高灵敏度起音：轻声/小声开口也能秒抓不漏字
+                    // 配合前端自适应人声频段降噪门+320ms预录缓冲：只接收真实人声，精准起音、绝不误触杂音
                     startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
                     endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
-                    prefixPaddingMs: 260,
-                    silenceDurationMs: 850,
+                    prefixPaddingMs: 220,
+                    silenceDurationMs: 780,
                   }
                 : isTutorMode
                 ? {
@@ -1131,11 +1131,19 @@ export function attachAiLiveWs(
           }
 
           const candidateModels = Array.from(
-            new Set([
-              liveModel,
-              'gemini-2.5-flash-native-audio-preview-12-2025',
-              'gemini-3.1-flash-live-preview',
-            ])
+            new Set(
+              isJarvisMode
+                ? [
+                    'gemini-4-live',
+                    'gemini-3.1-flash-live-preview',
+                    'gemini-2.5-flash-native-audio-preview-12-2025',
+                  ]
+                : [
+                    liveModel,
+                    'gemini-2.5-flash-native-audio-preview-12-2025',
+                    'gemini-3.1-flash-live-preview',
+                  ],
+            )
           );
 
           const buildCallbacks = (activeModel: string) => ({

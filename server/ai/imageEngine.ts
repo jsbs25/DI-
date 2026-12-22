@@ -177,7 +177,7 @@ export function isImageGenerationIntent(prompt: string): boolean {
   if (/(mermaid|flowchart|uml|svg|echarts|chart\.js|html|css|react|tsx|jsx|代码|流程图|思维导图|架构图|网页|前端)/i.test(clean)) {
     return false;
   }
-  return /(画一只|画一幅|画一张|画个|画一个|帮我画|给我画|绘制一张|画出来|生成图片|生成一张图|生成海报|生成壁纸|画一幅画|ai\s*绘画|ai\s*画图|文生图|图生图|设计一张海报|draw\s+(?:a|an|me|the)|paint\s+(?:a|an|the)|generate\s+(?:an?\s+)?image|create\s+(?:an?\s+)?(?:image|illustration|artwork|painting)|make\s+(?:an?\s+)?(?:image|poster|wallpaper|artwork)|illustrate\s+)/i.test(
+  return /(画一只|画一幅|画一张|画幅|画张|画个|画一个|帮我画|给我画|请画|画一下|画一段|绘制|画出来|生成图片|生成一张图|生成一幅|生成海报|生成壁纸|生成封面|画一幅画|ai\s*绘画|ai\s*画图|文生图|图生图|设计一张海报|做一张海报|做张壁纸|draw\s+(?:a|an|me|the)|paint\s+(?:a|an|the)|generate\s+(?:an?\s+)?image|create\s+(?:an?\s+)?(?:image|illustration|artwork|painting)|make\s+(?:an?\s+)?(?:image|poster|wallpaper|artwork)|illustrate\s+)/i.test(
     clean,
   );
 }
