@@ -32,6 +32,7 @@ export interface ComputerUseStreamEvent {
 
 export async function runServerComputerUseStream(opts: {
   goal: string;
+  contextText?: string;
   candidateTokens: Array<string | undefined | null>;
   onEvent: (ev: ComputerUseStreamEvent) => void;
   signal?: AbortSignal;
@@ -141,6 +142,7 @@ export async function runServerComputerUseStream(opts: {
 
     const plan = await planNextAutonomousStep({
       goal,
+      contextText: opts.contextText,
       taskContract,
       stepIndex: step,
       history,
