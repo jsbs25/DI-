@@ -1012,6 +1012,20 @@ export function attachAiLiveWs(
             });
       const isTutorMode = latestSessionMode === 'arabic-tutor' || latestSessionMode === 'world-tutor';
       const isJarvisMode = latestSessionMode === 'jarvis';
+      const jarvisRecentConversation = isJarvisMode
+        ? (() => {
+            try {
+              ensureJarvisVoiceSessionId();
+              if (!currentSessionId) return [];
+              return aiMemoryStore.getSessionMessages(uid, currentSessionId, 10).map((message) => ({
+                role: message.role,
+                content: String(message.content || '').slice(0, 1200),
+              }));
+            } catch {
+              return [];
+            }
+          })()
+        : [];
       // 人格状态机（第二阶段）：开关开时把当前情绪状态段带进语音系统指令（只读+衰减，不在此更新事件）
       let personaStateSection: string | undefined;
       if (!isTutorMode && !isJarvisMode && isPersonaStateEnabled()) {
@@ -1029,6 +1043,7 @@ export function attachAiLiveWs(
             lang,
             pageContextText: latestContext ? formatPageContextForModel(latestContext) : undefined,
             memories: recalledMemories,
+            recentConversation: jarvisRecentConversation,
             ownerVerified: latestOwnerVerified,
             ownerName: latestOwnerName || authUser?.name || undefined,
             visionActive: latestVisionActive,
