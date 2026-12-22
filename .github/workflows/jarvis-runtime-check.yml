@@ -2,15 +2,16 @@ name: Jarvis Runtime Bridge Checks
 
 on:
   push:
-    branches: [feat/jarvis-unified-runtime-phase1]
+    branches: [feat/jarvis-unified-runtime-phase1, feat/jarvis-cognitive-core-phase2]
   pull_request:
-    branches: [main]
+    branches: [main, feat/jarvis-unified-runtime-phase1]
     paths:
       - 'server/ai/jarvis*.ts'
       - 'server/ai/toolExecutor.ts'
       - 'server/aiLiveWs.ts'
       - 'server/agentRuntime/**'
       - 'scripts/test-jarvis-runtime-bridge.ts'
+      - 'scripts/test-jarvis-action-policy.ts'
       - '.github/workflows/jarvis-runtime-check.yml'
 
 permissions:
@@ -44,6 +45,9 @@ jobs:
 
       - name: Jarvis Runtime bridge regression
         run: npx tsx scripts/test-jarvis-runtime-bridge.ts
+
+      - name: Jarvis action safety policy regression
+        run: npx tsx scripts/test-jarvis-action-policy.ts
 
       - name: Existing Runtime regression
         run: npx tsx scripts/test_oai_runtime.ts
