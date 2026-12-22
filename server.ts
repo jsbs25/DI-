@@ -9392,11 +9392,8 @@ if ! curl -s "http://127.0.0.1:\${PORT}/health" >/dev/null 2>&1; then
     sleep 0.3
   done
 fi
-if [ -d "/Applications/Google Chrome.app" ]; then
-  open -na "Google Chrome" --args --app="http://127.0.0.1:\${PORT}" --window-size=480,720
-else
-  open "http://127.0.0.1:\${PORT}"
-fi
+# Open user's own EARTH ONE website directly — Jarvis inside the website now controls the entire Mac!
+open "${origin}"
 `;
 
   const entries: Array<{ name: string; content: Buffer; executable?: boolean }> = [

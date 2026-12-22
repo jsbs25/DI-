@@ -15,9 +15,5 @@ if ! curl -s "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
   done
 fi
 
-# Open Standalone J.A.R.V.I.S. Desktop App Window (Chrome App Mode — independent from normal browser tabs!)
-if [ -d "/Applications/Google Chrome.app" ]; then
-  open -na "Google Chrome" --args --app="http://127.0.0.1:${PORT}" --window-size=480,720
-else
-  open "http://127.0.0.1:${PORT}"
-fi
+# Open user's own EARTH ONE website directly (no extra local popup window!)
+open "https://www.xn--dqry4os3s3gb.com"

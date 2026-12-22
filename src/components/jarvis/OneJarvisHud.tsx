@@ -1441,11 +1441,11 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
               </button>
             </div>
 
-            {/* Standalone Desktop Sovereign Control Bridge Status & 1-Click Installer */}
+            {/* Silent Local Mac Bridge Status (lets Website Jarvis control the entire computer!) */}
             <div className="rounded-xl border border-[#141413]/10 bg-white/70 px-2.5 py-2 text-[11.5px] space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="font-medium text-[#141413]">
-                  {isZh ? '独立桌面总控（全机 + 真浏览器）' : 'Standalone Desktop Control'}
+                  {isZh ? '电脑控制授权（后台隐形通道）' : 'Computer Control Bridge'}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] ${
@@ -1459,17 +1459,17 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
                       desktopStatus.connected ? 'bg-[#2E7D4F]' : 'bg-[#8E8C84]'
                     }`}
                   />
-                  {desktopStatus.connected ? (isZh ? '已连接本机' : 'Connected') : isZh ? '未启动' : 'Offline'}
+                  {desktopStatus.connected ? (isZh ? '已接管本机' : 'Connected') : isZh ? '未连接' : 'Offline'}
                 </span>
               </div>
               <div className="text-[10.5px] leading-relaxed text-[#5E5C56]">
                 {desktopStatus.connected
                   ? isZh
-                    ? '已接管真实 Chrome 搜书下载导入、打开电脑软件与系统音量控制。'
-                    : 'Full computer & real Chrome browser automation active.'
+                    ? '直接在当前网站喊「贾维斯」，即可控制整台电脑并在真浏览器搜书下载导入图书馆。'
+                    : 'Website Jarvis can now control your entire computer and real Chrome browser.'
                   : isZh
-                    ? '下载双击运行后，贾维斯可独立控制整台电脑并在真浏览器搜书下载导入网站。'
-                    : 'Download & launch to control your entire computer and real Chrome browser.'}
+                    ? '浏览器出于安全限制无法直接操作电脑，运行一次轻量后台通道后，网站里的贾维斯即可直接控制整台电脑。'
+                    : 'Run the silent local helper once so Website Jarvis can control your Mac.'}
               </div>
               {!desktopStatus.connected && (
                 <a
@@ -1478,7 +1478,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#141413] py-1.5 text-[11px] font-medium text-[#F4F3EE] hover:opacity-90 transition-opacity"
                 >
                   <ExternalLink className="h-3 w-3" />
-                  <span>{isZh ? '下载 Mac 独立版贾维斯总控 (.zip)' : 'Download Standalone Jarvis (.zip)'}</span>
+                  <span>{isZh ? '下载 Mac 后台控制通道 (.zip)' : 'Download Mac Bridge (.zip)'}</span>
                 </a>
               )}
             </div>
