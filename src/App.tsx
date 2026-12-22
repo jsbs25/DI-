@@ -20,6 +20,7 @@ import type { LibraryAgentAction, SaturnAgentAction, VenusAgentAction } from './
 import { uiStateManager, useAgentUiState } from './agent/uiStateManager.ts';
 import { initWebVitalsMonitor } from './utils/webVitalsMonitor.ts';
 import { isNativeApp, setNativeBackButtonHandler } from './utils/nativeRuntime.ts';
+import { clearInMemoryAuthToken, getAuthHeaders, setInMemoryAuthToken } from './utils/authSession.ts';
 import {
   registerAgentClientHandlers,
   pauseActiveSpiritTask,
@@ -826,12 +827,25 @@ export default function App() {
         const raw = window.location.hash.slice('#auth='.length);
         const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
         const json = JSON.parse(decodeURIComponent(escape(atob(b64))));
-        if (json?.token) localStorage.setItem('earth_one_token', String(json.token));
+        if (json?.token) setInMemoryAuthToken(String(json.token));
         if (json?.user) setCurrentUser(json.user);
       } catch {}
       window.history.replaceState({}, '', window.location.pathname + window.location.search);
     }
-    fetch('/api/auth/me').then(async (r) => { const d = await r.json().catch(() => ({})); if (r.ok && d?.success && d?.user) { setCurrentUser(d.user); if (d.user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true); } else { setCurrentUser(null); try { localStorage.removeItem('earth_one_token'); } catch {} } setAuthChecked(true); }).catch(() => { setAuthChecked(true); });
+    fetch('/api/auth/me', { credentials: 'include', headers: getAuthHeaders() })
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d?.success && d?.user) {
+          setCurrentUser(d.user);
+          if (d.user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true);
+        } else if (r.status === 401 || (r.ok && d?.success && !d?.user)) {
+          clearInMemoryAuthToken();
+          setCurrentUser(null);
+          try { localStorage.removeItem('earth_one_token'); } catch {}
+        }
+        setAuthChecked(true);
+      })
+      .catch(() => { setAuthChecked(true); });
     fetch('/api/globe/nodes').then(r => r.json()).then(d => { if (d.success) setNodes(d.nodes); }).catch(() => {});
     fetch('/api/globe/countries').then(r => r.json()).then(d => { if (d.success) setCountries(d.countries); }).catch(() => {});
     fetch('/api/posts').then(r => r.json()).then(d => { if (d.success) setPosts(d.posts); }).catch(() => {});
@@ -857,10 +871,11 @@ export default function App() {
     if (currentUser.isBoss || currentUser.role === 'boss') return;
     const verifyAccessKeySession = () => {
       if (document.visibilityState !== 'visible') return;
-      fetch('/api/auth/me')
-        .then((r) => r.json().catch(() => ({})))
-        .then((d) => {
-          if (!d?.success || !d?.user) {
+      fetch('/api/auth/me', { credentials: 'include', headers: getAuthHeaders() })
+        .then(async (r) => {
+          const d = await r.json().catch(() => ({}));
+          if (r.status === 401 || (r.ok && d?.success && !d?.user)) {
+            clearInMemoryAuthToken();
             try { localStorage.removeItem('earth_one_token'); } catch {}
             setCurrentUser(null);
             setWelcomeToast(lang === 'en' ? 'Your session is no longer valid. Please sign in again.' : '当前登录已失效（可能在其他设备登录或钥匙码被锁定），请重新登录。');
@@ -926,7 +941,7 @@ export default function App() {
   const handleToggleJoinCommunity = async (commId: string) => { try { const res = await fetch(`/api/communities/${commId}/join`, { method: 'POST' }); const data = await res.json(); if (data.success) setCommunities(prev => prev.map(c => c.id === commId ? { ...c, isJoined: data.isJoined, membersCount: data.membersCount } : c)); } catch {} };
   const handleToggleLocationPrivacy = async () => { try { const res = await fetch('/api/auth/toggle-location', { method: 'POST' }); const data = await res.json(); if (data.success && data.user) { setCurrentUser(data.user); const nodesRes = await fetch('/api/globe/nodes'); const nodesData = await nodesRes.json(); if (nodesData.success) setNodes(nodesData.nodes); } } catch {} };
   const handleUpdateProfile = async (userData: Partial<User>) => { try { const res = await fetch('/api/auth/update-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(userData) }); const data = await res.json(); if (data.success && data.user) { setCurrentUser(data.user); setProfileModalUser(prev => (prev && prev.id === data.user.id ? data.user : prev)); } } catch {} };
-  const handleAuthSuccess = (user: User, token: string, isNewRegistration: boolean) => { try { if (token) localStorage.setItem('earth_one_token', token); } catch {} setCurrentUser(user); void refreshConversations(); void refreshIntegrations(); let hasExplicitModule = false; try { const url = new URL(window.location.href); const m = url.searchParams.get('module'); const pLower = url.pathname.toLowerCase().replace(/\/+$/, '') || '/'; if (m === 'brand') { url.searchParams.delete('module'); window.history.replaceState({}, '', url.pathname + url.search); navigateToTab('globe'); } else if (m || url.searchParams.get('conv') || pLower === '/ai-center' || pLower === '/ai' || pLower.startsWith('/ai-center/')) { hasExplicitModule = true; } } catch {} if (isNewRegistration || user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true); else { setWelcomeToast(`Welcome back, ${user.displayName}!`); setTimeout(() => setWelcomeToast(null), 4000); if (!hasExplicitModule && user.location?.isPublic) { navigateToTab('globe'); setFocusCoordinates({ lat: user.location.lat, lng: user.location.lng, timestamp: Date.now() }); } } };
+  const handleAuthSuccess = (user: User, token: string, isNewRegistration: boolean) => { if (token) setInMemoryAuthToken(token); try { localStorage.removeItem('earth_one_token'); } catch {} setCurrentUser(user); void refreshConversations(); void refreshIntegrations(); let hasExplicitModule = false; try { const url = new URL(window.location.href); const m = url.searchParams.get('module'); const pLower = url.pathname.toLowerCase().replace(/\/+$/, '') || '/'; if (m === 'brand') { url.searchParams.delete('module'); window.history.replaceState({}, '', url.pathname + url.search); navigateToTab('globe'); } else if (m || url.searchParams.get('conv') || pLower === '/ai-center' || pLower === '/ai' || pLower.startsWith('/ai-center/')) { hasExplicitModule = true; } } catch {} if (isNewRegistration || user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true); else { setWelcomeToast(`Welcome back, ${user.displayName}!`); setTimeout(() => setWelcomeToast(null), 4000); if (!hasExplicitModule && user.location?.isPublic) { navigateToTab('globe'); setFocusCoordinates({ lat: user.location.lat, lng: user.location.lng, timestamp: Date.now() }); } } };
   const handleOnboardingComplete = async (updatedUser: User) => { setCurrentUser(updatedUser); setIsOnboardingModalOpen(false); const nodesRes = await fetch('/api/globe/nodes'); const nodesData = await nodesRes.json(); if (nodesData.success) setNodes(nodesData.nodes); setWelcomeToast(`Beacon active in ${updatedUser.location?.cityName || ''}`); setTimeout(() => setWelcomeToast(null), 5000); navigateToTab('globe'); setFocusCoordinates({ lat: updatedUser.location.lat, lng: updatedUser.location.lng, timestamp: Date.now() }); };
   // 2026-12-11 全开放定版：点 logo 按身份分流。游客只见登录薄层（钥匙码+密码，
   // 复用 AuthModal 的夫妻识别与 NEED_PASSWORD 流程），绝不渲染私人空间内容；
@@ -937,7 +952,7 @@ export default function App() {
     if (mn === '00001' || mn === '00002') { setIsPrivateSpaceOpen(true); return; }
     setProfileModalUser(currentUser);
   };
-  const handleLogout = async () => { window.dispatchEvent(new Event('one-music-force-stop')); try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {} try { localStorage.removeItem('earth_one_token'); } catch {} setCurrentUser(null); setConversations([]); setIntegrations([]); setActiveConversationId('conv_global'); setWelcomeToast('Logged out.'); setTimeout(() => setWelcomeToast(null), 3000); };
+  const handleLogout = async () => { window.dispatchEvent(new Event('one-music-force-stop')); try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'include', headers: getAuthHeaders() }); } catch {} clearInMemoryAuthToken(); try { localStorage.removeItem('earth_one_token'); } catch {} setCurrentUser(null); setConversations([]); setIntegrations([]); setActiveConversationId('conv_global'); setWelcomeToast('Logged out.'); setTimeout(() => setWelcomeToast(null), 3000); };
   const handleSelectGlobeUser = (node: GlobeUserNode) => { const fullUser: User = { id: node.userId, username: node.userId, displayName: node.displayName, avatar: node.avatar, bio: node.latestThought || '', location: { countryCode: node.countryCode, countryName: node.countryName, cityName: node.cityName, lat: node.lat, lng: node.lng, isPublic: true }, interests: [], followersCount: 0, followingCount: 0, tipsReceived: 0, isOnline: node.isOnline, verified: true, joinedAt: '' } as any; setProfileModalUser(fullUser); };
   const handleOpenDirectChat = async (targetUser: User) => { const existing = conversations.find(c => c.type === 'direct' && c.participantIds?.includes(targetUser.id)); if (existing) { setActiveConversationId(existing.id); setDirectOpenSeq(s => s + 1); navigateToTab('chat'); return; } try { const res = await fetch('/api/conversations/direct', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ targetUserId: targetUser.id }) }); const data = await res.json().catch(() => ({})); if (data.success) { if (Array.isArray(data.conversations)) setConversations(data.conversations); else await refreshConversations(); if (data.conversation?.id) setActiveConversationId(data.conversation.id); setDirectOpenSeq(s => s + 1); navigateToTab('chat'); return; } } catch {} setDirectOpenSeq(s => s + 1); navigateToTab('chat'); };
   const handleQuickCall = (kind: 'audio' | 'video', target: { targetUserId?: string; conversationId?: string }) => {

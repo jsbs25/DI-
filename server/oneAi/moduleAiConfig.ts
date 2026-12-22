@@ -127,8 +127,8 @@ const DEFAULT_CONFIG: BossAiModulesConfig = {
     emotionMirroring: 'high',
   },
   voice: {
-    primaryTtsModel: 'gemini-3.8-flash-lite-tts',
-    fallbackTtsModel: 'gemini-3.8-flash-tts',
+    primaryTtsModel: 'gemini-3.8-flash-tts',
+    fallbackTtsModel: 'gemini-3.8-flash-lite-tts',
     defaultVoice: 'Charon',
     defaultEmotion: 'heartfelt',
     applyToLanguageCenter: true,

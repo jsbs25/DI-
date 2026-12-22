@@ -251,7 +251,7 @@ export async function streamTtsPcmChunks(params: {
 
   const ttsModels = params.ttsModels?.length
     ? params.ttsModels
-    : ['gemini-2.5-flash-preview-tts'];
+    : ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts'];
 
   for (const model of ttsModels) {
     if (params.signal?.aborted) return { chunksSent: 0, model: 'aborted' };

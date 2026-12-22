@@ -1147,6 +1147,7 @@ export function attachAiLiveWs(
                   ]
                 : [
                     liveModel,
+                    'gemini-3.8-live',
                     'gemini-2.5-flash-native-audio-preview-12-2025',
                     'gemini-3.1-flash-live-preview',
                   ],

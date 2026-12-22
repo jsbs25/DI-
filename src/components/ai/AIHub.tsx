@@ -46,7 +46,10 @@ import {
   resolveQuickPlatformVoiceIntent,
 } from '../../utils/humanSpeechFormatter.ts';
 import { dispatchAgentClientActions } from '../../agent/agentClient.ts';
-import { apiUrl } from '../../apiBase.ts';
+import { apiUrl, wsUrl } from '../../apiBase.ts';
+import { AudioLiveClient } from './audioLiveClient.ts';
+import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
+import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
 import { ArtifactCanvas, canPreviewArtifact, type ArtifactItem, type ArtifactKind } from './ArtifactCanvas.tsx';
 import { LiveEmbeddedBrowser, type EmbeddedBrowserTab } from './LiveEmbeddedBrowser.tsx';
 import { TokenRefineryDrawer } from './TokenRefineryDrawer.tsx';
@@ -305,7 +308,27 @@ function isPlainTextFile(file: File): boolean {
   return /\.(txt|md|markdown|json|csv|ts|tsx|js|jsx|py|html|htm|css|xml|yaml|yml)$/i.test(lower);
 }
 
-export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, onNavigateTab }) => {
+const HUB_VOICE_STORAGE_KEY = 'one_ai_hub_voice';
+const HUB_VOICE_OPTIONS = [
+  { id: 'Charon', zh: '沉稳男声', en: 'Charon' },
+  { id: 'Zephyr', zh: '清透男声', en: 'Zephyr' },
+  { id: 'Kore', zh: '温柔女声', en: 'Kore' },
+  { id: 'Aoede', zh: '明朗女声', en: 'Aoede' },
+  { id: 'Puck', zh: '轻快少年', en: 'Puck' },
+  { id: 'Fenrir', zh: '磁性低音', en: 'Fenrir' },
+] as const;
+type HubVoiceName = (typeof HUB_VOICE_OPTIONS)[number]['id'];
+
+function loadSavedHubVoice(): HubVoiceName {
+  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') return 'Charon';
+  try {
+    const raw = window.localStorage.getItem(HUB_VOICE_STORAGE_KEY);
+    if (raw && HUB_VOICE_OPTIONS.some((v) => v.id === raw)) return raw as HubVoiceName;
+  } catch {}
+  return 'Charon';
+}
+
+export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, onNavigateTab, memberNumber, currentUser }) => {
   const isZh = lang === 'zh';
 
   const [sessions, setSessions] = useState<HubSession[]>(loadSessions);
@@ -337,13 +360,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [artifacts, setArtifacts] = useState<ArtifactItem[]>([]);
   const [activeArtifactId, setActiveArtifactId] = useState('');
 
-  // Live Hands-Free Voice Chat state
+  // Live Hands-Free Voice Chat state (Gemini Live native full-duplex human voice)
   const [voiceChatOpen, setVoiceChatOpen] = useState(false);
   const [voiceChatPhase, setVoiceChatPhase] = useState<'listening' | 'thinking' | 'speaking' | 'muted'>('listening');
   const [voiceChatMuted, setVoiceChatMuted] = useState(false);
   const [voiceChatTranscript, setVoiceChatTranscript] = useState('');
   const [voiceChatReplyPreview, setVoiceChatReplyPreview] = useState('');
   const [voiceChatNotice, setVoiceChatNotice] = useState<string | null>(null);
+  const [voiceChatVoice, setVoiceChatVoice] = useState<HubVoiceName>(loadSavedHubVoice);
 
   // Per-turn UI state
   const [engineMode, setEngineMode] = useState<HubEngineMode>('auto');
@@ -382,6 +406,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const voiceChatOpenRef = useRef(false);
   const voiceChatMutedRef = useRef(false);
   const voiceChatBusyRef = useRef(false);
+  const voiceChatPhaseRef = useRef<'listening' | 'thinking' | 'speaking' | 'muted'>('listening');
+  const voiceChatVoiceRef = useRef<HubVoiceName>(voiceChatVoice);
+  const liveWsRef = useRef<WebSocket | null>(null);
+  const liveAudioRef = useRef<AudioLiveClient | null>(null);
+  const liveActiveRef = useRef(false);
+  const liveEngineRef = useRef<'none' | 'gemini-live' | 'fallback'>('none');
+  const liveInputMsgIdRef = useRef<string | null>(null);
+  const liveOutputMsgIdRef = useRef<string | null>(null);
+  const liveInputTextRef = useRef('');
+  const liveOutputTextRef = useRef('');
+  const liveBargeGuardUntilRef = useRef(0);
+  const liveSuppressUntilRef = useRef(0);
+  const activeSessionIdRef = useRef<string>('');
   const objectUrlsRef = useRef<Set<string>>(new Set());
 
   const activeSession = useMemo(
@@ -390,6 +427,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   );
 
   const isEmptyState = activeSession.messages.length === 0;
+  activeSessionIdRef.current = activeSession.id;
+  voiceChatPhaseRef.current = voiceChatPhase;
+  voiceChatVoiceRef.current = voiceChatVoice;
 
   // Keep newest AI Center messages & streaming replies cleanly scrolled above the bottom dock
   const scrollChatToBottom = useCallback((smooth = false) => {
@@ -1355,6 +1395,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           lang: formatted.lang,
           locale: formatted.locale,
           module: 'aihub',
+          voiceName: voiceChatVoiceRef.current,
           emotion: 'heartfelt',
         });
       } catch {
@@ -1421,6 +1462,364 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     } catch {}
   }, [handleSend, isZh, stopVoiceChatRecognition]);
 
+  const stopLiveVoiceSession = useCallback(() => {
+    liveActiveRef.current = false;
+    liveEngineRef.current = 'none';
+    liveInputMsgIdRef.current = null;
+    liveOutputMsgIdRef.current = null;
+    liveInputTextRef.current = '';
+    liveOutputTextRef.current = '';
+    liveBargeGuardUntilRef.current = 0;
+    liveSuppressUntilRef.current = 0;
+    const ws = liveWsRef.current;
+    liveWsRef.current = null;
+    if (ws) {
+      try {
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close();
+        }
+      } catch {}
+    }
+    const audio = liveAudioRef.current;
+    liveAudioRef.current = null;
+    if (audio) {
+      try {
+        audio.setOnOutputIdle(null);
+        audio.dispose();
+      } catch {}
+    }
+  }, []);
+
+  const flushLiveAiOutput = useCallback((notifyServer: boolean) => {
+    if (notifyServer) {
+      liveBargeGuardUntilRef.current = Date.now() + 360;
+      liveSuppressUntilRef.current = Date.now() + 420;
+      try {
+        if (liveWsRef.current?.readyState === WebSocket.OPEN) {
+          liveWsRef.current.send(JSON.stringify({ type: 'interrupt' }));
+        }
+      } catch {}
+    }
+    try {
+      liveAudioRef.current?.flushOutput();
+      liveAudioRef.current?.setAssistantOutputting(false);
+    } catch {}
+    if (voiceChatOpenRef.current && !voiceChatMutedRef.current) {
+      setVoiceChatPhase('listening');
+      voiceChatPhaseRef.current = 'listening';
+    }
+  }, []);
+
+  const appendLiveTranscriptMessage = useCallback(
+    (role: 'user' | 'assistant', chunk: string) => {
+      const targetSessionId = activeSessionIdRef.current;
+      const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setSessions((prev) =>
+        prev.map((s) => {
+          if (s.id !== targetSessionId) return s;
+          const msgs = s.messages;
+          if (role === 'user') {
+            let targetId: string | null = null;
+            const existingId = liveInputMsgIdRef.current;
+            if (existingId && msgs.some((m) => m.id === existingId)) {
+              targetId = existingId;
+            } else {
+              for (let i = msgs.length - 1; i >= 0; i--) {
+                const m = msgs[i];
+                if (m.role === 'user') {
+                  if (m.id.startsWith('user_live_')) targetId = m.id;
+                  break;
+                }
+                if (m.id !== liveOutputMsgIdRef.current) break;
+              }
+            }
+            if (targetId) {
+              liveInputMsgIdRef.current = targetId;
+              return {
+                ...s,
+                messages: msgs.map((m) => (m.id === targetId ? { ...m, content: m.content + chunk } : m)),
+              };
+            }
+            liveOutputMsgIdRef.current = null;
+            liveOutputTextRef.current = '';
+            const newId = `user_live_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            liveInputMsgIdRef.current = newId;
+            const nextTitle =
+              msgs.length === 0 && (s.title === '新对话' || s.title === 'New Chat')
+                ? chunk.trim().slice(0, 28) || s.title
+                : s.title;
+            return {
+              ...s,
+              title: nextTitle,
+              updatedAt: new Date().toISOString(),
+              messages: [...msgs, { id: newId, role: 'user', content: chunk, timestamp: nowTime }],
+            };
+          } else {
+            const existingId = liveOutputMsgIdRef.current;
+            if (existingId) {
+              const idx = msgs.findIndex((m) => m.id === existingId);
+              if (idx >= 0 && !msgs.slice(idx + 1).some((m) => m.role === 'user')) {
+                return {
+                  ...s,
+                  messages: msgs.map((m) => (m.id === existingId ? { ...m, content: m.content + chunk } : m)),
+                };
+              }
+            }
+            const newId = `ai_live_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            liveOutputMsgIdRef.current = newId;
+            return {
+              ...s,
+              updatedAt: new Date().toISOString(),
+              messages: [
+                ...msgs,
+                { id: newId, role: 'assistant', content: chunk, model: 'ONE Live', timestamp: nowTime },
+              ],
+            };
+          }
+        })
+      );
+    },
+    []
+  );
+
+  const startLiveVoiceSession = useCallback(
+    async (voiceOverride?: HubVoiceName) => {
+      try {
+        window.dispatchEvent(new Event('one-stop-companion-voice'));
+      } catch {}
+      stopLiveVoiceSession();
+      stopVoiceChatRecognition();
+      unlockSteadyVoiceAudio();
+      primeExpressiveAudio();
+      stopExpressiveSpeech();
+
+      const selectedVoice = voiceOverride || voiceChatVoiceRef.current || 'Charon';
+      const audioClient = new AudioLiveClient();
+      liveAudioRef.current = audioClient;
+      audioClient.setOnOutputIdle(() => {
+        if (!liveActiveRef.current || !voiceChatOpenRef.current) return;
+        if (voiceChatMutedRef.current) {
+          setVoiceChatPhase('muted');
+          voiceChatPhaseRef.current = 'muted';
+        } else {
+          setVoiceChatPhase('listening');
+          voiceChatPhaseRef.current = 'listening';
+        }
+      });
+      void audioClient.ensureOutputReady().catch(() => {});
+
+      liveActiveRef.current = true;
+      liveEngineRef.current = 'none';
+      setVoiceChatPhase('listening');
+      voiceChatPhaseRef.current = 'listening';
+
+      const liveProfileKey = getAiProfileKey();
+      const liveUrl = appendAiMemoryTokenParam(
+        `${wsUrl('/ws/ai-live')}?profileKey=${encodeURIComponent(liveProfileKey)}`
+      );
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(liveUrl);
+      } catch {
+        stopLiveVoiceSession();
+        liveEngineRef.current = 'fallback';
+        window.setTimeout(() => startVoiceChatListening(), 120);
+        return;
+      }
+      liveWsRef.current = ws;
+      let liveFailed = false;
+      let fallbackTriggered = false;
+
+      const triggerFallback = () => {
+        if (fallbackTriggered || !voiceChatOpenRef.current) return;
+        fallbackTriggered = true;
+        liveFailed = true;
+        stopLiveVoiceSession();
+        liveEngineRef.current = 'fallback';
+        window.setTimeout(() => startVoiceChatListening(), 120);
+      };
+
+      ws.onopen = async () => {
+        if (!liveActiveRef.current || !voiceChatOpenRef.current) return;
+        try {
+          ws.send(
+            JSON.stringify({
+              type: 'init',
+              lang,
+              memberNumber: memberNumber || currentUser?.memberNumber || '',
+              aiName: 'ONE',
+              sessionId: activeSessionIdRef.current,
+              voiceName: selectedVoice,
+              profileKey: liveProfileKey,
+            })
+          );
+        } catch {
+          triggerFallback();
+          return;
+        }
+        try {
+          await audioClient.startMic({
+            onMicPcmBase64: (b64) => {
+              if (
+                ws.readyState === WebSocket.OPEN &&
+                !liveFailed &&
+                !voiceChatMutedRef.current
+              ) {
+                ws.send(JSON.stringify({ type: 'audio', data: b64 }));
+              }
+            },
+            onLocalBargeIn: () => {
+              if (voiceChatMutedRef.current) return;
+              flushLiveAiOutput(true);
+            },
+          });
+        } catch {
+          setVoiceChatNotice(isZh ? '请先允许麦克风权限以开启语音聊天' : 'Please allow microphone permission');
+          setVoiceChatMuted(true);
+          voiceChatMutedRef.current = true;
+          setVoiceChatPhase('muted');
+          voiceChatPhaseRef.current = 'muted';
+          stopLiveVoiceSession();
+        }
+      };
+
+      ws.onmessage = (event) => {
+        let msg: any;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+
+        if (msg.type === 'ready') {
+          if (msg.engine === 'deepseek' || msg.streaming) return;
+          liveEngineRef.current = 'gemini-live';
+          setVoiceChatNotice(null);
+          if (liveActiveRef.current && !voiceChatMutedRef.current && !audioClient.isPlayingOutput()) {
+            setVoiceChatPhase('listening');
+            voiceChatPhaseRef.current = 'listening';
+          }
+          return;
+        }
+
+        if (msg.type === 'live_unavailable') {
+          triggerFallback();
+          return;
+        }
+
+        if (msg.type === 'audio' && typeof msg.data === 'string') {
+          if (Date.now() < liveBargeGuardUntilRef.current) return;
+          if (!voiceChatMutedRef.current) {
+            audioClient.setAssistantOutputting(true);
+            audioClient.enqueuePcm24k(msg.data);
+          }
+          if (voiceChatPhaseRef.current !== 'speaking') {
+            setVoiceChatPhase('speaking');
+            voiceChatPhaseRef.current = 'speaking';
+          }
+          return;
+        }
+
+        if (msg.type === 'interrupted') {
+          liveBargeGuardUntilRef.current = 0;
+          flushLiveAiOutput(false);
+          return;
+        }
+
+        if (msg.type === 'self_echo_dropped') {
+          const echoId = liveInputMsgIdRef.current;
+          const targetSessionId = activeSessionIdRef.current;
+          if (echoId) {
+            setSessions((prev) =>
+              prev.map((s) =>
+                s.id === targetSessionId
+                  ? { ...s, messages: s.messages.filter((m) => m.id !== echoId) }
+                  : s
+              )
+            );
+            liveInputMsgIdRef.current = null;
+            liveInputTextRef.current = '';
+          }
+          return;
+        }
+
+        if (msg.type === 'input_transcript' && typeof msg.text === 'string') {
+          liveBargeGuardUntilRef.current = 0;
+          const piece = msg.text;
+          if (!piece.trim()) return;
+          if (
+            voiceChatPhaseRef.current === 'speaking' ||
+            audioClient.isPlayingOutput() ||
+            Date.now() < liveSuppressUntilRef.current
+          ) {
+            return;
+          }
+          if (!liveInputMsgIdRef.current) {
+            liveInputTextRef.current = '';
+          }
+          liveInputTextRef.current += piece;
+          setVoiceChatTranscript(liveInputTextRef.current.trim());
+          appendLiveTranscriptMessage('user', piece);
+          return;
+        }
+
+        if (msg.type === 'output_transcript' && typeof msg.text === 'string') {
+          const piece = msg.text;
+          if (!piece.trim()) return;
+          liveInputMsgIdRef.current = null;
+          if (!liveOutputMsgIdRef.current) {
+            liveOutputTextRef.current = '';
+          }
+          liveOutputTextRef.current += piece;
+          const cleanPreview = liveOutputTextRef.current.replace(/\s+/g, ' ').trim();
+          setVoiceChatReplyPreview(
+            cleanPreview.length > 140 ? '…' + cleanPreview.slice(-140) : cleanPreview
+          );
+          appendLiveTranscriptMessage('assistant', piece);
+          return;
+        }
+
+        if (msg.type === 'turn_complete') {
+          audioClient.setAssistantOutputting(false);
+          liveInputMsgIdRef.current = null;
+          liveOutputMsgIdRef.current = null;
+          liveInputTextRef.current = '';
+          if (!audioClient.isPlayingOutput() && voiceChatOpenRef.current) {
+            setVoiceChatPhase(voiceChatMutedRef.current ? 'muted' : 'listening');
+            voiceChatPhaseRef.current = voiceChatMutedRef.current ? 'muted' : 'listening';
+          }
+        }
+      };
+
+      ws.onerror = () => {
+        if (liveEngineRef.current !== 'gemini-live') {
+          triggerFallback();
+        }
+      };
+
+      ws.onclose = () => {
+        if (liveWsRef.current === ws && voiceChatOpenRef.current && liveEngineRef.current !== 'gemini-live') {
+          triggerFallback();
+        }
+      };
+    },
+    [
+      appendLiveTranscriptMessage,
+      currentUser?.memberNumber,
+      flushLiveAiOutput,
+      isZh,
+      lang,
+      memberNumber,
+      startVoiceChatListening,
+      stopLiveVoiceSession,
+      stopVoiceChatRecognition,
+    ]
+  );
+
   const openVoiceChat = () => {
     // Stop regular dictation if active
     if (isListening) {
@@ -1429,6 +1828,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       } catch {}
       setIsListening(false);
     }
+    unlockSteadyVoiceAudio();
     primeExpressiveAudio();
     stopExpressiveSpeech();
     voiceChatOpenRef.current = true;
@@ -1440,12 +1840,27 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     setVoiceChatReplyPreview('');
     setVoiceChatNotice(null);
     setVoiceChatPhase('listening');
-    window.setTimeout(() => startVoiceChatListening(), 120);
+    voiceChatPhaseRef.current = 'listening';
+    void startLiveVoiceSession(voiceChatVoiceRef.current);
+  };
+
+  const handleSelectHubVoice = (nextVoice: HubVoiceName) => {
+    setVoiceChatVoice(nextVoice);
+    voiceChatVoiceRef.current = nextVoice;
+    try {
+      window.localStorage.setItem(HUB_VOICE_STORAGE_KEY, nextVoice);
+    } catch {}
+    if (voiceChatOpenRef.current && !voiceChatMutedRef.current) {
+      setVoiceChatTranscript('');
+      setVoiceChatReplyPreview('');
+      void startLiveVoiceSession(nextVoice);
+    }
   };
 
   const closeVoiceChat = useCallback(() => {
     voiceChatOpenRef.current = false;
     voiceChatBusyRef.current = false;
+    stopLiveVoiceSession();
     stopVoiceChatRecognition();
     stopExpressiveSpeech();
     abortRef.current?.abort();
@@ -1453,12 +1868,24 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     setVoiceChatTranscript('');
     setVoiceChatReplyPreview('');
     setVoiceChatNotice(null);
-  }, [stopVoiceChatRecognition]);
+  }, [stopLiveVoiceSession, stopVoiceChatRecognition]);
 
   const toggleVoiceChatMute = () => {
     const nextMuted = !voiceChatMuted;
     setVoiceChatMuted(nextMuted);
     voiceChatMutedRef.current = nextMuted;
+    if (liveActiveRef.current && liveEngineRef.current === 'gemini-live') {
+      if (nextMuted) {
+        flushLiveAiOutput(true);
+        setVoiceChatPhase('muted');
+        voiceChatPhaseRef.current = 'muted';
+      } else {
+        setVoiceChatNotice(null);
+        setVoiceChatPhase('listening');
+        voiceChatPhaseRef.current = 'listening';
+      }
+      return;
+    }
     if (nextMuted) {
       stopVoiceChatRecognition();
       if (voiceChatPhase === 'listening') setVoiceChatPhase('muted');
@@ -1473,6 +1900,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
 
   const interruptVoiceChatAndListen = () => {
     if (voiceChatPhase === 'speaking') {
+      if (liveActiveRef.current && liveEngineRef.current === 'gemini-live') {
+        flushLiveAiOutput(true);
+        setVoiceChatMuted(false);
+        voiceChatMutedRef.current = false;
+        setVoiceChatTranscript('');
+        setVoiceChatReplyPreview('');
+        return;
+      }
       stopExpressiveSpeech();
       voiceChatBusyRef.current = false;
       setVoiceChatMuted(false);
@@ -1496,10 +1931,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   useEffect(() => {
     return () => {
       voiceChatOpenRef.current = false;
+      stopLiveVoiceSession();
       stopVoiceChatRecognition();
       stopExpressiveSpeech();
     };
-  }, [stopVoiceChatRecognition]);
+  }, [stopLiveVoiceSession, stopVoiceChatRecognition]);
 
   // Consume prompts dispatched from Home's Unified Neural Command Axis
   const handleSendRef = useRef(handleSend);
@@ -3046,6 +3482,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                                   lang: formatted.lang,
                                   locale: formatted.locale,
                                   module: 'aihub',
+                                  voiceName: voiceChatVoiceRef.current,
                                   emotion: 'heartfelt',
                                 });
                               }}
@@ -3393,7 +3830,27 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             </div>
           </div>
 
-          <div className="flex items-center gap-6 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <div className="flex flex-col items-center gap-5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+            <div className="flex flex-wrap items-center justify-center gap-2 max-w-[420px]">
+              {HUB_VOICE_OPTIONS.map((opt) => {
+                const active = voiceChatVoice === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSelectHubVoice(opt.id)}
+                    className={`px-3 py-1 rounded-full text-xs border transition-colors cursor-pointer ${
+                      active
+                        ? 'border-[#111827] bg-[#111827] text-white dark:border-[#F3F4F6] dark:bg-[#F3F4F6] dark:text-[#0D0E10]'
+                        : 'border-[#E5E7EB] text-[#6B7280] hover:text-[#111827] dark:border-[#27272A] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]'
+                    }`}
+                  >
+                    {isZh ? opt.zh : opt.en}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-6">
             <button
               type="button"
               onClick={toggleVoiceChatMute}
@@ -3415,6 +3872,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             >
               <X className="h-5 w-5" />
             </button>
+            </div>
           </div>
         </div>
       )}

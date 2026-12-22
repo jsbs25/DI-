@@ -492,7 +492,10 @@ app.use((req, res, next) => {
     if (allow === '*' || (reqOrigin && Array.isArray(allow) && allow.includes(reqOrigin))) {
       res.setHeader('Access-Control-Allow-Origin', allow === '*' ? '*' : reqOrigin);
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      if (allow !== '*') {
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+      }
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
       if (req.method === 'OPTIONS') return res.sendStatus(204);
     } else if (req.method === 'OPTIONS') {
@@ -500,6 +503,34 @@ app.use((req, res, next) => {
     }
   }
   next();
+});
+
+// Origin verification for cookie-authenticated mutating API requests (CSRF defense)
+app.use('/api', (req, res, next) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  const hasBearer = Boolean(req.headers.authorization && req.headers.authorization.startsWith('Bearer '));
+  if (hasBearer) return next();
+  const hasSessionCookie = Boolean(req.headers.cookie && req.headers.cookie.includes('earth_one_session='));
+  if (!hasSessionCookie) return next();
+  const reqOrigin = String(req.headers.origin || '').trim();
+  if (!reqOrigin) return next();
+  if (req.headers['x-requested-with']) return next();
+  try {
+    const originHost = new URL(reqOrigin).host.toLowerCase();
+    const expectedHost = String(
+      (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() ||
+      req.get('host') ||
+      ''
+    ).toLowerCase();
+    const allowList = String(process.env.CORS_ORIGIN || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(s => s && s !== '*');
+    if ((expectedHost && originHost === expectedHost) || allowList.includes(reqOrigin)) {
+      return next();
+    }
+  } catch {}
+  return res.status(403).json({ success: false, error: '请求来源校验未通过，请刷新页面后重试。' });
 });
 
 app.use((req, res, next) => {
@@ -637,7 +668,8 @@ function parseCookies(req: express.Request): Record<string, string> {
 
 function isSecureRequest(req: express.Request): boolean {
   const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
-  return !!(req.secure || proto === 'https');
+  const origin = String(req.headers.origin || '').trim().toLowerCase();
+  return Boolean(req.secure || proto === 'https' || origin.startsWith('https://'));
 }
 
 function setSessionCookie(req: express.Request, res: express.Response, token: string) {
@@ -884,6 +916,13 @@ app.post('/api/auth/boss/claim', async (req, res) => {
     });
   }
   const { account, password, displayName } = req.body || {};
+  if (!store.isBossIdentityConfigured()) {
+    return res.status(503).json({
+      success: false,
+      code: 'BOSS_IDENTITY_UNCONFIGURED',
+      error: '服务端尚未配置 Boss 登录账号或邮箱，请先在环境变量中配置 EARTH_ONE_BOSS_ACCOUNT_ID / EARTH_ONE_BOSS_EMAIL。',
+    });
+  }
   if (!isBossIdentifier(typeof account === 'string' ? account : '')) {
     return res.status(403).json({
       success: false,
@@ -924,6 +963,13 @@ app.post('/api/auth/boss/claim', async (req, res) => {
 app.post('/api/auth/boss/login', async (req, res) => {
   const { account, identifier, password } = req.body || {};
   const rawAccount = typeof account === 'string' ? account : (typeof identifier === 'string' ? identifier : '');
+  if (!store.isBossIdentityConfigured()) {
+    return res.status(503).json({
+      success: false,
+      code: 'BOSS_IDENTITY_UNCONFIGURED',
+      error: '服务端尚未配置 Boss 登录账号或邮箱，请先在环境变量中配置 EARTH_ONE_BOSS_ACCOUNT_ID / EARTH_ONE_BOSS_EMAIL。',
+    });
+  }
   if (!isBossIdentifier(rawAccount)) {
     return res.status(403).json({
       success: false,
@@ -2437,6 +2483,13 @@ app.post('/api/auth/otp/login', async (req, res) => {
 app.post('/api/auth/login', async (req, res) => {
   const { identifier, account, email, password } = req.body || {};
   const rawIdentifier = typeof identifier === 'string' ? identifier : (typeof account === 'string' ? account : (typeof email === 'string' ? email : ''));
+  if (!store.isBossIdentityConfigured()) {
+    return res.status(503).json({
+      success: false,
+      code: 'BOSS_IDENTITY_UNCONFIGURED',
+      error: '服务端尚未配置 Boss 登录账号或邮箱，请先在环境变量中配置 EARTH_ONE_BOSS_ACCOUNT_ID / EARTH_ONE_BOSS_EMAIL。',
+    });
+  }
   if (!isBossIdentifier(rawIdentifier)) {
     return res.status(403).json({
       success: false,
@@ -2504,6 +2557,7 @@ app.get('/api/auth/status', (_req, res) => {
     env: st.env,
     accessMode: 'open',
     bossPublicNumber: '00001',
+    bossIdentityConfigured: store.isBossIdentityConfigured(),
     bossClaimed,
     bossEnvConfigured,
     bossRecoveryConfigured: bossRecovery.configured,
@@ -3111,7 +3165,7 @@ app.post('/api/auth/logout', async (req, res) => {
     try {
       await store.mutate(async () => {
         store.sessions.delete(token);
-        store.persist();
+        store.persistNow();
       });
     } catch {
       // best-effort: token removal should not block client logout
