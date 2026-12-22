@@ -24,7 +24,7 @@ export interface JarvisTaskContract {
 const WECHAT_ACCOUNT_RE = /公众号|微信公众号|订阅号|服务号|mp\.weixin\.qq\.com|微信公众平台/i;
 const WECHAT_WRITING_RE = /写.{0,8}(文章|推文|图文)|文章|推文|图文|排版|标题|封面|摘要/i;
 const PUBLISH_RE = /发布|群发|发表|推送|发出去|自动发送|自动发布|自动群发|发到.{0,8}(?:公众号|平台|网站)|公众号.{0,8}发出|submit|publish|send\s+now/i;
-const PUBLISH_NEGATION_RE = /(?:不|别|不要|无需|暂不|先不|先别|不需要|仅).{0,8}(?:发布|群发|发表|推送|发送|发到.{0,8}(?:公众号|平台|网站))|(?:只|仅)(?:保存|留作).{0,4}草稿/i;
+const PUBLISH_NEGATION_RE = /(?:不|别|不要|无需|暂不|先不|先别|不需要).{0,8}(?:发布|群发|发表|推送|发送|发到.{0,8}(?:公众号|平台|网站))|(?:只|仅)(?:保存|留作).{0,4}草稿/i;
 
 function cleanGoal(raw: string): string {
   return String(raw || '')
