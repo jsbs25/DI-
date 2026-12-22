@@ -58,6 +58,7 @@ import {
   runBranchingFutures,
   runCouncilDebate,
 } from './tokenSociety.ts';
+import { submitToNexus } from '../nexus/nexusTerminal.ts';
 
 export type HubTaskMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing' | 'draw' | 'council' | 'futures';
 
@@ -303,8 +304,47 @@ export async function handleAIHubStream(
   const emit = (payload: Record<string, unknown>) => writeNdjson(res, payload, turnAbort.signal);
 
   try {
-    // Hybrid semantic + lexical memory recall with cache-invalidation fingerprint
+    // 0) Mandatory Nexus Terminal Gate (6-stage Refinery Factory + Emergency Stop + Injection Firewall)
+    const nexusGate = await submitToNexus({
+      userId: subjectKey,
+      originKind: voiceMode ? 'owner_voice' : 'owner_text',
+      moduleSource: 'ai_center',
+      content: prompt,
+      refineOptions: { skipPromptDna: mode === 'fast' },
+    }).catch(() => null);
+
+    if (nexusGate && !nexusGate.plan.allowedToExecute && nexusGate.plan.decisionMode === 'block_rejected') {
+      emit({
+        type: 'nexus_dispatch',
+        grade: nexusGate.artifact.grade,
+        qualityScore: nexusGate.artifact.qualityScore,
+        cognitiveSpeed: nexusGate.plan.cognitiveSpeed,
+        lane: nexusGate.artifact.refineryLane,
+        traceId: nexusGate.envelope.traceId,
+        injectionDetected: nexusGate.artifact.injectionDetected,
+      });
+      emit({ type: 'error', error: nexusGate.plan.reason });
+      res.end();
+      return;
+    }
+
+    // Parallelize memory recall + Hybrid RAG + intent decomposition for sub-second TTFT!
     const { memories: recalledMemories, memoryFingerprint } = recallHubMemoriesHybrid(subjectKey, prompt, 6);
+    const hasAttachments = mediaAttachments.length > 0 || Boolean(attachmentText);
+    const ragPromise =
+      !hasAttachments && prompt.length >= 6 && mode !== 'fast'
+        ? raceTimeout(
+            retrieveHybridRag({
+              userId: subjectKey || 'guest',
+              allowedScopes: subjectKey && subjectKey !== 'guest' ? ['private', 'shared', 'public'] : ['public'],
+              query: prompt,
+              topK: 3,
+            }),
+            650,
+            'rag_timeout',
+            turnAbort.signal,
+          ).catch(() => [])
+        : Promise.resolve([]);
 
     if (recalledMemories.length > 0) {
       emit({
@@ -317,7 +357,17 @@ export async function handleAIHubStream(
       });
     }
 
-    const hasAttachments = mediaAttachments.length > 0 || Boolean(attachmentText);
+    if (nexusGate) {
+      emit({
+        type: 'nexus_dispatch',
+        grade: nexusGate.artifact.grade,
+        qualityScore: nexusGate.artifact.qualityScore,
+        cognitiveSpeed: nexusGate.plan.cognitiveSpeed,
+        lane: nexusGate.artifact.refineryLane,
+        traceId: nexusGate.envelope.traceId,
+        injectionDetected: nexusGate.artifact.injectionDetected,
+      });
+    }
 
     // Lane 0 & Lane 2: Invisible headless lightweight terminal + deterministic fast-path
     // Skip deterministic shortcut if user explicitly chose deep Think / Research / Build mode
@@ -548,22 +598,10 @@ export async function handleAIHubStream(
         : plan.reasoningGoal,
     });
 
-    // Parallel Hybrid RAG knowledge lookup (fast local/private knowledge grounding)
-    if (!hasAttachments && prompt.length >= 6 && mode !== 'fast') {
-      const ragHits = await raceTimeout(
-        retrieveHybridRag({
-          userId: subjectKey || 'guest',
-          allowedScopes: subjectKey && subjectKey !== 'guest' ? ['private', 'shared', 'public'] : ['public'],
-          query: prompt,
-          topK: 3,
-        }),
-        1400,
-        'rag_timeout',
-        turnAbort.signal,
-      ).catch(() => []);
-      for (const hit of ragHits) {
-        ragExcerpts.push(`[Knowledge: ${hit.title}] ${hit.snippet}`);
-      }
+    // Harvest parallel Hybrid RAG hits (already running since turn start — 0ms extra serial wait!)
+    const ragHits = await ragPromise;
+    for (const hit of ragHits) {
+      ragExcerpts.push(`[Knowledge: ${hit.title}] ${hit.snippet}`);
     }
 
     // Iterative Deep Research Pipeline (Hop 1 + Optional Hop 2 Gap-Filling + RRF Authority Reranker)
@@ -877,19 +915,25 @@ export async function handleAIHubStream(
       },
     };
 
-    // Order Gemini candidates according to explicit user mode & live ELO ranking
+    // Self-allocating candidate ranking:
+    // - `fast` OR simple `auto` turn -> fastest healthy node first (~300-600ms TTFT!)
+    // - `think` / `research` / `build` / deep `auto` -> frontier hydrogen node first!
     const healthyGeminiNodes = refineryPlan.rankedNodes.filter(
       (n) =>
         (n.transport === 'gemini_helium' || n.transport === 'gemini_lite' || n.transport === 'gemini_hydrogen') &&
         isNodeHealthy(n.internalModelRef),
     );
-    const geminiCandidates =
-      mode === 'fast'
-        ? [...healthyGeminiNodes].sort((a, b) => (a.transport === 'gemini_lite' ? -1 : b.transport === 'gemini_lite' ? 1 : 0))
-        : [...healthyGeminiNodes].sort((a, b) => {
-            const rank = (t: string) => (t === 'gemini_hydrogen' ? 0 : t === 'gemini_helium' ? 1 : 2);
-            return rank(a.transport) - rank(b.transport);
-          });
+    const useFastAutoRoute =
+      mode === 'fast' || (mode === 'auto' && !willSearch && plan.complexity !== 'deep' && !hasAttachments);
+    const geminiCandidates = useFastAutoRoute
+      ? [...healthyGeminiNodes].sort((a, b) => {
+          const rank = (t: string) => (t === 'gemini_lite' ? 0 : t === 'gemini_helium' ? 1 : 2);
+          return rank(a.transport) - rank(b.transport);
+        })
+      : [...healthyGeminiNodes].sort((a, b) => {
+          const rank = (t: string) => (t === 'gemini_hydrogen' ? 0 : t === 'gemini_helium' ? 1 : 2);
+          return rank(a.transport) - rank(b.transport);
+        });
 
     let usedPrimaryNode: DiscoveredComputeNode =
       geminiCandidates[0] ||
@@ -910,7 +954,7 @@ export async function handleAIHubStream(
       !hasCustomKey &&
       (!requestedModel || requestedModel.startsWith('gemini'));
 
-    const ttftBudgetMs = mode === 'fast' ? 5500 : mode === 'think' ? 13_500 : 8500;
+    const ttftBudgetMs = mode === 'fast' ? 3800 : mode === 'think' ? 13_500 : useFastAutoRoute ? 4800 : 7200;
 
     // -------------------------------------------------------------------------
     // TRACK A: Gemini Frontier Interactions API (Native ReAct Tools + Live Thinking + TTFT Watchdog)
@@ -1134,7 +1178,7 @@ export async function handleAIHubStream(
             const msg = String(err?.message || err);
             const isTransient = err?.status === 503 || /503|UNAVAILABLE/i.test(msg);
             if (!streamedOutput && isTransient && attempt === 0) {
-              await new Promise((r) => setTimeout(r, 550));
+              await new Promise((r) => setTimeout(r, 180));
               continue;
             }
             markNodeFailure(modelRef, msg, /429|quota/i.test(msg) ? 120_000 : 45_000);

@@ -347,6 +347,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
 
   // Per-turn UI state
   const [engineMode, setEngineMode] = useState<HubEngineMode>('auto');
+  const [nexusDispatch, setNexusDispatch] = useState<{
+    grade: string;
+    qualityScore: number;
+    cognitiveSpeed: string;
+    lane: string;
+    traceId: string;
+    injectionDetected?: boolean;
+  } | null>(null);
   const [webSearchMode, setWebSearchMode] = useState<WebSearchMode>('auto');
   const [drawAspectRatio, setDrawAspectRatio] = useState<DrawAspectRatio>('1:1');
   const [drawStylePreset, setDrawStylePreset] = useState<DrawStylePreset>('natural');
@@ -1080,6 +1088,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             }
           } else if (ev.type === 'refinery_meta') {
             setRefineryTick((t) => t + 1);
+          } else if (ev.type === 'nexus_dispatch') {
+            setNexusDispatch({
+              grade: String(ev.grade || 'A'),
+              qualityScore: Number(ev.qualityScore || 0),
+              cognitiveSpeed: String(ev.cognitiveSpeed || 'reflex_s1'),
+              lane: String(ev.lane || 'fast_chat'),
+              traceId: String(ev.traceId || ''),
+              injectionDetected: Boolean(ev.injectionDetected),
+            });
           } else if (ev.type === 'society_meta' && ev.citizen) {
             setRefineryTick((t) => t + 1);
             applyPatch((m) => ({
@@ -2364,6 +2381,30 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               {(isStreaming || isListening || voiceChatOpen) && (
                 <span className="atelier-vermilion-dot is-active" />
               )}
+              {nexusDispatch && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.('console')}
+                  title={isZh ? '查看 Nexus 炼造工厂与总控台' : 'Open Nexus Refinery & Console'}
+                  className="hidden sm:inline-flex h-6 items-center gap-1.5 rounded-full border border-[#B7926A]/35 bg-[#B7926A]/[0.08] px-2.5 text-[10.5px] font-medium tracking-[0.02em] text-[#6E5336] hover:border-[#B7926A]/70 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#B7926A]" />
+                  <span className="atelier-mono">
+                    {nexusDispatch.cognitiveSpeed === 'strategic_s2' ? 'S2' : 'S1'} · {nexusDispatch.grade}
+                  </span>
+                  <span>
+                    {nexusDispatch.lane === 'coding'
+                      ? isZh ? '代码工坊' : 'Code'
+                      : nexusDispatch.lane === 'research'
+                        ? isZh ? '全网研究' : 'Research'
+                        : nexusDispatch.lane === 'reasoning'
+                          ? isZh ? '深度推演' : 'Reasoning'
+                          : nexusDispatch.lane === 'writing'
+                            ? isZh ? '深度写作' : 'Writing'
+                            : isZh ? '极速直答' : 'Fast'}
+                  </span>
+                </button>
+              )}
               {engineMode !== 'auto' && (
                 <button
                   type="button"
@@ -2508,13 +2549,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 : 'Write or speak naturally — art, code & deep reasoning run automatically'}
             </p>
 
-            {/* Single Clean Transparent Prompt Bar */}
+            {/* Single Clean Elevated Atelier Prompt Bar */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleSend();
               }}
-              className="mt-7 flex w-full max-w-[760px] items-center gap-2 rounded-full border border-[#141413]/20 bg-transparent pl-2.5 pr-1.5 py-1.5 backdrop-blur-[4px] focus-within:border-[#141413]/55 transition-all"
+              className="mt-7 flex w-full max-w-[780px] items-center gap-2 rounded-full border border-[#141413]/20 bg-[#FCFBF8]/80 pl-2.5 pr-1.5 py-1.5 shadow-[0_2px_18px_rgba(20,20,19,0.04)] backdrop-blur-md focus-within:border-[#141413]/55 focus-within:shadow-[0_8px_32px_rgba(20,20,19,0.08)] transition-all"
             >
               <button
                 type="button"
@@ -2529,7 +2570,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 type="text"
                 value={promptInput}
                 onChange={(e) => setPromptInput(e.target.value)}
-                placeholder={isZh ? '输入任何指令…' : 'Ask anything…'}
+                placeholder={isZh ? '输入任何指令，自动分配最顶尖通道执行…' : 'Ask anything — auto-routed to the best engine…'}
                 className="min-w-0 flex-1 bg-transparent py-1.5 text-[14.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
               />
               <button
@@ -2545,11 +2586,43 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 type="submit"
                 disabled={!promptInput.trim() && composerMedia.length === 0}
                 aria-label={isZh ? '发送' : 'Send'}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#141413]/85 text-[#F4F3EE] hover:bg-[#141413] disabled:opacity-25 transition-all cursor-pointer"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#141413]/90 text-[#F4F3EE] hover:bg-[#141413] disabled:opacity-25 transition-all cursor-pointer"
               >
                 <ArrowUp className="h-4 w-4 stroke-[1.8]" />
               </button>
             </form>
+
+            {/* Whisper-Quiet Self-Allocation Capability Strip */}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5 max-w-[780px]">
+              {(
+                [
+                  { id: 'auto', zh: '自动分派', en: 'Auto' },
+                  { id: 'fast', zh: '极速直答', en: 'Fast' },
+                  { id: 'think', zh: '深度推演', en: 'Think' },
+                  { id: 'research', zh: '全网研究', en: 'Research' },
+                  { id: 'build', zh: '代码工坊', en: 'Build' },
+                  { id: 'draw', zh: '绘画创作', en: 'Draw' },
+                  { id: 'council', zh: '议会辩论', en: 'Council' },
+                  { id: 'futures', zh: '未来推演', en: 'Futures' },
+                ] as Array<{ id: HubEngineMode; zh: string; en: string }>
+              ).map((m) => {
+                const active = engineMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setEngineMode(m.id)}
+                    className={`rounded-full px-3 py-1 text-[11.5px] tracking-[0.02em] border transition-all cursor-pointer ${
+                      active
+                        ? 'border-[#141413] bg-[#141413] text-[#F4F3EE] shadow-[0_2px_10px_rgba(20,20,19,0.12)]'
+                        : 'border-[#141413]/12 bg-transparent text-[var(--ink-stone)] hover:border-[#141413]/35 hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {isZh ? m.zh : m.en}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ) : (
           <>
