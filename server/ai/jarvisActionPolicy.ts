@@ -14,7 +14,7 @@ export interface JarvisConfirmationRequirement {
 const EXTERNAL_OR_DESTRUCTIVE_INTENT_ZH =
   /发送|发消息|发微信|发邮件|发短信|发帖|发文|发出去|群发|发布|提交|删除|移除|清空|清除|覆盖|替换|支付|付款|购买|下单|转账|汇款|预订|预约|取消订单|安装|卸载|共享|分享|公开|推送|退订|注销|终止|销毁|上传|移动文件|重命名/;
 const EXTERNAL_OR_DESTRUCTIVE_INTENT_EN =
-  /\\b(?:send|publish|submit|delete|remove|erase|overwrite|replace|pay|purchase|buy|order|transfer|book|install|uninstall|share|post|upload|move|rename|cancel subscription|close account)\\b/i;
+  /\b(?:send|publish|submit|delete|remove|erase|overwrite|replace|pay|purchase|buy|order|transfer|book|install|uninstall|share|post|upload|move|rename|cancel subscription|close account)\b/i;
 
 function nonEmpty(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
