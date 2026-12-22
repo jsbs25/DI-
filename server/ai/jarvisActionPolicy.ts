@@ -33,6 +33,14 @@ export function getJarvisConfirmationRequirement(
 
   if (toolName === 'desktop_control') {
     const action = nonEmpty(args.action);
+    if (action === 'mac_shell' || action === 'mac_applescript') {
+      const detail = action === 'mac_shell' ? nonEmpty(args.command) : nonEmpty(args.script);
+      return {
+        required: true,
+        reason: action === 'mac_shell' ? 'execute_local_shell_command' : 'execute_local_automation_script',
+        summary: `执行本机${action === 'mac_shell' ? '命令' : '自动化脚本'}：${detail.slice(0, 120) || '（未提供内容）'}`,
+      };
+    }
     if (action === 'send_wechat_message') {
       const message = nonEmpty(args.message);
       const autoSend = args.autoSend !== false;
