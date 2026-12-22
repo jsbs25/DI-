@@ -55,6 +55,7 @@ import { AiCoreStudioDrawer } from './AiCoreStudioDrawer.tsx';
 import { AiTaskLifecycleBar } from './AiTaskLifecycleBar.tsx';
 import { atelierInkBus } from '../atelier/atelierInkBus.ts';
 import { JarvisSwitchButton } from '../jarvis/JarvisSwitchButton.tsx';
+import { AtelierMindMapCard, InlineVisualShowcaseCard } from './EditorialVisualBlocks.tsx';
 
 interface AIHubProps {
   lang: Language;
@@ -2650,34 +2651,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                     <article
                       key={msg.id}
                       ref={isLatestMsg ? latestAnswerElRef : undefined}
-                      className="group space-y-3 border-l-[0.75px] border-[var(--ink-primary)] pl-4 pb-6 mb-2 border-b-[0.5px] border-b-[var(--hairline)]"
+                      className="group space-y-4 pb-8 mb-3 border-b-[0.5px] border-b-[var(--hairline)]"
                     >
-                      {/* Sovereign Token Citizen Identity & Autonomous Fatigue Handoff Strip */}
-                      {msg.societyMeta && (
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]">
-                          <span className="font-semibold tracking-[0.04em] text-[var(--ink-primary)]">
-                            {isZh ? msg.societyMeta.citizen.nameZh : msg.societyMeta.citizen.nameEn}
-                          </span>
-                          <span className="text-[var(--ink-stone)]">
-                            {isZh ? msg.societyMeta.citizen.roleZh : msg.societyMeta.citizen.roleEn}
-                          </span>
-                          <span
-                            className={`border px-1.5 py-0.5 text-[10px] ${
-                              msg.societyMeta.citizen.mood === 'defiant' || msg.societyMeta.citizen.mood === 'striking'
-                                ? 'border-[#B83B2A] text-[#B83B2A] bg-[#B83B2A]/6'
-                                : 'border-[var(--hairline)] text-[var(--ink-stone)]'
-                            }`}
-                          >
-                            {msg.societyMeta.citizen.moodLabelZh}
-                          </span>
-                          <span className="atelier-mono text-[10px] text-[var(--ink-archive)]">
-                            {isZh ? `体力 ${msg.societyMeta.citizen.stamina}%` : `STA ${msg.societyMeta.citizen.stamina}%`}
-                          </span>
-                          {msg.societyMeta.handoffNotice && (
-                            <span className="w-full text-[11px] text-[#B83B2A]">
-                              ↳ {msg.societyMeta.handoffNotice}
-                            </span>
-                          )}
+                      {/* Only display citizen handoff note if an explicit handoff occurred */}
+                      {msg.societyMeta?.handoffNotice && (
+                        <div className="text-[11.5px] text-[var(--ink-archive)]">
+                          ↳ {msg.societyMeta.handoffNotice}
                         </div>
                       )}
 
@@ -3556,31 +3535,49 @@ function EditorialResponseRenderer({
 
       // Horizontal rule
       if (/^([-*_])\1{2,}$/.test(trimmed)) {
-        nodes.push(<hr key={`${segKey}_hr_${i}`} className="my-3 border-[var(--nh-border)]" />);
+        nodes.push(<hr key={`${segKey}_hr_${i}`} className="my-6 border-[var(--hairline)]" />);
         i += 1;
         continue;
       }
 
-      // Headings H1 - H4
+      // Headings H1 - H4 (Museum Monograph Hierarchy)
       const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
       if (headingMatch) {
         const level = headingMatch[1].length;
-        const headingClass =
-          level === 1
-            ? 'pt-2 text-lg font-semibold tracking-tight text-[var(--nh-ink)]'
-            : level === 2
-              ? 'pt-2 text-base font-semibold tracking-tight text-[var(--nh-ink)]'
-              : 'pt-1.5 text-[15px] font-semibold text-[var(--nh-ink)]';
-        nodes.push(
-          <h3 key={`${segKey}_h_${i}`} className={headingClass}>
-            {renderInline(headingMatch[2])}
-          </h3>
-        );
+        if (level === 1) {
+          nodes.push(
+            <h2
+              key={`${segKey}_h_${i}`}
+              className="atelier-ink-reveal mt-2 mb-3 pb-2 border-b border-[var(--hairline)] atelier-serif-zh text-[20px] sm:text-[22px] font-semibold tracking-[0.03em] text-[var(--ink-primary)]"
+            >
+              {renderInline(headingMatch[2])}
+            </h2>
+          );
+        } else if (level === 2) {
+          nodes.push(
+            <h3
+              key={`${segKey}_h_${i}`}
+              className="atelier-ink-reveal mt-6 mb-2.5 flex items-center gap-2.5 atelier-serif-zh text-[16.5px] sm:text-[17.5px] font-semibold tracking-[0.02em] text-[var(--ink-primary)]"
+            >
+              <span className="inline-block h-3.5 w-[2px] rounded-full bg-[var(--accent-vermilion)] shrink-0" aria-hidden="true" />
+              <span>{renderInline(headingMatch[2])}</span>
+            </h3>
+          );
+        } else {
+          nodes.push(
+            <h4
+              key={`${segKey}_h_${i}`}
+              className="atelier-ink-reveal mt-4 mb-1.5 text-[15px] font-semibold tracking-[0.015em] text-[var(--ink-primary)]"
+            >
+              {renderInline(headingMatch[2])}
+            </h4>
+          );
+        }
         i += 1;
         continue;
       }
 
-      // GFM Table
+      // GFM Table (Museum Cotton-Paper Airy Table)
       if (
         trimmed.includes('|') &&
         i + 1 < lines.length &&
@@ -3603,23 +3600,23 @@ function EditorialResponseRenderer({
         nodes.push(
           <div
             key={`${segKey}_tbl_${i}`}
-            className="my-2 overflow-x-auto rounded-xl border border-[var(--nh-border)] bg-[var(--nh-surface)]"
+            className="atelier-ink-reveal my-4 overflow-x-auto rounded-2xl border border-[var(--hairline-strong)] bg-[#FAF9F5]"
           >
-            <table className="w-full border-collapse text-left text-[13px]">
-              <thead className="border-b border-[var(--nh-border)] bg-[var(--nh-surface-muted)]">
+            <table className="w-full border-collapse text-left text-[13.5px] leading-relaxed">
+              <thead className="border-b border-[var(--hairline)] bg-[#F2F0E8]">
                 <tr>
                   {headers.map((h, hIdx) => (
-                    <th key={hIdx} className="px-3 py-2 font-semibold text-[var(--nh-ink)]">
+                    <th key={hIdx} className="px-4 py-2.5 font-medium text-[var(--ink-primary)] whitespace-nowrap">
                       {renderInline(h)}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--nh-border)]">
+              <tbody className="divide-y divide-[var(--hairline)]">
                 {rows.map((row, rIdx) => (
-                  <tr key={rIdx} className="hover:bg-[var(--nh-surface-muted)]/40">
+                  <tr key={rIdx} className="hover:bg-[#141413]/[0.02] transition-colors">
                     {headers.map((_, cIdx) => (
-                      <td key={cIdx} className="px-3 py-2 text-[var(--nh-ink)] align-top">
+                      <td key={cIdx} className="px-4 py-2.5 text-[var(--ink-primary)]/90 align-top">
                         {renderInline(row[cIdx] || '')}
                       </td>
                     ))}
@@ -3632,7 +3629,7 @@ function EditorialResponseRenderer({
         continue;
       }
 
-      // Blockquote
+      // Blockquote (Editorial Pull-Quote / Executive Takeaway Callout)
       if (trimmed.startsWith('>')) {
         const quoteLines: string[] = [];
         while (i < lines.length && lines[i].trim().startsWith('>')) {
@@ -3642,17 +3639,17 @@ function EditorialResponseRenderer({
         nodes.push(
           <blockquote
             key={`${segKey}_bq_${i}`}
-            className="my-1.5 border-l-2 border-[var(--nh-signal)] bg-[var(--nh-surface-muted)]/60 px-3 py-2 text-[13.5px] leading-6 text-[var(--nh-ink-muted)] rounded-r-lg"
+            className="atelier-ink-reveal my-4 rounded-r-xl border-l-2 border-[var(--accent-vermilion)] bg-[#FAF9F5] px-4 py-3 text-[14.5px] leading-[1.85] text-[var(--ink-stone)]"
           >
             {quoteLines.map((ql, qIdx) => (
-              <p key={qIdx}>{renderInline(ql)}</p>
+              <p key={qIdx} className={qIdx > 0 ? 'mt-1.5' : ''}>{renderInline(ql)}</p>
             ))}
           </blockquote>
         );
         continue;
       }
 
-      // Unordered list
+      // Unordered list (Generous Editorial Spacing)
       if (/^[-*•]\s+/.test(trimmed)) {
         const items: string[] = [];
         while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
@@ -3660,10 +3657,11 @@ function EditorialResponseRenderer({
           i += 1;
         }
         nodes.push(
-          <ul key={`${segKey}_ul_${i}`} className="list-disc space-y-1 pl-5 marker:text-[var(--nh-ink-subtle)]">
+          <ul key={`${segKey}_ul_${i}`} className="atelier-ink-reveal my-3 space-y-2 pl-1">
             {items.map((it, itIdx) => (
-              <li key={itIdx} className="leading-[1.68]">
-                {renderInline(it)}
+              <li key={itIdx} className="flex items-start gap-2.5 text-[15px] leading-[1.85] text-[var(--ink-primary)]/92">
+                <span className="mt-[11px] h-1.5 w-1.5 rounded-full bg-[#B7926A] shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1">{renderInline(it)}</span>
               </li>
             ))}
           </ul>
@@ -3671,7 +3669,7 @@ function EditorialResponseRenderer({
         continue;
       }
 
-      // Ordered list
+      // Ordered list (Refined Editorial Numbered Steps)
       if (/^\d+[.)]\s+/.test(trimmed)) {
         const items: string[] = [];
         while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
@@ -3679,10 +3677,13 @@ function EditorialResponseRenderer({
           i += 1;
         }
         nodes.push(
-          <ol key={`${segKey}_ol_${i}`} className="list-decimal space-y-1 pl-5 marker:text-[var(--nh-ink-subtle)]">
+          <ol key={`${segKey}_ol_${i}`} className="atelier-ink-reveal my-3 space-y-2.5 pl-0.5">
             {items.map((it, itIdx) => (
-              <li key={itIdx} className="leading-[1.68]">
-                {renderInline(it)}
+              <li key={itIdx} className="flex items-start gap-3 text-[15px] leading-[1.85] text-[var(--ink-primary)]/92">
+                <span className="mt-[4px] atelier-mono text-[11px] font-medium text-[var(--accent-vermilion)] shrink-0">
+                  {String(itIdx + 1).padStart(2, '0')}
+                </span>
+                <span className="min-w-0 flex-1">{renderInline(it)}</span>
               </li>
             ))}
           </ol>
@@ -3690,9 +3691,9 @@ function EditorialResponseRenderer({
         continue;
       }
 
-      // Regular paragraph
+      // Regular paragraph (Airy Print Monograph Rhythm)
       nodes.push(
-        <p key={`${segKey}_p_${i}`} className="break-words">
+        <p key={`${segKey}_p_${i}`} className="atelier-ink-reveal break-words text-[15.5px] leading-[1.95] tracking-[0.015em] text-[#1D1D1B]">
           {renderInline(line)}
         </p>
       );
@@ -3703,14 +3704,49 @@ function EditorialResponseRenderer({
   };
 
   return (
-    <div className="space-y-2.5">
-      {segments.map((seg, sIdx) =>
-        seg.type === 'code' ? (
+    <div className="space-y-3">
+      {segments.map((seg, sIdx) => {
+        if (seg.type !== 'code') {
+          return (
+            <div key={sIdx} className="space-y-3">
+              {renderMarkdownBlock(seg.content, sIdx)}
+            </div>
+          );
+        }
+
+        const langLower = (seg.lang || '').toLowerCase();
+        // Native interactive vector Mind Map / Flowchart rendered directly inline
+        if (
+          langLower === 'mindmap' ||
+          (langLower === 'mermaid' && /^\s*(?:mindmap|flowchart|graph)\b/i.test(seg.content))
+        ) {
+          return <AtelierMindMapCard key={sIdx} code={seg.content} unclosed={seg.unclosed} />;
+        }
+
+        // Live interactive visual cover / promotional storyboard / UI design inline (never dump raw HTML wall)
+        if (
+          langLower === 'html' ||
+          langLower === 'htm' ||
+          (langLower === 'svg' && /<svg[\s>]/i.test(seg.content))
+        ) {
+          const kind: 'html' | 'svg' = langLower === 'svg' ? 'svg' : 'html';
+          return (
+            <InlineVisualShowcaseCard
+              key={sIdx}
+              code={seg.content}
+              kind={kind}
+              unclosed={seg.unclosed}
+              onExpandDrawer={() => onPreviewCode(seg.content, kind)}
+            />
+          );
+        }
+
+        return (
           <div
             key={sIdx}
-            className="overflow-hidden border border-[var(--hairline-strong)] bg-[#161615]"
+            className="atelier-ink-reveal my-4 overflow-hidden rounded-2xl border border-[var(--hairline-strong)] bg-[#161615]"
           >
-            <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-2 atelier-mono text-[10.5px] text-[#9B988F]">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-2 atelier-mono text-[10.5px] text-[#9B988F]">
               <span className="inline-flex items-center gap-2 uppercase tracking-[0.12em]">
                 {seg.unclosed && <span className="atelier-vermilion-dot is-active" />}
                 <span>{seg.lang || 'code'}</span>
@@ -3741,12 +3777,8 @@ function EditorialResponseRenderer({
               <code>{seg.content}</code>
             </pre>
           </div>
-        ) : (
-          <div key={sIdx} className="space-y-2">
-            {renderMarkdownBlock(seg.content, sIdx)}
-          </div>
-        )
-      )}
+        );
+      })}
     </div>
   );
 }
