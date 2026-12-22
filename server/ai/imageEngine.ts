@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Modality } from '@google/genai';
 import { getGeminiApiKey } from '../geminiClient.ts';
 
 export type HubImageAspectRatio = '1:1' | '16:9' | '4:3' | '3:4' | '9:16';
@@ -17,6 +17,7 @@ export interface GeneratedHubImage {
   caption: string;
   aspectRatio: HubImageAspectRatio;
   engineLabel: string;
+  googleModel?: string;
   latencyMs: number;
 }
 
@@ -45,6 +46,48 @@ const STYLE_DIRECTIVES: Record<HubImageStylePreset, string> = {
   poster: 'Minimalist Swiss typographic museum exhibition poster aesthetic, strong visual focal subject, refined negative space, archival print ink texture.',
 };
 
+// Curated priority order of Google's native Gemini / Nano Banana image models (SDK @google/genai ^3.3.0)
+const CURATED_GEMINI_IMAGE_MODELS: readonly string[] = [
+  'gemini-nano-banana-3',
+  'gemini-nano-banana-2.1',
+  'gemini-3.1-flash-image',
+  'gemini-3.1-flash-lite-image',
+  'gemini-3-pro-image',
+  'gemini-2.5-flash-image',
+  'nano-banana-pro-preview',
+  'gemini-3.1-flash-image-preview',
+  'gemini-3-pro-image-preview',
+  'gemini-2.5-flash-image-preview',
+];
+
+// Curated priority order of Google's standalone Imagen models
+const CURATED_IMAGEN_MODELS: readonly string[] = [
+  'imagen-4.0-generate-001',
+  'imagen-4.0-fast-generate-001',
+  'imagen-4.0-ultra-generate-001',
+  'imagen-3.0-generate-002',
+];
+
+interface ModelCooldown {
+  until: number;
+  reason: string;
+}
+
+const googleModelCooldowns = new Map<string, ModelCooldown>();
+let cachedBetaClient: GoogleGenAI | null = null;
+let cachedClientKey = '';
+let lastWorkingModel = '';
+let lastWorkingApi: 'interactions' | 'generateContent' | 'generateImages' | '' = '';
+let lastGoogleError = '';
+
+interface DiscoveredGoogleModelsCache {
+  fetchedAt: number;
+  keyHash: string;
+  geminiImageModels: string[];
+  imagenModels: string[];
+}
+let discoveredCache: DiscoveredGoogleModelsCache | null = null;
+
 export function resolveSafeGeneratedImagePath(fileName: string): string | null {
   const raw = String(fileName || '').trim();
   if (!raw || !/^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp)$/i.test(raw)) return null;
@@ -60,13 +103,18 @@ function getUsableGeminiKey(): string {
   return k;
 }
 
-function createGoogleGenAiClient(apiKey: string): GoogleGenAI {
+function getGoogleImageClient(apiKey: string): GoogleGenAI {
+  if (cachedBetaClient && cachedClientKey === apiKey) {
+    return cachedBetaClient;
+  }
+  cachedClientKey = apiKey;
   const isVertex = apiKey.startsWith('AQ.');
-  return new GoogleGenAI(
+  cachedBetaClient = new GoogleGenAI(
     isVertex
       ? { vertexai: true, apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
-      : { apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } },
+      : { apiKey, apiVersion: 'v1beta', httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } },
   );
+  return cachedBetaClient;
 }
 
 function normalizeAspectRatio(ratio?: string): HubImageAspectRatio | null {
@@ -82,21 +130,6 @@ function inferAspectRatioFromPrompt(prompt: string): HubImageAspectRatio {
   if (/3:4|竖屏|手机壁纸|海报|封面|portrait|vertical|poster/i.test(prompt)) return '3:4';
   if (/4:3|摄影|照片|明信片|photo/i.test(prompt)) return '4:3';
   return '1:1';
-}
-
-function dimensionsForAspect(ratio: HubImageAspectRatio): { width: number; height: number } {
-  switch (ratio) {
-    case '16:9':
-      return { width: 1280, height: 720 };
-    case '9:16':
-      return { width: 720, height: 1280 };
-    case '4:3':
-      return { width: 1024, height: 768 };
-    case '3:4':
-      return { width: 768, height: 1024 };
-    default:
-      return { width: 1024, height: 1024 };
-  }
 }
 
 export function isImageGenerationIntent(prompt: string): boolean {
@@ -118,7 +151,151 @@ function stripDrawSlashPrefix(prompt: string): string {
     .trim();
 }
 
+function isModelInCooldown(model: string): boolean {
+  const entry = googleModelCooldowns.get(model);
+  if (!entry) return false;
+  if (Date.now() >= entry.until) {
+    googleModelCooldowns.delete(model);
+    return false;
+  }
+  return true;
+}
+
+function recordModelFailure(model: string, err: unknown): string {
+  const msg = String((err as any)?.message || err || 'unknown_error');
+  const status = Number((err as any)?.status || (err as any)?.code || 0);
+  const lower = msg.toLowerCase();
+  let cooldownMs = 0;
+
+  if (status === 404 || lower.includes('not_found') || lower.includes('is not found') || lower.includes('no longer available')) {
+    cooldownMs = 15 * 60_000;
+  } else if (status === 429 || lower.includes('resource_exhausted') || lower.includes('quota')) {
+    cooldownMs = 2 * 60_000;
+  } else if (status === 403 || lower.includes('permission_denied')) {
+    cooldownMs = 10 * 60_000;
+  }
+
+  if (cooldownMs > 0) {
+    googleModelCooldowns.set(model, { until: Date.now() + cooldownMs, reason: msg.slice(0, 140) });
+  }
+  lastGoogleError = `[${model}] ${msg.slice(0, 220)}`;
+  return msg;
+}
+
+function withBoundedTimeout<T>(promise: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('Image generation aborted'));
+      return;
+    }
+    const timer = setTimeout(() => reject(new Error(`Google image request timed out after ${ms}ms`)), ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('Image generation aborted'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
+/**
+ * Dynamically discovers live Google image generation models available on the configured GEMINI_API_KEY.
+ * Cached for 10 minutes so every draw hits the active Google models first without 404 churn.
+ */
+async function discoverGoogleImageModels(
+  ai: GoogleGenAI,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<{ geminiImageModels: string[]; imagenModels: string[] }> {
+  const keyHash = crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 12);
+  if (discoveredCache && discoveredCache.keyHash === keyHash && Date.now() - discoveredCache.fetchedAt < 10 * 60_000) {
+    return {
+      geminiImageModels: discoveredCache.geminiImageModels,
+      imagenModels: discoveredCache.imagenModels,
+    };
+  }
+
+  const geminiImageModels: string[] = [];
+  const imagenModels: string[] = [];
+
+  try {
+    await withBoundedTimeout(
+      (async () => {
+        const pager = await ai.models.list();
+        for await (const m of pager) {
+          if (signal?.aborted) break;
+          const rawName = String(m?.name || '').replace(/^models\//, '').trim();
+          if (!rawName) continue;
+          const lower = rawName.toLowerCase();
+          if (lower.includes('imagen')) {
+            if (!imagenModels.includes(rawName)) imagenModels.push(rawName);
+          } else if (
+            (lower.includes('banana') || lower.includes('-image') || lower.includes('image-generation')) &&
+            !lower.includes('embedding') &&
+            !lower.includes('robotics')
+          ) {
+            if (!geminiImageModels.includes(rawName)) geminiImageModels.push(rawName);
+          }
+        }
+      })(),
+      4500,
+      signal,
+    );
+
+    if (geminiImageModels.length > 0 || imagenModels.length > 0) {
+      discoveredCache = {
+        fetchedAt: Date.now(),
+        keyHash,
+        geminiImageModels,
+        imagenModels,
+      };
+    }
+  } catch (err: any) {
+    console.warn('[ai/imageEngine] Google models.list() discovery skipped:', String(err?.message || err).slice(0, 160));
+  }
+
+  return { geminiImageModels, imagenModels };
+}
+
+function buildOrderedCandidateList(
+  envModel: string,
+  preferredLastWorking: string,
+  discovered: string[],
+  curated: readonly string[],
+): string[] {
+  // Prioritize: explicit env override -> last proven working model -> curated models confirmed in discovery
+  // -> remaining discovered models -> remaining curated models.
+  const discoveredSet = new Set(discovered);
+  const confirmedCurated = curated.filter((m) => discoveredSet.has(m));
+  const extraDiscovered = discovered.filter((m) => !curated.includes(m));
+  const unconfirmedCurated = curated.filter((m) => !discoveredSet.has(m));
+
+  return Array.from(
+    new Set(
+      [
+        envModel,
+        preferredLastWorking,
+        ...confirmedCurated,
+        ...extraDiscovered,
+        ...unconfirmedCurated,
+      ].filter(Boolean),
+    ),
+  );
+}
+
 async function directVisualPromptWithGoogle(
+  ai: GoogleGenAI,
   input: GenerateHubImageInput,
   cleanPrompt: string,
 ): Promise<{ enhancedPrompt: string; aspectRatio: HubImageAspectRatio; caption: string }> {
@@ -131,145 +308,333 @@ async function directVisualPromptWithGoogle(
   const fallbackEnhanced = styleNote ? `${cleanPrompt}. ${styleNote}` : cleanPrompt;
   const fallbackCaption = cleanPrompt.slice(0, 64);
 
-  const key = getUsableGeminiKey();
-  if (!key) {
-    return { enhancedPrompt: fallbackEnhanced, aspectRatio: fallbackRatio, caption: fallbackCaption };
-  }
-
-  try {
-    const ai = createGoogleGenAiClient(key);
-    const refImages = (input.mediaAttachments || []).filter((m) => m.kind === 'image').slice(0, 2);
-    const directorText = `User drawing request: "${cleanPrompt}"
+  const refImages = (input.mediaAttachments || []).filter((m) => m.kind === 'image').slice(0, 2);
+  const directorText = `User drawing request: "${cleanPrompt}"
 ${styleNote ? `Requested visual style direction: ${styleNote}` : ''}
 ${explicitRatio ? `User locked aspect ratio: ${explicitRatio}` : ''}
 Task:
-1. Convert the user's request${refImages.length > 0 ? ' (accurately incorporating visual details or requested edits to the attached reference image)' : ''} into a vivid, rich, concrete English image generation prompt (under 100 words, specifying subject, composition, lighting, colors, texture, style).
+1. Convert the user's request${refImages.length > 0 ? ' (accurately incorporating visual details or requested edits to the attached reference image)' : ''} into a vivid, rich, concrete English image generation prompt (under 100 words, preserving the exact subject, composition, lighting, colors, material texture, and style).
 2. Choose the best aspect ratio from "1:1", "16:9", "4:3", "3:4", "9:16"${explicitRatio ? ` (must return "${explicitRatio}")` : ''}.
-3. Write a brief 1-sentence ${input.isZh ? 'Chinese' : 'English'} caption describing the artwork.
-Return JSON only: {"enhancedPrompt":"...","aspectRatio":"...","caption":"..."}`;
+3. Write a brief 1-sentence ${input.isZh ? 'Chinese' : 'English'} gallery caption describing the artwork.
+Return raw JSON only: {"enhancedPrompt":"...","aspectRatio":"...","caption":"..."}`;
 
-    const parts: any[] = [
-      ...refImages.map((img) => ({ inlineData: { mimeType: img.mimeType || 'image/png', data: img.dataBase64 } })),
-      { text: directorText },
-    ];
+  const parts: any[] = [
+    ...refImages.map((img) => ({ inlineData: { mimeType: img.mimeType || 'image/png', data: img.dataBase64 } })),
+    { text: directorText },
+  ];
 
-    for (const model of ['gemini-4-hydrogen', 'gemini-2.5-flash'] as const) {
-      if (input.signal?.aborted) break;
-      try {
-        const resp = await ai.models.generateContent({
+  // Use the server's proven Google Gemini text models
+  const directorModels = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-helium', 'gemini-2.5-flash'] as const;
+
+  for (const model of directorModels) {
+    if (input.signal?.aborted) break;
+    try {
+      const resp = await withBoundedTimeout(
+        ai.models.generateContent({
           model,
           contents: [{ role: 'user', parts }],
           config: {
             responseMimeType: 'application/json',
           },
-        });
-        const raw = String(resp.text || '').trim();
-        const jsonMatch = raw.match(/\{[\s\S]*\}/);
-        if (!jsonMatch) continue;
-        const parsed = JSON.parse(jsonMatch[0]);
-        const ratio = explicitRatio || normalizeAspectRatio(parsed.aspectRatio) || fallbackRatio;
+        }),
+        6500,
+        input.signal,
+      );
+      const raw = String(resp.text || '').trim();
+      const jsonMatch = raw.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) continue;
+      const parsed = JSON.parse(jsonMatch[0]);
+      const ratio = explicitRatio || normalizeAspectRatio(parsed.aspectRatio) || fallbackRatio;
+      const enhancedPrompt = String(parsed.enhancedPrompt || '').trim();
+      const caption = String(parsed.caption || '').trim();
+      if (enhancedPrompt) {
         return {
-          enhancedPrompt: String(parsed.enhancedPrompt || fallbackEnhanced).trim().slice(0, 720),
+          enhancedPrompt: enhancedPrompt.slice(0, 800),
           aspectRatio: ratio,
-          caption: String(parsed.caption || fallbackCaption).trim().slice(0, 120),
+          caption: (caption || fallbackCaption).slice(0, 120),
         };
-      } catch {
-        // try next director model
       }
+    } catch (err: any) {
+      console.warn(`[ai/imageEngine] Prompt director (${model}) skipped:`, String(err?.message || err).slice(0, 140));
     }
-  } catch {
-    // fallback below
   }
+
   return { enhancedPrompt: fallbackEnhanced, aspectRatio: fallbackRatio, caption: fallbackCaption };
 }
 
+interface GoogleRenderedImage {
+  buffer: Buffer;
+  mimeType: string;
+  engineLabel: string;
+  googleModel: string;
+  apiUsed: 'interactions' | 'generateContent' | 'generateImages';
+  modelCaption?: string;
+}
+
 /**
- * Primary Provider #1: Google Gemini Native Multimodal Image Generation & Editing
- * Supports both Text-to-Image and true pixel-level Reference-Image Editing via @google/genai.
+ * Extract base64 image data from a @google/genai v3.3.0 Interaction response.
  */
-async function tryGoogleGeminiNativeImage(opts: {
-  prompt: string;
-  aspectRatio: HubImageAspectRatio;
-  refImages: Array<{ mimeType: string; dataBase64: string }>;
-  signal?: AbortSignal;
-}): Promise<{ buffer: Buffer; mimeType: string; engineLabel: string; modelCaption?: string } | null> {
-  const key = getUsableGeminiKey();
-  if (!key || opts.signal?.aborted) return null;
+function extractImageFromInteraction(interaction: any): { buffer: Buffer; mimeType: string; text?: string } | null {
+  const captionText = typeof interaction?.output_text === 'string' ? interaction.output_text.trim() : '';
 
-  const ai = createGoogleGenAiClient(key);
-  const envModel = String(process.env.GEMINI_IMAGE_MODEL || process.env.IMAGE_MODEL || '').trim();
-  const candidates = Array.from(
-    new Set(
-      [
-        envModel,
-        'gemini-2.5-flash-image',
-        'gemini-3-pro-image-preview',
-        'gemini-2.0-flash-preview-image-generation',
-      ].filter(Boolean),
-    ),
-  );
+  // 1. Direct top-level output_image block (SDK convenience accessor)
+  const topImg = interaction?.output_image;
+  if (topImg?.data && typeof topImg.data === 'string') {
+    const buf = Buffer.from(topImg.data, 'base64');
+    if (buf.length > 2000) {
+      return {
+        buffer: buf,
+        mimeType: String(topImg.mime_type || 'image/png').split(';')[0].trim(),
+        text: captionText || undefined,
+      };
+    }
+  }
 
-  const ratioInstruction = `Aspect ratio: ${opts.aspectRatio}. Generate a crisp, high-resolution, publication-grade image.`;
-  const promptText =
-    opts.refImages.length > 0
-      ? `Edit or reimagine the attached reference image according to this instruction: ${opts.prompt}. ${ratioInstruction}`
-      : `${opts.prompt}. ${ratioInstruction}`;
+  // 2. Model output steps -> content blocks with type === 'image'
+  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+  for (const step of steps) {
+    const contentBlocks = Array.isArray(step?.content) ? step.content : [];
+    for (const block of contentBlocks) {
+      if (block?.type === 'image' && typeof block?.data === 'string' && block.data.length > 200) {
+        const buf = Buffer.from(block.data, 'base64');
+        if (buf.length > 2000) {
+          return {
+            buffer: buf,
+            mimeType: String(block.mime_type || 'image/png').split(';')[0].trim(),
+            text: captionText || undefined,
+          };
+        }
+      }
+    }
+  }
 
+  // 3. Legacy / alternate outputs array
+  const outputs = Array.isArray(interaction?.outputs) ? interaction.outputs : [];
+  for (const block of outputs) {
+    if (block?.type === 'image' && typeof block?.data === 'string' && block.data.length > 200) {
+      const buf = Buffer.from(block.data, 'base64');
+      if (buf.length > 2000) {
+        return {
+          buffer: buf,
+          mimeType: String(block.mime_type || 'image/png').split(';')[0].trim(),
+          text: captionText || undefined,
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Google Native Path A: Gemini / Nano Banana Image Generation via `ai.interactions.create` (@google/genai ^3.3.0)
+ * Supports both text-to-image and reference-image editing with `response_format: { type: 'image', ... }`.
+ */
+async function tryGoogleInteractionsImage(
+  ai: GoogleGenAI,
+  model: string,
+  promptText: string,
+  aspectRatio: HubImageAspectRatio,
+  refImages: Array<{ mimeType: string; dataBase64: string }>,
+  signal?: AbortSignal,
+): Promise<GoogleRenderedImage | null> {
+  if (!ai.interactions || typeof ai.interactions.create !== 'function') return null;
+
+  const inputPayload =
+    refImages.length > 0
+      ? [
+          ...refImages.map((img) => ({
+            type: 'image' as const,
+            mime_type: img.mimeType || 'image/png',
+            data: img.dataBase64,
+          })),
+          { type: 'text' as const, text: promptText },
+        ]
+      : promptText;
+
+  const responseFormats: Array<Record<string, unknown>> = [
+    { type: 'image', aspect_ratio: aspectRatio, image_size: '1K', delivery: 'inline' },
+    { type: 'image', aspect_ratio: aspectRatio },
+  ];
+
+  for (const responseFormat of responseFormats) {
+    if (signal?.aborted) return null;
+    try {
+      const interaction: any = await withBoundedTimeout(
+        (ai.interactions.create as any)({
+          model,
+          input: inputPayload,
+          response_format: responseFormat,
+          store: false,
+        }),
+        45_000,
+        signal,
+      );
+      const extracted = extractImageFromInteraction(interaction);
+      if (extracted) {
+        return {
+          buffer: extracted.buffer,
+          mimeType: extracted.mimeType,
+          engineLabel: 'ONE 视觉画室',
+          googleModel: model,
+          apiUsed: 'interactions',
+          modelCaption: extracted.text,
+        };
+      }
+      // Model responded without schema error but returned no image -> let generateContent path try
+      return null;
+    } catch (err: any) {
+      const msg = String(err?.message || err || '').toLowerCase();
+      if (msg.includes('invalid') || msg.includes('unknown name') || msg.includes('image_size') || msg.includes('delivery')) {
+        continue; // retry simpler response_format
+      }
+      throw err;
+    }
+  }
+  return null;
+}
+
+/**
+ * Google Native Path B: Gemini / Nano Banana Image Generation via `ai.models.generateContent`
+ * Supports both text-to-image and reference-image editing with `responseModalities: [Modality.IMAGE, ...]`.
+ */
+async function tryGoogleGenerateContentImage(
+  ai: GoogleGenAI,
+  model: string,
+  promptText: string,
+  aspectRatio: HubImageAspectRatio,
+  refImages: Array<{ mimeType: string; dataBase64: string }>,
+  signal?: AbortSignal,
+): Promise<GoogleRenderedImage | null> {
   const parts: any[] = [
-    ...opts.refImages.map((img) => ({
+    ...refImages.map((img) => ({
       inlineData: { mimeType: img.mimeType || 'image/png', data: img.dataBase64 },
     })),
     { text: promptText },
   ];
 
-  for (const model of candidates) {
-    if (opts.signal?.aborted) return null;
-    // Try with explicit imageConfig.aspectRatio first, then fallback without imageConfig for older preview schemas
-    const configs: Array<Record<string, unknown>> = [
-      {
-        responseModalities: ['TEXT', 'IMAGE'],
-        imageConfig: { aspectRatio: opts.aspectRatio },
-      },
-      {
-        responseModalities: ['TEXT', 'IMAGE'],
-      },
-    ];
+  const configs: Array<Record<string, unknown>> = [
+    {
+      responseModalities: [Modality.IMAGE, Modality.TEXT],
+      imageConfig: { aspectRatio },
+    },
+    {
+      responseModalities: [Modality.IMAGE],
+      imageConfig: { aspectRatio },
+    },
+    {
+      responseModalities: [Modality.TEXT, Modality.IMAGE],
+    },
+  ];
 
-    for (const config of configs) {
-      if (opts.signal?.aborted) return null;
-      try {
-        const resp = await ai.models.generateContent({
+  for (const config of configs) {
+    if (signal?.aborted) return null;
+    try {
+      const resp = await withBoundedTimeout(
+        ai.models.generateContent({
           model,
           contents: [{ role: 'user', parts }],
           config: config as any,
-        });
+        }),
+        45_000,
+        signal,
+      );
 
-        const candParts = resp?.candidates?.[0]?.content?.parts || [];
-        let captionText = '';
-        for (const part of candParts as any[]) {
-          if (typeof part?.text === 'string' && part.text.trim()) {
-            captionText = part.text.trim();
-          }
-          const inline = part?.inlineData;
-          if (inline?.data && typeof inline.data === 'string') {
-            const buf = Buffer.from(inline.data, 'base64');
-            if (buf.length > 2000) {
-              return {
-                buffer: buf,
-                mimeType: String(inline.mimeType || 'image/png').split(';')[0].trim(),
-                engineLabel: 'ONE 视觉画室',
-                modelCaption: captionText || undefined,
-              };
-            }
+      const candParts = resp?.candidates?.[0]?.content?.parts || [];
+      let captionText = '';
+      for (const part of candParts as any[]) {
+        if (typeof part?.text === 'string' && part.text.trim()) {
+          captionText = part.text.trim();
+        }
+        const inline = part?.inlineData;
+        if (inline?.data && typeof inline.data === 'string') {
+          const buf = Buffer.from(inline.data, 'base64');
+          if (buf.length > 2000) {
+            return {
+              buffer: buf,
+              mimeType: String(inline.mimeType || 'image/png').split(';')[0].trim(),
+              engineLabel: 'ONE 视觉画室',
+              googleModel: model,
+              apiUsed: 'generateContent',
+              modelCaption: captionText || undefined,
+            };
           }
         }
-        break; // model responded without schema error; move to next model if no image returned
+      }
+      return null; // model responded cleanly without image
+    } catch (err: any) {
+      const msg = String(err?.message || err || '').toLowerCase();
+      if (
+        msg.includes('imageconfig') ||
+        msg.includes('unknown name') ||
+        msg.includes('invalid argument') ||
+        msg.includes('modality') ||
+        msg.includes('response_modalities')
+      ) {
+        continue; // try next config variant
+      }
+      throw err;
+    }
+  }
+  return null;
+}
+
+/**
+ * Google Native Path C: Google Imagen 4 / Imagen 3 via `ai.models.generateImages`
+ */
+async function tryGoogleImagen(
+  ai: GoogleGenAI,
+  models: string[],
+  prompt: string,
+  aspectRatio: HubImageAspectRatio,
+  errors: string[],
+  signal?: AbortSignal,
+): Promise<GoogleRenderedImage | null> {
+  for (const model of models) {
+    if (signal?.aborted) return null;
+    if (isModelInCooldown(model)) continue;
+
+    const configs: Array<Record<string, unknown>> = [
+      { numberOfImages: 1, aspectRatio, outputMimeType: 'image/png' },
+      { numberOfImages: 1, aspectRatio },
+    ];
+
+    for (const config of configs) {
+      if (signal?.aborted) return null;
+      try {
+        const resp = await withBoundedTimeout(
+          ai.models.generateImages({
+            model,
+            prompt,
+            config: config as any,
+          }),
+          45_000,
+          signal,
+        );
+        const imgBytes = resp?.generatedImages?.[0]?.image?.imageBytes;
+        const mime = resp?.generatedImages?.[0]?.image?.mimeType || 'image/png';
+        if (imgBytes && typeof imgBytes === 'string') {
+          const buf = Buffer.from(imgBytes, 'base64');
+          if (buf.length > 2000) {
+            return {
+              buffer: buf,
+              mimeType: String(mime).split(';')[0].trim() || 'image/png',
+              engineLabel: 'ONE 视觉画室',
+              googleModel: model,
+              apiUsed: 'generateImages',
+            };
+          }
+        }
+        break;
       } catch (err: any) {
-        const msg = String(err?.message || '').toLowerCase();
-        if (msg.includes('imageconfig') || msg.includes('unknown name') || msg.includes('invalid argument')) {
-          continue; // retry without imageConfig
+        const msg = String(err?.message || err || '').toLowerCase();
+        if (msg.includes('outputmimetype') || msg.includes('output_mime_type') || msg.includes('invalid argument')) {
+          continue;
         }
-        break; // move to next candidate model
+        const recorded = recordModelFailure(model, err);
+        errors.push(`${model}: ${recorded.slice(0, 120)}`);
+        console.warn(`[ai/imageEngine] Google Imagen (${model}) failed:`, recorded.slice(0, 180));
+        break;
       }
     }
   }
@@ -277,247 +642,122 @@ async function tryGoogleGeminiNativeImage(opts: {
 }
 
 /**
- * Primary Provider #2: Google Imagen 4 / Imagen 3 via @google/genai `generateImages`
+ * 100% Pure Google Gemini / Nano Banana / Imagen Image Generation Engine.
+ * Zero third-party image providers (no Pollinations, no Cloudflare Flux, no Zhipu, no HuggingFace).
  */
-async function tryGoogleImagen(opts: {
-  prompt: string;
-  aspectRatio: HubImageAspectRatio;
-  signal?: AbortSignal;
-}): Promise<{ buffer: Buffer; mimeType: string; engineLabel: string } | null> {
-  const key = getUsableGeminiKey();
-  if (!key || opts.signal?.aborted) return null;
-
-  const ai = createGoogleGenAiClient(key);
-  const envImagen = String(process.env.IMAGEN_MODEL || '').trim();
-  const candidates = Array.from(
-    new Set([envImagen, 'imagen-4.0-generate-001', 'imagen-3.0-generate-002'].filter(Boolean)),
-  );
-
-  for (const model of candidates) {
-    if (opts.signal?.aborted) return null;
-    try {
-      const resp = await ai.models.generateImages({
-        model,
-        prompt: opts.prompt,
-        config: {
-          numberOfImages: 1,
-          aspectRatio: opts.aspectRatio,
-          outputMimeType: 'image/png',
-        },
-      });
-      const imgBytes = resp?.generatedImages?.[0]?.image?.imageBytes;
-      if (imgBytes && typeof imgBytes === 'string') {
-        const buf = Buffer.from(imgBytes, 'base64');
-        if (buf.length > 2000) {
-          return {
-            buffer: buf,
-            mimeType: 'image/png',
-            engineLabel: 'ONE 视觉画室',
-          };
-        }
-      }
-    } catch {
-      // try next Imagen model
-    }
-  }
-  return null;
-}
-
-async function fetchWithTimeout(
-  url: string,
-  init: RequestInit,
-  timeoutMs: number,
-  outerSignal?: AbortSignal,
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const onOuterAbort = () => controller.abort();
-  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-    outerSignal?.removeEventListener('abort', onOuterAbort);
-  }
-}
-
-async function tryCloudflareFlux(
-  prompt: string,
-  ratio: HubImageAspectRatio,
-  signal?: AbortSignal,
-): Promise<{ buffer: Buffer; mimeType: string; engineLabel: string } | null> {
-  const token = String(process.env.CLOUDFLARE_API_TOKEN || '').trim();
-  const account = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
-  if (!token || !account || signal?.aborted) return null;
-
-  const { width, height } = dimensionsForAspect(ratio);
-  const res = await fetchWithTimeout(
-    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ prompt, num_steps: 6, width, height }),
-    },
-    30_000,
-    signal,
-  );
-  if (!res.ok) return null;
-
-  const ct = (res.headers.get('content-type') || '').toLowerCase();
-  if (ct.includes('application/json')) {
-    const json = (await res.json()) as { result?: { image?: string } };
-    const b64 = json?.result?.image;
-    if (!b64) return null;
-    const buf = Buffer.from(b64, 'base64');
-    return buf.length > 2000 ? { buffer: buf, mimeType: 'image/jpeg', engineLabel: 'ONE 视觉画室' } : null;
-  }
-  const buf = Buffer.from(await res.arrayBuffer());
-  return ct.startsWith('image/') && buf.length > 2000
-    ? { buffer: buf, mimeType: ct.split(';')[0].trim(), engineLabel: 'ONE 视觉画室' }
-    : null;
-}
-
-async function tryZhipuCogView(
-  prompt: string,
-  signal?: AbortSignal,
-): Promise<{ buffer: Buffer; mimeType: string; engineLabel: string } | null> {
-  const key = String(process.env.ZHIPU_API_KEY || '').trim();
-  if (!key || signal?.aborted) return null;
-
-  const res = await fetchWithTimeout(
-    'https://open.bigmodel.cn/api/paas/v4/images/generations',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ model: 'cogview-3-flash', prompt }),
-    },
-    30_000,
-    signal,
-  );
-  if (!res.ok) return null;
-  const data = (await res.json()) as { data?: Array<{ url?: string }> };
-  const imgUrl = data?.data?.[0]?.url;
-  if (!imgUrl) return null;
-  const imgRes = await fetchWithTimeout(imgUrl, { method: 'GET' }, 20_000, signal);
-  if (!imgRes.ok) return null;
-  const ct = (imgRes.headers.get('content-type') || 'image/png').toLowerCase();
-  const buf = Buffer.from(await imgRes.arrayBuffer());
-  return ct.startsWith('image/') && buf.length > 2000
-    ? { buffer: buf, mimeType: ct.split(';')[0].trim(), engineLabel: 'ONE 视觉画室' }
-    : null;
-}
-
-async function tryHuggingFaceFlux(
-  prompt: string,
-  signal?: AbortSignal,
-): Promise<{ buffer: Buffer; mimeType: string; engineLabel: string } | null> {
-  const token = String(process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || '').trim();
-  if (!token || signal?.aborted) return null;
-
-  const res = await fetchWithTimeout(
-    'https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ inputs: prompt }),
-    },
-    35_000,
-    signal,
-  );
-  if (!res.ok) return null;
-  const ct = (res.headers.get('content-type') || '').toLowerCase();
-  const buf = Buffer.from(await res.arrayBuffer());
-  return ct.startsWith('image/') && buf.length > 2000
-    ? { buffer: buf, mimeType: ct.split(';')[0].trim(), engineLabel: 'ONE 视觉画室' }
-    : null;
-}
-
-async function generateViaPollinations(
-  prompt: string,
-  ratio: HubImageAspectRatio,
-  timeoutMs = 45_000,
-  signal?: AbortSignal,
-): Promise<{ buffer: Buffer; mimeType: string; engineLabel: string }> {
-  const { width, height } = dimensionsForAspect(ratio);
-  const seed = Math.floor(Math.random() * 1_000_000);
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&seed=${seed}&model=flux&nologo=true`;
-  const res = await fetchWithTimeout(url, { method: 'GET', headers: { 'User-Agent': 'Mozilla/5.0' } }, timeoutMs, signal);
-  if (!res.ok) {
-    throw new Error(`Visual renderer returned HTTP ${res.status}`);
-  }
-  const ct = (res.headers.get('content-type') || '').toLowerCase();
-  if (!ct.startsWith('image/')) {
-    throw new Error('Upstream did not return image content');
-  }
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length < 2000) {
-    throw new Error('Generated image payload was unexpectedly small');
-  }
-  return {
-    buffer: buf,
-    mimeType: ct.split(';')[0].trim() || 'image/jpeg',
-    engineLabel: 'ONE 视觉画室',
-  };
-}
-
 export async function generateHubImage(input: GenerateHubImageInput): Promise<GeneratedHubImage> {
   const started = Date.now();
+  const apiKey = getUsableGeminiKey();
+  if (!apiKey) {
+    throw new Error(
+      input.isZh
+        ? '服务端尚未配置 Google Gemini API Key，无法启用原生图像创作引擎。'
+        : 'Google Gemini API key is not configured on the server.',
+    );
+  }
+
+  const ai = getGoogleImageClient(apiKey);
   const cleanPrompt = stripDrawSlashPrefix(input.prompt) || input.prompt;
   const refImages = (input.mediaAttachments || [])
     .filter((m) => m.kind === 'image' && m.dataBase64)
     .slice(0, 2)
     .map((m) => ({ mimeType: m.mimeType || 'image/png', dataBase64: m.dataBase64 }));
 
-  const directed = await directVisualPromptWithGoogle(input, cleanPrompt);
+  // Run dynamic Google model discovery and Google prompt direction in parallel
+  const [discovered, directed] = await Promise.all([
+    discoverGoogleImageModels(ai, apiKey, input.signal),
+    directVisualPromptWithGoogle(ai, input, cleanPrompt),
+  ]);
 
-  // Google Native Gemini Image Generation (supports reference-image editing) & Google Imagen FIRST,
-  // followed by resilient secondary image renderers.
-  const providers: Array<
-    () => Promise<{ buffer: Buffer; mimeType: string; engineLabel: string; modelCaption?: string } | null>
-  > = [
-    () =>
-      tryGoogleGeminiNativeImage({
-        prompt: directed.enhancedPrompt,
-        aspectRatio: directed.aspectRatio,
-        refImages,
-        signal: input.signal,
-      }),
-    () =>
-      tryGoogleImagen({
-        prompt: directed.enhancedPrompt,
-        aspectRatio: directed.aspectRatio,
-        signal: input.signal,
-      }),
-    () => tryCloudflareFlux(directed.enhancedPrompt, directed.aspectRatio, input.signal),
-    () => tryZhipuCogView(directed.enhancedPrompt, input.signal),
-    () => tryHuggingFaceFlux(directed.enhancedPrompt, input.signal),
-  ];
+  const envGeminiModel = String(process.env.GEMINI_IMAGE_MODEL || process.env.IMAGE_MODEL || '').trim();
+  const envImagenModel = String(process.env.IMAGEN_MODEL || '').trim();
 
-  let rendered: { buffer: Buffer; mimeType: string; engineLabel: string; modelCaption?: string } | null = null;
-  for (const attempt of providers) {
+  const geminiImageCandidates = buildOrderedCandidateList(
+    envGeminiModel,
+    lastWorkingApi !== 'generateImages' ? lastWorkingModel : '',
+    discovered.geminiImageModels,
+    CURATED_GEMINI_IMAGE_MODELS,
+  );
+  const imagenCandidates = buildOrderedCandidateList(
+    envImagenModel,
+    lastWorkingApi === 'generateImages' ? lastWorkingModel : '',
+    discovered.imagenModels,
+    CURATED_IMAGEN_MODELS,
+  );
+
+  const ratioInstruction = `Aspect ratio: ${directed.aspectRatio}. Generate a crisp, high-resolution, publication-grade image with zero watermarks.`;
+  const promptText =
+    refImages.length > 0
+      ? `Edit or reimagine the attached reference image according to this instruction: ${directed.enhancedPrompt}. ${ratioInstruction}`
+      : `${directed.enhancedPrompt}. ${ratioInstruction}`;
+
+  const errors: string[] = [];
+  let rendered: GoogleRenderedImage | null = null;
+
+  // Step 1: Google Gemini / Nano Banana Native Multimodal Image Generation & Editing
+  for (const model of geminiImageCandidates) {
     if (input.signal?.aborted) {
       throw new Error('Image generation aborted');
     }
-    try {
-      rendered = await attempt();
-      if (rendered) break;
-    } catch {
-      // Fall through cleanly to next provider
+    if (isModelInCooldown(model)) continue;
+
+    // Prefer whichever Google API path previously succeeded on this model
+    const tryOrder: Array<'generateContent' | 'interactions'> =
+      lastWorkingModel === model && lastWorkingApi === 'interactions'
+        ? ['interactions', 'generateContent']
+        : ['generateContent', 'interactions'];
+
+    for (const apiPath of tryOrder) {
+      if (input.signal?.aborted) {
+        throw new Error('Image generation aborted');
+      }
+      try {
+        rendered =
+          apiPath === 'interactions'
+            ? await tryGoogleInteractionsImage(ai, model, promptText, directed.aspectRatio, refImages, input.signal)
+            : await tryGoogleGenerateContentImage(ai, model, promptText, directed.aspectRatio, refImages, input.signal);
+
+        if (rendered) break;
+      } catch (err: any) {
+        const msg = recordModelFailure(model, err);
+        errors.push(`${model}(${apiPath}): ${msg.slice(0, 110)}`);
+        console.warn(`[ai/imageEngine] Google ${model} via ${apiPath} failed:`, msg.slice(0, 180));
+        // If 404 NOT_FOUND or 429 quota or 403 permission, skip the other path for this same model
+        const lower = msg.toLowerCase();
+        if (
+          lower.includes('not_found') ||
+          lower.includes('404') ||
+          lower.includes('resource_exhausted') ||
+          lower.includes('quota') ||
+          lower.includes('permission_denied')
+        ) {
+          break;
+        }
+      }
     }
+    if (rendered) break;
+  }
+
+  // Step 2: Google Imagen 4 / Imagen 3 fallback (still 100% Google, text-to-image)
+  if (!rendered && !input.signal?.aborted) {
+    rendered = await tryGoogleImagen(ai, imagenCandidates, directed.enhancedPrompt, directed.aspectRatio, errors, input.signal);
   }
 
   if (!rendered) {
-    rendered = await generateViaPollinations(directed.enhancedPrompt, directed.aspectRatio, 45_000, input.signal);
+    const detail = errors.slice(0, 4).join(' | ') || lastGoogleError || 'No Google image model returned image bytes';
+    console.error('[ai/imageEngine] All Google image generation models failed:', detail);
+    throw new Error(
+      input.isZh
+        ? 'Google 原生画图引擎暂时不可用或额度受限，请稍后再试。'
+        : 'Google native image generation is temporarily unavailable. Please try again shortly.',
+    );
   }
+
+  lastWorkingModel = rendered.googleModel;
+  lastWorkingApi = rendered.apiUsed;
+  console.log(
+    `[ai/imageEngine] Generated image via Google ${rendered.googleModel} (${rendered.apiUsed}) in ${Date.now() - started}ms`,
+  );
 
   const ext = rendered.mimeType.includes('png') ? 'png' : rendered.mimeType.includes('webp') ? 'webp' : 'jpg';
   const id = `img_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
@@ -535,6 +775,48 @@ export async function generateHubImage(input: GenerateHubImageInput): Promise<Ge
     caption: directed.caption,
     aspectRatio: directed.aspectRatio,
     engineLabel: rendered.engineLabel,
+    googleModel: rendered.googleModel,
     latencyMs: Date.now() - started,
+  };
+}
+
+/**
+ * Diagnostic health check for the pure Google Gemini/Imagen image generation engine.
+ * Exposes zero credentials — only discovered Google model IDs and runtime status.
+ */
+export async function getGoogleImageEngineHealth(): Promise<{
+  ok: boolean;
+  provider: 'google';
+  hasKey: boolean;
+  discoveredGeminiImageModels: string[];
+  discoveredImagenModels: string[];
+  lastWorkingModel: string | null;
+  lastWorkingApi: string | null;
+  lastError: string | null;
+}> {
+  const apiKey = getUsableGeminiKey();
+  if (!apiKey) {
+    return {
+      ok: false,
+      provider: 'google',
+      hasKey: false,
+      discoveredGeminiImageModels: [],
+      discoveredImagenModels: [],
+      lastWorkingModel: null,
+      lastWorkingApi: null,
+      lastError: 'GEMINI_API_KEY missing',
+    };
+  }
+  const ai = getGoogleImageClient(apiKey);
+  const discovered = await discoverGoogleImageModels(ai, apiKey);
+  return {
+    ok: discovered.geminiImageModels.length > 0 || discovered.imagenModels.length > 0 || Boolean(lastWorkingModel),
+    provider: 'google',
+    hasKey: true,
+    discoveredGeminiImageModels: discovered.geminiImageModels,
+    discoveredImagenModels: discovered.imagenModels,
+    lastWorkingModel: lastWorkingModel || null,
+    lastWorkingApi: lastWorkingApi || null,
+    lastError: lastGoogleError || null,
   };
 }

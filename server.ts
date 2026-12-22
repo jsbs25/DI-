@@ -321,7 +321,7 @@ import { mountInterpreterRoutes } from './server/interpreter/routes.ts';
 // ONE-ULI：下一代自主语言智能引擎（非侵入式并行挂载，保留全部既有主链路）
 import { mountOneUliRoutes } from './server/one-language-intelligence/routes.ts';
 import { handleAIHubStream } from './server/ai/hubOrchestrator.ts';
-import { resolveSafeGeneratedImagePath } from './server/ai/imageEngine.ts';
+import { getGoogleImageEngineHealth, resolveSafeGeneratedImagePath } from './server/ai/imageEngine.ts';
 import { mountTokenRefineryRoutes } from './server/ai/refineryRoutes.ts';
 import { mountSovereignCoreRoutes } from './server/sovereignCore/routes.ts';
 import { attachInterpreterWs } from './server/interpreter/wsBridge.ts';
@@ -6083,6 +6083,15 @@ app.post('/api/ai/hub-stream', async (req, res) => {
     extractMemoryToken(req),
   );
   return handleAIHubStream(req, res, store, { subjectKey });
+});
+
+app.get('/api/ai/image-health', async (_req, res) => {
+  try {
+    const health = await getGoogleImageEngineHealth();
+    return res.json({ success: true, ...health });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: String(err?.message || 'image_health_error').slice(0, 180) });
+  }
 });
 
 app.get('/api/ai/generated-images/:fileName', (req, res) => {
