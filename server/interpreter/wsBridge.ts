@@ -1165,7 +1165,8 @@ export function attachInterpreterWs(
                 ? sanitizeChineseOutput(refinedSoFar).text.trim()
                 : String(refinedSoFar || '').trim();
             if (!cleaned) return;
-            ch.outputBuffer = cleaned;
+            // Emit refined preview without clobbering raw live accumulator `ch.outputBuffer`
+            // so concurrent Gemini Live outputTranscription deltas never concatenate onto rewritten text.
             ch.lastOutputAt = Date.now();
             recordEmittedOutput(cleaned);
             safeSend(ws, {
@@ -2170,7 +2171,8 @@ export function attachInterpreterWs(
                         targetLanguage: ch.targetLanguage,
                       });
                       if (!tr.ok || !tr.translatedText || socketClosed || ch.closing || channelEpoch[dir] !== myEpoch) return;
-                      ch.sourceLanguage = tr.detectedSourceLanguage || ch.sourceLanguage;
+                      // Preserve 'auto' mode on ch.sourceLanguage so future utterances in other languages are still detected
+                      const detectedSrc = tr.detectedSourceLanguage || ch.sourceLanguage;
                       ch.outputBuffer = tr.translatedText;
                       safeSend(ws, {
                         type: 'session.output_transcript.delta',
@@ -2179,6 +2181,7 @@ export function attachInterpreterWs(
                         delta: tr.translatedText,
                         fullText: tr.translatedText,
                         sourceText: phrase,
+                        sourceLanguage: detectedSrc,
                         targetLanguage: ch.targetLanguage,
                         speakerId: ch.speakerId,
                         speakerLabel: ch.speakerLabel,

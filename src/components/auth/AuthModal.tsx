@@ -291,26 +291,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const cardSurface = isBossMode
     ? isLight
-      ? 'border-amber-300 bg-white text-slate-900 '
-      : 'border-amber-500/40 bg-[#090C12] text-slate-100 '
+      ? 'border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)]'
+      : 'border-amber-500/40 bg-[#090C12] text-slate-100'
     : isCoupleMode
       ? isLight
-        ? 'border-slate-200 bg-[#fff5f8] text-[#4a102a] '
-        : 'border-slate-300/32 bg-[#2c0c1d] text-slate-50 '
+        ? 'border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)]'
+        : 'border-slate-300/32 bg-[#2c0c1d] text-slate-50'
       : isLight
-        ? 'border-sky-200 bg-white text-slate-900 '
-        : 'border-sky-300/24 bg-[#071224] text-white ';
+        ? 'border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)]'
+        : 'border-sky-300/24 bg-[#071224] text-white';
 
   const inputBase = isBossMode
     ? isLight
-      ? 'border-amber-300 bg-amber-50/40 text-amber-900 focus:border-amber-500'
+      ? 'border-[var(--hairline-strong)] bg-[#F8F7F3] text-[var(--ink-primary)] focus:border-[var(--ink-primary)]'
       : 'border-amber-500/45 bg-[#06080D] text-amber-200 focus:border-amber-400'
     : isCoupleMode
       ? isLight
-        ? 'border-slate-200 bg-white text-[#4a102a] focus:border-slate-400'
+        ? 'border-[var(--hairline-strong)] bg-[#F8F7F3] text-[var(--ink-primary)] focus:border-[var(--ink-primary)]'
         : 'border-slate-300/30 bg-[#200814] text-slate-50 focus:border-slate-400'
       : isLight
-        ? 'border-sky-200 bg-slate-50 text-slate-900 focus:border-sky-500'
+        ? 'border-[var(--hairline-strong)] bg-[#F8F7F3] text-[var(--ink-primary)] focus:border-[var(--ink-primary)]'
         : 'border-sky-300/24 bg-slate-950/70 text-white focus:border-sky-400';
 
   return (

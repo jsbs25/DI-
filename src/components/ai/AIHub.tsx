@@ -12,6 +12,7 @@ import {
   Copy,
   Cpu,
   Download,
+  Eye,
   FileText,
   Globe,
   Image as ImageIcon,
@@ -19,13 +20,12 @@ import {
   Maximize2,
   Mic,
   MicOff,
+  Palette,
   PanelLeft,
   Pin,
   Plus,
   RotateCcw,
   Search,
-  ShieldCheck,
-  Sparkles,
   Square,
   SquarePen,
   Trash2,
@@ -42,7 +42,7 @@ import {
   stopExpressiveSpeech,
 } from '../../utils/expressiveSpeech.ts';
 import { apiUrl } from '../../apiBase.ts';
-import { ArtifactCanvas, type ArtifactItem } from './ArtifactCanvas.tsx';
+import { ArtifactCanvas, canPreviewArtifact, type ArtifactItem, type ArtifactKind } from './ArtifactCanvas.tsx';
 import { LiveEmbeddedBrowser, type EmbeddedBrowserTab } from './LiveEmbeddedBrowser.tsx';
 import { TokenRefineryDrawer } from './TokenRefineryDrawer.tsx';
 import { AiCoreStudioDrawer } from './AiCoreStudioDrawer.tsx';
@@ -100,12 +100,39 @@ interface GeneratedHubImageItem {
   url: string;
   prompt?: string;
   caption?: string;
-  aspectRatio?: '1:1' | '16:9' | '4:3' | '3:4';
+  aspectRatio?: '1:1' | '16:9' | '4:3' | '3:4' | '9:16';
   engineLabel?: string;
 }
 
-type HubEngineMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing';
+type HubEngineMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing' | 'draw';
 type WebSearchMode = 'auto' | 'always' | 'off';
+type DrawAspectRatio = '1:1' | '16:9' | '4:3' | '3:4' | '9:16';
+type DrawStylePreset = 'natural' | 'sumi' | 'editorial' | 'photography' | 'architecture' | 'poster';
+
+function inferArtifactKindFromLang(codeLang: string, code: string): ArtifactKind {
+  const l = (codeLang || '').trim().toLowerCase();
+  if (l === 'mermaid' || /^(flowchart|graph\s+(?:TD|TB|BT|RL|LR)|sequenceDiagram|classDiagram|stateDiagram|erDiagram|mindmap|pie|gantt)\b/m.test(code)) {
+    return 'mermaid';
+  }
+  if (l === 'jsx' || l === 'tsx' || l === 'react' || ((l === 'js' || l === 'ts' || l === 'javascript' || l === 'typescript') && /<[A-Za-z][^>]*>/.test(code) && /(?:function|const)\s+[A-Z]|export\s+default/.test(code))) {
+    return 'react';
+  }
+  if (l === 'svg' || (/^\s*<svg[\s>]/i.test(code) && code.includes('</svg>'))) {
+    return 'svg';
+  }
+  if (l === 'html' || l === 'htm' || /<(!DOCTYPE|html|head|body|style|canvas|script)/i.test(code)) {
+    return 'html';
+  }
+  if (l === 'md' || l === 'markdown') {
+    return 'markdown';
+  }
+  return 'code';
+}
+
+function getSafeImageExt(url: string): string {
+  const m = String(url || '').match(/\.(png|jpg|jpeg|webp)(?:\?|$)/i);
+  return m ? m[1].toLowerCase() : 'png';
+}
 
 interface HubToolCallTrace {
   id: string;
@@ -269,6 +296,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   // Per-turn UI state
   const [engineMode, setEngineMode] = useState<HubEngineMode>('auto');
   const [webSearchMode, setWebSearchMode] = useState<WebSearchMode>('auto');
+  const [drawAspectRatio, setDrawAspectRatio] = useState<DrawAspectRatio>('1:1');
+  const [drawStylePreset, setDrawStylePreset] = useState<DrawStylePreset>('natural');
   const [expandedThinkIds, setExpandedThinkIds] = useState<Record<string, boolean>>({});
   const [lightboxImage, setLightboxImage] = useState<GeneratedHubImageItem | null>(null);
   const [failedGeneratedImages, setFailedGeneratedImages] = useState<Record<string, boolean>>({});
@@ -444,7 +473,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const handleClearMemories = async () => {
     setMemories([]);
     try {
-      await fetch(apiUrl(`/api/ai/memories?profileKey=${encodeURIComponent(profileKey)}`), {
+      await fetch(apiUrl(`/api/ai/memory?profileKey=${encodeURIComponent(profileKey)}`), {
         method: 'DELETE',
         credentials: 'include',
         headers: { 'x-one-profile-key': profileKey },
@@ -558,10 +587,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   };
 
   const handleSend = useCallback(
-    async (overridePrompt?: string): Promise<string> => {
+    async (
+      overridePrompt?: string,
+      opts?: { modeOverride?: HubEngineMode; replaceLastAssistant?: boolean },
+    ): Promise<string> => {
       const rawText = (overridePrompt ?? promptInput).trim();
       const pendingMedia = overridePrompt ? [] : composerMedia;
       if ((!rawText && pendingMedia.length === 0) || isStreaming) return '';
+      const activeMode = opts?.modeOverride || engineMode;
+      const replaceLastAssistant = Boolean(opts?.replaceLastAssistant);
 
       const userTurnId = `usr_${Date.now().toString(36)}`;
       const assistantTurnId = `ast_${(Date.now() + 1).toString(36)}`;
@@ -594,7 +628,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         steps: [],
       };
 
-      const priorHistory = activeSession.messages.slice(-10).map((m) => ({
+      const baseMessages = replaceLastAssistant
+        ? activeSession.messages.slice(
+            0,
+            activeSession.messages.length > 0 && activeSession.messages[activeSession.messages.length - 1].role === 'assistant'
+              ? activeSession.messages.length - 1
+              : activeSession.messages.length,
+          )
+        : activeSession.messages;
+
+      const priorHistory = baseMessages.slice(-14).map((m) => ({
         role: m.role,
         content: m.content,
       }));
@@ -624,12 +667,25 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       const sessionTitleSeed =
         rawText || pendingMedia[0]?.name || (isZh ? '新对话' : 'New Chat');
 
-      updateActiveSession((sess) => ({
-        ...sess,
-        title: sess.messages.length === 0 ? sessionTitleSeed.slice(0, 28) : sess.title,
-        updatedAt: Date.now(),
-        messages: [...sess.messages, userMsg, placeholderAssistant],
-      }));
+      updateActiveSession((sess) => {
+        const nextMsgs = replaceLastAssistant
+          ? [
+              ...sess.messages.slice(
+                0,
+                sess.messages.length > 0 && sess.messages[sess.messages.length - 1].role === 'assistant'
+                  ? sess.messages.length - 1
+                  : sess.messages.length,
+              ),
+              placeholderAssistant,
+            ]
+          : [...sess.messages, userMsg, placeholderAssistant];
+        return {
+          ...sess,
+          title: sess.messages.length === 0 ? sessionTitleSeed.slice(0, 28) : sess.title,
+          updatedAt: Date.now(),
+          messages: nextMsgs,
+        };
+      });
 
       setIsStreaming(true);
 
@@ -637,6 +693,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       abortRef.current = controller;
 
       let fullContent = '';
+      let autoOpenedLivePreview = false;
+      const liveArtId = `live_${assistantTurnId}`;
 
       try {
         const res = await fetch(apiUrl('/api/ai/hub-stream'), {
@@ -650,10 +708,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           body: JSON.stringify({
             prompt: rawText,
             history: priorHistory,
-            mode: engineMode,
+            mode: activeMode,
             webSearch: webSearchMode,
             lang: isZh ? 'zh' : 'en',
             profileKey,
+            imageAspectRatio: activeMode === 'draw' ? drawAspectRatio : undefined,
+            imageStyle: activeMode === 'draw' ? drawStylePreset : undefined,
             attachmentText: attachmentTextBlocks || undefined,
             mediaAttachments: mediaAttachmentsPayload.length > 0 ? mediaAttachmentsPayload : undefined,
           }),
@@ -797,8 +857,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               ...m,
               artifacts: [...(m.artifacts || []), art],
             }));
-            setArtifacts((prev) => [...prev.filter((x) => x.id !== art.id), art]);
+            setArtifacts((prev) => [...prev.filter((x) => x.id !== art.id && x.id !== liveArtId), art]);
             setActiveArtifactId(art.id);
+            if (canPreviewArtifact(art) && (art.kind === 'html' || art.kind === 'react' || art.kind === 'svg' || art.kind === 'mermaid')) {
+              setRightPane('artifact');
+              setRightOpen(true);
+            }
           } else if (ev.type === 'generated_images' && Array.isArray(ev.images)) {
             receivedImages = true;
             const imgs = ev.images as GeneratedHubImageItem[];
@@ -806,9 +870,45 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               ...m,
               generatedImages: [...(m.generatedImages || []), ...imgs],
             }));
+          } else if (ev.type === 'replace_answer' && typeof ev.text === 'string') {
+            fullContent = ev.text;
+            applyPatch((m) => ({ ...m, content: fullContent }));
           } else if (ev.type === 'delta' && typeof ev.text === 'string') {
             fullContent += ev.text;
             applyPatch((m) => ({ ...m, content: fullContent }));
+            // Progressive real-time code preview: stream HTML/React/SVG/Mermaid straight into ArtifactCanvas!
+            const liveFenceMatches = Array.from(fullContent.matchAll(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)(?:```|$)/g));
+            const lastCodeMatch = liveFenceMatches[liveFenceMatches.length - 1];
+            if (lastCodeMatch) {
+              const langTag = (lastCodeMatch[1] || '').trim().toLowerCase();
+              const codeBody = (lastCodeMatch[2] || '').trim();
+              const kind = inferArtifactKindFromLang(langTag, codeBody);
+              const isLiveVisual = kind === 'html' || kind === 'react' || kind === 'svg' || kind === 'mermaid';
+              if (isLiveVisual && codeBody.length >= 90) {
+                const liveArt: ArtifactItem = {
+                  id: liveArtId,
+                  title:
+                    kind === 'react'
+                      ? isZh ? 'React 实时组件预览' : 'Live React Preview'
+                      : kind === 'mermaid'
+                        ? isZh ? 'Mermaid 实时图表' : 'Live Mermaid Diagram'
+                        : kind === 'svg'
+                          ? isZh ? 'SVG 矢量实时预览' : 'Live SVG Preview'
+                          : isZh ? '网页代码实时预览' : 'Live Code Preview',
+                  kind,
+                  language: langTag || kind,
+                  content: codeBody,
+                  isStreaming: !lastCodeMatch[0].endsWith('```'),
+                };
+                setArtifacts((prev) => [...prev.filter((x) => x.id !== liveArtId), liveArt]);
+                setActiveArtifactId(liveArtId);
+                if (!autoOpenedLivePreview) {
+                  autoOpenedLivePreview = true;
+                  setRightPane('artifact');
+                  setRightOpen(true);
+                }
+              }
+            }
           } else if (ev.type === 'followups' && Array.isArray(ev.items)) {
             applyPatch((m) => ({ ...m, followups: ev.items }));
           } else if (ev.type === 'recalled_memories' && Array.isArray(ev.items)) {
@@ -903,6 +1003,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       profileKey,
       engineMode,
       webSearchMode,
+      drawAspectRatio,
+      drawStylePreset,
       activeSession.messages,
       activeSession.id,
       updateActiveSession,
@@ -1177,6 +1279,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       toggleVoiceChatMute();
     }
   };
+
+  useEffect(() => {
+    const activeClearance = composerOpen || composerMedia.length > 0 ? 156 : 0;
+    atelierInkBus.setState({ bottomClearancePx: activeClearance });
+    return () => {
+      atelierInkBus.setState({ bottomClearancePx: 0 });
+    };
+  }, [composerOpen, composerMedia.length]);
 
   useEffect(() => {
     return () => {
@@ -1655,7 +1765,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 void handleSend();
               }
             }}
-            placeholder={isZh ? '向 ONE AI 提问、写作、编程或分析…' : 'Ask ONE AI anything…'}
+            placeholder={
+              engineMode === 'draw'
+                ? isZh
+                  ? '描述你想绘制的画面（可点左侧 + 上传参考图进行原图编辑）…'
+                  : 'Describe the artwork to generate (attach a reference photo via + to edit)…'
+                : isZh
+                  ? '向 ONE AI 提问、写作、编程（支持实时预览）或 /draw 画图…'
+                  : 'Ask ONE AI to reason, build live preview code, or /draw…'
+            }
             className="max-h-40 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:outline-none"
           />
 
@@ -1710,11 +1828,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label={isZh ? '推理模式' : 'Engine mode'}>
             {(
               [
-                { id: 'auto', zh: '智能', en: 'Auto', icon: Sparkles },
+                { id: 'auto', zh: '智能', en: 'Auto', icon: Cpu },
                 { id: 'fast', zh: '极速', en: 'Fast', icon: Zap },
                 { id: 'think', zh: '深度思考', en: 'Deep Think', icon: Brain },
                 { id: 'research', zh: '深度研究', en: 'Research', icon: Globe },
                 { id: 'build', zh: '代码', en: 'Code', icon: Code2 },
+                { id: 'draw', zh: '画图', en: 'Draw', icon: Palette },
               ] as const
             ).map((opt) => {
               const Icon = opt.icon;
@@ -2163,6 +2282,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 { id: 'think', zh: '深度思考', en: 'Think' },
                 { id: 'research', zh: '深度研究', en: 'Research' },
                 { id: 'build', zh: '代码', en: 'Code' },
+                { id: 'draw', zh: '画图', en: 'Draw' },
               ] as const
             ).map((opt) => {
               const active = engineMode === opt.id;
@@ -2172,7 +2292,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  onClick={() => setEngineMode(opt.id)}
+                  onClick={() => {
+                    setEngineMode(opt.id);
+                    if (opt.id === 'draw') setComposerOpen(true);
+                  }}
                   className={`relative py-0.5 text-[12.5px] whitespace-nowrap transition-colors cursor-pointer ${
                     active
                       ? 'text-[var(--ink-primary)] font-medium'
@@ -2259,6 +2382,73 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           </div>
         </div>
 
+        {/* Atelier Draw Studio Control Strip (visible in Draw mode: ratio + style + reference image hint) */}
+        {engineMode === 'draw' && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hairline)] bg-[#F8F7F3] px-4 sm:px-6 py-2 text-[11.5px]">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="atelier-mono text-[10px] tracking-[0.14em] uppercase text-[var(--ink-archive)]">
+                {isZh ? '画幅' : 'RATIO'}
+              </span>
+              <div className="flex items-center gap-1">
+                {(['1:1', '16:9', '4:3', '3:4', '9:16'] as const).map((ratio) => (
+                  <button
+                    key={ratio}
+                    type="button"
+                    onClick={() => setDrawAspectRatio(ratio)}
+                    className={`atelier-mono px-2 py-0.5 text-[10.5px] border transition-colors cursor-pointer ${
+                      drawAspectRatio === ratio
+                        ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-paper)]'
+                        : 'border-[var(--hairline)] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {ratio}
+                  </button>
+                ))}
+              </div>
+              <span className="hidden sm:inline text-[var(--hairline-strong)]">|</span>
+              <span className="atelier-mono text-[10px] tracking-[0.14em] uppercase text-[var(--ink-archive)]">
+                {isZh ? '风格' : 'STYLE'}
+              </span>
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    { id: 'natural', zh: '自然', en: 'Natural' },
+                    { id: 'sumi', zh: '水墨丹青', en: 'Sumi-e' },
+                    { id: 'editorial', zh: '刊物插画', en: 'Editorial' },
+                    { id: 'photography', zh: '胶片摄影', en: 'Photo' },
+                    { id: 'architecture', zh: '建筑光影', en: 'Arch' },
+                    { id: 'poster', zh: '极简海报', en: 'Poster' },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setDrawStylePreset(st.id)}
+                    className={`px-2 py-0.5 text-[11px] border transition-colors cursor-pointer ${
+                      drawStylePreset === st.id
+                        ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-paper)]'
+                        : 'border-[var(--hairline)] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {isZh ? st.zh : st.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setComposerOpen(true);
+                imageInputRef.current?.click();
+              }}
+              className="inline-flex items-center gap-1.5 text-[11px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
+            >
+              <ImageIcon className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span>{isZh ? '上传参考图（原图编辑）' : 'Attach Reference'}</span>
+            </button>
+          </div>
+        )}
+
         {isStreaming && (() => {
           const lastAssistant = [...activeSession.messages].reverse().find((m) => m.role === 'assistant');
           const failedStep = lastAssistant?.steps?.find((s) => s.status === 'error');
@@ -2291,14 +2481,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             <div className="mt-8 flex w-full max-w-[540px] flex-col divide-y divide-[var(--hairline)] border-t border-b border-[var(--hairline)] text-left">
               {(isZh
                 ? [
-                    '分析一个复杂技术架构并给出权衡方案',
-                    '精讲一段阿拉伯语句法与三母词根',
-                    '审查并优化一段 TypeScript 异步逻辑',
+                    '用 HTML/CSS 写一个极简交互式番茄钟并实时预览',
+                    '/draw 一幅宣纸水墨山水：远山淡墨、孤舟泊岸、留白清远',
+                    '精讲一段阿拉伯语句法与三母词根结构',
                   ]
                 : [
-                    'Compare two system architecture approaches with trade-offs',
-                    'Break down an Arabic sentence with root morphology',
-                    'Review and optimize a TypeScript async pipeline',
+                    'Build a minimalist interactive Pomodoro timer in HTML/CSS with live preview',
+                    '/draw A tranquil Sumi-e ink wash mountain landscape on warm cotton paper',
+                    'Break down an Arabic sentence with triliteral root morphology',
                   ]
               ).map((starter, sIdx) => (
                 <button
@@ -2420,7 +2610,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                             className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] transition-colors cursor-pointer"
                           >
                             <div className="flex min-w-0 items-center gap-2">
-                              <Brain className={`h-3.5 w-3.5 shrink-0 text-[var(--nh-signal)] ${isActiveTurn && !answer ? 'animate-pulse' : ''}`} />
+                              <Brain className="h-3.5 w-3.5 shrink-0 text-[var(--ink-stone)]" />
                               <span className="truncate font-medium text-[var(--nh-ink)]">
                                 {isActiveTurn && !answer
                                   ? combinedThought
@@ -2531,25 +2721,26 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                                 }))
                               )
                             }
-                            onPreviewCode={(code, codeLang) =>
+                            onPreviewCode={(code, codeLang) => {
+                              const resolvedKind = inferArtifactKindFromLang(codeLang, code);
                               openArtifactInDrawer({
                                 id: `inline_code_${Date.now().toString(36)}`,
-                                title: `${codeLang || 'code'} snippet`,
-                                kind: codeLang === 'html' ? 'html' : codeLang === 'svg' ? 'svg' : 'code',
+                                title: `${(codeLang || resolvedKind).toUpperCase()} 实时预览`,
+                                kind: resolvedKind,
                                 language: codeLang || 'text',
                                 content: code,
-                              })
-                            }
+                              });
+                            }}
                           />
                         </div>
                       )}
 
-                      {/* Calm Loading Skeleton While AI Image Is Rendering */}
+                      {/* Calm Atelier Loading Frame While Image Is Rendering */}
                       {isDrawingImage && (
-                        <div className="flex aspect-[4/3] w-full max-w-[460px] flex-col items-center justify-center gap-2.5 rounded-xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#F3F4F6] dark:bg-[#17181C]">
-                          <ImageIcon className="h-6 w-6 text-[#9CA3AF]" />
-                          <span className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-                            {isZh ? '正在绘制…' : 'Rendering…'}
+                        <div className="flex aspect-[4/3] w-full max-w-[460px] flex-col items-center justify-center gap-2.5 border border-[var(--hairline-strong)] bg-[#EAE8E1]/55">
+                          <span className="atelier-vermilion-dot is-active" />
+                          <span className="atelier-serif-zh text-xs text-[var(--ink-stone)]">
+                            {isZh ? '正在绘制高清画面…' : 'Rendering artwork…'}
                           </span>
                         </div>
                       )}
@@ -2559,15 +2750,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                         <div className="flex flex-wrap gap-3 pt-1">
                           {msg.generatedImages.map((img) => {
                             const hasFailed = Boolean(failedGeneratedImages[img.id]);
-                            const safeFileName = `one-ai-${img.id}.png`;
+                            const ext = getSafeImageExt(img.url);
+                            const safeFileName = `one-atelier-${img.id}.${ext}`;
                             return (
                               <figure
                                 key={img.id}
-                                className="group/img relative w-full max-w-[480px] overflow-hidden rounded-xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#17181C]"
+                                className="group/img relative w-full max-w-[480px] overflow-hidden border border-[var(--hairline-strong)] bg-[#F8F7F3]"
                               >
                                 {hasFailed ? (
-                                  <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 px-4 text-center text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-                                    <ImageIcon className="h-6 w-6 text-[#9CA3AF]" />
+                                  <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 px-4 text-center text-xs text-[var(--ink-stone)]">
+                                    <ImageIcon className="h-6 w-6 text-[var(--ink-archive)]" />
                                     <span>{isZh ? '图片加载失败，请重试。' : 'Image unavailable.'}</span>
                                   </div>
                                 ) : (
@@ -2588,7 +2780,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                                         onClick={() => setLightboxImage(img)}
                                         aria-label={isZh ? '放大查看' : 'Zoom image'}
                                         title={isZh ? '放大查看' : 'Zoom image'}
-                                        className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white transition hover:bg-black/80"
+                                        className="flex h-8 w-8 items-center justify-center rounded-full bg-[#141413]/75 text-[#F4F3EE] transition hover:bg-[#141413] cursor-pointer"
                                       >
                                         <Maximize2 className="h-3.5 w-3.5" />
                                       </button>
@@ -2598,10 +2790,29 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                                         onClick={(e) => e.stopPropagation()}
                                         aria-label={isZh ? '下载图片' : 'Download image'}
                                         title={isZh ? '下载图片' : 'Download image'}
-                                        className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white transition hover:bg-black/80"
+                                        className="flex h-8 w-8 items-center justify-center rounded-full bg-[#141413]/75 text-[#F4F3EE] transition hover:bg-[#141413]"
                                       >
                                         <Download className="h-3.5 w-3.5" />
                                       </a>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 border-t border-[var(--hairline)] bg-[var(--bg-paper)] px-3 py-2 text-[11px] text-[var(--ink-stone)]">
+                                      <span className="truncate">{img.caption || img.prompt}</span>
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        {img.aspectRatio && (
+                                          <span className="atelier-mono text-[10px] text-[var(--ink-archive)]">
+                                            {img.aspectRatio}
+                                          </span>
+                                        )}
+                                        {img.prompt && (
+                                          <button
+                                            type="button"
+                                            onClick={() => void handleSend(img.prompt, { modeOverride: 'draw' })}
+                                            className="text-[var(--ink-primary)] hover:text-[var(--accent-vermilion)] cursor-pointer"
+                                          >
+                                            {isZh ? '再画一张' : 'Vary'}
+                                          </button>
+                                        )}
+                                      </div>
                                     </div>
                                   </div>
                                 )}
@@ -2694,38 +2905,18 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                                   const lastUser = [...activeSession.messages]
                                     .reverse()
                                     .find((m) => m.role === 'user');
-                                  if (lastUser) void handleSend(lastUser.content);
+                                  if (lastUser) {
+                                    void handleSend(lastUser.content, { replaceLastAssistant: true });
+                                  }
                                 }}
                                 aria-label={isZh ? '重试' : 'Regenerate'}
-                                title={isZh ? '重试' : 'Regenerate'}
-                                className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6] cursor-pointer"
+                                title={isZh ? '重新生成' : 'Regenerate'}
+                                className="flex h-7 w-7 items-center justify-center hover:text-[var(--ink-primary)] cursor-pointer"
                               >
                                 <RotateCcw className="h-3.5 w-3.5" />
                               </button>
                             )}
                           </div>
-
-                          {msg.qualityReport && !isActiveTurn && (
-                            <div className="flex flex-wrap items-center gap-2 nh-mono text-[10px] text-[var(--nh-ink-subtle)]">
-                              <span className="inline-flex items-center gap-1">
-                                <ShieldCheck className="h-3 w-3 text-emerald-500" />
-                                {isZh ? `质量 ${msg.qualityReport.score}` : `Score ${msg.qualityReport.score}`}
-                                {msg.qualityReport.elevated ? (isZh ? ' · 双核升维' : ' · Elevated') : ''}
-                              </span>
-                              {msg.qualityReport.ttftMs > 0 && (
-                                <span>
-                                  {isZh
-                                    ? `首字 ${(msg.qualityReport.ttftMs / 1000).toFixed(2)}s`
-                                    : `TTFT ${(msg.qualityReport.ttftMs / 1000).toFixed(2)}s`}
-                                </span>
-                              )}
-                              {msg.recalledMemoryCount ? (
-                                <span>
-                                  {isZh ? `记忆 ×${msg.recalledMemoryCount}` : `Mem ×${msg.recalledMemoryCount}`}
-                                </span>
-                              ) : null}
-                            </div>
-                          )}
                         </div>
                       )}
 
@@ -2753,9 +2944,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           </>
         )}
 
-        {/* On-Demand Full Attachment & Multi-Line Composer (hidden by default so the Ink Fish owns the lower paper water) */}
+        {/* On-Demand Full Attachment & Multi-Line Composer (layered cleanly above ambient ink canvas) */}
         {(composerOpen || composerMedia.length > 0) && (
-          <div className="relative z-30 shrink-0 border-t border-[var(--hairline)] bg-[var(--bg-paper)] px-4 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
+          <div className="relative z-[45] shrink-0 border-t border-[var(--hairline)] bg-[var(--bg-paper)] px-4 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
             {composerElement}
           </div>
         )}
@@ -2908,7 +3099,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             <div className="flex w-full items-center justify-end gap-2">
               <a
                 href={lightboxImage.url.startsWith("/api/") ? apiUrl(lightboxImage.url) : lightboxImage.url}
-                download={`one-ai-${lightboxImage.id}.png`}
+                download={`one-atelier-${lightboxImage.id}.${getSafeImageExt(lightboxImage.url)}`}
                 className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-medium text-white transition hover:bg-white/25"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -3081,15 +3272,21 @@ function EditorialResponseRenderer({
   const [copiedBlockIdx, setCopiedBlockIdx] = useState<number | null>(null);
 
   const segments = useMemo(() => {
-    const parts: Array<{ type: 'text' | 'code'; content: string; lang?: string }> = [];
-    const fenceRe = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+    const parts: Array<{ type: 'text' | 'code'; content: string; lang?: string; unclosed?: boolean }> = [];
+    // Streaming-safe fence parser: handles both closed ```lang\n...\n``` AND in-progress unclosed fences
+    const fenceRe = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)(```|$)/g;
     let lastIdx = 0;
     let match: RegExpExecArray | null;
     while ((match = fenceRe.exec(content)) !== null) {
       if (match.index > lastIdx) {
         parts.push({ type: 'text', content: content.slice(lastIdx, match.index) });
       }
-      parts.push({ type: 'code', lang: match[1] || 'text', content: match[2] });
+      parts.push({
+        type: 'code',
+        lang: match[1] || 'text',
+        content: match[2],
+        unclosed: match[3] !== '```',
+      });
       lastIdx = fenceRe.lastIndex;
     }
     if (lastIdx < content.length) {
@@ -3339,17 +3536,21 @@ function EditorialResponseRenderer({
         seg.type === 'code' ? (
           <div
             key={sIdx}
-            className="overflow-hidden rounded-xl border border-[var(--nh-border-strong)] bg-[#14171F]"
+            className="overflow-hidden border border-[var(--hairline-strong)] bg-[#161615]"
           >
-            <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-2 nh-mono text-[11px] text-slate-300">
-              <span>{seg.lang || 'code'}</span>
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-2 atelier-mono text-[10.5px] text-[#9B988F]">
+              <span className="inline-flex items-center gap-2 uppercase tracking-[0.12em]">
+                {seg.unclosed && <span className="atelier-vermilion-dot is-active" />}
+                <span>{seg.lang || 'code'}</span>
+              </span>
+              <div className="flex items-center gap-3.5">
                 <button
                   type="button"
                   onClick={() => onPreviewCode(seg.content, seg.lang || 'text')}
-                  className="text-[#40A9FF] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[#F4F3EE] hover:text-[#EAE8E1] underline underline-offset-4 decoration-white/35 cursor-pointer"
                 >
-                  画布预览
+                  <Eye className="h-3 w-3" />
+                  <span>实时预览</span>
                 </button>
                 <button
                   type="button"
@@ -3358,13 +3559,13 @@ function EditorialResponseRenderer({
                     setCopiedBlockIdx(sIdx);
                     setTimeout(() => setCopiedBlockIdx((cur) => (cur === sIdx ? null : cur)), 1500);
                   }}
-                  className="hover:text-white cursor-pointer"
+                  className="hover:text-[#F4F3EE] cursor-pointer"
                 >
                   {copiedBlockIdx === sIdx ? '已复制' : '复制'}
                 </button>
               </div>
             </div>
-            <pre className="overflow-x-auto p-4 font-mono text-xs leading-6 text-[#F8FAFC]">
+            <pre className="overflow-x-auto p-4 font-mono text-[12.5px] leading-[1.68] text-[#ECEAE3]">
               <code>{seg.content}</code>
             </pre>
           </div>

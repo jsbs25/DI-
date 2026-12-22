@@ -730,7 +730,7 @@ export default function App() {
   }, []);
 
   const isViewportWorkspace = ['chat', 'aihub', 'interpreter'].includes(currentTab);
-  const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'library', 'arabic-learning', 'interpreter', 'settings', 'profile', 'call'].includes(currentTab);
+  const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'library', 'arabic-learning', 'interpreter', 'one-search', 'one-search-results', 'one-web', 'settings', 'profile', 'call'].includes(currentTab);
   useEffect(() => { if (currentTab !== 'globe') setImmersive(false); }, [currentTab]);
 
   // AI中心/通讯中心工作区：锁文档滚动，防止 iOS 键盘弹起时窗口自动滚动把界面滚出可视区（界面消失只剩背景+键盘）
@@ -1219,17 +1219,19 @@ export default function App() {
   const showDesktopSidebar = !isBossSession && !immersive && !libraryReaderActive;
 
   useEffect(() => {
-    const nextDockMode = currentTab === 'aihub'
-      ? 'ai'
-      : currentTab === 'interpreter'
-        ? 'translate'
-        : 'ambient';
+    const nextDockMode = currentTab === 'globe'
+      ? 'home'
+      : currentTab === 'aihub'
+        ? 'ai'
+        : currentTab === 'interpreter'
+          ? 'translate'
+          : 'ambient';
     const nextSidebarOffset = showDesktopSidebar ? (showGlobeTools ? 228 : 72) : 0;
     atelierInkBus.setState({
       suspended: Boolean(libraryReaderActive || isBossSession),
       dockMode: nextDockMode,
       sidebarOffsetPx: nextSidebarOffset,
-      ...(nextDockMode === 'ambient' ? { awake: false, kbOpen: false, isLive: false, whisperText: '' } : {}),
+      ...(nextDockMode === 'ambient' || nextDockMode === 'home' ? { awake: false, kbOpen: false, isLive: false, whisperText: '' } : {}),
     });
   }, [currentTab, libraryReaderActive, isBossSession, showDesktopSidebar, showGlobeTools]);
 
@@ -1689,6 +1691,8 @@ export default function App() {
       )}
       {/* Interactions 36 · 08 Toast 轻提示宿主（主界面） */}
       <OneToastHost />
+      <SwUpdatePrompt lang={lang} />
+      <IosInstallGuide lang={lang} />
 
       {currentTab !== 'interpreter' && <OfflineIndicator lang={lang} />}
       </div>

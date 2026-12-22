@@ -33,6 +33,7 @@ import type {
 } from '../../types/index.ts';
 import type { UnifiedSearchResultItem } from '../../core/unifiedCore.ts';
 import { apiUrl } from '../../apiBase.ts';
+import { atelierInkBus } from '../atelier/atelierInkBus.ts';
 
 const HOME_PROVERBS: { ar: string; zh: string; en: string }[] = [
   { ar: 'الْحِكْمَةُ تَنْبُعُ مِنْ تَأَمُّلِ الْكَلِمَاتِ', zh: '智慧源于对文字的深思。', en: 'Wisdom flows from the contemplation of words.' },
@@ -363,6 +364,15 @@ export const OneHome: React.FC<Props> = ({
     [onSelectTab],
   );
 
+  // Wire Home swimming Sumi-e ink fish morphed dock callbacks
+  useEffect(() => {
+    return atelierInkBus.registerCallbacks({
+      onHomeQuickAsk: (text) => dispatchPromptToAi(text),
+      onHomeOpenAi: () => onSelectTab('aihub'),
+      onHomeOpenTranslate: () => onSelectTab('interpreter'),
+    });
+  }, [dispatchPromptToAi, onSelectTab]);
+
   const handleCommandSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     dispatchPromptToAi(commandInput);
@@ -394,7 +404,7 @@ export const OneHome: React.FC<Props> = ({
         id: 'aihub',
         num: '01',
         label: isAr ? 'الذكاء' : isEn ? 'AI Center' : 'AI 中心',
-        subtitle: isEn ? 'Chat, voice & tools' : '智能问答与语音对话',
+        subtitle: isEn ? 'Reasoning, live code & drawing' : '对话、实时代码预览与画图',
         icon: Cpu,
         onClick: () => onSelectTab('aihub'),
       },
@@ -472,8 +482,9 @@ export const OneHome: React.FC<Props> = ({
           aria-label={isEn ? 'Current Time and Weather' : '当前时间与天气'}
           className="flex flex-col items-center text-center select-none"
         >
-          <div className="atelier-mono text-[10px] tracking-[0.24em] uppercase text-[var(--ink-archive)] mb-3">
-            ONE · ATELIER DESK
+          <div className="atelier-mono text-[10px] tracking-[0.26em] uppercase text-[var(--ink-archive)] mb-3 flex items-center gap-2">
+            <span className="h-[3.5px] w-[3.5px] rounded-full bg-[var(--accent-vermilion)] opacity-85" aria-hidden="true" />
+            <span>ONE · 独一</span>
           </div>
 
           <div className="flex items-baseline justify-center gap-2">
@@ -628,10 +639,10 @@ export const OneHome: React.FC<Props> = ({
                   key={app.id}
                   type="button"
                   onClick={app.onClick}
-                  className="group relative flex flex-col justify-between gap-3 border-r border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.72)] hover:bg-[#141413]/[0.03] px-4 py-4 text-left transition-colors cursor-pointer focus-visible:outline-none"
+                  className="group relative flex flex-col justify-between gap-3 border-r border-b border-[var(--hairline)] bg-[rgba(248,247,243,0.74)] hover:bg-[#141413]/[0.035] px-4 py-4 text-left transition-all duration-200 cursor-pointer focus-visible:outline-none"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="atelier-mono text-[10px] tracking-[0.12em] text-[var(--ink-archive)] group-hover:text-[var(--ink-primary)] transition-colors">
+                    <span className="atelier-mono text-[10px] tracking-[0.12em] text-[var(--ink-archive)] group-hover:text-[var(--accent-vermilion)] transition-colors">
                       {app.num}
                     </span>
                     <div className="flex items-center gap-2">

@@ -39,6 +39,8 @@ import {
   Sun,
   Volume2,
   VolumeX,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type { Language } from '../../../types/index.ts';
@@ -46,6 +48,25 @@ import type { AudioControlState, InterpreterSegment, LivePartialState } from '..
 import { InterpreterAudioEngine } from '../../../services/interpreter/audioEngine.ts';
 import { advanceLocalAgreement } from '../../../services/interpreter/localAgreement.ts';
 import { stitchSegmentsIntoParagraphs } from '../../../services/interpreter/semanticStitcher.ts';
+import {
+  analyzeAdaptiveLanguage,
+  buildAdaptiveContextHint,
+  formatDialectLabelZh,
+  formatDomainLabelZh,
+  normalizeBaseLang,
+  resolveAdaptiveTurnDirection,
+  type ArabicDialectProfile,
+  type DetectedDomain,
+} from '../../../services/interpreter/adaptiveLanguageEngine.ts';
+import { RealtimeTtsQueue } from '../../../services/interpreter/realtimeTtsQueue.ts';
+import {
+  classifyConnectionHealth,
+  clearLocalSessionSnapshot,
+  loadLocalSessionSnapshot,
+  saveLocalSessionSnapshot,
+  translateOfflineLocal,
+  type ConnectionHealthTier,
+} from '../../../services/interpreter/offlineReliabilityEngine.ts';
 import { oneToast } from '../../ui/interactions.tsx';
 import { createKnowledgeLink, oneCoreBus, recordPerfMetric } from '../../../core/unifiedCore.ts';
 import {
@@ -117,14 +138,22 @@ const EMPTY_COGNITIVE: LiveCognitiveState = {
   cleanedMap: {},
 };
 
-function toBcp47Lang(code: string, arabicDialect: 'msa' | 'jordanian' | 'levantine'): string {
+function toBcp47Lang(code: string, arabicDialect: ArabicDialectProfile): string {
   switch (code) {
     case 'zh':
       return 'zh-CN';
     case 'en':
       return 'en-US';
     case 'ar':
-      return arabicDialect === 'jordanian' ? 'ar-JO' : arabicDialect === 'levantine' ? 'ar-LB' : 'ar-SA';
+      return arabicDialect === 'jordanian'
+        ? 'ar-JO'
+        : arabicDialect === 'levantine'
+          ? 'ar-LB'
+          : arabicDialect === 'egyptian'
+            ? 'ar-EG'
+            : arabicDialect === 'gulf'
+              ? 'ar-AE'
+              : 'ar-SA';
     case 'ja':
       return 'ja-JP';
     case 'ko':
@@ -182,20 +211,58 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const [inspectedParaId, setInspectedParaId] = useState<string | null>(null);
   const analyzedUliSignatureRef = useRef<Map<string, string>>(new Map());
 
-  // Language State
+  // Language & Adaptive Understanding State
   const [sourceLang, setSourceLang] = useState<string>('auto');
   const [targetLang, setTargetLang] = useState<string>('zh');
+  const [bidirectionalEnabled, setBidirectionalEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('one_interpreter_bidirectional_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [detectedPartnerLang, setDetectedPartnerLang] = useState<string>('en');
+  const [detectedDomain, setDetectedDomain] = useState<DetectedDomain>('general');
+  const [detectedCodeSwitched, setDetectedCodeSwitched] = useState<boolean>(false);
   const [showSource, setShowSource] = useState<boolean>(true);
   const latestParaElRef = useRef<HTMLElement | null>(null);
 
-  // Audio & Dialect Settings
+  // Audio, Real-Time Speech Synthesis & Headphone Mode Settings
   const [autoSpeak, setAutoSpeak] = useState<boolean>(true);
-  const [earbudMode, setEarbudMode] = useState<boolean>(false);
-  const [arabicDialect, setArabicDialect] = useState<'msa' | 'jordanian' | 'levantine'>('jordanian');
+  const [earbudMode, setEarbudMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('one_interpreter_earbud_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [earbudStereoSplit, setEarbudStereoSplit] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('one_interpreter_earbud_split_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [detectedOutputMode, setDetectedOutputMode] = useState<'speaker' | 'headphones'>('speaker');
+  const [outputDevices, setOutputDevices] = useState<Array<{ deviceId: string; label: string; isHeadphones: boolean }>>([]);
+  const [selectedOutputDeviceId, setSelectedOutputDeviceId] = useState<string>('');
+  const [arabicDialect, setArabicDialect] = useState<ArabicDialectProfile>('jordanian');
   const [firstPartialMs, setFirstPartialMs] = useState<number | null>(null);
   const [playbackRate, setPlaybackRate] = useState<number>(1.08);
   const [tone, setTone] = useState<'natural' | 'formal' | 'casual'>('natural');
   const [noisyRoomMode, setNoisyRoomMode] = useState<boolean>(true);
+
+  // High Reliability & Offline Capability State
+  const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  );
+  const [forceOffline, setForceOffline] = useState<boolean>(false);
+  const [wsRttMs, setWsRttMs] = useState<number | null>(null);
+  const [isFallbackRoute, setIsFallbackRoute] = useState<boolean>(false);
+  const [pendingSyncIds, setPendingSyncIds] = useState<string[]>([]);
+  const [recoveredLocalCount, setRecoveredLocalCount] = useState<number>(0);
+  const effectiveOffline = forceOffline || !browserOnline;
 
   // Live Streaming Session State
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -241,6 +308,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
 
   // Refs for stable background orchestration
   const engineRef = useRef<InterpreterAudioEngine | null>(null);
+  const ttsQueueRef = useRef<RealtimeTtsQueue | null>(null);
+  const lastStreamAudioAtRef = useRef<{ A: number; B: number }>({ A: 0, B: 0 });
   const speechFallbackRef = useRef<any>(null);
   const speechFallbackActiveRef = useRef<boolean>(false);
   const isPausedRef = useRef<boolean>(false);
@@ -251,6 +320,10 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const latestParamsRef = useRef({
     sourceLang,
     targetLang,
+    bidirectionalEnabled,
+    detectedPartnerLang,
+    detectedDomain,
+    detectedCodeSwitched,
     arabicDialect,
     coreMode,
     classroomSubMode,
@@ -260,12 +333,20 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     rollingSummary: cognitive.rollingSummary,
     glossary,
     autoSpeak,
+    earbudMode,
+    earbudStereoSplit,
+    selectedOutputDeviceId,
     playbackRate,
+    effectiveOffline,
   });
 
   latestParamsRef.current = {
     sourceLang,
     targetLang,
+    bidirectionalEnabled,
+    detectedPartnerLang,
+    detectedDomain,
+    detectedCodeSwitched,
     arabicDialect,
     coreMode,
     classroomSubMode,
@@ -275,12 +356,266 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     rollingSummary: cognitive.rollingSummary,
     glossary,
     autoSpeak,
+    earbudMode,
+    earbudStereoSplit,
+    selectedOutputDeviceId,
     playbackRate,
+    effectiveOffline,
   };
   isPausedRef.current = isPaused;
   elapsedSecRef.current = elapsedSec;
 
   const isRecording = engineStatus === 'live' || engineStatus === 'connecting' || engineStatus === 'reconnecting';
+  const effectivePartnerLang = useMemo(() => {
+    const srcBase = normalizeBaseLang(sourceLang);
+    const tgtBase = normalizeBaseLang(targetLang);
+    if (srcBase !== 'auto' && srcBase !== tgtBase) return srcBase;
+    const detectedBase = normalizeBaseLang(detectedPartnerLang);
+    if (detectedBase !== 'auto' && detectedBase !== tgtBase) return detectedBase;
+    return tgtBase === 'zh' ? 'en' : 'zh';
+  }, [sourceLang, targetLang, detectedPartnerLang]);
+
+  const connectionTier: ConnectionHealthTier = useMemo(
+    () =>
+      classifyConnectionHealth({
+        browserOnline,
+        forceOffline,
+        engineStatus,
+        isFallback: isFallbackRoute,
+      }),
+    [browserOnline, forceOffline, engineStatus, isFallbackRoute],
+  );
+
+  // Persist user preferences for bidirectional & headphone modes
+  useEffect(() => {
+    try {
+      localStorage.setItem('one_interpreter_bidirectional_v1', String(bidirectionalEnabled));
+      localStorage.setItem('one_interpreter_earbud_v1', String(earbudMode));
+      localStorage.setItem('one_interpreter_earbud_split_v1', String(earbudStereoSplit));
+    } catch {}
+  }, [bidirectionalEnabled, earbudMode, earbudStereoSplit]);
+
+  // Monitor online/offline transitions and enumerate audio output devices (headphones/Bluetooth)
+  useEffect(() => {
+    const refreshDevices = async () => {
+      const { outputs } = await InterpreterAudioEngine.listAudioDevices();
+      setOutputDevices(outputs);
+      if (outputs.some((o) => o.isHeadphones)) {
+        setDetectedOutputMode('headphones');
+      }
+    };
+    void refreshDevices();
+
+    const onOnline = () => {
+      setBrowserOnline(true);
+      oneToast('网络已恢复，正在同步本地记录并切回旗舰同传通道');
+    };
+    const onOffline = () => {
+      setBrowserOnline(false);
+      oneToast('已进入离线本地同传模式，字幕与语音继续运行并本地防丢保存');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    if (navigator.mediaDevices?.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
+    }
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      if (navigator.mediaDevices?.removeEventListener) {
+        navigator.mediaDevices.removeEventListener('devicechange', refreshDevices);
+      }
+    };
+  }, []);
+
+  // Initialize Real-Time TTS Queue (Neural online + OS offline fallback)
+  useEffect(() => {
+    const queue = new RealtimeTtsQueue({
+      fetchNeuralTts: async (text, language) => {
+        const res = await sovereignInterpreterFetch<{
+          ok: boolean;
+          base64Audio?: string;
+          audioData?: string;
+          audioBase64?: string;
+          mimeType?: string;
+        }>('/api/interpreter/tts', {
+          method: 'POST',
+          body: JSON.stringify({ text, targetLanguage: language }),
+        });
+        const audioBase64 = res?.base64Audio || res?.audioBase64 || res?.audioData;
+        if (res?.ok && audioBase64) {
+          return { audioBase64, mimeType: res.mimeType || 'audio/wav' };
+        }
+        return null;
+      },
+      playNeuralViaEngine: async (audioBase64, mimeType, segmentId, channel) => {
+        if (engineRef.current) {
+          await engineRef.current.playEncodedAudioBase64(audioBase64, mimeType, segmentId, channel);
+          return;
+        }
+        const audio = new Audio(`data:${mimeType};base64,${audioBase64}`);
+        audio.playbackRate = latestParamsRef.current.playbackRate;
+        const devId = latestParamsRef.current.selectedOutputDeviceId;
+        if (devId && typeof (audio as any).setSinkId === 'function') {
+          void (audio as any).setSinkId(devId).catch(() => {});
+        }
+        await new Promise<void>((resolve) => {
+          audio.onended = () => resolve();
+          audio.onerror = () => resolve();
+          audio.play().catch(() => resolve());
+        });
+      },
+    });
+    ttsQueueRef.current = queue;
+    return () => {
+      queue.dispose();
+      if (ttsQueueRef.current === queue) ttsQueueRef.current = null;
+    };
+  }, []);
+
+  // Zero-Loss Local Session Recovery on mount (IndexedDB + localStorage)
+  useEffect(() => {
+    let active = true;
+    void loadLocalSessionSnapshot().then((snap) => {
+      if (!active || !snap || !snap.segments.length) return;
+      if (Date.now() - snap.updatedAt > 12 * 60 * 60 * 1000) return;
+      setSegments((cur) => {
+        if (cur.length > 0) return cur;
+        setRecoveredLocalCount(snap.segments.length);
+        if (!snap.isLocalOnly && snap.sessionId) setSessionId(snap.sessionId);
+        const unsynced = snap.segments.filter((s) => s.synced === false).map((s) => s.id);
+        if (unsynced.length > 0) setPendingSyncIds(unsynced);
+        return snap.segments.map((s) => ({
+          id: s.id,
+          direction: s.direction,
+          speakerId: s.speakerId,
+          speakerLabel: s.speakerLabel,
+          speakerRole: (s.speakerRole as SpeakerRoleKey) || (s.direction === 'B' ? 'remote' : 'self'),
+          sourceLanguage: s.sourceLanguage,
+          targetLanguage: s.targetLanguage,
+          sourceText: s.sourceText,
+          translatedText: s.translatedText,
+          startMs: s.startMs,
+          endMs: s.endMs,
+          status: 'finalized',
+          provider: s.provider,
+        }));
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Zero-Loss Auto-Save to IndexedDB + localStorage after every finalized segment
+  useEffect(() => {
+    if (segments.length === 0) return;
+    const pendingSet = new Set(pendingSyncIds);
+    void saveLocalSessionSnapshot({
+      sessionId: sessionId || `offline_${Date.now().toString(36)}`,
+      isLocalOnly: !sessionId || sessionId.startsWith('offline_'),
+      title: topicHint.trim() || '实时同传',
+      coreMode,
+      sourceLang,
+      targetLang,
+      updatedAt: Date.now(),
+      segments: segments.map((s) => ({
+        id: s.id,
+        direction: s.direction,
+        speakerId: s.speakerId,
+        speakerLabel: s.speakerLabel,
+        speakerRole: s.speakerRole,
+        sourceLanguage: s.sourceLanguage,
+        targetLanguage: s.targetLanguage,
+        sourceText: s.sourceText,
+        translatedText: s.translatedText,
+        startMs: s.startMs,
+        endMs: s.endMs,
+        provider: s.provider,
+        synced: !pendingSet.has(s.id),
+      })),
+    });
+  }, [segments, sessionId, topicHint, coreMode, sourceLang, targetLang, pendingSyncIds]);
+
+  // Automatic Background Cloud Sync when connectivity recovers
+  useEffect(() => {
+    if (effectiveOffline || pendingSyncIds.length === 0 || segments.length === 0) return;
+    let cancelled = false;
+    const syncNow = async () => {
+      try {
+        let targetSid = sessionId && !sessionId.startsWith('offline_') ? sessionId : null;
+        if (!targetSid) {
+          const res = await sovereignInterpreterFetch<{ session: { id: string } }>('/api/interpreter/sessions', {
+            method: 'POST',
+            body: JSON.stringify({
+              title: topicHint.trim() || `离线恢复同传 · ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`,
+              mode: coreMode === 'classroom' ? classroomSubMode : 'face_to_face',
+              myLanguage: targetLang,
+              otherLanguage: effectivePartnerLang,
+              sourceLanguage: sourceLang,
+              targetLanguage: targetLang,
+              bidirectional: coreMode === 'realtime' && bidirectionalEnabled,
+              recordingConsentConfirmed: true,
+            }),
+          });
+          targetSid = res?.session?.id || null;
+          if (targetSid && !cancelled) setSessionId(targetSid);
+        }
+        if (!targetSid || cancelled) return;
+
+        const syncedOk: string[] = [];
+        for (const segId of pendingSyncIds) {
+          if (cancelled) break;
+          const seg = segments.find((s) => s.id === segId);
+          if (!seg) {
+            syncedOk.push(segId);
+            continue;
+          }
+          try {
+            await sovereignInterpreterFetch(`/api/interpreter/sessions/${encodeURIComponent(targetSid)}/segments`, {
+              method: 'POST',
+              body: JSON.stringify({
+                id: seg.id,
+                direction: seg.direction,
+                speakerId: seg.speakerId,
+                speakerLabel: seg.speakerLabel,
+                sourceLanguage: seg.sourceLanguage,
+                targetLanguage: seg.targetLanguage,
+                sourceText: seg.sourceText,
+                translatedText: seg.translatedText,
+                startMs: seg.startMs,
+                endMs: seg.endMs,
+                provider: seg.provider || '离线同步',
+              }),
+            });
+            syncedOk.push(segId);
+          } catch {
+            break;
+          }
+        }
+        if (!cancelled && syncedOk.length > 0) {
+          const okSet = new Set(syncedOk);
+          setPendingSyncIds((prev) => prev.filter((id) => !okSet.has(id)));
+        }
+      } catch {}
+    };
+    void syncNow();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    effectiveOffline,
+    pendingSyncIds,
+    segments,
+    sessionId,
+    topicHint,
+    coreMode,
+    classroomSubMode,
+    targetLang,
+    effectivePartnerLang,
+    sourceLang,
+    bidirectionalEnabled,
+  ]);
 
   // Auto-switch to Arabic-optimized Top/Bottom Dual-Track when Arabic/RTL is chosen
   useEffect(() => {
@@ -651,27 +986,40 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     originalVolume: 0,
     autoPlay: autoSpeak,
     muted: !autoSpeak,
-    outputDeviceId: '',
+    outputDeviceId: selectedOutputDeviceId,
     inputDeviceId: '',
     playbackRate,
     noisyRoomMode,
-    bargeInEnabled: true,
-  }), [autoSpeak, playbackRate, noisyRoomMode]);
+    // Headphone mode enables true full-duplex barge-in; speaker mode uses anti-echo protection
+    bargeInEnabled: earbudMode || detectedOutputMode === 'headphones',
+    earbudMode,
+    earbudStereoSplit,
+    voiceDucking: true,
+  }), [autoSpeak, playbackRate, noisyRoomMode, earbudMode, earbudStereoSplit, detectedOutputMode, selectedOutputDeviceId]);
 
   useEffect(() => {
     engineRef.current?.updateAudioControls(buildAudioControls());
-  }, [buildAudioControls]);
+    if (!autoSpeak) {
+      ttsQueueRef.current?.cancelAll();
+    }
+  }, [buildAudioControls, autoSpeak]);
 
   useEffect(() => {
     engineRef.current?.updateTranslationPreferences({
       tone,
       glossary: glossary.slice(0, 24).map((g) => ({ source: g.source, target: g.target })),
-      contextSummary: [topicHint, cognitive.rollingSummary].filter(Boolean).join(' | ').slice(0, 800),
+      contextSummary: buildAdaptiveContextHint({
+        arabicDialect,
+        detectedDomain,
+        isCodeSwitched: detectedCodeSwitched,
+        topicHint,
+        rollingSummary: cognitive.rollingSummary,
+      }),
     });
-  }, [tone, glossary, topicHint, cognitive.rollingSummary]);
+  }, [tone, glossary, topicHint, cognitive.rollingSummary, arabicDialect, detectedDomain, detectedCodeSwitched]);
 
   const prevChannelKeyRef = useRef<string>('');
-  // Live-sync language pair & active speaker role changes into the active WS session
+  // Live-sync language pair, bidirectional partner lock & active speaker role changes into the active WS session
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine || !isRecording) {
@@ -679,7 +1027,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
       return;
     }
     const role: SpeakerRoleKey = coreMode === 'classroom' ? activeSpeakerRole : 'self';
-    const nextKey = `${coreMode}:${sourceLang}:${targetLang}:${role}`;
+    const isBidi = coreMode === 'realtime' && bidirectionalEnabled;
+    const nextKey = `${coreMode}:${sourceLang}:${targetLang}:${effectivePartnerLang}:${isBidi}:${role}`;
     if (!prevChannelKeyRef.current) {
       prevChannelKeyRef.current = nextKey;
       return;
@@ -697,22 +1046,22 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               ? '参会发言'
               : role === 'remote'
                 ? '对方'
-                : '主讲人';
+                : '对方';
     engine.updateChannelConfig('A', {
       sourceLanguage: sourceLang,
       targetLanguage: targetLang,
       speakerId: 'spk_a',
-      speakerLabel: roleLabel,
+      speakerLabel: coreMode === 'realtime' && isBidi ? '对方' : roleLabel,
     });
-    if (coreMode === 'realtime' && sourceLang !== 'auto') {
+    if (isBidi) {
       engine.updateChannelConfig('B', {
         sourceLanguage: targetLang,
-        targetLanguage: sourceLang,
+        targetLanguage: effectivePartnerLang,
         speakerId: 'spk_b',
-        speakerLabel: '对方',
+        speakerLabel: '我方',
       });
     }
-  }, [sourceLang, targetLang, coreMode, activeSpeakerRole, isRecording]);
+  }, [sourceLang, targetLang, effectivePartnerLang, bidirectionalEnabled, coreMode, activeSpeakerRole, isRecording]);
 
   const roleToLabel = useCallback((role: SpeakerRoleKey): string => {
     switch (role) {
@@ -749,34 +1098,26 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     async (para: StitchedParagraph) => {
       const text = (para.translatedText || para.sourceText).trim();
       if (!text) return;
-      try {
-        const res = await sovereignInterpreterFetch<{
-          ok: boolean;
-          base64Audio?: string;
-          audioBase64?: string;
-          mimeType?: string;
-        }>(
-          '/api/interpreter/tts',
+      if (ttsQueueRef.current) {
+        ttsQueueRef.current.enqueue(
           {
-            method: 'POST',
-            body: JSON.stringify({ text, targetLanguage: para.targetLanguage || targetLang }),
+            segmentId: `replay_${para.id}_${Date.now()}`,
+            text,
+            language: para.targetLanguage || targetLang,
+            channel: para.direction === 'B' ? 'B' : 'A',
+            rate: playbackRate,
+            volume: 1,
+            preferOffline: effectiveOffline,
+            earbudStereoSplit,
+            outputDeviceId: selectedOutputDeviceId,
           },
+          true,
         );
-        const audioData = res?.base64Audio || res?.audioBase64;
-        if (res?.ok && audioData && engineRef.current) {
-          await engineRef.current.playEncodedAudioBase64(audioData, res.mimeType || 'audio/wav');
-          return;
-        }
-        if (res?.ok && audioData) {
-          const audio = new Audio(`data:${res.mimeType || 'audio/wav'};base64,${audioData}`);
-          audio.playbackRate = playbackRate;
-          await audio.play();
-          return;
-        }
-      } catch {}
+        return;
+      }
       speakBrowserFallback(text, para.targetLanguage || targetLang);
     },
-    [targetLang, playbackRate, speakBrowserFallback],
+    [targetLang, playbackRate, effectiveOffline, earbudStereoSplit, selectedOutputDeviceId, speakBrowserFallback],
   );
 
   const resolveBackendSessionMode = useCallback(() => {
@@ -786,6 +1127,11 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
 
   const ensureSessionCreated = useCallback(async (): Promise<string> => {
     if (sessionId) return sessionId;
+    if (effectiveOffline) {
+      const localId = `offline_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      setSessionId(localId);
+      return localId;
+    }
     const backendMode = resolveBackendSessionMode();
     const defaultTitle =
       topicHint.trim() ||
@@ -795,23 +1141,40 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           : `会议纪要 · ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
         : `实时同传 · ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`);
 
-    const res = await sovereignInterpreterFetch<{ session: { id: string } }>('/api/interpreter/sessions', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: defaultTitle,
-        mode: backendMode,
-        myLanguage: targetLang,
-        otherLanguage: sourceLang === 'auto' ? 'en' : sourceLang,
-        sourceLanguage: sourceLang,
-        targetLanguage: targetLang,
-        bidirectional: coreMode === 'realtime' && sourceLang !== 'auto',
-        recordingConsentConfirmed: true,
-      }),
-    });
-    const newId = res.session.id;
-    setSessionId(newId);
-    return newId;
-  }, [sessionId, resolveBackendSessionMode, topicHint, coreMode, classroomSubMode, targetLang, sourceLang]);
+    try {
+      const res = await sovereignInterpreterFetch<{ session: { id: string } }>('/api/interpreter/sessions', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: defaultTitle,
+          mode: backendMode,
+          myLanguage: targetLang,
+          otherLanguage: effectivePartnerLang,
+          sourceLanguage: sourceLang,
+          targetLanguage: targetLang,
+          bidirectional: coreMode === 'realtime' && bidirectionalEnabled,
+          recordingConsentConfirmed: true,
+        }),
+      });
+      const newId = res.session.id;
+      setSessionId(newId);
+      return newId;
+    } catch {
+      const localId = `offline_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      setSessionId(localId);
+      return localId;
+    }
+  }, [
+    sessionId,
+    effectiveOffline,
+    resolveBackendSessionMode,
+    topicHint,
+    coreMode,
+    classroomSubMode,
+    targetLang,
+    effectivePartnerLang,
+    sourceLang,
+    bidirectionalEnabled,
+  ]);
 
   const stopSpeechFallback = useCallback(() => {
     speechFallbackActiveRef.current = false;
@@ -834,23 +1197,171 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
       const p = latestParamsRef.current;
       const segId = `seg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       const startedAt = Date.now();
-      const role: SpeakerRoleKey = p.coreMode === 'classroom' ? p.activeSpeakerRole : 'self';
       const nowMs = elapsedSecRef.current * 1000;
+
+      // Adaptive Language Understanding + Bidirectional Turn Routing
+      const route = resolveAdaptiveTurnDirection({
+        text: cleaned,
+        configuredSourceLang: p.sourceLang,
+        myLang: p.targetLang,
+        lastDetectedPartnerLang: p.detectedPartnerLang,
+        bidirectionalEnabled: p.coreMode === 'realtime' && p.bidirectionalEnabled,
+      });
+      if (route.updatedPartnerLang && route.updatedPartnerLang !== p.detectedPartnerLang) {
+        setDetectedPartnerLang(route.updatedPartnerLang);
+      }
+      if (route.analysis.arabicDialect && route.analysis.arabicDialect !== 'msa') {
+        setArabicDialect(route.analysis.arabicDialect);
+      }
+      if (route.analysis.domain !== 'general') {
+        setDetectedDomain(route.analysis.domain);
+      }
+      setDetectedCodeSwitched(route.analysis.isCodeSwitched);
+
+      const role: SpeakerRoleKey =
+        p.coreMode === 'classroom'
+          ? p.activeSpeakerRole
+          : route.direction === 'B'
+            ? 'self'
+            : 'remote';
+      const labelForTurn =
+        p.coreMode === 'realtime' && p.bidirectionalEnabled
+          ? route.direction === 'B'
+            ? '我方'
+            : '对方'
+          : roleToLabel(role);
 
       setLivePartial({
         id: segId,
-        direction: 'A',
-        speakerId: 'spk_a',
-        speakerLabel: roleToLabel(role),
+        direction: route.direction,
+        speakerId: route.direction === 'B' ? 'spk_b' : 'spk_a',
+        speakerLabel: labelForTurn,
         speakerRole: role,
-        sourceLanguage: p.sourceLang,
-        targetLanguage: p.targetLang,
+        sourceLanguage: route.sourceLanguage,
+        targetLanguage: route.targetLanguage,
         sourceText: cleaned,
-        translatedText: '正在同步语义缝合…',
+        translatedText: p.effectiveOffline ? '正在离线本地翻译…' : '正在同步语义缝合…',
         startMs: nowMs,
         endMs: nowMs + 1500,
         status: 'partial',
       });
+
+      const commitFinalTurn = (opts: {
+        sourceText: string;
+        translatedText: string;
+        detectedSourceLanguage: string;
+        targetLanguage: string;
+        provider: string;
+        audioBase64?: string;
+        audioMimeType?: string;
+        isOfflineLocal?: boolean;
+      }) => {
+        setLivePartial((cur) => (cur?.id === segId ? null : cur));
+        const latencyMs = Math.max(12, Date.now() - startedAt);
+        setFirstPartialMs(latencyMs);
+        recordPerfMetric('interpreter.first_partial', latencyMs, true, { dialect: p.arabicDialect });
+
+        const newSeg: SovereignCaptionItem = {
+          id: segId,
+          direction: route.direction,
+          speakerId: route.direction === 'B' ? 'spk_b' : 'spk_a',
+          speakerLabel: labelForTurn,
+          speakerRole: role,
+          sourceLanguage: opts.detectedSourceLanguage || route.sourceLanguage,
+          targetLanguage: opts.targetLanguage,
+          sourceText: opts.sourceText,
+          translatedText: opts.translatedText,
+          startMs: nowMs,
+          endMs: nowMs + 2500,
+          status: 'finalized',
+          provider: opts.provider,
+        };
+
+        setSegments((prev) => [...prev, newSeg]);
+        oneCoreBus.emit('one:translation:segment', {
+          sourceText: newSeg.sourceText,
+          translatedText: newSeg.translatedText,
+          sourceLang: newSeg.sourceLanguage,
+          targetLang: newSeg.targetLanguage,
+          dialect: p.arabicDialect,
+          firstPartialMs: latencyMs,
+        });
+
+        if (opts.isOfflineLocal || sid.startsWith('offline_')) {
+          setPendingSyncIds((prev) => (prev.includes(segId) ? prev : [...prev, segId]));
+        } else {
+          sovereignInterpreterFetch(`/api/interpreter/sessions/${encodeURIComponent(sid)}/segments`, {
+            method: 'POST',
+            body: JSON.stringify({
+              id: segId,
+              direction: newSeg.direction,
+              speakerId: newSeg.speakerId,
+              speakerLabel: newSeg.speakerLabel,
+              sourceLanguage: newSeg.sourceLanguage,
+              targetLanguage: newSeg.targetLanguage,
+              sourceText: newSeg.sourceText,
+              translatedText: newSeg.translatedText,
+              startMs: newSeg.startMs,
+              endMs: newSeg.endMs,
+              provider: newSeg.provider,
+            }),
+          }).catch(() => {
+            setPendingSyncIds((prev) => (prev.includes(segId) ? prev : [...prev, segId]));
+          });
+        }
+
+        if (p.autoSpeak) {
+          if (opts.audioBase64) {
+            if (engineRef.current) {
+              void engineRef.current.playEncodedAudioBase64(
+                opts.audioBase64,
+                opts.audioMimeType || 'audio/wav',
+                segId,
+                route.direction,
+              );
+            } else {
+              const audio = new Audio(`data:${opts.audioMimeType || 'audio/wav'};base64,${opts.audioBase64}`);
+              audio.playbackRate = p.playbackRate;
+              if (p.selectedOutputDeviceId && typeof (audio as any).setSinkId === 'function') {
+                void (audio as any).setSinkId(p.selectedOutputDeviceId).catch(() => {});
+              }
+              audio.play().catch(() => speakBrowserFallback(opts.translatedText, opts.targetLanguage));
+            }
+          } else if (ttsQueueRef.current) {
+            ttsQueueRef.current.enqueue({
+              segmentId: segId,
+              text: opts.translatedText,
+              language: opts.targetLanguage,
+              channel: route.direction,
+              rate: p.playbackRate,
+              volume: 1,
+              preferOffline: Boolean(opts.isOfflineLocal || p.effectiveOffline),
+              earbudStereoSplit: p.earbudStereoSplit,
+              outputDeviceId: p.selectedOutputDeviceId,
+            });
+          } else {
+            speakBrowserFallback(opts.translatedText, opts.targetLanguage);
+          }
+        }
+      };
+
+      if (p.effectiveOffline) {
+        const local = translateOfflineLocal({
+          text: cleaned,
+          sourceLang: route.sourceLanguage,
+          targetLang: route.targetLanguage,
+          glossary: p.glossary,
+        });
+        commitFinalTurn({
+          sourceText: cleaned,
+          translatedText: local.translatedText,
+          detectedSourceLanguage: local.detectedSourceLanguage,
+          targetLanguage: local.targetLanguage,
+          provider: 'ONE 离线本地引擎',
+          isOfflineLocal: true,
+        });
+        return;
+      }
 
       try {
         const res = await sovereignInterpreterFetch<{
@@ -865,80 +1376,52 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           method: 'POST',
           body: JSON.stringify({
             text: cleaned,
-            sourceLanguage: p.sourceLang,
-            targetLanguage: p.targetLang,
+            sourceLanguage: route.sourceLanguage,
+            targetLanguage: route.targetLanguage,
             lane: 'semantic_speech',
             mode: p.coreMode === 'classroom' ? p.classroomSubMode : 'realtime',
             tone: p.tone,
-            contextSummary: [p.topicHint, p.rollingSummary].filter(Boolean).join(' | '),
+            contextSummary: buildAdaptiveContextHint({
+              arabicDialect: p.arabicDialect,
+              detectedDomain: route.analysis.domain,
+              isCodeSwitched: route.analysis.isCodeSwitched,
+              secondaryLanguage: route.analysis.secondaryLanguage,
+              topicHint: p.topicHint,
+              rollingSummary: p.rollingSummary,
+            }),
             glossary: p.glossary.slice(0, 24),
             speakAudio: p.autoSpeak,
           }),
         });
 
-        setLivePartial((cur) => (cur?.id === segId ? null : cur));
-
         if (res?.ok && res.translatedText) {
-          const latencyMs = Math.max(80, Date.now() - startedAt);
-          setFirstPartialMs(latencyMs);
-          recordPerfMetric('interpreter.first_partial', latencyMs, true, { dialect: p.arabicDialect });
-
-          const newSeg: SovereignCaptionItem = {
-            id: segId,
-            direction: 'A',
-            speakerId: 'spk_a',
-            speakerLabel: roleToLabel(role),
-            speakerRole: role,
-            sourceLanguage: res.detectedSourceLanguage || p.sourceLang,
-            targetLanguage: p.targetLang,
+          commitFinalTurn({
             sourceText: res.cleanedSource || cleaned,
             translatedText: res.translatedText,
-            startMs: nowMs,
-            endMs: nowMs + 2500,
-            status: 'finalized',
+            detectedSourceLanguage: res.detectedSourceLanguage || route.sourceLanguage,
+            targetLanguage: route.targetLanguage,
             provider: 'ONE 实时语义通道',
-          };
-
-          setSegments((prev) => [...prev, newSeg]);
-          oneCoreBus.emit('one:translation:segment', {
-            sourceText: newSeg.sourceText,
-            translatedText: newSeg.translatedText,
-            sourceLang: newSeg.sourceLanguage,
-            targetLang: newSeg.targetLanguage,
-            dialect: p.arabicDialect,
-            firstPartialMs: latencyMs,
+            audioBase64: res.audioBase64,
+            audioMimeType: res.audioMimeType,
           });
-
-          sovereignInterpreterFetch(`/api/interpreter/sessions/${encodeURIComponent(sid)}/segments`, {
-            method: 'POST',
-            body: JSON.stringify({
-              id: segId,
-              direction: 'A',
-              speakerId: 'spk_a',
-              speakerLabel: newSeg.speakerLabel,
-              sourceLanguage: newSeg.sourceLanguage,
-              targetLanguage: newSeg.targetLanguage,
-              sourceText: newSeg.sourceText,
-              translatedText: newSeg.translatedText,
-              startMs: newSeg.startMs,
-              endMs: newSeg.endMs,
-              provider: newSeg.provider,
-            }),
-          }).catch(() => {});
-
-          if (p.autoSpeak) {
-            if (res.audioBase64) {
-              const audio = new Audio(`data:${res.audioMimeType || 'audio/wav'};base64,${res.audioBase64}`);
-              audio.playbackRate = p.playbackRate;
-              audio.play().catch(() => speakBrowserFallback(res.translatedText, p.targetLang));
-            } else {
-              speakBrowserFallback(res.translatedText, p.targetLang);
-            }
-          }
+          return;
         }
-      } catch (err: any) {
-        setLivePartial((cur) => (cur?.id === segId ? null : cur));
-        setStatusMessage(String(err?.message || '翻译暂缓，请继续说话或使用下方文字速译'));
+      } catch {
+        const local = translateOfflineLocal({
+          text: cleaned,
+          sourceLang: route.sourceLanguage,
+          targetLang: route.targetLanguage,
+          glossary: p.glossary,
+        });
+        setStatusMessage('网络波动，已无缝切换至离线本地引擎继续翻译');
+        commitFinalTurn({
+          sourceText: cleaned,
+          translatedText: local.translatedText,
+          detectedSourceLanguage: local.detectedSourceLanguage,
+          targetLanguage: local.targetLanguage,
+          provider: 'ONE 离线容灾引擎',
+          isOfflineLocal: true,
+        });
       }
     },
     [roleToLabel, speakBrowserFallback],
@@ -998,7 +1481,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               sourceLanguage: cur.sourceLang,
               targetLanguage: cur.targetLang,
               sourceText: interim.trim(),
-              translatedText: '正在聆听并原地语义缝合…',
+              translatedText: '正在翻译…',
               startMs: elapsedSecRef.current * 1000,
               endMs: Date.now(),
               status: 'partial',
@@ -1058,11 +1541,22 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     }
 
     stopSpeechFallback();
-    setStatusMessage('正在唤醒 L1–L4 全链路同传中枢…');
+    setStatusMessage(effectiveOffline ? '正在启动离线本地同传…' : '正在连接实时同传…');
     setEngineStatus('connecting');
     try {
       const sid = await ensureSessionCreated();
+      if (effectiveOffline) {
+        const offlineVoiceOk = startSpeechFallback(sid);
+        if (offlineVoiceOk) {
+          setStatusMessage('离线本地同传已就绪（本地语音识别 + 离线词库 + 本地语音合成）');
+        } else {
+          setStatusMessage('离线模式已就绪，请在下方输入任意中/阿/英句子即时离线翻译');
+        }
+        return;
+      }
+
       const roleForStart: SpeakerRoleKey = coreMode === 'classroom' ? activeSpeakerRole : 'self';
+      const isBidirectional = coreMode === 'realtime' && bidirectionalEnabled;
 
       const engine = new InterpreterAudioEngine(
         {
@@ -1070,15 +1564,69 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             if (speechFallbackActiveRef.current) return;
             setEngineStatus(status);
             if (detail) setStatusMessage(detail);
-            else if (status === 'live') setStatusMessage('连续双轨同传已就绪');
-            else if (status === 'idle') setStatusMessage('');
+            else if (status === 'live') {
+              setStatusMessage(
+                isBidirectional ? '双向全双工实时同传已就绪' : '连续双轨同传已就绪',
+              );
+            } else if (status === 'idle') setStatusMessage('');
           },
-          onRouteResolved: () => {
+          onRouteResolved: (route) => {
             if (speechFallbackActiveRef.current) return;
-            setStatusMessage('实时同传引擎已就绪');
+            setIsFallbackRoute(Boolean(route.isFallback));
+            setStatusMessage(
+              route.isFallback
+                ? '已自动切入高可靠容灾语音通道'
+                : isBidirectional
+                  ? '自适应双向同传引擎已就绪'
+                  : '实时同传引擎已就绪',
+            );
+          },
+          onOutputModeChange: (mode) => {
+            setDetectedOutputMode(mode);
+            if (mode === 'headphones' && !latestParamsRef.current.earbudMode) {
+              oneToast('检测到耳机连接，已自动启用全双工无回声同传');
+            }
+          },
+          onStreamAudioReceived: ({ channel, segmentId }) => {
+            lastStreamAudioAtRef.current[channel] = Date.now();
+            if (segmentId) {
+              ttsQueueRef.current?.markStreamAudioReceived(segmentId);
+            }
+          },
+          onRttMeasured: (rttMs) => {
+            setWsRttMs(rttMs);
+          },
+          onOfflineChange: (offline) => {
+            setBrowserOnline(!offline);
+            if (offline && !speechFallbackActiveRef.current) {
+              setStatusMessage('网络中断，已自动切换至离线本地同传模式');
+              startSpeechFallback(sid);
+            }
           },
           onPartial: (partial: LivePartialState) => {
             const p = latestParamsRef.current;
+
+            // P0 Fix: Background polish revisions (isFinalized/isRevision) update finalized segments in place
+            // instead of spawning a duplicate ghost livePartial at the bottom of the stage.
+            if (partial.isFinalized || partial.isRevision) {
+              const revisedSrc = (partial.sourceText || '').trim();
+              const revisedTr = (partial.translatedText || '').trim();
+              if (revisedSrc || revisedTr) {
+                setSegments((prev) => {
+                  const idx = prev.findIndex((s) => s.id === partial.segmentId);
+                  if (idx < 0) return prev;
+                  const next = [...prev];
+                  next[idx] = {
+                    ...next[idx],
+                    sourceText: revisedSrc || next[idx].sourceText,
+                    translatedText: revisedTr || next[idx].translatedText,
+                  };
+                  return next;
+                });
+              }
+              return;
+            }
+
             const inferredRole: SpeakerRoleKey =
               p.coreMode === 'classroom'
                 ? partial.channel === 'B'
@@ -1170,7 +1718,12 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               id: seg.id,
               direction: seg.direction,
               speakerId: seg.speakerId || 'spk_a',
-              speakerLabel: roleToLabel(inferredRole),
+              speakerLabel:
+                p.coreMode === 'realtime' && p.bidirectionalEnabled
+                  ? seg.direction === 'B'
+                    ? '我方'
+                    : '对方'
+                  : roleToLabel(inferredRole),
               speakerRole: inferredRole,
               sourceLanguage: seg.sourceLanguage || p.sourceLang,
               targetLanguage: seg.targetLanguage || p.targetLang,
@@ -1182,6 +1735,26 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               provider: seg.provider,
             };
 
+            // Adaptive Language Understanding: update detected partner language, dialect & domain live!
+            const langAnalysis = analyzeAdaptiveLanguage(item.sourceText, item.sourceLanguage);
+            if (langAnalysis.arabicDialect && langAnalysis.arabicDialect !== 'msa') {
+              setArabicDialect(langAnalysis.arabicDialect);
+            }
+            if (langAnalysis.domain !== 'general') {
+              setDetectedDomain(langAnalysis.domain);
+            }
+            setDetectedCodeSwitched(langAnalysis.isCodeSwitched);
+            const myBase = normalizeBaseLang(p.targetLang);
+            const detectedSrcBase = normalizeBaseLang(item.sourceLanguage !== 'auto' ? item.sourceLanguage : langAnalysis.language);
+            if (
+              p.sourceLang === 'auto' &&
+              detectedSrcBase !== 'auto' &&
+              detectedSrcBase !== myBase &&
+              detectedSrcBase !== p.detectedPartnerLang
+            ) {
+              setDetectedPartnerLang(detectedSrcBase);
+            }
+
             setSegments((prev) => {
               const idx = prev.findIndex((x) => x.id === item.id);
               if (idx >= 0) {
@@ -1191,6 +1764,25 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               }
               return [...prev, item];
             });
+
+            // Guaranteed Real-Time Speech Synthesis: if autoSpeak is ON and no live PCM audio arrived
+            // for this channel within the last 2.2s (e.g. fallback/V3 text route), synthesize smoothly!
+            const chKey: 'A' | 'B' = item.direction === 'B' ? 'B' : 'A';
+            const recentlyStreamedAudio = Date.now() - lastStreamAudioAtRef.current[chKey] < 2200;
+            if (p.autoSpeak && item.translatedText.trim() && !recentlyStreamedAudio && ttsQueueRef.current) {
+              ttsQueueRef.current.enqueue({
+                segmentId: item.id,
+                text: item.translatedText,
+                language: item.targetLanguage,
+                channel: chKey,
+                rate: p.playbackRate,
+                volume: 1,
+                preferOffline: p.effectiveOffline,
+                earbudStereoSplit: p.earbudStereoSplit,
+                outputDeviceId: p.selectedOutputDeviceId,
+              });
+            }
+
             oneCoreBus.emit('one:translation:segment', {
               sourceText: item.sourceText,
               translatedText: item.translatedText,
@@ -1243,42 +1835,41 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         buildAudioControls(),
       );
 
-      const dialectInstruction =
-        arabicDialect === 'jordanian'
-          ? 'Arabic accent profile: Jordanian / Ammani colloquial & MSA mixed (preserve Jordanian idioms like هسّا / شو / بدي / يعطيك العافية).'
-          : arabicDialect === 'levantine'
-            ? 'Arabic accent profile: Levantine colloquial & MSA mixed (Syria/Lebanon/Jordan/Palestine natural speech).'
-            : 'Arabic accent profile: Modern Standard Arabic (MSA / الفصحى).';
-
       engine.updateTranslationPreferences({
         tone,
         glossary: glossary.slice(0, 24).map((g) => ({ source: g.source, target: g.target })),
-        contextSummary: [dialectInstruction, topicHint, cognitive.rollingSummary].filter(Boolean).join(' | ').slice(0, 900),
+        contextSummary: buildAdaptiveContextHint({
+          arabicDialect,
+          detectedDomain,
+          isCodeSwitched: detectedCodeSwitched,
+          topicHint,
+          rollingSummary: cognitive.rollingSummary,
+        }),
+        engineMode: 'v3',
       });
       engine.unlockAudio();
       engineRef.current = engine;
 
-      const isBidirectional = coreMode === 'realtime' && sourceLang !== 'auto';
       const started = await engine.start({
         sessionId: sid,
         channelA: {
           sourceLanguage: sourceLang,
           targetLanguage: targetLang,
           speakerId: 'spk_a',
-          speakerLabel: roleToLabel(roleForStart),
+          speakerLabel: isBidirectional ? '对方' : roleToLabel(roleForStart),
         },
         channelB: isBidirectional
           ? {
               sourceLanguage: targetLang,
-              targetLanguage: sourceLang === 'auto' ? 'en' : sourceLang,
+              targetLanguage: effectivePartnerLang,
               speakerId: 'spk_b',
-              speakerLabel: '对方',
+              speakerLabel: '我方',
             }
           : undefined,
         bidirectional: isBidirectional,
-        preferProvider: 'gemini',
+        preferProvider: 'auto',
         pipelineVersion: 'v2',
-        engineMode: 'legacy',
+        engineMode: 'v3',
         classroomTopic: topicHint,
         audioSource: 'mic',
       });
@@ -1306,6 +1897,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
 
   const handleStopSession = async () => {
     stopSpeechFallback();
+    ttsQueueRef.current?.cancelAll();
     try {
       engineRef.current?.stop();
     } catch {}
@@ -1315,7 +1907,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     setAudioLevel(0);
     setLivePartial(null);
     setStatusMessage('');
-    if (sessionId) {
+    if (sessionId && !sessionId.startsWith('offline_') && !effectiveOffline) {
       sovereignInterpreterFetch(`/api/interpreter/sessions/${encodeURIComponent(sessionId)}`, {
         method: 'PATCH',
         body: JSON.stringify({ status: 'ended', durationSec: elapsedSec }),
@@ -1352,86 +1944,201 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     scannedCitationHashesRef.current.clear();
   };
 
-  // Instant Text Input Translation (feeds directly into L1 -> L2 -> L3!)
+  // Instant Text Input Translation (supports Adaptive Bidirectional Routing + Offline Local Fallback!)
   const submitQuickText = async (rawText: string) => {
     const text = rawText.trim();
     if (!text || textBusy) return;
     setTextBusy(true);
     try {
       const sid = await ensureSessionCreated();
-      const res = await sovereignInterpreterFetch<{
-        ok: boolean;
+      const route = resolveAdaptiveTurnDirection({
+        text,
+        configuredSourceLang: sourceLang,
+        myLang: targetLang,
+        lastDetectedPartnerLang: detectedPartnerLang,
+        bidirectionalEnabled: coreMode === 'realtime' && bidirectionalEnabled,
+      });
+      if (route.updatedPartnerLang && route.updatedPartnerLang !== detectedPartnerLang) {
+        setDetectedPartnerLang(route.updatedPartnerLang);
+      }
+      if (route.analysis.arabicDialect && route.analysis.arabicDialect !== 'msa') {
+        setArabicDialect(route.analysis.arabicDialect);
+      }
+      if (route.analysis.domain !== 'general') {
+        setDetectedDomain(route.analysis.domain);
+      }
+      setDetectedCodeSwitched(route.analysis.isCodeSwitched);
+
+      const nowMs = elapsedSec * 1000 || segments.length * 4000;
+      const role: SpeakerRoleKey =
+        coreMode === 'classroom' ? activeSpeakerRole : route.direction === 'B' ? 'self' : 'remote';
+      const segId = `seg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const turnSpeakerLabel =
+        coreMode === 'realtime' && bidirectionalEnabled
+          ? route.direction === 'B'
+            ? '我方'
+            : '对方'
+          : roleToLabel(role);
+
+      const appendTextTurn = (opts: {
         cleanedSource: string;
         translatedText: string;
         detectedSourceLanguage: string;
+        provider: string;
         audioBase64?: string;
         audioMimeType?: string;
-        provider: string;
-      }>('/api/interpreter/sovereign/translate', {
-        method: 'POST',
-        body: JSON.stringify({
-          text,
-          sourceLanguage: sourceLang,
-          targetLanguage: targetLang,
-          lane: 'semantic_speech',
-          mode: coreMode === 'classroom' ? classroomSubMode : 'realtime',
-          tone,
-          contextSummary: [topicHint, cognitive.rollingSummary].filter(Boolean).join(' | '),
-          glossary: glossary.slice(0, 24),
-          speakAudio: autoSpeak,
-        }),
-      });
-      if (res?.ok && res.translatedText) {
-        const nowMs = elapsedSec * 1000 || segments.length * 4000;
-        const role: SpeakerRoleKey = coreMode === 'classroom' ? activeSpeakerRole : 'self';
-        const segId = `seg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        isOfflineLocal?: boolean;
+      }) => {
         const newSeg: SovereignCaptionItem = {
           id: segId,
-          direction: 'A',
-          speakerId: 'spk_a',
-          speakerLabel: roleToLabel(role),
+          direction: route.direction,
+          speakerId: route.direction === 'B' ? 'spk_b' : 'spk_a',
+          speakerLabel: turnSpeakerLabel,
           speakerRole: role,
-          sourceLanguage: res.detectedSourceLanguage || sourceLang,
-          targetLanguage: targetLang,
-          sourceText: res.cleanedSource || text,
-          translatedText: res.translatedText,
+          sourceLanguage: opts.detectedSourceLanguage || route.sourceLanguage,
+          targetLanguage: route.targetLanguage,
+          sourceText: opts.cleanedSource || text,
+          translatedText: opts.translatedText,
           startMs: nowMs,
           endMs: nowMs + 3000,
           status: 'finalized',
-          provider: res.provider,
+          provider: opts.provider,
         };
         setSegments((prev) => [...prev, newSeg]);
         setTextDraft('');
 
-        sovereignInterpreterFetch(`/api/interpreter/sessions/${encodeURIComponent(sid)}/segments`, {
-          method: 'POST',
-          body: JSON.stringify({
-            id: segId,
-            direction: 'A',
-            speakerId: 'spk_a',
-            speakerLabel: newSeg.speakerLabel,
-            sourceLanguage: newSeg.sourceLanguage,
-            targetLanguage: newSeg.targetLanguage,
-            sourceText: newSeg.sourceText,
-            translatedText: newSeg.translatedText,
-            startMs: newSeg.startMs,
-            endMs: newSeg.endMs,
-            provider: res.provider,
-          }),
-        }).catch(() => {});
+        if (opts.isOfflineLocal || sid.startsWith('offline_')) {
+          setPendingSyncIds((prev) => (prev.includes(segId) ? prev : [...prev, segId]));
+        } else {
+          sovereignInterpreterFetch(`/api/interpreter/sessions/${encodeURIComponent(sid)}/segments`, {
+            method: 'POST',
+            body: JSON.stringify({
+              id: segId,
+              direction: newSeg.direction,
+              speakerId: newSeg.speakerId,
+              speakerLabel: newSeg.speakerLabel,
+              sourceLanguage: newSeg.sourceLanguage,
+              targetLanguage: newSeg.targetLanguage,
+              sourceText: newSeg.sourceText,
+              translatedText: newSeg.translatedText,
+              startMs: newSeg.startMs,
+              endMs: newSeg.endMs,
+              provider: opts.provider,
+            }),
+          }).catch(() => {
+            setPendingSyncIds((prev) => (prev.includes(segId) ? prev : [...prev, segId]));
+          });
+        }
 
         if (autoSpeak) {
-          if (res.audioBase64) {
-            const audio = new Audio(`data:${res.audioMimeType || 'audio/wav'};base64,${res.audioBase64}`);
-            audio.playbackRate = playbackRate;
-            audio.play().catch(() => speakBrowserFallback(res.translatedText, targetLang));
+          if (opts.audioBase64) {
+            if (engineRef.current) {
+              void engineRef.current.playEncodedAudioBase64(
+                opts.audioBase64,
+                opts.audioMimeType || 'audio/wav',
+                segId,
+                route.direction,
+              );
+            } else {
+              const audio = new Audio(`data:${opts.audioMimeType || 'audio/wav'};base64,${opts.audioBase64}`);
+              audio.playbackRate = playbackRate;
+              if (selectedOutputDeviceId && typeof (audio as any).setSinkId === 'function') {
+                void (audio as any).setSinkId(selectedOutputDeviceId).catch(() => {});
+              }
+              audio.play().catch(() => speakBrowserFallback(opts.translatedText, route.targetLanguage));
+            }
+          } else if (ttsQueueRef.current) {
+            ttsQueueRef.current.enqueue({
+              segmentId: segId,
+              text: opts.translatedText,
+              language: route.targetLanguage,
+              channel: route.direction,
+              rate: playbackRate,
+              volume: 1,
+              preferOffline: Boolean(opts.isOfflineLocal || effectiveOffline),
+              earbudStereoSplit,
+              outputDeviceId: selectedOutputDeviceId,
+            });
           } else {
-            speakBrowserFallback(res.translatedText, targetLang);
+            speakBrowserFallback(opts.translatedText, route.targetLanguage);
           }
         }
+      };
+
+      if (effectiveOffline) {
+        const local = translateOfflineLocal({
+          text,
+          sourceLang: route.sourceLanguage,
+          targetLang: route.targetLanguage,
+          glossary,
+        });
+        appendTextTurn({
+          cleanedSource: text,
+          translatedText: local.translatedText,
+          detectedSourceLanguage: local.detectedSourceLanguage,
+          provider: 'ONE 离线本地引擎',
+          isOfflineLocal: true,
+        });
+        return;
       }
-    } catch (err: any) {
-      oneToast(String(err?.message || '翻译失败，请稍后重试'));
+
+      try {
+        const res = await sovereignInterpreterFetch<{
+          ok: boolean;
+          cleanedSource: string;
+          translatedText: string;
+          detectedSourceLanguage: string;
+          audioBase64?: string;
+          audioMimeType?: string;
+          provider: string;
+        }>('/api/interpreter/sovereign/translate', {
+          method: 'POST',
+          body: JSON.stringify({
+            text,
+            sourceLanguage: route.sourceLanguage,
+            targetLanguage: route.targetLanguage,
+            lane: 'semantic_speech',
+            mode: coreMode === 'classroom' ? classroomSubMode : 'realtime',
+            tone,
+            contextSummary: buildAdaptiveContextHint({
+              arabicDialect,
+              detectedDomain: route.analysis.domain,
+              isCodeSwitched: route.analysis.isCodeSwitched,
+              secondaryLanguage: route.analysis.secondaryLanguage,
+              topicHint,
+              rollingSummary: cognitive.rollingSummary,
+            }),
+            glossary: glossary.slice(0, 24),
+            speakAudio: autoSpeak,
+          }),
+        });
+        if (res?.ok && res.translatedText) {
+          appendTextTurn({
+            cleanedSource: res.cleanedSource || text,
+            translatedText: res.translatedText,
+            detectedSourceLanguage: res.detectedSourceLanguage || route.sourceLanguage,
+            provider: res.provider,
+            audioBase64: res.audioBase64,
+            audioMimeType: res.audioMimeType,
+          });
+          return;
+        }
+      } catch {
+        const local = translateOfflineLocal({
+          text,
+          sourceLang: route.sourceLanguage,
+          targetLang: route.targetLanguage,
+          glossary,
+        });
+        oneToast('网络暂不可达，已用离线本地引擎即时完成翻译');
+        appendTextTurn({
+          cleanedSource: text,
+          translatedText: local.translatedText,
+          detectedSourceLanguage: local.detectedSourceLanguage,
+          provider: 'ONE 离线容灾引擎',
+          isOfflineLocal: true,
+        });
+      }
     } finally {
       setTextBusy(false);
     }
@@ -1683,8 +2390,12 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   }, [stitchedParagraphs.length, latestTranslatedSig]);
 
   const handleClearTranscript = () => {
+    ttsQueueRef.current?.cancelAll();
     setSegments([]);
     setLivePartial(null);
+    setPendingSyncIds([]);
+    setRecoveredLocalCount(0);
+    void clearLocalSessionSnapshot();
   };
 
   const ATELIER_LANG_PRESETS: { id: string; src: string; tgt: string; label: string }[] = [
@@ -1808,6 +2519,46 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               >
                 原文
               </button>
+              <button
+                type="button"
+                onClick={() => setBidirectionalEnabled((v) => !v)}
+                title={bidirectionalEnabled ? '已开启双向实时互译（自动识别双方语种）' : '已切换单向翻译'}
+                className={`hidden sm:inline-flex items-center gap-1 text-[12.5px] transition-colors cursor-pointer whitespace-nowrap ${
+                  bidirectionalEnabled
+                    ? 'text-[var(--ink-primary)] font-medium'
+                    : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5 stroke-[1.6]" />
+                <span>{bidirectionalEnabled ? '双向' : '单向'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !earbudMode;
+                  setEarbudMode(next);
+                  if (next) setAutoSpeak(true);
+                  oneToast(next ? '已开启耳机全双工同传模式（无回声阻断）' : '已切换为扬声器防回声模式');
+                }}
+                title={earbudMode || detectedOutputMode === 'headphones' ? '耳机全双工模式' : '扬声器模式'}
+                className={`inline-flex items-center gap-1 text-[12.5px] transition-colors cursor-pointer whitespace-nowrap ${
+                  earbudMode || detectedOutputMode === 'headphones'
+                    ? 'text-[var(--accent-vermilion)] font-medium'
+                    : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <Headphones className="w-3.5 h-3.5 stroke-[1.6]" />
+                <span className="hidden md:inline">{earbudMode || detectedOutputMode === 'headphones' ? '耳机' : '扬声器'}</span>
+              </button>
+              {effectiveOffline && (
+                <span
+                  title="离线本地引擎运行中，内容已本地防丢保存"
+                  className="inline-flex items-center gap-1 text-[11.5px] text-[var(--accent-vermilion)] font-medium whitespace-nowrap"
+                >
+                  <WifiOff className="w-3.5 h-3.5 stroke-[1.6]" />
+                  <span className="hidden sm:inline">离线</span>
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => setAutoSpeak((v) => !v)}
@@ -2091,6 +2842,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               sourceLangLabel={GLOBAL_LANGUAGES.find((l) => l.code === sourceLang)?.zh || sourceLang}
               targetLangLabel={TARGET_LANGUAGES.find((l) => l.code === targetLang)?.zh || targetLang}
               isRecording={isRecording}
+              bidirectionalEnabled={coreMode === 'realtime' && bidirectionalEnabled}
+              earbudMode={earbudMode || detectedOutputMode === 'headphones'}
+              offlineMode={effectiveOffline}
               showSource={showSource}
               latestParaRef={latestParaElRef}
               statusMessage={statusMessage}
@@ -2119,7 +2873,11 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             onChangeSourceLang={setSourceLang}
             onChangeTargetLang={setTargetLang}
             onSwapLanguages={handleSwapLanguages}
-            arabicDialect={arabicDialect}
+            arabicDialect={
+              arabicDialect === 'jordanian' || arabicDialect === 'levantine' || arabicDialect === 'msa'
+                ? arabicDialect
+                : 'msa'
+            }
             onChangeArabicDialect={setArabicDialect}
             showMsaParallel={showMsaParallel}
             onToggleMsaParallel={() => setShowMsaParallel((v) => !v)}
@@ -2432,8 +3190,46 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 </button>
               </section>
 
+              <section className="py-4 space-y-3">
+                <h3 className="text-xs font-medium text-[var(--nh-ink-muted)]">自适应理解与双向实时翻译</h3>
+                <div className="flex items-center justify-between rounded-xl border border-[var(--nh-border)] bg-[var(--nh-surface-muted)]/60 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium text-[var(--nh-ink)]">双向自动互译</div>
+                    <div className="text-[11px] text-[var(--nh-ink-muted)]">
+                      {bidirectionalEnabled
+                        ? `自动识别对方 (${effectivePartnerLang.toUpperCase()}) ↔ 我方 (${targetLang.toUpperCase()})`
+                        : '仅单向聆听并译为目标语'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setBidirectionalEnabled((v) => !v)}
+                    className={`min-h-[30px] px-3 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                      bidirectionalEnabled
+                        ? 'bg-[var(--nh-signal)] text-white'
+                        : 'border border-[var(--nh-border)] text-[var(--nh-ink-muted)]'
+                    }`}
+                  >
+                    {bidirectionalEnabled ? '已开启' : '已关闭'}
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--nh-ink-muted)]">
+                  <span className="rounded-md bg-[var(--nh-surface-muted)] px-2 py-1">
+                    领域：{formatDomainLabelZh(detectedDomain)}
+                  </span>
+                  <span className="rounded-md bg-[var(--nh-surface-muted)] px-2 py-1">
+                    阿语口音：{formatDialectLabelZh(arabicDialect) || '标准阿语'}
+                  </span>
+                  {detectedCodeSwitched && (
+                    <span className="rounded-md bg-[var(--nh-signal-soft)] px-2 py-1 text-[var(--nh-signal)]">
+                      混语自适应中
+                    </span>
+                  )}
+                </div>
+              </section>
+
               <section className="py-4 space-y-2.5">
-                <h3 className="text-xs font-medium text-[var(--nh-ink-muted)]">声音控制</h3>
+                <h3 className="text-xs font-medium text-[var(--nh-ink-muted)]">实时语音合成与耳机模式</h3>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -2453,7 +3249,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                       const next = !earbudMode;
                       setEarbudMode(next);
                       if (next) setAutoSpeak(true);
-                      oneToast(next ? '已开启耳机同传输出模式' : '已切换为扬声器模式');
+                      oneToast(next ? '已开启耳机全双工同传模式（无回声阻断）' : '已切换为扬声器防回声模式');
                     }}
                     className={`flex min-h-[42px] items-center justify-center gap-2 rounded-xl border text-[13px] font-medium cursor-pointer transition-colors ${
                       earbudMode
@@ -2462,9 +3258,67 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     }`}
                   >
                     <Headphones className="h-4 w-4" />
-                    <span>{earbudMode ? '耳机模式' : '扬声器'}</span>
+                    <span>{earbudMode ? '耳机全双工' : detectedOutputMode === 'headphones' ? '已接入耳机' : '扬声器'}</span>
                   </button>
                 </div>
+
+                {/* Left/Right Ear Stereo Split for shared earbuds / simultaneous listening */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !earbudStereoSplit;
+                    setEarbudStereoSplit(next);
+                    if (next && !earbudMode) setEarbudMode(true);
+                    oneToast(next ? '已开启左右耳声道分离（左耳听对方，右耳听我方）' : '已恢复双耳均衡声道');
+                  }}
+                  className="flex min-h-[40px] w-full items-center justify-between rounded-xl px-3 text-[13px] text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)] cursor-pointer transition-colors"
+                >
+                  <span>左右耳声道分离（共享耳机）</span>
+                  <span className={`text-xs font-medium ${earbudStereoSplit ? 'text-[var(--nh-signal)]' : 'text-[var(--nh-ink-muted)]'}`}>
+                    {earbudStereoSplit ? '左对方 / 右我方' : '关闭'}
+                  </span>
+                </button>
+
+                {/* Playback speed & output device selector */}
+                <div className="flex items-center justify-between rounded-xl px-3 py-1.5 text-[13px] text-[var(--nh-ink)]">
+                  <span>语音播报语速</span>
+                  <div className="flex items-center gap-1">
+                    {[0.92, 1.0, 1.08, 1.18].map((rate) => (
+                      <button
+                        key={rate}
+                        type="button"
+                        onClick={() => setPlaybackRate(rate)}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-mono cursor-pointer transition-colors ${
+                          Math.abs(playbackRate - rate) < 0.02
+                            ? 'bg-[var(--nh-signal)] text-white'
+                            : 'bg-[var(--nh-surface-muted)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
+                        }`}
+                      >
+                        {rate.toFixed(2)}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {outputDevices.length > 0 && (
+                  <div className="px-3 pt-1">
+                    <label className="block text-[11px] text-[var(--nh-ink-muted)] mb-1">音频输出设备</label>
+                    <select
+                      aria-label="音频输出设备"
+                      value={selectedOutputDeviceId}
+                      onChange={(e) => setSelectedOutputDeviceId(e.target.value)}
+                      className="w-full min-h-[34px] rounded-xl border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] px-2.5 text-xs text-[var(--nh-ink)] outline-none cursor-pointer"
+                    >
+                      <option value="">系统默认输出</option>
+                      {outputDevices.map((dev) => (
+                        <option key={dev.deviceId} value={dev.deviceId}>
+                          {dev.isHeadphones ? '🎧 ' : ''}{dev.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setDualLayout((l) => (l === 'side_by_side' ? 'stacked_arabic' : 'side_by_side'))}
@@ -2478,6 +3332,56 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     {dualLayout === 'side_by_side' ? '左右对照' : '上下阿语优化'}
                   </span>
                 </button>
+              </section>
+
+              <section className="py-4 space-y-2.5">
+                <h3 className="text-xs font-medium text-[var(--nh-ink-muted)]">高可靠性与离线能力</h3>
+                <div className="rounded-xl border border-[var(--nh-border)] bg-[var(--nh-surface-muted)]/60 p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--nh-ink)]">
+                      {connectionTier === 'offline_local' ? (
+                        <WifiOff className="h-3.5 w-3.5 text-[var(--nh-signal)]" />
+                      ) : (
+                        <Wifi className="h-3.5 w-3.5 text-emerald-600" />
+                      )}
+                      {connectionTier === 'online_flagship'
+                        ? '旗舰实时通道 · 正常'
+                        : connectionTier === 'reconnecting'
+                          ? '正在自动热重连…'
+                          : connectionTier === 'online_fallback'
+                            ? '高可靠容灾通道'
+                            : '离线本地引擎运行中'}
+                    </span>
+                    <span className="font-mono text-[11px] text-[var(--nh-ink-muted)] tabular-nums">
+                      {wsRttMs !== null && !effectiveOffline ? `RTT ${wsRttMs}ms` : effectiveOffline ? '0ms 本地' : '待机'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--nh-ink-muted)]">
+                    <span>本地防丢缓存：{segments.length} 条</span>
+                    <span>
+                      {pendingSyncIds.length > 0
+                        ? `待恢复同步：${pendingSyncIds.length} 条`
+                        : recoveredLocalCount > 0
+                          ? `已自动恢复 ${recoveredLocalCount} 条`
+                          : '云端/本地一致'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !forceOffline;
+                      setForceOffline(next);
+                      oneToast(next ? '已切换至离线本地同传模式（零流量运行）' : '已恢复在线旗舰同传通道');
+                    }}
+                    className={`w-full min-h-[34px] rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                      forceOffline
+                        ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-white'
+                        : 'border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)] hover:border-[var(--nh-signal-border)]'
+                    }`}
+                  >
+                    {forceOffline ? '退出离线模式（恢复云端同步）' : '切换为纯离线本地模式'}
+                  </button>
+                </div>
               </section>
 
               <section className="py-4 space-y-1">

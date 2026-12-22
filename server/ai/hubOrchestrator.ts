@@ -53,7 +53,7 @@ import {
   verifyAndRepairHubAnswer,
 } from './hubVerifier.ts';
 
-export type HubTaskMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing';
+export type HubTaskMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing' | 'draw';
 
 export interface HubMediaAttachmentInput {
   kind: 'image' | 'video' | 'document';
@@ -72,6 +72,8 @@ export interface HubStreamRequest {
   profileKey?: string;
   attachmentText?: string;
   mediaAttachments?: HubMediaAttachmentInput[];
+  imageAspectRatio?: '1:1' | '16:9' | '4:3' | '3:4' | '9:16';
+  imageStyle?: string;
   apiKey?: string;
   baseUrl?: string;
   customModel?: string;
@@ -89,7 +91,7 @@ export interface HubSourceItem {
 export interface HubArtifactItem {
   id: string;
   title: string;
-  kind: 'html' | 'svg' | 'code' | 'markdown';
+  kind: 'html' | 'svg' | 'react' | 'mermaid' | 'code' | 'markdown';
   language: string;
   content: string;
 }
@@ -221,7 +223,12 @@ export async function handleAIHubStream(
   const isZh = body.lang !== 'en';
   const rawMode = String(body.mode || 'auto').toLowerCase();
   const mode: HubTaskMode =
-    rawMode === 'fast' || rawMode === 'think' || rawMode === 'research' || rawMode === 'build' || rawMode === 'writing'
+    rawMode === 'fast' ||
+    rawMode === 'think' ||
+    rawMode === 'research' ||
+    rawMode === 'build' ||
+    rawMode === 'writing' ||
+    rawMode === 'draw'
       ? (rawMode as HubTaskMode)
       : 'auto';
   const webSearchPref: 'auto' | 'always' | 'off' = body.webSearch || 'auto';
@@ -424,12 +431,19 @@ export async function handleAIHubStream(
 
     if (plan.intent === 'draw') {
       const drawSteps = [
-        { id: 'intent', label: isZh ? '理解画面构图与提示词' : 'Analyzing visual composition', status: 'done' as const, detail: prompt.slice(0, 60) },
+        { id: 'intent', label: isZh ? '理解画面构图与视觉风格' : 'Analyzing visual composition', status: 'done' as const, detail: prompt.slice(0, 60) },
         { id: 'draw', label: isZh ? '正在绘制高清画面…' : 'Rendering artwork…', status: 'running' as const },
       ];
       emit({ type: 'plan', steps: drawSteps });
       try {
-        const img = await generateHubImage({ prompt, isZh, mediaAttachments });
+        const img = await generateHubImage({
+          prompt,
+          isZh,
+          aspectRatio: body.imageAspectRatio,
+          stylePreset: body.imageStyle,
+          mediaAttachments,
+          signal: turnAbort.signal,
+        });
         emit({
           type: 'step',
           id: 'draw',
@@ -445,7 +459,7 @@ export async function handleAIHubStream(
               prompt: img.prompt,
               caption: img.caption,
               aspectRatio: img.aspectRatio,
-              engineLabel: 'ONE AI',
+              engineLabel: img.engineLabel,
             },
           ],
         });
@@ -748,6 +762,21 @@ export async function handleAIHubStream(
       },
       onMemorySaved: (item) => {
         savedMemoryItems.push(item);
+      },
+      onImageGenerated: (img) => {
+        emit({
+          type: 'generated_images',
+          images: [
+            {
+              id: img.id,
+              url: img.url,
+              prompt: img.prompt,
+              caption: img.caption,
+              aspectRatio: img.aspectRatio,
+              engineLabel: img.engineLabel,
+            },
+          ],
+        });
       },
     };
 
@@ -1357,6 +1386,8 @@ export async function handleAIHubStream(
     if (finalNormalized.length > rawNormalized.length && finalNormalized.startsWith(rawNormalized)) {
       const repairTail = finalNormalized.slice(rawNormalized.length);
       if (repairTail) emit({ type: 'delta', text: repairTail });
+    } else if (finalNormalized !== rawNormalized && finalNormalized.length > 0) {
+      emit({ type: 'replace_answer', text: finalNormalized });
     }
 
     // Stage 4: Real-Time ELO Back-Propagation + Prompt DNA Scoring + SFT / DPO Corpus Distillation

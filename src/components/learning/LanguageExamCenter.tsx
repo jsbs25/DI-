@@ -361,7 +361,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
             {phase === 'generating' ? (zh ? '正在出卷…' : 'Generating…') : zh ? '开始考试（随机出卷）' : 'Start exam'}
           </button>
           <p className="mt-2 text-xs text-[color:var(--color-one-text-dim)]">
-            {zh ? '听力用谷歌声音朗读；成绩和错题保存在你的账号下。' : 'Listening uses Google voice. Scores are saved to your account.'}
+            {zh ? '听力采用标准原声朗读；成绩和错题自动保存在你的账号下。' : 'Listening uses natural native voice. Scores are saved to your account.'}
           </p>
         </div>
 
@@ -507,7 +507,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
                       className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] cursor-pointer"
                     >
                       {playingId === q.id ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                      {playingId === q.id ? (zh ? '停止' : 'Stop') : zh ? '播放听力（谷歌声音）' : 'Play audio'}
+                      {playingId === q.id ? (zh ? '停止' : 'Stop') : zh ? '播放听力' : 'Play audio'}
                     </button>
                   )}
 

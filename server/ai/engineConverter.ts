@@ -132,7 +132,11 @@ export async function analyzeAndDecomposeTurn(opts: {
 }): Promise<ConverterPlan> {
   const p = opts.prompt.trim();
 
-  if (opts.webSearchPref !== 'always' && opts.mode !== 'think' && opts.mode !== 'build' && isImageGenerationIntent(p)) {
+  if (
+    opts.mode === 'draw' ||
+    /^\/(draw|image|paint|画图|绘图)\b/i.test(p) ||
+    (opts.webSearchPref !== 'always' && opts.mode !== 'think' && opts.mode !== 'build' && isImageGenerationIntent(p))
+  ) {
     return {
       intent: 'draw',
       complexity: 'fast',

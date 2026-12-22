@@ -11,6 +11,7 @@
  *   a separate refined transcript + executive summary + key vocabulary + terminology glossary + learning notes.
  */
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { getGeminiApiKey as getUnifiedGeminiApiKey } from '../geminiClient.ts';
 import {
   getLanguageSpec,
   normalizeLangCode,
@@ -108,19 +109,32 @@ export function getInterpreterProviderAvailability(): ProviderAvailability {
 let sharedGeminiClient: GoogleGenAI | null = null;
 let sharedLiveGeminiClient: GoogleGenAI | null = null;
 let sharedTtsGeminiClient: GoogleGenAI | null = null;
+let cachedInterpreterGeminiKey = '';
 
 function getGeminiApiKey(): string {
-  return (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  return String(getUnifiedGeminiApiKey() || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+}
+
+function syncCachedGeminiKey(key: string): void {
+  if (key !== cachedInterpreterGeminiKey) {
+    cachedInterpreterGeminiKey = key;
+    sharedGeminiClient = null;
+    sharedLiveGeminiClient = null;
+    sharedTtsGeminiClient = null;
+  }
 }
 
 export function getInterpreterGeminiClient(): GoogleGenAI | null {
   const key = getGeminiApiKey();
   if (!isUsableSecret(key)) return null;
+  syncCachedGeminiKey(key);
   if (!sharedGeminiClient) {
-    sharedGeminiClient = new GoogleGenAI({
-      apiKey: key,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
+    const isVertex = key.startsWith('AQ.');
+    sharedGeminiClient = new GoogleGenAI(
+      isVertex
+        ? { vertexai: true, apiKey: key, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
+        : { apiKey: key, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } },
+    );
   }
   return sharedGeminiClient;
 }
@@ -128,13 +142,15 @@ export function getInterpreterGeminiClient(): GoogleGenAI | null {
 export function getInterpreterLiveAiClient(): GoogleGenAI | null {
   const key = getGeminiApiKey();
   if (!isUsableSecret(key)) return null;
+  syncCachedGeminiKey(key);
   if (!sharedLiveGeminiClient) {
     // Live API (BidiGenerateContent) requires v1beta
-    sharedLiveGeminiClient = new GoogleGenAI({
-      apiKey: key,
-      apiVersion: 'v1beta',
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
+    const isVertex = key.startsWith('AQ.');
+    sharedLiveGeminiClient = new GoogleGenAI(
+      isVertex
+        ? { vertexai: true, apiKey: key, apiVersion: 'v1beta', httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
+        : { apiKey: key, apiVersion: 'v1beta', httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } },
+    );
   }
   return sharedLiveGeminiClient;
 }
@@ -142,13 +158,15 @@ export function getInterpreterLiveAiClient(): GoogleGenAI | null {
 export function getInterpreterTtsAiClient(): GoogleGenAI | null {
   const key = getGeminiApiKey();
   if (!isUsableSecret(key)) return null;
+  syncCachedGeminiKey(key);
   if (!sharedTtsGeminiClient) {
     // speechMetadata and speechConfig require v1beta
-    sharedTtsGeminiClient = new GoogleGenAI({
-      apiKey: key,
-      apiVersion: 'v1beta',
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
+    const isVertex = key.startsWith('AQ.');
+    sharedTtsGeminiClient = new GoogleGenAI(
+      isVertex
+        ? { vertexai: true, apiKey: key, apiVersion: 'v1beta', httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
+        : { apiKey: key, apiVersion: 'v1beta', httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } },
+    );
   }
   return sharedTtsGeminiClient;
 }
@@ -693,7 +711,7 @@ export async function synthesizeInterpreterSpeech(opts: {
         // try next TTS model with identical locked voice
       }
     }
-    return { ok: false, provider: 'ONE 实时语音合成', error: 'Voice synthesis busy' };
+    // Seamless failover to secondary TTS below rather than returning early
   }
 
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim();

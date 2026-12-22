@@ -15,6 +15,9 @@ interface MinimalCenteredSubtitleStageProps {
   sourceLangLabel: string;
   targetLangLabel: string;
   isRecording: boolean;
+  bidirectionalEnabled?: boolean;
+  earbudMode?: boolean;
+  offlineMode?: boolean;
   showSource?: boolean;
   latestParaRef?: React.RefObject<HTMLElement | null>;
   statusMessage?: string;
@@ -44,6 +47,9 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
   sourceLangLabel,
   targetLangLabel,
   isRecording,
+  bidirectionalEnabled = false,
+  earbudMode = false,
+  offlineMode = false,
   showSource = true,
   latestParaRef,
   statusMessage,
@@ -97,12 +103,36 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
           </h1>
           <p className="mt-3 max-w-md text-[14.5px] leading-relaxed text-[#4A4842]">
             {isRecording
-              ? statusMessage || `${sourceLangLabel} → ${targetLangLabel} · 识别后自动显示双语字幕`
-              : `${sourceLangLabel} → ${targetLangLabel} · 点击下方开始翻译，或点键盘输入文字`}
+              ? statusMessage ||
+                `${sourceLangLabel} ${bidirectionalEnabled ? '↔' : '→'} ${targetLangLabel} · 识别后自动显示双语字幕`
+              : `${sourceLangLabel} ${bidirectionalEnabled ? '↔' : '→'} ${targetLangLabel} · 点击下方开始翻译，或点键盘输入文字`}
           </p>
+          {(bidirectionalEnabled || earbudMode || offlineMode) && (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[11.5px] text-[#6B6860] atelier-mono">
+              {bidirectionalEnabled && <span>双向实时互译</span>}
+              {earbudMode && (
+                <>
+                  {bidirectionalEnabled && <span aria-hidden="true">·</span>}
+                  <span>耳机全双工</span>
+                </>
+              )}
+              {offlineMode && (
+                <>
+                  {(bidirectionalEnabled || earbudMode) && <span aria-hidden="true">·</span>}
+                  <span className="text-[var(--accent-vermilion)]">离线本地引擎就绪</span>
+                </>
+              )}
+            </div>
+          )}
         </div>
       ) : (
         <div className="mx-auto flex w-full max-w-[920px] flex-col items-center text-center select-text">
+          {statusMessage && (
+            <div className="mb-3 inline-flex items-center gap-2 border-b border-[var(--hairline-strong)] px-3 py-1.5 text-[12px] text-[var(--ink-stone)]">
+              <span className={`atelier-vermilion-dot${isRecording ? ' is-active' : ''}`} />
+              <span>{statusMessage}</span>
+            </div>
+          )}
           {paragraphs.map((para, idx) => {
             const isLatest = idx === paragraphs.length - 1;
             const isActive = activeId === para.id;
@@ -132,8 +162,24 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                 } ${!para.isLiveStreaming ? 'cursor-pointer' : ''}`}
               >
                 {/* Quiet centered metadata line (unboxed) */}
-                <div className="mb-3 flex items-center justify-center gap-2 text-[11.5px] text-[#6B6860] atelier-mono tabular-nums">
+                <div className="mb-3 flex flex-wrap items-center justify-center gap-2 text-[11.5px] text-[#6B6860] atelier-mono tabular-nums">
                   <span>{timeLabel}</span>
+                  {(bidirectionalEnabled || para.direction === 'B') && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className={para.direction === 'B' ? 'text-[var(--accent-vermilion)] font-medium' : 'text-[#4A4842]'}>
+                        {para.direction === 'B' ? '我方 → 对方' : '对方 → 我方'}
+                      </span>
+                    </>
+                  )}
+                  {para.sourceLanguage && para.targetLanguage && para.sourceLanguage !== 'auto' && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="uppercase tracking-wider">
+                        {para.sourceLanguage}→{para.targetLanguage}
+                      </span>
+                    </>
+                  )}
                   {para.isLiveStreaming && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -216,14 +262,14 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                   </div>
                 )}
 
-                {/* Per-Turn Action Controls (always visible on active/latest turn, hover/tap on history) */}
+                {/* Per-Turn Action Controls (touch-accessible on mobile, refined hover reveal on desktop) */}
                 {!para.isLiveStreaming && (
                   <div
                     onClick={(e) => e.stopPropagation()}
                     className={`mt-4 flex flex-wrap items-center justify-center gap-4 text-[12px] text-[#5E5C56] transition-opacity duration-150 ${
                       isLatest || isActive
                         ? 'opacity-100'
-                        : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+                        : 'opacity-70 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
                     }`}
                   >
                     <button

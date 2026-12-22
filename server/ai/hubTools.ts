@@ -24,6 +24,7 @@ import { scrubStructuredStrings } from './confidentialityLock.ts';
 import { evaluateSafeMath } from './headlessTerminal.ts';
 import { aiMemoryStore, type MemoryCategory } from './memoryStore.ts';
 import { retrieveHybridRag } from './rag/retrieve.ts';
+import { generateHubImage, type GeneratedHubImage, type HubImageAspectRatio } from './imageEngine.ts';
 import type { HubSourceItem } from './hubOrchestrator.ts';
 
 export interface HubToolExecutionContext {
@@ -34,6 +35,7 @@ export interface HubToolExecutionContext {
   sources: HubSourceItem[];
   onSourcesUpdated?: (sources: HubSourceItem[]) => void;
   onMemorySaved?: (item: { id: string; category: string; summary: string }) => void;
+  onImageGenerated?: (image: GeneratedHubImage) => void;
   signal?: AbortSignal;
 }
 
@@ -152,6 +154,28 @@ export const HUB_TOOL_SPECS: UnifiedToolSpec[] = [
         summary: { type: 'string', description: 'Concise factual summary (6-160 chars)' },
       },
       required: ['category', 'summary'],
+    },
+  },
+  {
+    name: 'generate_image',
+    description:
+      'Generate a high-resolution bespoke visual artwork, illustration, poster, photography, or sumi-e ink painting directly into the conversation.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'Detailed visual description of what to draw or paint' },
+        aspectRatio: {
+          type: 'string',
+          enum: ['1:1', '16:9', '4:3', '3:4', '9:16'],
+          description: 'Desired image aspect ratio (default 1:1)',
+        },
+        stylePreset: {
+          type: 'string',
+          enum: ['natural', 'sumi', 'editorial', 'photography', 'architecture', 'poster'],
+          description: 'Optional visual aesthetic preset',
+        },
+      },
+      required: ['prompt'],
     },
   },
 ];
@@ -543,6 +567,43 @@ export async function executeHubTool(
         toolName,
         summary: ctx.isZh ? '该条目未通过记忆质量校验' : 'Memory skipped by hygiene guard',
         data: { persisted: false, action: res.action },
+        durationMs: Math.max(1, Date.now() - started),
+      };
+    }
+
+    if (toolName === 'generate_image') {
+      const prompt = String(args.prompt || '').trim();
+      if (!prompt) {
+        return { ok: false, toolName, summary: 'Empty image prompt', data: { error: 'empty_prompt' }, durationMs: 1 };
+      }
+      const rawRatio = String(args.aspectRatio || '');
+      const aspectRatio: HubImageAspectRatio | undefined =
+        rawRatio === '1:1' || rawRatio === '16:9' || rawRatio === '4:3' || rawRatio === '3:4' || rawRatio === '9:16'
+          ? rawRatio
+          : undefined;
+      const stylePreset = typeof args.stylePreset === 'string' ? args.stylePreset : undefined;
+      const img = await withToolTimeout(
+        generateHubImage({
+          prompt,
+          isZh: ctx.isZh,
+          aspectRatio,
+          stylePreset,
+          signal: ctx.signal,
+        }),
+        48_000,
+        ctx.signal,
+      );
+      ctx.onImageGenerated?.(img);
+      return {
+        ok: true,
+        toolName,
+        summary: ctx.isZh ? `已生成图像：${img.caption}` : `Generated image: ${img.caption}`,
+        data: {
+          id: img.id,
+          url: img.url,
+          aspectRatio: img.aspectRatio,
+          caption: img.caption,
+        },
         durationMs: Math.max(1, Date.now() - started),
       };
     }
