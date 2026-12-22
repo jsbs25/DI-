@@ -82,7 +82,7 @@ assert.equal(withPartial[0].translationRuns[1].draftText, '是光');
 const interleaved = stitchSemanticParagraphs([
   caption({ id: 'teacher-live', sourceText: 'المحاضرة تبدأ الآن', translatedText: '课程现在开始', startMs: 100, status: 'partial', stablePrefix: '课程', draftSuffix: '现在开始' }),
   caption({ id: 'student-question', sourceText: 'هل يمكن أن أسأل؟', translatedText: '我可以提问吗？', startMs: 900, speakerId: 'student-1', speakerLabel: '学生' }),
-  caption({ id: 'teacher-live', sourceText: 'المحاضرة تبدأ اليوم', translatedText: '今天课程开始', startMs: 100, endMs: 1500, status: 'finalized' }),
+  caption({ id: 'teacher-live', sourceText: 'المحاضرة تبدأ اليوم', translatedText: '今天课程开始', startMs: 1_100, endMs: 1_500, status: 'finalized' }),
 ]);
 assert.equal(interleaved.length, 2);
 assert.equal(interleaved[0].id, 'teacher-live');
