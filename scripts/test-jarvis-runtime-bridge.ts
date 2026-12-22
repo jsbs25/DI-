@@ -84,6 +84,9 @@ try {
   assert.equal(cancelIntent?.args.taskId, taskId);
 
   assert.equal(matchJarvisBackgroundTaskIntent('贾维斯，帮我研究一下阿拉伯语翻译技术'), null);
+  const persistentIntent = matchJarvisBackgroundTaskIntent('贾维斯，持续研究阿拉伯语同声传译技术，完成后通知我');
+  assert.equal(persistentIntent?.toolName, 'background_task');
+  assert.equal(persistentIntent?.args.action, 'enqueue');
 
   const queued = enqueue({
     userId: 'jarvis-owner-a',
