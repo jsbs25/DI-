@@ -9436,34 +9436,93 @@ app.get('/api/jarvis-desktop/launcher', (req, res) => {
     ? deriveUserBridgeToken(authUser.id)
     : `${crypto.randomUUID().replace(/-/g, '')}${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
 
-  const launcherCmd = `#!/bin/bash
+  const installCmd = `#!/bin/bash
 set -e
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-DIR="$(cd "$(dirname "$0")" && pwd)"
-mkdir -p "$HOME/.one-jarvis"
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin:$PATH"
+SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="$HOME/.one-jarvis/app"
+PLIST="$HOME/Library/LaunchAgents/com.earthone.jarvis-bridge.plist"
 TOKEN="${embeddedToken}"
+NODE_BIN="$(command -v node || echo /opt/homebrew/bin/node)"
+
+if [ ! -x "$NODE_BIN" ]; then
+  echo "未检测到 Node.js，请先在 https://nodejs.org 安装 Node.js 后再运行一次。"
+  exit 1
+fi
+
+mkdir -p "$APP_DIR" "$HOME/Library/LaunchAgents"
+cp "$SRC_DIR/daemon.mjs" "$APP_DIR/daemon.mjs"
+[ -f "$SRC_DIR/ui.html" ] && cp "$SRC_DIR/ui.html" "$APP_DIR/ui.html"
 printf "%s" "$TOKEN" > "$HOME/.one-jarvis/bridge-token.txt"
-LISTEN_PID=$(/usr/sbin/lsof -tiTCP:18791 -sTCP:LISTEN 2>/dev/null || true)
-if [ -n "$LISTEN_PID" ]; then kill -9 $LISTEN_PID 2>/dev/null || true; sleep 0.3; fi
-JARVIS_SITE_ORIGIN="${origin}" JARVIS_BRIDGE_TOKEN="$TOKEN" nohup node "$DIR/daemon.mjs" > "$HOME/.one-jarvis/daemon.log" 2>&1 < /dev/null &
+
+# Stop any previous instance cleanly
+launchctl unload "$PLIST" 2>/dev/null || true
+OLD_PID=$(/usr/sbin/lsof -tiTCP:18791 -sTCP:LISTEN 2>/dev/null || true)
+[ -n "$OLD_PID" ] && kill -9 $OLD_PID 2>/dev/null || true
+
+# Register standard user-authorized macOS LaunchAgent so Jarvis stays connected even after reboot
+cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.earthone.jarvis-bridge</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>\${NODE_BIN}</string>
+    <string>\${APP_DIR}/daemon.mjs</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>JARVIS_SITE_ORIGIN</key>
+    <string>${origin}</string>
+    <key>JARVIS_BRIDGE_TOKEN</key>
+    <string>\${TOKEN}</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>\${HOME}/.one-jarvis/daemon.log</string>
+  <key>StandardErrorPath</key>
+  <string>\${HOME}/.one-jarvis/daemon.log</string>
+</dict>
+</plist>
+EOF
+
+launchctl load -w "$PLIST"
 sleep 1.2
-# Open user's own EARTH ONE website with 1-time auto-pair token (saved to browser & stripped from URL immediately!)
+echo "贾维斯电脑控制后台已安装并开启开机自启！"
 open "${origin}/?jarvis_pair=\${TOKEN}"
 `;
 
+  const uninstallCmd = `#!/bin/bash
+PLIST="$HOME/Library/LaunchAgents/com.earthone.jarvis-bridge.plist"
+launchctl unload -w "$PLIST" 2>/dev/null || true
+rm -f "$PLIST"
+OLD_PID=$(/usr/sbin/lsof -tiTCP:18791 -sTCP:LISTEN 2>/dev/null || true)
+[ -n "$OLD_PID" ] && kill -9 $OLD_PID 2>/dev/null || true
+echo "已停止并卸载贾维斯本机控制通道。"
+`;
+
   const entries: Array<{ name: string; content: Buffer; executable?: boolean }> = [
-    { name: 'ONE-Jarvis-Desktop/启动贾维斯桌面总控.command', content: Buffer.from(launcherCmd, 'utf8'), executable: true },
+    { name: 'ONE-Jarvis-Mac/一键安装并开启贾维斯电脑控制.command', content: Buffer.from(installCmd, 'utf8'), executable: true },
+    { name: 'ONE-Jarvis-Mac/停止并卸载贾维斯电脑控制.command', content: Buffer.from(uninstallCmd, 'utf8'), executable: true },
   ];
   if (fs.existsSync(daemonPath)) {
-    entries.push({ name: 'ONE-Jarvis-Desktop/daemon.mjs', content: fs.readFileSync(daemonPath) });
+    entries.push({ name: 'ONE-Jarvis-Mac/daemon.mjs', content: fs.readFileSync(daemonPath) });
   }
   if (fs.existsSync(uiPath)) {
-    entries.push({ name: 'ONE-Jarvis-Desktop/ui.html', content: fs.readFileSync(uiPath) });
+    entries.push({ name: 'ONE-Jarvis-Mac/ui.html', content: fs.readFileSync(uiPath) });
   }
 
   const zipBuf = buildMacZipBuffer(entries);
   res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', 'attachment; filename="ONE-Jarvis-Desktop-Mac.zip"');
+  res.setHeader('Content-Disposition', 'attachment; filename="ONE-Jarvis-Mac-Installer.zip"');
   res.setHeader('Content-Length', String(zipBuf.length));
   res.setHeader('Cache-Control', 'no-store');
   return res.send(zipBuf);

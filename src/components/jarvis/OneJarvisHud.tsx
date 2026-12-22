@@ -35,10 +35,12 @@ import { jarvisBus, type JarvisDaemonPhase } from '../../services/jarvis/jarvisB
 import {
   executeDesktopBridgeAction,
   fetchLocalScreenSnapshot,
+  getStoredBridgeToken,
   probeJarvisDesktop,
   runAutonomousDesktopTask,
   type JarvisDesktopStatus,
 } from '../../services/jarvis/localDesktopBridge.ts';
+import { isMobileDevice, tryMobileNativeAction } from '../../services/jarvis/mobileDeviceBridge.ts';
 import {
   isJarvisSleepPhrase,
   matchJarvisWakePhrase,
@@ -200,6 +202,8 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
   const [sources, setSources] = useState<JarvisSourceRef[]>([]);
   const [meter, setMeter] = useState({ inLvl: 0, outLvl: 0 });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+  const [pairCopied, setPairCopied] = useState(false);
   const [desktopStatus, setDesktopStatus] = useState<JarvisDesktopStatus>({ connected: false });
   const [screenVisionOn, setScreenVisionOn] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
@@ -461,6 +465,17 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
           const dAction = act.desktopAction;
           const dArgs = (act.args && typeof act.args === 'object' ? act.args : {}) as Record<string, unknown>;
           const fallbackQuery = typeof act.fallbackQuery === 'string' ? act.fallbackQuery : '';
+          // On a mobile phone without an active Mac relay, use official native mobile URL schemes directly!
+          if (isMobileDevice() && !desktopStatus.connected) {
+            const mob = tryMobileNativeAction(dAction, dArgs);
+            if (mob.handled) {
+              setStatusLine(mob.summary);
+              setAssistantLine(mob.summary);
+              setShowInlineCard(true);
+              scheduleInlineFade(7000);
+              continue;
+            }
+          }
           setPhase('executing');
           void executeDesktopBridgeAction(dAction, dArgs, (progressMsg) => {
             setStatusLine(progressMsg);
@@ -1783,11 +1798,11 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
               </button>
             </div>
 
-            {/* Silent Local Mac Bridge Status (lets Website Jarvis control the entire computer!) */}
-            <div className="rounded-xl border border-[#141413]/10 bg-white/70 px-2.5 py-2 text-[11.5px] space-y-1.5">
+            {/* Device Control Hub: 2 clear buttons ("控制我的电脑" + "控制我的手机") */}
+            <div className="rounded-xl border border-[#141413]/10 bg-white/70 px-2.5 py-2.5 text-[11.5px] space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-medium text-[#141413]">
-                  {isZh ? '电脑控制授权（后台隐形通道）' : 'Computer Control Bridge'}
+                  {isZh ? '设备接管控制' : 'Device Control'}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] ${
@@ -1801,27 +1816,87 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
                       desktopStatus.connected ? 'bg-[#2E7D4F]' : 'bg-[#8E8C84]'
                     }`}
                   />
-                  {desktopStatus.connected ? (isZh ? '已接管本机' : 'Connected') : isZh ? '未连接' : 'Offline'}
+                  {desktopStatus.connected ? (isZh ? '电脑已接管' : 'Mac Connected') : isZh ? '待安装连接' : 'Not Connected'}
                 </span>
               </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <a
+                  href="/api/jarvis-desktop/launcher"
+                  download="ONE-Jarvis-Mac-Installer.zip"
+                  className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 px-2 text-[11px] font-medium transition-opacity ${
+                    desktopStatus.connected
+                      ? 'border border-[#2E7D4F]/30 bg-[#2E7D4F]/8 text-[#2E7D4F] hover:bg-[#2E7D4F]/15'
+                      : 'bg-[#141413] text-[#F4F3EE] hover:opacity-90'
+                  }`}
+                >
+                  <Monitor className="h-3 w-3 shrink-0" />
+                  <span>{desktopStatus.connected ? (isZh ? '电脑已连接' : 'Mac Ready') : isZh ? '控制我的电脑' : 'Control Mac'}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setMobilePanelOpen((v) => !v)}
+                  className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 px-2 text-[11px] font-medium transition-colors cursor-pointer ${
+                    mobilePanelOpen
+                      ? 'border-[#141413] bg-[#141413] text-[#F4F3EE]'
+                      : 'border-[#141413]/15 bg-white text-[#141413] hover:border-[#141413]'
+                  }`}
+                >
+                  <ExternalLink className="h-3 w-3 shrink-0" />
+                  <span>{isZh ? '控制我的手机' : 'Control Phone'}</span>
+                </button>
+              </div>
+
               <div className="text-[10.5px] leading-relaxed text-[#5E5C56]">
                 {desktopStatus.connected
                   ? isZh
-                    ? '直接在当前网站喊「贾维斯」，即可控制整台电脑并在真浏览器搜书下载导入图书馆。'
-                    : 'Website Jarvis can now control your entire computer and real Chrome browser.'
+                    ? '本机 Mac 已接入并开启屏幕视觉，直接喊「贾维斯」即可控制所有软件、浏览器、缓存与文件。'
+                    : 'Your Mac is live-connected with screen vision and full autonomous control.'
                   : isZh
-                    ? '浏览器出于安全限制无法直接操作电脑，运行一次轻量后台通道后，网站里的贾维斯即可直接控制整台电脑。'
-                    : 'Run the silent local helper once so Website Jarvis can control your Mac.'}
+                    ? '点「控制我的电脑」下载安装一次（自带开机自启与卸载脚本），之后打开网站即可永久接管本机。'
+                    : 'Click "Control Mac" once to install the auto-starting local bridge.'}
               </div>
-              {!desktopStatus.connected && (
-                <a
-                  href="/api/jarvis-desktop/launcher"
-                  download="ONE-Jarvis-Desktop-Mac.zip"
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#141413] py-1.5 text-[11px] font-medium text-[#F4F3EE] hover:opacity-90 transition-opacity"
-                >
-                  <ExternalLink className="h-3 w-3" />
-                  <span>{isZh ? '下载 Mac 后台控制通道 (.zip)' : 'Download Mac Bridge (.zip)'}</span>
-                </a>
+
+              {mobilePanelOpen && (
+                <div className="rounded-lg border border-[#141413]/10 bg-[#FAF9F5] p-2 space-y-1.5 text-[10.5px] leading-relaxed text-[#5E5C56]">
+                  <div className="font-medium text-[#141413]">
+                    {isZh ? '手机端接入方式（安全合规）' : 'Mobile Device Connection'}
+                  </div>
+                  <div>
+                    {isZh
+                      ? '1. 在手机浏览器打开本站，贾维斯可直接拉起手机微信、网易云、地图、电话等原生应用；'
+                      : '1. Open this site on your phone to launch native mobile apps directly via Jarvis.'}
+                  </div>
+                  <div>
+                    {isZh
+                      ? '2. 如需用手机远程语音控制你的 Mac，复制下方配对链接在手机浏览器打开即可：'
+                      : '2. Copy your personal pair link below to control your Mac from your phone:'}
+                  </div>
+                  {getStoredBridgeToken() ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pairUrl = `${window.location.origin}/?jarvis_pair=${encodeURIComponent(getStoredBridgeToken())}`;
+                        void navigator.clipboard?.writeText(pairUrl).then(() => {
+                          setPairCopied(true);
+                          window.setTimeout(() => setPairCopied(false), 2200);
+                        });
+                      }}
+                      className="w-full rounded-md bg-[#141413] py-1 text-[10.5px] font-medium text-[#F4F3EE] cursor-pointer"
+                    >
+                      {pairCopied ? (isZh ? '已复制手机配对链接！' : 'Copied!') : isZh ? '复制「手机遥控我电脑」专属链接' : 'Copy Phone-to-Mac Link'}
+                    </button>
+                  ) : (
+                    <div className="text-[#8E8C84]">
+                      {isZh ? '请先在 Mac 上连接电脑通道，即可生成手机遥控链接。' : 'Connect your Mac first to generate a phone link.'}
+                    </div>
+                  )}
+                  <div className="text-[10px] text-[#8E8C84]">
+                    {isZh
+                      ? '注：苹果 iOS / 安卓系统均禁止网页静默后台安装控机程序；手机端深层系统控制需通过苹果「快捷指令」或安装原生 App 手动授权。'
+                      : 'Note: iOS and Android do not allow silent web background installs; deeper mobile control requires Apple Shortcuts or an explicitly authorized native app.'}
+                  </div>
+                </div>
               )}
             </div>
 
