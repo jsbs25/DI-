@@ -502,6 +502,20 @@ Rules:
       ctx.pageContextText ? `\nCurrent screen context: ${ctx.pageContextText}` : ''
     }`;
 
+    const recentContext = (ctx.recentConversation || [])
+      .slice(-10)
+      .map((message) => message.role.toUpperCase() + ': ' + String(message.content || '').slice(0, 1800))
+      .join('\\n');
+    const memoryContext = (ctx.memories || [])
+      .slice(0, 8)
+      .map((memory) => '[' + String(memory.category || 'memory') + '] ' + String(memory.summary || '').slice(0, 400))
+      .join('\\n');
+    const contextualSystemInstruction = [
+      systemInstruction,
+      recentContext ? 'RECENT ACCOUNT-SCOPED CONVERSATION CONTEXT (latest direct request wins):\\n' + recentContext : '',
+      memoryContext ? 'RELEVANT OWNER MEMORY (use only when applicable):\\n' + memoryContext : '',
+    ].filter(Boolean).join('\\n\\n');
+
     const toolSpecs = buildJarvisRouterToolSpecs(getJarvisToolDeclarations());
     if (toolSpecs.length === 0 || !oneAiRouter.hasAnyUsableEngine()) {
       return {
@@ -520,11 +534,11 @@ Rules:
       userTier: 'free',
       prompt: clean,
       messages: [
-        { role: 'system', content: systemInstruction },
+        { role: 'system', content: contextualSystemInstruction },
         { role: 'user', content: clean },
       ],
       mode: 'agent',
-      explicitPrivacyMode: ctx.pageContextText ? 'no_training' : undefined,
+      explicitPrivacyMode: ctx.pageContextText || ctx.recentConversation?.length || ctx.memories?.length ? 'strict_zdr' : undefined,
       tools: toolSpecs,
       temperature: 0,
       maxTokens: 1024,
