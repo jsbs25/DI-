@@ -14,7 +14,7 @@ import { execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRe
 import { planNextAutonomousStep } from './jarvisAutonomousPlanner.ts';
 import { matchDeterministicJarvisTool } from './jarvisSuperBrain.ts';
 import { validateAutonomousActionItem } from './jarvisActionPolicy.ts';
-import { buildJarvisTaskContract, shouldReplanAfterTransientFailure, verifyJarvisTaskCompletion } from './jarvisTaskContract.ts';
+import { buildJarvisTaskContract, isPublicSubmissionAction, shouldReplanAfterTransientFailure, verifyJarvisTaskCompletion } from './jarvisTaskContract.ts';
 
 export interface ComputerUseStreamEvent {
   type: 'progress' | 'action' | 'vision' | 'book_payload' | 'done';
@@ -174,6 +174,40 @@ export async function runServerComputerUseStream(opts: {
       return;
     }
     const batch = validatedBatch.flatMap((item) => item.ok ? [item.value] : []);
+
+    if (taskContract.domain === 'wechat_official_account') {
+      const unsupportedDesktopAction = batch.find((item) =>
+        ['mac_shell', 'mac_applescript', 'send_wechat_message'].includes(item.action),
+      );
+      if (unsupportedDesktopAction) {
+        opts.onEvent({
+          type: 'done',
+          ok: false,
+          needsHumanVerification: true,
+          summary: '公众号文章任务只允许在官方编辑器中操作；已阻止无关的本机脚本或消息发送动作。',
+        });
+        return;
+      }
+      const unrequestedPublishAction = !taskContract.publishRequested
+        ? batch.find((item) => isPublicSubmissionAction(item, {
+            frontmostWindowTitle: typeof obs.frontmostWindowTitle === 'string' ? obs.frontmostWindowTitle : '',
+            axElements: Array.isArray(obs.axElements) ? obs.axElements as Array<{ role?: string; label?: string; xPct?: number; yPct?: number }> : [],
+            playwrightPage: (obs.playwrightPage as {
+              textSnippet?: string;
+              elements?: Array<{ ref: string; tag?: string; text?: string; placeholder?: string }>;
+            } | null) || null,
+          }))
+        : undefined;
+      if (unrequestedPublishAction) {
+        opts.onEvent({
+          type: 'done',
+          ok: false,
+          needsHumanVerification: true,
+          summary: '当前任务只要求编辑/保存草稿，已阻止点击发表、群发或提交发布。',
+        });
+        return;
+      }
+    }
 
     if (plan.status === 'done' || plan.status === 'need_user_action' || batch.length === 0) {
       if (plan.status === 'done' && taskContract.domain === 'wechat_official_account') {
