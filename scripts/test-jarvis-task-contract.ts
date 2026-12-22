@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildJarvisTaskContract } from '../server/ai/jarvisTaskContract.ts';
+import { buildJarvisTaskContract, verifyJarvisTaskCompletion } from '../server/ai/jarvisTaskContract.ts';
 
 const publishTask = buildJarvisTaskContract(
   '贾维斯，打开微信公众号帮我写一篇文章，好好排版，标题摘要和封面都弄好，检查预览后自动群发。'
@@ -11,6 +11,51 @@ assert.ok(publishTask.workflow.some((step) => /预览/.test(step)));
 assert.ok(publishTask.workflow.some((step) => /官方成功回执/.test(step)));
 assert.ok(publishTask.acceptanceCriteria.some((item) => /发布状态/.test(item)));
 assert.ok(publishTask.invariants.some((item) => /不绕过登录/.test(item)));
+
+const officialPublishProof = verifyJarvisTaskCompletion(publishTask, {
+  playwrightPage: {
+    url: 'https://mp.weixin.qq.com/cgi-bin/appmsgpublish',
+    title: '发布成功',
+    textSnippet: '群发成功，文章已发表',
+  },
+});
+assert.equal(officialPublishProof.verified, true);
+
+const noPublishProof = verifyJarvisTaskCompletion(publishTask, {
+  playwrightPage: {
+    url: 'https://mp.weixin.qq.com/cgi-bin/appmsgpublish',
+    title: '图文编辑',
+    textSnippet: '正在保存草稿',
+  },
+});
+assert.equal(noPublishProof.verified, false);
+
+const wrongHostProof = verifyJarvisTaskCompletion(publishTask, {
+  playwrightPage: {
+    url: 'https://example.com',
+    title: '发布成功',
+    textSnippet: '发布成功',
+  },
+});
+assert.equal(wrongHostProof.verified, false);
+
+const officialDraftProof = verifyJarvisTaskCompletion(draftOnly, {
+  playwrightPage: {
+    url: 'https://mp.weixin.qq.com/cgi-bin/appmsg',
+    title: '草稿已保存',
+    textSnippet: '保存成功',
+  },
+});
+assert.equal(officialDraftProof.verified, true);
+
+const unsavedDraftProof = verifyJarvisTaskCompletion(draftOnly, {
+  playwrightPage: {
+    url: 'https://mp.weixin.qq.com/cgi-bin/appmsg',
+    title: '图文编辑',
+    textSnippet: '请填写标题',
+  },
+});
+assert.equal(unsavedDraftProof.verified, false);
 
 const draftOnly = buildJarvisTaskContract(
   '贾维斯，打开微信公众号，把这篇文章重新排版，整理好标题和摘要，只保存草稿，不要发布，也不要群发。'
