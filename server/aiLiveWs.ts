@@ -1176,6 +1176,18 @@ export function attachAiLiveWs(
             clearJarvisBrainTimer();
             const isZhLang = !latestLang || latestLang.toLowerCase().startsWith('zh');
             const pageCtxText = latestContext ? formatPageContextForModel(latestContext) : undefined;
+            const brainRecentConversation = (() => {
+              try {
+                if (!currentSessionId) return [];
+                return aiMemoryStore.getSessionMessages(uid, currentSessionId, 10)
+                  .map((message) => ({
+                    role: message.role,
+                    content: String(message.content || '').slice(0, 1800),
+                  }));
+              } catch {
+                return [];
+              }
+            })();
             void runJarvisSuperBrain(cleanUtterance, {
               store,
               authUserId: authUser?.id,
@@ -1185,6 +1197,12 @@ export function attachAiLiveWs(
               subjectKey: uid,
               isZh: isZhLang,
               pageContextText: pageCtxText,
+              recentConversation: brainRecentConversation,
+              memories: recalledMemories.slice(0, 8).map((memory) => ({
+                category: memory.category,
+                summary: String(memory.summary || '').slice(0, 400),
+              })),
+              currentUtterance: cleanUtterance,
               sendToClient: (payload) => safeSend(clientWs, payload),
               onVisionFrame: (b64) => {
                 const sess = liveSessionObj || geminiSession;
