@@ -13,6 +13,7 @@ try {
   const { executeJarvisTool, getJarvisToolDeclarations } = await import('../server/ai/jarvisTools.ts');
   const queueOwner = `jarvis-queue-test-${process.pid}-${Date.now()}`;
   const queueOtherOwner = queueOwner + '-other';
+  const queueWorkerOwner = queueOwner + '-worker';
 
   assert.equal(
     JSON.stringify(getJarvisToolDeclarations()).includes('"background_task"'),
@@ -91,23 +92,26 @@ try {
   assert.equal(persistentIntent?.args.action, 'enqueue');
 
   const queued = enqueue({
-    userId: queueOwner,
+    userId: queueWorkerOwner,
     title: '贾维斯后台研究任务',
     prompt: '研究阿拉伯语实时翻译技术并整理可验证的改进建议',
     kind: 'orchestrated',
   });
   assert.equal(queued.status, 'queued');
-  assert.equal(getTask(queued.id)?.user_id, queueOwner);
-  assert.equal(listTasks({ userId: queueOwner }).total, 1);
+  assert.equal(getTask(queued.id)?.user_id, queueWorkerOwner);
+  assert.equal(listTasks({ userId: queueWorkerOwner }).total, 1);
   assert.equal(listTasks({ userId: queueOtherOwner }).total, 0);
 
   const cancelled = cancel(queued.id);
   assert.equal(cancelled?.status, 'cancelled');
   assert.equal(getTask(queued.id)?.status, 'cancelled');
 
+  // Clean up the task created through the real Jarvis tool before testing worker claims.
+  cancel(bridgedTask.id);
+
   // Cancelling a running task must abort the active worker's AbortSignal, not only update SQLite.
   const { createRuntimeWorker } = await import('../server/agentRuntime/worker.ts');
-  const activeTask = enqueue({ userId: queueOwner, title: '可中止任务', prompt: '等待取消' });
+  const activeTask = enqueue({ userId: queueWorkerOwner, title: '可中止任务', prompt: '等待取消' });
   let abortObserved = false;
   const worker = createRuntimeWorker({
     workerId: 'jarvis-cancel-test',
