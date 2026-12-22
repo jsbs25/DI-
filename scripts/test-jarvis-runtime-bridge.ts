@@ -32,7 +32,7 @@ try {
       sendToClient: (event) => jarvisEvents.push(event),
     },
   );
-  assert.equal(bridged.ok, true);
+  assert.equal(bridged.ok, true, `Jarvis background_task enqueue failed: ${JSON.stringify(bridged)}`);
   const bridgedTask = bridged.task as { id: string; user_id: string; payload_json: string };
   assert.equal(bridgedTask.user_id, 'jarvis-owner-a');
   const bridgedPayload = JSON.parse(bridgedTask.payload_json) as Record<string, unknown>;
