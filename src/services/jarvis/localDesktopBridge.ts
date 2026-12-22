@@ -276,6 +276,7 @@ export async function runAutonomousDesktopTask(
   onProgress?: (msg: string) => void,
   onVisionFrame?: (b64Jpeg: string) => void,
   signal?: AbortSignal,
+  contextText?: string,
 ): Promise<DesktopBridgeExecResult> {
   let importedBookId: string | undefined;
   let importedBookTitle: string | undefined;
@@ -286,7 +287,7 @@ export async function runAutonomousDesktopTask(
       headers: buildRelayHeaders(),
       credentials: 'include',
       signal,
-      body: JSON.stringify({ goal }),
+      body: JSON.stringify({ goal, contextText: String(contextText || '').slice(0, 12_000) }),
     });
 
     if (!res.ok || !res.body) {
