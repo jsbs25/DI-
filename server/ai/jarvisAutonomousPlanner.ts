@@ -130,6 +130,20 @@ OUTPUT STRICT JSON ONLY:
   "finalReport": "only when done or need_user_action — ultra-crisp natural Chinese (<=30 chars)"
 }`;
 
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function extractJsonObject(raw: string): Record<string, unknown> | null {
   const s = String(raw || '').trim();
   const fenced = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -149,7 +163,7 @@ export async function planNextAutonomousStep(req: AutonomousStepRequest): Promis
   if (!goal) {
     return {
       thought: 'Empty goal',
-      status: 'done',
+      status: 'need_user_action',
       speakProgress: '指令为空',
       finalReport: '请告诉我您想让我帮您完成什么操作。',
     };
@@ -159,7 +173,7 @@ export async function planNextAutonomousStep(req: AutonomousStepRequest): Promis
   if (!ai) {
     return {
       thought: 'Gemini unavailable',
-      status: 'done',
+      status: 'need_user_action',
       speakProgress: '推理引擎暂不可用',
       finalReport: '当前自主规划引擎暂未配置密钥。',
     };
@@ -210,15 +224,19 @@ Decide the single best next action right now (or mark done / need_user_action). 
 
   for (const modelName of candidateModels) {
     try {
-      const resp = await ai.models.generateContent({
-        model: modelName,
-        contents: [{ role: 'user', parts: parts as any }],
-        config: {
-          systemInstruction: AUTONOMOUS_SYSTEM_PROMPT,
-          temperature: 0.15,
-          responseMimeType: 'application/json',
-        } as any,
-      });
+      const resp = await withTimeout(
+        ai.models.generateContent({
+          model: modelName,
+          contents: [{ role: 'user', parts: parts as any }],
+          config: {
+            systemInstruction: AUTONOMOUS_SYSTEM_PROMPT,
+            temperature: 0.15,
+            responseMimeType: 'application/json',
+          } as any,
+        }),
+        10_000,
+        modelName,
+      );
 
       const rawText = resp?.text || '';
       const parsed = extractJsonObject(rawText);
@@ -269,8 +287,8 @@ Decide the single best next action right now (or mark done / need_user_action). 
 
   return {
     thought: String(lastErr?.message || 'planner error'),
-    status: 'done',
-    speakProgress: '自主规划遇到波动',
-    finalReport: '刚才规划下一步时网络略有波动，您再喊我一声即可继续。',
+    status: 'need_user_action',
+    speakProgress: '自主规划暂不可用',
+    finalReport: '规划引擎暂时不可用，任务没有完成，请稍后重试。',
   };
 }
