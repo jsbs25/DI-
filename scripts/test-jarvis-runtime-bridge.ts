@@ -10,10 +10,22 @@ process.env.EARTH_ONE_AI_DB_FILE = path.join(tempDir, 'one_ai.db');
 try {
   const { matchJarvisBackgroundTaskIntent } = await import('../server/ai/jarvisBackgroundTaskIntent.ts');
   const { enqueue, getTask, listTasks, cancel } = await import('../server/agentRuntime/taskQueue.ts');
-  const { executeJarvisTool, getJarvisToolDeclarations } = await import('../server/ai/jarvisTools.ts');
+  const { buildJarvisSystemInstruction, executeJarvisTool, getJarvisToolDeclarations } = await import('../server/ai/jarvisTools.ts');
   const queueOwner = `jarvis-queue-test-${process.pid}-${Date.now()}`;
   const queueOtherOwner = queueOwner + '-other';
   const queueWorkerOwner = queueOwner + '-worker';
+
+  const jarvisPrompt = buildJarvisSystemInstruction({
+    lang: 'zh',
+    recentConversation: [
+      { role: 'user', content: '公众号文章要克制、自然，使用清晰的小标题。secret:do-not-leak-this' },
+      { role: 'assistant', content: '收到，后续排版沿用这个风格。' },
+    ],
+  });
+  assert.match(jarvisPrompt, /原创智能体/);
+  assert.match(jarvisPrompt, /清晰的小标题/);
+  assert.doesNotMatch(jarvisPrompt, /do-not-leak-this/);
+  assert.doesNotMatch(jarvisPrompt, /Tony Stark/i);
 
   assert.equal(
     JSON.stringify(getJarvisToolDeclarations()).includes('"background_task"'),
