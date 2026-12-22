@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildJarvisTaskContract, shouldReplanAfterTransientFailure, verifyJarvisTaskCompletion } from '../server/ai/jarvisTaskContract.ts';
+import { buildJarvisTaskContract, isPublicSubmissionAction, shouldReplanAfterTransientFailure, verifyJarvisTaskCompletion } from '../server/ai/jarvisTaskContract.ts';
 
 const publishTask = buildJarvisTaskContract(
   '贾维斯，打开微信公众号帮我写一篇文章，好好排版，标题摘要和封面都弄好，检查预览后自动群发。'
@@ -86,5 +86,17 @@ assert.equal(shouldReplanAfterTransientFailure('browser_open', 'Permission denie
 assert.equal(shouldReplanAfterTransientFailure('browser_open', 'Navigation timed out', 2), false);
 assert.equal(shouldReplanAfterTransientFailure('send_wechat_message', 'Timed out', 0), false);
 assert.equal(shouldReplanAfterTransientFailure('browser_click', 'Element not found', 0), false);
+
+assert.equal(isPublicSubmissionAction({ action: 'browser_click', args: { text: '群发' } }, {}), true);
+assert.equal(isPublicSubmissionAction({ action: 'browser_click', args: { ref: 'e2' } }, {
+  playwrightPage: { elements: [{ ref: 'e2', text: '发表' }] },
+}), true);
+assert.equal(isPublicSubmissionAction({ action: 'browser_click', args: { text: '保存草稿' } }, {}), false);
+assert.equal(isPublicSubmissionAction({ action: 'mac_click', args: { xPct: 60, yPct: 70 } }, {
+  axElements: [{ label: '群发', xPct: 60.5, yPct: 69.5 }],
+}), true);
+assert.equal(isPublicSubmissionAction({ action: 'browser_press_key', args: { key: 'Enter' } }, {
+  playwrightPage: { textSnippet: '确认发表后，文章将向关注者发送' },
+}), true);
 
 console.log('Jarvis goal contract checks: PASS');
