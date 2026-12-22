@@ -224,22 +224,62 @@ cat > "$PLIST_PATH" <<PLISTEOF
 </plist>
 PLISTEOF
 
-# Cleanly restart any previous daemon and launch via LaunchAgent
-launchctl bootout "gui/$(id -u)" "$PLIST_PATH" 2>/dev/null || true
-pkill -f "jarvis-desktop/daemon.mjs" 2>/dev/null || true
-pkill -f "one-jarvis/daemon.mjs" 2>/dev/null || true
-sleep 0.5
-launchctl bootstrap "gui/$(id -u)" "$PLIST_PATH" 2>/dev/null || launchctl load -w "$PLIST_PATH" 2>/dev/null || (nohup "$NODE_BIN" "$INSTALL_DIR/daemon.mjs" > "$INSTALL_DIR/daemon.log" 2>&1 &)
+# Stop both current and legacy LaunchAgents so an old daemon cannot keep port 18791 or an old token.
+GUI_DOMAIN="gui/$(id -u)"
+LEGACY_PLIST_PATH="$HOME/Library/LaunchAgents/com.earthone.jarvis-bridge.plist"
+launchctl bootout "$GUI_DOMAIN" "$PLIST_PATH" 2>/dev/null || true
+launchctl bootout "$GUI_DOMAIN" "$LEGACY_PLIST_PATH" 2>/dev/null || true
+launchctl bootout "$GUI_DOMAIN/com.earthone.jarvis.desktop" 2>/dev/null || true
+launchctl bootout "$GUI_DOMAIN/com.earthone.jarvis-bridge" 2>/dev/null || true
+rm -f "$LEGACY_PLIST_PATH"
 
-echo "▸ [4/4] 正在建立加密长连接并验证状态..."
-sleep 1.6
-if curl -fsS "http://127.0.0.1:18791/health" >/dev/null 2>&1; then
+# Stop only a process listening on the Jarvis port and running from our own install directory.
+for pid in $(/usr/sbin/lsof -tiTCP:18791 -sTCP:LISTEN 2>/dev/null || true); do
+  proc_command="$(/bin/ps -p "$pid" -o command= 2>/dev/null || true)"
+  case "$proc_command" in
+    *"$HOME/.one-jarvis/daemon.mjs"*|*"$HOME/.one-jarvis/app/daemon.mjs"*)
+      kill "$pid" 2>/dev/null || true
+      ;;
+  esac
+done
+sleep 1
+launchctl bootstrap "$GUI_DOMAIN" "$PLIST_PATH" 2>/dev/null || launchctl load -w "$PLIST_PATH" 2>/dev/null || (nohup "$NODE_BIN" "$INSTALL_DIR/daemon.mjs" > "$INSTALL_DIR/daemon.log" 2>&1 &)
+
+echo "▸ [4/4] 正在验证本机服务与网站远程配对握手..."
+local_ready=0
+for attempt in $(seq 1 12); do
+  if curl -fsS --max-time 3 "http://127.0.0.1:18791/health" >/dev/null 2>&1; then local_ready=1; break; fi
+  sleep 1
+done
+if [[ "$local_ready" -ne 1 ]]; then
+  echo "❌ Mac 后台服务没有成功启动。请查看日志：$INSTALL_DIR/daemon.err.log"
+  tail -n 20 "$INSTALL_DIR/daemon.err.log" 2>/dev/null || true
+  exit 1
+fi
+
+# A local /health response is not pairing proof. Require the server to see this exact token over WSS.
+remote_ready=0
+remote_status=""
+for attempt in $(seq 1 24); do
+  remote_status="$(curl -fsS --connect-timeout 3 --max-time 5 -H "X-Jarvis-Bridge-Token: ${safeToken}" "${safeOrigin}/api/jarvis/desktop/status" 2>/dev/null || true)"
+  if printf "%s" "$remote_status" | grep -Eq '"connected"[[:space:]]*:[[:space:]]*true'; then
+    remote_ready=1
+    break
+  fi
+  sleep 1
+done
+
+if [[ "$remote_ready" -eq 1 ]]; then
   echo ""
-  echo "✅ 连接成功！EARTH ONE「控机台」已自动识别您的 Mac（v4.0 原生引擎在线）。"
-  echo "   以后无需再次配置，开机自动静默连接。如需断开随时双击 ~/.one-jarvis/uninstall.command。"
+  echo "✅ 远程配对成功！服务器已通过加密长连接识别这台 Mac（控机台应显示绿色「Mac 已连接」）。"
+  echo "   以后开机自动连接。如需断开，双击 ~/.one-jarvis/uninstall.command。"
   echo ""
 else
-  echo "⚠️ 后台进程已启动，请稍等 2 秒刷新控机台查看连接状态（日志：$INSTALL_DIR/daemon.err.log）。"
+  echo "⚠️ 本机后台已启动，但服务器尚未收到这台 Mac 的配对握手；现在不能算连接成功。"
+  if [[ -n "$remote_status" ]]; then echo "服务器返回：$remote_status"; fi
+  echo "请检查网络是否允许访问 ${safeOrigin}，并查看日志：$INSTALL_DIR/daemon.err.log"
+  tail -n 20 "$INSTALL_DIR/daemon.err.log" 2>/dev/null || true
+  exit 2
 fi
 `;
 }
