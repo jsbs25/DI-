@@ -9,6 +9,10 @@ assert.equal(publishTask.publishRequested, true);
 
 const publishToAccount = buildJarvisTaskContract('帮我把这篇文章发到公众号');
 assert.equal(publishToAccount.publishRequested, true);
+const onlyPublish = buildJarvisTaskContract('只发布这篇公众号文章');
+assert.equal(onlyPublish.publishRequested, true);
+const onlyDraft = buildJarvisTaskContract('仅保存为公众号草稿，不要发表');
+assert.equal(onlyDraft.publishRequested, false);
 const doNotPublishToAccount = buildJarvisTaskContract('帮我排版好，但不要发到公众号，只保存草稿');
 assert.equal(doNotPublishToAccount.publishRequested, false);
 assert.ok(publishTask.workflow.length >= 9);
