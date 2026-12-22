@@ -40,7 +40,7 @@ export function matchJarvisBackgroundTaskIntent(rawCommand: string): JarvisBackg
   if (!asksForBackgroundWork) return null;
 
   const goal = command
-    .replace(/^(?:请|帮我|给我)?\s*(?:放到|转到|交给|安排到)?\s*后台(?:持续)?(?:帮我)?(?:执行|运行|研究|调研|分析|处理)?[，,：:\s]*/i, '')
+    .replace(/^(?:请|帮我|给我)?\s*(?:放到|转到|交给|安排到)?\s*后台(?:持续)?(?:帮我)?(?:执行|运行|处理)?[，,：:\s]*/i, '')
     .trim() || command;
 
   const kind: JarvisBackgroundTaskIntent['args']['kind'] =
