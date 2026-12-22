@@ -211,7 +211,9 @@ export const HUB_TOOL_SPECS: UnifiedToolSpec[] = [
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', description: 'Supported desktop action, such as observe_computer, screen_snapshot, screen_capture, check_app, system_diagnostics, open_app, open_url, browser_search, mac_type, mac_hotkey, send_wechat_message, batch_actions, mac_shell, mac_applescript.' },
+        action: { type: 'string', description: 'Supported desktop action. Use computer_use to call the local Open Computer Use runtime with an allow-listed toolName and toolArgs.' },
+        toolName: { type: 'string', description: 'Native Open Computer Use tool name, e.g. get_app_state, list_windows, click, type_text, press_key.' },
+        toolArgs: { type: 'object', description: 'Arguments for the selected native Open Computer Use tool.' },
         appName: { type: 'string', description: 'Application name for open_app or check_app.' },
         url: { type: 'string', description: 'HTTP or HTTPS URL to open.' },
         query: { type: 'string', description: 'Search query for the real browser.' },
