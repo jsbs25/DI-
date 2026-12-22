@@ -2136,7 +2136,18 @@ const handlers: Record<string, VoiceToolHandler> = {
           | 'dev'
           | 'maintenance'
           | 'custom';
-        const task = enqueueRuntimeTask({ userId, kind, title: goal.slice(0, 120), prompt: goal });
+        const task = enqueueRuntimeTask({
+          userId,
+          kind,
+          title: goal.slice(0, 120),
+          prompt: goal,
+          payload: {
+            lang: ctx.lang === 'en' ? 'en' : 'zh',
+            memberNumber: ctx.memberNumber || undefined,
+            // Background execution remains on the conservative free-tier policy by default.
+            userTier: 'free',
+          },
+        });
         return {
           ok: true,
           action,
