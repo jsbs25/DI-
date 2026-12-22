@@ -413,50 +413,56 @@ async function tryGoogleGeminiNativeImage(opts: {
  */
 async function tryCloudflareFlux(
   prompt: string,
-  ratio: HubImageAspectRatio,
+  _ratio: HubImageAspectRatio,
   creds: ReturnType<typeof readOptionalFreeKeyCreds>,
   diagnostics: Array<{ provider: string; model: string; error: string }>,
   signal?: AbortSignal,
 ): Promise<RenderedImagePayload | null> {
   if (!creds.cfToken || !creds.cfAccount || isProviderInCooldown('cloudflare_flux') || signal?.aborted) return null;
-  const { width, height } = dimensionsForAspect(ratio);
-  try {
-    const res = await fetchWithTimeout(
-      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(creds.cfAccount)}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${creds.cfToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, num_steps: 6, width, height }),
-      },
-      25_000,
-      signal,
-    );
-    if (!res.ok) {
-      const txt = await res.text().catch(() => '');
-      diagnostics.push({ provider: 'cloudflare', model: 'flux-1-schnell', error: `HTTP ${res.status}: ${txt.slice(0, 100)}` });
-      if (res.status === 401 || res.status === 403 || res.status === 429) {
-        setProviderCooldown('cloudflare_flux', 5 * 60_000, `HTTP ${res.status}`);
+  // Cloudflare @cf/black-forest-labs/flux-1-schnell accepts { prompt, steps } (1-8); reject-safe fallback to { prompt }
+  const payloads: Array<Record<string, unknown>> = [{ prompt, steps: 6 }, { prompt }];
+  for (const body of payloads) {
+    if (signal?.aborted) return null;
+    try {
+      const res = await fetchWithTimeout(
+        `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(creds.cfAccount)}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${creds.cfToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+        25_000,
+        signal,
+      );
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '');
+        diagnostics.push({ provider: 'cloudflare', model: 'flux-1-schnell', error: `HTTP ${res.status}: ${txt.slice(0, 100)}` });
+        if (res.status === 400) continue; // retry minimal { prompt } payload
+        if (res.status === 401 || res.status === 403 || res.status === 429) {
+          setProviderCooldown('cloudflare_flux', 5 * 60_000, `HTTP ${res.status}`);
+        }
+        return null;
       }
-      return null;
-    }
-    const ct = (res.headers.get('content-type') || '').toLowerCase();
-    if (ct.includes('application/json')) {
-      const json = (await res.json()) as { result?: { image?: string } };
-      const b64 = json?.result?.image;
-      if (b64) {
-        const buf = Buffer.from(b64, 'base64');
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('application/json')) {
+        const json = (await res.json()) as { result?: { image?: string } };
+        const b64 = json?.result?.image;
+        if (b64) {
+          const buf = Buffer.from(b64, 'base64');
+          if (buf.length > 2000) {
+            return { buffer: buf, mimeType: 'image/jpeg', engineLabel: 'ONE 视觉画室', providerId: 'cloudflare', modelName: 'flux-1-schnell' };
+          }
+        }
+      } else if (ct.startsWith('image/')) {
+        const buf = Buffer.from(await res.arrayBuffer());
         if (buf.length > 2000) {
-          return { buffer: buf, mimeType: 'image/jpeg', engineLabel: 'ONE 视觉画室', providerId: 'cloudflare', modelName: 'flux-1-schnell' };
+          return { buffer: buf, mimeType: ct.split(';')[0].trim(), engineLabel: 'ONE 视觉画室', providerId: 'cloudflare', modelName: 'flux-1-schnell' };
         }
       }
-    } else if (ct.startsWith('image/')) {
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length > 2000) {
-        return { buffer: buf, mimeType: ct.split(';')[0].trim(), engineLabel: 'ONE 视觉画室', providerId: 'cloudflare', modelName: 'flux-1-schnell' };
-      }
+    } catch (err: any) {
+      diagnostics.push({ provider: 'cloudflare', model: 'flux-1-schnell', error: String(err?.message || err).slice(0, 120) });
+      return null;
     }
-  } catch (err: any) {
-    diagnostics.push({ provider: 'cloudflare', model: 'flux-1-schnell', error: String(err?.message || err).slice(0, 120) });
   }
   return null;
 }
@@ -942,34 +948,20 @@ export async function generateHubImage(input: GenerateHubImageInput): Promise<Ge
 
   let rendered: RenderedImagePayload | null = null;
 
-  // Tier 1: Optional configured free-tier / Google native providers (0ms skip if unconfigured or in cooldown)
-  const tier1Providers: Array<() => Promise<RenderedImagePayload | null>> = [
-    () =>
-      tryGoogleGeminiNativeImage({
+  // Tier 1A: Optional Google Gemini native image (auto-skipped in 0ms during cooldown on free-tier 429)
+  if (!rendered && !input.signal?.aborted) {
+    try {
+      rendered = await tryGoogleGeminiNativeImage({
         prompt: directed.enhancedPrompt,
         aspectRatio: directed.aspectRatio,
         refImages,
         diagnostics,
         signal: input.signal,
-      }),
-    () => tryCloudflareFlux(directed.enhancedPrompt, directed.aspectRatio, creds, diagnostics, input.signal),
-    () => tryModelScopeImage(directed.enhancedPrompt, directed.aspectRatio, creds, diagnostics, input.signal),
-    () => trySiliconFlowImage(directed.enhancedPrompt, directed.aspectRatio, creds, diagnostics, input.signal),
-    () => tryZhipuCogView(directed.enhancedPrompt, directed.aspectRatio, creds, diagnostics, input.signal),
-    () => tryHuggingFaceRouterFlux(directed.enhancedPrompt, creds, diagnostics, input.signal),
-  ];
-
-  for (const runProvider of tier1Providers) {
-    if (input.signal?.aborted) throw new Error('Image generation aborted');
-    try {
-      rendered = await runProvider();
-      if (rendered) break;
-    } catch {
-      // clean failover to next free engine
-    }
+      });
+    } catch {}
   }
 
-  // Tier 2: Zero-Key Free Public GPU Spaces (Tongyi Z-Image-Turbo / FLUX.1-schnell / FLUX.1-merged — ZERO watermark!)
+  // Tier 1B: Zero-Key Museum-Grade Public GPU Spaces (Tongyi Z-Image-Turbo / FLUX.1-schnell / FLUX.1-merged — all 5 ratios, ZERO watermark!)
   if (!rendered && !input.signal?.aborted) {
     rendered = await tryFreeGradioSpacesCluster(
       directed.enhancedPrompt,
@@ -978,6 +970,26 @@ export async function generateHubImage(input: GenerateHubImageInput): Promise<Ge
       diagnostics,
       input.signal,
     );
+  }
+
+  // Tier 2: Configured Free-Tier Cloud Keys (Cloudflare Workers AI 10k free neurons/day, ModelScope 2000/day, SiliconFlow, Zhipu, HF Router — ZERO watermark!)
+  if (!rendered && !input.signal?.aborted) {
+    const tier2Providers: Array<() => Promise<RenderedImagePayload | null>> = [
+      () => tryCloudflareFlux(directed.enhancedPrompt, directed.aspectRatio, creds, diagnostics, input.signal),
+      () => tryModelScopeImage(directed.enhancedPrompt, directed.aspectRatio, creds, diagnostics, input.signal),
+      () => trySiliconFlowImage(directed.enhancedPrompt, directed.aspectRatio, creds, diagnostics, input.signal),
+      () => tryZhipuCogView(directed.enhancedPrompt, directed.aspectRatio, creds, diagnostics, input.signal),
+      () => tryHuggingFaceRouterFlux(directed.enhancedPrompt, creds, diagnostics, input.signal),
+    ];
+    for (const runProvider of tier2Providers) {
+      if (input.signal?.aborted) throw new Error('Image generation aborted');
+      try {
+        rendered = await runProvider();
+        if (rendered) break;
+      } catch {
+        // clean failover to next free engine
+      }
+    }
   }
 
   // Tier 3: Always-On Zero-Key Emergency Fallback (Pollinations FLUX)
