@@ -104,7 +104,7 @@ export async function runServerComputerUseStream(opts: {
   }
 
   // ---------- Stage 1: Server-Side Multimodal Observe -> Plan(Batch) -> Execute Loop ----------
-  const MAX_TURNS = 12;
+  const MAX_TURNS = 16;
   const history: Array<{ step: number; action: string; args?: Record<string, unknown>; ok: boolean; summary: string }> = [];
 
   for (let step = 1; step <= MAX_TURNS; step++) {
