@@ -101,6 +101,9 @@ jobs:
           rm -rf _deploy_stage/server_data _deploy_stage/uploads _deploy_stage/var_data _deploy_stage/.git
           rm -f _deploy_stage/.env _deploy_stage/.env.local _deploy_stage/.env.production _deploy_stage/.env.development
           rm -f _deploy_stage/server_data.json* _deploy_stage/data/vocabulary_bank.json
+
+          # The control console's setup script downloads this exact daemon from the live app.
+          test -s _deploy_stage/jarvis-desktop/daemon.mjs
           find _deploy_stage -maxdepth 3 \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' -o -name '*.sqlite' -o -name '*.one_ai_master_key*' \) -delete
 
       - name: Prepare production node_modules for SFTP deployment
@@ -166,4 +169,10 @@ jobs:
       - name: Verify live production website health
         env:
           DEPLOY_HEALTHCHECK_URL: ${{ secrets.DEPLOY_HEALTHCHECK_URL || 'https://www.xn--dqry4os3s3gb.com' }}
-        run: node .github/scripts/healthcheck.mjs
+        run: |
+          set -euo pipefail
+          node .github/scripts/healthcheck.mjs
+          daemon_code=$(curl -sS -o /tmp/jarvis-daemon.mjs -w '%{http_code}' "${DEPLOY_HEALTHCHECK_URL}/api/jarvis-desktop/daemon.mjs" || true)
+          [ "$daemon_code" = "200" ] || { echo "::error::Jarvis Mac daemon endpoint returned $daemon_code"; exit 1; }
+          grep -q "startOutboundRelay" /tmp/jarvis-daemon.mjs || { echo "::error::Jarvis Mac daemon endpoint returned unexpected content"; exit 1; }
+          echo "Jarvis Mac daemon endpoint=$daemon_code"
