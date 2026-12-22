@@ -255,8 +255,6 @@ async function executeAIHubTool(
     sendToClient: (payload) => {
       if (payload.type === 'jarvis_client_action' && payload.action && typeof payload.action === 'object') {
         toolCtx.onClientAction?.(payload.action as Record<string, unknown>);
-      } else if (payload.type === 'jarvis_task_done') {
-        toolCtx.onDesktopTaskComplete?.(payload);
       }
     },
     onBackgroundTaskComplete: (task) => {
