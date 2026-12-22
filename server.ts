@@ -9377,7 +9377,15 @@ app.post('/api/jarvis/computer-use/stream', async (req, res) => {
   res.flushHeaders?.();
 
   const ac = new AbortController();
-  req.on('close', () => ac.abort());
+  // IncomingMessage 'close' may fire as soon as the request body is fully consumed.
+  // For an SSE response, only abort computer use when the client actually disconnects
+  // from the response stream; retain 'aborted' for an interrupted request upload.
+  req.on('aborted', () => ac.abort(new Error('Jarvis computer-use request aborted')));
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      ac.abort(new Error('Jarvis computer-use client disconnected'));
+    }
+  });
 
   const sendEv = (ev: Record<string, unknown>) => {
     if (res.writableEnded) return;
