@@ -58,6 +58,11 @@ export function shouldReplanAfterTransientFailure(
   return /(?:timeout|timed out|navigation.*failed|page.*loading|not ready|not found|temporarily unavailable|超时|加载中|尚未就绪|暂时不可用|页面(?:尚未)?加载|未找到)/i.test(error);
 }
 
+/** Public submission is only eligible when the user explicitly requested it and the current-run preview was observed. */
+export function canSubmitWeChatArticle(contract: JarvisTaskContract, previewObserved: boolean): boolean {
+  return contract.domain === 'wechat_official_account' && contract.publishRequested && previewObserved;
+}
+
 const PUBLIC_SUBMISSION_LABEL_RE = /(?:发表|发布|群发|确认群发|确认发表|提交发布|publish|send\s+now|submit)/i;
 const PUBLIC_SUBMISSION_DIALOG_RE = /(?:确认发表|确认群发|确定发布|提交发布|publish\s+now|confirm\s+publish)/i;
 
