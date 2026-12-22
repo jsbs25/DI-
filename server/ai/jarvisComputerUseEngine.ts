@@ -13,6 +13,7 @@
 import { execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRelay.ts';
 import { planNextAutonomousStep } from './jarvisAutonomousPlanner.ts';
 import { matchDeterministicJarvisTool } from './jarvisSuperBrain.ts';
+import { validateAutonomousActionItem } from './jarvisActionPolicy.ts';
 
 export interface ComputerUseStreamEvent {
   type: 'progress' | 'action' | 'vision' | 'book_payload' | 'done';
@@ -154,7 +155,19 @@ export async function runServerComputerUseStream(opts: {
       opts.onEvent({ type: 'progress', step, text: plan.speakProgress });
     }
 
-    const batch = Array.isArray(plan.actions) && plan.actions.length > 0 ? plan.actions : plan.nextAction ? [plan.nextAction] : [];
+    const proposedBatch = Array.isArray(plan.actions) && plan.actions.length > 0 ? plan.actions : plan.nextAction ? [plan.nextAction] : [];
+    const validatedBatch = proposedBatch.slice(0, 5).map(validateAutonomousActionItem);
+    const rejectedAction = validatedBatch.find((item) => !item.ok);
+    if (rejectedAction && !rejectedAction.ok) {
+      opts.onEvent({
+        type: 'done',
+        ok: false,
+        needsHumanVerification: true,
+        summary: `规划动作未通过安全校验，已暂停：${rejectedAction.reason}`,
+      });
+      return;
+    }
+    const batch = validatedBatch.map((item) => item.ok ? item.value : null).filter((item): item is NonNullable<typeof item> => Boolean(item));
 
     if (plan.status === 'done' || plan.status === 'need_user_action' || batch.length === 0) {
       opts.onEvent({
@@ -191,7 +204,7 @@ export async function runServerComputerUseStream(opts: {
     }
 
     const stepSummary = String(execRes?.summary || execRes?.error || actionLabel);
-    const stepOk = Boolean(execRes?.ok);
+    const stepOk = execRes?.ok === true;
     history.push({
       step,
       action: actionLabel,
@@ -207,12 +220,32 @@ export async function runServerComputerUseStream(opts: {
       ok: stepOk,
       summary: stepSummary,
     });
+
+    // Fail closed: never continue a multi-step workflow after a step has failed,
+    // because subsequent actions would be based on an invalid or unknown screen state.
+    if (!stepOk) {
+      opts.onEvent({
+        type: 'done',
+        ok: false,
+        needsHumanVerification: Boolean(execRes?.needsHumanVerification),
+        desktopOffline: Boolean(execRes?.desktopOffline),
+        summary: `第 ${step} 步未完成，已停止后续操作：${stepSummary.slice(0, 180)}`,
+      });
+      return;
+    }
+    if (opts.signal?.aborted) {
+      opts.onEvent({ type: 'done', ok: false, summary: '已收到停止请求，后续操作已终止。' });
+      return;
+    }
   }
 
   const last = history[history.length - 1];
   opts.onEvent({
     type: 'done',
-    ok: Boolean(last?.ok),
-    summary: last?.summary || '多步操作已执行完毕，请看屏幕确认结果。',
+    ok: false,
+    needsHumanVerification: true,
+    summary: last?.summary
+      ? `已达到自动操作步数上限（${MAX_TURNS} 步），尚未核验最终目标是否完成。最后一步：${last.summary.slice(0, 140)}`
+      : `已达到自动操作步数上限（${MAX_TURNS} 步），尚未核验最终目标是否完成。`,
   });
 }
