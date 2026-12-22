@@ -57,6 +57,59 @@ export function shouldReplanAfterTransientFailure(
   return /(?:timeout|timed out|navigation.*failed|page.*loading|not ready|not found|temporarily unavailable|超时|加载中|尚未就绪|暂时不可用|页面未加载|未找到)/i.test(error);
 }
 
+const PUBLIC_SUBMISSION_LABEL_RE = /(?:发表|发布|群发|确认群发|确认发表|提交发布|publish|send\\s+now|submit)/i;
+const PUBLIC_SUBMISSION_DIALOG_RE = /(?:确认发表|确认群发|确定发布|提交发布|publish\\s+now|confirm\\s+publish)/i;
+
+/** Resolve whether a planned computer action targets a public submission control. */
+export function isPublicSubmissionAction(
+  action: { action: string; args?: Record<string, unknown> },
+  observation: {
+    frontmostWindowTitle?: string;
+    axElements?: Array<{ role?: string; label?: string; xPct?: number; yPct?: number }>;
+    playwrightPage?: {
+      textSnippet?: string;
+      elements?: Array<{ ref: string; tag?: string; text?: string; placeholder?: string }>;
+    } | null;
+  },
+): boolean {
+  const args = action.args || {};
+  const actionName = String(action.action || '');
+  if (actionName === 'send_wechat_message') return args.autoSend !== false;
+  if (actionName === 'mac_shell' || actionName === 'mac_applescript') return true;
+
+  let targetText = String(args.text || args.label || '');
+  if (actionName === 'browser_click' && args.ref) {
+    const match = (observation.playwrightPage?.elements || []).find((item) => item.ref === String(args.ref));
+    if (match) targetText += ' ' + String(match.text || '') + ' ' + String(match.placeholder || '');
+  }
+  if (actionName === 'mac_click') {
+    const x = Number(args.xPct);
+    const y = Number(args.yPct);
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      const nearest = (observation.axElements || [])
+        .filter((item) => Number.isFinite(item.xPct) && Number.isFinite(item.yPct))
+        .map((item) => ({
+          item,
+          distance: Math.hypot(Number(item.xPct) - x, Number(item.yPct) - y),
+        }))
+        .filter((entry) => entry.distance <= 4)
+        .sort((a, b) => a.distance - b.distance)[0];
+      if (nearest) targetText += ' ' + String(nearest.item.label || '');
+    }
+  }
+  if (PUBLIC_SUBMISSION_LABEL_RE.test(targetText)) return true;
+
+  if (actionName === 'browser_press_key' || actionName === 'mac_hotkey') {
+    const key = String(args.key || args.keys || '');
+    const hasPublishDialog = PUBLIC_SUBMISSION_DIALOG_RE.test(
+      String(observation.playwrightPage?.textSnippet || '') + ' ' + String(observation.frontmostWindowTitle || ''),
+    );
+    if (hasPublishDialog && /(?:enter|return|cmd\\+enter|ctrl\\+enter)/i.test(key)) return true;
+  }
+
+  return false;
+}
+
 export function verifyJarvisTaskCompletion(
   contract: JarvisTaskContract,
   observation: {
