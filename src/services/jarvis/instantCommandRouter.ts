@@ -112,6 +112,23 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
     };
   }
 
+  // 0b. Instant headless music playback controls (pause / stop / resume / next / previous)
+  if (/^(?:暂停音乐|把音乐暂停|音乐暂停|暂停播放)[。！？\s]*$/i.test(cmd)) {
+    return { actions: [{ type: 'play_music', control: 'pause' }], ackZh: '已暂停背景音乐', ackEn: 'Paused music' };
+  }
+  if (/^(?:停止播放|关闭音乐|关掉音乐|停止音乐|别放歌了|别放音乐了)[。！？\s]*$/i.test(cmd)) {
+    return { actions: [{ type: 'play_music', control: 'stop' }], ackZh: '已关闭背景音乐', ackEn: 'Stopped music' };
+  }
+  if (/^(?:继续播放|继续放歌|恢复播放|恢复音乐)[。！？\s]*$/i.test(cmd)) {
+    return { actions: [{ type: 'play_music', control: 'resume' }], ackZh: '已恢复音乐播放', ackEn: 'Resumed music' };
+  }
+  if (/^(?:下一首|切歌|换一首|换首歌|切下一首|next\s+song|skip\s+track)[。！？\s]*$/i.test(cmd)) {
+    return { actions: [{ type: 'play_music', control: 'next' }], ackZh: '已切至下一首', ackEn: 'Skipped to next track' };
+  }
+  if (/^(?:上一首|前一首|回上一首|previous\s+song)[。！？\s]*$/i.test(cmd)) {
+    return { actions: [{ type: 'play_music', control: 'previous' }], ackZh: '已切回上一首', ackEn: 'Previous track' };
+  }
+
   // 1. Painting / Drawing / Code / Hidden AI Center Powers -> dispatch straight to AI Center
   if (/(?:帮我|给我|请)?(?:画一?[幅张个副只]|生图|生成一?[幅张个]?图|画个|画只|画幅|draw\s+|paint\s+|generate\s+(?:an?\s+)?image)/i.test(cmd)) {
     return {

@@ -50,7 +50,7 @@ export interface AgentClientHandlers {
   onOpenLanguageLesson?: (action: LearningAgentAction) => void;
   onBrowserSearchAction?: (query: string) => void;
   onGlobalSearchAction?: (query: string) => void;
-  onPlayMusicAction?: (opts: { query?: string; crawl?: boolean; control?: string }) => void;
+  onPlayMusicAction?: (opts: { query?: string; crawl?: boolean; control?: string; tracks?: any[] }) => void;
   onWatchDocumentaryAction?: (opts: { query: string; platform?: 'all' | 'bilibili' | 'youtube'; randomPick?: boolean }) => void;
   onSetTheme?: (theme: 'dark' | 'light') => void;
   onSetLang?: (lang: Language) => void;
@@ -117,6 +117,7 @@ export function dispatchAgentClientActions(actions: Array<Record<string, unknown
           query: typeof act.query === 'string' ? act.query : undefined,
           crawl: Boolean(act.crawl),
           control: typeof act.control === 'string' ? act.control : undefined,
+          tracks: Array.isArray(act.tracks) ? act.tracks : undefined,
         });
         break;
       case 'watch_documentary':

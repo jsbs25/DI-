@@ -1020,10 +1020,10 @@ export default function App() {
         setSearchQuery(query);
         navigateToTab('mercury');
       },
-      onPlayMusicAction: (_opts) => {
-        // 2026-12-11 音乐下线：本站没有音乐功能，如实告知，不播放。
-        setWelcomeToast('本站已没有音乐功能。');
-        setTimeout(() => setWelcomeToast(null), 3000);
+      onPlayMusicAction: (opts) => {
+        // J.A.R.V.I.S. headless background music channel: zero visible music menu or toast clutter,
+        // plays directly via hidden PlayerContext + open-source audio libraries!
+        window.dispatchEvent(new CustomEvent('one-jarvis-music-action', { detail: opts }));
       },
       onWatchDocumentaryAction: (opts) => {
         setSaturnQuickAction({

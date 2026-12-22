@@ -529,6 +529,8 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
   /** Synchronously unlock & prime the Web Audio output context inside the user click gesture (critical for iOS Safari / mobile). */
   const ensureUnlockedPlaybackContext = useCallback(() => {
     try {
+      // Also unlock the hidden music <audio> element synchronously inside the same click gesture (iOS Safari)
+      window.dispatchEvent(new Event('eo-audio-unlock'));
       const AudioCtx =
         window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!playCtxRef.current || playCtxRef.current.state === 'closed') {

@@ -742,6 +742,40 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
   }, [play, pause, playPrevious, playNext, stopPlayback, seek]);
 
+  // Headless J.A.R.V.I.S. background music bridge (ZERO visible music menu — pure voice-controlled playback)
+  useEffect(() => {
+    const onJarvisMusicAction = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ control?: string; query?: string; tracks?: any[] }>).detail || {};
+      const ctrl = String(detail.control || (detail.tracks?.length ? 'play' : 'resume')).toLowerCase();
+      if (ctrl === 'play' && Array.isArray(detail.tracks) && detail.tracks.length > 0) {
+        setUserStopped(false);
+        activateMusicSession();
+        engine.unlockPlayback();
+        void engine.resumeContext();
+        playTrack(detail.tracks[0], detail.tracks, 0);
+        return;
+      }
+      if (ctrl === 'pause') {
+        pause();
+      } else if (ctrl === 'resume' || ctrl === 'play') {
+        setUserStopped(false);
+        play();
+      } else if (ctrl === 'next') {
+        playNext();
+      } else if (ctrl === 'previous') {
+        playPrevious();
+      } else if (ctrl === 'stop') {
+        stopPlayback();
+      } else if (ctrl === 'volume_up') {
+        setVolume(Math.min(1, (stateRef.current.volume ?? 0.85) + 0.2));
+      } else if (ctrl === 'volume_down') {
+        setVolume(Math.max(0.15, (stateRef.current.volume ?? 0.85) - 0.2));
+      }
+    };
+    window.addEventListener('one-jarvis-music-action', onJarvisMusicAction);
+    return () => window.removeEventListener('one-jarvis-music-action', onJarvisMusicAction);
+  }, [activateMusicSession, engine, pause, play, playNext, playPrevious, playTrack, setUserStopped, setVolume, stopPlayback]);
+
   const api = useMemo<MusicPlayerApi>(
     () => ({
       state,

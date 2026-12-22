@@ -122,6 +122,44 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
     return { toolName: 'desktop_control', args: { action: 'open_app', appName: macAppMatch[1] } };
   }
 
+  // 0c. Headless Open-Source Background Music Control & Song Playback (ZERO visible music menu)
+  if (/^(?:暂停|停一下|先停一下)?\s*(?:音乐|歌曲|放歌|播放)[。！？\s]*$|^(?:暂停音乐|把音乐暂停|音乐暂停)$/i.test(cmd)) {
+    return { toolName: 'play_music', args: { control: 'pause' } };
+  }
+  if (/^(?:停止|关闭|关掉|别放了|停掉)\s*(?:音乐|歌曲|背景音乐|放歌|播放)?[。！？\s]*$/i.test(cmd) && /(?:音乐|歌|放|播)/i.test(cmd)) {
+    return { toolName: 'play_music', args: { control: 'stop' } };
+  }
+  if (/^(?:继续|恢复)\s*(?:播放|放歌|听歌|音乐)[。！？\s]*$/i.test(cmd)) {
+    return { toolName: 'play_music', args: { control: 'resume' } };
+  }
+  if (/^(?:下一首|切歌|换一首|换首歌|切下一首|next\s+song|skip\s+track)[。！？\s]*$/i.test(cmd)) {
+    return { toolName: 'play_music', args: { control: 'next' } };
+  }
+  if (/^(?:上一首|前一首|回上一首|previous\s+song)[。！？\s]*$/i.test(cmd)) {
+    return { toolName: 'play_music', args: { control: 'previous' } };
+  }
+  const musicPlayMatch = cmd.match(
+    /(?:我想听|我要听|帮我放|给我放|帮我播|给我播|播放|放一?首|播一?首|来一?首|来点|听一?首|听一下|点一?首|play\s+(?:me\s+)?(?:some\s+|a\s+song\s+by\s+)?)(.+)$/i,
+  );
+  if (
+    musicPlayMatch &&
+    !/(?:有声书|朗读|读书|听书|广播剧|新闻|播客|翻译|同传|阿语|英语)/i.test(cmd) &&
+    (/(?:歌|曲|音乐|钢琴|爵士|古典|轻音乐|纯音乐|电台|白噪音|lofi|lo-fi|bgm|周杰伦|林俊杰|陈奕迅|邓紫棋|王菲|薛之谦|陶喆|张学友|刘德华|五月天|毛不易|许嵩|刀郎|凤凰传奇|taylor|adele|beethoven|mozart|chopin|piano|jazz|music|song|track)/i.test(
+      cmd,
+    ) ||
+      /(?:我想听|我要听|帮我放|给我放|放一?首|播一?首|来一?首|听一?首|点一?首)/i.test(cmd))
+  ) {
+    const cleanedQuery = (musicPlayMatch[1] || '')
+      .replace(/^[的\s]+/, '')
+      .replace(/(?:的歌|这首歌|音乐|歌曲|吧|啊|好吗|行吗|一下)[。！？\s]*$/g, '')
+      .replace(/[《》「」『』"']/g, '')
+      .trim();
+    return {
+      toolName: 'play_music',
+      args: { control: 'play', query: cleanedQuery || 'chill piano ambient' },
+    };
+  }
+
   // 1. Painting / Drawing / Image Generation -> AI Center
   if (
     /(?:画一?[幅张个副只]|生图|生成一?[幅张个]?图|画个|画幅|画只|帮我画|给我画|draw\s+|paint\s+|generate\s+(?:an?\s+)?image)/i.test(

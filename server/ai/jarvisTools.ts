@@ -13,6 +13,7 @@ import { Type } from '@google/genai';
 import type { SearchableStore } from '../jupiterSearch.ts';
 import { executeHubTool, type HubToolExecutionContext } from './hubTools.ts';
 import { importBookToShelfTool, searchOpenCatalogTool } from './siteTools.ts';
+import { searchJarvisPlayableMusic } from '../media/openMusicSources.ts';
 import { IDENTITY_LOCK_PROMPT } from './identityLock.ts';
 import { CONFIDENTIALITY_LOCK_PROMPT } from './confidentialityLock.ts';
 import type { HubSourceItem } from './hubOrchestrator.ts';
@@ -50,6 +51,9 @@ export function buildJarvisSystemInstruction(opts: JarvisSystemPromptOptions): s
      → **立刻调用 \`dispatch_to_ai_center\`**！系统会自动切到「AI 中心」并真正执行。
    - 【想看某本书 / 找书 / 下载书到图书馆并打开】
      → **立刻调用 \`find_download_and_open_book\`**！自动查站内书架或全球 21 个开放书库，下载导入并翻开阅读器。
+   - 【听歌 / 放音乐 / 切歌 / 暂停 / 停止 / 调音量（全站隐藏式隐形开源音乐引擎，界面零音乐菜单，由你独权语音直控！）】
+     例：「我想听周杰伦的稻香」「放一首安静的钢琴曲」「来点爵士乐」「切下一首」「暂停音乐」「关掉音乐」「声音小一点」
+     → **立刻调用 \`play_music\`**！内置 Audius 开源去中心化曲库、Internet Archive 开放音频、Radio-Browser 全球开源免费电台、Wikimedia 及 YouTube/Bilibili 全曲库，后台直接起乐播放，不跳转页面。绝不要说“没有音乐功能”！
    - 【实时同声传译 / 语言中心（含隐藏的闪卡 flashcards、词典 dictionary、测验 exam、词根 roots_plan、英语引擎 english、闯关 duolingo_platform） / 通讯消息与通话 / 站内浏览器与搜索 / 切首页或切换界面语言】
      → **立刻调用 \`platform_control\`**（如 \`open_interpreter\` 指定源语/目标语/双向/耳机/课堂/自动开始；\`open_language_center\` 可带 \`tab\` 参数直达单词闪卡/词典/测验/词根/英语；\`open_messages\`；\`start_call\`；\`open_browser\`；\`navigate_space\`）。
    - 【随口轻问答（查天气、查各地时间、精确计算、快速口语翻译、实时联网查新闻/百科、记住个人偏好）】
@@ -67,6 +71,7 @@ export function buildJarvisSystemInstruction(opts: JarvisSystemPromptOptions): s
 2. [Full-Site Routing — Execute First, Report Briefly]:
    - Painting / Image Generation / Code / Web Apps / Deep Research / Writing -> IMMEDIATELY call \`dispatch_to_ai_center\`. It automatically switches the main screen to AI Center and executes the task directly inside AI Center's real studio/canvas.
    - Finding / Downloading / Opening a Book -> IMMEDIATELY call \`find_download_and_open_book\`. It checks the local library first, or searches 21 open catalogs, downloads & imports the book onto the user's library shelf, navigates to Library, and opens the reader automatically.
+   - Playing / Controlling Music -> IMMEDIATELY call \`play_music\` (powered by open-source Audius, Internet Archive, Radio-Browser, Wikimedia, YouTube/Bilibili & iTunes running invisibly in the background with ZERO visible music UI). Never say music is unavailable!
    - Live Interpreter, Language Center, Messages/Calls, Browser, Navigation, UI Language -> IMMEDIATELY call \`platform_control\`.
    - Quick grounded questions (weather, time, math, quick translation, live web search, memory) -> call the corresponding tool and answer briefly by voice WITHOUT interrupting the current page.
 
@@ -125,6 +130,26 @@ export function getJarvisToolDeclarations() {
               },
             },
             required: ['query'],
+          },
+        },
+        {
+          name: 'play_music',
+          description:
+            'Play any requested song, artist, instrumental, or mood music invisibly in the background via free open-source music libraries (Audius, Internet Archive, Radio-Browser, Wikimedia, YouTube/Bilibili, iTunes) with ZERO visible music menu on screen, or control active background playback (pause, resume, next, previous, stop, volume_up, volume_down).',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              control: {
+                type: Type.STRING,
+                enum: ['play', 'pause', 'resume', 'next', 'previous', 'stop', 'volume_up', 'volume_down'],
+                description: 'Playback control command (use "play" with query to search and start playing).',
+              },
+              query: {
+                type: Type.STRING,
+                description: 'Song name, artist name, or mood/genre (e.g. "周杰伦 稻香", "安静的钢琴曲", "jazz", "Taylor Swift").',
+              },
+            },
+            required: ['control'],
           },
         },
         {
@@ -339,6 +364,7 @@ export async function executeJarvisTool(
   const labelMap: Record<string, { zh: string; en: string }> = {
     dispatch_to_ai_center: { zh: '正在切至 AI 中心执行任务', en: 'Dispatching to AI Center' },
     find_download_and_open_book: { zh: '正在检索引入书籍并打开图书馆', en: 'Finding & downloading book to Library' },
+    play_music: { zh: '正在从开源音乐库为您起乐', en: 'Starting background music' },
     platform_control: { zh: '正在调度全站功能模块', en: 'Operating platform module' },
     web_search: { zh: '正在检索全网实时情报', en: 'Searching live web' },
     fetch_webpage: { zh: '正在读取目标网页', en: 'Reading webpage' },
@@ -527,6 +553,92 @@ export async function executeJarvisTool(
         candidatesFound: candidates.length,
         requiresLoginToImport: !ctx.authUserId && importable.length > 0,
         summary: fallbackLabel,
+      };
+    }
+
+    // 2.5. Headless Open-Source Background Music Engine (Audius + Internet Archive + Radio-Browser + Wikimedia + YouTube/Bilibili + iTunes)
+    if (toolName === 'play_music') {
+      const control = String(args.control || (args.query ? 'play' : 'resume')).toLowerCase();
+      const query = String(args.query || '').trim();
+
+      if (control !== 'play' || !query) {
+        ctx.sendToClient({
+          type: 'jarvis_client_action',
+          action: { type: 'play_music', control },
+        });
+        const ctrlLabels: Record<string, { zh: string; en: string }> = {
+          pause: { zh: '已暂停背景音乐', en: 'Paused background music' },
+          resume: { zh: '已恢复播放音乐', en: 'Resumed music' },
+          next: { zh: '已切至下一首', en: 'Skipped to next track' },
+          previous: { zh: '已切回上一首', en: 'Switched to previous track' },
+          stop: { zh: '已关闭背景音乐', en: 'Stopped background music' },
+          volume_up: { zh: '已调高音乐音量', en: 'Raised music volume' },
+          volume_down: { zh: '已调低音乐音量', en: 'Lowered music volume' },
+        };
+        const doneLabel = ctx.isZh
+          ? ctrlLabels[control]?.zh || '已执行音乐控制'
+          : ctrlLabels[control]?.en || 'Updated music playback';
+        ctx.sendToClient({
+          type: 'jarvis_tool_event',
+          id: callEventId,
+          toolName,
+          status: 'done',
+          label: doneLabel,
+        });
+        return { ok: true, control, summary: doneLabel };
+      }
+
+      ctx.sendToClient({
+        type: 'jarvis_tool_event',
+        id: callEventId,
+        toolName,
+        status: 'running',
+        label: ctx.isZh ? `正在全网开源曲库检索「${query}」…` : `Searching free music libraries for "${query}"…`,
+      });
+
+      const found = await searchJarvisPlayableMusic(query, 'overseas');
+      if (found.tracks.length === 0) {
+        const failLabel = ctx.isZh ? `暂未找到「${query}」的可播放音源` : `No playable stream found for "${query}"`;
+        ctx.sendToClient({
+          type: 'jarvis_tool_event',
+          id: callEventId,
+          toolName,
+          status: 'error',
+          label: failLabel,
+        });
+        return { ok: false, error: failLabel };
+      }
+
+      const first = found.tracks[0];
+      ctx.sendToClient({
+        type: 'jarvis_client_action',
+        action: {
+          type: 'play_music',
+          control: 'play',
+          query,
+          tracks: found.tracks.slice(0, 10),
+        },
+      });
+      const doneLabel = ctx.isZh
+        ? `正在播放：${first.title}${first.artist ? ` · ${first.artist}` : ''}`
+        : `Now playing: ${first.title}${first.artist ? ` — ${first.artist}` : ''}`;
+      ctx.sendToClient({
+        type: 'jarvis_tool_event',
+        id: callEventId,
+        toolName,
+        status: 'done',
+        label: doneLabel,
+      });
+      return {
+        ok: true,
+        nowPlaying: {
+          title: first.title,
+          artist: first.artist,
+          source: first.source,
+          queuedCount: found.tracks.length,
+        },
+        sourcesUsed: found.sourcesUsed,
+        summary: doneLabel,
       };
     }
 
