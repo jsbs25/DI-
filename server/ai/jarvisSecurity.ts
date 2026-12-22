@@ -391,7 +391,7 @@ export function classifyJarvisActionRisk(
     if (['type_text', 'set_value'].includes(nativeTool)) return 'reversible_write';
     if (nativeTool === 'press_key') {
       const key = String((args.toolArgs as Record<string, unknown> | undefined)?.key || '').toLowerCase();
-      if (/cmd\\s*\\+\\s*(q|w|delete|backspace)|ctrl\\s*\\+\\s*(c|x|v|delete)/i.test(key)) return 'high_risk';
+      if (/cmd\s*\+\s*(q|w|delete|backspace)|ctrl\s*\+\s*(c|x|v|delete)/i.test(key)) return 'high_risk';
       return 'safe_ui';
     }
     if (['launch_app', 'activate_window', 'click', 'scroll', 'drag'].includes(nativeTool)) return 'safe_ui';
