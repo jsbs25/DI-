@@ -121,6 +121,7 @@ export function verifyJarvisTaskCompletion(
       textSnippet?: string;
       needsLoginOrCaptcha?: boolean;
     } | null;
+    actionHistory?: Array<{ action: string; ok: boolean; summary?: string }>;
   },
 ): { verified: boolean; reason: string } {
   if (contract.domain !== 'wechat_official_account') {
@@ -143,8 +144,18 @@ export function verifyJarvisTaskCompletion(
     return { verified: false, reason: '页面仍需要本人登录或验证码，任务尚未完成。' };
   }
 
+  const successfulWrites = (observation.actionHistory || []).filter((item) =>
+    item.ok && /(?:^|\\b)(?:browser_type|mac_type)(?:\\b|$)/.test(String(item.action || '')),
+  );
+  if (successfulWrites.length < 2) {
+    return {
+      verified: false,
+      reason: '尚未验证本轮任务分别写入了文章标题和正文；不能把旧草稿的保存状态当作本次成果。',
+    };
+  }
+
   const evidence = [
-    page?.title || '',
+    page?.title || '';
     page?.textSnippet || '',
     observation.frontmostWindowTitle || '',
   ].join(' ');
