@@ -2379,31 +2379,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 {isZh ? 'AI 中心' : 'AI Center'}
               </span>
               {(isStreaming || isListening || voiceChatOpen) && (
-                <span className="atelier-vermilion-dot is-active" />
-              )}
-              {nexusDispatch && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab?.('console')}
-                  title={isZh ? '查看 Nexus 炼造工厂与总控台' : 'Open Nexus Refinery & Console'}
-                  className="hidden sm:inline-flex h-6 items-center gap-1.5 rounded-full border border-[#B7926A]/35 bg-[#B7926A]/[0.08] px-2.5 text-[10.5px] font-medium tracking-[0.02em] text-[#6E5336] hover:border-[#B7926A]/70 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#B7926A]" />
-                  <span className="atelier-mono">
-                    {nexusDispatch.cognitiveSpeed === 'strategic_s2' ? 'S2' : 'S1'} · {nexusDispatch.grade}
-                  </span>
-                  <span>
-                    {nexusDispatch.lane === 'coding'
-                      ? isZh ? '代码工坊' : 'Code'
-                      : nexusDispatch.lane === 'research'
-                        ? isZh ? '全网研究' : 'Research'
-                        : nexusDispatch.lane === 'reasoning'
-                          ? isZh ? '深度推演' : 'Reasoning'
-                          : nexusDispatch.lane === 'writing'
-                            ? isZh ? '深度写作' : 'Writing'
-                            : isZh ? '极速直答' : 'Fast'}
-                  </span>
-                </button>
+                <span
+                  className="atelier-vermilion-dot is-active"
+                  title={
+                    nexusDispatch
+                      ? `${nexusDispatch.cognitiveSpeed === 'strategic_s2' ? 'S2' : 'S1'} · ${nexusDispatch.grade} · ${nexusDispatch.lane}`
+                      : undefined
+                  }
+                />
               )}
               {engineMode !== 'auto' && (
                 <button
@@ -2540,37 +2523,37 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               <circle cx="88" cy="40" r="1.5" fill="#B7926A" fillOpacity="0.75" />
               <circle cx="34" cy="76" r="1.3" fill="#B7926A" fillOpacity="0.65" />
             </svg>
-            <h1 className="atelier-serif-zh text-[24px] sm:text-[28px] font-normal tracking-[0.04em] text-[var(--ink-primary)]">
+            <h1 className="atelier-serif-zh text-[26px] sm:text-[30px] font-normal tracking-[0.04em] text-[var(--ink-primary)]">
               {isZh ? '有什么可以帮您？' : 'How can I help?'}
             </h1>
-            <p className="mt-2 max-w-[380px] text-[12.5px] leading-relaxed text-[var(--ink-archive)]">
+            <p className="mt-2.5 max-w-[360px] text-[12.5px] leading-relaxed text-[var(--ink-archive)]">
               {isZh
-                ? '直接写下或说出想法，绘画、代码与深度推演由后台自动调度'
-                : 'Write or speak naturally — art, code & deep reasoning run automatically'}
+                ? '直接提问或说明需求，其余自动完成'
+                : 'Just ask — everything routes automatically'}
             </p>
 
-            {/* Single Clean Elevated Atelier Prompt Bar */}
+            {/* Ultra-Clean Elevated Single Prompt Bar */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleSend();
               }}
-              className="mt-7 flex w-full max-w-[780px] items-center gap-2 rounded-full border border-[#141413]/20 bg-[#FCFBF8]/80 pl-2.5 pr-1.5 py-1.5 shadow-[0_2px_18px_rgba(20,20,19,0.04)] backdrop-blur-md focus-within:border-[#141413]/55 focus-within:shadow-[0_8px_32px_rgba(20,20,19,0.08)] transition-all"
+              className="mt-8 flex w-full max-w-[740px] items-center gap-2 rounded-full border border-[#141413]/15 bg-[#FCFBF8]/88 pl-2.5 pr-1.5 py-1.5 shadow-[0_2px_20px_rgba(20,20,19,0.04)] backdrop-blur-md focus-within:border-[#141413]/45 focus-within:shadow-[0_10px_36px_rgba(20,20,19,0.07)] transition-all"
             >
               <button
                 type="button"
                 onClick={() => setComposerOpen(true)}
                 title={isZh ? '上传图片或文件' : 'Attach files or images'}
                 aria-label={isZh ? '添加附件' : 'Attach files'}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-stone)] hover:bg-[#141413]/[0.06] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-stone)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
               >
-                <Plus className="h-4 w-4 stroke-[1.55]" />
+                <Plus className="h-4 w-4 stroke-[1.5]" />
               </button>
               <input
                 type="text"
                 value={promptInput}
                 onChange={(e) => setPromptInput(e.target.value)}
-                placeholder={isZh ? '输入任何指令，自动分配最顶尖通道执行…' : 'Ask anything — auto-routed to the best engine…'}
+                placeholder={isZh ? '输入问题或指令…' : 'Ask anything…'}
                 className="min-w-0 flex-1 bg-transparent py-1.5 text-[14.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
               />
               <button
@@ -2578,51 +2561,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 onClick={openVoiceChat}
                 title={isZh ? '语音对话' : 'Voice chat'}
                 aria-label={isZh ? '语音对话' : 'Voice chat'}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-stone)] hover:bg-[#141413]/[0.06] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-stone)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
               >
-                <AudioLines className="h-4 w-4 stroke-[1.55]" />
+                <AudioLines className="h-4 w-4 stroke-[1.5]" />
               </button>
               <button
                 type="submit"
                 disabled={!promptInput.trim() && composerMedia.length === 0}
                 aria-label={isZh ? '发送' : 'Send'}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#141413]/90 text-[#F4F3EE] hover:bg-[#141413] disabled:opacity-25 transition-all cursor-pointer"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#141413] text-[#F4F3EE] hover:bg-[#2A2926] disabled:opacity-20 transition-all cursor-pointer"
               >
-                <ArrowUp className="h-4 w-4 stroke-[1.8]" />
+                <ArrowUp className="h-4 w-4 stroke-[1.75]" />
               </button>
             </form>
-
-            {/* Whisper-Quiet Self-Allocation Capability Strip */}
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5 max-w-[780px]">
-              {(
-                [
-                  { id: 'auto', zh: '自动分派', en: 'Auto' },
-                  { id: 'fast', zh: '极速直答', en: 'Fast' },
-                  { id: 'think', zh: '深度推演', en: 'Think' },
-                  { id: 'research', zh: '全网研究', en: 'Research' },
-                  { id: 'build', zh: '代码工坊', en: 'Build' },
-                  { id: 'draw', zh: '绘画创作', en: 'Draw' },
-                  { id: 'council', zh: '议会辩论', en: 'Council' },
-                  { id: 'futures', zh: '未来推演', en: 'Futures' },
-                ] as Array<{ id: HubEngineMode; zh: string; en: string }>
-              ).map((m) => {
-                const active = engineMode === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setEngineMode(m.id)}
-                    className={`rounded-full px-3 py-1 text-[11.5px] tracking-[0.02em] border transition-all cursor-pointer ${
-                      active
-                        ? 'border-[#141413] bg-[#141413] text-[#F4F3EE] shadow-[0_2px_10px_rgba(20,20,19,0.12)]'
-                        : 'border-[#141413]/12 bg-transparent text-[var(--ink-stone)] hover:border-[#141413]/35 hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    {isZh ? m.zh : m.en}
-                  </button>
-                );
-              })}
-            </div>
           </div>
         ) : (
           <>
