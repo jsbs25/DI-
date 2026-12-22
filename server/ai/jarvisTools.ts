@@ -390,6 +390,7 @@ export interface JarvisToolExecutionContext {
     books?: Array<{ id: string; title: string; author?: string; description?: string; language?: string }>;
   };
   authUserId?: string;
+  memberNumber?: string;
   bridgeToken?: string;
   subjectKey: string;
   isZh: boolean;
@@ -895,6 +896,7 @@ export async function executeJarvisTool(
       const result = await executeVoiceServerTool('background_task', args, {
         uid: ctx.authUserId || ctx.subjectKey || 'guest',
         authUserId: ctx.authUserId,
+        memberNumber: ctx.memberNumber,
         lang: ctx.isZh ? 'zh' : 'en',
         sessionId: `jarvis-${ctx.subjectKey}`,
         sendToClient: ctx.sendToClient,
