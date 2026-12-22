@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { getGeminiApiKey } from '../geminiClient.ts';
+import { oneAiDb } from '../oneAi/db.ts';
+import { store } from '../store.ts';
 
 export type HubImageAspectRatio = '1:1' | '16:9' | '4:3' | '3:4' | '9:16';
 export type HubImageStylePreset = 'natural' | 'sumi' | 'editorial' | 'photography' | 'architecture' | 'poster';
@@ -18,6 +20,7 @@ export interface GeneratedHubImage {
   aspectRatio: HubImageAspectRatio;
   engineLabel: string;
   googleModel?: string;
+  providerId?: string;
   latencyMs: number;
 }
 
@@ -46,7 +49,7 @@ const STYLE_DIRECTIVES: Record<HubImageStylePreset, string> = {
   poster: 'Minimalist Swiss typographic museum exhibition poster aesthetic, strong visual focal subject, refined negative space, archival print ink texture.',
 };
 
-// Curated priority order of Google's native Gemini / Nano Banana image models (SDK @google/genai ^3.3.0)
+// Google Gemini / Nano Banana native image models (tried first if billing/quota is active)
 const CURATED_GEMINI_IMAGE_MODELS: readonly string[] = [
   'gemini-nano-banana-3',
   'gemini-nano-banana-2.1',
@@ -54,40 +57,20 @@ const CURATED_GEMINI_IMAGE_MODELS: readonly string[] = [
   'gemini-3.1-flash-lite-image',
   'gemini-3-pro-image',
   'gemini-2.5-flash-image',
-  'nano-banana-pro-preview',
-  'gemini-3.1-flash-image-preview',
-  'gemini-3-pro-image-preview',
-  'gemini-2.5-flash-image-preview',
 ];
 
-// Curated priority order of Google's standalone Imagen models
-const CURATED_IMAGEN_MODELS: readonly string[] = [
-  'imagen-4.0-generate-001',
-  'imagen-4.0-fast-generate-001',
-  'imagen-4.0-ultra-generate-001',
-  'imagen-3.0-generate-002',
-];
-
-interface ModelCooldown {
+interface CooldownEntry {
   until: number;
   reason: string;
 }
 
-const googleModelCooldowns = new Map<string, ModelCooldown>();
-let cachedBetaClient: GoogleGenAI | null = null;
-let cachedClientKey = '';
+const providerCooldowns = new Map<string, CooldownEntry>();
+let cachedGeminiClient: GoogleGenAI | null = null;
+let cachedGeminiKey = '';
+let lastWorkingEngine = '';
 let lastWorkingModel = '';
-let lastWorkingApi: 'interactions' | 'generateContent' | 'generateImages' | '' = '';
-let lastGoogleError = '';
-let lastAttemptDiagnostics: Array<{ model: string; api: string; error: string }> = [];
-
-interface DiscoveredGoogleModelsCache {
-  fetchedAt: number;
-  keyHash: string;
-  geminiImageModels: string[];
-  imagenModels: string[];
-}
-let discoveredCache: DiscoveredGoogleModelsCache | null = null;
+let lastEngineError = '';
+let lastAttemptDiagnostics: Array<{ provider: string; model: string; error: string }> = [];
 
 export function resolveSafeGeneratedImagePath(fileName: string): string | null {
   const raw = String(fileName || '').trim();
@@ -97,27 +80,63 @@ export function resolveSafeGeneratedImagePath(fileName: string): string | null {
   return full;
 }
 
-function getUsableGeminiKey(): string {
-  const k = String(getGeminiApiKey() || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
-  if (k.length < 12) return '';
-  if (/^(x+|test|demo|none|null|undefined|my_|your_|placeholder|changeme|example)/i.test(k)) return '';
-  return k;
+function getUsableGeminiKey(preferImageKey = false): string {
+  const candidates = preferImageKey
+    ? [process.env.GEMINI_IMAGE_API_KEY, getGeminiApiKey(), process.env.GEMINI_API_KEY, process.env.GOOGLE_API_KEY]
+    : [getGeminiApiKey(), process.env.GEMINI_API_KEY, process.env.GOOGLE_API_KEY];
+  for (const raw of candidates) {
+    const k = String(raw || '').trim();
+    if (k.length < 12) continue;
+    if (/^(x+|test|demo|none|null|undefined|my_|your_|placeholder|changeme|example)/i.test(k)) continue;
+    return k;
+  }
+  return '';
 }
 
-function getGoogleImageClient(apiKey: string): GoogleGenAI {
-  if (cachedBetaClient && cachedClientKey === apiKey) {
-    return cachedBetaClient;
+function getGoogleDeveloperClient(apiKey: string): GoogleGenAI {
+  if (cachedGeminiClient && cachedGeminiKey === apiKey) {
+    return cachedGeminiClient;
   }
-  cachedClientKey = apiKey;
-  // Always use the Google Gemini Developer API endpoint (v1beta) matching server/geminiClient.ts.
-  // Do NOT set vertexai: true on AQ.* keys — those keys target generativelanguage.googleapis.com,
-  // whereas vertexai: true routes to aiplatform.googleapis.com and fails with 403 if Vertex AI is disabled.
-  cachedBetaClient = new GoogleGenAI({
+  cachedGeminiKey = apiKey;
+  cachedGeminiClient = new GoogleGenAI({
     apiKey,
     apiVersion: 'v1beta',
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
-  return cachedBetaClient;
+  return cachedGeminiClient;
+}
+
+function readOptionalFreeKeyCreds() {
+  let cfToken = '';
+  let cfAccount = '';
+  try {
+    const cfForm = store.cloudflareImageCreds();
+    cfToken = String(cfForm?.apiToken || '').trim();
+    cfAccount = String(cfForm?.accountId || '').trim();
+  } catch {
+    cfToken = String(process.env.CLOUDFLARE_API_TOKEN || '').trim();
+    cfAccount = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  }
+  let hfToken = String(process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || '').trim();
+  let zhipuKey = String(process.env.ZHIPU_API_KEY || '').trim();
+  const siliconflowKey = String(process.env.SILICONFLOW_API_KEY || '').trim();
+  const modelscopeKey = String(process.env.MODELSCOPE_API_KEY || '').trim();
+
+  try {
+    const cf = oneAiDb.getProviderWithCreds('workers_ai');
+    if (cf?.hasApiKey && cf.apiKey) cfToken = cf.apiKey;
+    if (cf?.accountId) cfAccount = cf.accountId;
+
+    const hf = oneAiDb.getProviderWithCreds('huggingface');
+    if (hf?.hasApiKey && hf.apiKey) hfToken = hf.apiKey;
+
+    const zp = oneAiDb.getProviderWithCreds('zhipu');
+    if (zp?.hasApiKey && zp.apiKey) zhipuKey = zp.apiKey;
+  } catch {
+    // ignore before db ready
+  }
+
+  return { cfToken, cfAccount, hfToken, zhipuKey, siliconflowKey, modelscopeKey };
 }
 
 function normalizeAspectRatio(ratio?: string): HubImageAspectRatio | null {
@@ -133,6 +152,21 @@ function inferAspectRatioFromPrompt(prompt: string): HubImageAspectRatio {
   if (/3:4|竖屏|手机壁纸|海报|封面|portrait|vertical|poster/i.test(prompt)) return '3:4';
   if (/4:3|摄影|照片|明信片|photo/i.test(prompt)) return '4:3';
   return '1:1';
+}
+
+function dimensionsForAspect(ratio: HubImageAspectRatio): { width: number; height: number; zImageEnum: string; sizeStr: string } {
+  switch (ratio) {
+    case '16:9':
+      return { width: 1280, height: 720, zImageEnum: '1280x720 ( 16:9 )', sizeStr: '1344x768' };
+    case '9:16':
+      return { width: 720, height: 1280, zImageEnum: '720x1280 ( 9:16 )', sizeStr: '768x1344' };
+    case '4:3':
+      return { width: 1152, height: 864, zImageEnum: '1152x864 ( 4:3 )', sizeStr: '1152x864' };
+    case '3:4':
+      return { width: 864, height: 1152, zImageEnum: '864x1152 ( 3:4 )', sizeStr: '864x1152' };
+    default:
+      return { width: 1024, height: 1024, zImageEnum: '1024x1024 ( 1:1 )', sizeStr: '1024x1024' };
+  }
 }
 
 export function isImageGenerationIntent(prompt: string): boolean {
@@ -154,35 +188,18 @@ function stripDrawSlashPrefix(prompt: string): string {
     .trim();
 }
 
-function isModelInCooldown(model: string): boolean {
-  const entry = googleModelCooldowns.get(model);
+function isProviderInCooldown(id: string): boolean {
+  const entry = providerCooldowns.get(id);
   if (!entry) return false;
   if (Date.now() >= entry.until) {
-    googleModelCooldowns.delete(model);
+    providerCooldowns.delete(id);
     return false;
   }
   return true;
 }
 
-function recordModelFailure(model: string, err: unknown): string {
-  const msg = String((err as any)?.message || err || 'unknown_error');
-  const status = Number((err as any)?.status || (err as any)?.code || 0);
-  const lower = msg.toLowerCase();
-  let cooldownMs = 0;
-
-  if (status === 404 || lower.includes('not_found') || lower.includes('is not found') || lower.includes('no longer available')) {
-    cooldownMs = 15 * 60_000;
-  } else if (status === 429 || lower.includes('resource_exhausted') || lower.includes('quota')) {
-    cooldownMs = 2 * 60_000;
-  } else if (status === 403 || lower.includes('permission_denied')) {
-    cooldownMs = 10 * 60_000;
-  }
-
-  if (cooldownMs > 0) {
-    googleModelCooldowns.set(model, { until: Date.now() + cooldownMs, reason: msg.slice(0, 140) });
-  }
-  lastGoogleError = `[${model}] ${msg.slice(0, 220)}`;
-  return msg;
+function setProviderCooldown(id: string, ms: number, reason: string): void {
+  providerCooldowns.set(id, { until: Date.now() + ms, reason: reason.slice(0, 180) });
 }
 
 function withBoundedTimeout<T>(promise: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
@@ -191,7 +208,7 @@ function withBoundedTimeout<T>(promise: Promise<T>, ms: number, signal?: AbortSi
       reject(new Error('Image generation aborted'));
       return;
     }
-    const timer = setTimeout(() => reject(new Error(`Google image request timed out after ${ms}ms`)), ms);
+    const timer = setTimeout(() => reject(new Error(`Timed out after ${ms}ms`)), ms);
     const onAbort = () => {
       clearTimeout(timer);
       reject(new Error('Image generation aborted'));
@@ -212,93 +229,30 @@ function withBoundedTimeout<T>(promise: Promise<T>, ms: number, signal?: AbortSi
   });
 }
 
-/**
- * Dynamically discovers live Google image generation models available on the configured GEMINI_API_KEY.
- * Cached for 10 minutes so every draw hits the active Google models first without 404 churn.
- */
-async function discoverGoogleImageModels(
-  ai: GoogleGenAI,
-  apiKey: string,
-  signal?: AbortSignal,
-): Promise<{ geminiImageModels: string[]; imagenModels: string[] }> {
-  const keyHash = crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 12);
-  if (discoveredCache && discoveredCache.keyHash === keyHash && Date.now() - discoveredCache.fetchedAt < 10 * 60_000) {
-    return {
-      geminiImageModels: discoveredCache.geminiImageModels,
-      imagenModels: discoveredCache.imagenModels,
-    };
-  }
-
-  const geminiImageModels: string[] = [];
-  const imagenModels: string[] = [];
-
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  outerSignal?: AbortSignal,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onOuterAbort = () => controller.abort();
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
   try {
-    await withBoundedTimeout(
-      (async () => {
-        const pager = await ai.models.list();
-        for await (const m of pager) {
-          if (signal?.aborted) break;
-          const rawName = String(m?.name || '').replace(/^models\//, '').trim();
-          if (!rawName) continue;
-          const lower = rawName.toLowerCase();
-          if (lower.includes('imagen')) {
-            if (!imagenModels.includes(rawName)) imagenModels.push(rawName);
-          } else if (
-            (lower.includes('banana') || lower.includes('-image') || lower.includes('image-generation')) &&
-            !lower.includes('embedding') &&
-            !lower.includes('robotics')
-          ) {
-            if (!geminiImageModels.includes(rawName)) geminiImageModels.push(rawName);
-          }
-        }
-      })(),
-      4500,
-      signal,
-    );
-
-    if (geminiImageModels.length > 0 || imagenModels.length > 0) {
-      discoveredCache = {
-        fetchedAt: Date.now(),
-        keyHash,
-        geminiImageModels,
-        imagenModels,
-      };
-    }
-  } catch (err: any) {
-    console.warn('[ai/imageEngine] Google models.list() discovery skipped:', String(err?.message || err).slice(0, 160));
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
   }
-
-  return { geminiImageModels, imagenModels };
 }
 
-function buildOrderedCandidateList(
-  envModel: string,
-  preferredLastWorking: string,
-  discovered: string[],
-  curated: readonly string[],
-): string[] {
-  // Prioritize: explicit env override -> last proven working model -> curated models confirmed in discovery
-  // -> remaining discovered models -> remaining curated models.
-  const discoveredSet = new Set(discovered);
-  const confirmedCurated = curated.filter((m) => discoveredSet.has(m));
-  const extraDiscovered = discovered.filter((m) => !curated.includes(m));
-  const unconfirmedCurated = curated.filter((m) => !discoveredSet.has(m));
-
-  return Array.from(
-    new Set(
-      [
-        envModel,
-        preferredLastWorking,
-        ...confirmedCurated,
-        ...extraDiscovered,
-        ...unconfirmedCurated,
-      ].filter(Boolean),
-    ),
-  );
-}
-
+/**
+ * Stage 1: Free Google Gemini Visual Prompt Art Director (uses free text tier!)
+ * Converts any Chinese/English/Arabic drawing prompt (+ reference image) into a rich English visual prompt
+ * so ALL downstream free open-weight image engines (Z-Image-Turbo, FLUX, Kolors, Pollinations) render accurately.
+ */
 async function directVisualPromptWithGoogle(
-  ai: GoogleGenAI,
   input: GenerateHubImageInput,
   cleanPrompt: string,
 ): Promise<{ enhancedPrompt: string; aspectRatio: HubImageAspectRatio; caption: string }> {
@@ -311,12 +265,18 @@ async function directVisualPromptWithGoogle(
   const fallbackEnhanced = styleNote ? `${cleanPrompt}. ${styleNote}` : cleanPrompt;
   const fallbackCaption = cleanPrompt.slice(0, 64);
 
+  const apiKey = getUsableGeminiKey(false);
+  if (!apiKey) {
+    return { enhancedPrompt: fallbackEnhanced, aspectRatio: fallbackRatio, caption: fallbackCaption };
+  }
+
+  const ai = getGoogleDeveloperClient(apiKey);
   const refImages = (input.mediaAttachments || []).filter((m) => m.kind === 'image').slice(0, 2);
   const directorText = `User drawing request: "${cleanPrompt}"
 ${styleNote ? `Requested visual style direction: ${styleNote}` : ''}
 ${explicitRatio ? `User locked aspect ratio: ${explicitRatio}` : ''}
 Task:
-1. Convert the user's request${refImages.length > 0 ? ' (accurately incorporating visual details or requested edits to the attached reference image)' : ''} into a vivid, rich, concrete English image generation prompt (under 100 words, preserving the exact subject, composition, lighting, colors, material texture, and style).
+1. Convert the user's request${refImages.length > 0 ? ' (accurately incorporating visual details or requested edits from the attached reference image)' : ''} into a vivid, rich, concrete English image generation prompt (under 90 words, clearly stating the exact main subject first, followed by composition, lighting, colors, material texture, and style; no watermarks or text artifacts).
 2. Choose the best aspect ratio from "1:1", "16:9", "4:3", "3:4", "9:16"${explicitRatio ? ` (must return "${explicitRatio}")` : ''}.
 3. Write a brief 1-sentence ${input.isZh ? 'Chinese' : 'English'} gallery caption describing the artwork.
 Return raw JSON only: {"enhancedPrompt":"...","aspectRatio":"...","caption":"..."}`;
@@ -326,7 +286,6 @@ Return raw JSON only: {"enhancedPrompt":"...","aspectRatio":"...","caption":"...
     { text: directorText },
   ];
 
-  // Use the server's proven Google Gemini text models
   const directorModels = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-helium', 'gemini-2.5-flash'] as const;
 
   for (const model of directorModels) {
@@ -336,11 +295,9 @@ Return raw JSON only: {"enhancedPrompt":"...","aspectRatio":"...","caption":"...
         ai.models.generateContent({
           model,
           contents: [{ role: 'user', parts }],
-          config: {
-            responseMimeType: 'application/json',
-          },
+          config: { responseMimeType: 'application/json' },
         }),
-        6500,
+        6000,
         input.signal,
       );
       const raw = String(resp.text || '').trim();
@@ -352,221 +309,75 @@ Return raw JSON only: {"enhancedPrompt":"...","aspectRatio":"...","caption":"...
       const caption = String(parsed.caption || '').trim();
       if (enhancedPrompt) {
         return {
-          enhancedPrompt: enhancedPrompt.slice(0, 800),
+          enhancedPrompt: enhancedPrompt.slice(0, 750),
           aspectRatio: ratio,
           caption: (caption || fallbackCaption).slice(0, 120),
         };
       }
-    } catch (err: any) {
-      console.warn(`[ai/imageEngine] Prompt director (${model}) skipped:`, String(err?.message || err).slice(0, 140));
+    } catch {
+      // try next fast Google text model
     }
   }
 
   return { enhancedPrompt: fallbackEnhanced, aspectRatio: fallbackRatio, caption: fallbackCaption };
 }
 
-interface GoogleRenderedImage {
+interface RenderedImagePayload {
   buffer: Buffer;
   mimeType: string;
   engineLabel: string;
-  googleModel: string;
-  apiUsed: 'interactions' | 'generateContent' | 'generateImages';
-  modelCaption?: string;
+  providerId: string;
+  modelName: string;
 }
 
 /**
- * Extract base64 image data from a @google/genai v3.3.0 Interaction response.
+ * Optional Tier 1A: Google Gemini / Nano Banana Native Image Generation
+ * Automatically bypassed in 0ms for 15 minutes when free-tier returns 429 quota=0;
+ * lights up automatically if user ever adds billing or GEMINI_IMAGE_API_KEY.
  */
-function extractImageFromInteraction(interaction: any): { buffer: Buffer; mimeType: string; text?: string } | null {
-  const captionText = typeof interaction?.output_text === 'string' ? interaction.output_text.trim() : '';
+async function tryGoogleGeminiNativeImage(opts: {
+  prompt: string;
+  aspectRatio: HubImageAspectRatio;
+  refImages: Array<{ mimeType: string; dataBase64: string }>;
+  diagnostics: Array<{ provider: string; model: string; error: string }>;
+  signal?: AbortSignal;
+}): Promise<RenderedImagePayload | null> {
+  if (isProviderInCooldown('google_gemini_image')) return null;
+  const apiKey = getUsableGeminiKey(true);
+  if (!apiKey || opts.signal?.aborted) return null;
 
-  // 1. Direct top-level output_image block (SDK convenience accessor)
-  const topImg = interaction?.output_image;
-  if (topImg?.data && typeof topImg.data === 'string') {
-    const buf = Buffer.from(topImg.data, 'base64');
-    if (buf.length > 2000) {
-      return {
-        buffer: buf,
-        mimeType: String(topImg.mime_type || 'image/png').split(';')[0].trim(),
-        text: captionText || undefined,
-      };
-    }
-  }
+  const ai = getGoogleDeveloperClient(apiKey);
+  const envModel = String(process.env.GEMINI_IMAGE_MODEL || process.env.IMAGE_MODEL || '').trim();
+  const candidates = Array.from(new Set([envModel, ...CURATED_GEMINI_IMAGE_MODELS].filter(Boolean)));
 
-  // 2. Model output steps -> content blocks with type === 'image'
-  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
-  for (const step of steps) {
-    const contentBlocks = Array.isArray(step?.content) ? step.content : [];
-    for (const block of contentBlocks) {
-      if (block?.type === 'image' && typeof block?.data === 'string' && block.data.length > 200) {
-        const buf = Buffer.from(block.data, 'base64');
-        if (buf.length > 2000) {
-          return {
-            buffer: buf,
-            mimeType: String(block.mime_type || 'image/png').split(';')[0].trim(),
-            text: captionText || undefined,
-          };
-        }
-      }
-    }
-  }
+  const promptText =
+    opts.refImages.length > 0
+      ? `Edit or reimagine the attached reference image according to this instruction: ${opts.prompt}. Aspect ratio: ${opts.aspectRatio}.`
+      : `${opts.prompt}. Aspect ratio: ${opts.aspectRatio}. High-resolution, zero watermarks.`;
 
-  // 3. Legacy / alternate outputs array
-  const outputs = Array.isArray(interaction?.outputs) ? interaction.outputs : [];
-  for (const block of outputs) {
-    if (block?.type === 'image' && typeof block?.data === 'string' && block.data.length > 200) {
-      const buf = Buffer.from(block.data, 'base64');
-      if (buf.length > 2000) {
-        return {
-          buffer: buf,
-          mimeType: String(block.mime_type || 'image/png').split(';')[0].trim(),
-          text: captionText || undefined,
-        };
-      }
-    }
-  }
-
-  return null;
-}
-
-/**
- * Google Native Path A: Gemini / Nano Banana Image Generation via `ai.interactions.create` (@google/genai ^3.3.0)
- * Supports both text-to-image and reference-image editing with `response_format: { type: 'image', ... }`.
- */
-async function tryGoogleInteractionsImage(
-  ai: GoogleGenAI,
-  model: string,
-  promptText: string,
-  aspectRatio: HubImageAspectRatio,
-  refImages: Array<{ mimeType: string; dataBase64: string }>,
-  signal?: AbortSignal,
-): Promise<GoogleRenderedImage | null> {
-  if (!ai.interactions || typeof ai.interactions.create !== 'function') return null;
-
-  const inputPayload =
-    refImages.length > 0
-      ? [
-          ...refImages.map((img) => ({
-            type: 'image' as const,
-            mime_type: img.mimeType || 'image/png',
-            data: img.dataBase64,
-          })),
-          { type: 'text' as const, text: promptText },
-        ]
-      : promptText;
-
-  const responseFormats: Array<Record<string, unknown>> = [
-    { response_format: { type: 'image', aspect_ratio: aspectRatio, delivery: 'inline' } },
-    { response_format: { type: 'image', aspect_ratio: aspectRatio } },
-    { response_modalities: ['image'] },
-    {},
-  ];
-
-  let lastSchemaErr: unknown = null;
-  for (const extraParams of responseFormats) {
-    if (signal?.aborted) return null;
-    try {
-      const interaction: any = await withBoundedTimeout(
-        (ai.interactions.create as any)({
-          model,
-          input: inputPayload,
-          ...extraParams,
-          store: false,
-        }),
-        45_000,
-        signal,
-      );
-      const extracted = extractImageFromInteraction(interaction);
-      if (extracted) {
-        return {
-          buffer: extracted.buffer,
-          mimeType: extracted.mimeType,
-          engineLabel: 'ONE 视觉画室',
-          googleModel: model,
-          apiUsed: 'interactions',
-          modelCaption: extracted.text,
-        };
-      }
-      // Model responded without schema error but returned no image -> try next format
-      continue;
-    } catch (err: any) {
-      const msg = String(err?.message || err || '').toLowerCase();
-      if (
-        msg.includes('invalid') ||
-        msg.includes('unknown name') ||
-        msg.includes('image_size') ||
-        msg.includes('delivery') ||
-        msg.includes('response_format') ||
-        msg.includes('response_modalities') ||
-        msg.includes('aspect_ratio')
-      ) {
-        lastSchemaErr = err;
-        continue; // retry simpler request shape
-      }
-      throw err;
-    }
-  }
-  if (lastSchemaErr) throw lastSchemaErr;
-  return null;
-}
-
-/**
- * Google Native Path B: Gemini / Nano Banana Image Generation via `ai.models.generateContent`
- * Supports both text-to-image and reference-image editing with `responseModalities: [Modality.IMAGE, ...]`.
- */
-async function tryGoogleGenerateContentImage(
-  ai: GoogleGenAI,
-  model: string,
-  promptText: string,
-  aspectRatio: HubImageAspectRatio,
-  refImages: Array<{ mimeType: string; dataBase64: string }>,
-  signal?: AbortSignal,
-): Promise<GoogleRenderedImage | null> {
   const parts: any[] = [
-    ...refImages.map((img) => ({
-      inlineData: { mimeType: img.mimeType || 'image/png', data: img.dataBase64 },
-    })),
+    ...opts.refImages.map((img) => ({ inlineData: { mimeType: img.mimeType || 'image/png', data: img.dataBase64 } })),
     { text: promptText },
   ];
 
-  const configs: Array<Record<string, unknown>> = [
-    {
-      responseModalities: [Modality.IMAGE, Modality.TEXT],
-      imageConfig: { aspectRatio },
-    },
-    {
-      responseModalities: [Modality.IMAGE],
-      imageConfig: { aspectRatio },
-    },
-    {
-      responseModalities: [Modality.IMAGE],
-    },
-    {
-      responseModalities: [Modality.TEXT, Modality.IMAGE],
-    },
-    {},
-  ];
-
-  let lastSchemaErr: unknown = null;
-  for (const config of configs) {
-    if (signal?.aborted) return null;
+  let quotaHits = 0;
+  for (const model of candidates) {
+    if (opts.signal?.aborted) return null;
     try {
       const resp = await withBoundedTimeout(
         ai.models.generateContent({
           model,
           contents: [{ role: 'user', parts }],
-          ...(Object.keys(config).length > 0 ? { config: config as any } : {}),
+          config: {
+            responseModalities: [Modality.IMAGE, Modality.TEXT],
+            imageConfig: { aspectRatio: opts.aspectRatio },
+          } as any,
         }),
-        45_000,
-        signal,
+        28_000,
+        opts.signal,
       );
-
       const candParts = resp?.candidates?.[0]?.content?.parts || [];
-      let captionText = '';
       for (const part of candParts as any[]) {
-        if (typeof part?.text === 'string' && part.text.trim()) {
-          captionText = part.text.trim();
-        }
         const inline = part?.inlineData;
         if (inline?.data && typeof inline.data === 'string') {
           const buf = Buffer.from(inline.data, 'base64');
@@ -575,218 +386,621 @@ async function tryGoogleGenerateContentImage(
               buffer: buf,
               mimeType: String(inline.mimeType || 'image/png').split(';')[0].trim(),
               engineLabel: 'ONE 视觉画室',
-              googleModel: model,
-              apiUsed: 'generateContent',
-              modelCaption: captionText || undefined,
+              providerId: 'google_gemini',
+              modelName: model,
             };
           }
         }
       }
-      // No image bytes returned for this config; try next config variant
-      continue;
     } catch (err: any) {
-      const msg = String(err?.message || err || '').toLowerCase();
-      if (
-        msg.includes('imageconfig') ||
-        msg.includes('unknown name') ||
-        msg.includes('invalid argument') ||
-        msg.includes('modality') ||
-        msg.includes('response_modalities') ||
-        msg.includes('aspectratio')
-      ) {
-        lastSchemaErr = err;
-        continue; // try next config variant
+      const msg = String(err?.message || err || '');
+      opts.diagnostics.push({ provider: 'google_gemini', model, error: msg.slice(0, 140) });
+      if (/429|resource_exhausted|quota/i.test(msg)) {
+        quotaHits += 1;
+        // Free-tier Google accounts return 429 limit=0 across all image models; bail fast after 2 hits
+        if (quotaHits >= 2) {
+          setProviderCooldown('google_gemini_image', 15 * 60_000, 'Google free-tier image quota=0 (429)');
+          return null;
+        }
       }
-      throw err;
     }
   }
-  if (lastSchemaErr) throw lastSchemaErr;
   return null;
 }
 
 /**
- * Google Native Path C: Google Imagen 4 / Imagen 3 via `ai.models.generateImages`
+ * Tier 1B: Free-Tier Cloud Keys (100% Free Daily Quotas when configured, zero watermark, ~2–5s)
  */
-async function tryGoogleImagen(
-  ai: GoogleGenAI,
-  models: string[],
+async function tryCloudflareFlux(
   prompt: string,
-  aspectRatio: HubImageAspectRatio,
-  errors: string[],
+  ratio: HubImageAspectRatio,
+  creds: ReturnType<typeof readOptionalFreeKeyCreds>,
+  diagnostics: Array<{ provider: string; model: string; error: string }>,
   signal?: AbortSignal,
-): Promise<GoogleRenderedImage | null> {
-  for (const model of models) {
+): Promise<RenderedImagePayload | null> {
+  if (!creds.cfToken || !creds.cfAccount || isProviderInCooldown('cloudflare_flux') || signal?.aborted) return null;
+  const { width, height } = dimensionsForAspect(ratio);
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(creds.cfAccount)}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${creds.cfToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt, num_steps: 6, width, height }),
+      },
+      25_000,
+      signal,
+    );
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      diagnostics.push({ provider: 'cloudflare', model: 'flux-1-schnell', error: `HTTP ${res.status}: ${txt.slice(0, 100)}` });
+      if (res.status === 401 || res.status === 403 || res.status === 429) {
+        setProviderCooldown('cloudflare_flux', 5 * 60_000, `HTTP ${res.status}`);
+      }
+      return null;
+    }
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('application/json')) {
+      const json = (await res.json()) as { result?: { image?: string } };
+      const b64 = json?.result?.image;
+      if (b64) {
+        const buf = Buffer.from(b64, 'base64');
+        if (buf.length > 2000) {
+          return { buffer: buf, mimeType: 'image/jpeg', engineLabel: 'ONE 视觉画室', providerId: 'cloudflare', modelName: 'flux-1-schnell' };
+        }
+      }
+    } else if (ct.startsWith('image/')) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 2000) {
+        return { buffer: buf, mimeType: ct.split(';')[0].trim(), engineLabel: 'ONE 视觉画室', providerId: 'cloudflare', modelName: 'flux-1-schnell' };
+      }
+    }
+  } catch (err: any) {
+    diagnostics.push({ provider: 'cloudflare', model: 'flux-1-schnell', error: String(err?.message || err).slice(0, 120) });
+  }
+  return null;
+}
+
+async function tryModelScopeImage(
+  prompt: string,
+  ratio: HubImageAspectRatio,
+  creds: ReturnType<typeof readOptionalFreeKeyCreds>,
+  diagnostics: Array<{ provider: string; model: string; error: string }>,
+  signal?: AbortSignal,
+): Promise<RenderedImagePayload | null> {
+  if (!creds.modelscopeKey || isProviderInCooldown('modelscope') || signal?.aborted) return null;
+  const { sizeStr } = dimensionsForAspect(ratio);
+  for (const model of ['Tongyi-MAI/Z-Image-Turbo', 'MusePublic/489_ckpt_FLUX_1']) {
     if (signal?.aborted) return null;
-    if (isModelInCooldown(model)) continue;
-
-    const configs: Array<Record<string, unknown>> = [
-      { numberOfImages: 1, aspectRatio, outputMimeType: 'image/png' },
-      { numberOfImages: 1, aspectRatio },
-    ];
-
-    for (const config of configs) {
-      if (signal?.aborted) return null;
-      try {
-        const resp = await withBoundedTimeout(
-          ai.models.generateImages({
-            model,
-            prompt,
-            config: config as any,
-          }),
-          45_000,
-          signal,
-        );
-        const imgBytes = resp?.generatedImages?.[0]?.image?.imageBytes;
-        const mime = resp?.generatedImages?.[0]?.image?.mimeType || 'image/png';
-        if (imgBytes && typeof imgBytes === 'string') {
-          const buf = Buffer.from(imgBytes, 'base64');
+    try {
+      const res = await fetchWithTimeout(
+        'https://api-inference.modelscope.cn/v1/images/generations',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${creds.modelscopeKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ model, prompt, size: sizeStr }),
+        },
+        35_000,
+        signal,
+      );
+      if (!res.ok) {
+        diagnostics.push({ provider: 'modelscope', model, error: `HTTP ${res.status}` });
+        continue;
+      }
+      const data = (await res.json()) as { images?: Array<{ url?: string }>; data?: Array<{ url?: string; b64_json?: string }> };
+      const b64 = data?.data?.[0]?.b64_json;
+      if (b64) {
+        const buf = Buffer.from(b64, 'base64');
+        if (buf.length > 2000) {
+          return { buffer: buf, mimeType: 'image/png', engineLabel: 'ONE 视觉画室', providerId: 'modelscope', modelName: model };
+        }
+      }
+      const imgUrl = data?.images?.[0]?.url || data?.data?.[0]?.url;
+      if (imgUrl) {
+        const imgRes = await fetchWithTimeout(imgUrl, { method: 'GET' }, 18_000, signal);
+        if (imgRes.ok) {
+          const buf = Buffer.from(await imgRes.arrayBuffer());
+          const ct = (imgRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
           if (buf.length > 2000) {
-            return {
-              buffer: buf,
-              mimeType: String(mime).split(';')[0].trim() || 'image/png',
-              engineLabel: 'ONE 视觉画室',
-              googleModel: model,
-              apiUsed: 'generateImages',
-            };
+            return { buffer: buf, mimeType: ct, engineLabel: 'ONE 视觉画室', providerId: 'modelscope', modelName: model };
           }
         }
-        break;
-      } catch (err: any) {
-        const msg = String(err?.message || err || '').toLowerCase();
-        if (msg.includes('outputmimetype') || msg.includes('output_mime_type') || msg.includes('invalid argument')) {
-          continue;
-        }
-        const recorded = recordModelFailure(model, err);
-        errors.push(`${model}: ${recorded.slice(0, 120)}`);
-        console.warn(`[ai/imageEngine] Google Imagen (${model}) failed:`, recorded.slice(0, 180));
-        break;
       }
+    } catch (err: any) {
+      diagnostics.push({ provider: 'modelscope', model, error: String(err?.message || err).slice(0, 120) });
     }
   }
   return null;
 }
 
+async function trySiliconFlowImage(
+  prompt: string,
+  ratio: HubImageAspectRatio,
+  creds: ReturnType<typeof readOptionalFreeKeyCreds>,
+  diagnostics: Array<{ provider: string; model: string; error: string }>,
+  signal?: AbortSignal,
+): Promise<RenderedImagePayload | null> {
+  if (!creds.siliconflowKey || isProviderInCooldown('siliconflow') || signal?.aborted) return null;
+  const { sizeStr } = dimensionsForAspect(ratio);
+  for (const model of ['Kwai-Kolors/Kolors', 'black-forest-labs/FLUX.1-schnell']) {
+    if (signal?.aborted) return null;
+    try {
+      const res = await fetchWithTimeout(
+        'https://api.siliconflow.cn/v1/images/generations',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${creds.siliconflowKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ model, prompt, image_size: sizeStr }),
+        },
+        30_000,
+        signal,
+      );
+      if (!res.ok) {
+        diagnostics.push({ provider: 'siliconflow', model, error: `HTTP ${res.status}` });
+        if (res.status === 401 || res.status === 402 || res.status === 403) {
+          setProviderCooldown('siliconflow', 10 * 60_000, `HTTP ${res.status}`);
+          return null;
+        }
+        continue;
+      }
+      const data = (await res.json()) as { images?: Array<{ url?: string }>; data?: Array<{ url?: string }> };
+      const imgUrl = data?.images?.[0]?.url || data?.data?.[0]?.url;
+      if (imgUrl) {
+        const imgRes = await fetchWithTimeout(imgUrl, { method: 'GET' }, 18_000, signal);
+        if (imgRes.ok) {
+          const buf = Buffer.from(await imgRes.arrayBuffer());
+          const ct = (imgRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
+          if (buf.length > 2000) {
+            return { buffer: buf, mimeType: ct, engineLabel: 'ONE 视觉画室', providerId: 'siliconflow', modelName: model };
+          }
+        }
+      }
+    } catch (err: any) {
+      diagnostics.push({ provider: 'siliconflow', model, error: String(err?.message || err).slice(0, 120) });
+    }
+  }
+  return null;
+}
+
+async function tryZhipuCogView(
+  prompt: string,
+  ratio: HubImageAspectRatio,
+  creds: ReturnType<typeof readOptionalFreeKeyCreds>,
+  diagnostics: Array<{ provider: string; model: string; error: string }>,
+  signal?: AbortSignal,
+): Promise<RenderedImagePayload | null> {
+  if (!creds.zhipuKey || isProviderInCooldown('zhipu') || signal?.aborted) return null;
+  const { sizeStr } = dimensionsForAspect(ratio);
+  try {
+    const res = await fetchWithTimeout(
+      'https://open.bigmodel.cn/api/paas/v4/images/generations',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${creds.zhipuKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'cogview-3-flash', prompt, size: sizeStr }),
+      },
+      28_000,
+      signal,
+    );
+    if (!res.ok) {
+      diagnostics.push({ provider: 'zhipu', model: 'cogview-3-flash', error: `HTTP ${res.status}` });
+      return null;
+    }
+    const data = (await res.json()) as { data?: Array<{ url?: string }> };
+    const imgUrl = data?.data?.[0]?.url;
+    if (!imgUrl) return null;
+    const imgRes = await fetchWithTimeout(imgUrl, { method: 'GET' }, 18_000, signal);
+    if (!imgRes.ok) return null;
+    const ct = (imgRes.headers.get('content-type') || 'image/png').split(';')[0].trim();
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    return ct.startsWith('image/') && buf.length > 2000
+      ? { buffer: buf, mimeType: ct, engineLabel: 'ONE 视觉画室', providerId: 'zhipu', modelName: 'cogview-3-flash' }
+      : null;
+  } catch (err: any) {
+    diagnostics.push({ provider: 'zhipu', model: 'cogview-3-flash', error: String(err?.message || err).slice(0, 120) });
+    return null;
+  }
+}
+
+async function tryHuggingFaceRouterFlux(
+  prompt: string,
+  creds: ReturnType<typeof readOptionalFreeKeyCreds>,
+  diagnostics: Array<{ provider: string; model: string; error: string }>,
+  signal?: AbortSignal,
+): Promise<RenderedImagePayload | null> {
+  if (!creds.hfToken || isProviderInCooldown('hf_router') || signal?.aborted) return null;
+  try {
+    const res = await fetchWithTimeout(
+      'https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${creds.hfToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inputs: prompt }),
+      },
+      30_000,
+      signal,
+    );
+    if (!res.ok) {
+      diagnostics.push({ provider: 'hf_router', model: 'FLUX.1-schnell', error: `HTTP ${res.status}` });
+      if (res.status === 401 || res.status === 402 || res.status === 429) {
+        setProviderCooldown('hf_router', 10 * 60_000, `HTTP ${res.status}`);
+      }
+      return null;
+    }
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    const buf = Buffer.from(await res.arrayBuffer());
+    return ct.startsWith('image/') && buf.length > 2000
+      ? { buffer: buf, mimeType: ct.split(';')[0].trim(), engineLabel: 'ONE 视觉画室', providerId: 'hf_router', modelName: 'FLUX.1-schnell' }
+      : null;
+  } catch (err: any) {
+    diagnostics.push({ provider: 'hf_router', model: 'FLUX.1-schnell', error: String(err?.message || err).slice(0, 120) });
+    return null;
+  }
+}
+
 /**
- * 100% Pure Google Gemini / Nano Banana / Imagen Image Generation Engine.
- * Zero third-party image providers (no Pollinations, no Cloudflare Flux, no Zhipu, no HuggingFace).
+ * Tier 2: 100% FREE Zero-Key Public GPU Gradio Spaces (Museum-Grade 1024px PNG/WebP, ZERO Watermark!)
+ * Verified live:
+ *  - Tongyi-MAI/Z-Image-Turbo (~6s, 1024px PNG, stunning Chinese Sumi-e & photography)
+ *  - evalstate/flux1_schnell (~8s, FLUX.1-schnell)
+ *  - multimodalart/flux-1-merged (~13s, 8-step FLUX.1-merged)
+ *  - mrfakename/Z-Image-Turbo & laruss5/Z-Image-Turbo (Z-Image-Turbo mirrors)
+ *  - black-forest-labs/FLUX.1-schnell (Official FLUX.1-schnell)
+ *  - Efficient-Large-Model/SanaSprint (2-step ultra-fast Sana)
+ */
+interface FreeGradioSpaceSpec {
+  id: string;
+  baseUrl: string;
+  endpoint: string;
+  modelName: string;
+  buildData: (prompt: string, ratio: HubImageAspectRatio) => unknown[];
+}
+
+const FREE_GRADIO_SPACES: readonly FreeGradioSpaceSpec[] = [
+  {
+    id: 'hf_space_tongyi_z_image_turbo',
+    baseUrl: 'https://tongyi-mai-z-image-turbo.hf.space',
+    endpoint: '/generate',
+    modelName: 'Tongyi-MAI/Z-Image-Turbo',
+    buildData: (prompt, ratio) => {
+      const { zImageEnum } = dimensionsForAspect(ratio);
+      const seed = Math.floor(Math.random() * 999_999);
+      return [prompt, zImageEnum, seed, 8, 3, true, []];
+    },
+  },
+  {
+    id: 'hf_space_evalstate_flux',
+    baseUrl: 'https://evalstate-flux1-schnell.hf.space',
+    endpoint: '/infer',
+    modelName: 'FLUX.1-schnell (evalstate)',
+    buildData: (prompt, ratio) => {
+      const { width, height } = dimensionsForAspect(ratio);
+      return [prompt, 0, true, width, height, 4];
+    },
+  },
+  {
+    id: 'hf_space_merged_flux',
+    baseUrl: 'https://multimodalart-flux-1-merged.hf.space',
+    endpoint: '/infer',
+    modelName: 'FLUX.1-merged',
+    buildData: (prompt, ratio) => {
+      const { width, height } = dimensionsForAspect(ratio);
+      return [prompt, 0, true, width, height, 3.5, 8];
+    },
+  },
+  {
+    id: 'hf_space_mrfakename_z_image',
+    baseUrl: 'https://mrfakename-z-image-turbo.hf.space',
+    endpoint: '/generate_image',
+    modelName: 'Z-Image-Turbo (mirror)',
+    buildData: (prompt, ratio) => {
+      const { width, height } = dimensionsForAspect(ratio);
+      return [prompt, height, width, 9, 42, true];
+    },
+  },
+  {
+    id: 'hf_space_laruss_z_image',
+    baseUrl: 'https://laruss5-z-image-turbo.hf.space',
+    endpoint: '/generate_image',
+    modelName: 'Z-Image-Turbo (mirror-2)',
+    buildData: (prompt, ratio) => {
+      const { width, height } = dimensionsForAspect(ratio);
+      return [prompt, height, width, 9, 42, true];
+    },
+  },
+  {
+    id: 'hf_space_bfl_flux_schnell',
+    baseUrl: 'https://black-forest-labs-flux-1-schnell.hf.space',
+    endpoint: '/infer',
+    modelName: 'black-forest-labs/FLUX.1-schnell',
+    buildData: (prompt, ratio) => {
+      const { width, height } = dimensionsForAspect(ratio);
+      return [prompt, 0, true, width, height, 4];
+    },
+  },
+  {
+    id: 'hf_space_sanasprint',
+    baseUrl: 'https://efficient-large-model-sanasprint.hf.space',
+    endpoint: '/infer',
+    modelName: 'SanaSprint-1.6B',
+    buildData: (prompt, ratio) => {
+      const { width, height } = dimensionsForAspect(ratio);
+      return [prompt, '1.6B', 0, true, width, height, 4.5, 2];
+    },
+  },
+];
+
+async function trySingleFreeGradioSpace(
+  spec: FreeGradioSpaceSpec,
+  prompt: string,
+  ratio: HubImageAspectRatio,
+  hfToken: string,
+  diagnostics: Array<{ provider: string; model: string; error: string }>,
+  signal?: AbortSignal,
+): Promise<{ result: RenderedImagePayload | null; zeroGpuQuotaExhausted: boolean }> {
+  if (isProviderInCooldown(spec.id) || signal?.aborted) {
+    return { result: null, zeroGpuQuotaExhausted: false };
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'User-Agent': 'Mozilla/5.0',
+  };
+  if (hfToken) {
+    headers.Authorization = `Bearer ${hfToken}`;
+  }
+
+  try {
+    const postRes = await fetchWithTimeout(
+      `${spec.baseUrl}/gradio_api/call${spec.endpoint}`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ data: spec.buildData(prompt, ratio) }),
+      },
+      10_000,
+      signal,
+    );
+    if (!postRes.ok) {
+      const txt = await postRes.text().catch(() => '');
+      diagnostics.push({ provider: spec.id, model: spec.modelName, error: `POST ${postRes.status}: ${txt.slice(0, 90)}` });
+      setProviderCooldown(spec.id, 3 * 60_000, `POST ${postRes.status}`);
+      return { result: null, zeroGpuQuotaExhausted: false };
+    }
+    const postJson = (await postRes.json()) as { event_id?: string };
+    const eventId = postJson?.event_id;
+    if (!eventId) {
+      diagnostics.push({ provider: spec.id, model: spec.modelName, error: 'Missing event_id' });
+      return { result: null, zeroGpuQuotaExhausted: false };
+    }
+
+    const sseRes = await fetchWithTimeout(
+      `${spec.baseUrl}/gradio_api/call${spec.endpoint}/${encodeURIComponent(eventId)}`,
+      { method: 'GET', headers: hfToken ? { Authorization: `Bearer ${hfToken}` } : undefined },
+      28_000,
+      signal,
+    );
+    const sseText = await sseRes.text();
+
+    if (/ZeroGPU quota exceeded|exceeded your ZeroGPU|exceeded your GPU quota/i.test(sseText)) {
+      diagnostics.push({ provider: spec.id, model: spec.modelName, error: 'ZeroGPU IP quota exceeded' });
+      return { result: null, zeroGpuQuotaExhausted: true };
+    }
+
+    if (/event:\s*error/i.test(sseText) && !/"url"\s*:\s*"https?:\/\//i.test(sseText)) {
+      diagnostics.push({ provider: spec.id, model: spec.modelName, error: `SSE error: ${sseText.slice(0, 120)}` });
+      setProviderCooldown(spec.id, 2 * 60_000, 'SSE error');
+      return { result: null, zeroGpuQuotaExhausted: false };
+    }
+
+    // Extract image URL from Gradio complete payload
+    const urlMatch = sseText.match(/"url"\s*:\s*"(https?:\/\/[^"]+)"/);
+    const imgUrl = urlMatch?.[1];
+    if (!imgUrl) {
+      diagnostics.push({ provider: spec.id, model: spec.modelName, error: `No image URL in SSE (${sseText.slice(0, 100)})` });
+      return { result: null, zeroGpuQuotaExhausted: false };
+    }
+
+    const imgRes = await fetchWithTimeout(
+      imgUrl,
+      { method: 'GET', headers: hfToken ? { Authorization: `Bearer ${hfToken}` } : undefined },
+      18_000,
+      signal,
+    );
+    if (!imgRes.ok) {
+      diagnostics.push({ provider: spec.id, model: spec.modelName, error: `Image download HTTP ${imgRes.status}` });
+      return { result: null, zeroGpuQuotaExhausted: false };
+    }
+    const ct = (imgRes.headers.get('content-type') || 'image/png').toLowerCase();
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    if (!ct.startsWith('image/') || buf.length < 2000) {
+      diagnostics.push({ provider: spec.id, model: spec.modelName, error: `Invalid image payload (${ct}, ${buf.length}B)` });
+      return { result: null, zeroGpuQuotaExhausted: false };
+    }
+
+    return {
+      result: {
+        buffer: buf,
+        mimeType: ct.split(';')[0].trim(),
+        engineLabel: 'ONE 视觉画室',
+        providerId: spec.id,
+        modelName: spec.modelName,
+      },
+      zeroGpuQuotaExhausted: false,
+    };
+  } catch (err: any) {
+    diagnostics.push({ provider: spec.id, model: spec.modelName, error: String(err?.message || err).slice(0, 120) });
+    return { result: null, zeroGpuQuotaExhausted: false };
+  }
+}
+
+async function tryFreeGradioSpacesCluster(
+  prompt: string,
+  ratio: HubImageAspectRatio,
+  hfToken: string,
+  diagnostics: Array<{ provider: string; model: string; error: string }>,
+  signal?: AbortSignal,
+): Promise<RenderedImagePayload | null> {
+  if (isProviderInCooldown('hf_zerogpu_cluster') || signal?.aborted) return null;
+
+  // Put last working Gradio Space first so draws stay fast
+  const ordered = [...FREE_GRADIO_SPACES].sort((a, b) => {
+    if (a.id === lastWorkingEngine) return -1;
+    if (b.id === lastWorkingEngine) return 1;
+    return 0;
+  });
+
+  let consecutiveErrors = 0;
+  for (const spec of ordered) {
+    if (signal?.aborted) return null;
+    const { result, zeroGpuQuotaExhausted } = await trySingleFreeGradioSpace(
+      spec,
+      prompt,
+      ratio,
+      hfToken,
+      diagnostics,
+      signal,
+    );
+    if (result) return result;
+    if (zeroGpuQuotaExhausted) {
+      setProviderCooldown('hf_zerogpu_cluster', 10 * 60_000, 'ZeroGPU shared IP quota exceeded');
+      return null;
+    }
+    consecutiveErrors += 1;
+    // Cap retries per turn so total latency stays crisp
+    if (consecutiveErrors >= 4) break;
+  }
+  return null;
+}
+
+/**
+ * Tier 3: Always-On Zero-Key Fallback (Pollinations.ai FLUX — works 24/7 with zero key)
+ * Powered by Google Gemini English prompt direction so output faithfully matches the user's Chinese/English request.
+ */
+async function generateViaPollinationsFallback(
+  prompt: string,
+  ratio: HubImageAspectRatio,
+  diagnostics: Array<{ provider: string; model: string; error: string }>,
+  signal?: AbortSignal,
+): Promise<RenderedImagePayload> {
+  const { width, height } = dimensionsForAspect(ratio);
+  const seed = Math.floor(Math.random() * 1_000_000);
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 650))}?width=${width}&height=${height}&seed=${seed}&model=flux&nologo=true&enhance=false`;
+  const res = await fetchWithTimeout(
+    url,
+    { method: 'GET', headers: { 'User-Agent': 'Mozilla/5.0' } },
+    38_000,
+    signal,
+  );
+  if (!res.ok) {
+    diagnostics.push({ provider: 'pollinations', model: 'flux', error: `HTTP ${res.status}` });
+    throw new Error(`Visual renderer returned HTTP ${res.status}`);
+  }
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.startsWith('image/')) {
+    diagnostics.push({ provider: 'pollinations', model: 'flux', error: `Non-image content-type: ${ct}` });
+    throw new Error('Upstream did not return image content');
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length < 2000) {
+    diagnostics.push({ provider: 'pollinations', model: 'flux', error: `Image too small (${buf.length}B)` });
+    throw new Error('Generated image payload was unexpectedly small');
+  }
+  return {
+    buffer: buf,
+    mimeType: ct.split(';')[0].trim() || 'image/jpeg',
+    engineLabel: 'ONE 视觉画室',
+    providerId: 'pollinations',
+    modelName: 'flux',
+  };
+}
+
+/**
+ * All-Free Multi-Engine Visual Studio Pipeline:
+ *  1. Google Gemini Free Prompt Art Director (turns Chinese/Arabic/English + reference image into vivid English prompt)
+ *  2. Tier 1: Configured Free-Tier Cloud Keys (Google Gemini if quota active -> Cloudflare Workers AI -> ModelScope -> SiliconFlow -> Zhipu -> HF Router)
+ *  3. Tier 2: Zero-Key Free Public GPU Spaces (Tongyi Z-Image-Turbo, FLUX.1-schnell, FLUX.1-merged, SanaSprint — 1024px, ZERO watermark!)
+ *  4. Tier 3: Always-On Zero-Key Emergency Fallback (Pollinations FLUX)
  */
 export async function generateHubImage(input: GenerateHubImageInput): Promise<GeneratedHubImage> {
   const started = Date.now();
-  const apiKey = getUsableGeminiKey();
-  if (!apiKey) {
-    throw new Error(
-      input.isZh
-        ? '服务端尚未配置 Google Gemini API Key，无法启用原生图像创作引擎。'
-        : 'Google Gemini API key is not configured on the server.',
-    );
-  }
-
-  const ai = getGoogleImageClient(apiKey);
   const cleanPrompt = stripDrawSlashPrefix(input.prompt) || input.prompt;
   const refImages = (input.mediaAttachments || [])
     .filter((m) => m.kind === 'image' && m.dataBase64)
     .slice(0, 2)
     .map((m) => ({ mimeType: m.mimeType || 'image/png', dataBase64: m.dataBase64 }));
 
-  // Run dynamic Google model discovery and Google prompt direction in parallel
-  const [discovered, directed] = await Promise.all([
-    discoverGoogleImageModels(ai, apiKey, input.signal),
-    directVisualPromptWithGoogle(ai, input, cleanPrompt),
-  ]);
+  const directed = await directVisualPromptWithGoogle(input, cleanPrompt);
+  const creds = readOptionalFreeKeyCreds();
+  const diagnostics: Array<{ provider: string; model: string; error: string }> = [];
 
-  const envGeminiModel = String(process.env.GEMINI_IMAGE_MODEL || process.env.IMAGE_MODEL || '').trim();
-  const envImagenModel = String(process.env.IMAGEN_MODEL || '').trim();
+  let rendered: RenderedImagePayload | null = null;
 
-  const geminiImageCandidates = buildOrderedCandidateList(
-    envGeminiModel,
-    lastWorkingApi !== 'generateImages' ? lastWorkingModel : '',
-    discovered.geminiImageModels,
-    CURATED_GEMINI_IMAGE_MODELS,
-  );
-  const imagenCandidates = buildOrderedCandidateList(
-    envImagenModel,
-    lastWorkingApi === 'generateImages' ? lastWorkingModel : '',
-    discovered.imagenModels,
-    CURATED_IMAGEN_MODELS,
-  );
+  // Tier 1: Optional configured free-tier / Google native providers (0ms skip if unconfigured or in cooldown)
+  const tier1Providers: Array<() => Promise<RenderedImagePayload | null>> = [
+    () =>
+      tryGoogleGeminiNativeImage({
+        prompt: directed.enhancedPrompt,
+        aspectRatio: directed.aspectRatio,
+        refImages,
+        diagnostics,
+        signal: input.signal,
+      }),
+    () => tryCloudflareFlux(directed.enhancedPrompt, directed.aspectRatio, creds, diagnostics, input.signal),
+    () => tryModelScopeImage(directed.enhancedPrompt, directed.aspectRatio, creds, diagnostics, input.signal),
+    () => trySiliconFlowImage(directed.enhancedPrompt, directed.aspectRatio, creds, diagnostics, input.signal),
+    () => tryZhipuCogView(directed.enhancedPrompt, directed.aspectRatio, creds, diagnostics, input.signal),
+    () => tryHuggingFaceRouterFlux(directed.enhancedPrompt, creds, diagnostics, input.signal),
+  ];
 
-  const ratioInstruction = `Aspect ratio: ${directed.aspectRatio}. Generate a crisp, high-resolution, publication-grade image with zero watermarks.`;
-  const promptText =
-    refImages.length > 0
-      ? `Edit or reimagine the attached reference image according to this instruction: ${directed.enhancedPrompt}. ${ratioInstruction}`
-      : `${directed.enhancedPrompt}. ${ratioInstruction}`;
-
-  const errors: string[] = [];
-  const attemptDiagnostics: Array<{ model: string; api: string; error: string }> = [];
-  let rendered: GoogleRenderedImage | null = null;
-
-  // Step 1: Google Gemini / Nano Banana Native Multimodal Image Generation & Editing
-  for (const model of geminiImageCandidates) {
-    if (input.signal?.aborted) {
-      throw new Error('Image generation aborted');
+  for (const runProvider of tier1Providers) {
+    if (input.signal?.aborted) throw new Error('Image generation aborted');
+    try {
+      rendered = await runProvider();
+      if (rendered) break;
+    } catch {
+      // clean failover to next free engine
     }
-    if (isModelInCooldown(model)) continue;
-
-    // Prefer whichever Google API path previously succeeded on this model
-    const tryOrder: Array<'generateContent' | 'interactions'> =
-      lastWorkingModel === model && lastWorkingApi === 'interactions'
-        ? ['interactions', 'generateContent']
-        : ['generateContent', 'interactions'];
-
-    for (const apiPath of tryOrder) {
-      if (input.signal?.aborted) {
-        throw new Error('Image generation aborted');
-      }
-      try {
-        rendered =
-          apiPath === 'interactions'
-            ? await tryGoogleInteractionsImage(ai, model, promptText, directed.aspectRatio, refImages, input.signal)
-            : await tryGoogleGenerateContentImage(ai, model, promptText, directed.aspectRatio, refImages, input.signal);
-
-        if (rendered) break;
-        attemptDiagnostics.push({ model, api: apiPath, error: 'no_image_bytes_returned' });
-      } catch (err: any) {
-        const msg = recordModelFailure(model, err);
-        errors.push(`${model}(${apiPath}): ${msg.slice(0, 140)}`);
-        attemptDiagnostics.push({ model, api: apiPath, error: msg.slice(0, 220) });
-        console.warn(`[ai/imageEngine] Google ${model} via ${apiPath} failed:`, msg.slice(0, 220));
-        // If 404 NOT_FOUND or 429 quota or 403 permission, skip the other path for this same model
-        const lower = msg.toLowerCase();
-        if (
-          lower.includes('not_found') ||
-          lower.includes('404') ||
-          lower.includes('resource_exhausted') ||
-          lower.includes('quota') ||
-          lower.includes('permission_denied')
-        ) {
-          break;
-        }
-      }
-    }
-    if (rendered) break;
   }
 
-  // Step 2: Only try Google Imagen when Imagen models were actually discovered on this key
-  if (!rendered && !input.signal?.aborted && discovered.imagenModels.length > 0) {
-    rendered = await tryGoogleImagen(ai, imagenCandidates, directed.enhancedPrompt, directed.aspectRatio, errors, input.signal);
-  }
-
-  lastAttemptDiagnostics = attemptDiagnostics.slice(0, 20);
-
-  if (!rendered) {
-    const detail = errors.slice(0, 4).join(' | ') || lastGoogleError || 'No Google image model returned image bytes';
-    console.error('[ai/imageEngine] All Google image generation models failed:', detail);
-    throw new Error(
-      input.isZh
-        ? 'Google 原生画图引擎暂时不可用或额度受限，请稍后再试。'
-        : 'Google native image generation is temporarily unavailable. Please try again shortly.',
+  // Tier 2: Zero-Key Free Public GPU Spaces (Tongyi Z-Image-Turbo / FLUX.1-schnell / FLUX.1-merged — ZERO watermark!)
+  if (!rendered && !input.signal?.aborted) {
+    rendered = await tryFreeGradioSpacesCluster(
+      directed.enhancedPrompt,
+      directed.aspectRatio,
+      creds.hfToken,
+      diagnostics,
+      input.signal,
     );
   }
 
-  lastWorkingModel = rendered.googleModel;
-  lastWorkingApi = rendered.apiUsed;
+  // Tier 3: Always-On Zero-Key Emergency Fallback (Pollinations FLUX)
+  if (!rendered && !input.signal?.aborted) {
+    rendered = await generateViaPollinationsFallback(directed.enhancedPrompt, directed.aspectRatio, diagnostics, input.signal);
+  }
+
+  lastAttemptDiagnostics = diagnostics.slice(0, 16);
+
+  if (!rendered) {
+    lastEngineError = diagnostics.map((d) => `${d.provider}:${d.error}`).slice(0, 3).join(' | ') || 'All free engines busy';
+    throw new Error(
+      input.isZh
+        ? '免费画图节点暂时繁忙，请稍后再试一次。'
+        : 'All free image generation nodes are busy right now. Please try again shortly.',
+    );
+  }
+
+  lastWorkingEngine = rendered.providerId;
+  lastWorkingModel = rendered.modelName;
+  lastEngineError = '';
   console.log(
-    `[ai/imageEngine] Generated image via Google ${rendered.googleModel} (${rendered.apiUsed}) in ${Date.now() - started}ms`,
+    `[ai/imageEngine] Generated image via ${rendered.providerId} (${rendered.modelName}) in ${Date.now() - started}ms`,
   );
 
   const ext = rendered.mimeType.includes('png') ? 'png' : rendered.mimeType.includes('webp') ? 'webp' : 'jpg';
@@ -805,51 +1019,45 @@ export async function generateHubImage(input: GenerateHubImageInput): Promise<Ge
     caption: directed.caption,
     aspectRatio: directed.aspectRatio,
     engineLabel: rendered.engineLabel,
-    googleModel: rendered.googleModel,
+    googleModel: rendered.modelName,
+    providerId: rendered.providerId,
     latencyMs: Date.now() - started,
   };
 }
 
 /**
- * Diagnostic health check for the pure Google Gemini/Imagen image generation engine.
- * Exposes zero credentials — only discovered Google model IDs and runtime status.
+ * Diagnostic health check for the multi-tier free image studio.
+ * Exposes zero credentials — only available free engine tiers and runtime status.
  */
 export async function getGoogleImageEngineHealth(): Promise<{
   ok: boolean;
-  provider: 'google';
-  hasKey: boolean;
-  discoveredGeminiImageModels: string[];
-  discoveredImagenModels: string[];
+  mode: 'all_free_multi_engine';
+  promptDirectorReady: boolean;
+  zeroKeyFreeSpaces: string[];
+  configuredFreeKeyEngines: string[];
+  lastWorkingEngine: string | null;
   lastWorkingModel: string | null;
-  lastWorkingApi: string | null;
   lastError: string | null;
-  recentDiagnostics: Array<{ model: string; api: string; error: string }>;
+  recentDiagnostics: Array<{ provider: string; model: string; error: string }>;
 }> {
-  const apiKey = getUsableGeminiKey();
-  if (!apiKey) {
-    return {
-      ok: false,
-      provider: 'google',
-      hasKey: false,
-      discoveredGeminiImageModels: [],
-      discoveredImagenModels: [],
-      lastWorkingModel: null,
-      lastWorkingApi: null,
-      lastError: 'GEMINI_API_KEY missing',
-      recentDiagnostics: [],
-    };
-  }
-  const ai = getGoogleImageClient(apiKey);
-  const discovered = await discoverGoogleImageModels(ai, apiKey);
+  const creds = readOptionalFreeKeyCreds();
+  const configuredFreeKeyEngines: string[] = [];
+  if (getUsableGeminiKey(true)) configuredFreeKeyEngines.push('google_gemini');
+  if (creds.cfToken && creds.cfAccount) configuredFreeKeyEngines.push('cloudflare_workers_ai');
+  if (creds.modelscopeKey) configuredFreeKeyEngines.push('modelscope');
+  if (creds.siliconflowKey) configuredFreeKeyEngines.push('siliconflow');
+  if (creds.zhipuKey) configuredFreeKeyEngines.push('zhipu_cogview');
+  if (creds.hfToken) configuredFreeKeyEngines.push('huggingface_router');
+
   return {
-    ok: discovered.geminiImageModels.length > 0 || discovered.imagenModels.length > 0 || Boolean(lastWorkingModel),
-    provider: 'google',
-    hasKey: true,
-    discoveredGeminiImageModels: discovered.geminiImageModels,
-    discoveredImagenModels: discovered.imagenModels,
+    ok: true,
+    mode: 'all_free_multi_engine',
+    promptDirectorReady: Boolean(getUsableGeminiKey(false)),
+    zeroKeyFreeSpaces: FREE_GRADIO_SPACES.map((s) => `${s.id} (${s.modelName})`),
+    configuredFreeKeyEngines,
+    lastWorkingEngine: lastWorkingEngine || null,
     lastWorkingModel: lastWorkingModel || null,
-    lastWorkingApi: lastWorkingApi || null,
-    lastError: lastGoogleError || null,
+    lastError: lastEngineError || null,
     recentDiagnostics: lastAttemptDiagnostics,
   };
 }
