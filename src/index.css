@@ -3388,6 +3388,10 @@ html:not(.one-reader-active) body {
 .atelier-serif {
   font-family: "Cormorant Garamond", "Noto Serif SC", "Songti SC", Georgia, serif;
 }
+.atelier-clock-numerals {
+  font-feature-settings: "lnum" 1, "tnum" 1;
+  font-variant-numeric: lining-nums tabular-nums;
+}
 .atelier-serif-zh {
   font-family: "Noto Serif SC", "Cormorant Garamond", "Songti SC", Georgia, serif;
 }
@@ -3637,6 +3641,11 @@ button { -webkit-tap-highlight-color: transparent; }
 input, textarea, select { font-size: 16px; }
 [dir="rtl"] { line-height: 1.9; }
 .qh-sealmark { display: none !important; }
+
+/* Home canvas owns its own bottom pond sanctuary; avoid legacy 1.5rem main bottom padding overflow */
+html:not(.pink-theme) main.one-home-main {
+  padding-bottom: 0 !important;
+}
 
 /* Slim archival scrollbars */
 html:not(.one-reader-active) ::-webkit-scrollbar { width: 3px; height: 3px; }

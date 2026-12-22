@@ -1396,7 +1396,7 @@ export default function App() {
 
       <main
         style={isViewportWorkspace ? { height: 'var(--one-vvh, 100dvh)' } : undefined}
-        className={`w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'one-workspace-fixed overflow-hidden' : 'relative min-h-[100dvh]'}`}
+        className={`w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'one-workspace-fixed overflow-hidden' : 'relative min-h-[100dvh]'} ${currentTab === 'globe' ? 'one-home-main' : ''}`}
       >
         <WorkspaceErrorBoundary resetKey={currentTab} lang={lang} onBack={() => navigateToTab('globe')}>
         <Suspense fallback={currentTab === 'interpreter' ? <InterpreterWorkspaceFallback lang={lang} onBack={() => navigateToTab('globe')} /> : <WorkspaceFallback />}>

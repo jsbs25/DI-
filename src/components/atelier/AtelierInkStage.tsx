@@ -530,9 +530,15 @@ class AtelierInkEngine {
     const clearance = Math.max(0, snap.bottomClearancePx || 0);
     const leftEdge = (this.w >= 1024 ? snap.sidebarOffsetPx : 0) + Math.min(84, this.w * 0.14);
     const rightEdge = this.w - Math.min(84, this.w * 0.14);
-    const botB = this.h - 46 - clearance;
-    const rawTop = isAmbient ? this.h * 0.82 : snap.dockMode === 'home' ? this.h * 0.83 : this.h * 0.72;
-    const topB = Math.min(rawTop, Math.max(120, botB - 76));
+    const isHomeMode = snap.dockMode === 'home';
+    const isShortScreen = this.h <= 790;
+    const botB = this.h - (isHomeMode ? (isShortScreen ? 28 : 34) : 46) - clearance;
+    const rawTop = isAmbient
+      ? this.h * 0.86
+      : isHomeMode
+        ? Math.max(this.h - (isShortScreen ? 72 : 86) - clearance, this.h * (isShortScreen ? 0.9 : 0.87))
+        : this.h * 0.74;
+    const topB = Math.min(rawTop, Math.max(120, botB - (isHomeMode ? (isShortScreen ? 32 : 40) : 72)));
 
     // Soft curved bank turning (never sharp bounces)
     if (fish.x < leftEdge) fish.targetAngle = lerpAngle(fish.targetAngle, 0, 0.065);
@@ -1489,18 +1495,21 @@ export const AtelierInkStage: React.FC<{ lang: Language }> = ({ lang }) => {
       {/* Archival Cotton Paper Fiber Micro-Noise & Window-Light Vignette */}
       <div className="atelier-paper-veil" aria-hidden="true" />
 
-      {/* Swiss Print Registration Marks (6px, 0.5px) */}
-      <span className="atelier-reg-mark atelier-reg-tl" aria-hidden="true" />
-      <span className="atelier-reg-mark atelier-reg-tr" aria-hidden="true" />
-      <span className="atelier-reg-mark atelier-reg-bl" aria-hidden="true" />
-      <span className="atelier-reg-mark atelier-reg-br" aria-hidden="true" />
+      {/* Swiss Print Registration Marks (desktop/tablet subtle corner cues) */}
+      <span className="atelier-reg-mark atelier-reg-tl hidden sm:block" aria-hidden="true" />
+      <span className="atelier-reg-mark atelier-reg-tr hidden sm:block" aria-hidden="true" />
+      <span className="atelier-reg-mark atelier-reg-bl hidden sm:block" aria-hidden="true" />
+      <span className="atelier-reg-mark atelier-reg-br hidden sm:block" aria-hidden="true" />
 
-      {/* Persistent 60fps Authentic Sumi-e Ink Fish + Vortex Morph Canvas */}
+      {/* Persistent 60fps Authentic Sumi-e Ink Fish + Vortex Morph Canvas
+          Swims quietly beneath content cards (z-[5]) when idle, rises (z-[36]) when morphed into dock */}
       <canvas
         ref={canvasRef}
         id="atelier-global-canvas"
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-[36] block h-full w-full"
+        className={`pointer-events-none fixed inset-0 block h-full w-full ${
+          snap.awake || snap.kbOpen ? 'z-[36]' : 'z-[5]'
+        }`}
       />
 
       {/* Interactive Morphed Dock Layer (Home, AI Center & Live Translate — dissolves back to fish when idle) */}
@@ -1719,15 +1728,15 @@ export const AtelierInkStage: React.FC<{ lang: Language }> = ({ lang }) => {
             </button>
           </div>
 
-          {/* Subtle Functional Wake Hint (shown once before first wake, hidden when full composer is open) */}
+          {/* Subtle Functional Wake Hint (shown once before first wake, hidden when full composer is open or on tiny-height screens) */}
           {!snap.hasWokenOnce && !snap.awake && snap.bottomClearancePx === 0 && (
             <div
               style={dockContainerStyle}
-              className="pointer-events-none fixed bottom-[18px] z-[38] text-center text-[11px] tracking-[0.06em] text-[var(--ink-archive)]"
+              className="pointer-events-none fixed bottom-[10px] z-[6] text-center text-[10.5px] tracking-[0.06em] text-[var(--ink-archive)]/85 [@media(max-height:700px)]:hidden"
             >
               {isHome
                 ? lang === 'en'
-                  ? 'Tap ink fish to summon quick controls'
+                  ? 'Tap ink fish for quick controls'
                   : '轻触游鱼唤起快捷按键'
                 : lang === 'en'
                   ? 'Tap or swipe bottom to open voice & keyboard'
