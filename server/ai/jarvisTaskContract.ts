@@ -144,10 +144,12 @@ export function verifyJarvisTaskCompletion(
     return { verified: false, reason: '页面仍需要本人登录或验证码，任务尚未完成。' };
   }
 
-  const successfulWrites = (observation.actionHistory || []).filter((item) =>
-    item.ok && /(?:^|\b)(?:browser_type|mac_type)(?:\b|$)/.test(String(item.action || '')),
-  );
-  if (successfulWrites.length < 2) {
+  const successfulWriteCount = (observation.actionHistory || []).reduce((count, item) => {
+    if (!item.ok) return count;
+    const matches = String(item.action || '').match(/\b(?:browser_type|mac_type)\b/g);
+    return count + (matches?.length || 0);
+  }, 0);
+  if (successfulWriteCount < 2) {
     return {
       verified: false,
       reason: '尚未验证本轮任务分别写入了文章标题和正文；不能把旧草稿的保存状态当作本次成果。',
