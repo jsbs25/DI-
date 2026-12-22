@@ -396,6 +396,8 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
                 } catch {}
               }
             },
+            undefined,
+            typeof act.contextText === 'string' ? act.contextText : undefined,
           ).then((res) => {
             setStatusLine(res.summary);
             setAssistantLine(res.summary);
