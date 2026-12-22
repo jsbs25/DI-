@@ -151,6 +151,7 @@ const CAPTCHA_HTML_RE =
 
 // ---------- Lazy Real Chrome Browser Manager (Playwright CDP / Persistent Chrome) ----------
 let browserContext = null;
+let activePlaywrightPage = null;
 let playwrightMod = null;
 
 async function loadPlaywright() {
@@ -176,12 +177,12 @@ async function getRealChromeContext() {
       return browserContext;
     } catch {
       browserContext = null;
+      activePlaywrightPage = null;
     }
   }
   const pw = await loadPlaywright();
   if (!pw?.chromium) return null;
 
-  // 1. Attach to already-running Chrome with remote debugging port 9222 if available
   try {
     const cdpRes = await fetch('http://127.0.0.1:9222/json/version', { signal: AbortSignal.timeout(600) });
     if (cdpRes.ok) {
@@ -194,7 +195,6 @@ async function getRealChromeContext() {
     }
   } catch {}
 
-  // 2. Launch REAL visible Google Chrome with persistent profile
   const chromeExe =
     process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
       ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -210,8 +210,395 @@ async function getRealChromeContext() {
   });
   browserContext.on('close', () => {
     browserContext = null;
+    activePlaywrightPage = null;
   });
   return browserContext;
+}
+
+async function getOrCreateAutomationPage() {
+  const ctx = await getRealChromeContext();
+  if (!ctx) return null;
+  if (activePlaywrightPage && !activePlaywrightPage.isClosed()) {
+    return activePlaywrightPage;
+  }
+  const pages = ctx.pages().filter((p) => !p.isClosed());
+  activePlaywrightPage = pages[pages.length - 1] || (await ctx.newPage());
+  return activePlaywrightPage;
+}
+
+/**
+ * Inspects the active real Chrome page (main frame + iframes such as NetEase Music #g_iframe)
+ * and tags visible interactive elements with deterministic `data-jarvis-ref` IDs (`e1`, `e2`...)
+ * so our multimodal autonomous planner can click/type with 100% precision!
+ */
+async function collectPageSnapshot(page) {
+  if (!page || page.isClosed()) return null;
+  try {
+    const url = page.url();
+    const title = await page.title().catch(() => '');
+    const frames = page.frames();
+    const allElements = [];
+    let refCounter = 1;
+    let combinedSnippet = '';
+    let needsLoginOrCaptcha = false;
+
+    for (let fi = 0; fi < frames.length; fi++) {
+      const frame = frames[fi];
+      try {
+        const res = await frame.evaluate(
+          ({ startRef, frameIdx }) => {
+            const bodyText = (document.body?.innerText || '').replace(/\s+/g, ' ').trim();
+            const snippet = bodyText.slice(0, 650);
+            const hasCaptchaOrQrLogin =
+              /(?:cf-turnstile|recaptcha|hcaptcha|请完成安全验证|人机验证|微信扫一扫|扫码登录|请使用微信扫描二维码)/i.test(
+                bodyText + ' ' + document.documentElement.innerHTML.slice(0, 4000),
+              );
+            const selectors =
+              'a[href], button, input, textarea, [role="button"], [role="link"], [role="textbox"], [contenteditable="true"], .ply, [title*="播放"], [aria-label*="播放"]';
+            const nodes = Array.from(document.querySelectorAll(selectors));
+            const items = [];
+            let nextId = startRef;
+            for (const el of nodes) {
+              if (items.length >= 42) break;
+              const rect = el.getBoundingClientRect();
+              if (rect.width < 6 || rect.height < 6) continue;
+              if (rect.bottom < 0 || rect.top > window.innerHeight + 600) continue;
+              const style = window.getComputedStyle(el);
+              if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue;
+              const ref = `e${nextId++}`;
+              el.setAttribute('data-jarvis-ref', ref);
+              const tag = el.tagName.toLowerCase();
+              const text = (
+                el.innerText ||
+                el.getAttribute('aria-label') ||
+                el.getAttribute('title') ||
+                el.getAttribute('placeholder') ||
+                el.value ||
+                ''
+              )
+                .replace(/\s+/g, ' ')
+                .trim()
+                .slice(0, 70);
+              const placeholder = (el.getAttribute('placeholder') || '').slice(0, 50);
+              const href = tag === 'a' ? String(el.getAttribute('href') || '').slice(0, 120) : undefined;
+              const isEditable =
+                tag === 'input' || tag === 'textarea' || el.getAttribute('contenteditable') === 'true' || el.getAttribute('role') === 'textbox';
+              if (!text && !placeholder && !isEditable && !/ply|play/i.test(el.className || '')) continue;
+              items.push({
+                ref,
+                frameIdx,
+                tag,
+                editable: isEditable || undefined,
+                text: text || (isEditable ? '[输入框]' : '[播放/按钮]'),
+                ...(placeholder ? { placeholder } : {}),
+                ...(href ? { href } : {}),
+              });
+            }
+            return { snippet, hasCaptchaOrQrLogin, items, nextId };
+          },
+          { startRef: refCounter, frameIdx: fi },
+        );
+        refCounter = res.nextId;
+        if (res.hasCaptchaOrQrLogin) needsLoginOrCaptcha = true;
+        if (res.snippet && combinedSnippet.length < 1100) {
+          combinedSnippet += (combinedSnippet ? ' | ' : '') + res.snippet;
+        }
+        allElements.push(...res.items);
+        if (allElements.length >= 65) break;
+      } catch {
+        // cross-origin iframe skipped cleanly
+      }
+    }
+
+    return {
+      url,
+      title,
+      needsLoginOrCaptcha,
+      textSnippet: combinedSnippet.slice(0, 1100),
+      elements: allElements.slice(0, 65),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function getMacFrontmostContext() {
+  if (process.platform !== 'darwin') {
+    return { frontmostApp: process.platform, frontmostWindowTitle: '', chromeActiveTab: null };
+  }
+  let frontmostApp = '';
+  let frontmostWindowTitle = '';
+  let chromeActiveTab = null;
+  try {
+    const { stdout } = await execFileAsync(
+      'osascript',
+      [
+        '-e',
+        'tell application "System Events" to set p to first application process whose frontmost is true',
+        '-e',
+        'set appName to name of p',
+        '-e',
+        'set winTitle to ""',
+        '-e',
+        'try',
+        '-e',
+        '  tell p to set winTitle to name of front window',
+        '-e',
+        'end try',
+        '-e',
+        'return appName & "|||" & winTitle',
+      ],
+      { timeout: 2500 },
+    );
+    const parts = stdout.trim().split('|||');
+    frontmostApp = (parts[0] || '').trim();
+    frontmostWindowTitle = (parts[1] || '').trim();
+  } catch {}
+
+  try {
+    const { stdout: chromeOut } = await execFileAsync(
+      'osascript',
+      [
+        '-e',
+        'if application "Google Chrome" is running then',
+        '-e',
+        '  tell application "Google Chrome"',
+        '-e',
+        '    if (count of windows) > 0 then',
+        '-e',
+        '      return (URL of active tab of front window) & "|||" & (title of active tab of front window)',
+        '-e',
+        '    end if',
+        '-e',
+        '  end tell',
+        '-e',
+        'end if',
+      ],
+      { timeout: 2500 },
+    );
+    const trimmed = chromeOut.trim();
+    if (trimmed.includes('|||')) {
+      const [url, title] = trimmed.split('|||');
+      chromeActiveTab = { url: (url || '').trim(), title: (title || '').trim() };
+    }
+  } catch {}
+
+  return { frontmostApp, frontmostWindowTitle, chromeActiveTab };
+}
+
+async function captureCompressedScreenJpeg(maxWidth = 1152) {
+  if (process.platform !== 'darwin') return null;
+  const outPath = path.join(os.tmpdir(), `jarvis_vision_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.jpg`);
+  try {
+    await execFileAsync('screencapture', ['-x', '-t', 'jpg', outPath], { timeout: 5000 });
+    await execFileAsync('sips', ['-Z', String(maxWidth), '-s', 'formatOptions', '62', outPath], { timeout: 4000 }).catch(() => {});
+    const buf = fs.readFileSync(outPath);
+    try {
+      fs.unlinkSync(outPath);
+    } catch {}
+    return {
+      mimeType: 'image/jpeg',
+      sizeBytes: buf.length,
+      imageBase64: buf.toString('base64'),
+    };
+  } catch {
+    try {
+      if (fs.existsSync(outPath)) fs.unlinkSync(outPath);
+    } catch {}
+    return null;
+  }
+}
+
+async function handleCheckAppInstalled(args) {
+  const rawName = String(args.appName || args.name || args.query || '')
+    .replace(/^(?:那个|一下|我的|苹果|电脑里的?)?/g, '')
+    .replace(/[。！？\s]+$/g, '')
+    .trim();
+  if (!rawName) return { ok: false, installed: false, error: '缺少应用名称' };
+  const mapped = MAC_APP_ALIASES[rawName.toLowerCase()] || MAC_APP_ALIASES[rawName] || rawName;
+  const appDirs = ['/Applications', '/System/Applications', '/System/Applications/Utilities', path.join(HOME_DIR, 'Applications')];
+  const candidates = [mapped.toLowerCase(), rawName.toLowerCase()];
+  for (const dir of appDirs) {
+    if (!fs.existsSync(dir)) continue;
+    try {
+      const entries = fs.readdirSync(dir);
+      const hit = entries.find((f) => {
+        if (!f.endsWith('.app')) return false;
+        const base = f.replace(/\.app$/i, '').toLowerCase();
+        return candidates.some((c) => base === c || base.includes(c));
+      });
+      if (hit) {
+        return {
+          ok: true,
+          installed: true,
+          appName: hit.replace(/\.app$/i, ''),
+          appPath: path.join(dir, hit),
+          summary: `电脑上已安装「${hit.replace(/\.app$/i, '')}」`,
+        };
+      }
+    } catch {}
+  }
+  return {
+    ok: true,
+    installed: false,
+    appName: mapped,
+    summary: `电脑上未安装「${rawName}」（${mapped}），可改用浏览器网页版操作`,
+  };
+}
+
+async function handleObserveComputer(args = {}) {
+  const includeScreenshot = args.includeScreenshot !== false;
+  const [macCtx, pageSnap, screen] = await Promise.all([
+    getMacFrontmostContext(),
+    activePlaywrightPage && !activePlaywrightPage.isClosed() ? collectPageSnapshot(activePlaywrightPage) : Promise.resolve(null),
+    includeScreenshot ? captureCompressedScreenJpeg(Number(args.maxWidth) || 1152) : Promise.resolve(null),
+  ]);
+  const summaryParts = [];
+  if (macCtx.frontmostApp) summaryParts.push(`当前前台应用：${macCtx.frontmostApp}${macCtx.frontmostWindowTitle ? `（${macCtx.frontmostWindowTitle}）` : ''}`);
+  if (macCtx.chromeActiveTab?.url) summaryParts.push(`Chrome 当前网页：${macCtx.chromeActiveTab.title || macCtx.chromeActiveTab.url}`);
+  if (pageSnap?.url) summaryParts.push(`可控 Chrome 标签页：${pageSnap.title || pageSnap.url}`);
+  return {
+    ok: true,
+    frontmostApp: macCtx.frontmostApp,
+    frontmostWindowTitle: macCtx.frontmostWindowTitle,
+    chromeActiveTab: macCtx.chromeActiveTab,
+    playwrightPage: pageSnap,
+    screenshotBase64: screen?.imageBase64 || null,
+    screenshotSizeBytes: screen?.sizeBytes || 0,
+    summary: summaryParts.join('；') || '已获取当前电脑屏幕视角',
+  };
+}
+
+async function handleBrowserOpen(args) {
+  const rawUrl = String(args.url || '').trim();
+  if (!rawUrl) return { ok: false, error: '缺少目标网址' };
+  const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+  const page = await getOrCreateAutomationPage();
+  if (!page) return { ok: false, error: '本机 Playwright Chrome 内核不可用' };
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 22_000 }).catch(() => {});
+  await page.bringToFront().catch(() => {});
+  await new Promise((r) => setTimeout(r, Math.min(3500, Math.max(600, Number(args.waitMs) || 1500))));
+  const snap = await collectPageSnapshot(page);
+  return {
+    ok: true,
+    url: snap?.url || url,
+    title: snap?.title || url,
+    playwrightPage: snap,
+    summary: `已在真实 Chrome 打开：${snap?.title || url}`,
+  };
+}
+
+async function handleBrowserClick(args) {
+  const page = await getOrCreateAutomationPage();
+  if (!page) return { ok: false, error: '当前没有可控 Chrome 页面' };
+  const ref = String(args.ref || '').trim();
+  const text = String(args.text || '').trim();
+  let clicked = false;
+
+  for (const frame of page.frames()) {
+    try {
+      if (ref) {
+        const loc = frame.locator(`[data-jarvis-ref="${ref}"]`).first();
+        if ((await loc.count()) > 0) {
+          await loc.scrollIntoViewIfNeeded({ timeout: 2500 }).catch(() => {});
+          await loc.click({ timeout: 4000, force: true });
+          clicked = true;
+          break;
+        }
+      }
+      if (!clicked && text) {
+        const byText = frame.getByText(text, { exact: false }).first();
+        if ((await byText.count()) > 0) {
+          await byText.scrollIntoViewIfNeeded({ timeout: 2500 }).catch(() => {});
+          await byText.click({ timeout: 4000, force: true });
+          clicked = true;
+          break;
+        }
+      }
+    } catch {}
+  }
+
+  if (!clicked) {
+    return { ok: false, error: `未在页面找到可点击元素（ref=${ref || '-'}, text=${text || '-'}）` };
+  }
+  await page.bringToFront().catch(() => {});
+  await new Promise((r) => setTimeout(r, 1400));
+  const snap = await collectPageSnapshot(page);
+  return {
+    ok: true,
+    playwrightPage: snap,
+    summary: `已点击「${text || ref}」，当前页面：${snap?.title || snap?.url || ''}`,
+  };
+}
+
+async function handleBrowserType(args) {
+  const page = await getOrCreateAutomationPage();
+  if (!page) return { ok: false, error: '当前没有可控 Chrome 页面' };
+  const ref = String(args.ref || '').trim();
+  const placeholder = String(args.placeholder || '').trim();
+  const text = String(args.text || '');
+  const pressEnter = Boolean(args.pressEnter);
+  let typed = false;
+
+  for (const frame of page.frames()) {
+    try {
+      let loc = null;
+      if (ref) {
+        const candidate = frame.locator(`[data-jarvis-ref="${ref}"]`).first();
+        if ((await candidate.count()) > 0) loc = candidate;
+      }
+      if (!loc && placeholder) {
+        const candidate = frame.getByPlaceholder(placeholder, { exact: false }).first();
+        if ((await candidate.count()) > 0) loc = candidate;
+      }
+      if (!loc) {
+        const candidate = frame.locator('input:not([type="hidden"]):not([type="checkbox"]), textarea, [contenteditable="true"]').first();
+        if ((await candidate.count()) > 0) loc = candidate;
+      }
+      if (loc) {
+        await loc.scrollIntoViewIfNeeded({ timeout: 2500 }).catch(() => {});
+        await loc.click({ timeout: 3000, force: true });
+        const isEditable = await loc.evaluate((el) => el.getAttribute('contenteditable') === 'true').catch(() => false);
+        if (isEditable) {
+          await page.keyboard.insertText(text);
+        } else {
+          await loc.fill(text, { timeout: 4000 }).catch(async () => {
+            await page.keyboard.insertText(text);
+          });
+        }
+        if (pressEnter) {
+          await page.keyboard.press('Enter');
+        }
+        typed = true;
+        break;
+      }
+    } catch {}
+  }
+
+  if (!typed) return { ok: false, error: '当前页面未找到可输入的文本框' };
+  await new Promise((r) => setTimeout(r, pressEnter ? 1600 : 700));
+  const snap = await collectPageSnapshot(page);
+  return {
+    ok: true,
+    playwrightPage: snap,
+    summary: `已在页面输入内容（${text.slice(0, 28)}${text.length > 28 ? '…' : ''}）`,
+  };
+}
+
+async function handleBrowserKeyOrScroll(action, args) {
+  const page = await getOrCreateAutomationPage();
+  if (!page) return { ok: false, error: '当前没有可控 Chrome 页面' };
+  if (action === 'browser_press_key') {
+    const key = String(args.key || 'Enter');
+    await page.keyboard.press(key);
+  } else {
+    const dir = String(args.direction || 'down').toLowerCase();
+    const dy = dir === 'up' ? -560 : 560;
+    await page.mouse.wheel(0, dy);
+  }
+  await new Promise((r) => setTimeout(r, 700));
+  const snap = await collectPageSnapshot(page);
+  return { ok: true, playwrightPage: snap, summary: action === 'browser_press_key' ? `已按键 ${args.key || 'Enter'}` : '已滚动浏览器页面' };
 }
 
 function sanitizeFilename(raw, fallback = 'book') {
@@ -1045,15 +1432,23 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       name: 'J.A.R.V.I.S. Desktop',
-      version: '2.0.0',
+      version: '3.0.0',
       platform: process.platform,
       realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
       downloadsDir: BOOKS_DOWNLOAD_DIR,
       capabilities: [
+        'observe_computer',
+        'screen_snapshot',
+        'check_app',
         'open_app',
         'open_file',
         'open_url',
         'real_browser_search',
+        'browser_open',
+        'browser_click',
+        'browser_type',
+        'browser_press_key',
+        'browser_scroll',
         'system_diagnostics',
         'system_control',
         'find_files',
@@ -1077,6 +1472,15 @@ const server = http.createServer(async (req, res) => {
       const args = body.args && typeof body.args === 'object' ? body.args : body;
       let result;
       switch (action) {
+        case 'observe_computer':
+          result = await handleObserveComputer(args);
+          break;
+        case 'screen_snapshot':
+          result = await handleObserveComputer({ includeScreenshot: true, maxWidth: args.maxWidth || 1024 });
+          break;
+        case 'check_app':
+          result = await handleCheckAppInstalled(args);
+          break;
         case 'open_app':
           result = await handleOpenApp(args);
           break;
@@ -1086,6 +1490,19 @@ const server = http.createServer(async (req, res) => {
         case 'open_url':
         case 'real_browser_search':
           result = await handleRealBrowserSearch(args);
+          break;
+        case 'browser_open':
+          result = await handleBrowserOpen(args);
+          break;
+        case 'browser_click':
+          result = await handleBrowserClick(args);
+          break;
+        case 'browser_type':
+          result = await handleBrowserType(args);
+          break;
+        case 'browser_press_key':
+        case 'browser_scroll':
+          result = await handleBrowserKeyOrScroll(action, args);
           break;
         case 'system_diagnostics':
           result = await handleSystemDiagnostics(args);

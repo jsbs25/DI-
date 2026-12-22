@@ -70,6 +70,27 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
     .trim();
   if (cmd.length < 2) return null;
 
+  // 0. Screen Vision ("看我屏幕" / "我现在在哪个页面") & Multi-Step Autonomous Computer Tasks!
+  if (/(?:看.*屏幕|屏幕.*(?:是什么|在干嘛|什么页面)|我现在在哪个页面|当前在哪个应用|你看到我屏幕)/i.test(cmd)) {
+    return {
+      actions: [{ type: 'desktop_bridge', desktopAction: 'observe_computer', args: { includeScreenshot: true } }],
+      ackZh: '正在查看您的电脑屏幕与当前应用',
+      ackEn: 'Looking at your Mac screen',
+    };
+  }
+  if (
+    /(?:网易云|qq音乐|酷狗|spotify|音乐).*(?:听|放|播|搜).+/i.test(cmd) ||
+    /(?:想听|帮我放|给我放|播放)一?首/i.test(cmd) ||
+    /(?:微信公众号|公众号|小红书|知乎|微博|今日头条|b站|bilibili|youtube|油管).*(?:写|发|搜|看|播|打开|创作)/i.test(cmd) ||
+    (/(?:打开|去).*(?:然后|再|并|顺便|帮我写|帮我搜|帮我放|帮我播)/.test(cmd) && !/ai中心|图书馆|实时翻译|语言中心/i.test(cmd))
+  ) {
+    return {
+      actions: [{ type: 'autonomous_desktop_task', goal: cmd }],
+      ackZh: '正在为您启动全自动多步执行',
+      ackEn: 'Starting autonomous step-by-step task',
+    };
+  }
+
   // 0a. Real Chrome Browser Book Search/Download + Local Book Import + Computer Control (via Silent Local Mac Bridge)
   if (/(?:导入刚下载|导入下载|导入本地|下载目录).*(?:书|pdf|epub|文件)/i.test(cmd)) {
     const q = cmd.replace(/.*(?:导入|上传)(?:刚下载的?|本地的?|下载目录的?)?/, '').replace(/(?:到?网站|图书馆|书架|的?书)/g, '').trim();

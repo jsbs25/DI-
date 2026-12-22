@@ -5,6 +5,7 @@ import {
   Fingerprint,
   Mic,
   MicOff,
+  Monitor,
   Music2,
   Pause,
   Play,
@@ -33,7 +34,9 @@ import {
 import { jarvisBus, type JarvisDaemonPhase } from '../../services/jarvis/jarvisBus.ts';
 import {
   executeDesktopBridgeAction,
+  fetchLocalScreenSnapshot,
   probeJarvisDesktop,
+  runAutonomousDesktopTask,
   type JarvisDesktopStatus,
 } from '../../services/jarvis/localDesktopBridge.ts';
 import {
@@ -198,6 +201,10 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
   const [meter, setMeter] = useState({ inLvl: 0, outLvl: 0 });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [desktopStatus, setDesktopStatus] = useState<JarvisDesktopStatus>({ connected: false });
+  const [screenVisionOn, setScreenVisionOn] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem('one_jarvis_screen_vision_off') !== '1';
+  });
 
   const [selectedVoice, setSelectedVoice] = useState<string>(() => {
     if (typeof window === 'undefined') return 'Charon';
@@ -332,6 +339,54 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     };
   }, [settingsOpen]);
 
+  // Live Mac Screen Vision Stream: whenever Jarvis is active + Screen Vision is ON + Mac bridge connected,
+  // stream compressed real screen JPEGs + active Mac app & Chrome tab straight into Gemini Live!
+  useEffect(() => {
+    if (!active || !screenVisionOn || !desktopStatus.connected) return;
+    let cancelled = false;
+    const pushFrame = async () => {
+      const ws = wsRef.current;
+      if (cancelled || !ws || ws.readyState !== WebSocket.OPEN) return;
+      const snap = await fetchLocalScreenSnapshot(1024);
+      if (cancelled || !snap || ws.readyState !== WebSocket.OPEN) return;
+      if (snap.screenshotBase64 && snap.screenshotBase64.length > 200) {
+        try {
+          ws.send(
+            JSON.stringify({
+              type: 'vision_frame',
+              data: snap.screenshotBase64,
+              mimeType: 'image/jpeg',
+            }),
+          );
+        } catch {}
+      }
+      if (snap.frontmostApp || snap.chromeActiveTab?.url) {
+        try {
+          ws.send(
+            JSON.stringify({
+              type: 'context',
+              pageContext: {
+                tab: activeTabRef.current,
+                route: snap.chromeActiveTab?.url || (typeof window !== 'undefined' ? window.location.pathname : '/'),
+                title: [snap.frontmostApp, snap.frontmostWindowTitle, snap.chromeActiveTab?.title]
+                  .filter(Boolean)
+                  .join(' · ')
+                  .slice(0, 140),
+              },
+            }),
+          );
+        } catch {}
+      }
+    };
+    const firstTimer = window.setTimeout(() => void pushFrame(), 900);
+    const intervalId = window.setInterval(() => void pushFrame(), 4200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(firstTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [active, screenVisionOn, desktopStatus.connected]);
+
   // Close tiny settings popover on outside click
   useEffect(() => {
     if (!settingsOpen) return;
@@ -357,6 +412,51 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
         if (now - prevAt < dedupeWindowMs) continue;
         recentActionKeysRef.current.set(key, now);
 
+        if (act?.type === 'autonomous_desktop_task' && typeof act.goal === 'string' && act.goal.trim()) {
+          const goal = act.goal.trim();
+          setPhase('executing');
+          setStatusLine(isZh ? `贾维斯正在全自动多步执行：${goal.slice(0, 26)}…` : `Running autonomous task…`);
+          void runAutonomousDesktopTask(
+            goal,
+            (progressMsg) => {
+              setStatusLine(progressMsg);
+              setAssistantLine(progressMsg);
+              setShowInlineCard(true);
+            },
+            (b64Jpeg) => {
+              if (wsRef.current?.readyState === WebSocket.OPEN) {
+                try {
+                  wsRef.current.send(JSON.stringify({ type: 'vision_frame', data: b64Jpeg, mimeType: 'image/jpeg' }));
+                } catch {}
+              }
+            },
+          ).then((res) => {
+            setStatusLine(res.summary);
+            setAssistantLine(res.summary);
+            setShowInlineCard(true);
+            scheduleInlineFade(9000);
+            setPhase((prev) => (prev === 'executing' ? 'listening' : prev));
+            if (res.importedBookId) {
+              dispatchAgentClientActions([
+                { type: 'open_book_by_id', bookId: res.importedBookId, autoRead: true },
+              ]);
+            }
+            if (wsRef.current?.readyState === WebSocket.OPEN && res.summary) {
+              try {
+                wsRef.current.send(
+                  JSON.stringify({
+                    type: 'jarvis_desktop_result',
+                    action: 'autonomous_desktop_task',
+                    ok: res.ok,
+                    summary: res.summary,
+                  }),
+                );
+              } catch {}
+            }
+          });
+          continue;
+        }
+
         if (act?.type === 'desktop_bridge' && typeof act.desktopAction === 'string') {
           const dAction = act.desktopAction;
           const dArgs = (act.args && typeof act.args === 'object' ? act.args : {}) as Record<string, unknown>;
@@ -375,13 +475,20 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
                 { type: 'open_book_by_id', bookId: res.importedBookId, autoRead: true },
               ]);
             } else if (res.desktopOffline && fallbackQuery) {
-              // Seamless fallback to in-site Library catalog search if desktop daemon isn't running yet
               dispatchAgentClientActions([{ type: 'open_book', query: fallbackQuery }]);
             }
-            // Feed live computer diagnostics / Chrome search / app launch results straight back into Jarvis's human voice!
+            if (wsRef.current?.readyState === WebSocket.OPEN && res.screenshotBase64) {
+              try {
+                wsRef.current.send(
+                  JSON.stringify({ type: 'vision_frame', data: res.screenshotBase64, mimeType: 'image/jpeg' }),
+                );
+              } catch {}
+            }
             if (wsRef.current?.readyState === WebSocket.OPEN && res.summary) {
               const shouldSpeakBack =
                 dAction === 'system_diagnostics' ||
+                dAction === 'observe_computer' ||
+                dAction === 'screen_snapshot' ||
                 dAction === 'find_files' ||
                 dAction === 'real_browser_book_import' ||
                 dAction === 'import_local_book' ||
@@ -838,7 +945,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
             voiceName: voiceToUse,
             ownerVerified: voiceprintCheck.verified,
             ownerName: storedVp?.ownerName || user?.displayName || user?.username || (isZh ? '先生' : 'Sir'),
-            visionActive: false,
+            visionActive: Boolean(screenVisionOn && desktopStatus.connected),
             ...(opts?.initialCommand ? { initialCommand: opts.initialCommand } : {}),
             pageContext: {
               tab: activeTabRef.current,
@@ -1575,8 +1682,35 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
               </span>
             )}
 
-            {/* Right: ONLY 2 quiet mini-controls (Settings popover + Turn Off) */}
+            {/* Right: Live Screen Vision + Settings + Standby */}
             <div className="flex items-center gap-0.5 pl-1 border-l border-white/12">
+              {desktopStatus.connected && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !screenVisionOn;
+                    setScreenVisionOn(next);
+                    try {
+                      if (next) window.localStorage.removeItem('one_jarvis_screen_vision_off');
+                      else window.localStorage.setItem('one_jarvis_screen_vision_off', '1');
+                    } catch {}
+                  }}
+                  title={
+                    screenVisionOn
+                      ? isZh
+                        ? '电脑屏幕实时共享已开启 · 贾维斯正看见您的屏幕（点击关闭）'
+                        : 'Live screen vision active (click to pause)'
+                      : isZh
+                        ? '开启电脑屏幕共享，让贾维斯实时看见当前页面'
+                        : 'Enable live screen vision'
+                  }
+                  className={`flex h-6 w-6 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                    screenVisionOn ? 'bg-[#2E7D4F]/30 text-[#7EE2A8]' : 'text-[#F4F3EE]/55 hover:bg-white/12 hover:text-white'
+                  }`}
+                >
+                  <Monitor className="h-3.5 w-3.5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSettingsOpen((v) => !v)}

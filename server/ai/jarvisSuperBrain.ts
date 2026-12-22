@@ -76,6 +76,28 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
   const cmd = stripCommandNoise(rawUtterance);
   if (cmd.length < 2 || SMALL_TALK_ONLY_RE.test(cmd)) return null;
 
+  // 0. Screen Vision / "我现在在哪个页面" / "看看我的屏幕"
+  if (/(?:看.*屏幕|屏幕.*(?:是什么|在干嘛|什么页面)|我现在在哪个页面|当前在哪个应用|你看到我屏幕)/i.test(cmd)) {
+    return { toolName: 'desktop_control', args: { action: 'observe_computer' } };
+  }
+
+  // 00. Multi-Step Autonomous Desktop & Real-Browser Workflows!
+  // Examples:
+  //  - "在网易云音乐听一首丑八怪" / "放一首周杰伦的歌"
+  //  - "在浏览器里面打开微信公众号，然后帮我写一篇文章"
+  //  - "打开B站搜索...并播放" / "去小红书/知乎/微博..."
+  if (
+    /(?:网易云|qq音乐|酷狗|spotify|音乐).*(?:听|放|播|搜).+/i.test(cmd) ||
+    /(?:想听|帮我放|给我放|播放)一?首/i.test(cmd) ||
+    /(?:微信公众号|公众号|小红书|知乎|微博|今日头条|b站|bilibili|youtube|油管).*(?:写|发|搜|看|播|打开|创作)/i.test(cmd) ||
+    (/(?:打开|去).*(?:然后|再|并|顺便|帮我写|帮我搜|帮我放|帮我播)/.test(cmd) && !/ai中心|图书馆|实时翻译|语言中心/i.test(cmd))
+  ) {
+    return {
+      toolName: 'autonomous_desktop_task',
+      args: { goal: cmd },
+    };
+  }
+
   // 0a. Real Chrome Browser Book Search + Download + Import to Website Library
   if (/(?:导入刚下载|导入下载|导入本地|下载目录).*(?:书|pdf|epub|文件)/i.test(cmd)) {
     const q = cmd.replace(/.*(?:导入|上传)(?:刚下载的?|本地的?|下载目录的?)?/, '').replace(/(?:到?网站|图书馆|书架|的?书)/g, '').trim();
@@ -419,7 +441,9 @@ Rules:
 2. If the user asks to read, find, search, download, or open a book -> call \`find_download_and_open_book\`.
 3. If the user wants real-time translation/interpreter, language learning (Arabic/English/flashcards/dictionary/exam/roots), messages, voice/video calls, built-in browser, command palette, UI language switch, or navigating anywhere -> call \`platform_control\`.
 4. If the user asks for live real-world info (news, prices, stock, crypto, sports, current facts) -> call \`web_search\`. For weather -> \`live_weather\`. For current time -> \`world_clock\`. For math -> \`calculate_precision\`. For quick translation -> \`translate_precision\`. For remembering a personal preference -> \`save_user_memory\`.
-5. If the user wants to control their Mac computer — open ANY native app (Photos/照片, WeChat/微信, Safari, Chrome, Notes, Finder, Activity Monitor, Settings, etc.), search live in Google Chrome (\`real_browser_search\`), check computer cache / disk / RAM / CPU / battery (\`system_diagnostics\`), open or search local files (\`find_files\`/\`open_file\`), adjust volume/dark mode/clipboard, or import a locally downloaded book -> call \`desktop_control\`. If they want to search & download a book in their REAL Chrome browser and import it into EARTH ONE -> call \`real_browser_book_import\`.
+5. If the user asks for a MULTI-STEP computer/browser workflow (e.g., play a song in NetEase Cloud Music — check app, fallback to web, search & click play; open WeChat Official Account & write an article; open a website and click/type/fill something step-by-step) -> call \`autonomous_desktop_task({ goal })\`!
+6. If the user asks what is on their screen or which app/page they are currently on -> call \`desktop_control({ action: "observe_computer" })\`.
+7. If the user wants single-step Mac control — open ANY native app (Photos/照片, WeChat/微信, Safari, Chrome, Notes, Finder, Activity Monitor, Settings, etc.), search live in Google Chrome (\`real_browser_search\`), check computer cache / disk / RAM / CPU / battery (\`system_diagnostics\`), open or search local files (\`find_files\`/\`open_file\`), adjust volume/dark mode/clipboard, or import a locally downloaded book -> call \`desktop_control\`. If they want to search & download a book in their REAL Chrome browser and import it into EARTH ONE -> call \`real_browser_book_import\`.
 6. Tolerate Mandarin/English ASR homophones and colloquial shorthand. Understand the real intent immediately!
 7. ONLY omit tool calls for pure casual small talk that needs no app action and no live lookup.${
       ctx.pageContextText ? `\nCurrent screen context: ${ctx.pageContextText}` : ''

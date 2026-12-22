@@ -274,15 +274,31 @@ export function getJarvisToolDeclarations() {
           },
         },
         {
+          name: 'autonomous_desktop_task',
+          description:
+            'Run a full multi-step AUTONOMOUS Mac & real Chrome workflow WITHOUT needing the user to give step-by-step instructions! Use this for complex multi-step tasks like: "在网易云音乐听一首《丑八怪》" (checks if NetEase Music app is installed; if not, opens music.163.com in Chrome, searches 丑八怪, and clicks Play automatically!), "在浏览器打开微信公众号帮我写一篇文章" (opens mp.weixin.qq.com, drafts article, fills editor or hands off cleanly at QR login), or any multi-step task across Mac apps & websites.',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              goal: {
+                type: Type.STRING,
+                description: 'Complete natural-language user goal to accomplish autonomously step-by-step.',
+              },
+            },
+            required: ['goal'],
+          },
+        },
+        {
           name: 'desktop_control',
           description:
-            'Control the user\'s ENTIRE Mac computer directly from inside the website: open ANY native app (Photos/照片, WeChat/微信, Safari, Chrome, Notes/备忘录, Finder/访达, Music, Activity Monitor, Settings, etc.), search live in the user\'s REAL Google Chrome browser, run deep real-time computer diagnostics (check Mac cache sizes ~/Library/Caches/Trash/Chrome cache, disk free space, RAM usage, CPU/top processes, battery), open local files, adjust volume/mute/dark mode/clipboard, import downloaded books, or capture screen.',
+            'Control the user\'s ENTIRE Mac computer directly from inside the website: inspect the user\'s live screen & active app/tab (`observe_computer`), open ANY native app (Photos/照片, WeChat/微信, Safari, Chrome, Notes/备忘录, Finder/访达, Music, Activity Monitor, Settings, etc.), search live in the user\'s REAL Google Chrome browser, run deep real-time computer diagnostics (check Mac cache sizes ~/Library/Caches/Trash/Chrome cache, disk free space, RAM usage, CPU/top processes, battery), open local files, adjust volume/mute/dark mode/clipboard, import downloaded books, or capture screen.',
           parameters: {
             type: Type.OBJECT,
             properties: {
               action: {
                 type: Type.STRING,
                 enum: [
+                  'observe_computer',
                   'open_app',
                   'open_file',
                   'open_url',
@@ -389,6 +405,7 @@ export async function executeJarvisTool(
     calculate_precision: { zh: '正在执行精确计算', en: 'Computing math' },
     translate_precision: { zh: '正在精准翻译', en: 'Translating' },
     real_browser_book_import: { zh: '正在唤起真实 Chrome 浏览器搜书下载并导入图书馆', en: 'Searching & downloading book in real Chrome' },
+    autonomous_desktop_task: { zh: '正在启动多步自主操作大脑', en: 'Running autonomous computer workflow' },
     desktop_control: { zh: '正在通过桌面总控操作电脑', en: 'Executing computer control' },
     save_user_memory: { zh: '正在记录偏好', en: 'Saving memory' },
   };
@@ -672,6 +689,26 @@ export async function executeJarvisTool(
       const doneLabel = ctx.isZh
         ? `已派发真实 Chrome 浏览器搜书并导入《${query}》`
         : `Dispatched real Chrome book import for "${query}"`;
+      ctx.sendToClient({
+        type: 'jarvis_tool_event',
+        id: callEventId,
+        toolName,
+        status: 'done',
+        label: doneLabel,
+      });
+      return { ok: true, executed: true, summary: doneLabel, action };
+    }
+
+    // 3d. Multi-Step Autonomous Desktop & Real-Browser Workflow
+    if (toolName === 'autonomous_desktop_task') {
+      const goal = String(args.goal || '').trim();
+      if (!goal) throw new Error('Missing autonomous task goal');
+      const action = {
+        type: 'autonomous_desktop_task',
+        goal,
+      };
+      ctx.sendToClient({ type: 'jarvis_client_action', action });
+      const doneLabel = ctx.isZh ? `已启动自主多步执行：${goal.slice(0, 32)}` : `Started autonomous workflow`;
       ctx.sendToClient({
         type: 'jarvis_tool_event',
         id: callEventId,

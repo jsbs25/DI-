@@ -75,6 +75,7 @@ import {
   streamGentleSpeechPcm,
   synthesizeGentleSpeechAudio,
 } from './server/ai/neuralGentleTts.ts';
+import { planNextAutonomousStep } from './server/ai/jarvisAutonomousPlanner.ts';
 import { createAiCoreRouter } from './server/ai/coreRouter.ts';
 import { registerUnifiedCoreRoutes } from './server/unifiedCore/routes.ts';
 import { registerOneCoreRoutes } from './server/oneCore/routes.ts';
@@ -9277,6 +9278,22 @@ app.post('/api/ai/voice-turn', async (req, res) => {
 });
 
 // ONE Reader low-latency TTS: Neural-First direct MP3 / PCM stream for sub-300ms reaction speed.
+// Multimodal multi-step autonomous desktop & real-browser step planner for J.A.R.V.I.S.
+app.post('/api/jarvis/autonomous-step', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const plan = await planNextAutonomousStep({
+      goal: String(body.goal || '').slice(0, 800),
+      stepIndex: Number(body.stepIndex || 0),
+      history: Array.isArray(body.history) ? body.history.slice(-10) : [],
+      observation: body.observation && typeof body.observation === 'object' ? body.observation : {},
+    });
+    return res.json({ success: true, plan });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: String(err?.message || 'planner_error') });
+  }
+});
+
 // Standalone J.A.R.V.I.S. Desktop Sovereign Daemon distribution endpoints (1-click Mac launcher)
 app.get('/api/jarvis-desktop/daemon.mjs', (_req, res) => {
   const filePath = path.resolve(process.cwd(), 'jarvis-desktop', 'daemon.mjs');
