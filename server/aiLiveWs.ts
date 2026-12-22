@@ -1478,8 +1478,23 @@ export function attachAiLiveWs(
                       });
                       continue;
                     }
+                    const jarvisRecentConversation = (() => {
+                      try {
+                        if (!currentSessionId) return [];
+                        return aiMemoryStore.getSessionMessages(uid, currentSessionId, 10)
+                          .map((message) => ({
+                            role: message.role,
+                            content: String(message.content || '').slice(0, 1800),
+                          }));
+                      } catch {
+                        return [];
+                      }
+                    })();
                     const jarvisResp = await executeJarvisTool(name, args, {
                       store,
+                      recentConversation: jarvisRecentConversation,
+                      currentUtterance: bufferedUserSpeech,
+                      pageContextText: pageContext ? formatPageContextForModel(pageContext) : undefined,
                       authUserId: authUser?.id,
                       memberNumber: authUser?.memberNumber,
                       bridgeToken: latestBridgeToken || undefined,
