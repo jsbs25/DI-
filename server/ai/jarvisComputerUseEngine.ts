@@ -220,6 +220,11 @@ export async function runServerComputerUseStream(opts: {
             textSnippet?: string;
             needsLoginOrCaptcha?: boolean;
           } | null) || null,
+          actionHistory: history.map((item) => ({
+            action: item.action,
+            ok: item.ok,
+            summary: item.summary,
+          })),
         });
         if (!verification.verified) {
           opts.onEvent({
