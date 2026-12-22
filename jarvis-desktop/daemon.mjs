@@ -27,10 +27,12 @@ const SITE_ORIGIN = String(process.env.JARVIS_SITE_ORIGIN || 'https://www.xn--dq
 const HOME_DIR = os.homedir();
 const DOWNLOADS_DIR = path.join(HOME_DIR, 'Downloads');
 const BOOKS_DOWNLOAD_DIR = path.join(DOWNLOADS_DIR, 'ONE-Jarvis-Books');
+const DOCS_OUTPUT_DIR = path.join(DOWNLOADS_DIR, 'ONE-Jarvis-Docs');
 const CHROME_PROFILE_DIR = path.join(HOME_DIR, '.one-jarvis', 'chrome-profile');
 const UI_HTML_PATH = path.join(__dirname, 'ui.html');
 
 fs.mkdirSync(BOOKS_DOWNLOAD_DIR, { recursive: true });
+fs.mkdirSync(DOCS_OUTPUT_DIR, { recursive: true });
 fs.mkdirSync(CHROME_PROFILE_DIR, { recursive: true });
 
 const ALLOWED_ORIGINS = new Set([
@@ -995,6 +997,146 @@ async function handleSystemDiagnostics(args) {
 }
 
 // ---------- Action 4: Native macOS System Control ----------
+async function handleCreatePdf(args) {
+  const title = sanitizeFilename(String(args.title || '贾维斯整理文档'), '贾维斯整理文档');
+  const rawBody = String(args.content || args.markdown || args.html || '').trim();
+  if (!rawBody) return { ok: false, error: '缺少需要生成 PDF 的正文内容。' };
+  const isHtml = /<(?:h1|h2|p|div|section|article|ul|ol)\b/i.test(rawBody);
+  const bodyHtml = isHtml
+    ? rawBody
+    : rawBody
+        .split(/\n{2,}/)
+        .map((para) => {
+          const t = para.trim();
+          if (t.startsWith('### ')) return `<h3>${t.slice(4).replace(/</g, '&lt;')}</h3>`;
+          if (t.startsWith('## ')) return `<h2>${t.slice(3).replace(/</g, '&lt;')}</h2>`;
+          if (t.startsWith('# ')) return `<h1>${t.slice(2).replace(/</g, '&lt;')}</h1>`;
+          return `<p>${t.replace(/</g, '&lt;').replace(/\n/g, '<br/>')}</p>`;
+        })
+        .join('\n');
+
+  const fullHtml = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<style>
+  @page { size: A4; margin: 22mm 20mm; }
+  body { font-family: "PingFang SC", "Hiragino Sans GB", -apple-system, sans-serif; color: #141413; line-height: 1.82; font-size: 14px; }
+  header { border-bottom: 1.5px solid #141413; padding-bottom: 12px; margin-bottom: 22px; }
+  h1 { font-size: 22px; font-weight: 700; margin: 0 0 6px; letter-spacing: 0.02em; }
+  .meta { font-size: 11px; color: #66645E; }
+  h2 { font-size: 16.5px; margin: 22px 0 8px; padding-left: 10px; border-left: 3px solid #B83227; }
+  h3 { font-size: 14.5px; margin: 16px 0 6px; }
+  p { margin: 0 0 11px; text-align: justify; }
+  blockquote { margin: 14px 0; padding: 10px 14px; background: #F4F3EE; border-left: 3px solid #141413; color: #3D3C38; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>${title.replace(/</g, '&lt;')}</h1>
+    <div class="meta">由 EARTH ONE · J.A.R.V.I.S. 整理排版 · ${new Date().toLocaleString('zh-CN')}</div>
+  </header>
+  <main>${bodyHtml}</main>
+</body>
+</html>`;
+
+  const outPath = path.join(DOCS_OUTPUT_DIR, `${title}.pdf`);
+  const pw = await loadPlaywright();
+  if (!pw?.chromium) {
+    return { ok: false, error: '本机 PDF 渲染引擎不可用。' };
+  }
+  const chromeExe =
+    process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+      ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+      : undefined;
+  let pdfBrowser = null;
+  try {
+    pdfBrowser = await pw.chromium.launch({
+      headless: true,
+      ...(chromeExe ? { executablePath: chromeExe } : { channel: 'chrome' }),
+    });
+    const page = await pdfBrowser.newPage();
+    await page.setContent(fullHtml, { waitUntil: 'load' });
+    await page.pdf({ path: outPath, format: 'A4', printBackground: true });
+  } finally {
+    if (pdfBrowser) await pdfBrowser.close().catch(() => {});
+  }
+  const st = fs.statSync(outPath);
+  if (args.revealInFinder !== false && process.platform === 'darwin') {
+    await execFileAsync('open', ['-R', outPath], { timeout: 4000 }).catch(() => {});
+  }
+  return {
+    ok: true,
+    localPath: outPath,
+    filename: path.basename(outPath),
+    sizeBytes: st.size,
+    summary: `已为您整理排版并生成 PDF《${title}.pdf》（${formatBytesHuman(st.size)}），保存在 ${outPath}，已在访达中定位方便直接拖入微信发送。`,
+  };
+}
+
+async function handleCleanupBackgroundApps(args) {
+  if (process.platform !== 'darwin') {
+    return { ok: false, error: '后台应用整理当前仅适配 macOS。' };
+  }
+  const protectedApps = new Set([
+    'Finder',
+    'Google Chrome',
+    'Safari',
+    'Terminal',
+    'iTerm2',
+    'System Settings',
+    'Electron',
+    'Antigravity',
+    'Code',
+    'Cursor',
+  ]);
+  const explicitTarget = String(args.appName || '').trim();
+  if (explicitTarget) {
+    const mapped = MAC_APP_ALIASES[explicitTarget.toLowerCase()] || MAC_APP_ALIASES[explicitTarget] || explicitTarget;
+    if (protectedApps.has(mapped)) {
+      return { ok: false, error: `为防止中断当前会话，不会自动关闭「${mapped}」。` };
+    }
+    try {
+      await execFileAsync('osascript', ['-e', `tell application "${mapped.replace(/"/g, '')}" to quit`], { timeout: 5000 });
+      return { ok: true, closed: [mapped], summary: `已为您安全退出后台应用：${mapped}` };
+    } catch {
+      return { ok: false, error: `未能退出「${mapped}」（可能未在运行）。` };
+    }
+  }
+
+  // Gracefully quit non-essential background GUI apps (keeping frontmost app + browser + Finder safe!)
+  const { stdout } = await execFileAsync(
+    'osascript',
+    [
+      '-e',
+      'tell application "System Events" to get name of (every application process whose background only is false)',
+    ],
+    { timeout: 4000 },
+  );
+  const macCtx = await getMacFrontmostContext();
+  const running = stdout
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const toQuit = running.filter((app) => !protectedApps.has(app) && app !== macCtx.frontmostApp);
+  const closed = [];
+  for (const app of toQuit.slice(0, 8)) {
+    try {
+      await execFileAsync('osascript', ['-e', `tell application "${app.replace(/"/g, '')}" to quit`], { timeout: 3000 });
+      closed.push(app);
+    } catch {}
+  }
+  return {
+    ok: true,
+    runningBefore: running,
+    closed,
+    summary:
+      closed.length > 0
+        ? `已为您安全清理 ${closed.length} 个后台闲置应用：${closed.join('、')}（已保留浏览器与当前前台应用）。`
+        : '当前后台已经非常干净，没有多余的闲置软件需要清理。',
+  };
+}
+
 async function handleSystemControl(args) {
   const cmd = String(args.command || args.actionName || '').trim().toLowerCase();
   const val = args.value;
@@ -1059,6 +1201,30 @@ async function handleSystemControl(args) {
       p.stdin.end(text);
     });
     return { ok: true, summary: '已写入电脑剪贴板' };
+  }
+  if (cmd === 'clipboard_write_html') {
+    // Rich HTML -> RTF clipboard via macOS textutil so pasting into WeChat Official Account editor preserves full formatting!
+    const html = String(val || args.html || args.text || '');
+    const tmpHtml = path.join(os.tmpdir(), `jarvis_clip_${Date.now()}.html`);
+    try {
+      fs.writeFileSync(tmpHtml, `<!doctype html><meta charset="utf-8">${html}`, 'utf8');
+      const { stdout: rtfBuf } = await execFileAsync('textutil', ['-convert', 'rtf', '-stdout', tmpHtml], {
+        encoding: 'buffer',
+        maxBuffer: 8 * 1024 * 1024,
+        timeout: 6000,
+      });
+      await new Promise((resolve, reject) => {
+        const p = spawn('pbcopy', ['-Prefer', 'rtf']);
+        p.on('close', () => resolve());
+        p.on('error', reject);
+        p.stdin.end(rtfBuf);
+      });
+      return { ok: true, summary: '已将排版好的富文本文章写入 Mac 剪贴板，在公众号编辑器里按 Command+V 即可带排版粘贴' };
+    } finally {
+      try {
+        fs.unlinkSync(tmpHtml);
+      } catch {}
+    }
   }
   if (cmd === 'active_app') {
     const { stdout } = await execFileAsync('osascript', [
@@ -1432,7 +1598,7 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       name: 'J.A.R.V.I.S. Desktop',
-      version: '3.0.0',
+      version: '3.1.0',
       platform: process.platform,
       realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
       downloadsDir: BOOKS_DOWNLOAD_DIR,
@@ -1449,6 +1615,8 @@ const server = http.createServer(async (req, res) => {
         'browser_type',
         'browser_press_key',
         'browser_scroll',
+        'create_pdf',
+        'cleanup_background_apps',
         'system_diagnostics',
         'system_control',
         'find_files',
@@ -1503,6 +1671,12 @@ const server = http.createServer(async (req, res) => {
         case 'browser_press_key':
         case 'browser_scroll':
           result = await handleBrowserKeyOrScroll(action, args);
+          break;
+        case 'create_pdf':
+          result = await handleCreatePdf(args);
+          break;
+        case 'cleanup_background_apps':
+          result = await handleCleanupBackgroundApps(args);
           break;
         case 'system_diagnostics':
           result = await handleSystemDiagnostics(args);

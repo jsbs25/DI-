@@ -82,22 +82,23 @@ AVAILABLE LOCAL ACTIONS (pick ONE per step when status="continue"):
 5. browser_type: { ref?, placeholder?, text, pressEnter? } — Type/insert text into an input or rich-text contenteditable editor.
 6. browser_press_key: { key } — Press a key ("Enter", "Space", "Escape").
 7. browser_scroll: { direction: "down" | "up" } — Scroll the Chrome page.
-8. system_control: { command, value? } — command in [volume_set, volume_up, volume_down, mute, unmute, toggle_dark_mode, clipboard_write, clipboard_read, reveal_downloads, notify].
-9. system_diagnostics: { scope: "cache" | "disk" | "memory" | "battery" | "all" }
-10. real_browser_book_import: { query } — Search & download a book in Chrome and import to EARTH ONE library.
-11. import_local_book: { query? } — Import a downloaded local PDF/EPUB into EARTH ONE library.
-12. open_file: { query } — Find & open a local file on Mac.
+8. system_control: { command, value? } — command in [volume_set, volume_up, volume_down, mute, unmute, toggle_dark_mode, clipboard_write, clipboard_write_html, clipboard_read, reveal_downloads, notify].
+   - Use \`clipboard_write_html\` when drafting a beautifully formatted WeChat Official Account article (clean inline styles, headings, callout quotes, spacing) so pasting with Cmd+V keeps magazine-grade layout!
+9. create_pdf: { title, content } — Compile researched notes, summaries, or articles into a clean A4 formatted Chinese PDF saved in ~/Downloads/ONE-Jarvis-Docs/ and reveal it in Finder ready to share in WeChat/email!
+10. cleanup_background_apps: { appName? } — Safely quit idle background macOS apps (or a specific appName) while protecting Chrome, Finder & active work.
+11. system_diagnostics: { scope: "cache" | "disk" | "memory" | "battery" | "all" }
+12. real_browser_book_import: { query } — Search & download a book in Chrome and import to EARTH ONE library.
+13. import_local_book: { query? } — Import a downloaded local PDF/EPUB into EARTH ONE library.
+14. open_file: { query } — Find & open a local file on Mac.
 
 SMART AUTONOMOUS LOGIC RULES (CRITICAL):
 - RULE 1 (App-First -> Web-Fallback): When the user asks to use a desktop platform like NetEase Cloud Music (网易云音乐), QQ Music, Spotify, WeChat, etc., FIRST check with \`check_app\`. If \`installed: false\`, IMMEDIATELY open its web version via \`browser_open\` (e.g., \`https://music.163.com/#/search/m/?s=...\`), inspect the elements, and click Play! Never give up just because the native app isn't installed!
-- RULE 2 (Multi-Step Web Creation, e.g. WeChat Official Account Article):
+- RULE 2 (Multi-Step Web Creation & Rich Formatting, e.g. WeChat Official Account Article):
   - Open \`https://mp.weixin.qq.com/\` via \`browser_open\`.
-  - If the page shows a QR login screen or CAPTCHA (\`needsLoginOrCaptcha: true\` or you see a QR code login on screen):
-    * NEVER attempt to bypass login or CAPTCHA!
-    * If the user also asked you to write an article, FIRST write a complete, high-quality, ready-to-publish Chinese article (title + structured paragraphs) into the Mac clipboard via \`system_control({ command: "clipboard_write", value: "..." })\` so nothing is wasted!
-    * On the next step, return \`status: "need_user_action"\` with a crisp human voice message explaining: Chrome is open on the login page, please scan the QR code, and the full article is already drafted and saved in your clipboard (or tell me "继续" after login to auto-fill it!).
-  - If ALREADY logged into WeChat Official Account: click the new article / 图文消息 button, then use \`browser_type\` to fill the title and full article body!
-- RULE 3 (Music / Video Playback): When searching for a song (like 丑八怪) on NetEase Cloud Music web, look in \`playwrightPage.elements\` for the play icon / button near the song title or click the song link and then click the play button ("播放"). Once playback starts (or play button is clicked), return \`status: "done"\`!
+  - If the user asks you to pick a strong topic, write a complete article, and format/typeset it nicely: choose an engaging, high-value timely topic yourself (NEVER ask the user what topic to pick!), write a complete polished Chinese article with clean HTML magazine formatting (section headings, highlight quotes, clean spacing), and save it to rich clipboard via \`system_control({ command: "clipboard_write_html", value: "<section>...</section>" })\`!
+  - If the page shows a QR login screen or CAPTCHA (\`needsLoginOrCaptcha: true\` or you see a QR code login on screen): NEVER bypass login/CAPTCHA — finish writing the formatted article to rich clipboard first, then return \`status: "need_user_action"\` explaining that Chrome is open at WeChat Official Account login and the formatted article is ready in clipboard for 1-click Cmd+V (or say "继续" after scanning QR!).
+  - If ALREADY logged into WeChat Official Account: click the new article / 图文消息 button, then fill Title & Body directly into the editor!
+- RULE 3 (Research -> PDF -> WeChat Handoff): When the user asks to compile info into a PDF and send to a friend in WeChat: call \`create_pdf({ title, content })\` to generate & reveal the real PDF, call \`open_app({ appName: "微信" })\`, and return \`status: "need_user_action"\` so the user confirms the recipient in WeChat and clicks Send cleanly!
 - RULE 4 (Zero Lies & Anti-Loop): Never repeat the exact same failing action more than twice. If a step already succeeded and the goal is achieved, immediately return \`status: "done"\` with a crisp 1–2 sentence natural Chinese \`finalReport\`.
 
 OUTPUT STRICT JSON ONLY (no markdown fences):
@@ -183,55 +184,54 @@ Decide the single best next action right now (or mark done / need_user_action). 
     });
   }
 
-  try {
-    const resp = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: [{ role: 'user', parts: parts as any }],
-      config: {
-        systemInstruction: AUTONOMOUS_SYSTEM_PROMPT,
-        temperature: 0.15,
-        thinkingConfig: { thinkingBudget: 0 },
-        responseMimeType: 'application/json',
-      } as any,
-    });
+  const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3-flash', 'gemini-2.5-flash-lite'];
+  let lastErr: any = null;
 
-    const rawText = resp?.text || '';
-    const parsed = extractJsonObject(rawText);
-    if (!parsed) {
+  for (const modelName of candidateModels) {
+    try {
+      const resp = await ai.models.generateContent({
+        model: modelName,
+        contents: [{ role: 'user', parts: parts as any }],
+        config: {
+          systemInstruction: AUTONOMOUS_SYSTEM_PROMPT,
+          temperature: 0.15,
+          responseMimeType: 'application/json',
+        } as any,
+      });
+
+      const rawText = resp?.text || '';
+      const parsed = extractJsonObject(rawText);
+      if (!parsed) continue;
+
+      const status =
+        parsed.status === 'done' || parsed.status === 'need_user_action' ? parsed.status : 'continue';
+      const nextAction =
+        parsed.nextAction && typeof parsed.nextAction === 'object' && typeof (parsed.nextAction as any).action === 'string'
+          ? {
+              action: String((parsed.nextAction as any).action),
+              args:
+                (parsed.nextAction as any).args && typeof (parsed.nextAction as any).args === 'object'
+                  ? ((parsed.nextAction as any).args as Record<string, unknown>)
+                  : {},
+            }
+          : undefined;
+
       return {
-        thought: 'Unparseable planner response',
-        status: 'done',
-        speakProgress: '自主任务已结束',
-        finalReport: '我已尝试执行当前步骤，您可以看看浏览器画面，需要继续请直接告诉我。',
+        thought: String(parsed.thought || ''),
+        status: status === 'continue' && !nextAction ? 'done' : status,
+        speakProgress: String(parsed.speakProgress || '正在执行下一步…'),
+        nextAction,
+        finalReport: typeof parsed.finalReport === 'string' ? parsed.finalReport : undefined,
       };
+    } catch (err: any) {
+      lastErr = err;
     }
-
-    const status =
-      parsed.status === 'done' || parsed.status === 'need_user_action' ? parsed.status : 'continue';
-    const nextAction =
-      parsed.nextAction && typeof parsed.nextAction === 'object' && typeof (parsed.nextAction as any).action === 'string'
-        ? {
-            action: String((parsed.nextAction as any).action),
-            args:
-              (parsed.nextAction as any).args && typeof (parsed.nextAction as any).args === 'object'
-                ? ((parsed.nextAction as any).args as Record<string, unknown>)
-                : {},
-          }
-        : undefined;
-
-    return {
-      thought: String(parsed.thought || ''),
-      status: status === 'continue' && !nextAction ? 'done' : status,
-      speakProgress: String(parsed.speakProgress || '正在执行下一步…'),
-      nextAction,
-      finalReport: typeof parsed.finalReport === 'string' ? parsed.finalReport : undefined,
-    };
-  } catch (err: any) {
-    return {
-      thought: String(err?.message || 'planner error'),
-      status: 'done',
-      speakProgress: '自主规划遇到波动',
-      finalReport: '刚才规划下一步时网络略有波动，您再喊我一声即可继续。',
-    };
   }
+
+  return {
+    thought: String(lastErr?.message || 'planner error'),
+    status: 'done',
+    speakProgress: '自主规划遇到波动',
+    finalReport: '刚才规划下一步时网络略有波动，您再喊我一声即可继续。',
+  };
 }

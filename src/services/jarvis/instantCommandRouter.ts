@@ -78,11 +78,19 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
       ackEn: 'Looking at your Mac screen',
     };
   }
+  if (/清理后台|关闭后台|退出闲置|关掉后台/i.test(cmd)) {
+    return {
+      actions: [{ type: 'desktop_bridge', desktopAction: 'cleanup_background_apps', args: {} }],
+      ackZh: '正在为您安全清理后台闲置软件',
+      ackEn: 'Cleaning up idle background apps',
+    };
+  }
   if (
     /(?:网易云|qq音乐|酷狗|spotify|音乐).*(?:听|放|播|搜).+/i.test(cmd) ||
     /(?:想听|帮我放|给我放|播放)一?首/i.test(cmd) ||
-    /(?:微信公众号|公众号|小红书|知乎|微博|今日头条|b站|bilibili|youtube|油管).*(?:写|发|搜|看|播|打开|创作)/i.test(cmd) ||
-    (/(?:打开|去).*(?:然后|再|并|顺便|帮我写|帮我搜|帮我放|帮我播)/.test(cmd) && !/ai中心|图书馆|实时翻译|语言中心/i.test(cmd))
+    /(?:整理成|生成|做成)\s*pdf/i.test(cmd) ||
+    /(?:微信公众号|公众号|小红书|知乎|微博|今日头条|b站|bilibili|youtube|油管).*(?:写|发|搜|看|播|打开|创作|排版|排班)/i.test(cmd) ||
+    (/(?:打开|去).*(?:然后|再|并|顺便|帮我写|帮我搜|帮我放|帮我播|排版|整理)/.test(cmd) && !/ai中心|图书馆|实时翻译|语言中心/i.test(cmd))
   ) {
     return {
       actions: [{ type: 'autonomous_desktop_task', goal: cmd }],

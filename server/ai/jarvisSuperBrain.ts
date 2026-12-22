@@ -84,13 +84,17 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
   // 00. Multi-Step Autonomous Desktop & Real-Browser Workflows!
   // Examples:
   //  - "在网易云音乐听一首丑八怪" / "放一首周杰伦的歌"
-  //  - "在浏览器里面打开微信公众号，然后帮我写一篇文章"
-  //  - "打开B站搜索...并播放" / "去小红书/知乎/微博..."
+  //  - "在浏览器里面打开微信公众号，然后帮我写一篇文章排版好"
+  //  - "整理成PDF发给微信好友" / "清理后台软件"
+  if (/清理后台|关闭后台|退出闲置|关掉后台/i.test(cmd)) {
+    return { toolName: 'desktop_control', args: { action: 'cleanup_background_apps' } };
+  }
   if (
     /(?:网易云|qq音乐|酷狗|spotify|音乐).*(?:听|放|播|搜).+/i.test(cmd) ||
     /(?:想听|帮我放|给我放|播放)一?首/i.test(cmd) ||
-    /(?:微信公众号|公众号|小红书|知乎|微博|今日头条|b站|bilibili|youtube|油管).*(?:写|发|搜|看|播|打开|创作)/i.test(cmd) ||
-    (/(?:打开|去).*(?:然后|再|并|顺便|帮我写|帮我搜|帮我放|帮我播)/.test(cmd) && !/ai中心|图书馆|实时翻译|语言中心/i.test(cmd))
+    /(?:整理成|生成|做成)\s*pdf/i.test(cmd) ||
+    /(?:微信公众号|公众号|小红书|知乎|微博|今日头条|b站|bilibili|youtube|油管).*(?:写|发|搜|看|播|打开|创作|排版|排班)/i.test(cmd) ||
+    (/(?:打开|去).*(?:然后|再|并|顺便|帮我写|帮我搜|帮我放|帮我播|排版|整理)/.test(cmd) && !/ai中心|图书馆|实时翻译|语言中心/i.test(cmd))
   ) {
     return {
       toolName: 'autonomous_desktop_task',
@@ -449,22 +453,29 @@ Rules:
       ctx.pageContextText ? `\nCurrent screen context: ${ctx.pageContextText}` : ''
     }`;
 
-    const reqPromise = ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: [{ role: 'user', parts: [{ text: clean }] }],
-      config: {
-        systemInstruction,
-        temperature: 0,
-        thinkingConfig: { thinkingBudget: 0 },
-        tools: getJarvisToolDeclarations(),
-      } as any,
-    });
-    reqPromise.catch(() => {});
+    let response: any = null;
+    for (const brainModel of ['gemini-3.5-flash-lite', 'gemini-3-flash', 'gemini-2.5-flash-lite']) {
+      try {
+        const reqPromise = ai.models.generateContent({
+          model: brainModel,
+          contents: [{ role: 'user', parts: [{ text: clean }] }],
+          config: {
+            systemInstruction,
+            temperature: 0,
+            tools: getJarvisToolDeclarations(),
+          } as any,
+        });
+        reqPromise.catch(() => {});
 
-    const response: any = await Promise.race([
-      reqPromise,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4500)),
-    ]);
+        response = await Promise.race([
+          reqPromise,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 4500)),
+        ]);
+        if (response) break;
+      } catch {
+        // try next active Gemini model
+      }
+    }
 
     const functionCalls: Array<{ name?: string; args?: Record<string, unknown> }> = Array.isArray(
       response?.functionCalls,
