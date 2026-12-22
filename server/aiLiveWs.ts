@@ -228,6 +228,16 @@ export function attachAiLiveWs(
     let activeTurnController: AbortController | null = null;
     let activeTurnId: string | null = null;
     let currentSessionId: string | undefined;
+    const ensureJarvisVoiceSessionId = (): string | undefined => {
+      if (currentSessionId) return currentSessionId;
+      try {
+        const session = aiMemoryStore.getOrCreateSession(resolveMemoryUserId(), undefined, 'voice');
+        currentSessionId = session.id;
+      } catch {
+        // Session persistence is non-fatal; the current utterance remains available in memory.
+      }
+      return currentSessionId;
+    };
 
     // Gemini Live Audio state (used only when client sends `init` + GEMINI_API_KEY exists)
     let geminiSession: Session | null = null;
@@ -1176,6 +1186,7 @@ export function attachAiLiveWs(
             clearJarvisBrainTimer();
             const isZhLang = !latestLang || latestLang.toLowerCase().startsWith('zh');
             const pageCtxText = latestContext ? formatPageContextForModel(latestContext) : undefined;
+            ensureJarvisVoiceSessionId();
             const brainRecentConversation = (() => {
               try {
                 if (!currentSessionId) return [];
@@ -1496,6 +1507,7 @@ export function attachAiLiveWs(
                       });
                       continue;
                     }
+                    ensureJarvisVoiceSessionId();
                     const jarvisRecentConversation = (() => {
                       try {
                         if (!currentSessionId) return [];
