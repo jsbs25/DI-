@@ -55,6 +55,12 @@ assert.equal(getJarvisConfirmationRequirement('platform_control', {
 assert.equal(getJarvisConfirmationRequirement('desktop_control', {
   action: 'cleanup_background_apps',
 }).required, true);
+assert.equal(getJarvisConfirmationRequirement('desktop_control', {
+  action: 'mac_shell', command: 'cat ~/notes.txt',
+}).required, true);
+assert.equal(getJarvisConfirmationRequirement('desktop_control', {
+  action: 'mac_applescript', script: 'tell application "Mail" to send',
+}).required, true);
 
 assert.equal(getJarvisConfirmationRequirement('autonomous_desktop_task', {
   goal: '打开浏览器搜索阿拉伯语学习资料',
