@@ -247,14 +247,20 @@ Decide the single best next action right now (or mark done / need_user_action). 
           : undefined;
       const actions = parsedActions.length > 0 ? parsedActions : fallbackNext ? [fallbackNext] : [];
       const nextAction = actions[0];
+      const normalizedStatus = status === 'continue' && actions.length === 0 ? 'need_user_action' : status;
+      const finalReport = typeof parsed.finalReport === 'string'
+        ? parsed.finalReport
+        : normalizedStatus === 'need_user_action'
+          ? '无法可靠确定下一步，已安全暂停，请检查当前屏幕。'
+          : undefined;
 
       return {
         thought: String(parsed.thought || ''),
-        status: status === 'continue' && actions.length === 0 ? 'done' : status,
+        status: normalizedStatus,
         speakProgress: String(parsed.speakProgress || '正在执行…'),
         actions,
         nextAction,
-        finalReport: typeof parsed.finalReport === 'string' ? parsed.finalReport : undefined,
+        finalReport,
       };
     } catch (err: any) {
       lastErr = err;
