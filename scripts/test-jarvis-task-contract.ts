@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildJarvisTaskContract, verifyJarvisTaskCompletion } from '../server/ai/jarvisTaskContract.ts';
+import { buildJarvisTaskContract, shouldReplanAfterTransientFailure, verifyJarvisTaskCompletion } from '../server/ai/jarvisTaskContract.ts';
 
 const publishTask = buildJarvisTaskContract(
   '贾维斯，打开微信公众号帮我写一篇文章，好好排版，标题摘要和封面都弄好，检查预览后自动群发。'
@@ -79,5 +79,12 @@ const generic = buildJarvisTaskContract('打开 Chrome 搜索约旦大学阿拉�
 assert.equal(generic.domain, 'general_browser');
 assert.equal(generic.publishRequested, false);
 assert.ok(generic.acceptanceCriteria.some((item) => /真实页面/.test(item)));
+
+assert.equal(shouldReplanAfterTransientFailure('browser_open', 'Navigation timed out', 0), true);
+assert.equal(shouldReplanAfterTransientFailure('wait', '页面尚未加载', 1), true);
+assert.equal(shouldReplanAfterTransientFailure('browser_open', 'Permission denied', 0), false);
+assert.equal(shouldReplanAfterTransientFailure('browser_open', 'Navigation timed out', 2), false);
+assert.equal(shouldReplanAfterTransientFailure('send_wechat_message', 'Timed out', 0), false);
+assert.equal(shouldReplanAfterTransientFailure('browser_click', 'Element not found', 0), false);
 
 console.log('Jarvis goal contract checks: PASS');
