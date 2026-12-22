@@ -107,6 +107,7 @@ export async function runServerComputerUseStream(opts: {
   const MAX_TURNS = 16;
   const history: Array<{ step: number; action: string; args?: Record<string, unknown>; ok: boolean; summary: string }> = [];
   let recoveryAttempts = 0;
+  let previewObserved = false;
 
   for (let step = 1; step <= MAX_TURNS; step++) {
     if (opts.signal?.aborted) {
@@ -135,6 +136,21 @@ export async function runServerComputerUseStream(opts: {
         summary: String(obs?.error || '暂时无法读取电脑屏幕，已停止执行。'),
       });
       return;
+    }
+
+    if (taskContract.domain === 'wechat_official_account') {
+      const observedPage = (obs.playwrightPage && typeof obs.playwrightPage === 'object')
+        ? obs.playwrightPage as { url?: string; title?: string; textSnippet?: string }
+        : {};
+      const previewSignals = [
+        observedPage.url || '',
+        observedPage.title || '',
+        observedPage.textSnippet || '',
+        typeof obs.frontmostWindowTitle === 'string' ? obs.frontmostWindowTitle : '',
+      ].join(' ');
+      if (/(?:\\bpreview\\b|文章预览|预览效果|手机预览|预览页面|二维码预览|扫描.{0,8}预览)/i.test(previewSignals)) {
+        previewObserved = true;
+      }
     }
 
     if (typeof obs.screenshotBase64 === 'string' && obs.screenshotBase64.length > 200) {
@@ -225,6 +241,7 @@ export async function runServerComputerUseStream(opts: {
             ok: item.ok,
             summary: item.summary,
           })),
+          previewObserved,
         });
         if (!verification.verified) {
           opts.onEvent({
