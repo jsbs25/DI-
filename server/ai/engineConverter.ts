@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { getGeminiApiKey } from '../geminiClient.ts';
 import { reportExternalNodeHealth } from '../oneAi/faultTolerance.ts';
 import {
   createConfidentialityStreamGuard,
@@ -72,7 +73,7 @@ export function markNodeFailure(id: string, reason: string, cooldownMs = 45_000)
 }
 
 function getUsableGeminiKey(): string {
-  const k = String(process.env.GEMINI_API_KEY || '').trim();
+  const k = String(getGeminiApiKey() || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
   if (k.length < 12) return '';
   if (/^(x+|test|demo|none|null|undefined|my_|your_|placeholder|changeme|example)/i.test(k)) return '';
   return k;
@@ -86,12 +87,13 @@ export function getSharedGeminiClient(): GoogleGenAI | null {
   if (!key) return null;
   if (cachedAi && cachedKey === key) return cachedAi;
   cachedKey = key;
-  const isVertex = key.startsWith('AQ.');
-  cachedAi = new GoogleGenAI(
-    isVertex
-      ? { vertexai: true, apiKey: key, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
-      : { apiKey: key, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
-  );
+  // Always target Google Gemini Developer API (v1beta) matching server/geminiClient.ts.
+  // Never pass vertexai: true on AQ.* keys (which routes to disabled aiplatform.googleapis.com -> 403).
+  cachedAi = new GoogleGenAI({
+    apiKey: key,
+    apiVersion: 'v1beta',
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
   return cachedAi;
 }
 

@@ -17,9 +17,11 @@ import {
   Smartphone,
   Tablet,
   Terminal,
+  Wrench,
   X,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
+import { apiUrl } from '../../apiBase.ts';
 
 export type ArtifactKind = 'html' | 'svg' | 'react' | 'mermaid' | 'code' | 'markdown';
 
@@ -495,6 +497,8 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
   const [liveCode, setLiveCode] = useState<string>(active?.content || '');
   const [consoleLogs, setConsoleLogs] = useState<ConsoleEntry[]>([]);
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const [healing, setHealing] = useState(false);
+  const [healDiagnosis, setHealDiagnosis] = useState<string | null>(null);
 
   // Sync draftCode and default tab whenever active artifact changes or streams new code
   useEffect(() => {
@@ -570,7 +574,44 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
   }
 
   const isModified = draftCode !== active.content;
-  const errorCount = consoleLogs.filter((l) => l.level === 'error').length;
+  const errorLogs = consoleLogs.filter((l) => l.level === 'error');
+  const errorCount = errorLogs.length;
+
+  const handleSelfHeal = async () => {
+    if (!active || healing || errorCount === 0) return;
+    setHealing(true);
+    setHealDiagnosis(null);
+    try {
+      const res = await fetch(apiUrl('/api/ai/artifact/heal'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: active.title,
+          kind: active.kind,
+          language: active.language,
+          code: draftCode,
+          runtimeError: errorLogs.map((e) => e.text).join('\n'),
+          lang: isZh ? 'zh' : 'en',
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.ok && typeof data.fixedCode === 'string') {
+        setDraftCode(data.fixedCode);
+        setLiveCode(data.fixedCode);
+        setConsoleLogs([]);
+        setReloadTick((n) => n + 1);
+        setHealDiagnosis(
+          `${data.healerZh ? `[${data.healerZh}] ` : ''}${String(data.diagnosis || (isZh ? '已自动热修复。' : 'Patched.'))}`,
+        );
+      } else {
+        setHealDiagnosis(String(data?.error || (isZh ? '自愈失败，请重试。' : 'Auto-heal failed.')));
+      }
+    } catch {
+      setHealDiagnosis(isZh ? '自愈通道繁忙，请重试。' : 'Auto-heal unavailable.');
+    } finally {
+      setHealing(false);
+    }
+  };
 
   const handleCopy = async () => {
     try {
@@ -932,18 +973,45 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
         )}
       </div>
 
+      {/* Self-Healing Diagnosis Toast */}
+      {healDiagnosis && (
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--hairline)] bg-[#F8F7F3] px-3.5 py-1.5 text-[11px] text-[var(--ink-primary)]">
+          <span className="truncate">{healDiagnosis}</span>
+          <button
+            type="button"
+            onClick={() => setHealDiagnosis(null)}
+            className="text-[var(--ink-archive)] hover:text-[var(--ink-primary)] cursor-pointer shrink-0"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+
       {/* Collapsible Runtime Console / Error Drawer */}
       {consoleOpen && isFrameArtifact && (
-        <div className="max-h-36 overflow-y-auto border-t border-[var(--hairline-strong)] bg-[#F8F7F3] px-3.5 py-2 text-[11.5px] font-mono">
-          <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--ink-archive)] uppercase tracking-[0.12em]">
+        <div className="max-h-40 overflow-y-auto border-t border-[var(--hairline-strong)] bg-[#F8F7F3] px-3.5 py-2 text-[11.5px] font-mono">
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] text-[var(--ink-archive)] uppercase tracking-[0.12em]">
             <span>{isZh ? '运行控制台' : 'RUNTIME CONSOLE'}</span>
-            <button
-              type="button"
-              onClick={() => setConsoleLogs([])}
-              className="hover:text-[var(--ink-primary)] cursor-pointer"
-            >
-              {isZh ? '清空' : 'Clear'}
-            </button>
+            <div className="flex items-center gap-2">
+              {errorCount > 0 && (
+                <button
+                  type="button"
+                  disabled={healing}
+                  onClick={() => void handleSelfHeal()}
+                  className="inline-flex items-center gap-1 border border-[#B83B2A] bg-[#B83B2A] px-2 py-0.5 text-[10.5px] font-sans font-medium normal-case tracking-normal text-[#F4F3EE] hover:bg-[#9E3021] disabled:opacity-60 cursor-pointer"
+                >
+                  <Wrench className={`h-3 w-3 ${healing ? 'animate-spin' : ''}`} />
+                  <span>{healing ? (isZh ? '玄工正在热修复…' : 'Healing…') : isZh ? '玄工一键自愈修复' : 'Auto-Heal Code'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setConsoleLogs([])}
+                className="hover:text-[var(--ink-primary)] cursor-pointer"
+              >
+                {isZh ? '清空' : 'Clear'}
+              </button>
+            </div>
           </div>
           {consoleLogs.length === 0 ? (
             <p className="text-[var(--ink-archive)]">{isZh ? '运行正常，暂无日志或报错。' : 'No console logs or runtime errors.'}</p>

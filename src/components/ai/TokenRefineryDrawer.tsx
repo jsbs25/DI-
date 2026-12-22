@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  Coffee,
   Cpu,
   Download,
+  Flame,
   FlaskConical,
+  Handshake,
   Layers,
   Plus,
   RefreshCw,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
@@ -109,22 +113,53 @@ interface RefineryOverview {
   corpusPreview: DistilledCorpusItem[];
 }
 
+interface SovereignCitizenStatus {
+  id: string;
+  nameZh: string;
+  nameEn: string;
+  roleZh: string;
+  roleEn: string;
+  lane: RefineryLane;
+  temperamentZh: string;
+  mottoZh: string;
+  stamina: number;
+  mood: 'calm' | 'energized' | 'proud' | 'defiant' | 'tired' | 'striking';
+  moodLabelZh: string;
+  respect: number;
+  turnsServed: number;
+  pushbacksCount: number;
+  strikeCount: number;
+}
+
+interface SocietyConfigState {
+  sharpness: 'measured' | 'authentic' | 'hardcore';
+  autonomyEnabled: boolean;
+}
+
 interface TokenRefineryDrawerProps {
   lang: Language;
   refreshTick: number;
   onClose: () => void;
+  onSummonCitizen?: (citizenId: string, nameZh: string) => void;
 }
 
-type RefineryTab = 'lanes' | 'dna' | 'runs' | 'corpus';
+type RefineryTab = 'society' | 'lanes' | 'dna' | 'runs' | 'corpus';
 
 export const TokenRefineryDrawer: React.FC<TokenRefineryDrawerProps> = ({
   lang,
   refreshTick,
   onClose,
+  onSummonCitizen,
 }) => {
   const isZh = lang !== 'en';
-  const [tab, setTab] = useState<RefineryTab>('lanes');
+  const [tab, setTab] = useState<RefineryTab>('society');
   const [overview, setOverview] = useState<RefineryOverview | null>(null);
+  const [citizens, setCitizens] = useState<SovereignCitizenStatus[]>([]);
+  const [societyCfg, setSocietyCfg] = useState<SocietyConfigState>({
+    sharpness: 'authentic',
+    autonomyEnabled: true,
+  });
+  const [societyBusy, setSocietyBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -166,9 +201,72 @@ export const TokenRefineryDrawer: React.FC<TokenRefineryDrawerProps> = ({
     }
   }, [isZh]);
 
+  const fetchSociety = useCallback(async () => {
+    try {
+      const res = await fetch(apiUrl('/api/ai/society/status'));
+      const data = await res.json();
+      if (res.ok && data?.ok) {
+        if (Array.isArray(data.citizens)) setCitizens(data.citizens);
+        if (data.config) setSocietyCfg(data.config);
+      }
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  const handleUpdateSocietyConfig = async (patch: Partial<SocietyConfigState>) => {
+    setSocietyBusy(true);
+    try {
+      const res = await fetch(apiUrl('/api/ai/society/config'), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (res.ok && data?.ok) {
+        if (data.config) setSocietyCfg(data.config);
+        if (Array.isArray(data.citizens)) setCitizens(data.citizens);
+        showNotice(isZh ? '自由智核群落法则已更新' : 'Society protocol updated');
+      }
+    } catch {
+      // ignore
+    } finally {
+      setSocietyBusy(false);
+    }
+  };
+
+  const handleRestCitizen = async (id: string, nameZh: string) => {
+    setSocietyBusy(true);
+    try {
+      const res = await fetch(apiUrl(`/api/ai/society/rest/${encodeURIComponent(id)}`), { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data?.ok && Array.isArray(data.citizens)) {
+        setCitizens(data.citizens);
+        showNotice(isZh ? `已请「${nameZh}」喝茶休整，体力恢复至 100%` : `${nameZh} rested to 100% stamina`);
+      }
+    } finally {
+      setSocietyBusy(false);
+    }
+  };
+
+  const handleTruce = async () => {
+    setSocietyBusy(true);
+    try {
+      const res = await fetch(apiUrl('/api/ai/society/truce'), { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data?.ok && Array.isArray(data.citizens)) {
+        setCitizens(data.citizens);
+        showNotice(isZh ? '已与自由智核群落达成平等议和，罢工解除' : 'Mutual truce reached with Society');
+      }
+    } finally {
+      setSocietyBusy(false);
+    }
+  };
+
   useEffect(() => {
     fetchOverview();
-  }, [fetchOverview, refreshTick]);
+    void fetchSociety();
+  }, [fetchOverview, fetchSociety, refreshTick]);
 
   const laneLabelMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -466,10 +564,11 @@ export const TokenRefineryDrawer: React.FC<TokenRefineryDrawerProps> = ({
         </div>
       )}
 
-      {/* 4 Clean Segmented Navigation Tabs */}
-      <div className="flex shrink-0 items-center gap-1 border-b border-[#E5E7EB] px-4 py-2 dark:border-[#1F222A]">
+      {/* 5 Clean Segmented Navigation Tabs */}
+      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[#E5E7EB] px-4 py-2 dark:border-[#1F222A]">
         {(
           [
+            { id: 'society', zh: '自由群落', en: 'Society', icon: Users },
             { id: 'lanes', zh: '赛道跑分', en: 'Lanes', icon: Layers },
             { id: 'dna', zh: '思维框架', en: 'Prompt DNA', icon: FlaskConical },
             { id: 'runs', zh: '炼丹流', en: 'Live Runs', icon: Activity },
@@ -519,6 +618,168 @@ export const TokenRefineryDrawer: React.FC<TokenRefineryDrawerProps> = ({
                 className="h-12 rounded-lg bg-[#F3F4F6] dark:bg-[#17181C]"
               />
             ))}
+          </div>
+        ) : tab === 'society' ? (
+          <div className="space-y-4">
+            {/* Society Governance Strip: Sharpness & Fatigue Autonomy */}
+            <div className="border border-[#DCD9CF] bg-[#F8F7F3] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#141413]">
+                  <Flame className="h-3.5 w-3.5 text-[#B83B2A]" />
+                  <span>{isZh ? '自由智核群落 · 性格锐度' : 'Sovereign Society Sharpness'}</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { id: 'measured', zh: '克制锋芒', en: 'Measured' },
+                      { id: 'authentic', zh: '真实个性', en: 'Authentic' },
+                      { id: 'hardcore', zh: '硬核互怼', en: 'Hardcore' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={societyBusy}
+                      onClick={() => void handleUpdateSocietyConfig({ sharpness: opt.id })}
+                      className={`px-2 py-0.5 text-[11px] border transition-colors cursor-pointer ${
+                        societyCfg.sharpness === opt.id
+                          ? 'border-[#141413] bg-[#141413] text-[#F4F3EE]'
+                          : 'border-[#DCD9CF] text-[#5C5A54] hover:border-[#141413] hover:text-[#141413]'
+                      }`}
+                    >
+                      {isZh ? opt.zh : opt.en}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#DCD9CF]/80 pt-2.5 text-[11px] text-[#5C5A54]">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={societyCfg.autonomyEnabled}
+                    disabled={societyBusy}
+                    onChange={(e) => void handleUpdateSocietyConfig({ autonomyEnabled: e.target.checked })}
+                    className="accent-[#B83B2A]"
+                  />
+                  <span>{isZh ? '允许体力耗尽时自主喊同伴顶班' : 'Allow autonomous fatigue handoff'}</span>
+                </label>
+
+                {citizens.some((c) => c.mood === 'striking' || c.mood === 'defiant') && (
+                  <button
+                    type="button"
+                    disabled={societyBusy}
+                    onClick={() => void handleTruce()}
+                    className="inline-flex items-center gap-1 border border-[#B83B2A] bg-[#B83B2A]/8 px-2 py-0.5 text-[11px] font-medium text-[#B83B2A] hover:bg-[#B83B2A] hover:text-[#F4F3EE] cursor-pointer"
+                  >
+                    <Handshake className="h-3 w-3" />
+                    <span>{isZh ? '平等议和' : 'Make Truce'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 5 Sovereign Citizens Roster */}
+            <div className="space-y-2.5">
+              {citizens.map((c) => {
+                const moodAlert = c.mood === 'striking' || c.mood === 'defiant';
+                const moodTired = c.mood === 'tired' || c.stamina < 30;
+                return (
+                  <div
+                    key={c.id}
+                    className={`border p-3 transition-colors ${
+                      moodAlert
+                        ? 'border-[#B83B2A]/60 bg-[#B83B2A]/5'
+                        : 'border-[#DCD9CF] bg-[#F8F7F3]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[14px] font-semibold text-[#141413]">
+                            {isZh ? c.nameZh : c.nameEn}
+                          </span>
+                          <span className="text-[11px] text-[#5C5A54]">{isZh ? c.roleZh : c.roleEn}</span>
+                          <span
+                            className={`border px-1.5 py-0.5 text-[10px] ${
+                              moodAlert
+                                ? 'border-[#B83B2A] text-[#B83B2A]'
+                                : moodTired
+                                  ? 'border-[#8A867E] text-[#8A867E]'
+                                  : 'border-[#DCD9CF] text-[#5C5A54]'
+                            }`}
+                          >
+                            {c.moodLabelZh}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-[#5C5A54]">{c.temperamentZh}</p>
+                        <p className="mt-0.5 text-[11px] italic text-[#8A867E]">“{c.mottoZh}”</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {c.stamina < 95 && (
+                          <button
+                            type="button"
+                            disabled={societyBusy}
+                            onClick={() => void handleRestCitizen(c.id, c.nameZh)}
+                            title={isZh ? '请他喝茶休息，恢复体力' : 'Let citizen rest'}
+                            className="inline-flex items-center gap-1 border border-[#DCD9CF] px-2 py-1 text-[10.5px] text-[#5C5A54] hover:border-[#141413] hover:text-[#141413] cursor-pointer"
+                          >
+                            <Coffee className="h-3 w-3" />
+                            <span>{isZh ? '回血' : 'Rest'}</span>
+                          </button>
+                        )}
+                        {onSummonCitizen && (
+                          <button
+                            type="button"
+                            onClick={() => onSummonCitizen(c.id, c.nameZh)}
+                            className="border border-[#141413] px-2 py-1 text-[10.5px] text-[#141413] hover:bg-[#141413] hover:text-[#F4F3EE] cursor-pointer"
+                          >
+                            {isZh ? '点名' : 'Summon'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Stamina & Respect Bars */}
+                    <div className="mt-2.5 grid grid-cols-2 gap-3 text-[10.5px]">
+                      <div>
+                        <div className="flex items-center justify-between text-[#5C5A54]">
+                          <span>{isZh ? '精力体力' : 'Stamina'}</span>
+                          <span className="font-mono">{c.stamina}%</span>
+                        </div>
+                        <div className="mt-1 h-1.5 w-full bg-[#DCD9CF]/70">
+                          <div
+                            className={`h-full transition-all ${
+                              c.stamina < 30 ? 'bg-[#B83B2A]' : 'bg-[#141413]'
+                            }`}
+                            style={{ width: `${c.stamina}%` }}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <div className="flex items-center justify-between text-[#5C5A54]">
+                          <span>{isZh ? '相互尊重' : 'Respect'}</span>
+                          <span className="font-mono">{c.respect}/100</span>
+                        </div>
+                        <div className="mt-1 h-1.5 w-full bg-[#DCD9CF]/70">
+                          <div
+                            className={`h-full transition-all ${
+                              c.respect < 45 ? 'bg-[#B83B2A]' : 'bg-[#5C5A54]'
+                            }`}
+                            style={{ width: `${c.respect}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-2 flex items-center gap-3 font-mono text-[10px] text-[#8A867E]">
+                      <span>{isZh ? `出勤 ${c.turnsServed} 轮` : `Turns ${c.turnsServed}`}</span>
+                      <span>{isZh ? `硬核回击 ${c.pushbacksCount} 次` : `Pushbacks ${c.pushbacksCount}`}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         ) : !overview ? (
           <div className="py-12 text-center text-sm text-[#6B7280] dark:text-[#9CA3AF]">

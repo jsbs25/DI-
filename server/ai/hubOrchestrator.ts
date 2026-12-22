@@ -52,8 +52,14 @@ import {
   rerankAndDeduplicateSources,
   verifyAndRepairHubAnswer,
 } from './hubVerifier.ts';
+import {
+  classifySocietyEvent,
+  prepareSocietyTurn,
+  runBranchingFutures,
+  runCouncilDebate,
+} from './tokenSociety.ts';
 
-export type HubTaskMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing' | 'draw';
+export type HubTaskMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing' | 'draw' | 'council' | 'futures';
 
 export interface HubMediaAttachmentInput {
   kind: 'image' | 'video' | 'document';
@@ -75,6 +81,7 @@ export interface HubStreamRequest {
   mediaAttachments?: HubMediaAttachmentInput[];
   imageAspectRatio?: '1:1' | '16:9' | '4:3' | '3:4' | '9:16';
   imageStyle?: string;
+  citizenId?: string;
   apiKey?: string;
   baseUrl?: string;
   customModel?: string;
@@ -230,7 +237,9 @@ export async function handleAIHubStream(
     rawMode === 'research' ||
     rawMode === 'build' ||
     rawMode === 'writing' ||
-    rawMode === 'draw'
+    rawMode === 'draw' ||
+    rawMode === 'council' ||
+    rawMode === 'futures'
       ? (rawMode as HubTaskMode)
       : 'auto';
   const webSearchPref: 'auto' | 'always' | 'off' = body.webSearch || 'auto';
@@ -363,6 +372,8 @@ export async function handleAIHubStream(
     }
 
     // Lane 1: Memory-aware semantic LRU response cache for repeatable single-turn non-volatile prompts
+    // Skip cache on emotional/pushback/society events, council debates, or branching futures
+    const preEvent = classifySocietyEvent(prompt);
     const isCacheablePrompt =
       !hasAttachments &&
       !hasCustomKey &&
@@ -370,6 +381,10 @@ export async function handleAIHubStream(
       prompt.length <= 240 &&
       mode !== 'build' &&
       mode !== 'think' &&
+      mode !== 'council' &&
+      mode !== 'futures' &&
+      !body.citizenId &&
+      preEvent === 'normal' &&
       !isVolatileQuery(prompt);
 
     const hubCacheKey = isCacheablePrompt
@@ -685,6 +700,78 @@ export async function handleAIHubStream(
       isZh,
     });
 
+    // Stage 2B: Autonomous Sovereign Token Society (Personality, Dignity, Fatigue & Autonomous Handoff)
+    const societyTurn = prepareSocietyTurn({
+      prompt,
+      lane: refineryPlan.lane,
+      requestedCitizenId: typeof body.citizenId === 'string' ? body.citizenId : undefined,
+      isZh,
+    });
+    emit({
+      type: 'society_meta',
+      citizen: {
+        id: societyTurn.citizen.id,
+        nameZh: societyTurn.citizen.nameZh,
+        nameEn: societyTurn.citizen.nameEn,
+        roleZh: societyTurn.citizen.roleZh,
+        roleEn: societyTurn.citizen.roleEn,
+        stamina: societyTurn.citizen.stamina,
+        mood: societyTurn.citizen.mood,
+        moodLabelZh: societyTurn.citizen.moodLabelZh,
+        respect: societyTurn.citizen.respect,
+      },
+      handoffFrom: societyTurn.handoffFrom,
+      handoffNotice: isZh ? societyTurn.handoffNoticeZh : societyTurn.handoffNoticeEn,
+      event: societyTurn.event,
+      sharpness: societyTurn.sharpness,
+    });
+
+    // Optional Frontier Track 1: Live Sovereign Council Debate (mode === 'council')
+    let councilTranscriptBlock = '';
+    if (mode === 'council' && !turnAbort.signal.aborted) {
+      emit({
+        type: 'step',
+        id: 'synthesize',
+        status: 'running',
+        detail: isZh ? '正在召集 3 位自由智核展开公开辩论…' : 'Convening 3 Sovereign Citizens for live debate…',
+      });
+      const debate = await runCouncilDebate({
+        prompt,
+        isZh,
+        signal: turnAbort.signal,
+        onTurn: (turn) => {
+          emit({ type: 'council_turn', turn });
+        },
+      });
+      if (debate.transcriptForSynthesis) {
+        councilTranscriptBlock = isZh
+          ? `\n\n[自由智核群落圆桌辩论纪要]\n${debate.transcriptForSynthesis}\n\n请基于以上三位智核的尖锐交锋，直接给出收敛后的终极判断、落地优先级与关键反例提醒（不要重复复读前面逐字发言）。`
+          : `\n\n[SOVEREIGN COUNCIL DEBATE TRANSCRIPT]\n${debate.transcriptForSynthesis}\n\nSynthesize the sharpest battle-tested verdict and prioritized action plan from the clashes above.`;
+      }
+    }
+
+    // Optional Frontier Track 2: Quantum Branching Futures Simulator (mode === 'futures')
+    let futuresContextBlock = '';
+    if (mode === 'futures' && !turnAbort.signal.aborted) {
+      emit({
+        type: 'step',
+        id: 'synthesize',
+        status: 'running',
+        detail: isZh ? '正在并行推演 3 条未来时间线…' : 'Simulating 3 parallel future branches…',
+      });
+      const branches = await runBranchingFutures({
+        prompt,
+        isZh,
+        signal: turnAbort.signal,
+      });
+      if (branches.length > 0) {
+        emit({ type: 'futures_branches', branches });
+        futuresContextBlock = isZh
+          ? `\n\n[量子分叉推演已呈现 3 条平行路径]\n${branches.map((b) => `- ${b.labelZh}（收益${b.upsideScore}/风险${b.riskScore}）：${b.headline}；拐点：${b.tippingPoint}`).join('\n')}\n请结合以上三条路径，以你「${societyTurn.citizen.nameZh}」的犀利视角给出最狠的战略取舍建议（3~5段精炼分析，不复读卡片字段）。`
+          : `\n\n[3 PARALLEL FUTURE BRANCHES RENDERED]\n${branches.map((b) => `- ${b.labelEn}: ${b.headline}`).join('\n')}\nProvide a razor-sharp strategic synthesis comparing the trade-offs.`;
+      }
+    }
+
     // Token-budgeted history compression (prevents overflow & preserves anchor context)
     const budgetedHistory = buildBudgetedHistory({
       history: rawHistory,
@@ -726,9 +813,9 @@ export async function handleAIHubStream(
         ? '\n\n【真人语音对话模式（最高优先级）】当前用户正在与你实时语音聊天，你的回复会直接用真人声线播报出来：\n1. 像面对面聊天的真诚人类朋友一样自然开口，有呼吸感、有温度，禁止任何"AI客服味/播音腔/书面套话"（严禁说"当然！以下是..."、"综上所述"、"作为AI"）。\n2. 绝对不要输出 Markdown 符号（#、**、- 列表、代码块、引用角标），用自然口语短句分段表达。\n3. 简明直达重点（通常 2~5 句自然口语即可，除非用户明确要求展开细讲）。\n4. 如果用户想使用站内任何功能（实时同传/开启耳机或双向模式、图书馆看书、语言学习中心、发消息/通话、搜网页、放音乐、切换深浅主题等），务必直接调用 `platform_control` 工具替用户执行，再自然告知已办好。'
         : '\n\n[LIVE HUMAN VOICE MODE] Your reply will be spoken aloud immediately. Speak like a warm, genuine human friend in natural conversation — zero Markdown symbols, zero bullet lists, zero robotic AI clichés, concise and natural. Whenever the user wants to use any EARTH ONE feature (Real-Time Interpreter, Library, Language Center, Messages/Calls, Music, Search/Browser, Appearance), invoke `platform_control` directly and confirm naturally.'
       : '\n\n[全站功能联动] 你已连通 EARTH ONE 全站所有核心功能：若用户要求打开或操作实时同声传译（含双向/耳机模式/离线模式）、独一图书馆、语言学习中心、通讯与通话、站内搜索/浏览器、音乐或深浅主题切换，请直接调用 `platform_control` 工具执行。';
-    const systemInstruction = `${baseSystemInstruction}${refineryPlan.injectedDnaBlock}${voiceHumanDirective}`;
+    const systemInstruction = `${baseSystemInstruction}${refineryPlan.injectedDnaBlock}${societyTurn.systemDirective}${voiceHumanDirective}`;
 
-    const fullUserTurn = `${prompt}${sourceContextBlock}${ragContextBlock}${attachmentBlock}`;
+    const fullUserTurn = `${prompt}${sourceContextBlock}${ragContextBlock}${attachmentBlock}${councilTranscriptBlock}${futuresContextBlock}`;
 
     const converter = createOneAiOutputConverter();
     let streamedOutput = '';

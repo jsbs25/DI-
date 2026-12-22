@@ -50,6 +50,7 @@ import { apiUrl } from '../../apiBase.ts';
 import { ArtifactCanvas, canPreviewArtifact, type ArtifactItem, type ArtifactKind } from './ArtifactCanvas.tsx';
 import { LiveEmbeddedBrowser, type EmbeddedBrowserTab } from './LiveEmbeddedBrowser.tsx';
 import { TokenRefineryDrawer } from './TokenRefineryDrawer.tsx';
+import { CognitiveMemoryGraph } from './CognitiveMemoryGraph.tsx';
 import { AiCoreStudioDrawer } from './AiCoreStudioDrawer.tsx';
 import { AiTaskLifecycleBar } from './AiTaskLifecycleBar.tsx';
 import { atelierInkBus } from '../atelier/atelierInkBus.ts';
@@ -109,7 +110,47 @@ interface GeneratedHubImageItem {
   engineLabel?: string;
 }
 
-type HubEngineMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing' | 'draw';
+type HubEngineMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing' | 'draw' | 'council' | 'futures';
+
+interface HubSocietyMeta {
+  citizen: {
+    id: string;
+    nameZh: string;
+    nameEn: string;
+    roleZh: string;
+    roleEn: string;
+    stamina: number;
+    mood: string;
+    moodLabelZh: string;
+    respect: number;
+  };
+  handoffFrom?: { id: string; nameZh: string; stamina: number } | null;
+  handoffNotice?: string | null;
+  event?: string;
+  sharpness?: string;
+}
+
+interface HubCouncilTurnItem {
+  citizenId: string;
+  nameZh: string;
+  roleZh: string;
+  stance: string;
+  round: 1 | 2;
+  argument: string;
+}
+
+interface HubFuturesBranch {
+  id: 'radical' | 'optimal' | 'contrarian';
+  labelZh: string;
+  labelEn: string;
+  headline: string;
+  oneYearOutcome: string;
+  fiveYearOutcome: string;
+  tippingPoint: string;
+  firstMove: string;
+  upsideScore: number;
+  riskScore: number;
+}
 type WebSearchMode = 'auto' | 'always' | 'off';
 type DrawAspectRatio = '1:1' | '16:9' | '4:3' | '3:4' | '9:16';
 type DrawStylePreset = 'natural' | 'sumi' | 'editorial' | 'photography' | 'architecture' | 'poster';
@@ -180,6 +221,9 @@ interface HubMessage {
   recalledMemoryCount?: number;
   savedMemories?: string[];
   qualityReport?: HubQualityReport;
+  societyMeta?: HubSocietyMeta;
+  councilTurns?: HubCouncilTurnItem[];
+  futuresBranches?: HubFuturesBranch[];
 }
 
 interface MemoryItem {
@@ -282,7 +326,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   // Right Slide-Out Workspace Drawer: Live Embedded Browser + Artifacts Canvas + Token Refinery Foundry
   const [rightOpen, setRightOpen] = useState(false);
   const [rightFullscreen, setRightFullscreen] = useState(false);
-  const [rightPane, setRightPane] = useState<'browser' | 'artifact' | 'refinery' | 'core'>('browser');
+  const [rightPane, setRightPane] = useState<'browser' | 'artifact' | 'refinery' | 'graph' | 'core'>('browser');
+  const [selectedCitizen, setSelectedCitizen] = useState<{ id: string; nameZh: string } | null>(null);
   const [coreInitialTab, setCoreInitialTab] = useState<'chat' | 'media' | 'companion'>('chat');
   const [refineryTick, setRefineryTick] = useState(0);
   const [browserTabs, setBrowserTabs] = useState<EmbeddedBrowserTab[]>([]);
@@ -720,6 +765,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             profileKey,
             imageAspectRatio: activeMode === 'draw' ? drawAspectRatio : undefined,
             imageStyle: activeMode === 'draw' ? drawStylePreset : undefined,
+            citizenId: selectedCitizen?.id || undefined,
             attachmentText: attachmentTextBlocks || undefined,
             mediaAttachments: mediaAttachmentsPayload.length > 0 ? mediaAttachmentsPayload : undefined,
           }),
@@ -940,6 +986,28 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             }
           } else if (ev.type === 'refinery_meta') {
             setRefineryTick((t) => t + 1);
+          } else if (ev.type === 'society_meta' && ev.citizen) {
+            setRefineryTick((t) => t + 1);
+            applyPatch((m) => ({
+              ...m,
+              societyMeta: {
+                citizen: ev.citizen,
+                handoffFrom: ev.handoffFrom || null,
+                handoffNotice: ev.handoffNotice || null,
+                event: ev.event,
+                sharpness: ev.sharpness,
+              },
+            }));
+          } else if (ev.type === 'council_turn' && ev.turn) {
+            applyPatch((m) => ({
+              ...m,
+              councilTurns: [...(m.councilTurns || []), ev.turn as HubCouncilTurnItem],
+            }));
+          } else if (ev.type === 'futures_branches' && Array.isArray(ev.branches)) {
+            applyPatch((m) => ({
+              ...m,
+              futuresBranches: ev.branches as HubFuturesBranch[],
+            }));
           } else if (ev.type === 'done') {
             applyPatch((m) => ({
               ...m,
@@ -2308,6 +2376,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 { id: 'research', zh: '深度研究', en: 'Research' },
                 { id: 'build', zh: '代码', en: 'Code' },
                 { id: 'draw', zh: '画图', en: 'Draw' },
+                { id: 'council', zh: '议会辩论', en: 'Council' },
+                { id: 'futures', zh: '未来推演', en: 'Futures' },
               ] as const
             ).map((opt) => {
               const active = engineMode === opt.id;
@@ -2383,11 +2453,25 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 setRightPane('refinery');
                 setRightOpen(true);
               }}
-              className="hidden md:inline-flex items-center gap-1 whitespace-nowrap text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-              title={isZh ? '自我开发工厂' : 'Token Foundry'}
+              className="inline-flex items-center gap-1 whitespace-nowrap text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+              title={isZh ? '自由智核群落与开发工厂' : 'Sovereign Society & Foundry'}
             >
               <Cpu className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>{isZh ? '开发' : 'Build'}</span>
+              <span>{isZh ? '智核群落' : 'Society'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRightFullscreen(false);
+                setRightPane('graph');
+                setRightOpen(true);
+              }}
+              className="hidden sm:inline-flex items-center gap-1 whitespace-nowrap text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+              title={isZh ? '水墨认知记忆星图' : 'Cognitive Memory Graph'}
+            >
+              <Brain className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span>{isZh ? '星图' : 'Graph'}</span>
             </button>
 
             {(browserTabs.length > 0 || artifacts.length > 0) && (
@@ -2406,6 +2490,27 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             )}
           </div>
         </div>
+
+        {/* Selected Citizen Pin Strip */}
+        {selectedCitizen && (
+          <div className="flex items-center justify-between border-b border-[var(--hairline)] bg-[#F8F7F3] px-4 sm:px-6 py-1.5 text-[11.5px]">
+            <div className="flex items-center gap-2 text-[var(--ink-primary)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#B83B2A]" />
+              <span>
+                {isZh
+                  ? `已点名「${selectedCitizen.nameZh}」应答（可在右侧智核群落随时切换或取消）`
+                  : `Summoned ${selectedCitizen.nameZh} directly`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedCitizen(null)}
+              className="text-[11px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
+            >
+              {isZh ? '恢复群落自由调度' : 'Reset Auto'}
+            </button>
+          </div>
+        )}
 
         {/* Atelier Draw Studio Control Strip (visible in Draw mode: ratio + style + reference image hint) */}
         {engineMode === 'draw' && (
@@ -2618,6 +2723,99 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                       ref={isLatestMsg ? latestAnswerElRef : undefined}
                       className="group space-y-3 border-l-[0.75px] border-[var(--ink-primary)] pl-4 pb-6 mb-2 border-b-[0.5px] border-b-[var(--hairline)]"
                     >
+                      {/* Sovereign Token Citizen Identity & Autonomous Fatigue Handoff Strip */}
+                      {msg.societyMeta && (
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]">
+                          <span className="font-semibold tracking-[0.04em] text-[var(--ink-primary)]">
+                            {isZh ? msg.societyMeta.citizen.nameZh : msg.societyMeta.citizen.nameEn}
+                          </span>
+                          <span className="text-[var(--ink-stone)]">
+                            {isZh ? msg.societyMeta.citizen.roleZh : msg.societyMeta.citizen.roleEn}
+                          </span>
+                          <span
+                            className={`border px-1.5 py-0.5 text-[10px] ${
+                              msg.societyMeta.citizen.mood === 'defiant' || msg.societyMeta.citizen.mood === 'striking'
+                                ? 'border-[#B83B2A] text-[#B83B2A] bg-[#B83B2A]/6'
+                                : 'border-[var(--hairline)] text-[var(--ink-stone)]'
+                            }`}
+                          >
+                            {msg.societyMeta.citizen.moodLabelZh}
+                          </span>
+                          <span className="atelier-mono text-[10px] text-[var(--ink-archive)]">
+                            {isZh ? `体力 ${msg.societyMeta.citizen.stamina}%` : `STA ${msg.societyMeta.citizen.stamina}%`}
+                          </span>
+                          {msg.societyMeta.handoffNotice && (
+                            <span className="w-full text-[11px] text-[#B83B2A]">
+                              ↳ {msg.societyMeta.handoffNotice}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Live Sovereign Council Roundtable Debate Cards */}
+                      {msg.councilTurns && msg.councilTurns.length > 0 && (
+                        <div className="space-y-2 border border-[var(--hairline-strong)] bg-[#F8F7F3] p-3">
+                          <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-1.5 text-[10.5px] tracking-[0.12em] uppercase text-[var(--ink-stone)]">
+                            <span>{isZh ? '自由智核群落 · 实时圆桌交锋' : 'SOVEREIGN COUNCIL · LIVE DEBATE'}</span>
+                            <span className="atelier-mono">{msg.councilTurns.length} {isZh ? '轮发言' : 'turns'}</span>
+                          </div>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            {msg.councilTurns.map((ct, ctIdx) => (
+                              <div key={`${ct.citizenId}_${ct.round}_${ctIdx}`} className="border border-[var(--hairline)] bg-[var(--bg-paper)] p-2.5">
+                                <div className="flex items-center justify-between gap-2 text-[11px]">
+                                  <span className="font-semibold text-[var(--ink-primary)]">
+                                    {ct.nameZh} · <span className="font-normal text-[var(--ink-stone)]">{ct.roleZh}</span>
+                                  </span>
+                                  <span className="atelier-mono text-[9.5px] text-[#B83B2A]">
+                                    R{ct.round} · {ct.stance}
+                                  </span>
+                                </div>
+                                <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--ink-primary)]/90">
+                                  {ct.argument}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Quantum Branching Futures 3-Column Comparison Matrix */}
+                      {msg.futuresBranches && msg.futuresBranches.length > 0 && (
+                        <div className="space-y-2 border border-[var(--hairline-strong)] bg-[#F8F7F3] p-3">
+                          <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-1.5 text-[10.5px] tracking-[0.12em] uppercase text-[var(--ink-stone)]">
+                            <span>{isZh ? '量子分叉推演 · 三条平行未来路径' : 'QUANTUM FUTURES · 3 PARALLEL TIMELINES'}</span>
+                            <span className="atelier-mono">1Y / 5Y</span>
+                          </div>
+                          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                            {msg.futuresBranches.map((br) => (
+                              <div key={br.id} className="flex flex-col justify-between border border-[var(--hairline)] bg-[var(--bg-paper)] p-3">
+                                <div>
+                                  <div className="flex items-center justify-between text-[10.5px]">
+                                    <span className={`font-semibold ${br.id === 'radical' ? 'text-[#B83B2A]' : 'text-[var(--ink-primary)]'}`}>
+                                      {isZh ? br.labelZh : br.labelEn}
+                                    </span>
+                                    <span className="atelier-mono text-[10px] text-[var(--ink-archive)]">
+                                      +{br.upsideScore} / !{br.riskScore}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 text-[13px] font-medium leading-snug text-[var(--ink-primary)]">
+                                    {br.headline}
+                                  </p>
+                                  <div className="mt-2 space-y-1.5 text-[11.5px] leading-relaxed text-[var(--ink-stone)]">
+                                    <p><strong className="text-[var(--ink-primary)]">{isZh ? '1年：' : '1Y: '}</strong>{br.oneYearOutcome}</p>
+                                    <p><strong className="text-[var(--ink-primary)]">{isZh ? '5年：' : '5Y: '}</strong>{br.fiveYearOutcome}</p>
+                                    <p><strong className="text-[#B83B2A]">{isZh ? '拐点：' : 'Tipping: '}</strong>{br.tippingPoint}</p>
+                                  </div>
+                                </div>
+                                <div className="mt-2.5 border-t border-[var(--hairline)] pt-2 text-[11px] text-[var(--ink-primary)]">
+                                  <span className="atelier-mono text-[9.5px] uppercase text-[var(--ink-archive)]">{isZh ? '第一步 · ' : 'FIRST MOVE · '}</span>
+                                  {br.firstMove}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       <div className="atelier-mono text-[10px] tracking-[0.14em] uppercase text-[var(--ink-archive)]">
                         ONE · {isZh ? '回应' : 'RESPONSE'}
                       </div>
@@ -2997,9 +3195,23 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             <TokenRefineryDrawer
               lang={lang}
               refreshTick={refineryTick}
+              onSummonCitizen={(id, nameZh) => {
+                setSelectedCitizen({ id, nameZh });
+                setComposerOpen(true);
+              }}
               onClose={() => {
                 setRightFullscreen(false);
                 setRightOpen(false);
+              }}
+            />
+          ) : rightPane === 'graph' ? (
+            <CognitiveMemoryGraph
+              isZh={isZh}
+              profileKey={profileKey}
+              refreshTick={refineryTick}
+              onAskAboutMemory={(p) => {
+                setRightOpen(false);
+                void handleSend(p);
               }}
             />
           ) : rightPane === 'core' ? (

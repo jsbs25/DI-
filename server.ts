@@ -6103,7 +6103,17 @@ app.get('/api/ai/generated-images/:fileName', (req, res) => {
   return res.sendFile(safePath);
 });
 
-mountTokenRefineryRoutes(app, { verifyMutationOrigin });
+mountTokenRefineryRoutes(app, {
+  verifyMutationOrigin,
+  resolveMemoryOwner: (req) => {
+    const authUser = getAuthUser(req);
+    return resolveAiMemoryOwnerId(
+      authUser?.id,
+      typeof req.query?.profileKey === 'string' ? req.query.profileKey : undefined,
+      extractMemoryToken(req),
+    );
+  },
+});
 mountSovereignCoreRoutes(app, { getAuthUser, verifyMutationOrigin });
 
 app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
