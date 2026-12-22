@@ -397,6 +397,7 @@ export interface JarvisToolExecutionContext {
   sendToClient: (payload: Record<string, unknown>) => void;
   onVisionFrame?: (base64Jpeg: string) => void;
   recentConversation?: Array<{ role: 'user' | 'assistant'; content: string }>;
+  memories?: Array<{ category?: string; summary: string }>;
   currentUtterance?: string;
   pageContextText?: string;
 }
@@ -772,7 +773,11 @@ export async function executeJarvisTool(
           role: item.role,
           content: String(item.content || '').replace(/(?:password|passwd|api[_ -]?key|secret|token)\s*[:=]\s*[^\s,;]+/gi, '[redacted]').slice(0, 1800),
         }));
+      const ownerMemories = (ctx.memories || []).slice(0, 8).map((item) =>
+        '[' + String(item.category || 'memory').slice(0, 32) + '] ' + String(item.summary || '').slice(0, 400),
+      );
       const contextText = [
+        ownerMemories.length ? 'OWNER MEMORY (use only when relevant to this task):\n' + ownerMemories.join('\n') : '',
         recentConversation.length
           ? 'RECENT CONVERSATION CONTEXT (preserve the user\'s earlier requirements):\n' +
             recentConversation.map((item) => item.role.toUpperCase() + ': ' + item.content).join('\n')
