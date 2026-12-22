@@ -62,9 +62,15 @@ export async function executeDesktopBridgeAction(
     onProgress?.(
       desktopAction === 'real_browser_book_import'
         ? `正在真实 Chrome 浏览器搜索并下载《${String(args.query || '')}》…`
-        : desktopAction === 'import_local_book'
-          ? '正在读取电脑下载目录中的电子书…'
-          : '正在指挥本机贾维斯桌面总控执行…',
+        : desktopAction === 'real_browser_search' || desktopAction === 'open_url'
+          ? `正在谷歌浏览器实时搜索「${String(args.query || args.url || '')}」…`
+          : desktopAction === 'system_diagnostics'
+            ? '正在深度检查您的电脑缓存与系统状态…'
+            : desktopAction === 'open_app'
+              ? `正在打开电脑应用「${String(args.appName || '')}」…`
+              : desktopAction === 'import_local_book'
+                ? '正在读取电脑下载目录中的电子书…'
+                : '正在指挥本机后台通道执行…',
     );
 
     const res = await fetch(`${DESKTOP_BASE}/api/action`, {

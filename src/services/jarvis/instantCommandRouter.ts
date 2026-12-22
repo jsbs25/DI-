@@ -70,7 +70,7 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
     .trim();
   if (cmd.length < 2) return null;
 
-  // 0a. Real Chrome Browser Book Search/Download + Local Book Import + Computer Control (via Local Desktop Bridge)
+  // 0a. Real Chrome Browser Book Search/Download + Local Book Import + Computer Control (via Silent Local Mac Bridge)
   if (/(?:导入刚下载|导入下载|导入本地|下载目录).*(?:书|pdf|epub|文件)/i.test(cmd)) {
     const q = cmd.replace(/.*(?:导入|上传)(?:刚下载的?|本地的?|下载目录的?)?/, '').replace(/(?:到?网站|图书馆|书架|的?书)/g, '').trim();
     return {
@@ -79,7 +79,7 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
       ackEn: 'Importing local book into Library',
     };
   }
-  if (/(?:真浏览器|浏览器里?|谷歌|chrome).*(?:搜|找|下载).*(?:书|电子书|pdf|epub|导入)/i.test(cmd)) {
+  if (/(?:真浏览器|谷歌浏览器|浏览器里?|谷歌|chrome).*(?:搜|找|下载).*(?:书|电子书|pdf|epub|导入)/i.test(cmd)) {
     const bookMatch = cmd.match(/[《「『]([^》」』]+)[》」』]/) || cmd.match(/(?:搜|找|下载)(?:一本|一下)?\s*([^\s，,。！？]{2,22})/);
     const query = bookMatch?.[1]?.replace(/(?:电子书|下载|导入.*|到网站.*|图书馆.*)$/g, '').trim() || cmd;
     return {
@@ -95,6 +95,50 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
       ackEn: `Downloading "${query}" in real Chrome`,
     };
   }
+  const chromeSearchMatch = cmd.match(
+    /(?:去|在|用|打开)?(?:谷歌浏览器|google\s*chrome|chrome|谷歌|真浏览器)(?:里面|里|中)?(?:帮我|给我)?(?:实时)?(?:搜索|查找|搜|查|找)(?:一下)?\s*(.+)$/i,
+  );
+  if (chromeSearchMatch && chromeSearchMatch[1]?.trim()) {
+    return {
+      actions: [
+        {
+          type: 'desktop_bridge',
+          desktopAction: 'real_browser_search',
+          args: { query: chromeSearchMatch[1].trim(), engine: 'google' },
+        },
+      ],
+      ackZh: `正在您的谷歌浏览器实时搜索「${chromeSearchMatch[1].trim()}」`,
+      ackEn: `Searching "${chromeSearchMatch[1].trim()}" in Chrome`,
+    };
+  }
+  if (/(?:缓存|垃圾文件|cache)/i.test(cmd) && /(?:检查|查|看|检测|统计|扫描|多少|情况|大小|清理)/i.test(cmd)) {
+    return {
+      actions: [{ type: 'desktop_bridge', desktopAction: 'system_diagnostics', args: { scope: 'cache' } }],
+      ackZh: '正在深度检查您电脑的缓存情况',
+      ackEn: 'Checking Mac cache status',
+    };
+  }
+  if (/(?:硬盘|磁盘|存储空间|磁盘空间|还剩多少空间)/i.test(cmd) && /(?:检查|查|看|多少|情况|剩)/i.test(cmd)) {
+    return {
+      actions: [{ type: 'desktop_bridge', desktopAction: 'system_diagnostics', args: { scope: 'disk' } }],
+      ackZh: '正在检查您电脑的硬盘存储空间',
+      ackEn: 'Checking Mac disk space',
+    };
+  }
+  if (/(?:内存|cpu|处理器|进程|卡不卡|负载)/i.test(cmd) && /(?:检查|查|看|占用|情况|多少)/i.test(cmd)) {
+    return {
+      actions: [{ type: 'desktop_bridge', desktopAction: 'system_diagnostics', args: { scope: 'memory' } }],
+      ackZh: '正在检查您电脑的内存与 CPU 占用',
+      ackEn: 'Checking Mac RAM and CPU',
+    };
+  }
+  if (/(?:电池|电量|还有多少电)/i.test(cmd) && /(?:检查|查|看|多少|情况|剩)/i.test(cmd)) {
+    return {
+      actions: [{ type: 'desktop_bridge', desktopAction: 'system_diagnostics', args: { scope: 'battery' } }],
+      ackZh: '正在检查电脑电量',
+      ackEn: 'Checking battery',
+    };
+  }
   const volMatch = cmd.match(/(?:电脑)?音量.*?(?:调到|设为|调成|设成|到)\s*(\d{1,3})/);
   if (volMatch) {
     return {
@@ -103,11 +147,13 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
       ackEn: `Setting volume to ${volMatch[1]}%`,
     };
   }
-  const macAppMatch = cmd.match(/^(?:帮我|给我|在电脑上)?(?:打开|启动)\s*(微信|备忘录|访达|终端|音乐|日历|系统设置|邮件|计算器|钉钉|飞书|微信读书|safari|chrome|谷歌浏览器|vscode|cursor|word|excel|ppt|wps|spotify|telegram|whatsapp|finder|notes|terminal)[。！？\s]*$/i);
+  const macAppMatch = cmd.match(
+    /(?:帮我|给我|在电脑上|请)?(?:打开|启动)(?:一下|那个|我的)?\s*(照片|相册|图库|photos|预览|preview|微信|wechat|备忘录|notes|访达|finder|终端|terminal|音乐|music|日历|calendar|提醒事项|reminders|系统设置|设置|邮件|mail|信息|短信|facetime|地图|天气|时钟|计算器|图书|播客|语音备忘录|快捷指令|活动监视器|磁盘工具|应用商店|app\s*store|钉钉|飞书|腾讯会议|微信读书|剪映|网易云音乐|qq音乐|qq|safari|谷歌浏览器|chrome|google\s*chrome|vscode|cursor|xcode|docker|notion|obsidian|slack|discord|word|excel|ppt|wps|pages|numbers|keynote|spotify|telegram|whatsapp)(?:软件|应用|app|程序)?[。！？\s]*$/i,
+  );
   if (macAppMatch) {
     return {
       actions: [{ type: 'desktop_bridge', desktopAction: 'open_app', args: { appName: macAppMatch[1] } }],
-      ackZh: `正在为您在电脑上打开 ${macAppMatch[1]}`,
+      ackZh: `正在为您打开电脑上的「${macAppMatch[1]}」`,
       ackEn: `Opening ${macAppMatch[1]}`,
     };
   }

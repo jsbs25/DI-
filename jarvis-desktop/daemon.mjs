@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
- * J.A.R.V.I.S. (贾维斯) — Standalone Sovereign Desktop & Real-Browser Control Daemon
+ * J.A.R.V.I.S. (贾维斯) — Full Mac Sovereign Control & Real Google Chrome Bridge Daemon
  *
- * Binds strictly to 127.0.0.1:18791 so the user's standalone Jarvis Desktop Window
- * AND the EARTH ONE website (https://www.xn--dqry4os3s3gb.com) can seamlessly command:
- *   1. Real Google Chrome browser automation (Playwright / CDP) — search books, download PDF/EPUB/TXT
- *   2. Direct local-file -> EARTH ONE Digital Library import
- *   3. Native OS / macOS computer control (launch apps, open URLs, volume/media, Spotlight file search,
- *      Finder reveal, clipboard, screen capture)
+ * Runs silently on 127.0.0.1:18791 so the J.A.R.V.I.S. INSIDE https://www.xn--dqry4os3s3gb.com
+ * can directly control the entire Mac:
+ *   1. Real Google Chrome live search, navigation, tab inspection, book download & auto-import
+ *   2. Launch ANY macOS application (Photos/照片, WeChat/微信, Safari, Chrome, Notes, Finder, etc.)
+ *   3. Deep real-time computer diagnostics: Cache audit (~/Library/Caches breakdown, Trash, Logs),
+ *      Disk space, RAM pressure, CPU & top processes, Battery, Network/IP
+ *   4. Native system control: Volume, Mute, Dark Mode, Brightness, Media, Clipboard, Finder, Screenshots
+ *   5. Full local Spotlight file search & direct file opening
  */
 
 import http from 'node:http';
@@ -43,45 +45,105 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 const MAC_APP_ALIASES = {
-  微信: 'WeChat',
-  wechat: 'WeChat',
-  浏览器: 'Google Chrome',
-  谷歌浏览器: 'Google Chrome',
-  chrome: 'Google Chrome',
-  safari: 'Safari',
+  // Apple built-in apps (Chinese & English)
+  照片: 'Photos',
+  相册: 'Photos',
+  图库: 'Photos',
+  photos: 'Photos',
+  预览: 'Preview',
+  preview: 'Preview',
+  访达: 'Finder',
+  文件: 'Finder',
+  文件管理器: 'Finder',
+  finder: 'Finder',
   备忘录: 'Notes',
   笔记: 'Notes',
   notes: 'Notes',
-  访达: 'Finder',
-  文件管理器: 'Finder',
-  finder: 'Finder',
-  终端: 'Terminal',
-  terminal: 'Terminal',
-  音乐: 'Music',
-  applemusic: 'Music',
   日历: 'Calendar',
   calendar: 'Calendar',
-  系统设置: 'System Settings',
-  设置: 'System Settings',
+  提醒事项: 'Reminders',
+  提醒: 'Reminders',
+  reminders: 'Reminders',
   邮件: 'Mail',
+  邮箱: 'Mail',
   mail: 'Mail',
+  信息: 'Messages',
+  短信: 'Messages',
+  imessage: 'Messages',
+  messages: 'Messages',
+  facetime: 'FaceTime',
+  地图: 'Maps',
+  maps: 'Maps',
+  天气: 'Weather',
+  weather: 'Weather',
+  时钟: 'Clock',
+  clock: 'Clock',
   计算器: 'Calculator',
   calculator: 'Calculator',
-  钉钉: 'DingTalk',
-  飞书: 'Feishu',
+  音乐: 'Music',
+  applemusic: 'Music',
+  music: 'Music',
+  播客: 'Podcasts',
+  podcasts: 'Podcasts',
+  图书: 'Books',
+  books: 'Books',
+  语音备忘录: 'Voice Memos',
+  快捷指令: 'Shortcuts',
+  shortcuts: 'Shortcuts',
+  系统设置: 'System Settings',
+  设置: 'System Settings',
+  偏好设置: 'System Settings',
+  settings: 'System Settings',
+  活动监视器: 'Activity Monitor',
+  任务管理器: 'Activity Monitor',
+  'activity monitor': 'Activity Monitor',
+  磁盘工具: 'Disk Utility',
+  终端: 'Terminal',
+  命令行: 'Terminal',
+  terminal: 'Terminal',
+  应用商店: 'App Store',
+  appstore: 'App Store',
+  'app store': 'App Store',
+  safari: 'Safari',
+  浏览器: 'Google Chrome',
+  谷歌: 'Google Chrome',
+  谷歌浏览器: 'Google Chrome',
+  chrome: 'Google Chrome',
+  'google chrome': 'Google Chrome',
+  // Popular third-party apps
+  微信: 'WeChat',
+  wechat: 'WeChat',
   qq: 'QQ',
+  钉钉: 'DingTalk',
+  dingtalk: 'DingTalk',
+  飞书: 'Feishu',
+  feishu: 'Feishu',
+  腾讯会议: 'TencentMeeting',
+  zoom: 'zoom.us',
   微信读书: 'WeRead',
+  剪映: 'JianyingPro',
+  网易云音乐: 'NeteaseMusic',
+  qq音乐: 'QQMusic',
+  spotify: 'Spotify',
+  telegram: 'Telegram',
+  whatsapp: 'WhatsApp',
+  discord: 'Discord',
+  slack: 'Slack',
+  notion: 'Notion',
+  obsidian: 'Obsidian',
   vscode: 'Visual Studio Code',
+  'vs code': 'Visual Studio Code',
   cursor: 'Cursor',
+  xcode: 'Xcode',
+  docker: 'Docker',
   word: 'Microsoft Word',
   excel: 'Microsoft Excel',
   ppt: 'Microsoft PowerPoint',
   powerpoint: 'Microsoft PowerPoint',
   wps: 'wpsoffice',
-  网易云音乐: 'NeteaseMusic',
-  spotify: 'Spotify',
-  telegram: 'Telegram',
-  whatsapp: 'WhatsApp',
+  pages: 'Pages',
+  numbers: 'Numbers',
+  keynote: 'Keynote',
 };
 
 const CAPTCHA_HTML_RE =
@@ -110,7 +172,6 @@ async function loadPlaywright() {
 async function getRealChromeContext() {
   if (browserContext) {
     try {
-      // Verify still alive
       browserContext.pages();
       return browserContext;
     } catch {
@@ -120,9 +181,9 @@ async function getRealChromeContext() {
   const pw = await loadPlaywright();
   if (!pw?.chromium) return null;
 
-  // 1. Try attaching to user's already-running Chrome with CDP port 9222 if present
+  // 1. Attach to already-running Chrome with remote debugging port 9222 if available
   try {
-    const cdpRes = await fetch('http://127.0.0.1:9222/json/version', { signal: AbortSignal.timeout(700) });
+    const cdpRes = await fetch('http://127.0.0.1:9222/json/version', { signal: AbortSignal.timeout(600) });
     if (cdpRes.ok) {
       const cdpBrowser = await pw.chromium.connectOverCDP('http://127.0.0.1:9222');
       const existingCtx = cdpBrowser.contexts()[0];
@@ -131,11 +192,9 @@ async function getRealChromeContext() {
         return browserContext;
       }
     }
-  } catch {
-    // No remote-debugging Chrome running — launch real visible persistent Google Chrome below
-  }
+  } catch {}
 
-  // 2. Launch REAL visible Google Chrome with persistent user profile so logins, history & downloads persist!
+  // 2. Launch REAL visible Google Chrome with persistent profile
   const chromeExe =
     process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
       ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -179,19 +238,45 @@ function detectBookLang(text) {
   return 'en';
 }
 
-// ---------- Action 1: Native OS / Computer Control ----------
+function formatBytesHuman(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
+// ---------- Action 1: Native OS App Launcher & File Opener ----------
 async function handleOpenApp(args) {
-  const rawName = String(args.appName || args.name || args.query || '').trim();
+  const rawName = String(args.appName || args.name || args.query || '')
+    .replace(/^(?:那个|一下|我的|苹果|电脑里的?)?/g, '')
+    .replace(/[。！？\s]+$/g, '')
+    .trim();
   if (!rawName) return { ok: false, error: '请告诉我需要打开哪个应用。' };
   const mapped = MAC_APP_ALIASES[rawName.toLowerCase()] || MAC_APP_ALIASES[rawName] || rawName;
+
   if (process.platform === 'darwin') {
     try {
       await execFileAsync('open', ['-a', mapped], { timeout: 6000 });
-      return { ok: true, appName: mapped, summary: `已在电脑上打开 ${mapped}` };
+      return { ok: true, appName: mapped, summary: `已在您的 Mac 上打开「${rawName}」（${mapped}）` };
     } catch {
-      // Fallback: Spotlight search for .app bundle matching name
+      // Search /Applications, /System/Applications, ~/Applications directly
+      const appDirs = ['/Applications', '/System/Applications', '/System/Applications/Utilities', path.join(HOME_DIR, 'Applications')];
+      const lower = rawName.toLowerCase();
+      for (const dir of appDirs) {
+        if (!fs.existsSync(dir)) continue;
+        try {
+          const hit = fs.readdirSync(dir).find((f) => f.endsWith('.app') && f.toLowerCase().includes(lower));
+          if (hit) {
+            await execFileAsync('open', [path.join(dir, hit)], { timeout: 6000 });
+            const nice = hit.replace(/\.app$/i, '');
+            return { ok: true, appName: nice, summary: `已在您的 Mac 上打开 ${nice}` };
+          }
+        } catch {}
+      }
+      // Spotlight fallback
       try {
-        const { stdout } = await execFileAsync('mdfind', [`kMDItemKind == "Application" && kMDItemFSName == "*${rawName}*"c`], {
+        const { stdout } = await execFileAsync('mdfind', [`kMDItemKind == "Application" && kMDItemFSName == "*${rawName.replace(/"/g, '')}*"c`], {
           timeout: 4000,
         });
         const firstApp = stdout
@@ -200,36 +285,329 @@ async function handleOpenApp(args) {
           .find((s) => s.endsWith('.app'));
         if (firstApp) {
           await execFileAsync('open', [firstApp], { timeout: 6000 });
-          return { ok: true, appName: path.basename(firstApp, '.app'), summary: `已在电脑上打开 ${path.basename(firstApp, '.app')}` };
+          const nice = path.basename(firstApp, '.app');
+          return { ok: true, appName: nice, summary: `已在您的 Mac 上打开 ${nice}` };
         }
       } catch {}
-      return { ok: false, error: `电脑上未找到应用「${rawName}」。` };
+      return { ok: false, error: `在您电脑上没找到名为「${rawName}」的应用。` };
     }
   }
-  return { ok: false, error: '当前仅支持 macOS 原生应用唤醒。' };
+  return { ok: false, error: '当前仅支持 macOS 应用启动。' };
 }
 
-async function handleOpenUrl(args) {
-  const raw = String(args.url || args.query || '').trim();
-  if (!raw) return { ok: false, error: '缺少网址或搜索词。' };
-  const url = /^https?:\/\//i.test(raw) ? raw : `https://www.google.com/search?q=${encodeURIComponent(raw)}`;
+async function handleOpenFile(args) {
+  const explicitPath = String(args.path || '').trim();
+  const query = String(args.query || '').trim();
+  if (explicitPath && fs.existsSync(explicitPath)) {
+    await execFileAsync('open', [explicitPath], { timeout: 6000 });
+    return { ok: true, path: explicitPath, summary: `已在电脑上打开文件：${path.basename(explicitPath)}` };
+  }
+  if (!query) return { ok: false, error: '请告诉我需要打开哪个文件。' };
+  const found = await handleFindFiles({ query });
+  if (found.ok && Array.isArray(found.files) && found.files.length > 0) {
+    const target = found.files[0].path;
+    await execFileAsync('open', [target], { timeout: 6000 });
+    return { ok: true, path: target, summary: `已为您找到并打开：${path.basename(target)}` };
+  }
+  return { ok: false, error: `电脑里没找到与「${query}」匹配的文件。` };
+}
+
+// ---------- Action 2: Real Google Chrome Live Search & Navigation ----------
+async function handleRealBrowserSearch(args) {
+  const rawUrl = String(args.url || '').trim();
+  const query = String(args.query || '').trim();
+  const engine = String(args.engine || 'google').toLowerCase();
+
+  let targetUrl = rawUrl;
+  if (!targetUrl) {
+    if (!query) return { ok: false, error: '请告诉我需要在谷歌浏览器搜索什么内容。' };
+    if (/^https?:\/\//i.test(query)) {
+      targetUrl = query;
+    } else if (/^(?:www\.)?[a-z0-9-]+\.[a-z]{2,}(?:\/.*)?$/i.test(query)) {
+      targetUrl = `https://${query}`;
+    } else if (engine === 'baidu') {
+      targetUrl = `https://www.baidu.com/s?wd=${encodeURIComponent(query)}`;
+    } else if (engine === 'bing') {
+      targetUrl = `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
+    } else if (engine === 'youtube') {
+      targetUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+    } else if (engine === 'bilibili') {
+      targetUrl = `https://search.bilibili.com/all?keyword=${encodeURIComponent(query)}`;
+    } else {
+      targetUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+    }
+  }
+
+  // Open directly in user's ACTUAL everyday Google Chrome browser window (immediate, uses their real logins & tabs!)
+  if (process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app')) {
+    try {
+      await execFileAsync('open', ['-a', 'Google Chrome', targetUrl], { timeout: 6000 });
+      // Bring Chrome cleanly to front
+      await execFileAsync('osascript', ['-e', 'tell application "Google Chrome" to activate'], { timeout: 3000 }).catch(() => {});
+      return {
+        ok: true,
+        url: targetUrl,
+        query: query || targetUrl,
+        summary: query
+          ? `已在您的谷歌浏览器实时打开并搜索「${query}」`
+          : `已在您的谷歌浏览器打开 ${targetUrl}`,
+      };
+    } catch {}
+  }
+
+  // Fallback: Playwright Chrome context or default system browser
   try {
     const ctx = await getRealChromeContext();
     if (ctx) {
       const page = await ctx.newPage();
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch(() => {});
+      await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => {});
       await page.bringToFront().catch(() => {});
-      const title = await page.title().catch(() => url);
-      return { ok: true, url, title, summary: `已在真实 Chrome 浏览器打开：${title || url}` };
+      const title = await page.title().catch(() => targetUrl);
+      return {
+        ok: true,
+        url: targetUrl,
+        title,
+        summary: query ? `已在谷歌浏览器搜索「${query}」` : `已在谷歌浏览器打开 ${title}`,
+      };
     }
   } catch {}
+
   if (process.platform === 'darwin') {
-    await execFileAsync('open', [url], { timeout: 5000 });
-    return { ok: true, url, summary: `已在系统浏览器打开：${url}` };
+    await execFileAsync('open', [targetUrl], { timeout: 5000 });
+    return { ok: true, url: targetUrl, summary: `已在浏览器打开：${targetUrl}` };
   }
-  return { ok: false, error: '无法打开浏览器。' };
+  return { ok: false, error: '无法启动浏览器。' };
 }
 
+// ---------- Action 3: Deep Real-Time Mac Computer Diagnostics (Cache / Disk / RAM / CPU / Battery / Network) ----------
+async function measureDirKb(dirPath) {
+  if (!fs.existsSync(dirPath)) return 0;
+  let out = '';
+  try {
+    const res = await execFileAsync('du', ['-sk', dirPath], { timeout: 12_000, maxBuffer: 4 * 1024 * 1024 });
+    out = res.stdout || '';
+  } catch (err) {
+    // On macOS, du exits 1 when hitting a single TCC-protected Apple folder (e.g. Safari cache),
+    // while still writing the accurate total for all accessible directories to stdout!
+    out = String(err?.stdout || '');
+  }
+  const lastLine = out.trim().split('\n').pop() || '';
+  const kb = Number(lastLine.trim().split(/\s+/)[0]);
+  return Number.isFinite(kb) ? kb : 0;
+}
+
+async function listTopSubdirSizes(parentDir, limit = 6) {
+  if (!fs.existsSync(parentDir)) return [];
+  let children = [];
+  try {
+    children = fs
+      .readdirSync(parentDir)
+      .filter((n) => !n.startsWith('.'))
+      .map((n) => path.join(parentDir, n));
+  } catch {
+    return [];
+  }
+  if (children.length === 0) return [];
+  let out = '';
+  try {
+    const res = await execFileAsync('du', ['-sk', ...children.slice(0, 80)], {
+      timeout: 12_000,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    out = res.stdout || '';
+  } catch (err) {
+    out = String(err?.stdout || '');
+  }
+  return out
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const idx = line.search(/\s+/);
+      if (idx <= 0) return null;
+      const kb = Number(line.slice(0, idx));
+      const p = line.slice(idx).trim();
+      return { name: path.basename(p), bytes: (Number.isFinite(kb) ? kb : 0) * 1024 };
+    })
+    .filter((x) => x && x.bytes > 1024 * 1024)
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, limit);
+}
+
+async function getDiskStats() {
+  try {
+    const { stdout } = await execFileAsync('df', ['-k', '/'], { timeout: 4000 });
+    const lines = stdout.trim().split('\n');
+    const parts = (lines[1] || '').trim().split(/\s+/);
+    const totalBytes = Number(parts[1] || 0) * 1024;
+    const usedBytes = Number(parts[2] || 0) * 1024;
+    const availBytes = Number(parts[3] || 0) * 1024;
+    const capacityPct = parts[4] || '';
+    return {
+      total: formatBytesHuman(totalBytes),
+      used: formatBytesHuman(usedBytes),
+      available: formatBytesHuman(availBytes),
+      capacityPct,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function getMemoryAndCpuStats() {
+  const totalRamBytes = os.totalmem();
+  const load1 = os.loadavg()[0]?.toFixed(2) || '0';
+  const cpus = os.cpus().length;
+  let usedRamStr = formatBytesHuman(totalRamBytes - os.freemem());
+  let topProcs = [];
+  if (process.platform === 'darwin') {
+    try {
+      const { stdout: vmOut } = await execFileAsync('vm_stat', [], { timeout: 4000 });
+      const pageSizeMatch = vmOut.match(/page size of (\d+) bytes/);
+      const pageSize = pageSizeMatch ? Number(pageSizeMatch[1]) : 16384;
+      const getPages = (label) => {
+        const m = vmOut.match(new RegExp(`${label}:\\s+(\\d+)\\.`));
+        return m ? Number(m[1]) : 0;
+      };
+      const active = getPages('Pages active');
+      const wired = getPages('Pages wired down');
+      const compressed = getPages('Pages occupied by compressor');
+      usedRamStr = formatBytesHuman((active + wired + compressed) * pageSize);
+    } catch {}
+    try {
+      const { stdout: psOut } = await execFileAsync('ps', ['-Ao', '%cpu,%mem,comm', '-m'], { timeout: 4000 });
+      topProcs = psOut
+        .split('\n')
+        .slice(1, 7)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((l) => {
+          const m = l.match(/^([\d.]+)\s+([\d.]+)\s+(.+)$/);
+          if (!m) return null;
+          return { cpu: `${m[1]}%`, mem: `${m[2]}%`, name: path.basename(m[3].trim()) };
+        })
+        .filter(Boolean);
+    } catch {}
+  }
+  return {
+    totalRam: formatBytesHuman(totalRamBytes),
+    usedRam: usedRamStr,
+    cpuCores: cpus,
+    load1,
+    topProcs,
+  };
+}
+
+async function getBatteryStats() {
+  if (process.platform !== 'darwin') return null;
+  try {
+    const { stdout } = await execFileAsync('pmset', ['-g', 'batt'], { timeout: 3000 });
+    const pctMatch = stdout.match(/(\d+)%/);
+    const stateMatch = stdout.match(/;\s*([^;]+);/);
+    return {
+      percent: pctMatch ? Number(pctMatch[1]) : null,
+      state: stateMatch ? stateMatch[1].trim() : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function handleSystemDiagnostics(args) {
+  const scope = String(args.scope || args.command || 'cache').toLowerCase();
+
+  if (scope === 'cache' || scope === 'caches' || scope === 'all') {
+    const userCachesDir = path.join(HOME_DIR, 'Library', 'Caches');
+    const logsDir = path.join(HOME_DIR, 'Library', 'Logs');
+    const trashDir = path.join(HOME_DIR, '.Trash');
+    const chromeCacheDir = path.join(userCachesDir, 'Google', 'Chrome');
+
+    const [userCacheKb, logsKb, trashKb, chromeCacheKb, topCaches, disk, mem] = await Promise.all([
+      measureDirKb(userCachesDir),
+      measureDirKb(logsDir),
+      measureDirKb(trashDir),
+      measureDirKb(chromeCacheDir),
+      listTopSubdirSizes(userCachesDir, 5),
+      getDiskStats(),
+      scope === 'all' ? getMemoryAndCpuStats() : Promise.resolve(null),
+    ]);
+
+    const userCacheBytes = userCacheKb * 1024;
+    const logsBytes = logsKb * 1024;
+    const trashBytes = trashKb * 1024;
+    const totalCacheBytes = userCacheBytes + logsBytes + trashBytes;
+    const topListZh = topCaches.map((c) => `${c.name} ${formatBytesHuman(c.bytes)}`).join('、');
+
+    const summary =
+      `电脑缓存检查完成：用户总缓存约 ${formatBytesHuman(totalCacheBytes)}（其中 ~/Library/Caches 占 ${formatBytesHuman(userCacheBytes)}` +
+      (chromeCacheKb > 1024 ? `，Chrome 浏览器缓存 ${formatBytesHuman(chromeCacheKb * 1024)}` : '') +
+      `，系统日志 ${formatBytesHuman(logsBytes)}，废纸篓 ${formatBytesHuman(trashBytes)}）。` +
+      (topListZh ? `占用最大的缓存项：${topListZh}。` : '') +
+      (disk ? `当前系统盘剩余可用空间 ${disk.available}（已用 ${disk.capacityPct}）。` : '') +
+      (mem ? `内存已用 ${mem.usedRam} / ${mem.totalRam}。` : '');
+
+    return {
+      ok: true,
+      scope,
+      totalCache: formatBytesHuman(totalCacheBytes),
+      userCaches: formatBytesHuman(userCacheBytes),
+      chromeCache: formatBytesHuman(chromeCacheKb * 1024),
+      logs: formatBytesHuman(logsBytes),
+      trash: formatBytesHuman(trashBytes),
+      topCaches: topCaches.map((c) => ({ name: c.name, size: formatBytesHuman(c.bytes) })),
+      disk,
+      memory: mem,
+      summary,
+    };
+  }
+
+  if (scope === 'disk' || scope === 'storage') {
+    const disk = await getDiskStats();
+    const dlKb = await measureDirKb(DOWNLOADS_DIR);
+    return {
+      ok: true,
+      disk,
+      downloadsSize: formatBytesHuman(dlKb * 1024),
+      summary: disk
+        ? `当前系统硬盘总容量 ${disk.total}，已用 ${disk.used}（${disk.capacityPct}），剩余可用 ${disk.available}；下载文件夹约占 ${formatBytesHuman(dlKb * 1024)}。`
+        : '暂时无法读取磁盘空间。',
+    };
+  }
+
+  if (scope === 'memory' || scope === 'cpu' || scope === 'processes') {
+    const mem = await getMemoryAndCpuStats();
+    const topStr = mem.topProcs
+      .slice(0, 4)
+      .map((p) => `${p.name}(内存${p.mem}/CPU${p.cpu})`)
+      .join('、');
+    return {
+      ok: true,
+      ...mem,
+      summary: `当前电脑内存已用 ${mem.usedRam} / ${mem.totalRam}，${mem.cpuCores} 核 CPU 负载 ${mem.load1}。当前最占资源的进程：${topStr || '暂无异常'}。`,
+    };
+  }
+
+  if (scope === 'battery') {
+    const batt = await getBatteryStats();
+    return {
+      ok: true,
+      battery: batt,
+      summary: batt?.percent != null ? `当前电脑电量 ${batt.percent}%（${batt.state || '正常'}）。` : '当前设备未检测到电池信息（可能是台式 Mac）。',
+    };
+  }
+
+  // Fallback: comprehensive health snapshot
+  const [disk, mem, batt] = await Promise.all([getDiskStats(), getMemoryAndCpuStats(), getBatteryStats()]);
+  return {
+    ok: true,
+    disk,
+    memory: mem,
+    battery: batt,
+    summary: `电脑状态正常：内存已用 ${mem.usedRam}/${mem.totalRam}，硬盘剩余 ${disk?.available || '未知'}，CPU 负载 ${mem.load1}${batt?.percent != null ? `，电量 ${batt.percent}%` : ''}。`,
+  };
+}
+
+// ---------- Action 4: Native macOS System Control ----------
 async function handleSystemControl(args) {
   const cmd = String(args.command || args.actionName || '').trim().toLowerCase();
   const val = args.value;
@@ -257,9 +635,24 @@ async function handleSystemControl(args) {
     await execFileAsync('osascript', ['-e', 'set volume output muted false']);
     return { ok: true, summary: '电脑已取消静音' };
   }
+  if (cmd === 'toggle_dark_mode') {
+    await execFileAsync('osascript', [
+      '-e',
+      'tell application "System Events" to tell appearance preferences to set dark mode to not dark mode',
+    ]);
+    return { ok: true, summary: '已切换 Mac 深浅色外观模式' };
+  }
+  if (cmd === 'sleep_display') {
+    await execFileAsync('pmset', ['displaysleepnow']);
+    return { ok: true, summary: '已熄屏锁屏' };
+  }
   if (cmd === 'reveal_downloads') {
-    await execFileAsync('open', [BOOKS_DOWNLOAD_DIR]);
-    return { ok: true, path: BOOKS_DOWNLOAD_DIR, summary: '已在访达中打开贾维斯书籍下载目录' };
+    await execFileAsync('open', [DOWNLOADS_DIR]);
+    return { ok: true, path: DOWNLOADS_DIR, summary: '已在访达中打开下载文件夹' };
+  }
+  if (cmd === 'reveal_desktop') {
+    await execFileAsync('open', [path.join(HOME_DIR, 'Desktop')]);
+    return { ok: true, summary: '已在访达中打开桌面文件夹' };
   }
   if (cmd === 'notify') {
     const msg = String(val || args.message || '贾维斯随时待命').replace(/"/g, '\\"');
@@ -268,7 +661,7 @@ async function handleSystemControl(args) {
   }
   if (cmd === 'clipboard_read') {
     const { stdout } = await execFileAsync('pbpaste');
-    return { ok: true, text: stdout.slice(0, 4000), summary: '已读取剪贴板内容' };
+    return { ok: true, text: stdout.slice(0, 4000), summary: `已读取剪贴板内容：${stdout.trim().slice(0, 120) || '（为空）'}` };
   }
   if (cmd === 'clipboard_write') {
     const text = String(val || args.text || '');
@@ -294,7 +687,7 @@ async function handleSystemControl(args) {
   return { ok: false, error: `暂不支持的系统指令：${cmd}` };
 }
 
-// ---------- Action 2: Local Files & Downloads Discovery + Book Reader ----------
+// ---------- Action 5: Local Files & Downloads Discovery + Book Reader ----------
 function listLocalBookFiles(limit = 20) {
   const dirs = [BOOKS_DOWNLOAD_DIR, DOWNLOADS_DIR, path.join(HOME_DIR, 'Desktop'), path.join(HOME_DIR, 'Documents')];
   const found = [];
@@ -354,7 +747,17 @@ async function handleFindFiles(args) {
           filename: path.basename(p),
           mimeType: guessMimeFromFilename(p),
         }));
-      return { ok: true, files, summary: `在电脑上找到 ${files.length} 个与「${query}」相关的文件` };
+      return {
+        ok: true,
+        files,
+        summary:
+          files.length > 0
+            ? `在电脑上找到 ${files.length} 个与「${query}」相关的文件，前几个是：${files
+                .slice(0, 3)
+                .map((f) => f.filename)
+                .join('、')}`
+            : `电脑里没找到名称包含「${query}」的文件`,
+      };
     } catch {}
   }
   const books = listLocalBookFiles(30).filter((b) => b.filename.toLowerCase().includes(query.toLowerCase()));
@@ -393,13 +796,11 @@ async function handleImportLocalBook(args) {
   if (books.length === 0) {
     return { ok: false, error: '电脑下载目录里还没有 PDF / EPUB / TXT 书籍文件。' };
   }
-  const picked = query
-    ? books.find((b) => b.filename.toLowerCase().includes(query)) || books[0]
-    : books[0];
+  const picked = query ? books.find((b) => b.filename.toLowerCase().includes(query)) || books[0] : books[0];
   return readLocalBookPayload(picked.path, args.title || picked.title, args.author);
 }
 
-// ---------- Action 3: Real Chrome Browser Search -> Download Book -> Import to EARTH ONE ----------
+// ---------- Action 6: Real Chrome Book Search -> Download -> Auto-Import to EARTH ONE ----------
 async function downloadDirectFileToDisk(url, titleHint, extHint = '.epub') {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 25_000);
@@ -416,7 +817,6 @@ async function downloadDirectFileToDisk(url, titleHint, extHint = '.epub') {
     const ct = String(res.headers.get('content-type') || '').toLowerCase();
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length < 1024) return null;
-    // Reject HTML pages masquerading as downloads
     if (ct.includes('text/html') && !extHint.endsWith('.html')) return null;
     let ext = extHint;
     if (ct.includes('pdf') || buf.subarray(0, 4).toString('ascii') === '%PDF') ext = '.pdf';
@@ -434,7 +834,6 @@ async function downloadDirectFileToDisk(url, titleHint, extHint = '.epub') {
 }
 
 async function searchOpenBookDownloadCandidate(query) {
-  // 1. Gutendex (Project Gutenberg official open catalog — direct EPUB & TXT)
   try {
     const res = await fetch(`https://gutendex.com/books/?search=${encodeURIComponent(query)}`, {
       signal: AbortSignal.timeout(7000),
@@ -460,7 +859,6 @@ async function searchOpenBookDownloadCandidate(query) {
     }
   } catch {}
 
-  // 2. Internet Archive public-domain PDF/EPUB search
   try {
     const iaUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(
       `(${query}) AND mediatype:texts`,
@@ -501,50 +899,40 @@ async function handleRealBrowserBookImport(args) {
   const query = String(args.query || '').trim().replace(/[《》「」『』]/g, '');
   if (!query) return { ok: false, error: '请告诉我您想在浏览器搜索下载哪本书。' };
 
-  // Step 1: Open REAL visible Google Chrome browser to search for the book so the user sees it live!
-  let chromePage = null;
-  try {
-    const ctx = await getRealChromeContext();
-    if (ctx) {
-      chromePage = await ctx.newPage();
-      const searchUrl = `https://www.bing.com/search?q=${encodeURIComponent(`${query} filetype:pdf OR epub 电子书 下载`)}`;
-      await chromePage.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => {});
-      await chromePage.bringToFront().catch(() => {});
-    }
-  } catch {}
+  // Also open live search in user's real Chrome browser so they see it live
+  if (process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app')) {
+    const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(`${query} filetype:pdf OR epub`)}`;
+    void execFileAsync('open', ['-a', 'Google Chrome', searchUrl], { timeout: 4000 }).catch(() => {});
+  }
 
-  // Step 2: Check open digital book libraries first (fastest clean PDF/EPUB without anti-bot walls)
   const openCandidate = await searchOpenBookDownloadCandidate(query);
   if (openCandidate) {
-    if (chromePage) {
-      await chromePage.goto(openCandidate.pageUrl, { waitUntil: 'domcontentloaded', timeout: 12_000 }).catch(() => {});
-    }
-    const saved = await downloadDirectFileToDisk(
-      openCandidate.downloadUrl,
-      openCandidate.title,
-      openCandidate.ext,
-    );
+    const saved = await downloadDirectFileToDisk(openCandidate.downloadUrl, openCandidate.title, openCandidate.ext);
     if (saved) {
       const payload = readLocalBookPayload(saved.destPath, openCandidate.title, openCandidate.author);
       return {
         ...payload,
         source: openCandidate.source,
         pageUrl: openCandidate.pageUrl,
-        summary: `已在真实浏览器找到并下载《${payload.title}》（${openCandidate.source}），正在导入您的 EARTH ONE 图书馆…`,
+        summary: `已在真实浏览器找到并下载《${payload.title}》（${openCandidate.source}），正在自动导入您的 EARTH ONE 图书馆…`,
       };
     }
   }
 
-  // Step 3: Inspect live search results in the real Chrome page for direct open .pdf / .epub links
-  if (chromePage) {
-    try {
+  let chromePage = null;
+  try {
+    const ctx = await getRealChromeContext();
+    if (ctx) {
+      chromePage = await ctx.newPage();
+      const bingUrl = `https://www.bing.com/search?q=${encodeURIComponent(`${query} filetype:pdf OR epub`)}`;
+      await chromePage.goto(bingUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => {});
       const html = await chromePage.content().catch(() => '');
       if (CAPTCHA_HTML_RE.test(html)) {
         return {
           ok: false,
           needsHumanVerification: true,
           url: chromePage.url(),
-          error: '浏览器搜索页面出现了人工验证，请先在已打开的 Chrome 窗口中手动完成，完成后直接告诉我「导入下载的书」。',
+          error: '浏览器搜索页面出现了人工验证，请先在已打开的 Chrome 窗口手动完成，完成后直接告诉我「导入刚下载的书」。',
         };
       }
       const directLinks = await chromePage
@@ -555,7 +943,6 @@ async function handleRealBrowserBookImport(args) {
             .slice(0, 6);
         })
         .catch(() => []);
-
       for (const link of directLinks) {
         const ext = /\.epub/i.test(link.href) ? '.epub' : '.pdf';
         const saved = await downloadDirectFileToDisk(link.href, query, ext);
@@ -565,18 +952,18 @@ async function handleRealBrowserBookImport(args) {
             ...payload,
             source: 'Real Chrome Browser',
             pageUrl: link.href,
-            summary: `已在真实浏览器直接下载《${payload.title}》，正在导入 EARTH ONE 图书馆…`,
+            summary: `已在真实浏览器直接下载《${payload.title}》，正在自动导入 EARTH ONE 图书馆…`,
           };
         }
       }
-    } catch {}
-  }
+    }
+  } catch {}
 
   return {
     ok: false,
-    openedInBrowser: Boolean(chromePage),
+    openedInBrowser: true,
     downloadsDir: BOOKS_DOWNLOAD_DIR,
-    error: `已在真实 Chrome 浏览器为您打开《${query}》的搜索结果页。您可以直接在浏览器点击下载任意 PDF/EPUB，下完后喊一声「贾维斯，导入刚下载的书」，我会立刻自动上传到网站图书馆。`,
+    error: `已在谷歌浏览器为您打开《${query}》的搜索页。您点一下下载任意 PDF/EPUB 后，直接对我说「导入刚下载的书」，我会自动把它导进您的网站图书馆。`,
   };
 }
 
@@ -599,7 +986,7 @@ async function handleScreenCapture() {
       summary: `已截取当前电脑屏幕画面（${Math.round(buf.length / 1024)} KB）`,
     };
   } catch (err) {
-    return { ok: false, error: `截屏失败（可能需要在系统设置中允许屏幕录制权限）：${String(err?.message || err)}` };
+    return { ok: false, error: `截屏失败（可能需在系统设置允许屏幕录制权限）：${String(err?.message || err)}` };
   }
 }
 
@@ -649,7 +1036,7 @@ const server = http.createServer(async (req, res) => {
       res.end(fs.readFileSync(UI_HTML_PATH, 'utf8'));
       return;
     }
-    sendJson(res, 200, { ok: true, name: 'J.A.R.V.I.S. Desktop Daemon' });
+    sendJson(res, 200, { ok: true, name: 'J.A.R.V.I.S. Desktop Bridge' });
     return;
   }
 
@@ -658,13 +1045,16 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       name: 'J.A.R.V.I.S. Desktop',
-      version: '1.0.0',
+      version: '2.0.0',
       platform: process.platform,
-      realBrowserReady: Boolean(pw),
+      realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
       downloadsDir: BOOKS_DOWNLOAD_DIR,
       capabilities: [
         'open_app',
+        'open_file',
         'open_url',
+        'real_browser_search',
+        'system_diagnostics',
         'system_control',
         'find_files',
         'import_local_book',
@@ -690,8 +1080,15 @@ const server = http.createServer(async (req, res) => {
         case 'open_app':
           result = await handleOpenApp(args);
           break;
+        case 'open_file':
+          result = await handleOpenFile(args);
+          break;
         case 'open_url':
-          result = await handleOpenUrl(args);
+        case 'real_browser_search':
+          result = await handleRealBrowserSearch(args);
+          break;
+        case 'system_diagnostics':
+          result = await handleSystemDiagnostics(args);
           break;
         case 'system_control':
           result = await handleSystemControl(args);
@@ -722,6 +1119,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[J.A.R.V.I.S. Desktop] Sovereign local daemon online at http://127.0.0.1:${PORT}`);
-  console.log(`[J.A.R.V.I.S. Desktop] Downloads vault: ${BOOKS_DOWNLOAD_DIR}`);
+  console.log(`[J.A.R.V.I.S. Desktop v2] Sovereign local bridge online at http://127.0.0.1:${PORT}`);
 });

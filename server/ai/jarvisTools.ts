@@ -276,23 +276,39 @@ export function getJarvisToolDeclarations() {
         {
           name: 'desktop_control',
           description:
-            'Control the user\'s entire computer via Standalone J.A.R.V.I.S. Desktop Bridge: open any native app (WeChat, Safari, Notes, Finder, Chrome, Music, Terminal, etc.), open any URL in the real Chrome browser, adjust system volume/mute/clipboard/notifications, search local computer files, import a downloaded local PDF/EPUB book into EARTH ONE Library, or capture the desktop screen.',
+            'Control the user\'s ENTIRE Mac computer directly from inside the website: open ANY native app (Photos/照片, WeChat/微信, Safari, Chrome, Notes/备忘录, Finder/访达, Music, Activity Monitor, Settings, etc.), search live in the user\'s REAL Google Chrome browser, run deep real-time computer diagnostics (check Mac cache sizes ~/Library/Caches/Trash/Chrome cache, disk free space, RAM usage, CPU/top processes, battery), open local files, adjust volume/mute/dark mode/clipboard, import downloaded books, or capture screen.',
           parameters: {
             type: Type.OBJECT,
             properties: {
               action: {
                 type: Type.STRING,
-                enum: ['open_app', 'open_url', 'system_control', 'find_files', 'import_local_book', 'screen_capture'],
-                description: 'Desktop control action to execute on the user\'s computer.',
+                enum: [
+                  'open_app',
+                  'open_file',
+                  'open_url',
+                  'real_browser_search',
+                  'system_diagnostics',
+                  'system_control',
+                  'find_files',
+                  'import_local_book',
+                  'screen_capture',
+                ],
+                description: 'Desktop control action to execute on the user\'s Mac.',
               },
-              appName: { type: Type.STRING, description: 'Application name when action=open_app (e.g. WeChat, Safari, Notes, Chrome).' },
-              url: { type: Type.STRING, description: 'URL or web search query when action=open_url.' },
+              appName: { type: Type.STRING, description: 'App name when action=open_app (e.g. Photos, 照片, WeChat, 微信, Chrome, Notes).' },
+              url: { type: Type.STRING, description: 'Direct URL when action=open_url.' },
+              query: { type: Type.STRING, description: 'Search query for real_browser_search (in real Google Chrome), find_files, open_file, or import_local_book.' },
+              engine: { type: Type.STRING, description: 'Search engine for real_browser_search: google, bing, baidu, youtube, bilibili.' },
+              scope: {
+                type: Type.STRING,
+                enum: ['cache', 'disk', 'memory', 'cpu', 'battery', 'processes', 'all'],
+                description: 'Scope for system_diagnostics (cache = inspect ~/Library/Caches, Chrome cache, Logs, Trash & disk free space).',
+              },
               command: {
                 type: Type.STRING,
-                description: 'For system_control: volume_set, volume_up, volume_down, mute, unmute, reveal_downloads, notify, clipboard_read, clipboard_write, active_app.',
+                description: 'For system_control: volume_set, volume_up, volume_down, mute, unmute, toggle_dark_mode, sleep_display, reveal_downloads, reveal_desktop, notify, clipboard_read, clipboard_write, active_app.',
               },
               value: { type: Type.STRING, description: 'Numeric volume (0-100) or text payload for system_control.' },
-              query: { type: Type.STRING, description: 'File or book search keyword when action=find_files or import_local_book.' },
             },
             required: ['action'],
           },
@@ -666,7 +682,7 @@ export async function executeJarvisTool(
       return { ok: true, executed: true, summary: doneLabel, action };
     }
 
-    // 3c. Full Computer Control via Standalone Desktop Bridge
+    // 3c. Full Computer Control via Silent Local Mac Bridge
     if (toolName === 'desktop_control') {
       const desktopAction = String(args.action || '').trim();
       if (!desktopAction) throw new Error('Missing desktop action');
@@ -676,13 +692,30 @@ export async function executeJarvisTool(
         args: {
           appName: args.appName,
           url: args.url,
+          query: args.query,
+          engine: args.engine,
+          scope: args.scope,
           command: args.command,
           value: args.value,
-          query: args.query,
         },
       };
       ctx.sendToClient({ type: 'jarvis_client_action', action });
-      const doneLabel = ctx.isZh ? `已下发本机桌面控制指令（${desktopAction}）` : `Dispatched desktop control (${desktopAction})`;
+      const doneLabel =
+        desktopAction === 'system_diagnostics'
+          ? ctx.isZh
+            ? '正在深度检查本机电脑缓存与系统状态'
+            : 'Inspecting Mac diagnostics'
+          : desktopAction === 'real_browser_search'
+            ? ctx.isZh
+              ? `已在谷歌浏览器实时搜索「${String(args.query || '')}」`
+              : `Searching in Chrome`
+            : desktopAction === 'open_app'
+              ? ctx.isZh
+                ? `正在打开电脑应用「${String(args.appName || '')}」`
+                : `Opening ${String(args.appName || '')}`
+              : ctx.isZh
+                ? `已执行本机电脑控制（${desktopAction}）`
+                : `Executed desktop control (${desktopAction})`;
       ctx.sendToClient({
         type: 'jarvis_tool_event',
         id: callEventId,

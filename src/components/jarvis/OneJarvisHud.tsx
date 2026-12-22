@@ -365,6 +365,27 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
               // Seamless fallback to in-site Library catalog search if desktop daemon isn't running yet
               dispatchAgentClientActions([{ type: 'open_book', query: fallbackQuery }]);
             }
+            // Feed live computer diagnostics / Chrome search / app launch results straight back into Jarvis's human voice!
+            if (wsRef.current?.readyState === WebSocket.OPEN && res.summary) {
+              const shouldSpeakBack =
+                dAction === 'system_diagnostics' ||
+                dAction === 'find_files' ||
+                dAction === 'real_browser_book_import' ||
+                dAction === 'import_local_book' ||
+                !res.ok;
+              if (shouldSpeakBack) {
+                try {
+                  wsRef.current.send(
+                    JSON.stringify({
+                      type: 'jarvis_desktop_result',
+                      action: dAction,
+                      ok: res.ok,
+                      summary: res.summary,
+                    }),
+                  );
+                } catch {}
+              }
+            }
           });
           continue;
         }

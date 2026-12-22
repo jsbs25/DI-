@@ -104,7 +104,11 @@ interface WsIncomingMessage {
     | 'ping'
     | 'tutor_speculate'
     | 'tutor_commit'
-    | 'tutor_cancel';
+    | 'tutor_cancel'
+    | 'jarvis_desktop_result';
+  summary?: string;
+  ok?: boolean;
+  action?: string;
   turnId?: string;
   sessionId?: string;
   prompt?: string;
@@ -1900,6 +1904,28 @@ export function attachAiLiveWs(
         resetProactive();
         closeGeminiSession();
         await connectGeminiLive(latestLang, latestVoice, latestContext, true);
+        return;
+      }
+
+      if (msg.type === 'jarvis_desktop_result') {
+        const summary = typeof msg.summary === 'string' ? msg.summary.trim().slice(0, 900) : '';
+        if (summary && geminiSession && latestSessionMode === 'jarvis') {
+          try {
+            geminiSession.sendClientContent({
+              turns: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      text: `[本机电脑实时执行回执（请用自然简洁、像真人一样的口语把关键结果与具体数字直接向主人汇报出来，绝不要念出中括号标签）] ${summary}`,
+                    },
+                  ],
+                },
+              ],
+              turnComplete: true,
+            });
+          } catch {}
+        }
         return;
       }
 
