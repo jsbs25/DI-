@@ -39,6 +39,13 @@ const wrongHostProof = verifyJarvisTaskCompletion(publishTask, {
 });
 assert.equal(wrongHostProof.verified, false);
 
+const draftOnly = buildJarvisTaskContract(
+  '贾维斯，打开微信公众号，把这篇文章重新排版，整理好标题和摘要，只保存草稿，不要发布，也不要群发。'
+);
+assert.equal(draftOnly.domain, 'wechat_official_account');
+assert.equal(draftOnly.publishRequested, false);
+assert.ok(draftOnly.workflow.some((step) => /只保存为草稿/.test(step)));
+
 const officialDraftProof = verifyJarvisTaskCompletion(draftOnly, {
   playwrightPage: {
     url: 'https://mp.weixin.qq.com/cgi-bin/appmsg',
@@ -56,13 +63,6 @@ const unsavedDraftProof = verifyJarvisTaskCompletion(draftOnly, {
   },
 });
 assert.equal(unsavedDraftProof.verified, false);
-
-const draftOnly = buildJarvisTaskContract(
-  '贾维斯，打开微信公众号，把这篇文章重新排版，整理好标题和摘要，只保存草稿，不要发布，也不要群发。'
-);
-assert.equal(draftOnly.domain, 'wechat_official_account');
-assert.equal(draftOnly.publishRequested, false);
-assert.ok(draftOnly.workflow.some((step) => /只保存为草稿/.test(step)));
 
 const sendForReview = buildJarvisTaskContract('写完公众号文章后发我看看，不要公开发布');
 assert.equal(sendForReview.publishRequested, false);
