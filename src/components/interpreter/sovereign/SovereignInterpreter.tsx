@@ -2575,9 +2575,92 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         }
       },
       onTrTextSubmit: (text) => {
-        if (!text.trim()) return;
+        const clean = text.trim();
+        if (!clean) return;
+        // Natural-language intent execution for hidden interpreter controls
+        if (clean.length <= 28) {
+          if (/^(打开|切换|进入)?(双栏对照|双栏模式)/.test(clean)) {
+            setUliOpen(false);
+            setCoreMode('realtime');
+            setSimpleMode(false);
+            oneToast('已切换至双栏对照视图');
+            return;
+          }
+          if (/^(打开|切换|进入)?(课堂|会议|课堂会议)/.test(clean)) {
+            setUliOpen(false);
+            setCoreMode('classroom');
+            setSimpleMode(false);
+            oneToast('已切换至课堂会议模式');
+            return;
+          }
+          if (/^(打开|切换|进入)?(语言实验室|ULI|实验室)/i.test(clean)) {
+            setUliOpen(true);
+            oneToast('已打开语言实验室');
+            return;
+          }
+          if (/^(打开|进入)?(沉浸|全屏|深空黑)/.test(clean)) {
+            setImmersiveOpen(true);
+            return;
+          }
+          if (/^(切换|改为)?(大字字幕|简洁字幕|极简模式)/.test(clean)) {
+            setUliOpen(false);
+            setCoreMode('realtime');
+            setSimpleMode(true);
+            oneToast('已回到极简大字字幕');
+            return;
+          }
+          if (/^(切换|改为)?(中阿|中文.*阿|中.*阿)/.test(clean)) {
+            setSourceLang('zh');
+            setTargetLang('ar');
+            oneToast('已切换为 中 → 阿');
+            return;
+          }
+          if (/^(切换|改为)?(阿中|阿.*中)/.test(clean)) {
+            setSourceLang('ar');
+            setTargetLang('zh');
+            oneToast('已切换为 阿 → 中');
+            return;
+          }
+          if (/^(切换|改为)?(中英|中.*英)/.test(clean)) {
+            setSourceLang('zh');
+            setTargetLang('en');
+            oneToast('已切换为 中 → 英');
+            return;
+          }
+          if (/^(切换|改为)?(英中|英.*中)/.test(clean)) {
+            setSourceLang('en');
+            setTargetLang('zh');
+            oneToast('已切换为 英 → 中');
+            return;
+          }
+          if (/^(打开|开启)?耳机模式/.test(clean)) {
+            setEarbudMode(true);
+            setAutoSpeak(true);
+            oneToast('已开启耳机全双工同传模式');
+            return;
+          }
+          if (/^(关闭|静音)朗读/.test(clean)) {
+            setAutoSpeak(false);
+            oneToast('已关闭自动朗读');
+            return;
+          }
+          if (/^(打开|开启)朗读/.test(clean)) {
+            setAutoSpeak(true);
+            oneToast('已开启自动朗读');
+            return;
+          }
+          if (/^(打开|查看)历史/.test(clean)) {
+            openHistoryDrawer();
+            return;
+          }
+          if (/^(清空|清除)(字幕|记录)?$/.test(clean)) {
+            handleClearTranscript();
+            oneToast('已清空字幕');
+            return;
+          }
+        }
         atelierInkBus.launchInkToElement(latestParaElRef.current, 14);
-        void submitQuickTextRef.current(text.trim());
+        void submitQuickTextRef.current(clean);
       },
     });
   }, [isRecording]);
@@ -2683,203 +2766,54 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
 
   return (
     <div className="h-full w-full flex flex-col overflow-hidden select-none bg-transparent text-[var(--ink-primary)] transition-colors duration-200 relative">
-      {/* Clean Top Bar with Exposed Everyday Controls + Language Direction Strip */}
+      {/* Single Serene 54px Top Bar (all modes, presets & advanced controls hidden behind natural intent + More drawer) */}
       {!uliOpen && simpleMode ? (
-        <>
-          <header className="flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.94)] backdrop-blur-md px-4 sm:px-6 pt-[var(--one-safe-top)] z-20">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {onNavigateHome && (
-                <button
-                  type="button"
-                  onClick={onNavigateHome}
-                  aria-label="返回主页"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4 stroke-[1.5]" />
-                </button>
-              )}
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="atelier-serif text-[20px] font-medium tracking-[0.22em] text-[var(--ink-primary)] leading-none lg:hidden">
-                  ONE
-                </span>
-                <span className={`atelier-vermilion-dot${isRecording && !isPaused ? ' is-active' : ''}`} />
-                <span className="atelier-serif-zh text-[15px] font-medium tracking-[0.04em] text-[var(--ink-primary)] whitespace-nowrap">
-                  实时翻译
-                </span>
-              </div>
-            </div>
+        <header className="grid h-[54px] shrink-0 grid-cols-[minmax(0,auto)_minmax(0,1fr)_minmax(0,auto)] items-center gap-2 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.94)] backdrop-blur-md px-4 sm:px-6 pt-[var(--one-safe-top)] z-20">
+          {/* Left: Back + Title */}
+          <div className="flex items-center gap-2 min-w-0 justify-self-start">
+            {onNavigateHome && (
+              <button
+                type="button"
+                onClick={onNavigateHome}
+                aria-label="返回主页"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 stroke-[1.55]" />
+              </button>
+            )}
+            <span className="atelier-serif-zh text-[15px] font-medium tracking-[0.04em] text-[var(--ink-primary)] whitespace-nowrap">
+              实时翻译
+            </span>
+            {isRecording && !isPaused && <span className="atelier-vermilion-dot is-active" />}
+          </div>
 
-            {/* Center: Quick Mode Switcher (Zero Feature Loss) */}
-            <nav aria-label="翻译模式" className="hidden lg:flex items-center gap-5 text-[12.5px]">
-              <button
-                type="button"
-                onClick={() => {
-                  setUliOpen(false);
-                  setCoreMode('realtime');
-                  setSimpleMode(true);
-                }}
-                className="relative py-1 text-[var(--ink-primary)] font-medium whitespace-nowrap cursor-pointer"
-              >
-                大字字幕
-                <span className="absolute inset-x-0 -bottom-[15px] h-[1.5px] bg-[var(--ink-primary)]" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setUliOpen(false);
-                  setCoreMode('realtime');
-                  setSimpleMode(false);
-                }}
-                className="py-1 text-[var(--ink-stone)] hover:text-[var(--ink-primary)] whitespace-nowrap transition-colors cursor-pointer"
-              >
-                双栏对照
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setUliOpen(false);
-                  setCoreMode('classroom');
-                  setSimpleMode(false);
-                }}
-                className="py-1 text-[var(--ink-stone)] hover:text-[var(--ink-primary)] whitespace-nowrap transition-colors cursor-pointer"
-              >
-                课堂会议
-              </button>
-              <button
-                type="button"
-                onClick={() => setUliOpen(true)}
-                className="py-1 text-[var(--ink-stone)] hover:text-[var(--ink-primary)] whitespace-nowrap transition-colors cursor-pointer"
-              >
-                语言实验室
-              </button>
-            </nav>
+          {/* Center: Single Quiet Language Direction Control */}
+          <div className="flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 justify-self-center">
+            {/* Mobile (<sm): compact zero-overflow direction trigger */}
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen(true)}
+              className="sm:hidden inline-flex h-8 max-w-[168px] items-center gap-1.5 rounded-[7px] border border-[var(--hairline-strong)] bg-[#FAF9F5]/90 px-2.5 text-[12px] text-[var(--ink-primary)] cursor-pointer"
+              aria-label="切换翻译语言方向"
+            >
+              <span className="truncate">
+                {sourceLang === 'auto'
+                  ? '自动'
+                  : (GLOBAL_LANGUAGES.find((l) => l.code === sourceLang)?.zh || sourceLang).replace(/（.*?）/g, '')}
+              </span>
+              <ArrowLeftRight className="w-3 h-3 shrink-0 text-[var(--ink-archive)]" />
+              <span className="truncate">
+                {(TARGET_LANGUAGES.find((l) => l.code === targetLang)?.zh || targetLang).replace(/（.*?）/g, '')}
+              </span>
+            </button>
 
-            <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowSource((v) => !v)}
-                className={`text-[12.5px] transition-colors cursor-pointer whitespace-nowrap ${
-                  showSource
-                    ? 'text-[var(--ink-primary)] font-medium underline underline-offset-4'
-                    : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                原文
-              </button>
-              <button
-                type="button"
-                onClick={() => setBidirectionalEnabled((v) => !v)}
-                title={bidirectionalEnabled ? '已开启双向实时互译（自动识别双方语种）' : '已切换单向翻译'}
-                className={`hidden sm:inline-flex items-center gap-1 text-[12.5px] transition-colors cursor-pointer whitespace-nowrap ${
-                  bidirectionalEnabled
-                    ? 'text-[var(--ink-primary)] font-medium'
-                    : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                <ArrowLeftRight className="w-3.5 h-3.5 stroke-[1.6]" />
-                <span>{bidirectionalEnabled ? '双向' : '单向'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !earbudMode;
-                  setEarbudMode(next);
-                  if (next) setAutoSpeak(true);
-                  oneToast(next ? '已开启耳机全双工同传模式（无回声阻断）' : '已切换为扬声器防回声模式');
-                }}
-                title={earbudMode || detectedOutputMode === 'headphones' ? '耳机全双工模式' : '扬声器模式'}
-                className={`inline-flex items-center gap-1 text-[12.5px] transition-colors cursor-pointer whitespace-nowrap ${
-                  earbudMode || detectedOutputMode === 'headphones'
-                    ? 'text-[var(--accent-vermilion)] font-medium'
-                    : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                <Headphones className="w-3.5 h-3.5 stroke-[1.6]" />
-                <span className="hidden md:inline">{earbudMode || detectedOutputMode === 'headphones' ? '耳机' : '扬声器'}</span>
-              </button>
-              {effectiveOffline && (
-                <span
-                  title="离线本地引擎运行中，内容已本地防丢保存"
-                  className="inline-flex items-center gap-1 text-[11.5px] text-[var(--accent-vermilion)] font-medium whitespace-nowrap"
-                >
-                  <WifiOff className="w-3.5 h-3.5 stroke-[1.6]" />
-                  <span className="hidden sm:inline">离线</span>
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => setAutoSpeak((v) => !v)}
-                title={autoSpeak ? '关闭自动朗读' : '开启自动朗读'}
-                className={`inline-flex items-center gap-1 text-[12.5px] transition-colors cursor-pointer whitespace-nowrap ${
-                  autoSpeak
-                    ? 'text-[var(--accent-vermilion)] font-medium'
-                    : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                {autoSpeak ? <Volume2 className="w-3.5 h-3.5 stroke-[1.6]" /> : <VolumeX className="w-3.5 h-3.5 stroke-[1.6]" />}
-                <span className="hidden sm:inline">{autoSpeak ? '朗读开' : '朗读'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={openHistoryDrawer}
-                title="历史归档"
-                className="hidden sm:inline-flex items-center gap-1 text-[12.5px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <History className="w-3.5 h-3.5 stroke-[1.6]" />
-                <span>历史</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleClearTranscript}
-                className="text-[12.5px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                清空
-              </button>
-              <button
-                type="button"
-                onClick={() => setMoreMenuOpen(true)}
-                className="inline-flex items-center gap-1 text-[12.5px] text-[var(--ink-primary)] font-medium hover:text-[var(--accent-vermilion)] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 stroke-[1.6]" />
-                <span>工具</span>
-              </button>
-            </div>
-          </header>
-
-          {/* Single-line Language Direction & Quick Select Bar */}
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.82)] px-4 sm:px-6 py-2 overflow-x-auto no-scrollbar z-20">
-            <div className="flex items-center gap-4 sm:gap-5 shrink-0">
-              {ATELIER_LANG_PRESETS.map((preset) => {
-                const active = sourceLang === preset.src && targetLang === preset.tgt;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      setSourceLang(preset.src);
-                      setTargetLang(preset.tgt);
-                    }}
-                    className={`relative py-1 text-[12px] tracking-[0.04em] whitespace-nowrap transition-colors cursor-pointer ${
-                      active
-                        ? 'text-[var(--ink-primary)] font-medium'
-                        : 'text-[var(--ink-archive)] hover:text-[var(--ink-stone)]'
-                    }`}
-                  >
-                    {preset.label}
-                    {active && (
-                      <span className="absolute inset-x-0 -bottom-[9px] h-[1px] bg-[var(--ink-primary)]" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="hidden md:flex items-center gap-1.5 shrink-0 text-[11px] text-[var(--ink-stone)]">
+            {/* Tablet & Desktop (sm+): direct inline language selectors */}
+            <div className="hidden sm:flex items-center gap-1.5 min-w-0">
               <select
                 aria-label="源语言"
                 value={sourceLang}
                 onChange={(e) => setSourceLang(e.target.value)}
-                className="bg-transparent border-b border-[var(--hairline-strong)] py-0.5 pr-1 text-[11.5px] text-[var(--ink-primary)] outline-none cursor-pointer"
+                className="max-w-[185px] truncate rounded-[6px] bg-transparent px-2 py-1 !text-[12.5px] text-[var(--ink-primary)] hover:bg-[#141413]/[0.04] outline-none cursor-pointer transition-colors"
               >
                 {GLOBAL_LANGUAGES.map((l) => (
                   <option key={l.code} value={l.code}>
@@ -2891,15 +2825,16 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 type="button"
                 onClick={handleSwapLanguages}
                 aria-label="互换语言方向"
-                className="p-1 text-[var(--ink-archive)] hover:text-[var(--ink-primary)] cursor-pointer"
+                title="互换语言方向"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
               >
-                <ArrowLeftRight className="w-3 h-3 stroke-[1.5]" />
+                <ArrowLeftRight className="w-3.5 h-3.5 stroke-[1.5]" />
               </button>
               <select
                 aria-label="目标输出语言"
                 value={targetLang}
                 onChange={(e) => setTargetLang(e.target.value)}
-                className="bg-transparent border-b border-[var(--hairline-strong)] py-0.5 pr-1 text-[11.5px] text-[var(--ink-primary)] outline-none cursor-pointer"
+                className="max-w-[160px] truncate rounded-[6px] bg-transparent px-2 py-1 !text-[12.5px] text-[var(--ink-primary)] hover:bg-[#141413]/[0.04] outline-none cursor-pointer transition-colors"
               >
                 {TARGET_LANGUAGES.map((l) => (
                   <option key={l.code} value={l.code}>
@@ -2909,7 +2844,42 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               </select>
             </div>
           </div>
-        </>
+
+          {/* Right: Quiet Auto-Speak Icon + Hidden Capabilities Drawer */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 justify-self-end">
+            {effectiveOffline && (
+              <span
+                title="离线本地引擎运行中"
+                className="inline-flex h-8 w-8 items-center justify-center text-[var(--accent-vermilion)]"
+              >
+                <WifiOff className="w-3.5 h-3.5 stroke-[1.6]" />
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setAutoSpeak((v) => !v)}
+              title={autoSpeak ? '关闭自动朗读' : '开启自动朗读'}
+              aria-label={autoSpeak ? '关闭自动朗读' : '开启自动朗读'}
+              className={`flex h-8 w-8 items-center justify-center rounded-[6px] transition-colors cursor-pointer ${
+                autoSpeak
+                  ? 'text-[var(--accent-vermilion)] hover:bg-[#141413]/[0.04]'
+                  : 'text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              {autoSpeak ? <Volume2 className="w-4 h-4 stroke-[1.55]" /> : <VolumeX className="w-4 h-4 stroke-[1.55]" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen(true)}
+              title="视图模式与更多设置"
+              aria-label="更多设置"
+              className="inline-flex h-8 w-8 sm:w-auto sm:px-2.5 items-center justify-center gap-1.5 rounded-[6px] text-[12px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+            >
+              <SlidersHorizontal className="w-4 h-4 sm:w-3.5 sm:h-3.5 stroke-[1.55]" />
+              <span className="hidden sm:inline">更多</span>
+            </button>
+          </div>
+        </header>
       ) : (
       <header className="h-[54px] px-3 sm:px-6 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.94)] backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-20">
         {/* Left: Back + Brand + Quiet Live Status Dot */}
@@ -3362,6 +3332,66 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             </div>
 
             <div className="flex-1 overflow-y-auto divide-y divide-[var(--nh-border)] px-5 pb-8">
+              <section className="py-4 space-y-2.5">
+                <h3 className="text-xs font-medium text-[var(--nh-ink-muted)]">常用语种方向</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {ATELIER_LANG_PRESETS.map((preset) => {
+                    const active = sourceLang === preset.src && targetLang === preset.tgt;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          setSourceLang(preset.src);
+                          setTargetLang(preset.tgt);
+                          setMoreMenuOpen(false);
+                        }}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[12px] transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-paper)]'
+                            : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:border-[var(--ink-primary)] hover:text-[var(--nh-ink)]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowSource((v) => !v)}
+                    className={`flex-1 rounded-lg border px-3 py-2 text-[12px] font-medium cursor-pointer transition-colors ${
+                      showSource
+                        ? 'border-[var(--ink-primary)] bg-[#141413]/[0.05] text-[var(--ink-primary)]'
+                        : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)]'
+                    }`}
+                  >
+                    {showSource ? '显示原文：开' : '显示原文：关'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      openHistoryDrawer();
+                    }}
+                    className="rounded-lg border border-[var(--nh-border)] px-3 py-2 text-[12px] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)] cursor-pointer"
+                  >
+                    历史归档
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleClearTranscript();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="rounded-lg border border-[var(--nh-border)] px-3 py-2 text-[12px] text-[var(--nh-ink-muted)] hover:text-[var(--accent-vermilion)] cursor-pointer"
+                  >
+                    清空
+                  </button>
+                </div>
+              </section>
+
               <section className="py-4 space-y-2.5">
                 <h3 className="text-xs font-medium text-[var(--nh-ink-muted)]">视图与模式</h3>
                 <div className="grid grid-cols-2 gap-1.5">

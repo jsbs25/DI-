@@ -1250,8 +1250,11 @@ export default function App() {
           ? 'translate'
           : 'ambient';
     const nextSidebarOffset = showDesktopSidebar ? (showGlobeTools ? 224 : 68) : 0;
+    const shouldSuspendInkStage =
+      Boolean(libraryReaderActive || isBossSession) ||
+      nextDockMode === 'ambient';
     atelierInkBus.setState({
-      suspended: Boolean(libraryReaderActive || isBossSession),
+      suspended: shouldSuspendInkStage,
       dockMode: nextDockMode,
       sidebarOffsetPx: nextSidebarOffset,
       ...(nextDockMode === 'ambient' || nextDockMode === 'home' ? { awake: false, kbOpen: false, isLive: false, whisperText: '' } : {}),
@@ -1724,16 +1727,6 @@ export default function App() {
 
       {currentTab !== 'interpreter' && <OfflineIndicator lang={lang} />}
       </div>
-      {!libraryReaderActive && currentTab !== 'globe' && currentTab !== 'aihub' && currentTab !== 'interpreter' && !isBossSession && (
-        <button
-          type="button"
-          onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}
-          aria-label={lang === 'zh' ? '返回主页' : 'Back to home'}
-          className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)] transition hover:border-[var(--ink-primary)] active:scale-[0.96] cursor-pointer lg:hidden"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
-        </button>
-      )}
     </div>
     </PlayerProvider>
   );

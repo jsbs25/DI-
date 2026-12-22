@@ -175,50 +175,70 @@ export const Navbar: React.FC<NavbarProps> = ({
         }`}
       >
         <div className="mx-auto grid h-[54px] w-full max-w-[1440px] grid-cols-[minmax(0,auto)_minmax(0,1fr)_minmax(0,auto)] items-center gap-2 pl-[max(1rem,var(--one-safe-left))] pr-[max(1rem,var(--one-safe-right))] sm:pl-[max(1.5rem,var(--one-safe-left))] sm:pr-[max(1.5rem,var(--one-safe-right))] lg:pl-[max(1.75rem,var(--one-safe-left))] lg:pr-[max(1.75rem,var(--one-safe-right))]">
-          {/* Left: ONE Wordmark (<lg) + Jarvis Voice Switch (all viewports) + Quiet Back Link (subpages) */}
-          <div className="flex min-w-0 items-center gap-2.5 justify-self-start">
-            <button
-              type="button"
-              onClick={() => {
-                if (onOpenPrivateSpace) onOpenPrivateSpace();
-                else {
-                  onSelectTab('globe');
-                  window.dispatchEvent(new Event('one-garden-reset-view'));
-                }
-              }}
-              title={lang === 'zh' ? 'ONE 独一 · 私人空间' : 'ONE · Private Space'}
-              className={`flex h-9 items-center gap-1.5 cursor-pointer shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''}`}
-            >
-              <span className="atelier-serif text-[20px] font-medium tracking-[0.2em] text-[var(--ink-primary)] leading-none">
-                ONE
-              </span>
-              <span className={`atelier-vermilion-dot${inkState.isLive ? ' is-active' : ''}`} />
-            </button>
+          {/* Left: Clean Brand on Home (<lg), Clean Back + Title on Mobile Subpages (<lg), Jarvis Switch */}
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5 justify-self-start">
+            {isGardenHome ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenPrivateSpace) onOpenPrivateSpace();
+                    else {
+                      onSelectTab('globe');
+                      window.dispatchEvent(new Event('one-garden-reset-view'));
+                    }
+                  }}
+                  title={lang === 'zh' ? 'ONE 独一 · 私人空间' : 'ONE · Private Space'}
+                  className={`flex h-9 items-center gap-1.5 cursor-pointer shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''}`}
+                >
+                  <span className="atelier-serif text-[20px] font-medium tracking-[0.2em] text-[var(--ink-primary)] leading-none">
+                    ONE
+                  </span>
+                  <span className={`atelier-vermilion-dot${inkState.isLive ? ' is-active' : ''}`} />
+                </button>
+                <span
+                  aria-hidden="true"
+                  className={`h-3.5 w-[1px] bg-[var(--hairline-strong)] shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''}`}
+                />
+                <JarvisSwitchButton lang={lang} />
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('globe')}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] px-1.5 text-[12.5px] tracking-[0.03em] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  aria-label={lang === 'ar' ? 'العودة إلى الرئيسية ONE' : lang === 'en' ? 'Back to Home' : '返回首页'}
+                >
+                  <ArrowLeft className="h-4 w-4 qi-flip-rtl shrink-0 stroke-[1.55]" />
+                  <span className="hidden lg:inline">{lang === 'ar' ? 'الرئيسية' : lang === 'en' ? 'Home' : '首页'}</span>
+                </button>
 
-            <span
-              aria-hidden="true"
-              className={`h-3.5 w-[1px] bg-[var(--hairline-strong)] shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''}`}
-            />
+                {SUBPAGE_TITLES[currentTab] && (
+                  <h1 className="lg:hidden atelier-serif-zh text-[15px] font-medium tracking-[0.04em] text-[var(--ink-primary)] whitespace-nowrap truncate">
+                    {lang === 'ar'
+                      ? SUBPAGE_TITLES[currentTab].ar
+                      : lang === 'en'
+                        ? SUBPAGE_TITLES[currentTab].en
+                        : SUBPAGE_TITLES[currentTab].zh}
+                  </h1>
+                )}
 
-            <JarvisSwitchButton lang={lang} />
-
-            {!isGardenHome && (
-              <button
-                type="button"
-                onClick={() => onSelectTab('globe')}
-                className="hidden sm:inline-flex h-8 items-center gap-1.5 px-1.5 text-[12px] tracking-[0.03em] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                aria-label={lang === 'ar' ? 'العودة إلى الرئيسية ONE' : lang === 'en' ? 'Back to Home' : '返回首页'}
-              >
-                <ArrowLeft className="h-3.5 w-3.5 qi-flip-rtl shrink-0 stroke-[1.5]" />
-                <span>{lang === 'ar' ? 'الرئيسية' : lang === 'en' ? 'Home' : '首页'}</span>
-              </button>
+                <span
+                  aria-hidden="true"
+                  className="hidden lg:inline-block h-3.5 w-[1px] bg-[var(--hairline-strong)] shrink-0"
+                />
+                <span className="hidden lg:inline-flex">
+                  <JarvisSwitchButton lang={lang} />
+                </span>
+              </>
             )}
           </div>
 
-          {/* Center: Clean Subpage Title Only (calm empty breathing space on Home) */}
+          {/* Center: Clean Subpage Title on Desktop (lg+); Empty Breathing Space on Home & Mobile Subpages */}
           <div className="flex min-w-0 items-center justify-center justify-self-center">
             {!isGardenHome && SUBPAGE_TITLES[currentTab] && (
-              <h1 className="atelier-serif-zh text-[14px] lg:text-[15px] font-normal tracking-[0.06em] text-[var(--ink-primary)] whitespace-nowrap truncate">
+              <h1 className="hidden lg:block atelier-serif-zh text-[15px] font-normal tracking-[0.06em] text-[var(--ink-primary)] whitespace-nowrap truncate">
                 {lang === 'ar'
                   ? SUBPAGE_TITLES[currentTab].ar
                   : lang === 'en'
@@ -229,7 +249,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Right: Quiet Editorial Utilities */}
-          <div className="flex shrink-0 items-center justify-self-end gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center justify-self-end gap-1 sm:gap-2">
+            {!isGardenHome && (
+              <span className="inline-flex lg:hidden">
+                <JarvisSwitchButton lang={lang} compact />
+              </span>
+            )}
             {onOpenPersonalOs && !isGardenHome && (
               <button
                 type="button"

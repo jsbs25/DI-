@@ -366,6 +366,67 @@ export const OneHome: React.FC<Props> = ({
         onSelectTab('aihub');
         return;
       }
+
+      // Site-wide natural-language intent dispatch: speak or type what you want, hidden tools execute directly
+      if (trimmed.length <= 32) {
+        if (/^(帮我|我要|打开|进入|去)?(实时翻译|同声传译|双语翻译|中阿互译|阿中互译|中英互译|英中互译)/.test(trimmed)) {
+          setCommandInput('');
+          setCommandFocused(false);
+          onSelectTab('interpreter');
+          if (/中阿/.test(trimmed)) {
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: { sourceLang: 'zh', targetLang: 'ar' } })), 180);
+          } else if (/阿中/.test(trimmed)) {
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: { sourceLang: 'ar', targetLang: 'zh' } })), 180);
+          } else if (/中英/.test(trimmed)) {
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: { sourceLang: 'zh', targetLang: 'en' } })), 180);
+          } else if (/英中/.test(trimmed)) {
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: { sourceLang: 'en', targetLang: 'zh' } })), 180);
+          }
+          return;
+        }
+        if (/^(帮我|我要|打开|进入|去)?(复习单词|记忆卡片|背单词|权威词典|查词典|模拟考试|词根变位|语言基础|学英语|多语课程|语言中心|学阿语)/.test(trimmed)) {
+          setCommandInput('');
+          setCommandFocused(false);
+          onSelectTab('arabic-learning');
+          const tab =
+            /复习|记忆卡|背单词/.test(trimmed)
+              ? 'flashcards'
+              : /词典/.test(trimmed)
+                ? 'dictionary'
+                : /考试/.test(trimmed)
+                  ? 'exam'
+                  : /词根/.test(trimmed)
+                    ? 'roots_plan'
+                    : /基础/.test(trimmed)
+                      ? 'basics'
+                      : /英语/.test(trimmed)
+                        ? 'english_engine'
+                        : /多语|课程/.test(trimmed)
+                          ? 'duolingo_platform'
+                          : 'arabic_live';
+          window.setTimeout(() => window.dispatchEvent(new CustomEvent('one:language-intent', { detail: { tab } })), 200);
+          return;
+        }
+        if (/^(帮我|我要|打开|进入|去)?(图书馆|数字图书馆|书架|看书)$/.test(trimmed)) {
+          setCommandInput('');
+          setCommandFocused(false);
+          onSelectTab('library');
+          return;
+        }
+        if (/^(帮我|我要|打开|看看|查看)?(日程|个人日程|待办|任务)$/.test(trimmed)) {
+          setCommandInput('');
+          setCommandFocused(false);
+          window.dispatchEvent(new Event('one:open-personal-os'));
+          return;
+        }
+        if (currentUser && /^(帮我|我要|打开|进入|去)?(通讯|通讯中心|聊天|消息)$/.test(trimmed)) {
+          setCommandInput('');
+          setCommandFocused(false);
+          onSelectTab('chat');
+          return;
+        }
+      }
+
       try {
         window.sessionStorage.setItem('one_ai_pending_prompt', trimmed);
       } catch {}
@@ -374,7 +435,7 @@ export const OneHome: React.FC<Props> = ({
       setCommandFocused(false);
       onSelectTab('aihub');
     },
-    [onSelectTab],
+    [currentUser, onSelectTab],
   );
 
   // Wire Home swimming Sumi-e ink fish morphed dock callbacks

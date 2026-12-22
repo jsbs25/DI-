@@ -1463,25 +1463,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   // Reusable Sidebar Navigation Content (used in Desktop permanent pane & Tablet collapsible drawer)
   const renderSidebarContent = () => (
     <div className="h-full flex flex-col py-4 px-3 select-none">
-      {/* Brand mark */}
-      <div className="px-2.5 pb-4 flex items-center justify-start gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          {onBackToApp && (
-            <button
-              type="button"
-              onClick={onBackToApp}
-              aria-label={t.backToApp}
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)] hover:bg-[var(--i2-silver-3)] dark:hover:bg-[var(--i2-fill-secondary)]"
-            >
-              <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
-            </button>
-          )}
-          <span className="text-[15px] font-semibold tracking-tight text-[var(--i2-text)] truncate">
-            {t.brand}
-          </span>
-        </div>
-      </div>
-
       {/* Library navigation: Home + shelf filters. Search stays in the top toolbar. */}
       <nav className="space-y-0.5">
         <button
@@ -1803,18 +1784,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               onClick={() => setKnowledgeLinksOpen(true)}
               aria-label={locale === 'en' ? 'Knowledge links' : locale === 'ar' ? 'روابط المعرفة' : '知识关联'}
               title={locale === 'en' ? 'Knowledge Links (Books · Vocab · Notes · Research)' : locale === 'ar' ? 'روابط المعرفة' : '知识关联（书籍 · 词汇 · 批注 · 研究）'}
-              className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center border border-[var(--qi-border)] bg-[var(--qi-surface)] text-[var(--qi-ink)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] transition-all cursor-pointer"
+              className="shrink-0 w-9 h-9 rounded-[8px] flex items-center justify-center border border-[var(--hairline-strong)] bg-[#FAF9F5] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
             >
-              <Link2 className="w-[18px] h-[18px]" />
+              <Link2 className="w-4 h-4 stroke-[1.55]" />
             </button>
             <button
               type="button"
               onClick={() => setImportModalOpen(true)}
               aria-label={locale === 'en' ? 'Import PDF or EPUB file' : locale === 'ar' ? 'استيراد ملف PDF أو EPUB' : '外部导入 PDF / EPUB 文件'}
-              title={locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入'}
-              className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white hover:opacity-95 active:scale-95 transition-all"
+              title={locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入书籍'}
+              className="shrink-0 w-9 h-9 rounded-[8px] flex items-center justify-center bg-[var(--ink-primary)] text-[var(--bg-paper)] hover:bg-[#2A2926] active:scale-[0.97] transition-all cursor-pointer"
             >
-              <Upload className="w-[18px] h-[18px]" />
+              <Upload className="w-4 h-4 stroke-[1.6]" />
             </button>
             {headerCommSlot}
           </div>
@@ -2168,7 +2149,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                       cy="70"
                                       r="56"
                                       fill="none"
-                                      stroke="#9B5B2E"
+                                      stroke="#141413"
                                       strokeWidth="7.5"
                                       strokeLinecap="round"
                                       strokeDasharray={2 * Math.PI * 56}
@@ -2214,7 +2195,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setNavSection('notes')}
-                                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#9B5B2E] hover:underline"
+                                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--ink-primary)] hover:underline"
                                   >
                                     <Highlighter className="w-3 h-3" />
                                     {hydratedNotes.length} {locale === 'en' ? 'notes' : locale === 'ar' ? 'ملاحظة' : '条笔记'}
@@ -2906,8 +2887,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
       </div>
 
-      {/* DESKTOP (>=1280px): Dedicated Right Book Inspector Pane */}
-      <aside className="hidden xl:block w-[320px] shrink-0 border-s border-[var(--i2-card-border)] dark:border-[var(--i2-border)]">
+      {/* DESKTOP (>=1280px): Dedicated Right Book Inspector Pane (shown ONLY when a book is selected) */}
+      {selectedBook && (
+      <aside className="hidden xl:block w-[320px] shrink-0 border-s border-[var(--hairline)] bg-[rgba(248,247,243,0.65)]">
         <BookInspector
           book={selectedBook}
           shelfItem={selectedBook ? shelfByBookId.get(selectedBook.id) : undefined}
@@ -2936,6 +2918,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           onDeleteBook={handleDeleteBook}
         />
       </aside>
+      )}
 
       {/* TABLET & MOBILE (<1280px): Slide-Over / Full Book Detail Sheet */}
       {mobileInspectorOpen && selectedBook && (
@@ -2982,8 +2965,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* Drag-and-drop PDF / EPUB overlay across the library */}
       {libraryDropActive && (
         <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center bg-black/35 p-6">
-          <div className="rounded-xl border-2 border-dashed border-[#9B5B2E] bg-[var(--i2-surface-elevated)]/95 px-10 py-8 text-center">
-            <Upload className="w-8 h-8 mx-auto text-[#9B5B2E]" />
+          <div className="rounded-xl border-2 border-dashed border-[var(--ink-primary)] bg-[var(--bg-paper)]/95 px-10 py-8 text-center">
+            <Upload className="w-8 h-8 mx-auto text-[var(--ink-primary)]" />
             <p className="mt-3 text-[16px] font-semibold text-[var(--i2-text)]">
               {locale === 'en'
                 ? 'Drop PDF or EPUB files to add to your library'

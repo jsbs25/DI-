@@ -2394,7 +2394,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <JarvisSwitchButton lang={lang} compact className="lg:hidden" />
+            <span className="inline-flex lg:hidden">
+              <JarvisSwitchButton lang={lang} compact />
+            </span>
 
             {(browserTabs.length > 0 || artifacts.length > 0) && (
               <button
