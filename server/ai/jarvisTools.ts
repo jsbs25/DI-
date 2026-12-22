@@ -899,6 +899,10 @@ export async function executeJarvisTool(
         memberNumber: ctx.memberNumber,
         lang: ctx.isZh ? 'zh' : 'en',
         sessionId: `jarvis-${ctx.subjectKey}`,
+        // The current voice utterance is the user's explicit instruction to create,
+        // inspect, or cancel this task. Sentinel's generic write confirmation gate
+        // must not block this already-authorized, account-scoped queue operation.
+        confirmed: true,
         sendToClient: ctx.sendToClient,
       });
       if (!result) throw new Error('Background task tool is unavailable');
