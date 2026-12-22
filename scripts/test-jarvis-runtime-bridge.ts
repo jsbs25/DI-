@@ -53,7 +53,7 @@ try {
   const worker = createRuntimeWorker({
     workerId: 'jarvis-cancel-test',
     concurrency: 1,
-    executor: async (_task, ctx) => new Promise((resolve) => {
+    executor: async (_task, ctx) => new Promise<{ result: unknown }>((resolve) => {
       ctx.signal.addEventListener('abort', () => {
         abortObserved = true;
         resolve({ result: { stopped: true } });
