@@ -1247,7 +1247,7 @@ export function attachInterpreterWs(
       ch.lastAudioAt = audioReceivedAt;
       ch.audioBytesReceived += byteLen;
       const pcmBuf = Buffer.from(audioB64, 'base64');
-      const pcmSignal = measurePcm16Signal(pcmBuf, 18);
+      const pcmSignal = measurePcm16Signal(pcmBuf, 10);
       if (ch.activeTurnFirstAudioAt === 0 && pcmSignal.audible) {
         ch.activeTurnFirstAudioAt = audioReceivedAt;
       }
@@ -1399,6 +1399,8 @@ export function attachInterpreterWs(
         liveConfig.realtimeInputConfig = {
           automaticActivityDetection: {
             ...activityDetection,
+            // Crisp clause-level response so live voice starts quickly while speculative text streams mid-sentence
+            silenceDurationMs: Math.min(580, Number(activityDetection.silenceDurationMs || 580)),
             prefixPaddingMs: Math.max(360, Number(activityDetection.prefixPaddingMs || 300)),
             startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
             endOfSpeechSensitivity: endSpeechSensitivity === 'low'
@@ -1587,9 +1589,10 @@ export function attachInterpreterWs(
                       audioOffsetMs: Math.max(0, Date.now() - sessionOriginMs),
                     });
                   }
-                  // Emit live input partial immediately in single-channel mode (or once output starts in dual-channel AUTO mode)
-                  // even when v3Mode is active so spoken subtitles never go blank while waiting for translation.
-                  if (channels.size === 1 || ch.outputBuffer.length > 0) {
+                  // Emit live input partial immediately in single-channel mode OR once language direction is confirmed
+                  // in bidirectional AUTO mode — never hide live speech until the speaker stops talking!
+                  const inputDirConfirmed = detIn.code !== 'auto' && detIn.confidence >= 0.65 && !sameAsTarget;
+                  if (channels.size === 1 || inputDirConfirmed || ch.outputBuffer.length > 0) {
                     safeSend(ws, {
                       type: 'session.input_transcript.delta',
                       channel: dir,
@@ -1707,7 +1710,7 @@ export function attachInterpreterWs(
                 const b64 = String(part.inlineData.data);
                 const pcmBuf = Buffer.from(b64, 'base64');
                 const now = Date.now();
-                const audible = hasAudiblePcmBuffer(pcmBuf, 18);
+                const audible = hasAudiblePcmBuffer(pcmBuf, 10);
                 if (audible) {
                   ch.lastAudibleAudioAt = now;
                 } else if (now - ch.lastAudibleAudioAt > 420) {
@@ -2154,6 +2157,8 @@ export function attachInterpreterWs(
                     speakerId: ch.speakerId,
                     speakerLabel: ch.speakerLabel,
                   });
+                  // Immediately stream live translation while the user is still speaking (zero turn-end wait!)
+                  scheduleFallbackPreview(ch, ch.inputBuffer, myEpoch);
 
                   if (ch.fallbackFlushTimer) clearTimeout(ch.fallbackFlushTimer);
                   ch.fallbackFlushTimer = setTimeout(() => {
@@ -2606,7 +2611,51 @@ export function attachInterpreterWs(
       }
 
       if (pkt.type === 'interim.preview' && typeof pkt.text === 'string') {
-        // Disabled: single authoritative live stream only (prevents spec_live duplicate bubbles even for cached clients)
+        // True Simultaneous Translate-While-Speaking:
+        // Streams provisional translation token-by-token (~140ms) while the speaker is STILL talking,
+        // strictly bound to the real `ch.activeSegmentId` so Gemini Live seamlessly supersedes & finalizes
+        // the exact same row in place with ZERO duplicate bubbles!
+        const cleanPreview = String(pkt.text || '').trim().slice(0, 320);
+        if (cleanPreview.length < 2 || isLiveRecentlyActive()) return;
+
+        const [pairA, pairB] = getSessionLanguagePair();
+        const requestedDir: 'A' | 'B' | null = pkt.channel === 'A' || pkt.channel === 'B' ? pkt.channel : null;
+        const route = resolveBidirectionalRoute({
+          text: cleanPreview,
+          langA: pairA || 'auto',
+          langB: pairB || 'zh',
+          lockedDir: channels.size === 1 ? 'A' : requestedDir,
+        });
+        const targetDir: 'A' | 'B' = channels.has(route.dir) ? route.dir : (channels.has('A') ? 'A' : 'B');
+        const ch = channels.get(targetDir);
+        if (!ch || ch.closing || ch.textOnly || ch.suppressedTurn || isTurnLockedByOther(targetDir)) return;
+        if (ch.firstOutputTranscriptEmitted || ch.outputBuffer.trim()) return;
+
+        // Guard against acoustic echoes or same-language mirror previews
+        if (
+          isRecentEmittedTranslationEcho(cleanPreview, recentEmittedOutputs) ||
+          isOutOfPairHallucination(cleanPreview, pairA, pairB) ||
+          (route.sourceLanguage !== 'auto' && isSameBaseLanguage(route.sourceLanguage, ch.targetLanguage))
+        ) {
+          return;
+        }
+
+        const resolvedSrc = route.sourceLanguage !== 'auto' ? route.sourceLanguage : ch.sourceLanguage;
+        if (ch.activeTurnFirstAudioAt === 0) {
+          ch.activeTurnFirstAudioAt = Date.now();
+        }
+        // Push live source delta bound to real `ch.activeSegmentId` and start ~140ms streaming translation immediately!
+        safeSend(ws, {
+          type: 'session.input_transcript.delta',
+          channel: ch.channel,
+          segmentId: ch.activeSegmentId,
+          delta: cleanPreview,
+          fullText: cleanPreview,
+          sourceLanguage: resolvedSrc,
+          speakerId: ch.speakerId,
+          speakerLabel: ch.speakerLabel,
+        });
+        scheduleFallbackPreview(ch, cleanPreview, ch.epoch, resolvedSrc);
         return;
       }
 

@@ -1461,6 +1461,18 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         speechFallbackActiveRef.current = true;
         speechFallbackRef.current = rec;
 
+        let interimTimer: ReturnType<typeof setTimeout> | null = null;
+        let interimSeq = 0;
+        let lastInterimSent = '';
+
+        const clearInterimJob = () => {
+          interimSeq += 1;
+          if (interimTimer) {
+            clearTimeout(interimTimer);
+            interimTimer = null;
+          }
+        };
+
         rec.onresult = (event: any) => {
           if (!speechFallbackActiveRef.current || isPausedRef.current) return;
           let interim = '';
@@ -1471,26 +1483,121 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             if (res.isFinal) finalText += transcript;
             else interim += transcript;
           }
-          if (interim.trim()) {
+          const cleanInterim = interim.trim();
+          if (cleanInterim) {
             const cur = latestParamsRef.current;
-            const role: SpeakerRoleKey = cur.coreMode === 'classroom' ? cur.activeSpeakerRole : 'self';
-            setAudioLevel(0.46);
-            setLivePartial({
-              id: 'speech_interim',
-              direction: 'A',
-              speakerId: 'spk_a',
-              speakerLabel: roleToLabel(role),
-              speakerRole: role,
-              sourceLanguage: cur.sourceLang,
-              targetLanguage: cur.targetLang,
-              sourceText: interim.trim(),
-              translatedText: '正在翻译…',
-              startMs: elapsedSecRef.current * 1000,
-              endMs: Date.now(),
-              status: 'partial',
+            const route = resolveAdaptiveTurnDirection({
+              text: cleanInterim,
+              configuredSourceLang: cur.sourceLang,
+              myLang: cur.targetLang,
+              lastDetectedPartnerLang: cur.detectedPartnerLang,
+              bidirectionalEnabled: cur.coreMode === 'realtime' && cur.bidirectionalEnabled,
             });
+            const role: SpeakerRoleKey =
+              cur.coreMode === 'classroom'
+                ? cur.activeSpeakerRole
+                : route.direction === 'B'
+                  ? 'self'
+                  : 'remote';
+            const turnLabel =
+              cur.coreMode === 'realtime' && cur.bidirectionalEnabled
+                ? route.direction === 'B'
+                  ? '我方'
+                  : '对方'
+                : roleToLabel(role);
+            setAudioLevel(0.46);
+
+            // Offline path: 0ms simultaneous translation while speaking!
+            if (cur.effectiveOffline) {
+              const local = translateOfflineLocal({
+                text: cleanInterim,
+                sourceLang: route.sourceLanguage,
+                targetLang: route.targetLanguage,
+                glossary: cur.glossary,
+              });
+              setLivePartial({
+                id: 'speech_interim',
+                direction: route.direction,
+                speakerId: route.direction === 'B' ? 'spk_b' : 'spk_a',
+                speakerLabel: turnLabel,
+                speakerRole: role,
+                sourceLanguage: local.detectedSourceLanguage || route.sourceLanguage,
+                targetLanguage: local.targetLanguage,
+                sourceText: cleanInterim,
+                translatedText: local.translatedText,
+                startMs: elapsedSecRef.current * 1000,
+                endMs: Date.now(),
+                status: 'partial',
+              });
+            } else {
+              // Online fallback path: immediately show live source words while keeping prior live translation,
+              // and stream live mid-sentence translation every ~180ms WHILE the user is still speaking!
+              setLivePartial((prev) => ({
+                id: 'speech_interim',
+                direction: route.direction,
+                speakerId: route.direction === 'B' ? 'spk_b' : 'spk_a',
+                speakerLabel: turnLabel,
+                speakerRole: role,
+                sourceLanguage: route.sourceLanguage,
+                targetLanguage: route.targetLanguage,
+                sourceText: cleanInterim,
+                translatedText:
+                  prev && prev.id === 'speech_interim' && prev.translatedText
+                    ? prev.translatedText
+                    : '',
+                startMs: prev?.id === 'speech_interim' ? prev.startMs : elapsedSecRef.current * 1000,
+                endMs: Date.now(),
+                status: 'partial',
+              }));
+
+              if (cleanInterim.length >= 2 && cleanInterim !== lastInterimSent) {
+                if (interimTimer) clearTimeout(interimTimer);
+                const mySeq = ++interimSeq;
+                interimTimer = setTimeout(() => {
+                  interimTimer = null;
+                  if (!speechFallbackActiveRef.current || mySeq !== interimSeq) return;
+                  lastInterimSent = cleanInterim;
+                  const latest = latestParamsRef.current;
+                  void sovereignInterpreterFetch<{
+                    ok: boolean;
+                    translatedText: string;
+                    detectedSourceLanguage?: string;
+                  }>('/api/interpreter/sovereign/translate', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      text: cleanInterim,
+                      sourceLanguage: route.sourceLanguage,
+                      targetLanguage: route.targetLanguage,
+                      lane: 'semantic_speech',
+                      mode: latest.coreMode === 'classroom' ? latest.classroomSubMode : 'realtime',
+                      tone: latest.tone,
+                      glossary: latest.glossary.slice(0, 24),
+                      speakAudio: false,
+                    }),
+                  })
+                    .then((res) => {
+                      if (!speechFallbackActiveRef.current || mySeq !== interimSeq) return;
+                      if (res?.ok && res.translatedText) {
+                        setLivePartial((prev) =>
+                          prev && prev.id === 'speech_interim'
+                            ? {
+                                ...prev,
+                                sourceLanguage: res.detectedSourceLanguage || prev.sourceLanguage,
+                                translatedText: res.translatedText,
+                                endMs: Date.now(),
+                              }
+                            : prev,
+                        );
+                      }
+                    })
+                    .catch(() => {});
+                }, 180);
+              }
+            }
           }
           if (finalText.trim()) {
+            clearInterimJob();
+            lastInterimSent = '';
             setAudioLevel(0.14);
             void translateSpokenUtterance(finalText.trim(), sid);
           }
@@ -1645,21 +1752,29 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   : 'self';
 
             setLivePartial((cur) => {
-              const sameSeg = cur && cur.id === partial.segmentId;
+              const incomingIsSpec = partial.segmentId === 'spec_live';
+              const curIsReal = Boolean(cur && cur.id !== 'spec_live' && cur.id !== 'speech_interim');
+              // Never let a bare client `spec_live` overwrite an already-streaming real server translation
+              if (incomingIsSpec && curIsReal && cur?.translatedText?.trim()) {
+                return cur;
+              }
+              const sameSeg = Boolean(cur && cur.id === partial.segmentId);
+              const replacingSpec = Boolean(!incomingIsSpec && cur && (cur.id === 'spec_live' || cur.id === 'speech_interim'));
+              const keepCur = sameSeg || replacingSpec;
               const nextSrc = (partial.sourceText || '').trim()
                 ? partial.sourceText
-                : (sameSeg ? cur.sourceText : '');
+                : (keepCur && cur ? cur.sourceText : '');
               const incomingTr = (partial.translatedText || '').trim();
               const nextTrRaw = incomingTr
                 ? partial.translatedText
-                : (sameSeg ? cur.translatedText : '');
+                : (keepCur && cur ? cur.translatedText : '');
 
               const tracker = laTrackerRef.current;
               const prevText = tracker.segId === partial.segmentId ? tracker.prevText : '';
               const prevStable = tracker.segId === partial.segmentId ? tracker.prevStable : '';
 
-              let stablePrefix = sameSeg ? cur.stablePrefix : undefined;
-              let draftSuffix = sameSeg ? cur.draftSuffix : undefined;
+              let stablePrefix = keepCur && cur ? cur.stablePrefix : undefined;
+              let draftSuffix = keepCur && cur ? cur.draftSuffix : undefined;
               let fullTranslated = nextTrRaw;
 
               if (incomingTr) {
@@ -1681,18 +1796,23 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               return {
                 id: partial.segmentId,
                 direction: partial.channel,
-                speakerId: partial.speakerId || (sameSeg ? cur.speakerId : partial.channel === 'B' ? 'spk_b' : 'spk_a'),
-                speakerLabel: roleToLabel(inferredRole),
+                speakerId: partial.speakerId || (keepCur && cur ? cur.speakerId : partial.channel === 'B' ? 'spk_b' : 'spk_a'),
+                speakerLabel:
+                  p.coreMode === 'realtime' && p.bidirectionalEnabled
+                    ? partial.channel === 'B'
+                      ? '我方'
+                      : '对方'
+                    : roleToLabel(inferredRole),
                 speakerRole: inferredRole,
                 sourceLanguage: partial.sourceLanguage && partial.sourceLanguage !== 'auto'
                   ? partial.sourceLanguage
-                  : (sameSeg ? cur.sourceLanguage : p.sourceLang),
-                targetLanguage: partial.targetLanguage || (sameSeg ? cur.targetLanguage : p.targetLang),
+                  : (keepCur && cur ? cur.sourceLanguage : p.sourceLang),
+                targetLanguage: partial.targetLanguage || (keepCur && cur ? cur.targetLanguage : p.targetLang),
                 sourceText: nextSrc,
                 translatedText: fullTranslated,
                 stablePrefix,
                 draftSuffix,
-                startMs: partial.startMs ?? (sameSeg ? cur.startMs : elapsedSecRef.current * 1000),
+                startMs: partial.startMs ?? (keepCur && cur ? cur.startMs : elapsedSecRef.current * 1000),
                 endMs: Date.now(),
                 status: 'partial',
               };
@@ -1703,7 +1823,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             laTrackerRef.current = { segId: '', prevText: '', prevStable: '' };
             setLivePartial((cur) => {
               if (!cur) return null;
-              if (cur.id === seg.id) return null;
+              if (cur.id === seg.id || cur.id === 'spec_live' || cur.id === 'speech_interim') return null;
               const curSrc = cur.sourceText.trim();
               const segSrc = (seg.sourceText || '').trim();
               if (curSrc && segSrc && curSrc === segSrc) return null;

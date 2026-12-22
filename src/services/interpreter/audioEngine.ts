@@ -495,6 +495,8 @@ export class InterpreterAudioEngine {
   // Hybrid speculative subtitle accelerator (~140-220ms streaming captions while Gemini Live synthesizes voice)
   private speechRec: any = null;
   private speechRecLang = '';
+  private speechRecResultOffset = 0;
+  private speechRecLatestResultCount = 0;
   private speculativeTimer: ReturnType<typeof setTimeout> | null = null;
   private lastSpeculativeText = '';
   private lastSpeculativeSentText = '';
@@ -1795,11 +1797,14 @@ export class InterpreterAudioEngine {
           this.reportClientFirstVisibleTranslation(finalizedDir, normalizedSegment.id, normalizedSegment.translatedText);
           this.clearClientSpeechStartForTurn(finalizedDir);
           const speculativeDir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
-          if (finalizedDir === speculativeDir) {
+          if (finalizedDir === speculativeDir || this.activeChannel === 'AUTO') {
             this.lastAuthoritativeDeltaAt = Date.now();
             this.lastSpeculativeText = '';
             this.lastSpeculativeSentText = '';
             this.lastSpeculativeSentAt = 0;
+            // Advance SpeechRecognition result cursor past already-finalized utterances so the next
+            // live sentence starts completely fresh with zero carry-over from previous sentences!
+            this.speechRecResultOffset = this.speechRecLatestResultCount;
             if (this.speculativeTimer) clearTimeout(this.speculativeTimer);
             this.speculativeTimer = null;
           }
@@ -2338,7 +2343,7 @@ export class InterpreterAudioEngine {
         this.intentionalStop ||
         clean.length < 2 ||
         clean === this.lastSpeculativeSentText ||
-        Date.now() - this.lastAuthoritativeDeltaAt < 1200
+        Date.now() - this.lastAuthoritativeDeltaAt < 850
       ) return;
 
       const ws = this.ws;
@@ -2356,16 +2361,14 @@ export class InterpreterAudioEngine {
   }
 
   /**
-   * Browser-native interim ASR is an accelerator, never the source of truth.
-   * It gives the UI an immediate source preview and asks the existing streaming
-   * translator for provisional target text. Gemini Live deltas supersede it.
+   * Browser-native interim ASR accelerator for true simultaneous translate-while-speaking:
+   * Captures spoken words immediately as they leave the user's mouth and streams `interim.preview`
+   * to the server, which translates token-by-token (~140ms) bound to the channel's real `activeSegmentId`.
+   * Authoritative Gemini Live deltas seamlessly supersede and finalize the exact same row in place.
    */
   private startSpeculativeSpeechHint() {
-    // Disabled by architecture decision: rely exclusively on the single authoritative backend stream
-    // so browser SpeechRecognition never races, duplicates finalized sentences, or leaves stale cursors.
-    return;
     try {
-      if (this.textOnlyChannels.size > 0) return;
+      if (this.speechRec || this.intentionalStop || this.capturePaused || this.textOnlyChannels.size > 0) return;
       const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       if (!SR) return;
       const rec = new SR();
@@ -2374,20 +2377,26 @@ export class InterpreterAudioEngine {
       rec.maxAlternatives = 1;
       const locale = this.resolveSpeechRecLocale();
       this.speechRecLang = locale;
+      this.speechRecResultOffset = 0;
+      this.speechRecLatestResultCount = 0;
       rec.lang = locale;
 
       rec.onresult = (event: any) => {
-        if (this.intentionalStop) return;
-        // Never interfere when authoritative Gemini Live Translate is streaming this utterance.
-        if (Date.now() - this.lastAuthoritativeDeltaAt < 1200) return;
-
-        // SpeechRecognition.results contains the full current recognition session.
-        // Starting at resultIndex would drop already-finalized words from the preview.
-        let interim = '';
-        for (let i = 0; i < event.results.length; i++) {
-          interim += event.results[i]?.[0]?.transcript || '';
+        if (this.intentionalStop || this.capturePaused) return;
+        const total = event.results?.length || 0;
+        this.speechRecLatestResultCount = total;
+        if (this.speechRecResultOffset > total) {
+          this.speechRecResultOffset = 0;
         }
-        const clean = interim.trim();
+        // Never interfere when authoritative Gemini Live Translate is actively streaming this utterance.
+        if (Date.now() - this.lastAuthoritativeDeltaAt < 850) return;
+
+        // Read ONLY results from the current active turn (`speechRecResultOffset..total`)
+        let liveText = '';
+        for (let i = this.speechRecResultOffset; i < total; i++) {
+          liveText += event.results[i]?.[0]?.transcript || '';
+        }
+        const clean = liveText.trim();
         if (clean.length < 2 || clean === this.lastSpeculativeText) return;
         this.lastSpeculativeText = clean;
 
@@ -2408,14 +2417,16 @@ export class InterpreterAudioEngine {
       };
 
       rec.onend = () => {
-        if (!this.intentionalStop && this.speechRec === rec) {
+        if (!this.intentionalStop && !this.capturePaused && this.speechRec === rec) {
+          this.speechRecResultOffset = 0;
+          this.speechRecLatestResultCount = 0;
           setTimeout(() => {
-            if (!this.intentionalStop && this.speechRec === rec) {
+            if (!this.intentionalStop && !this.capturePaused && this.speechRec === rec) {
               try {
                 rec.start();
               } catch {}
             }
-          }, 250);
+          }, 220);
         }
       };
 
@@ -2437,6 +2448,8 @@ export class InterpreterAudioEngine {
       const rec = this.speechRec;
       this.speechRec = null;
       this.speechRecLang = '';
+      this.speechRecResultOffset = 0;
+      this.speechRecLatestResultCount = 0;
       try {
         rec.onend = null;
         rec.onresult = null;
