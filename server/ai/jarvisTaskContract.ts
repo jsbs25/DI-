@@ -23,7 +23,7 @@ export interface JarvisTaskContract {
 
 const WECHAT_ACCOUNT_RE = /公众号|微信公众号|订阅号|服务号|mp\.weixin\.qq\.com|微信公众平台/i;
 const WECHAT_WRITING_RE = /写.{0,8}(文章|推文|图文)|文章|推文|图文|排版|标题|封面|摘要/i;
-const PUBLISH_RE = /发布|群发|发表|推送|发出去|自动发送|自动发布|自动群发|发到.{0,8}(?:公众号|平台|网站)|公众号.{0,8}发出|submit|publish|send\\s+now/i;
+const PUBLISH_RE = /发布|群发|发表|推送|发出去|自动发送|自动发布|自动群发|发到.{0,8}(?:公众号|平台|网站)|公众号.{0,8}发出|submit|publish|send\s+now/i;
 const PUBLISH_NEGATION_RE = /(?:不|别|不要|无需|暂不|先不|先别|不需要|仅).{0,8}(?:发布|群发|发表|推送|发送|发到.{0,8}(?:公众号|平台|网站))|(?:只|仅)(?:保存|留作).{0,4}草稿/i;
 
 function cleanGoal(raw: string): string {
@@ -57,8 +57,8 @@ export function shouldReplanAfterTransientFailure(
   return /(?:timeout|timed out|navigation.*failed|page.*loading|not ready|not found|temporarily unavailable|超时|加载中|尚未就绪|暂时不可用|页面未加载|未找到)/i.test(error);
 }
 
-const PUBLIC_SUBMISSION_LABEL_RE = /(?:发表|发布|群发|确认群发|确认发表|提交发布|publish|send\\s+now|submit)/i;
-const PUBLIC_SUBMISSION_DIALOG_RE = /(?:确认发表|确认群发|确定发布|提交发布|publish\\s+now|confirm\\s+publish)/i;
+const PUBLIC_SUBMISSION_LABEL_RE = /(?:发表|发布|群发|确认群发|确认发表|提交发布|publish|send\s+now|submit)/i;
+const PUBLIC_SUBMISSION_DIALOG_RE = /(?:确认发表|确认群发|确定发布|提交发布|publish\s+now|confirm\s+publish)/i;
 
 /** Resolve whether a planned computer action targets a public submission control. */
 export function isPublicSubmissionAction(
@@ -104,7 +104,7 @@ export function isPublicSubmissionAction(
     const hasPublishDialog = PUBLIC_SUBMISSION_DIALOG_RE.test(
       String(observation.playwrightPage?.textSnippet || '') + ' ' + String(observation.frontmostWindowTitle || ''),
     );
-    if (hasPublishDialog && /(?:enter|return|cmd\\+enter|ctrl\\+enter)/i.test(key)) return true;
+    if (hasPublishDialog && /(?:enter|return|cmd\+enter|ctrl\+enter)/i.test(key)) return true;
   }
 
   return false;
