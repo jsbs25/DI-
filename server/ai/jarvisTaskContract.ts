@@ -34,6 +34,29 @@ function cleanGoal(raw: string): string {
     .slice(0, 800);
 }
 
+const SAFE_REPLAN_ACTIONS = new Set([
+  'browser_open',
+  'real_browser_search',
+  'browser_scroll',
+  'wait',
+  'open_app',
+  'check_app',
+]);
+
+/** Only retry navigation/readiness failures whose first attempt had no external side effect. */
+export function shouldReplanAfterTransientFailure(
+  action: string,
+  errorText: string,
+  recoveryAttempts: number,
+): boolean {
+  if (!SAFE_REPLAN_ACTIONS.has(String(action || '').trim()) || recoveryAttempts >= 2) return false;
+  const error = String(errorText || '');
+  if (/(?:login|captcha|verification|permission|denied|blocked|offline|confirm|required|登录|扫码|验证码|权限|拒绝|离线|确认)/i.test(error)) {
+    return false;
+  }
+  return /(?:timeout|timed out|navigation.*failed|page.*loading|not ready|not found|temporarily unavailable|超时|加载中|尚未就绪|暂时不可用|页面未加载|未找到)/i.test(error);
+}
+
 export function verifyJarvisTaskCompletion(
   contract: JarvisTaskContract,
   observation: {
