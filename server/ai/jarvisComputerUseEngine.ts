@@ -148,7 +148,7 @@ export async function runServerComputerUseStream(opts: {
         observedPage.textSnippet || '',
         typeof obs.frontmostWindowTitle === 'string' ? obs.frontmostWindowTitle : '',
       ].join(' ');
-      if (/(?:\\bpreview\\b|文章预览|预览效果|手机预览|预览页面|二维码预览|扫描.{0,8}预览)/i.test(previewSignals)) {
+      if (/(?:\bpreview\b|文章预览|预览效果|手机预览|预览页面|二维码预览|扫描.{0,8}预览)/i.test(previewSignals)) {
         previewObserved = true;
       }
     }
