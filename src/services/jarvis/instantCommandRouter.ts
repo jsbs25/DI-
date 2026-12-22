@@ -70,6 +70,48 @@ export function parseInstantJarvisCommand(rawCommand: string): InstantJarvisPlan
     .trim();
   if (cmd.length < 2) return null;
 
+  // 0a. Real Chrome Browser Book Search/Download + Local Book Import + Computer Control (via Local Desktop Bridge)
+  if (/(?:导入刚下载|导入下载|导入本地|下载目录).*(?:书|pdf|epub|文件)/i.test(cmd)) {
+    const q = cmd.replace(/.*(?:导入|上传)(?:刚下载的?|本地的?|下载目录的?)?/, '').replace(/(?:到?网站|图书馆|书架|的?书)/g, '').trim();
+    return {
+      actions: [{ type: 'desktop_bridge', desktopAction: 'import_local_book', args: { query: q } }],
+      ackZh: '正在从电脑下载目录导入书籍到网站图书馆',
+      ackEn: 'Importing local book into Library',
+    };
+  }
+  if (/(?:真浏览器|浏览器里?|谷歌|chrome).*(?:搜|找|下载).*(?:书|电子书|pdf|epub|导入)/i.test(cmd)) {
+    const bookMatch = cmd.match(/[《「『]([^》」』]+)[》」』]/) || cmd.match(/(?:搜|找|下载)(?:一本|一下)?\s*([^\s，,。！？]{2,22})/);
+    const query = bookMatch?.[1]?.replace(/(?:电子书|下载|导入.*|到网站.*|图书馆.*)$/g, '').trim() || cmd;
+    return {
+      actions: [
+        {
+          type: 'desktop_bridge',
+          desktopAction: 'real_browser_book_import',
+          args: { query },
+          fallbackQuery: query,
+        },
+      ],
+      ackZh: `正在真实 Chrome 浏览器搜书下载《${query}》并导入图书馆`,
+      ackEn: `Downloading "${query}" in real Chrome`,
+    };
+  }
+  const volMatch = cmd.match(/(?:电脑)?音量.*?(?:调到|设为|调成|设成|到)\s*(\d{1,3})/);
+  if (volMatch) {
+    return {
+      actions: [{ type: 'desktop_bridge', desktopAction: 'system_control', args: { command: 'volume_set', value: volMatch[1] } }],
+      ackZh: `已将电脑音量调至 ${volMatch[1]}%`,
+      ackEn: `Setting volume to ${volMatch[1]}%`,
+    };
+  }
+  const macAppMatch = cmd.match(/^(?:帮我|给我|在电脑上)?(?:打开|启动)\s*(微信|备忘录|访达|终端|音乐|日历|系统设置|邮件|计算器|钉钉|飞书|微信读书|safari|chrome|谷歌浏览器|vscode|cursor|word|excel|ppt|wps|spotify|telegram|whatsapp|finder|notes|terminal)[。！？\s]*$/i);
+  if (macAppMatch) {
+    return {
+      actions: [{ type: 'desktop_bridge', desktopAction: 'open_app', args: { appName: macAppMatch[1] } }],
+      ackZh: `正在为您在电脑上打开 ${macAppMatch[1]}`,
+      ackEn: `Opening ${macAppMatch[1]}`,
+    };
+  }
+
   // 1. Painting / Drawing / Code / Hidden AI Center Powers -> dispatch straight to AI Center
   if (/(?:帮我|给我|请)?(?:画一?[幅张个副只]|生图|生成一?[幅张个]?图|画个|画只|画幅|draw\s+|paint\s+|generate\s+(?:an?\s+)?image)/i.test(cmd)) {
     return {

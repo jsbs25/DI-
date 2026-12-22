@@ -76,6 +76,52 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
   const cmd = stripCommandNoise(rawUtterance);
   if (cmd.length < 2 || SMALL_TALK_ONLY_RE.test(cmd)) return null;
 
+  // 0a. Real Chrome Browser Book Search + Download + Import to Website Library
+  if (/(?:导入刚下载|导入下载|导入本地|下载目录).*(?:书|pdf|epub|文件)/i.test(cmd)) {
+    const q = cmd.replace(/.*(?:导入|上传)(?:刚下载的?|本地的?|下载目录的?)?/, '').replace(/(?:到?网站|图书馆|书架|的?书)/g, '').trim();
+    return {
+      toolName: 'desktop_control',
+      args: { action: 'import_local_book', query: q },
+    };
+  }
+  if (/(?:真浏览器|浏览器里?|谷歌|chrome).*(?:搜|找|下载).*(?:书|电子书|pdf|epub|导入)/i.test(cmd)) {
+    const bookMatch = cmd.match(/[《「『]([^》」』]+)[》」』]/) || cmd.match(/(?:搜|找|下载)(?:一本|一下)?\s*([^\s，,。！？]{2,22})/);
+    const query = bookMatch?.[1]?.replace(/(?:电子书|下载|导入.*|到网站.*|图书馆.*)$/g, '').trim() || cmd;
+    return {
+      toolName: 'real_browser_book_import',
+      args: { query },
+    };
+  }
+
+  // 0b. Native Computer Control (Volume / Mute / Screen / Local Files / Native macOS Apps)
+  const volMatch = cmd.match(/(?:电脑)?音量.*?(?:调到|设为|调成|设成|到)\s*(\d{1,3})/);
+  if (volMatch) {
+    return { toolName: 'desktop_control', args: { action: 'system_control', command: 'volume_set', value: volMatch[1] } };
+  }
+  if (/(?:调大|提高|增大)(?:电脑)?音量|声音大一点/i.test(cmd)) {
+    return { toolName: 'desktop_control', args: { action: 'system_control', command: 'volume_up' } };
+  }
+  if (/(?:调小|降低|减小)(?:电脑)?音量|声音小一点/i.test(cmd)) {
+    return { toolName: 'desktop_control', args: { action: 'system_control', command: 'volume_down' } };
+  }
+  if (/电脑静音|把电脑静音/i.test(cmd)) {
+    return { toolName: 'desktop_control', args: { action: 'system_control', command: 'mute' } };
+  }
+  if (/打开下载目录|查看下载文件夹|打开书籍下载目录/i.test(cmd)) {
+    return { toolName: 'desktop_control', args: { action: 'system_control', command: 'reveal_downloads' } };
+  }
+  if (/(?:帮我|给我)?(?:电脑)?(?:截屏|截个图|看看屏幕)/i.test(cmd)) {
+    return { toolName: 'desktop_control', args: { action: 'screen_capture' } };
+  }
+  if (/(?:在电脑里|本地)(?:找|搜)(?:一下)?(?:文件|文档|书)?\s*(.+)$/i.test(cmd)) {
+    const q = cmd.replace(/.*(?:在电脑里|本地)(?:找|搜)(?:一下)?(?:文件|文档|书)?\s*/i, '').trim();
+    return { toolName: 'desktop_control', args: { action: 'find_files', query: q } };
+  }
+  const macAppMatch = cmd.match(/^(?:帮我|给我|在电脑上)?(?:打开|启动)\s*(微信|备忘录|访达|终端|音乐|日历|系统设置|邮件|计算器|钉钉|飞书|微信读书|safari|chrome|谷歌浏览器|vscode|cursor|word|excel|ppt|wps|spotify|telegram|whatsapp|finder|notes|terminal)[。！？\s]*$/i);
+  if (macAppMatch) {
+    return { toolName: 'desktop_control', args: { action: 'open_app', appName: macAppMatch[1] } };
+  }
+
   // 1. Painting / Drawing / Image Generation -> AI Center
   if (
     /(?:画一?[幅张个副只]|生图|生成一?[幅张个]?图|画个|画幅|画只|帮我画|给我画|draw\s+|paint\s+|generate\s+(?:an?\s+)?image)/i.test(
@@ -290,8 +336,9 @@ Rules:
 2. If the user asks to read, find, search, download, or open a book -> call \`find_download_and_open_book\`.
 3. If the user wants real-time translation/interpreter, language learning (Arabic/English/flashcards/dictionary/exam/roots), messages, voice/video calls, built-in browser, command palette, UI language switch, or navigating anywhere -> call \`platform_control\`.
 4. If the user asks for live real-world info (news, prices, stock, crypto, sports, current facts) -> call \`web_search\`. For weather -> \`live_weather\`. For current time -> \`world_clock\`. For math -> \`calculate_precision\`. For quick translation -> \`translate_precision\`. For remembering a personal preference -> \`save_user_memory\`.
-5. Tolerate Mandarin/English ASR homophones and colloquial shorthand. Understand the real intent immediately!
-6. ONLY omit tool calls for pure casual small talk that needs no app action and no live lookup.${
+5. If the user wants to control their computer (open desktop apps like WeChat/Safari/Notes/Chrome, adjust computer volume, capture screen, find local files, import a locally downloaded book) -> call \`desktop_control\`. If they want to search & download a book in their REAL Chrome browser and import it into EARTH ONE -> call \`real_browser_book_import\`.
+6. Tolerate Mandarin/English ASR homophones and colloquial shorthand. Understand the real intent immediately!
+7. ONLY omit tool calls for pure casual small talk that needs no app action and no live lookup.${
       ctx.pageContextText ? `\nCurrent screen context: ${ctx.pageContextText}` : ''
     }`;
 

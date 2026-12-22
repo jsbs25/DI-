@@ -26,6 +26,11 @@ import {
 } from '../../services/jarvis/voiceprintEngine.ts';
 import { jarvisBus, type JarvisDaemonPhase } from '../../services/jarvis/jarvisBus.ts';
 import {
+  executeDesktopBridgeAction,
+  probeJarvisDesktop,
+  type JarvisDesktopStatus,
+} from '../../services/jarvis/localDesktopBridge.ts';
+import {
   isJarvisSleepPhrase,
   matchJarvisWakePhrase,
   parseInstantJarvisCommand,
@@ -181,6 +186,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
   const [sources, setSources] = useState<JarvisSourceRef[]>([]);
   const [meter, setMeter] = useState({ inLvl: 0, outLvl: 0 });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [desktopStatus, setDesktopStatus] = useState<JarvisDesktopStatus>({ connected: false });
 
   const [selectedVoice, setSelectedVoice] = useState<string>(() => {
     if (typeof window === 'undefined') return 'Charon';
@@ -299,6 +305,22 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     }
   }, [activeTab]);
 
+  // Silently probe Standalone J.A.R.V.I.S. Desktop Daemon (127.0.0.1:18791) on mount & when settings open
+  useEffect(() => {
+    let alive = true;
+    const check = () => {
+      void probeJarvisDesktop().then((st) => {
+        if (alive) setDesktopStatus(st);
+      });
+    };
+    check();
+    const id = window.setInterval(check, 20_000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [settingsOpen]);
+
   // Close tiny settings popover on outside click
   useEffect(() => {
     if (!settingsOpen) return;
@@ -312,25 +334,53 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [settingsOpen]);
 
-  const dispatchJarvisActionsDeduped = useCallback((actions: Array<Record<string, unknown>>) => {
-    const now = Date.now();
-    const toRun: Array<Record<string, unknown>> = [];
-    for (const act of actions) {
-      const key = `${String(act?.type || '')}:${String(act?.tab || act?.space || act?.bookId || act?.prompt || act?.query || '').slice(0, 60)}`;
-      const prevAt = recentActionKeysRef.current.get(key) || 0;
-      if (now - prevAt < 4500) continue;
-      recentActionKeysRef.current.set(key, now);
-      toRun.push(act);
-    }
-    if (recentActionKeysRef.current.size > 40) {
-      for (const [k, ts] of recentActionKeysRef.current) {
-        if (now - ts > 8000) recentActionKeysRef.current.delete(k);
+  const dispatchJarvisActionsDeduped = useCallback(
+    (actions: Array<Record<string, unknown>>) => {
+      const now = Date.now();
+      const regularActions: Array<Record<string, unknown>> = [];
+      for (const act of actions) {
+        const key = `${String(act?.type || '')}:${String(act?.desktopAction || act?.tab || act?.space || act?.bookId || act?.prompt || act?.query || '').slice(0, 60)}`;
+        const prevAt = recentActionKeysRef.current.get(key) || 0;
+        if (now - prevAt < 4500) continue;
+        recentActionKeysRef.current.set(key, now);
+
+        if (act?.type === 'desktop_bridge' && typeof act.desktopAction === 'string') {
+          const dAction = act.desktopAction;
+          const dArgs = (act.args && typeof act.args === 'object' ? act.args : {}) as Record<string, unknown>;
+          const fallbackQuery = typeof act.fallbackQuery === 'string' ? act.fallbackQuery : '';
+          setPhase('executing');
+          void executeDesktopBridgeAction(dAction, dArgs, (progressMsg) => {
+            setStatusLine(progressMsg);
+          }).then((res) => {
+            setStatusLine(res.summary);
+            setAssistantLine(res.summary);
+            setShowInlineCard(true);
+            scheduleInlineFade(8000);
+            setPhase((prev) => (prev === 'executing' ? 'listening' : prev));
+            if (res.importedBookId) {
+              dispatchAgentClientActions([
+                { type: 'open_book_by_id', bookId: res.importedBookId, autoRead: true },
+              ]);
+            } else if (res.desktopOffline && fallbackQuery) {
+              // Seamless fallback to in-site Library catalog search if desktop daemon isn't running yet
+              dispatchAgentClientActions([{ type: 'open_book', query: fallbackQuery }]);
+            }
+          });
+          continue;
+        }
+        regularActions.push(act);
       }
-    }
-    if (toRun.length > 0) {
-      dispatchAgentClientActions(toRun);
-    }
-  }, []);
+      if (recentActionKeysRef.current.size > 40) {
+        for (const [k, ts] of recentActionKeysRef.current) {
+          if (now - ts > 8000) recentActionKeysRef.current.delete(k);
+        }
+      }
+      if (regularActions.length > 0) {
+        dispatchAgentClientActions(regularActions);
+      }
+    },
+    [],
+  );
 
   const scheduleInlineFade = useCallback((delayMs = 6500) => {
     if (inlineFadeTimerRef.current !== null) {
@@ -1387,6 +1437,48 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
                 {isMuted ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
                 <span>{isMuted ? (isZh ? '已静音' : 'Muted') : isZh ? '收音中' : 'Mic On'}</span>
               </button>
+            </div>
+
+            {/* Standalone Desktop Sovereign Control Bridge Status & 1-Click Installer */}
+            <div className="rounded-xl border border-[#141413]/10 bg-white/70 px-2.5 py-2 text-[11.5px] space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-[#141413]">
+                  {isZh ? '独立桌面总控（全机 + 真浏览器）' : 'Standalone Desktop Control'}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] ${
+                    desktopStatus.connected
+                      ? 'bg-[#2E7D4F]/12 text-[#2E7D4F]'
+                      : 'bg-[#141413]/8 text-[#5E5C56]'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      desktopStatus.connected ? 'bg-[#2E7D4F]' : 'bg-[#8E8C84]'
+                    }`}
+                  />
+                  {desktopStatus.connected ? (isZh ? '已连接本机' : 'Connected') : isZh ? '未启动' : 'Offline'}
+                </span>
+              </div>
+              <div className="text-[10.5px] leading-relaxed text-[#5E5C56]">
+                {desktopStatus.connected
+                  ? isZh
+                    ? '已接管真实 Chrome 搜书下载导入、打开电脑软件与系统音量控制。'
+                    : 'Full computer & real Chrome browser automation active.'
+                  : isZh
+                    ? '下载双击运行后，贾维斯可独立控制整台电脑并在真浏览器搜书下载导入网站。'
+                    : 'Download & launch to control your entire computer and real Chrome browser.'}
+              </div>
+              {!desktopStatus.connected && (
+                <a
+                  href="/api/jarvis-desktop/launcher"
+                  download="启动贾维斯桌面总控.command"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#141413] py-1.5 text-[11px] font-medium text-[#F4F3EE] hover:opacity-90 transition-opacity"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  <span>{isZh ? '下载 Mac 独立版贾维斯总控 (.command)' : 'Download Standalone Jarvis (.command)'}</span>
+                </a>
+              )}
             </div>
 
             {/* Always-On Wake Word Toggle */}

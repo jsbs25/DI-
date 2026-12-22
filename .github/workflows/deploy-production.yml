@@ -91,7 +91,7 @@ jobs:
           mkdir -p _deploy_stage
 
           # Copy ONLY application code & built assets (NEVER .env, server_data, uploads, or DBs)
-          for item in dist server server.ts src public data index.html package.json package-lock.json tsconfig.json vite.config.ts metadata.json .env.example; do
+          for item in dist server server.ts src public data jarvis-desktop index.html package.json package-lock.json tsconfig.json vite.config.ts metadata.json .env.example; do
             if [ -e "$item" ]; then
               cp -a "$item" "_deploy_stage/$item"
             fi

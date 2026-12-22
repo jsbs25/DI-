@@ -237,6 +237,42 @@ export function getJarvisToolDeclarations() {
           },
         },
         {
+          name: 'real_browser_book_import',
+          description:
+            'Use the user\'s REAL local Google Chrome browser (via Standalone J.A.R.V.I.S. Desktop Bridge) to search the live web for a book, download its PDF/EPUB/TXT to the computer, and automatically upload & open it inside EARTH ONE Digital Library.',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              query: { type: Type.STRING, description: 'Book title, author, or search query.' },
+            },
+            required: ['query'],
+          },
+        },
+        {
+          name: 'desktop_control',
+          description:
+            'Control the user\'s entire computer via Standalone J.A.R.V.I.S. Desktop Bridge: open any native app (WeChat, Safari, Notes, Finder, Chrome, Music, Terminal, etc.), open any URL in the real Chrome browser, adjust system volume/mute/clipboard/notifications, search local computer files, import a downloaded local PDF/EPUB book into EARTH ONE Library, or capture the desktop screen.',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              action: {
+                type: Type.STRING,
+                enum: ['open_app', 'open_url', 'system_control', 'find_files', 'import_local_book', 'screen_capture'],
+                description: 'Desktop control action to execute on the user\'s computer.',
+              },
+              appName: { type: Type.STRING, description: 'Application name when action=open_app (e.g. WeChat, Safari, Notes, Chrome).' },
+              url: { type: Type.STRING, description: 'URL or web search query when action=open_url.' },
+              command: {
+                type: Type.STRING,
+                description: 'For system_control: volume_set, volume_up, volume_down, mute, unmute, reveal_downloads, notify, clipboard_read, clipboard_write, active_app.',
+              },
+              value: { type: Type.STRING, description: 'Numeric volume (0-100) or text payload for system_control.' },
+              query: { type: Type.STRING, description: 'File or book search keyword when action=find_files or import_local_book.' },
+            },
+            required: ['action'],
+          },
+        },
+        {
           name: 'save_user_memory',
           description: 'Remember a durable owner preference, goal, ongoing project, or important personal fact across sessions.',
           parameters: {
@@ -310,6 +346,8 @@ export async function executeJarvisTool(
     world_clock: { zh: '正在校准世界时间', en: 'Checking world clock' },
     calculate_precision: { zh: '正在执行精确计算', en: 'Computing math' },
     translate_precision: { zh: '正在精准翻译', en: 'Translating' },
+    real_browser_book_import: { zh: '正在唤起真实 Chrome 浏览器搜书下载并导入图书馆', en: 'Searching & downloading book in real Chrome' },
+    desktop_control: { zh: '正在通过桌面总控操作电脑', en: 'Executing computer control' },
     save_user_memory: { zh: '正在记录偏好', en: 'Saving memory' },
   };
   const label = ctx.isZh ? labelMap[toolName]?.zh || toolName : labelMap[toolName]?.en || toolName;
@@ -490,6 +528,57 @@ export async function executeJarvisTool(
         requiresLoginToImport: !ctx.authUserId && importable.length > 0,
         summary: fallbackLabel,
       };
+    }
+
+    // 3b. Real Chrome Browser Book Search + Download + Auto-Import into EARTH ONE Library
+    if (toolName === 'real_browser_book_import') {
+      const query = String(args.query || '').trim().replace(/[《》「」『』]/g, '');
+      if (!query) throw new Error('Missing book query');
+      const action = {
+        type: 'desktop_bridge',
+        desktopAction: 'real_browser_book_import',
+        args: { query },
+        fallbackQuery: query,
+      };
+      ctx.sendToClient({ type: 'jarvis_client_action', action });
+      const doneLabel = ctx.isZh
+        ? `已派发真实 Chrome 浏览器搜书并导入《${query}》`
+        : `Dispatched real Chrome book import for "${query}"`;
+      ctx.sendToClient({
+        type: 'jarvis_tool_event',
+        id: callEventId,
+        toolName,
+        status: 'done',
+        label: doneLabel,
+      });
+      return { ok: true, executed: true, summary: doneLabel, action };
+    }
+
+    // 3c. Full Computer Control via Standalone Desktop Bridge
+    if (toolName === 'desktop_control') {
+      const desktopAction = String(args.action || '').trim();
+      if (!desktopAction) throw new Error('Missing desktop action');
+      const action = {
+        type: 'desktop_bridge',
+        desktopAction,
+        args: {
+          appName: args.appName,
+          url: args.url,
+          command: args.command,
+          value: args.value,
+          query: args.query,
+        },
+      };
+      ctx.sendToClient({ type: 'jarvis_client_action', action });
+      const doneLabel = ctx.isZh ? `已下发本机桌面控制指令（${desktopAction}）` : `Dispatched desktop control (${desktopAction})`;
+      ctx.sendToClient({
+        type: 'jarvis_tool_event',
+        id: callEventId,
+        toolName,
+        status: 'done',
+        label: doneLabel,
+      });
+      return { ok: true, executed: true, summary: doneLabel, action };
     }
 
     // 3. Special case: open_command_palette via platform_control

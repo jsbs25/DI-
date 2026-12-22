@@ -9277,6 +9277,54 @@ app.post('/api/ai/voice-turn', async (req, res) => {
 });
 
 // ONE Reader low-latency TTS: Neural-First direct MP3 / PCM stream for sub-300ms reaction speed.
+// Standalone J.A.R.V.I.S. Desktop Sovereign Daemon distribution endpoints (1-click Mac launcher)
+app.get('/api/jarvis-desktop/daemon.mjs', (_req, res) => {
+  const filePath = path.resolve(process.cwd(), 'jarvis-desktop', 'daemon.mjs');
+  if (!fs.existsSync(filePath)) return res.status(404).send('// jarvis-desktop daemon missing');
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  return res.sendFile(filePath);
+});
+
+app.get('/api/jarvis-desktop/ui.html', (_req, res) => {
+  const filePath = path.resolve(process.cwd(), 'jarvis-desktop', 'ui.html');
+  if (!fs.existsSync(filePath)) return res.status(404).send('<!-- jarvis-desktop ui missing -->');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  return res.sendFile(filePath);
+});
+
+app.get('/api/jarvis-desktop/launcher', (req, res) => {
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'www.xn--dqry4os3s3gb.com').split(',')[0].trim();
+  const origin = `${proto}://${host}`;
+  const script = `#!/bin/bash
+set -e
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+INSTALL_DIR="$HOME/.one-jarvis/app"
+mkdir -p "$INSTALL_DIR"
+echo "正在同步最新独立版贾维斯桌面总控..."
+curl -fsSL "${origin}/api/jarvis-desktop/daemon.mjs" -o "$INSTALL_DIR/daemon.mjs"
+curl -fsSL "${origin}/api/jarvis-desktop/ui.html" -o "$INSTALL_DIR/ui.html"
+PORT=18791
+if ! curl -s "http://127.0.0.1:\${PORT}/health" >/dev/null 2>&1; then
+  JARVIS_SITE_ORIGIN="${origin}" nohup node "$INSTALL_DIR/daemon.mjs" > "$HOME/.one-jarvis/daemon.log" 2>&1 &
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    if curl -s "http://127.0.0.1:\${PORT}/health" >/dev/null 2>&1; then break; fi
+    sleep 0.3
+  done
+fi
+if [ -d "/Applications/Google Chrome.app" ]; then
+  open -na "Google Chrome" --args --app="http://127.0.0.1:\${PORT}" --window-size=480,720
+else
+  open "http://127.0.0.1:\${PORT}"
+fi
+`;
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', 'attachment; filename="start-jarvis-desktop.command"');
+  return res.send(script);
+});
+
 app.post('/api/ai/tts/stream', async (req, res) => {
   const {
     text,
