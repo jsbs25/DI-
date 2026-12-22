@@ -1017,7 +1017,7 @@ export function attachAiLiveWs(
       const systemInstruction = isJarvisMode
         ? buildJarvisSystemInstruction({
             lang,
-            pageContextText: pageContext ? formatPageContextForModel(pageContext) : undefined,
+            pageContextText: latestContext ? formatPageContextForModel(latestContext) : undefined,
             memories: recalledMemories,
             ownerVerified: latestOwnerVerified,
             ownerName: latestOwnerName || authUser?.name || undefined,
