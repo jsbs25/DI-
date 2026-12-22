@@ -25,16 +25,16 @@ try {
     { action: 'enqueue', goal: '贾维斯工具集成测试', kind: 'orchestrated' },
     {
       store: jarvisStore,
-      authUserId: 'jarvis-owner-a',
+      authUserId: 'jarvis-tool-bridge-owner',
       memberNumber: '00001',
-      subjectKey: 'jarvis-owner-a',
+      subjectKey: 'jarvis-tool-bridge-owner',
       isZh: true,
       sendToClient: (event) => jarvisEvents.push(event),
     },
   );
   assert.equal(bridged.ok, true, `Jarvis background_task enqueue failed: ${JSON.stringify(bridged)}`);
   const bridgedTask = bridged.task as { id: string; user_id: string; payload_json: string };
-  assert.equal(bridgedTask.user_id, 'jarvis-owner-a');
+  assert.equal(bridgedTask.user_id, 'jarvis-tool-bridge-owner');
   const bridgedPayload = JSON.parse(bridgedTask.payload_json) as Record<string, unknown>;
   assert.equal(bridgedPayload.memberNumber, '00001');
   assert.equal(bridgedPayload.lang, 'zh');
