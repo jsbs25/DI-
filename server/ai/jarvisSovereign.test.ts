@@ -87,6 +87,20 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     const afterRevoke = verifyShortLivedPairCode(s2.code, { consume: true });
     assert.equal(afterRevoke.ok, false);
   });
+
+  it('cleans the legacy Mac bridge and requires a real server-side pairing handshake', () => {
+    const script = buildMacBootstrapScript({
+      origin: 'https://www.xn--dqry4os3s3gb.com',
+      bridgeToken: 'a'.repeat(40),
+    });
+    assert.ok(script.includes('com.earthone.jarvis-bridge.plist'));
+    assert.ok(script.includes('com.earthone.jarvis.desktop'));
+    assert.ok(script.includes('/api/jarvis/desktop/status'));
+    assert.ok(script.includes('X-Jarvis-Bridge-Token: ' + 'a'.repeat(40)));
+    assert.ok(script.includes('"connected"[[:space:]]*:[[:space:]]*true'));
+    assert.ok(script.includes('本机后台已启动，但服务器尚未收到这台 Mac 的配对握手'));
+    assert.ok(!script.includes('rm -rf "$HOME/.one-jarvis"'));
+  });
 });
 
 describe('Jarvis Firewall: Prompt Injection & Taint Tracking', () => {
