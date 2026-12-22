@@ -42,6 +42,7 @@ export interface HubToolExecutionContext {
   onMemorySaved?: (item: { id: string; category: string; summary: string }) => void;
   onImageGenerated?: (image: GeneratedHubImage) => void;
   onClientAction?: (action: Record<string, unknown>) => void;
+  onDesktopTaskComplete?: (task: Record<string, unknown>) => void;
   signal?: AbortSignal;
 }
 
