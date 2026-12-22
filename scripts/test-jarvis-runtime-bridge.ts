@@ -10,6 +10,60 @@ process.env.EARTH_ONE_AI_DB_FILE = path.join(tempDir, 'one_ai.db');
 try {
   const { matchJarvisBackgroundTaskIntent } = await import('../server/ai/jarvisBackgroundTaskIntent.ts');
   const { enqueue, getTask, listTasks, cancel } = await import('../server/agentRuntime/taskQueue.ts');
+  const { executeJarvisTool, getJarvisToolDeclarations } = await import('../server/ai/jarvisTools.ts');
+
+  assert.equal(
+    JSON.stringify(getJarvisToolDeclarations()).includes('"background_task"'),
+    true,
+    'Jarvis must advertise the shared background_task tool',
+  );
+
+  const jarvisEvents: Array<Record<string, unknown>> = [];
+  const jarvisStore = { books: [] } as any;
+  const bridged = await executeJarvisTool(
+    'background_task',
+    { action: 'enqueue', goal: '贾维斯工具集成测试', kind: 'orchestrated' },
+    {
+      store: jarvisStore,
+      authUserId: 'jarvis-owner-a',
+      memberNumber: '00001',
+      subjectKey: 'jarvis-owner-a',
+      isZh: true,
+      sendToClient: (event) => jarvisEvents.push(event),
+    },
+  );
+  assert.equal(bridged.ok, true);
+  const bridgedTask = bridged.task as { id: string; user_id: string; payload_json: string };
+  assert.equal(bridgedTask.user_id, 'jarvis-owner-a');
+  const bridgedPayload = JSON.parse(bridgedTask.payload_json) as Record<string, unknown>;
+  assert.equal(bridgedPayload.memberNumber, '00001');
+  assert.equal(bridgedPayload.lang, 'zh');
+  assert.equal(bridgedPayload.userTier, 'free');
+
+  const guestBridge = await executeJarvisTool(
+    'background_task',
+    { action: 'enqueue', goal: '不应入队' },
+    {
+      store: jarvisStore,
+      subjectKey: 'guest',
+      isZh: true,
+      sendToClient: () => {},
+    },
+  );
+  assert.equal(guestBridge.ok, false, 'background task creation requires an authenticated owner');
+
+  const crossUserStatus = await executeJarvisTool(
+    'background_task',
+    { action: 'status', taskId: bridgedTask.id },
+    {
+      store: jarvisStore,
+      authUserId: 'jarvis-owner-b',
+      subjectKey: 'jarvis-owner-b',
+      isZh: true,
+      sendToClient: () => {},
+    },
+  );
+  assert.equal(crossUserStatus.ok, false, 'a different owner must not inspect the task');
 
   const enqueueIntent = matchJarvisBackgroundTaskIntent('贾维斯，后台帮我研究一下阿拉伯语实时翻译技术');
   assert.equal(enqueueIntent?.toolName, 'background_task');
