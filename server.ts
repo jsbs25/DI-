@@ -9294,21 +9294,99 @@ app.get('/api/jarvis-desktop/ui.html', (_req, res) => {
   return res.sendFile(filePath);
 });
 
+// Pure-Node ZIP builder (STORE mode with Unix 0755/0644 permissions preserved for macOS Archive Utility!)
+function buildMacZipBuffer(entries: Array<{ name: string; content: Buffer; executable?: boolean }>): Buffer {
+  const crcTable = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crcTable[i] = c >>> 0;
+  }
+  const crc32 = (buf: Buffer): number => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name, 'utf8');
+    const data = entry.content;
+    const crc = crc32(data);
+    const mode = entry.executable ? 0o100755 : 0o100644;
+
+    const local = Buffer.alloc(30 + nameBuf.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
+    local.writeUInt16LE(0, 8); // STORE
+    local.writeUInt16LE(0, 10);
+    local.writeUInt16LE(0, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    local.writeUInt16LE(0, 28);
+    nameBuf.copy(local, 30);
+
+    const central = Buffer.alloc(46 + nameBuf.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE((3 << 8) | 20, 4); // Version made by: Unix (3)
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt16LE(0, 12);
+    central.writeUInt16LE(0, 14);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt16LE(0, 34);
+    central.writeUInt16LE(0, 36);
+    central.writeUInt32LE((mode << 16) >>> 0, 38); // Unix permissions (0755 / 0644)
+    central.writeUInt32LE(offset, 42);
+    nameBuf.copy(central, 46);
+
+    localParts.push(local, data);
+    centralParts.push(central);
+    offset += local.length + data.length;
+  }
+
+  const centralBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, centralBuf, eocd]);
+}
+
 app.get('/api/jarvis-desktop/launcher', (req, res) => {
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'www.xn--dqry4os3s3gb.com').split(',')[0].trim();
   const origin = `${proto}://${host}`;
-  const script = `#!/bin/bash
+  const dir = path.resolve(process.cwd(), 'jarvis-desktop');
+  const daemonPath = path.join(dir, 'daemon.mjs');
+  const uiPath = path.join(dir, 'ui.html');
+
+  const launcherCmd = `#!/bin/bash
 set -e
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-INSTALL_DIR="$HOME/.one-jarvis/app"
-mkdir -p "$INSTALL_DIR"
-echo "正在同步最新独立版贾维斯桌面总控..."
-curl -fsSL "${origin}/api/jarvis-desktop/daemon.mjs" -o "$INSTALL_DIR/daemon.mjs"
-curl -fsSL "${origin}/api/jarvis-desktop/ui.html" -o "$INSTALL_DIR/ui.html"
+DIR="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$HOME/.one-jarvis"
 PORT=18791
 if ! curl -s "http://127.0.0.1:\${PORT}/health" >/dev/null 2>&1; then
-  JARVIS_SITE_ORIGIN="${origin}" nohup node "$INSTALL_DIR/daemon.mjs" > "$HOME/.one-jarvis/daemon.log" 2>&1 &
+  JARVIS_SITE_ORIGIN="${origin}" nohup node "$DIR/daemon.mjs" > "$HOME/.one-jarvis/daemon.log" 2>&1 < /dev/null &
   for i in 1 2 3 4 5 6 7 8 9 10; do
     if curl -s "http://127.0.0.1:\${PORT}/health" >/dev/null 2>&1; then break; fi
     sleep 0.3
@@ -9320,9 +9398,23 @@ else
   open "http://127.0.0.1:\${PORT}"
 fi
 `;
-  res.setHeader('Content-Type', 'application/octet-stream');
-  res.setHeader('Content-Disposition', 'attachment; filename="start-jarvis-desktop.command"');
-  return res.send(script);
+
+  const entries: Array<{ name: string; content: Buffer; executable?: boolean }> = [
+    { name: 'ONE-Jarvis-Desktop/启动贾维斯桌面总控.command', content: Buffer.from(launcherCmd, 'utf8'), executable: true },
+  ];
+  if (fs.existsSync(daemonPath)) {
+    entries.push({ name: 'ONE-Jarvis-Desktop/daemon.mjs', content: fs.readFileSync(daemonPath) });
+  }
+  if (fs.existsSync(uiPath)) {
+    entries.push({ name: 'ONE-Jarvis-Desktop/ui.html', content: fs.readFileSync(uiPath) });
+  }
+
+  const zipBuf = buildMacZipBuffer(entries);
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', 'attachment; filename="ONE-Jarvis-Desktop-Mac.zip"');
+  res.setHeader('Content-Length', String(zipBuf.length));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.send(zipBuf);
 });
 
 app.post('/api/ai/tts/stream', async (req, res) => {

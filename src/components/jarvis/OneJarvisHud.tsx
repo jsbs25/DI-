@@ -1474,11 +1474,11 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
               {!desktopStatus.connected && (
                 <a
                   href="/api/jarvis-desktop/launcher"
-                  download="启动贾维斯桌面总控.command"
+                  download="ONE-Jarvis-Desktop-Mac.zip"
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#141413] py-1.5 text-[11px] font-medium text-[#F4F3EE] hover:opacity-90 transition-opacity"
                 >
                   <ExternalLink className="h-3 w-3" />
-                  <span>{isZh ? '下载 Mac 独立版贾维斯总控 (.command)' : 'Download Standalone Jarvis (.command)'}</span>
+                  <span>{isZh ? '下载 Mac 独立版贾维斯总控 (.zip)' : 'Download Standalone Jarvis (.zip)'}</span>
                 </a>
               )}
             </div>
