@@ -1536,7 +1536,7 @@ export const AtelierInkStage: React.FC<{ lang: Language }> = ({ lang }) => {
                   ? `calc(50% + ${snap.sidebarOffsetPx / 2}px)`
                   : '50%',
             }}
-            className={`fixed bottom-[88px] z-[46] flex w-[min(390px,calc(100vw-36px))] -translate-x-1/2 items-center gap-1.5 border-b border-[var(--ink-primary)] bg-[rgba(244,243,238,0.95)] px-1.5 py-1.5 backdrop-blur-md transition-all duration-200 ${
+            className={`fixed bottom-[88px] z-[46] flex w-[min(640px,calc(100vw-36px))] -translate-x-1/2 items-center gap-1.5 border-b border-[var(--ink-primary)]/45 bg-transparent px-2 py-1.5 backdrop-blur-[4px] transition-all duration-200 ${
               snap.kbOpen
                 ? 'pointer-events-auto translate-y-0 opacity-100'
                 : 'pointer-events-none translate-y-2.5 opacity-0'
@@ -1688,8 +1688,8 @@ export const AtelierInkStage: React.FC<{ lang: Language }> = ({ lang }) => {
                   dockVisible ? 'pointer-events-auto' : 'pointer-events-none'
                 } ${
                   isAiRecording || (isTranslate && snap.trRunning)
-                    ? 'border-[var(--accent-vermilion)] bg-[rgba(244,243,238,0.82)] text-[var(--accent-vermilion)]'
-                    : 'border-[rgba(20,20,19,0.24)] bg-[rgba(244,243,238,0.56)] text-[var(--ink-primary)] hover:border-[rgba(20,20,19,0.48)] hover:bg-[rgba(244,243,238,0.82)]'
+                    ? 'border-[var(--accent-vermilion)]/75 bg-transparent text-[var(--accent-vermilion)] backdrop-blur-[4px]'
+                    : 'border-[rgba(20,20,19,0.22)] bg-transparent text-[var(--ink-primary)] backdrop-blur-[4px] hover:border-[rgba(20,20,19,0.48)] hover:bg-[rgba(20,20,19,0.03)]'
                 }`}
               >
                 {(isAiRecording || (isTranslate && snap.trRunning)) && (
@@ -1708,8 +1708,8 @@ export const AtelierInkStage: React.FC<{ lang: Language }> = ({ lang }) => {
                 dockVisible ? 'pointer-events-auto' : 'pointer-events-none'
               } ${
                 snap.kbOpen
-                  ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-paper)]'
-                  : 'border-[rgba(20,20,19,0.24)] bg-[rgba(244,243,238,0.56)] text-[var(--ink-primary)] hover:border-[rgba(20,20,19,0.48)] hover:bg-[rgba(244,243,238,0.82)]'
+                  ? 'border-[var(--ink-primary)] bg-[#141413]/85 text-[var(--bg-paper)]'
+                  : 'border-[rgba(20,20,19,0.22)] bg-transparent text-[var(--ink-primary)] backdrop-blur-[4px] hover:border-[rgba(20,20,19,0.48)] hover:bg-[rgba(20,20,19,0.03)]'
               }`}
             >
               <svg

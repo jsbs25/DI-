@@ -1482,7 +1482,7 @@ export default function App() {
           onUnreadSummaryChange={setUnreadSummary}
         />)}
         {hasOpenedAiHub && (
-          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full pb-[calc(5.5rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
+          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
             <AIHub lang={lang} theme={theme} onToggleTheme={toggleTheme} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} currentUser={currentUser} onOpenProfile={() => currentUser && setProfileModalUser(currentUser)} />
           </div>
         )}

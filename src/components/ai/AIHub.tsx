@@ -1468,7 +1468,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   };
 
   useEffect(() => {
-    const activeClearance = composerOpen || composerMedia.length > 0 ? 156 : 0;
+    const activeClearance = composerOpen || composerMedia.length > 0 ? 92 : 0;
     atelierInkBus.setState({ bottomClearancePx: activeClearance });
     return () => {
       atelierInkBus.setState({ bottomClearancePx: 0 });
@@ -1802,7 +1802,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const canSend = Boolean(promptInput.trim() || composerMedia.length > 0);
 
   const composerElement = (
-    <div ref={plusContainerRef} className="relative w-full max-w-[740px] mx-auto">
+    <div ref={plusContainerRef} className="relative w-full">
       {/* + Popover Menu: Strictly Files, Photos, Videos ONLY */}
       {plusMenuOpen && (
         <div
@@ -1873,8 +1873,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         </div>
       )}
 
-      {/* Precision Neural Command Composer */}
-      <div className="rounded-xl border border-[var(--nh-border-strong)] bg-[var(--nh-surface)] px-3 py-2.5 transition-colors focus-within:border-[var(--nh-signal)]">
+      {/* Transparent Floating Command Composer (zero opaque box, text glides cleanly behind) */}
+      <div className="rounded-2xl border border-[#141413]/20 bg-transparent px-3 py-2 backdrop-blur-[4px] transition-colors focus-within:border-[#141413]/55">
         {/* Pending Photo / Video / File Preview Row */}
         {composerMedia.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2 px-1 pt-0.5">
@@ -1927,10 +1927,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             onClick={() => setPlusMenuOpen((v) => !v)}
             aria-expanded={plusMenuOpen}
             aria-label={isZh ? '添加文件、图片或视频' : 'Add files, photos or videos'}
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
               plusMenuOpen
-                ? 'bg-[var(--nh-signal)] text-white'
-                : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
+                ? 'bg-[#141413]/85 text-[#F4F3EE]'
+                : 'bg-transparent text-[var(--ink-stone)] hover:bg-[#141413]/[0.06] hover:text-[var(--ink-primary)]'
             }`}
           >
             <Plus className={`h-4.5 w-4.5 transition-transform duration-150 ${plusMenuOpen ? 'rotate-45' : ''}`} />
@@ -1955,11 +1955,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             placeholder={
               engineMode === 'draw'
                 ? isZh
-                  ? '描述你想绘制的画面（可点左侧 + 上传参考图进行原图编辑）…'
-                  : 'Describe the artwork to generate (attach a reference photo via + to edit)…'
+                  ? '描述想绘制的画面…'
+                  : 'Describe the artwork…'
                 : isZh
-                  ? '说出或写下任何想法，画图、代码、调研后台自动完成…'
-                  : 'Ask anything — drawing, code & research run automatically…'
+                  ? '输入任何想法…'
+                  : 'Ask anything…'
             }
             className="max-h-40 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:outline-none"
           />
@@ -1969,10 +1969,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               type="button"
               onClick={toggleVoiceInput}
               aria-label={isZh ? '语音识字' : 'Voice dictation'}
-              className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+              className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors cursor-pointer ${
                 isListening
-                  ? 'bg-[var(--nh-signal)] text-white'
-                  : 'text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)]'
+                  ? 'bg-[var(--accent-vermilion)]/90 text-white'
+                  : 'bg-transparent text-[var(--ink-stone)] hover:bg-[#141413]/[0.06] hover:text-[var(--ink-primary)]'
               }`}
               title={isZh ? '语音识字' : 'Voice dictation'}
             >
@@ -1984,7 +1984,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 type="button"
                 onClick={handleStopStream}
                 aria-label={isZh ? '停止' : 'Stop'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--nh-ink)] text-[var(--nh-surface)] transition hover:opacity-85 cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#141413]/30 bg-transparent text-[var(--ink-primary)] transition hover:bg-[#141413]/[0.08] cursor-pointer"
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
               </button>
@@ -1993,7 +1993,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 type="button"
                 onClick={() => void handleSend()}
                 aria-label={isZh ? '发送' : 'Send'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--nh-signal)] text-white transition hover:bg-[var(--nh-signal-strong)] cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#141413]/35 bg-[#141413]/85 text-[#F4F3EE] transition hover:bg-[#141413] cursor-pointer"
               >
                 <ArrowUp className="h-4 w-4" />
               </button>
@@ -2003,7 +2003,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 onClick={openVoiceChat}
                 aria-label={isZh ? '语音聊天' : 'Voice chat'}
                 title={isZh ? '语音聊天' : 'Voice chat'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--nh-signal)] text-white transition hover:bg-[var(--nh-signal-strong)] cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#141413]/25 bg-transparent text-[var(--ink-primary)] transition hover:border-[#141413]/60 hover:bg-[#141413]/[0.05] cursor-pointer"
               >
                 <AudioLines className="h-4 w-4" />
               </button>
@@ -2340,8 +2340,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         </>
       )}
 
-      {/* Main Focused AI Column */}
-      <div className="flex min-w-0 flex-1 flex-col bg-transparent">
+      {/* Main Focused AI Column (relative so transparent bottom composer floats over full-height thread) */}
+      <div className="relative flex min-w-0 flex-1 flex-col bg-transparent">
         {/* Single Ultra-Clean 54px Header (all modes & tools tucked invisibly behind intent & drawer) */}
         <header className="flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.94)] backdrop-blur-md px-4 sm:px-6 pt-[var(--one-safe-top)]">
           <div className="flex min-w-0 items-center gap-2">
@@ -2507,20 +2507,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 : 'Write or speak naturally — art, code & deep reasoning run automatically'}
             </p>
 
-            {/* Single Clean Tactile Prompt Bar */}
+            {/* Single Clean Transparent Prompt Bar */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleSend();
               }}
-              className="mt-7 flex w-full max-w-[540px] items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-[#FAF9F5]/95 pl-2.5 pr-1.5 py-1.5 shadow-[0_2px_12px_rgba(20,20,19,0.04)] focus-within:border-[var(--ink-primary)] focus-within:bg-[#FCFBF8] transition-all"
+              className="mt-7 flex w-full max-w-[760px] items-center gap-2 rounded-full border border-[#141413]/20 bg-transparent pl-2.5 pr-1.5 py-1.5 backdrop-blur-[4px] focus-within:border-[#141413]/55 transition-all"
             >
               <button
                 type="button"
                 onClick={() => setComposerOpen(true)}
                 title={isZh ? '上传图片或文件' : 'Attach files or images'}
                 aria-label={isZh ? '添加附件' : 'Attach files'}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-stone)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-stone)] hover:bg-[#141413]/[0.06] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
               >
                 <Plus className="h-4 w-4 stroke-[1.55]" />
               </button>
@@ -2532,10 +2532,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 className="min-w-0 flex-1 bg-transparent py-1.5 text-[14.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
               />
               <button
+                type="button"
+                onClick={openVoiceChat}
+                title={isZh ? '语音对话' : 'Voice chat'}
+                aria-label={isZh ? '语音对话' : 'Voice chat'}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-stone)] hover:bg-[#141413]/[0.06] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+              >
+                <AudioLines className="h-4 w-4 stroke-[1.55]" />
+              </button>
+              <button
                 type="submit"
                 disabled={!promptInput.trim() && composerMedia.length === 0}
                 aria-label={isZh ? '发送' : 'Send'}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--ink-primary)] text-[var(--bg-paper)] hover:bg-[#2A2926] disabled:opacity-30 transition-all cursor-pointer"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#141413]/85 text-[#F4F3EE] hover:bg-[#141413] disabled:opacity-25 transition-all cursor-pointer"
               >
                 <ArrowUp className="h-4 w-4 stroke-[1.8]" />
               </button>
@@ -2543,29 +2552,37 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           </div>
         ) : (
           <>
-            {/* Scrollable Archival Manuscript Thread (Clean, Auto-Scrolls Above Bottom Dock) */}
+            {/* Full-Width Edge-to-Edge Scrollable Manuscript Thread (text flows right beneath transparent bottom bar) */}
             <div
               ref={chatScrollRef}
               onScroll={(e) => {
                 const el = e.currentTarget;
                 chatPinnedBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 340;
               }}
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pt-6 sm:px-8"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pt-6 sm:px-8 lg:px-12 xl:px-16"
             >
-              <div ref={chatContentRef} className="mx-auto w-full max-w-[640px]">
+              <div ref={chatContentRef} className="w-full">
                 {activeSession.messages.map((msg, idx) => {
                   const isUser = msg.role === 'user';
                   const { thought: inlineThought, answer } = extractThinkSection(msg.content);
                   const combinedThought = (msg.thinking || inlineThought || '').trim();
                   const entryNo = String(Math.floor(idx / 2) + 1).padStart(2, '0');
-                  const timeStr = new Date(msg.timestamp || Date.now()).toTimeString().slice(0, 5);
+                  const timeStr =
+                    typeof msg.timestamp === 'string' && /^\d{1,2}:\d{2}/.test(msg.timestamp)
+                      ? msg.timestamp.slice(0, 5)
+                      : (() => {
+                          const d = new Date(msg.timestamp || Date.now());
+                          return Number.isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 5);
+                        })();
 
                   if (isUser) {
                     return (
                       <div key={msg.id} className="pt-6 pb-3.5">
-                        <div className="atelier-mono text-[10px] tracking-[0.08em] text-[var(--ink-archive)] mb-1.5">
-                          {timeStr}
-                        </div>
+                        {timeStr && (
+                          <div className="atelier-mono text-[10px] tracking-[0.08em] text-[var(--ink-archive)] mb-1.5">
+                            {timeStr}
+                          </div>
+                        )}
                         {msg.attachments && msg.attachments.length > 0 && (
                           <div className="mb-2.5 flex flex-wrap gap-2">
                             {msg.attachments.map((att, aIdx) =>
@@ -3076,17 +3093,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                     </article>
                   );
                 })}
-                <div className="h-[220px] sm:h-[240px] shrink-0" aria-hidden="true" />
+                <div className="h-[132px] sm:h-[144px] shrink-0" aria-hidden="true" />
                 <div ref={chatEndRef} />
               </div>
             </div>
           </>
         )}
 
-        {/* On-Demand Full Attachment & Multi-Line Composer (layered cleanly above ambient ink canvas) */}
+        {/* Transparent Floating Bottom Composer (zero solid background, zero dividing line — text glides cleanly underneath) */}
         {(composerOpen || composerMedia.length > 0) && (
-          <div className="relative z-[45] shrink-0 border-t border-[var(--hairline)] bg-[var(--bg-paper)] px-4 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
-            {composerElement}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[45] bg-transparent px-4 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 lg:px-12 xl:px-16">
+            <div className="pointer-events-auto w-full">
+              {composerElement}
+            </div>
           </div>
         )}
       </div>
