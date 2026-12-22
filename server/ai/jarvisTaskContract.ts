@@ -186,16 +186,19 @@ export function verifyJarvisTaskCompletion(
 export function buildJarvisTaskContract(rawGoal: string): JarvisTaskContract {
   const objective = cleanGoal(rawGoal) || String(rawGoal || '').trim().slice(0, 800);
   const publishRequested = !PUBLISH_NEGATION_RE.test(objective) && PUBLISH_RE.test(objective);
+  const refersToExistingArticle =
+    /(?:这篇文章|现成文章|现有文章|已有文章|原文|旧文).{0,16}(?:重新排版|排版|润色|整理格式|格式优化)|(?:重新排版|排版|润色|整理格式|格式优化).{0,16}(?:这篇文章|现成文章|现有文章|已有文章|原文|旧文)/i.test(objective);
   const requiresTitleAndBodyWrite =
-    /(?:写|撰写|创作|起草|生成|write|draft|compose)/i.test(objective) &&
-    !/(?:只排版|重新排版|调整排版|优化排版|润色现有|格式整理|format|reformat)/i.test(objective);
+    /(?:写|撰写|创作|起草|生成|write|draft|compose)/i.test(objective) && !refersToExistingArticle;
 
   if (WECHAT_ACCOUNT_RE.test(objective) && WECHAT_WRITING_RE.test(objective)) {
     const workflow = [
       '进入微信公众号官方后台，确认当前登录账号和目标公众号；不得绕过登录、扫码或验证码。',
       '检查当前页面状态，打开图文素材编辑器；优先继续当前明确指定的草稿，避免覆盖已有内容。',
       '先综合本轮原话、最近对话和账号记忆，复用用户已给出的主题、材料、语气、读者和限制；不要重复询问。可推断的非关键细节采用克制的编辑默认值，只有缺少主题或目标账号等必要信息时才提出一个关键问题；不得编造数据、引语、来源或机构表述。',
-      '拟定与文章内容一致的标题；根据页面能力填写作者、摘要、原文链接等可选元数据，不擅自捏造。',
+      requiresTitleAndBodyWrite
+        ? '拟定与文章内容一致的标题；根据页面能力填写作者、摘要、原文链接等可选元数据，不擅自捏造。'
+        : '对于已有文章，保留原有标题和正文主旨；仅修改用户明确要求调整的标题、摘要或段落，不擅自改写内容。',
       '组织正文结构：开头引入、清晰的小标题、自然段、重点强调、列表/引用和结尾；按公众号阅读节奏完成排版。',
       '在编辑器支持的范围内处理图片、封面和图注；检查图片加载状态与比例，素材缺失时不伪称已添加。',
       '保存草稿，并检查标题、正文、摘要、封面、段落层级和明显错字；不要覆盖或删除用户已有内容。',
@@ -208,7 +211,9 @@ export function buildJarvisTaskContract(rawGoal: string): JarvisTaskContract {
 
     const acceptanceCriteria = [
       '在目标公众号账号下完成文章编辑，而不是只打开页面或生成文字。',
-      '标题与正文都已写入正确字段，正文具有清楚的阅读层级。',
+      requiresTitleAndBodyWrite
+        ? '新文章的标题与正文都已写入正确字段，正文具有清楚的阅读层级。'
+        : '已有文章内容得到保留；只修改用户明确要求调整的部分，排版层级清晰。',
       '草稿保存状态得到页面证据确认。',
       '已实际检查预览；若有版式问题，先修正再结束。',
       publishRequested
