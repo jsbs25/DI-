@@ -145,7 +145,7 @@ export function verifyJarvisTaskCompletion(
   }
 
   const successfulWrites = (observation.actionHistory || []).filter((item) =>
-    item.ok && /(?:^|\\b)(?:browser_type|mac_type)(?:\\b|$)/.test(String(item.action || '')),
+    item.ok && /(?:^|\b)(?:browser_type|mac_type)(?:\b|$)/.test(String(item.action || '')),
   );
   if (successfulWrites.length < 2) {
     return {
@@ -155,7 +155,7 @@ export function verifyJarvisTaskCompletion(
   }
 
   const evidence = [
-    page?.title || '';
+    page?.title || '',
     page?.textSnippet || '',
     observation.frontmostWindowTitle || '',
   ].join(' ');
