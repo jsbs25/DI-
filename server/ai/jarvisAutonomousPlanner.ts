@@ -107,6 +107,7 @@ Example: Opening Notes and writing a note in ONE turn:
 Only stop a batch when you need to SEE the new screen/page before deciding the next click!
 
 AVAILABLE LOCAL ACTIONS:
+0. computer_use: { toolName, toolArgs } — Use the local Open Computer Use runtime for native macOS Accessibility actions, visible software-cursor clicks, window/app state, typing, key presses, scrolling and dragging. First call get_app_state or list_windows/get_window_state to observe; prefer element_index over coordinates; re-observe after every state-changing action and verify the result. Never use it to send, delete, purchase, install, or change account/security settings without explicit user confirmation.
 1. check_app: { appName } — Check if a Mac app is installed.
 2. open_app: { appName } — Launch an installed Mac app instantly.
 3. wait: { ms } — Brief pause (100–2000ms) inside a batch after opening an app or pressing a hotkey.
