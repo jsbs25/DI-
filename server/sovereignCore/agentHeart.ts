@@ -250,7 +250,7 @@ export class AgentHeart {
     );
     if (criticalFailure) return 'critical';
     const degraded = organs.some((o) =>
-      Number(o.critical) === 1 && ['booting', 'degraded'].includes(o.status),
+      ['booting', 'degraded', 'offline', 'blocked', 'not_integrated'].includes(o.status),
     );
     return degraded ? 'degraded' : 'healthy';
   }
