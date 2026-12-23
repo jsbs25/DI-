@@ -28,7 +28,7 @@ export interface SovereignToolScoutInput {
 }
 
 export interface SovereignToolScoutResult {
-  status: 'pending_approval' | 'rejected';
+  status: 'pending_approval' | 'rejected' | 'published';
   researchId: string;
   sourceUrls: string[];
   inspectedSources: number;
@@ -47,15 +47,6 @@ export interface SovereignToolScoutResult {
     securityFindings: string[];
   };
   note: string;
-}
-
-function sanitizeSlug(raw: unknown): string {
-  const clean = String(raw || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 30);
-  return clean.length >= 3 ? clean : 'read_only_playbook';
 }
 
 function isSafeReadTool(tool: ToolCatalogEntry): boolean {
@@ -93,6 +84,53 @@ export async function discoverAndProposeToolPlaybook(
   }
 
   const kernel = deps.kernel || getSharedSovereignKernel();
+  // Stable slug ties the candidate to the outer durable runtime task. A retry after
+  // process failure reuses the existing candidate/report instead of creating a new
+  // skill version or duplicate approval item.
+  const slug = `tool_scout_${createHash('sha256').update(input.taskId).digest('hex').slice(0, 14)}`;
+  const existing = kernel.skills.findLatestSkillBySlug(slug);
+  if (existing) {
+    const validated = existing.status === 'candidate' || !existing.validationReport
+      ? kernel.skills.validateCandidateSkill(existing.skillId)
+      : { skill: existing, report: existing.validationReport };
+    const skill = validated.skill;
+    const report = validated.report;
+    const status = skill.status === 'published'
+      ? 'published'
+      : skill.status === 'pending_approval'
+        ? 'pending_approval'
+        : 'rejected';
+    const sourceUrls = skill.source.split('\\n').filter((value) => /^https?:\\/\\//i.test(value));
+    const rawAllowed = skill.tests[0]?.input.allowedTools;
+    const availableReadTools = Array.isArray(rawAllowed)
+      ? rawAllowed.filter((value): value is string => typeof value === 'string')
+      : [];
+    return {
+      status,
+      researchId: `recovered:${input.taskId}`,
+      sourceUrls,
+      inspectedSources: sourceUrls.length,
+      availableReadTools,
+      skillId: skill.skillId,
+      skillSlug: skill.slug,
+      skillName: skill.name,
+      validation: {
+        passed: report.passed,
+        securityPassed: report.securityPassed,
+        permissionPassed: report.permissionPassed,
+        functionalPassed: report.functionalPassed,
+        passedTests: report.passedTests,
+        totalTests: report.totalTests,
+        avgLatencyMs: report.avgLatencyMs,
+        securityFindings: report.securityFindings,
+      },
+      note: status === 'published'
+        ? 'This task already produced a candidate that was subsequently approved and published.'
+        : status === 'pending_approval'
+          ? 'This task already produced a validated candidate. It remains pending explicit human approval.'
+          : 'This task already produced a candidate that failed validation. It remains rejected.',
+    };
+  }
   const runResearch = deps.research || ((args) => kernel.research.runResearchCycle(args));
   const research = await runResearch({
     taskId: input.taskId,
@@ -184,7 +222,6 @@ export async function discoverAndProposeToolPlaybook(
   const parsed = extractJsonObjectFromText<Record<string, unknown>>(generated.reply);
   if (!parsed) throw new Error('The model response did not contain a parseable skill candidate JSON object.');
 
-  const slug = `${sanitizeSlug(parsed.slug)}_${createHash('sha256').update(input.taskId).digest('hex').slice(0, 6)}`;
   const name = String(parsed.name || '').trim().slice(0, 100);
   const description = String(parsed.description || '').trim().slice(0, 700);
   const codeBody = String(parsed.codeBody || '');
