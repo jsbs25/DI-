@@ -1,0 +1,60 @@
+name: ONE Device Agent Checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "packages/one-device-agent/**"
+      - "server/deviceAgent/**"
+      - "server.ts"
+      - "platforms/macos/**"
+      - "public/one-device-agent.html"
+      - "docs/ONE_DEVICE_AGENT.md"
+      - ".github/workflows/one-device-agent-check.yml"
+      - "package.json"
+      - "tsconfig.json"
+  push:
+    branches: [feat/one-device-agent-20261224]
+    paths:
+      - "packages/one-device-agent/**"
+      - "server/deviceAgent/**"
+      - "server.ts"
+      - "platforms/macos/**"
+      - "public/one-device-agent.html"
+      - "docs/ONE_DEVICE_AGENT.md"
+      - ".github/workflows/one-device-agent-check.yml"
+      - "package.json"
+      - "tsconfig.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: one-device-agent-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    name: Device protocol tests, type-check and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.2"
+          cache: npm
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --include=dev --no-audit --no-fund
+      - name: Device protocol and dispatcher regression
+        run: npx tsx --test packages/one-device-agent/test/*.test.ts server/deviceAgent/*.test.ts
+      - name: macOS adapter and installer syntax
+        run: |
+          node --check platforms/macos/one-device-agent.mjs
+          bash -n platforms/macos/install.command
+      - name: TypeScript check
+        run: npm run lint
+      - name: Production build
+        run: npm run build

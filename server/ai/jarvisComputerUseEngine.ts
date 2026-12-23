@@ -17,6 +17,7 @@
  */
 import { EventEmitter } from 'node:events';
 import { execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRelay.ts';
+import { hasOnlineOwnerDeviceAgent } from '../deviceAgent/deviceAgentGateway.ts';
 import { planNextAutonomousStep } from './jarvisAutonomousPlanner.ts';
 import { matchDeterministicJarvisTool } from './jarvisSuperBrain.ts';
 import {
@@ -359,7 +360,8 @@ async function runDurableLoop(opts: {
     }
 
     const relayStatus = getDesktopRelayStatus(opts.candidateTokens);
-    if (!relayStatus.connected) {
+    const deviceAgentOnline = hasOnlineOwnerDeviceAgent(task.userId);
+    if (!relayStatus.connected && !deviceAgentOnline) {
       finishWithVerdict('failed', false, '未检测到本机电脑控制通道在线，请先在右上角「贾维斯 → 控制我的电脑」确认已连接。', {
         desktopOffline: true,
       });
@@ -456,6 +458,7 @@ async function runDurableLoop(opts: {
           const res = await execDesktopRelayAction(opts.candidateTokens, desktopAction, fastMatch.args, 28_000, {
             idempotencyKey,
             taskId: task.id,
+            ownerUserId: task.userId,
           });
           if (!res) {
             finishWithVerdict('failed', false, '本机电脑控制通道已断开，未能执行。', { desktopOffline: true });
@@ -606,7 +609,7 @@ async function runDurableLoop(opts: {
         batch.length > 1 ? 'batch_actions' : batch[0].action,
         batch.length > 1 ? { actions: batch } : batch[0].args,
         28_000,
-        { idempotencyKey, taskId: task.id },
+        { idempotencyKey, taskId: task.id, ownerUserId: task.userId },
       );
 
       if (!execRes) {
@@ -704,7 +707,7 @@ async function runDurableLoop(opts: {
         'observe_computer',
         { includeScreenshot: true, includeAx: true, maxWidth: 720 },
         12_000,
-        { taskId: task.id },
+        { taskId: task.id, ownerUserId: task.userId },
       );
 
       if (!obs || !obs.ok) {

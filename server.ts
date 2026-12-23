@@ -105,6 +105,10 @@ import {
   getDesktopRelayStatus,
   sendDesktopRelayScreenFrame,
 } from './server/ai/jarvisDesktopRelay.ts';
+import {
+  attachOneDeviceAgentWs,
+  mountOneDeviceAgentRoutes,
+} from './server/deviceAgent/deviceAgentGateway.ts';
 import { createAiCoreRouter } from './server/ai/coreRouter.ts';
 import { registerUnifiedCoreRoutes } from './server/unifiedCore/routes.ts';
 import { registerOneCoreRoutes } from './server/oneCore/routes.ts';
@@ -851,6 +855,13 @@ function verifyMutationOrigin(req: express.Request, res: express.Response): bool
   }
   return true;
 }
+
+// ONE Device Agent: owner-scoped pairing, multi-device registry and device capability gateway.
+// The existing JARVIS Mac relay remains separate and unchanged as the first platform adapter.
+mountOneDeviceAgentRoutes(app, {
+  getAuthUser: (req) => getAuthUser(req) as any,
+  verifyMutationOrigin: (req, res) => verifyMutationOrigin(req, res),
+});
 
 function requireBossUser(req: express.Request, res: express.Response) {
   const user = requireSessionUser(req, res);
@@ -15022,6 +15033,8 @@ async function startServer() {
   companionRoomHub.attachCompanionWs(interpreterCompanionWss as any);
   const aiCompanionWss = new WebSocketServer({ noServer: true });
   attachAiCompanionWs(aiCompanionWss as any);
+  const oneDeviceAgentWss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
+  attachOneDeviceAgentWs(oneDeviceAgentWss);
   const jarvisDesktopWss = new WebSocketServer({ noServer: true, maxPayload: 50 * 1024 * 1024 });
   attachJarvisDesktopRelayWs(jarvisDesktopWss);
   try {
@@ -15042,6 +15055,10 @@ async function startServer() {
     } else if (reqPath === '/ws/ai-live') {
       aiLiveWss.handleUpgrade(request, socket, head, (ws) => {
         aiLiveWss.emit('connection', ws, request);
+      });
+    } else if (reqPath === '/ws/one-device-agent') {
+      oneDeviceAgentWss.handleUpgrade(request, socket, head, (ws) => {
+        oneDeviceAgentWss.emit('connection', ws, request);
       });
     } else if (reqPath === '/ws/jarvis-desktop') {
       jarvisDesktopWss.handleUpgrade(request, socket, head, (ws) => {
