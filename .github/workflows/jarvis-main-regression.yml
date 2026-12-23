@@ -1,0 +1,66 @@
+name: Jarvis Mainline Release Gates
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "server/ai/jarvis*.ts"
+      - "server/aiLiveWs.ts"
+      - "server.ts"
+      - "src/services/jarvis/**"
+      - "src/components/jarvis/**"
+      - "jarvis-desktop/**"
+      - "docs/JARVIS_LEVEL4_ACCEPTANCE.md"
+      - ".github/workflows/jarvis-main-regression.yml"
+      - ".github/workflows/deploy-production.yml"
+  push:
+    branches: [main]
+    paths:
+      - "server/ai/jarvis*.ts"
+      - "server/aiLiveWs.ts"
+      - "server.ts"
+      - "src/services/jarvis/**"
+      - "src/components/jarvis/**"
+      - "jarvis-desktop/**"
+      - "docs/JARVIS_LEVEL4_ACCEPTANCE.md"
+      - ".github/workflows/jarvis-main-regression.yml"
+      - ".github/workflows/deploy-production.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarvis-mainline-gates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Jarvis regression, daemon syntax, TypeScript and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.2"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --include=dev --no-audit --no-fund
+
+      - name: Mac daemon runtime syntax
+        run: node --check jarvis-desktop/daemon.mjs
+
+      - name: Mac pairing and desktop relay regression
+        run: npx tsx --test server/ai/jarvisSovereign.test.ts
+
+      - name: TypeScript check
+        run: npm run lint
+
+      - name: Production build
+        env:
+          VITE_BASE: /
+        run: npm run build
