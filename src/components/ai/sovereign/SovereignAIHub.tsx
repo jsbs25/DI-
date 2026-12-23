@@ -937,6 +937,12 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
         onAddMcpServer={handleAddMcpServer}
         onDiscoverMcp={handleDiscoverMcp}
         onDeleteMcpServer={handleDeleteMcpServer}
+        backgroundTasks={backgroundTasks}
+        backgroundTasksLoading={backgroundTasksLoading}
+        onRefreshBackgroundTasks={loadBackgroundTasks}
+        onCancelBackgroundTask={handleCancelBackgroundTask}
+        onResumeBackgroundTask={handleResumeBackgroundTask}
+        onLoadBackgroundTaskLogs={handleLoadBackgroundTaskLogs}
       />
 
       {/* Main Column: Minimalist Flagship Conversation */}
