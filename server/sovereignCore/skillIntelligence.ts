@@ -218,6 +218,16 @@ export class SkillIntelligenceEngine {
     return row ? hydrateSkill(row) : null;
   }
 
+  /** Finds the latest version of a deterministic task-scoped skill slug for retry recovery. */
+  public findLatestSkillBySlug(slug: string): SovereignSkillRecord | null {
+    const cleanSlug = String(slug || '').trim().toLowerCase();
+    if (!cleanSlug) return null;
+    const row = this.db
+      .prepare('SELECT * FROM sov_skills WHERE slug = ? ORDER BY version DESC LIMIT 1')
+      .get(cleanSlug) as Record<string, any> | undefined;
+    return row ? hydrateSkill(row) : null;
+  }
+
   /**
    * 4-gate isolated validation gauntlet: Static Security -> Permission Scope -> Functional Tests -> Performance Benchmark.
    */
