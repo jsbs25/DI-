@@ -166,13 +166,22 @@ jobs:
           chmod +x .github/scripts/deploy-ssh.sh
           bash .github/scripts/deploy-ssh.sh
 
+      - name: Record production file sync completion
+        id: deployment
+        if: steps.mode.outputs.transport == 'sftp' || steps.mode.outputs.transport == 'ssh'
+        shell: bash
+        run: |
+          echo "files_uploaded_at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
       - name: Verify live production website health
         env:
           DEPLOY_HEALTHCHECK_URL: ${{ secrets.DEPLOY_HEALTHCHECK_URL || 'https://www.xn--dqry4os3s3gb.com' }}
+          DEPLOY_FILES_UPLOADED_AT: ${{ steps.deployment.outputs.files_uploaded_at }}
         run: |
           set -euo pipefail
           node .github/scripts/healthcheck.mjs
           daemon_code=$(curl -sS -o /tmp/jarvis-daemon.mjs -w '%{http_code}' "${DEPLOY_HEALTHCHECK_URL}/api/jarvis-desktop/daemon.mjs" || true)
           [ "$daemon_code" = "200" ] || { echo "::error::Jarvis Mac daemon endpoint returned $daemon_code"; exit 1; }
           grep -q "startOutboundRelay" /tmp/jarvis-daemon.mjs || { echo "::error::Jarvis Mac daemon endpoint returned unexpected content"; exit 1; }
-          echo "Jarvis Mac daemon endpoint=$daemon_code"
+          grep -q "version: '5.1.0'" /tmp/jarvis-daemon.mjs || { echo "::error::Production Mac daemon is not v5.1.0; pairing would install a stale build."; exit 1; }
+          echo "Jarvis Mac daemon endpoint=$daemon_code (v5.1.0 verified)"

@@ -6,6 +6,8 @@ const BASE_URL = String(process.env.DEPLOY_HEALTHCHECK_URL || 'https://www.xn--d
 
 const MAX_ATTEMPTS = Number(process.env.HEALTHCHECK_ATTEMPTS || 24);
 const INTERVAL_MS = Number(process.env.HEALTHCHECK_INTERVAL_MS || 4000);
+const FILES_UPLOADED_AT = Number(process.env.DEPLOY_FILES_UPLOADED_AT || 0);
+const PROCESS_BOOT_TOLERANCE_SEC = 60;
 
 async function checkOnce() {
   const [homeRes, healthRes, authRes, setupRes, commandRes] = await Promise.all([
@@ -49,8 +51,25 @@ async function checkOnce() {
     throw new Error(`GET /api/jarvis/console/connect-mac.command expected HTTP 400 without a code, received ${commandRes.status}`);
   }
 
+  const uptimeSec = Number(healthJson.health.uptimeSec);
+  if (!Number.isFinite(uptimeSec) || uptimeSec < 0) {
+    throw new Error('Production health endpoint returned an invalid Node.js uptime.');
+  }
+
+  // SFTP transfers files but cannot reload the running Node process. Prove that the
+  // process started after this deployment finished syncing, using process.uptime().
+  const processStartedAt = Math.floor(Date.now() / 1000 - uptimeSec);
+  if (FILES_UPLOADED_AT > 0 && processStartedAt < FILES_UPLOADED_AT - PROCESS_BOOT_TOLERANCE_SEC) {
+    const ageBeforeUploadSec = Math.max(0, FILES_UPLOADED_AT - processStartedAt);
+    throw new Error(
+      `Production Node process did not restart after file sync (process started about ${ageBeforeUploadSec}s before sync completed). Restart the Node service, then verify again.`,
+    );
+  }
+
   return {
-    uptimeSec: healthJson.health.uptimeSec,
+    uptimeSec,
+    processStartedAt,
+    filesUploadedAt: FILES_UPLOADED_AT || null,
     nodeVersion: healthJson.health.nodeVersion,
     env: authJson.env,
     bossClaimed: authJson.bossClaimed,
