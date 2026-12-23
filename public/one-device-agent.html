@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101317">
+  <title>ONE · Device Agent</title>
+  <style>
+    :root{color-scheme:dark;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#101317;color:#edf1f4}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:28px;background:radial-gradient(ellipse at 50% -20%,#253341 0,transparent 55%),#101317}
+    main{width:min(100%,720px);border:1px solid #303a44;border-radius:22px;background:#171d23;padding:clamp(22px,5vw,42px);box-shadow:0 28px 80px #0005}
+    .eyebrow{font-size:11px;letter-spacing:.22em;color:#a9b7c4;text-transform:uppercase}
+    h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.04em;font-weight:550;margin:14px 0 8px}
+    p{color:#aab5bf;line-height:1.65;margin:10px 0}
+    .rule{height:1px;background:#303a44;margin:26px 0}
+    button{border:1px solid #778897;border-radius:12px;background:#e8eef3;color:#151c22;padding:13px 18px;font-weight:650;cursor:pointer}
+    button:disabled{opacity:.5;cursor:wait}.secondary{background:transparent;color:#dce5eb;border-color:#46525d}
+    .code{font:600 clamp(19px,4vw,28px)/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.09em;word-break:break-all;color:#f3f6f8;padding:18px;border:1px solid #394550;border-radius:12px;background:#10161b;margin:18px 0}
+    .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.muted{font-size:13px;color:#8795a1}.status{min-height:24px;font-size:13px;color:#c3d0da}
+    .devices{display:grid;gap:10px;margin-top:18px}.device{display:flex;justify-content:space-between;gap:16px;align-items:center;border:1px solid #303a44;border-radius:12px;padding:14px}
+    .device strong{display:block;font-size:14px;font-weight:600}.device small{color:#96a4af;display:block;margin-top:4px}
+    .danger{background:transparent;border-color:#80585b;color:#efb8bb;padding:8px 12px;font-size:12px}
+    .note{border-left:2px solid #8b9caa;padding-left:14px;margin-top:20px}
+    @media(max-width:520px){main{border-radius:16px}.row button{flex:1}}
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">ONE / DEVICE NETWORK</div>
+  <h1>你的设备，成为 ONE 的执行节点。</h1>
+  <p>每台设备单独配对、单独授权、单独撤销。ONE 只调用设备真实声明且已获系统授权的能力。</p>
+  <div class="rule"></div>
+  <section>
+    <h2 style="font-size:16px;font-weight:600">添加一台新设备</h2>
+    <p>先下载并运行对应平台的 ONE Device Agent。Mac 首个版本会复用现有 JARVIS 守护进程。</p>
+    <div class="row">
+      <button id="create">生成一次性配对码</button>
+      <button id="copy" class="secondary" disabled>复制配对码</button>
+    </div>
+    <div id="code" class="code" hidden></div>
+    <div id="expiry" class="muted"></div>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+  </section>
+  <div class="note">
+    <p class="muted">配对码五分钟有效且只能使用一次。长期设备凭证不会显示在此页面，也不会放入 URL；设备撤销后必须重新配对。</p>
+    <p class="muted">iPhone/iPad 只能开放 App Intents、快捷指令、分享菜单等系统允许的能力，不支持第三方应用绕过 iOS/iPadOS 安全限制进行全局鼠标键盘控制。</p>
+  </div>
+  <div class="rule"></div>
+  <section>
+    <div class="row" style="justify-content:space-between">
+      <h2 style="font-size:16px;font-weight:600;margin:0">已配对设备</h2>
+      <button id="refresh" class="secondary">刷新</button>
+    </div>
+    <div id="devices" class="devices"></div>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let pairingCode = "";
+  const status = (value) => { $("status").textContent = value; };
+  async function request(path, options = {}) {
+    const response = await fetch(path, { credentials: "same-origin", cache: "no-store", ...options });
+    let data = {};
+    try { data = await response.json(); } catch {}
+    if (!response.ok) throw new Error(data.error || "请求失败，请检查登录状态后重试。");
+    return data;
+  }
+  $("create").addEventListener("click", async () => {
+    $("create").disabled = true;
+    status("正在创建安全配对码…");
+    try {
+      const result = await request("/api/device-agent/pairing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      pairingCode = result.challenge || "";
+      $("code").hidden = false;
+      $("code").textContent = pairingCode;
+      $("copy").disabled = !pairingCode;
+      $("expiry").textContent = "有效期至 " + new Date(result.expiresAt).toLocaleString();
+      status("配对码已生成。请在设备安装器中粘贴；不要公开转发。");
+    } catch (error) { status(error.message); }
+    finally { $("create").disabled = false; }
+  });
+  $("copy").addEventListener("click", async () => {
+    if (!pairingCode) return;
+    try { await navigator.clipboard.writeText(pairingCode); status("配对码已复制。"); }
+    catch { status("无法访问剪贴板，请手动复制配对码。"); }
+  });
+  $("refresh").addEventListener("click", loadDevices);
+  async function loadDevices() {
+    $("devices").textContent = "正在读取设备…";
+    try {
+      const result = await request("/api/device-agent/devices");
+      const devices = Array.isArray(result.devices) ? result.devices : [];
+      $("devices").replaceChildren();
+      if (!devices.length) {
+        const empty = document.createElement("p");
+        empty.className = "muted";
+        empty.textContent = "尚无已配对设备。";
+        $("devices").append(empty);
+        return;
+      }
+      for (const device of devices) {
+        const item = document.createElement("div");
+        item.className = "device";
+        const info = document.createElement("div");
+        const name = document.createElement("strong");
+        name.textContent = device.deviceName || device.deviceId;
+        const meta = document.createElement("small");
+        meta.textContent = [device.platform, device.deviceClass, device.status, (device.capabilities || []).length + " 项能力"].join(" · ");
+        info.append(name, meta);
+        item.append(info);
+        if (device.status !== "revoked") {
+          const revoke = document.createElement("button");
+          revoke.className = "danger";
+          revoke.textContent = "撤销";
+          revoke.addEventListener("click", async () => {
+            revoke.disabled = true;
+            try {
+              await request("/api/device-agent/devices/" + encodeURIComponent(device.deviceId) + "/revoke", {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+              });
+              await loadDevices();
+            } catch (error) { status(error.message); revoke.disabled = false; }
+          });
+          item.append(revoke);
+        }
+        $("devices").append(item);
+      }
+    } catch (error) { $("devices").textContent = error.message; }
+  }
+  loadDevices();
+})();
+</script>
+</body>
+</html>
