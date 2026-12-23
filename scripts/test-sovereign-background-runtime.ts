@@ -227,6 +227,7 @@ async function main(): Promise<void> {
         title: 'worker cancellation test',
         prompt: 'wait for cancellation',
         kind: 'sovereign',
+        priority: 100,
         payload: { test: true },
       });
       const seenSignals: AbortSignal[] = [];
