@@ -668,7 +668,7 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
                   };
                   const meta = statusMeta[task.status] || { label: task.status, className: textMuted };
                   const cancellable = ['queued', 'running', 'paused', 'waiting_confirm'].includes(task.status);
-                  const resumable = task.status === 'paused' && result.status === 'paused' && Boolean(sovereignTaskId);
+                  const resumable = ['paused', 'waiting_confirm'].includes(task.status) && result.status === 'paused' && Boolean(sovereignTaskId);
                   const expanded = expandedBackgroundTaskId === task.id;
                   const logs = backgroundTaskLogs[task.id] || [];
                   return (
