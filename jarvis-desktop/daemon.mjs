@@ -156,6 +156,11 @@ const ALLOWED_ORIGINS = new Set([
 
 const MAC_APP_ALIASES = {
   // Apple built-in apps (Chinese & English)
+  苹果屏幕共享: 'Screen Sharing',
+  屏幕共享: 'Screen Sharing',
+  共享屏幕: 'Screen Sharing',
+  'screen sharing': 'Screen Sharing',
+  screensharing: 'Screen Sharing',
   照片: 'Photos',
   相册: 'Photos',
   图库: 'Photos',
