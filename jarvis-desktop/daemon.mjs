@@ -3267,7 +3267,7 @@ async function startOutboundRelay() {
     try {
       const ws = new WebSocket(relayUrl);
       ws.addEventListener('open', () => {
-        console.log(`[J.A.R.V.I.S. Desktop v5.0] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
+        console.log(`[J.A.R.V.I.S. Desktop v5.1.0] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
         ws.send(
           JSON.stringify({
             type: 'hello',
@@ -3393,8 +3393,8 @@ async function startOutboundRelay() {
 
 server.listen(PORT, '127.0.0.1', () => {
   const maskedToken = `${BRIDGE_TOKEN.slice(0, 4)}...${BRIDGE_TOKEN.slice(-4)}`;
-  console.log(`[J.A.R.V.I.S. Desktop v5.0] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
-  console.log(`[J.A.R.V.I.S. Desktop v5.0] Local token loaded (${maskedToken}, stored at ~/.one-jarvis/bridge-token.txt)`);
+  console.log(`[J.A.R.V.I.S. Desktop v5.1.0] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
+  console.log(`[J.A.R.V.I.S. Desktop v5.1.0] Local token loaded (${maskedToken}, stored at ~/.one-jarvis/bridge-token.txt)`);
   void ensureMacControlHelper();
   void startOutboundRelay();
 });
