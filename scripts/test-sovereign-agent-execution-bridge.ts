@@ -305,8 +305,14 @@ async function main(): Promise<void> {
     await check('Restricted tool allowlist is enforced before external-action confirmation', () => {
       const source = fs.readFileSync(new URL('../server/ai/agentExecutor.ts', import.meta.url), 'utf8');
       const allowedGuard = source.indexOf('if (Array.isArray(input.allowedTools) && !input.allowedTools.includes(call.name))');
+      const idempotencyGate = source.indexOf('// 里程碑③ 幂等：副作用步已执行过');
       const confirmationGate = source.indexOf('const needsConfirm = requiresAgentToolConfirmation(def, call.args)');
-      assert.ok(allowedGuard >= 0 && confirmationGate > allowedGuard);
+      assert.ok(
+        allowedGuard >= 0 &&
+        idempotencyGate > allowedGuard &&
+        confirmationGate > idempotencyGate,
+        'tool allowlist must run before both idempotency reuse and confirmation handling',
+      );
     });
   } finally {
     if (originalPaid === undefined) delete process.env.ONE_AI_ALLOW_PAID;
