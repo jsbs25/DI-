@@ -182,6 +182,7 @@ function loadApprovedSkillHints(input: {
       const score = [...words].reduce((total, word) => total + (haystack.includes(word) ? 1 : 0), 0);
       return { skill, score };
     })
+    .filter((candidate) => candidate.score > 0)
     .sort((a, b) => b.score - a.score || b.skill.usageCount - a.skill.usageCount)
     .slice(0, 3);
 
