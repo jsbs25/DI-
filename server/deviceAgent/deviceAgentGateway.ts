@@ -341,6 +341,105 @@ export function isDeviceOnline(deviceId: string): boolean {
   );
 }
 
+/** True only for the authenticated owner and a live paired node. */
+export function hasOnlineOwnerDeviceAgent(ownerUserId: string): boolean {
+  if (!ownerUserId) return false;
+  const devices = getSharedDeviceAgentRegistry().listDevices(ownerUserId);
+  return devices.some((device) =>
+    device.status !== "revoked" &&
+    isDeviceOnline(device.deviceId),
+  );
+}
+
+/**
+ * Select an online device for a narrow legacy JARVIS action. Existing Mac relay
+ * remains preferred by the caller; this is an additive fallback only.
+ */
+export async function dispatchOwnerDeviceAgentAction(
+  ownerUserId: string,
+  action: string,
+  args: Record<string, unknown>,
+  timeoutMs = 30_000,
+  opts?: { idempotencyKey?: string; taskId?: string; deviceId?: string },
+): Promise<Record<string, unknown> | null> {
+  if (!ownerUserId || !/^[a-zA-Z0-9._:-]{2,200}$/.test(ownerUserId)) return null;
+  if (!/^[a-z][a-z0-9_]{1,80}$/.test(action)) return null;
+  if (safeJsonSize(args) > 64 * 1024) return { ok: false, error: "设备命令参数超出限制。" };
+
+  const registry = getSharedDeviceAgentRegistry();
+  const devices = registry.listDevices(ownerUserId).filter((device) =>
+    device.status !== "revoked" &&
+    (!opts?.deviceId || opts.deviceId === device.deviceId) &&
+    isDeviceOnline(device.deviceId),
+  );
+  const candidates = devices
+    .map((device) => ({
+      device,
+      capability: device.capabilities.find((item) => item.id === `mac.${action}`),
+    }))
+    .filter((entry) => Boolean(entry.capability))
+    .sort((a, b) => Date.parse(b.device.lastSeenAt || "") - Date.parse(a.device.lastSeenAt || ""));
+
+  const selected = candidates[0];
+  if (!selected?.capability) return null;
+  const capability = selected.capability;
+  if (capability.status !== "ready") {
+    return { ok: false, unsupported: true, error: "已配对设备未声明当前动作可用。" };
+  }
+  if (capability.permission.state !== "granted" && capability.permission.state !== "not_required") {
+    return { ok: false, blockedByPermission: true, error: "设备的操作系统权限尚未授予。" };
+  }
+  if (capability.risk === "high" || capability.risk === "critical" || capability.requiresApproval) {
+    return { ok: false, needsApproval: true, error: "该设备能力需要单独的逐命令授权流程，当前未执行。" };
+  }
+
+  const now = Date.now();
+  const command: DeviceCommand = {
+    type: "device_command",
+    commandId: `cmd_${crypto.randomUUID()}`,
+    taskId: isBoundedText(opts?.taskId, 128) ? String(opts?.taskId) : `task_${crypto.randomUUID()}`,
+    idempotencyKey: isBoundedText(opts?.idempotencyKey, 160) ? String(opts?.idempotencyKey) : `idem_${crypto.randomUUID()}`,
+    deviceId: selected.device.deviceId,
+    capabilityId: capability.id,
+    issuedAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + Math.max(10_000, Math.min(timeoutMs, DEVICE_COMMAND_TTL_MS))).toISOString(),
+    args,
+  };
+  const receipt = await dispatchDeviceCommand(selected.device.deviceId, command, timeoutMs);
+  if (!receipt) {
+    return {
+      ok: false,
+      timedOut: true,
+      deviceId: selected.device.deviceId,
+      error: "设备已连接但未返回执行回执；请检查设备状态后再决定是否重试。",
+    };
+  }
+
+  const summary = receipt.summary || "设备已返回命令回执。";
+  if (receipt.status === "completed_verified" && receipt.verified) {
+    return { ok: true, verified: true, summary, deviceId: selected.device.deviceId, deviceReceiptStatus: receipt.status };
+  }
+  if (receipt.status === "completed_unverified") {
+    return {
+      ok: true,
+      verified: false,
+      needsHumanVerification: true,
+      summary,
+      deviceId: selected.device.deviceId,
+      deviceReceiptStatus: receipt.status,
+    };
+  }
+  return {
+    ok: false,
+    verified: false,
+    needsHumanVerification: receipt.status === "needs_approval",
+    summary,
+    error: summary,
+    deviceId: selected.device.deviceId,
+    deviceReceiptStatus: receipt.status,
+  };
+}
+
 export async function dispatchDeviceCommand(
   deviceId: string,
   command: DeviceCommand,

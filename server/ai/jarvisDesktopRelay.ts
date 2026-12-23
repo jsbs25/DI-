@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { WebSocket, WebSocketServer } from 'ws';
 import { getJarvisDerivedSecret } from './jarvisSecurity.ts';
+import { dispatchOwnerDeviceAgentAction } from '../deviceAgent/deviceAgentGateway.ts';
 
 interface RelayConnection {
   ws: WebSocket;
@@ -182,7 +183,7 @@ export async function execDesktopRelayAction(
   action: string,
   args: Record<string, unknown> = {},
   timeoutMs = 30_000,
-  opts?: { idempotencyKey?: string; taskId?: string },
+  opts?: { idempotencyKey?: string; taskId?: string; ownerUserId?: string; deviceId?: string },
 ): Promise<Record<string, unknown> | null> {
   let conn: RelayConnection | undefined;
   for (const id of resolveCandidateChannelIds(candidateTokens)) {
@@ -192,7 +193,14 @@ export async function execDesktopRelayAction(
       break;
     }
   }
-  if (!conn) return null;
+  if (!conn) {
+    if (!opts?.ownerUserId) return null;
+    return dispatchOwnerDeviceAgentAction(opts.ownerUserId, action, args, timeoutMs, {
+      idempotencyKey: opts.idempotencyKey,
+      taskId: opts.taskId,
+      deviceId: opts.deviceId,
+    });
+  }
 
   const reqId = `jr_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
   return new Promise<Record<string, unknown>>((resolve) => {
