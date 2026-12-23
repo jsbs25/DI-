@@ -760,6 +760,8 @@ export class OneSovereignKernel {
             },
           });
         },
+      }, {
+        skillEngine: this.skills,
       });
     }
 

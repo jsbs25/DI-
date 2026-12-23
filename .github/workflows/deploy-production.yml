@@ -60,6 +60,9 @@ jobs:
       - name: Sovereign tool scout sandbox and allowlist regression
         run: npx tsx scripts/test-sovereign-tool-scout.ts
 
+      - name: Sovereign approved skill reuse regression
+        run: npx tsx scripts/test-sovereign-approved-skill-reuse.ts
+
       - name: Jarvis Mac daemon runtime syntax
         run: node --check jarvis-desktop/daemon.mjs
 

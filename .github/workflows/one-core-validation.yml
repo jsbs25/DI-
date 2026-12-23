@@ -2,7 +2,7 @@ name: ONE CORE Validation
 
 on:
   pull_request:
-    branches: [main, feat/jarvis-personal-os-truthful-execution, feat/jarvis-sovereign-agent-execution-bridge, feat/jarvis-sovereign-background-runtime]
+    branches: [main, feat/jarvis-personal-os-truthful-execution, feat/jarvis-sovereign-agent-execution-bridge, feat/jarvis-sovereign-background-runtime, feat/jarvis-safe-tool-scout]
     paths:
       - "package.json"
       - "package-lock.json"
@@ -16,12 +16,13 @@ on:
       - "scripts/test-sovereign-intelligence.ts"
       - "scripts/test-sovereign-background-runtime.ts"
       - "scripts/test-sovereign-tool-scout.ts"
+      - "scripts/test-sovereign-approved-skill-reuse.ts"
       - "src/components/ai/OneAiAdminConsole.tsx"
       - "src/components/ai/sovereign/**"
       - "scripts/test-one-core-evaluation.ts"
       - ".github/workflows/one-core-validation.yml"
   push:
-    branches: [main, feat/one-core-control-plane, feat/jarvis-sovereign-agent-execution-bridge, feat/jarvis-safe-tool-scout]
+    branches: [main, feat/one-core-control-plane, feat/jarvis-sovereign-agent-execution-bridge, feat/jarvis-safe-tool-scout, feat/jarvis-approved-skill-runtime]
 
 permissions:
   contents: read
@@ -62,6 +63,9 @@ jobs:
 
       - name: Sovereign tool scout sandbox and allowlist regression
         run: npx tsx scripts/test-sovereign-tool-scout.ts
+
+      - name: Sovereign approved skill reuse regression
+        run: npx tsx scripts/test-sovereign-approved-skill-reuse.ts
 
       - name: TypeScript check
         run: npm run lint
