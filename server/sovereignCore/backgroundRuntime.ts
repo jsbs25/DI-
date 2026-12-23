@@ -5,6 +5,7 @@
  * SQLite queue -> lease/heartbeat -> Sovereign event/checkpoint DB -> notification.
  * This module does not create a second worker or bypass the existing runtime guards.
  */
+import { createHash } from 'node:crypto';
 import type { RuntimeTask } from '../agentRuntime/runtimeDb.ts';
 import { getRuntimeDb, isRuntimeEnabled, parseJsonSafe } from '../agentRuntime/runtimeDb.ts';
 import { enqueue, getTask, listTasks } from '../agentRuntime/taskQueue.ts';
@@ -68,6 +69,7 @@ function enqueueIdempotently(input: {
   prompt: string;
   payload: SovereignRuntimePayload;
   requestKey?: string;
+  requestHash?: string;
   priority?: number;
 }): QueueSovereignResult {
   if (!isRuntimeEnabled()) {
@@ -79,10 +81,13 @@ function enqueueIdempotently(input: {
     if (input.requestKey) {
       const existing = db
         .prepare(
-          'SELECT runtime_task_id FROM sovereign_runtime_idempotency WHERE user_id = ? AND request_key = ? LIMIT 1',
+          'SELECT runtime_task_id, request_hash FROM sovereign_runtime_idempotency WHERE user_id = ? AND request_key = ? LIMIT 1',
         )
-        .get(input.userId, input.requestKey) as { runtime_task_id?: string } | undefined;
+        .get(input.userId, input.requestKey) as { runtime_task_id?: string; request_hash?: string } | undefined;
       if (existing?.runtime_task_id) {
+        if (existing.request_hash !== input.requestHash) {
+          throw new Error('This idempotency key has already been used for a different Sovereign request.');
+        }
         const task = getTask(String(existing.runtime_task_id));
         if (task && task.user_id === input.userId && task.kind === 'sovereign') {
           db.exec('COMMIT');
@@ -110,8 +115,8 @@ function enqueueIdempotently(input: {
 
     if (input.requestKey) {
       db.prepare(
-        'INSERT INTO sovereign_runtime_idempotency (user_id, request_key, runtime_task_id, created_at) VALUES (?, ?, ?, ?)',
-      ).run(input.userId, input.requestKey, task.id, Date.now());
+        'INSERT INTO sovereign_runtime_idempotency (user_id, request_key, request_hash, runtime_task_id, created_at) VALUES (?, ?, ?, ?, ?)',
+      ).run(input.userId, input.requestKey, input.requestHash || '', task.id, Date.now());
     }
     db.exec('COMMIT');
     return { task, deduplicated: false };
@@ -147,6 +152,9 @@ export function queueSovereignGoal(input: QueueSovereignGoalInput): QueueSoverei
     prompt: goal,
     payload,
     requestKey,
+    requestHash: createHash('sha256')
+      .update(JSON.stringify({ action: 'run', goal, enableLiveWeb: payload.enableLiveWeb, lang: payload.lang }))
+      .digest('hex'),
     priority: input.priority,
   });
 }
@@ -182,6 +190,9 @@ export function queueSovereignResume(input: QueueSovereignResumeInput): QueueSov
     prompt: `Resume Sovereign task ${sovereignTaskId}`,
     payload,
     requestKey,
+    requestHash: createHash('sha256')
+      .update(JSON.stringify({ action: 'resume', sovereignTaskId, enableLiveWeb: payload.enableLiveWeb, lang: payload.lang }))
+      .digest('hex'),
     priority: input.priority,
   });
 }
