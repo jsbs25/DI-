@@ -213,7 +213,7 @@ describe('Jarvis progressive full-duplex voice intent parsing', () => {
   it('honors negative voice instructions and does not treat them as commands', () => {
     const doNotOpen = parseYoutubeProgressiveIntent('贾维斯，不要打开 YouTube');
     assert.equal(doNotOpen.openYoutube, false);
-    assert.equal(doNotOpen.suppressFullBrain, false);
+    assert.equal(doNotOpen.suppressFullBrain, true);
 
     const doNotSearch = parseYoutubeProgressiveIntent('不要搜索 4K 超清视频', true);
     assert.equal(doNotSearch.searchQuery, null);
