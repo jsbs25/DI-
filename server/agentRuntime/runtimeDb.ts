@@ -200,6 +200,7 @@ export function initRuntimeTables(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS sovereign_runtime_idempotency (
       user_id TEXT NOT NULL,
       request_key TEXT NOT NULL,
+      request_hash TEXT NOT NULL,
       runtime_task_id TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       PRIMARY KEY (user_id, request_key)
