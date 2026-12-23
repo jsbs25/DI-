@@ -1273,6 +1273,19 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
                       <span>先规划大纲</span>
                     </label>
                   ) : null}
+                  <label
+                    className={`ml-1.5 inline-flex items-center gap-1 text-[11.5px] cursor-pointer whitespace-nowrap ${backgroundModeEnabled ? 'text-[#E04A22]' : textMuted}`}
+                    title="将纯文本目标交给服务器后台持续运行；普通发送方式不变"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={backgroundModeEnabled}
+                      onChange={(e) => setBackgroundModeEnabled(e.target.checked)}
+                      disabled={backgroundQueueing}
+                      className="accent-[#E04A22]"
+                    />
+                    <span>后台持续运行</span>
+                  </label>
                 </div>
 
                 {/* Action Icons + Send/Stop */}
@@ -1323,7 +1336,16 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
                     <span className="hidden sm:inline">实时语音</span>
                   </button>
 
-                  {isStreaming ? (
+                  {backgroundQueueing ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#E04A22] text-white opacity-70"
+                      title="正在提交后台任务"
+                    >
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    </button>
+                  ) : isStreaming ? (
                     <button
                       type="button"
                       onClick={() => abortRef.current?.abort()}
@@ -1338,7 +1360,7 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
                       disabled={!draft.trim()}
                       onClick={() => handleSend()}
                       className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#E04A22] text-white disabled:opacity-35 transition-opacity"
-                      title="发送指令 (Enter)"
+                      title={backgroundModeEnabled ? '提交后台任务 (Enter)' : '发送指令 (Enter)'}
                     >
                       <ArrowUp className="w-4 h-4" />
                     </button>
