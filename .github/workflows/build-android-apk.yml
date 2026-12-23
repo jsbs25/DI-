@@ -116,11 +116,19 @@ jobs:
           ICON_SRC="$GITHUB_WORKSPACE/public/pwa-512x512.png"
           if [ -f "$ICON_SRC" ]; then
             for dir in android/app/src/main/res/mipmap-*; do
-              if [ -d "$dir" ]; then
-                cp "$ICON_SRC" "$dir/ic_launcher.png" || true
-                cp "$ICON_SRC" "$dir/ic_launcher_round.png" || true
-                cp "$ICON_SRC" "$dir/ic_launcher_foreground.png" || true
+              if [ ! -d "$dir" ]; then
+                continue
               fi
+              # Keep adaptive/vector XML resources in mipmap-anydpi-v26 intact.
+              case "$dir" in
+                */mipmap-anydpi*) continue ;;
+              esac
+              for icon in ic_launcher ic_launcher_round ic_launcher_foreground; do
+                if [ -f "$dir/$icon.xml" ]; then
+                  continue
+                fi
+                cp "$ICON_SRC" "$dir/$icon.png" 2>/dev/null || true
+              done
             done
           fi
 
