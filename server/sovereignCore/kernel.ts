@@ -326,26 +326,27 @@ export class OneSovereignKernel {
       }
     }
 
-    const interruptedSteps = resumePlan.steps.filter(
-      (step) => step.status === 'running' || (task.status === 'failed' && step.status === 'failed'),
-    );
-    if (task.status === 'failed' && interruptedSteps.length === 0) {
-      throw new Error('Failed task has no retryable failed step in its checkpoint.');
-    }
-    for (const step of interruptedSteps) {
+    let changedCheckpoint = false;
+    for (const step of resumePlan.steps) {
       const receipt = durableReceipts.get(step.stepId);
-      if (step.status === 'running' && receipt) {
+      if (receipt) {
         // The action may have completed just before the process stopped. Reconcile
-        // its durable receipt instead of executing a side effect twice.
+        // its durable receipt even if the last plan checkpoint still says "pending".
+        if (step.status !== 'completed') changedCheckpoint = true;
         step.status = 'completed';
         step.evidenceSummary = String(receipt.summary || 'Recovered from durable evidence receipt').slice(0, 260);
         step.error = undefined;
-      } else {
+        continue;
+      }
+      // A completion marker without a durable receipt is not accepted. Re-run only
+      // this step; downstream work remains blocked by its dependency graph.
+      if (step.status === 'completed' || step.status === 'running' || step.status === 'failed') {
         step.status = 'pending';
         step.error = undefined;
+        changedCheckpoint = true;
       }
     }
-    if (interruptedSteps.length > 0) resumePlan.updatedAt = Date.now();
+    if (changedCheckpoint) resumePlan.updatedAt = Date.now();
 
     this.eventBus.startRecovery(task.taskId, input.principal.userId, `Cross-session resume in session ${input.newSessionId}`);
     this.eventBus.transitionTask(task.taskId, 'running', { plan: resumePlan });
