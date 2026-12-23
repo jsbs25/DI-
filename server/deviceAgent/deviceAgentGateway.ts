@@ -366,6 +366,17 @@ export async function dispatchOwnerDeviceAgentAction(
   if (!/^[a-z][a-z0-9_]{1,80}$/.test(action)) return null;
   if (safeJsonSize(args) > 64 * 1024) return { ok: false, error: "设备命令参数超出限制。" };
 
+  const capabilityAliases: Record<string, string[]> = {
+    check_app: ["mac.check_app", "android.check_app"],
+    open_app: ["mac.open_app", "android.open_app"],
+    open_url: ["mac.open_url", "android.open_url"],
+    real_browser_search: ["mac.real_browser_search", "android.real_browser_search"],
+    system_diagnostics: ["mac.system_diagnostics", "android.device_info"],
+    find_files: ["mac.find_files"],
+  };
+  const acceptedIds = capabilityAliases[action] || [];
+  if (acceptedIds.length === 0) return null;
+
   const registry = getSharedDeviceAgentRegistry();
   const devices = registry.listDevices(ownerUserId).filter((device) =>
     device.status !== "revoked" &&
@@ -375,7 +386,7 @@ export async function dispatchOwnerDeviceAgentAction(
   const candidates = devices
     .map((device) => ({
       device,
-      capability: device.capabilities.find((item) => item.id === `mac.${action}`),
+      capability: device.capabilities.find((item) => acceptedIds.includes(item.id)),
     }))
     .filter((entry) => Boolean(entry.capability))
     .sort((a, b) => Date.parse(b.device.lastSeenAt || "") - Date.parse(a.device.lastSeenAt || ""));
