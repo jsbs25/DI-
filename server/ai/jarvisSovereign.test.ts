@@ -104,7 +104,29 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(script.includes('X-Jarvis-Bridge-Token: ' + 'a'.repeat(40)));
     assert.ok(script.includes('"connected"[[:space:]]*:[[:space:]]*true'));
     assert.ok(script.includes('本机后台已启动，但服务器尚未收到这台 Mac 的配对握手'));
+    assert.ok(script.includes('v5.1.0'));
+    assert.ok(script.includes('if ! command -v osacompile'));
+    assert.ok(script.includes('earthone-jarvis'));
+    assert.ok(script.includes('lsregister -f "$HELPER_APP"'));
+    assert.ok(!script.includes('osacompile -o "$HELPER_APP" -e') || script.includes('if ! osacompile -o "$HELPER_APP" -e'));
     assert.ok(!script.includes('rm -rf "$HOME/.one-jarvis"'));
+  });
+
+  it('dispatches the Mac wake protocol during the click gesture before awaiting relay status', () => {
+    const uiSource = fs.readFileSync(
+      new URL('../../src/components/jarvis/MacConsolePage.tsx', import.meta.url),
+      'utf8',
+    );
+    const start = uiSource.indexOf('const handleSmartConnect');
+    const end = uiSource.indexOf('const handleConfirmStep', start);
+    assert.ok(start >= 0 && end > start, 'Mac connect handler must exist');
+    const handler = uiSource.slice(start, end);
+    const wakeDispatch = handler.indexOf('wakeLink.click()');
+    const awaitedProbe = handler.indexOf('await probeJarvisDesktop()');
+    assert.ok(wakeDispatch >= 0, 'Mac protocol wake link must be dispatched');
+    assert.ok(awaitedProbe >= 0, 'connect handler must verify relay status');
+    assert.ok(wakeDispatch < awaitedProbe, 'protocol launch must happen before the first async network await');
+    assert.ok(handler.includes('for (let i = 0; i < 12; i++)'), 'allow enough time for daemon startup and WSS handshake');
   });
 });
 

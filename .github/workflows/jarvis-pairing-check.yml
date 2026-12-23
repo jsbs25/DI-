@@ -4,12 +4,26 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "server/ai/jarvisConsolePairing.ts"
-      - "server/ai/jarvisSovereign.test.ts"
+      - "server/ai/jarvis*.ts"
+      - "server/aiLiveWs.ts"
+      - "server.ts"
+      - "src/services/jarvis/**"
+      - "src/components/jarvis/**"
+      - "jarvis-desktop/**"
+      - "docs/JARVIS_LEVEL4_ACCEPTANCE.md"
+      - ".github/workflows/jarvis-pairing-check.yml"
+      - ".github/workflows/deploy-production.yml"
+  push:
+    branches: [main, fix/jarvis-mac-pairing-handshake]
+    paths:
+      - "server/ai/jarvis*.ts"
+      - "server/aiLiveWs.ts"
+      - "server.ts"
+      - "src/services/jarvis/**"
+      - "src/components/jarvis/**"
       - "jarvis-desktop/**"
       - ".github/workflows/jarvis-pairing-check.yml"
-  push:
-    branches: [fix/jarvis-mac-pairing-handshake]
+      - ".github/workflows/deploy-production.yml"
 
 permissions:
   contents: read
@@ -35,6 +49,9 @@ jobs:
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps --include=dev --no-audit --no-fund
+
+      - name: Mac daemon runtime syntax
+        run: node --check jarvis-desktop/daemon.mjs
 
       - name: Mac pairing and desktop relay regression
         run: npx tsx --test server/ai/jarvisSovereign.test.ts
