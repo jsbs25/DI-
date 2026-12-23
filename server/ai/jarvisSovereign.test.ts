@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
+import WebSocket, { WebSocketServer } from 'ws';
 
 import {
   authorizeJarvisAction,
@@ -38,6 +40,7 @@ import {
   resetJarvisDurableSchemaForTests,
 } from './jarvisDurableStore.ts';
 import { closeRuntimeDb } from '../agentRuntime/runtimeDb.ts';
+import { attachJarvisDesktopRelayWs, deriveUserBridgeToken, execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRelay.ts';
 
 let tmpDir = '';
 
@@ -100,6 +103,85 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(script.includes('"connected"[[:space:]]*:[[:space:]]*true'));
     assert.ok(script.includes('本机后台已启动，但服务器尚未收到这台 Mac 的配对握手'));
     assert.ok(!script.includes('rm -rf "$HOME/.one-jarvis"'));
+  });
+});
+
+describe('Jarvis authenticated desktop relay: protocol round-trip', () => {
+  it('pairs a derived owner channel and returns a native OCU-shaped receipt through WSS', async () => {
+    const server = http.createServer();
+    const wss = new WebSocketServer({ noServer: true, maxPayload: 50 * 1024 * 1024 });
+    attachJarvisDesktopRelayWs(wss);
+    server.on('upgrade', (request, socket, head) => {
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const token = deriveUserBridgeToken('u_test');
+    const client = new WebSocket(`ws://127.0.0.1:${address.port}/ws/jarvis-desktop?token=${encodeURIComponent(token)}`);
+
+    try {
+      const helloAck = new Promise<void>((resolve, reject) => {
+        client.on('message', (raw) => {
+          const message = JSON.parse(String(raw));
+          if (message.type === 'hello_ack' && message.ok === true) resolve();
+          if (message.type === 'exec') {
+            client.send(JSON.stringify({
+              type: 'exec_result',
+              reqId: message.reqId,
+              result: {
+                ok: true,
+                provider: 'open-computer-use',
+                toolName: message.args?.toolName,
+                accessibilityText: 'Finder window: ONE-Jarvis-Mac',
+                screenshotBase64: 'dGVzdC1wbmc=',
+                screenshotMimeType: 'image/png',
+              },
+            }));
+          }
+        });
+        client.once('error', reject);
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        client.once('open', resolve);
+        client.once('error', reject);
+      });
+      client.send(JSON.stringify({
+        type: 'hello',
+        version: 'test-daemon',
+        platform: 'darwin',
+        capabilities: ['computer_use'],
+      }));
+      await helloAck;
+
+      const status = getDesktopRelayStatus([token]);
+      assert.equal(status.connected, true);
+      assert.equal(status.platform, 'darwin');
+      assert.ok(status.capabilities?.includes('computer_use'));
+
+      const receipt = await execDesktopRelayAction(
+        [token],
+        'computer_use',
+        { toolName: 'get_app_state', toolArgs: { app: 'Finder' } },
+        1500,
+      );
+      assert.equal(receipt?.ok, true);
+      assert.equal(receipt?.provider, 'open-computer-use');
+      assert.equal(receipt?.toolName, 'get_app_state');
+      assert.equal(receipt?.screenshotMimeType, 'image/png');
+      assert.equal(receipt?.accessibilityText, 'Finder window: ONE-Jarvis-Mac');
+    } finally {
+      client.terminate();
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
 
