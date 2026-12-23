@@ -39,6 +39,7 @@ import {
   recoverOrphanedJarvisTasksOnBoot,
   resetJarvisDurableSchemaForTests,
 } from './jarvisDurableStore.ts';
+import { buildYoutubeFollowupGoal, parseYoutubeProgressiveIntent } from './jarvisIncrementalVoice.ts';
 import { closeRuntimeDb } from '../agentRuntime/runtimeDb.ts';
 import { attachJarvisDesktopRelayWs, deriveUserBridgeToken, execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRelay.ts';
 
@@ -160,6 +161,43 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(awaitedProbe >= 0, 'connect handler must verify relay status');
     assert.ok(wakeDispatch < awaitedProbe, 'protocol launch must happen before the first async network await');
     assert.ok(handler.includes('for (let i = 0; i < 12; i++)'), 'allow enough time for daemon startup and WSS handshake');
+  });
+});
+
+describe('Jarvis progressive full-duplex voice intent parsing', () => {
+  it('recognizes YouTube opening immediately and extracts a complete search query', () => {
+    const plan = parseYoutubeProgressiveIntent('打开 YouTube，然后搜索 4K 的那种超清视频');
+    assert.equal(plan.openYoutube, true);
+    assert.equal(plan.searchQuery, '4K 的那种超清视频');
+    assert.equal(plan.suppressFullBrain, true);
+  });
+
+  it('continues a YouTube workflow across separate spoken turns', () => {
+    const plan = parseYoutubeProgressiveIntent('搜索 4K 超清视频', true);
+    assert.equal(plan.mentionedYoutube, false);
+    assert.equal(plan.searchQuery, '4K 超清视频');
+    assert.equal(plan.suppressFullBrain, true);
+  });
+
+  it('extracts second-result, fullscreen, skip-ad and highest-quality steps in order', () => {
+    const plan = parseYoutubeProgressiveIntent('再帮我打开第二个视频，弄成全屏，跳过广告，然后把画质拉到最高', true);
+    assert.deepEqual(plan.followupSteps, [
+      { kind: 'open_result', index: 2 },
+      { kind: 'fullscreen' },
+      { kind: 'skip_ad' },
+      { kind: 'max_quality' },
+    ]);
+    const goal = buildYoutubeFollowupGoal(plan.followupSteps);
+    assert.match(goal, /第 2 个非广告视频结果/);
+    assert.match(goal, /只点击 YouTube 播放器官方/);
+    assert.match(goal, /实际提供的最高分辨率/);
+  });
+
+  it('does not dispatch an incomplete search prefix or suppress unrelated side effects', () => {
+    const incomplete = parseYoutubeProgressiveIntent('打开 YouTube，然后搜索 4K 的');
+    assert.equal(incomplete.searchQuery, null);
+    const mixed = parseYoutubeProgressiveIntent('打开 YouTube 搜索 4K 视频，然后给老婆发微信');
+    assert.equal(mixed.suppressFullBrain, false);
   });
 });
 
