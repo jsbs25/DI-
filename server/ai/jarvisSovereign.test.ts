@@ -116,6 +116,7 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(script.includes('DAEMON_TMP="$DAEMON_TMP_DIR/daemon.mjs"'));
     assert.ok(script.includes('rmdir "$DAEMON_TMP_DIR" 2>/dev/null || true'));
     assert.ok(script.includes('"$NODE_BIN" --check "$DAEMON_TMP"'));
+    assert.ok(script.includes('v5.1.0 原生控机引擎'));
     assert.ok(script.includes("version: '5.1.0'"));
     assert.ok(script.includes('mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"'));
     const tokenWrite = 'printf \'%s\' "' + 'b'.repeat(40) + '"';
