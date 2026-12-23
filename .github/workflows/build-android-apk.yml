@@ -54,7 +54,7 @@ jobs:
       - name: Prepare Capacitor Android wrapper
         shell: bash
         env:
-          SERVER_URL: ${{ inputs.server_url }}
+          SERVER_URL: ${{ inputs.server_url || 'https://www.xn--dqry4os3s3gb.com' }}
           APP_NAME: ${{ inputs.app_name || 'EARTH ONE' }}
         run: |
           mkdir -p /tmp/earth-one-apk/www
