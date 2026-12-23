@@ -1237,7 +1237,24 @@ export function attachAiLiveWs(
             idempotencyKey: string,
           ) => {
             const candidateTokens = getJarvisDesktopTokens();
+            const steps = action === 'youtube_workflow' && Array.isArray(args.steps)
+              ? args.steps as YoutubeProgressiveStep[]
+              : [];
+            const reconcileSteps = (result: Record<string, unknown> | null) => {
+              if (!steps.length) return;
+              const receipts = Array.isArray(result?.receipts)
+                ? result!.receipts as Array<Record<string, unknown>>
+                : [];
+              for (const step of steps) {
+                const key = youtubeKeyForStep(step);
+                const receipt = receipts.find((item) => item.step === step.kind);
+                if (receipt?.ok === true) youtubeStepStates.set(key, 'done');
+                else youtubeStepStates.delete(key);
+              }
+            };
+
             if (!candidateTokens.length) {
+              reconcileSteps(null);
               sendYoutubeProgress('error', 'YouTube 控制通道未连接，这一步没有执行。');
               return;
             }
@@ -1250,6 +1267,7 @@ export function attachAiLiveWs(
               args,
             });
             if (!decision.allowed) {
+              reconcileSteps(null);
               sendYoutubeProgress('error', decision.reason || 'YouTube 操作未通过安全策略，没有执行。');
               return;
             }
@@ -1264,6 +1282,7 @@ export function attachAiLiveWs(
                   action === 'youtube_workflow' ? 45_000 : 18_000,
                   { idempotencyKey },
                 );
+                reconcileSteps(result);
                 if (!result) {
                   const failure = { ok: false, error: 'Mac 控制通道未返回结果。' };
                   recordVoiceEvidence(action, failure);
@@ -1292,6 +1311,7 @@ export function attachAiLiveWs(
                 }
               })
               .catch((err) => {
+                reconcileSteps(null);
                 sendYoutubeProgress('error', String(err?.message || err).slice(0, 180));
               });
           };
