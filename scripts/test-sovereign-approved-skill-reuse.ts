@@ -136,7 +136,7 @@ async function main(): Promise<void> {
       riskLevel: 'low',
     });
     const validation = kernel.skills.validateCandidateSkill(candidate.skillId);
-    assert.equal(validation.report.passed, true);
+    assert.equal(validation.report.passed, true, JSON.stringify(validation.report));
     const published = kernel.skills.approveAndPublishSkill(candidate.skillId, boss);
     assert.equal(published.status, 'published');
 
