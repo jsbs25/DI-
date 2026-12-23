@@ -17,6 +17,7 @@ import { getDurableTask } from './jarvisDurableStore.ts';
 import { buildPrincipal } from '../sovereignCore/securityGovernance.ts';
 import { getSharedSovereignCoreDb } from '../sovereignCore/db.ts';
 import { SovereignEventBus } from '../sovereignCore/eventBus.ts';
+import { getSharedAgentHeart, type AgentHeart } from '../sovereignCore/agentHeart.ts';
 
 export interface JarvisLifecycleEvent {
   type: 'task_started' | 'progress' | 'action' | 'vision' | 'book_payload' | 'confirm_required' | 'done';
@@ -54,6 +55,7 @@ export interface JarvisTaskSnapshot {
 
 export interface JarvisSovereignBridgeDependencies {
   getEventBus?: () => SovereignEventBus;
+  getHeart?: () => AgentHeart;
   getTask?: (taskId: string) => JarvisTaskSnapshot | null;
 }
 
@@ -121,6 +123,7 @@ export function createJarvisSovereignBridge(
   deps: JarvisSovereignBridgeDependencies = {},
 ): (event: JarvisLifecycleEvent) => boolean {
   const getEventBus = deps.getEventBus || getSharedBridgeEventBus;
+  const getHeart = deps.getHeart || getSharedAgentHeart;
   const getTask = deps.getTask || ((taskId: string) => getDurableTask(taskId));
 
   return (event: JarvisLifecycleEvent): boolean => {
@@ -133,6 +136,11 @@ export function createJarvisSovereignBridge(
     if (!snapshot?.userId || !snapshot.goal) return false;
 
     const bus = getEventBus();
+    getHeart().recordActivity('jarvis_computer_use', event.type, {
+      taskId: sourceTaskId,
+      eventSeq: sourceSeq,
+      terminalStatus: event.terminalStatus || null,
+    });
     // The bridge is observational only. It uses the authenticated owner ID and read-tier
     // principal; it never accesses private memories or requests additional permissions.
     const principal = buildPrincipal({ userId: snapshot.userId, isBoss: false, tier: 'read' });
