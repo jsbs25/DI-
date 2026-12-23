@@ -101,6 +101,7 @@ import {
   attachJarvisDesktopRelayWs,
   deriveUserBridgeToken,
   execDesktopRelayAction,
+  getDesktopRelayEvents,
   getDesktopRelayStatus,
 } from './server/ai/jarvisDesktopRelay.ts';
 import { createAiCoreRouter } from './server/ai/coreRouter.ts';
@@ -9406,6 +9407,16 @@ app.get('/api/jarvis/desktop/status', (req, res) => {
   if (!ctx) return;
   const status = getDesktopRelayStatus(ctx.candidateTokens);
   return res.json({ success: true, ...status });
+});
+
+app.get('/api/jarvis/desktop/events', (req, res) => {
+  const ctx = resolveJarvisHttpAuth(req, res);
+  if (!ctx) return;
+  const rawCursor = Number(req.query.after || 0);
+  const afterCursor = Number.isSafeInteger(rawCursor) && rawCursor > 0 ? rawCursor : 0;
+  const result = getDesktopRelayEvents(ctx.candidateTokens, afterCursor);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ success: true, ...result });
 });
 
 app.post('/api/jarvis/desktop/exec', async (req, res) => {

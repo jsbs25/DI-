@@ -58,6 +58,25 @@ export interface JarvisDesktopStatus {
   capabilities?: string[];
 }
 
+export interface JarvisDesktopEvent {
+  id: string;
+  cursor: number;
+  kind: 'wechat_message' | 'system_notification' | 'watch_state' | string;
+  source: string;
+  occurredAt: string;
+  title: string;
+  summary: string;
+  preview?: string;
+  replyDraft?: string;
+  replyMode?: 'review_before_send' | 'observe_only';
+}
+
+export interface JarvisDesktopEventBatch {
+  connected: boolean;
+  cursor: number;
+  events: JarvisDesktopEvent[];
+}
+
 export interface JarvisConfirmPrompt {
   taskId: string;
   step: number;
@@ -210,6 +229,33 @@ export async function probeJarvisDesktop(): Promise<JarvisDesktopStatus> {
     };
   } catch {
     return { connected: false };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function pollJarvisDesktopEvents(afterCursor = 0): Promise<JarvisDesktopEventBatch | null> {
+  if (typeof window === 'undefined') return null;
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 3500);
+  try {
+    const res = await fetch(`/api/jarvis/desktop/events?after=${Math.max(0, Math.floor(afterCursor))}`, {
+      method: 'GET',
+      headers: buildRelayHeaders(),
+      credentials: 'include',
+      cache: 'no-store',
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (!data?.success) return null;
+    return {
+      connected: Boolean(data.connected),
+      cursor: Number.isSafeInteger(data.cursor) ? data.cursor : 0,
+      events: Array.isArray(data.events) ? data.events.filter((event: any) => event && typeof event.id === 'string') : [],
+    };
+  } catch {
+    return null;
   } finally {
     window.clearTimeout(timer);
   }

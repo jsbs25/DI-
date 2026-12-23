@@ -35,6 +35,7 @@ import { jarvisBus, type JarvisDaemonPhase } from '../../services/jarvis/jarvisB
 import {
   executeDesktopBridgeAction,
   getStoredBridgeToken,
+  pollJarvisDesktopEvents,
   probeJarvisDesktop,
   runAutonomousDesktopTask,
   uploadBookPayloadToLibrary,
@@ -267,6 +268,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
   const activeTabRef = useRef<string>(activeTab);
   const inlineFadeTimerRef = useRef<number | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
+  const desktopEventCursorRef = useRef(0);
   const settingsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -294,6 +296,32 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
       ownerVerified: voiceprintCheck.verified,
     });
   }, [active, wakeWordEnabled, phase, statusLine, meter.inLvl, meter.outLvl, settingsOpen, voiceprintCheck.verified]);
+
+  // The always-mounted HUD keeps the authenticated desktop event stream warm
+  // while the user moves between pages. AI Center renders the same bus events.
+  useEffect(() => {
+    if (!desktopStatus.connected) return;
+    let disposed = false;
+    let polling = false;
+    const poll = async () => {
+      if (disposed || polling) return;
+      polling = true;
+      try {
+        const batch = await pollJarvisDesktopEvents(desktopEventCursorRef.current);
+        if (!batch || disposed) return;
+        if (batch.events.length) jarvisBus.publishDesktopEvents(batch.events);
+        desktopEventCursorRef.current = Math.max(desktopEventCursorRef.current, batch.cursor);
+      } finally {
+        polling = false;
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 4500);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [desktopStatus.connected]);
 
   // Low-overhead meter sync while active (avoids 12fps full React re-render storms)
   useEffect(() => {

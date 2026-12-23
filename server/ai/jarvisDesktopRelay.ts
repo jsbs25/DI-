@@ -32,8 +32,81 @@ interface PendingExec {
   timer: ReturnType<typeof setTimeout>;
 }
 
+export interface JarvisDesktopEvent {
+  id: string;
+  cursor: number;
+  kind: string;
+  source: string;
+  occurredAt: string;
+  title: string;
+  summary: string;
+  preview?: string;
+  replyDraft?: string;
+  replyMode?: 'review_before_send' | 'observe_only';
+}
+
+interface DesktopEventStream {
+  streamId: string;
+  nextCursor: number;
+  events: JarvisDesktopEvent[];
+}
+
 const connections = new Map<string, RelayConnection>();
 const pendingExecs = new Map<string, PendingExec>();
+const eventStreams = new Map<string, DesktopEventStream>();
+
+function boundedText(value: unknown, maxLength: number): string {
+  return String(value || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, maxLength);
+}
+
+function appendDesktopEvent(channelId: string, raw: Record<string, unknown>): void {
+  const allowedKinds = new Set(['wechat_message', 'system_notification', 'watch_state']);
+  const kind = boundedText(raw.kind, 40);
+  if (!allowedKinds.has(kind)) return;
+  const stream = eventStreams.get(channelId) || { streamId: crypto.randomBytes(4).toString('hex'), nextCursor: 1, events: [] };
+  const cursor = stream.nextCursor++;
+  const replyMode = raw.replyMode === 'review_before_send' ? 'review_before_send' : 'observe_only';
+  const event: JarvisDesktopEvent = {
+    id: `de_${stream.streamId}_${cursor.toString(36)}`,
+    cursor,
+    kind,
+    source: boundedText(raw.source, 40) || 'mac',
+    occurredAt: new Date().toISOString(),
+    title: boundedText(raw.title, 100) || '贾维斯桌面事件',
+    summary: boundedText(raw.summary, 240),
+    ...(raw.preview ? { preview: boundedText(raw.preview, 600) } : {}),
+    ...(raw.replyDraft ? { replyDraft: boundedText(raw.replyDraft, 240) } : {}),
+    replyMode,
+  };
+  const retentionCutoff = Date.now() - 30 * 60 * 1000;
+  stream.events = stream.events.filter((existing) => Date.parse(existing.occurredAt) >= retentionCutoff);
+  stream.events.push(event);
+  if (stream.events.length > 40) stream.events.splice(0, stream.events.length - 40);
+  eventStreams.set(channelId, stream);
+}
+
+export function getDesktopRelayEvents(
+  candidateTokens: Array<string | undefined | null>,
+  afterCursor = 0,
+): { connected: boolean; cursor: number; events: JarvisDesktopEvent[] } {
+  const ids = resolveCandidateChannelIds(candidateTokens);
+  const channelId =
+    ids.find((id) => connections.get(id)?.ws.readyState === 1) ||
+    ids.find((id) => eventStreams.has(id)) ||
+    ids.find((id) => connections.has(id));
+  if (!channelId) return { connected: ids.some((id) => connections.has(id)), cursor: 0, events: [] };
+  const stream = eventStreams.get(channelId) || { streamId: '', nextCursor: 1, events: [] };
+  const conn = connections.get(channelId);
+  const retentionCutoff = Date.now() - 30 * 60 * 1000;
+  stream.events = stream.events.filter((event) => Date.parse(event.occurredAt) >= retentionCutoff);
+  const pending = stream.events.filter((event) => event.cursor > afterCursor);
+  const events = pending.slice(0, 20);
+  return {
+    connected: Boolean(conn && conn.ws.readyState === 1),
+    cursor: events.length ? events[events.length - 1].cursor : stream.nextCursor - 1,
+    events,
+  };
+}
 
 function hashChannelId(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken.trim()).digest('hex').slice(0, 32);
@@ -190,7 +263,7 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
       connectedAt: Date.now(),
       lastPongAt: Date.now(),
       meta: {
-        version: '3.1.0',
+        version: '5.3.0',
         platform: 'darwin',
         realBrowserReady: true,
         downloadsDir: '',
@@ -200,9 +273,11 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
     connections.set(channelId, entry);
 
     ws.on('message', (raw) => {
+      const rawText = String(raw || '{}');
+      if (Buffer.byteLength(rawText, 'utf8') > 16_000) return;
       let msg: any;
       try {
-        msg = JSON.parse(String(raw || '{}'));
+        msg = JSON.parse(rawText);
       } catch {
         return;
       }
@@ -211,7 +286,7 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
 
       if (msg.type === 'hello') {
         entry.meta = {
-          version: String(msg.version || '3.1.0'),
+          version: String(msg.version || '5.3.0'),
           platform: String(msg.platform || 'darwin'),
           realBrowserReady: Boolean(msg.realBrowserReady),
           ocuReady: Boolean(msg.ocuReady),
@@ -225,6 +300,11 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
       }
 
       if (msg.type === 'pong') {
+        return;
+      }
+
+      if (msg.type === 'desktop_event' && msg.event && typeof msg.event === 'object' && !Array.isArray(msg.event)) {
+        appendDesktopEvent(channelId, msg.event as Record<string, unknown>);
         return;
       }
 

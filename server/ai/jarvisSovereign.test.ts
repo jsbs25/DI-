@@ -109,7 +109,7 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(script.includes('X-Jarvis-Bridge-Token: ' + 'a'.repeat(40)));
     assert.ok(script.includes('"connected"[[:space:]]*:[[:space:]]*true'));
     assert.ok(script.includes('本机后台已启动，但服务器尚未收到这台 Mac 的配对握手'));
-    assert.ok(script.includes('v5.2.1'));
+    assert.ok(script.includes('v5.3.0'));
     assert.ok(script.includes('if ! command -v osacompile'));
     assert.ok(script.includes('earthone-jarvis'));
     assert.ok(script.includes('lsregister -f "$HELPER_APP"'));
@@ -127,7 +127,7 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(script.includes('DAEMON_TMP="$DAEMON_TMP_DIR/daemon.mjs"'));
     assert.ok(script.includes('rmdir "$DAEMON_TMP_DIR" 2>/dev/null || true'));
     assert.ok(script.includes('"$NODE_BIN" --check "$DAEMON_TMP"'));
-    assert.ok(script.includes("version: '5.2.1'"));
+    assert.ok(script.includes("version: '5.3.0'"));
     assert.ok(script.includes('mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"'));
     const validationAt = script.indexOf('"$NODE_BIN" --check "$DAEMON_TMP"');
     const installAt = script.indexOf('mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"');

@@ -18,6 +18,20 @@ export interface JarvisBusState {
   outputLevel: number;
   settingsOpen: boolean;
   ownerVerified: boolean;
+  desktopEvents: JarvisDesktopEvent[];
+}
+
+export interface JarvisDesktopEvent {
+  id: string;
+  cursor: number;
+  kind: string;
+  source: string;
+  occurredAt: string;
+  title: string;
+  summary: string;
+  preview?: string;
+  replyDraft?: string;
+  replyMode?: 'review_before_send' | 'observe_only';
 }
 
 const DEFAULT_STATE: JarvisBusState = {
@@ -29,10 +43,12 @@ const DEFAULT_STATE: JarvisBusState = {
   outputLevel: 0,
   settingsOpen: false,
   ownerVerified: false,
+  desktopEvents: [],
 };
 
 let state: JarvisBusState = { ...DEFAULT_STATE };
 const listeners = new Set<() => void>();
+const desktopEventListeners = new Set<() => void>();
 
 type JarvisBusAction =
   | { type: 'toggle' }
@@ -58,6 +74,20 @@ export const jarvisBus = {
     state = { ...state, ...patch };
     emit();
   },
+  publishDesktopEvents: (events: JarvisDesktopEvent[]) => {
+    if (!events.length) return;
+    const known = new Set(state.desktopEvents.map((event) => event.id));
+    const fresh = events.filter((event) => !known.has(event.id));
+    if (!fresh.length) return;
+    state = { ...state, desktopEvents: [...state.desktopEvents, ...fresh].slice(-8) };
+    for (const fn of desktopEventListeners) {
+      try { fn(); } catch {}
+    }
+  },
+  subscribeDesktopEvents: (fn: () => void) => {
+    desktopEventListeners.add(fn);
+    return () => desktopEventListeners.delete(fn);
+  },
   subscribe: (fn: () => void) => {
     listeners.add(fn);
     return () => {
@@ -81,4 +111,10 @@ export const jarvisBus = {
 
 export function useJarvisBusState(): JarvisBusState {
   return useSyncExternalStore(jarvisBus.subscribe, jarvisBus.getState, jarvisBus.getState);
+}
+
+export function useJarvisDesktopEvents(): JarvisDesktopEvent[] {
+  const subscribe = jarvisBus.subscribeDesktopEvents;
+  const getSnapshot = () => jarvisBus.getState().desktopEvents;
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

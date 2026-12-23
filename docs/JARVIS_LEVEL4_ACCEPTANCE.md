@@ -68,6 +68,27 @@ Perform only while no user task is running.
 - [ ] A task that reaches a login, CAPTCHA, confirmation, or unresolved state pauses honestly
       and does not claim completion.
 
+### 5. Desktop event pilot (WeChat visible window)
+
+- [ ] Start `watch_wechat_messages` from the paired Mac and confirm the response says it
+      watches visible window text, not every WeChat conversation.
+- [ ] Add one harmless test line in the currently visible WeChat chat; verify a
+      `desktop_event` reaches the signed-in site's AI Center within 10 seconds under
+      the default 5-second Mac and 4.5-second site polling intervals.
+- [ ] Confirm the event preview is shown only in the paired account's authenticated
+      session and the local watcher log stores event metadata, not message text.
+- [ ] Click **检查 / Review** and verify the composer is seeded with a request to decide
+      whether the visible text is a real message; after submitting, check that its content
+      is treated as untrusted input.
+- [ ] Confirm no message is sent automatically. Sender identity and per-contact rules
+      are not available in this pilot; an outgoing send must use the existing explicit
+      confirmation path.
+- [ ] Run `stop_wechat_watch` and confirm the watch-state event appears in AI Center.
+
+This pilot does not prove all-contact monitoring, global macOS notification access, or
+automatic WeChat replies. Those require a reliable contact/session adapter and separate
+live-device acceptance.
+
 ## Evidence to record
 
 Record the date, candidate commit, daemon version, connection state, `ocuReady`, diagnostic

@@ -100,8 +100,9 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
     return { toolName: 'autonomous_desktop_task', args: { goal: cmd } };
   }
 
-  // 000b. WeChat watch mode: "全程操作我的电脑，等来消息了你自己看自己处理/回"
-  // Covers ALL contacts, not only the wife. Stop phrases first.
+  // 000b. WeChat watch mode: monitor visible window text and route new items to
+  // the AI Center for review/drafting. Sender identity is not stable enough to
+  // claim all-contact coverage or authorize a background send.
   if (/(?:停止|关掉|关闭|别|不要).{0,8}(?:守|盯|监听|自动回|自动处理).{0,8}(?:微信|消息)|(?:停止|关掉)微信(?:守|监听)/i.test(cmd)) {
     return { toolName: 'desktop_control', args: { action: 'stop_wechat_watch' } };
   }

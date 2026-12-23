@@ -2692,19 +2692,34 @@ async function handleSendWeChatMessage(args) {
   }
 }
 
-// ---- WeChat watch mode (2026-12-23): guard ALL contacts' new messages ----
-// Polls WeChat window static texts, diffs against baseline, logs new lines,
-// notifies owner, and (autoReply) sends a contextual acknowledgement via the
-// verified sender. Emergency stop: stop_wechat_watch action.
+// ---- WeChat watch mode: route visible-window message changes into ONE ----
+// Polls visible WeChat text, diffs against a baseline, and streams privacy-aware
+// event cards to the authenticated website relay. Replies remain drafts until
+// the active contact can be verified and the owner confirms the external send.
 const WECHAT_WATCH_LOG = path.join(HOME_DIR, '.one-jarvis', 'wechat-watch.log');
 let wechatWatch = { timer: null, baseline: null, autoReply: false, seen: new Set(), startedAt: null, events: [] };
+let desktopRelaySocket = null;
+const pendingDesktopEvents = [];
+
+function emitDesktopEvent(event) {
+  const envelope = { type: 'desktop_event', event: { source: 'mac', occurredAt: new Date().toISOString(), ...event } };
+  try {
+    if (desktopRelaySocket?.readyState === 1) {
+      desktopRelaySocket.send(JSON.stringify(envelope));
+      return;
+    }
+  } catch {}
+  pendingDesktopEvents.push(envelope);
+  if (pendingDesktopEvents.length > 20) pendingDesktopEvents.shift();
+}
 
 function wechatWatchLog(entry) {
+  const { text, incoming, reply, preview, ...safeEntry } = entry || {};
   try {
     fs.mkdirSync(path.dirname(WECHAT_WATCH_LOG), { recursive: true, mode: 0o700 });
-    fs.appendFileSync(WECHAT_WATCH_LOG, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n', { mode: 0o600 });
+    fs.appendFileSync(WECHAT_WATCH_LOG, JSON.stringify({ at: new Date().toISOString(), ...safeEntry }) + '\n', { mode: 0o600 });
   } catch {}
-  wechatWatch.events.push(entry);
+  wechatWatch.events.push(safeEntry);
   if (wechatWatch.events.length > 50) wechatWatch.events.shift();
 }
 
@@ -2737,16 +2752,6 @@ end tell`;
   }
 }
 
-function craftWeChatAutoReply(text) {
-  const t = String(text || '');
-  if (/在吗|在不在|忙吗/.test(t)) return '在的，我刚看到，稍等我一下。';
-  if (/谢谢|感谢/.test(t)) return '不客气。';
-  if (/晚安|睡了/.test(t)) return '晚安，好好休息。';
-  if (/你好|哈喽|hi|hello/i.test(t)) return '你好，我刚看到消息。';
-  if (/几点|什么时候|在哪/.test(t)) return '我刚看到，马上确认一下回复你。';
-  return '我刚看到你的消息，稍后详细回复你。';
-}
-
 async function pollWeChatWatch() {
   const lines = await readWeChatVisibleTexts();
   if (!lines.length) return;
@@ -2755,16 +2760,18 @@ async function pollWeChatWatch() {
     wechatWatchLog({ type: 'baseline', count: lines.length });
     return;
   }
-  const fresh = lines.filter((l) => !wechatWatch.baseline.has(l) && !wechatWatch.seen.has(l) && l.length >= 2 && l.length <= 200);
+  const fresh = lines.filter((l) => !wechatWatch.baseline.has(l) && !wechatWatch.seen.has(l) && l.length >= 2 && l.length <= 600);
   for (const line of fresh.slice(0, 5)) {
     wechatWatch.seen.add(line);
-    wechatWatchLog({ type: 'new_message_candidate', text: line });
-    await execFileAsync('osascript', ['-e', `display notification "微信新消息：${line.replace(/"/g, '').slice(0, 60)}" with title "贾维斯守消息"`], { timeout: 4000 }).catch(() => {});
-    if (wechatWatch.autoReply && !/^(我刚看到|在的，我刚看到|不客气|晚安，好好休息|你好，我刚看到)/.test(line)) {
-      // Reply in the currently open chat only; never guess a contact name.
-      const reply = craftWeChatAutoReply(line);
-      wechatWatchLog({ type: 'auto_reply_planned', incoming: line, reply });
-    }
+    wechatWatchLog({ type: 'new_message_candidate', chars: line.length });
+    await execFileAsync('osascript', ['-e', 'display notification "AI 中心已收到待检查事件" with title "贾维斯守消息"'], { timeout: 4000 }).catch(() => {});
+    emitDesktopEvent({
+      kind: 'wechat_message',
+      title: '微信窗口有新内容',
+      summary: '检测到当前窗口可见文字变化，可能是消息或界面更新；请先核对联系人和内容。',
+      preview: line.slice(0, 600),
+      replyMode: wechatWatch.autoReply ? 'review_before_send' : 'observe_only',
+    });
   }
   wechatWatch.baseline = new Set(lines);
 }
@@ -2776,24 +2783,43 @@ async function handleWatchWeChatMessages(args = {}) {
     await execFileAsync('open', ['-a', 'WeChat'], { timeout: 5000 }).catch(() => {});
   }
   if (wechatWatch.timer) clearInterval(wechatWatch.timer);
-  wechatWatch = { timer: null, baseline: null, autoReply: args.autoReply !== false, seen: new Set(), startedAt: new Date().toISOString(), events: [] };
+  wechatWatch = { timer: null, baseline: null, autoReply: args.autoReply === true, seen: new Set(), startedAt: new Date().toISOString(), events: [] };
   await pollWeChatWatch();
   const intervalMs = Math.max(3000, Number(args.intervalMs) || 5000);
   wechatWatch.timer = setInterval(() => { pollWeChatWatch().catch(() => {}); }, intervalMs);
   if (wechatWatch.timer.unref) wechatWatch.timer.unref();
-  wechatWatchLog({ type: 'watch_started', autoReply: wechatWatch.autoReply, intervalMs });
-  return { ok: true, watching: true, autoReply: wechatWatch.autoReply, summary: '已开始守微信：谁来消息我都会看、记录并处理。喊「停止守微信」立刻停。' };
+  wechatWatchLog({ type: 'watch_started', replyMode: wechatWatch.autoReply ? 'review_before_send' : 'observe_only', intervalMs });
+  emitDesktopEvent({ kind: 'watch_state', title: '微信守候已开启', summary: '贾维斯正在检测微信窗口当前可见的新内容；联系人和会话身份仍需核验。', replyMode: 'observe_only' });
+  return {
+    ok: true,
+    watching: true,
+    autoReply: false,
+    autoReplyRequested: wechatWatch.autoReply,
+    replyMode: wechatWatch.autoReply ? 'review_before_send' : 'observe_only',
+    summary: wechatWatch.autoReply
+      ? '微信守候已开启。当前窗口可见文字变化会进入 AI 中心待审；确认它是新消息并核对联系人后，才可让 AI 起草并由你确认发送。'
+      : '微信守候已开启。当前窗口可见的新内容会进入 AI 中心待检查。喊「停止守微信」可立即停止。',
+  };
 }
 
 function handleStopWeChatWatch() {
   if (wechatWatch.timer) clearInterval(wechatWatch.timer);
   wechatWatch.timer = null;
   wechatWatchLog({ type: 'watch_stopped' });
+  emitDesktopEvent({ kind: 'watch_state', title: '微信守候已停止', summary: '贾维斯已停止检测微信新消息。', replyMode: 'observe_only' });
   return { ok: true, watching: false, summary: '已停止守微信。' };
 }
 
 function handleWeChatWatchStatus() {
-  return { ok: true, watching: Boolean(wechatWatch.timer), autoReply: wechatWatch.autoReply, startedAt: wechatWatch.startedAt, recentEvents: wechatWatch.events.slice(-10) };
+  return {
+    ok: true,
+    watching: Boolean(wechatWatch.timer),
+    autoReply: false,
+    autoReplyRequested: wechatWatch.autoReply,
+    replyMode: wechatWatch.autoReply ? 'review_before_send' : 'observe_only',
+    startedAt: wechatWatch.startedAt,
+    recentEvents: wechatWatch.events.slice(-10),
+  };
 }
 
 async function handleCreatePdf(args) {
@@ -3526,7 +3552,7 @@ async function ensureOcuMcpReady() {
       {
         protocolVersion: '2025-03-26',
         capabilities: {},
-        clientInfo: { name: 'earthone-jarvis', version: '5.2.1' },
+        clientInfo: { name: 'earthone-jarvis', version: '5.3.0' },
       },
       6000,
     );
@@ -3742,7 +3768,7 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       name: 'J.A.R.V.I.S. Desktop',
-      version: '5.2.1',
+      version: '5.3.0',
       platform: process.platform,
       realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
       ocuReady: Boolean(resolveOcuBin()),
@@ -3789,12 +3815,13 @@ async function startOutboundRelay() {
   const connect = () => {
     try {
       const ws = new WebSocket(relayUrl);
+      desktopRelaySocket = ws;
       ws.addEventListener('open', () => {
-        console.log(`[J.A.R.V.I.S. Desktop v5.2.1] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
+        console.log(`[J.A.R.V.I.S. Desktop v5.3.0] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
         ws.send(
           JSON.stringify({
             type: 'hello',
-            version: '5.2.1',
+            version: '5.3.0',
             platform: process.platform,
             realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
             ocuReady: Boolean(resolveOcuBin()),
@@ -3802,6 +3829,15 @@ async function startOutboundRelay() {
             capabilities: CAPABILITIES,
           }),
         );
+        const queuedEvents = pendingDesktopEvents.splice(0, pendingDesktopEvents.length);
+        for (let eventIndex = 0; eventIndex < queuedEvents.length; eventIndex++) {
+          try {
+            ws.send(JSON.stringify(queuedEvents[eventIndex]));
+          } catch {
+            pendingDesktopEvents.unshift(...queuedEvents.slice(eventIndex));
+            break;
+          }
+        }
         // Replay any completed action receipts that weren't delivered before a WS drop!
         let replayed = 0;
         for (const rec of receiptJournal.values()) {
@@ -3899,9 +3935,11 @@ async function startOutboundRelay() {
         }
       });
       ws.addEventListener('close', () => {
+        if (desktopRelaySocket === ws) desktopRelaySocket = null;
         setTimeout(connect, 2500);
       });
       ws.addEventListener('error', () => {
+        if (desktopRelaySocket === ws) desktopRelaySocket = null;
         try {
           ws.close();
         } catch {}
@@ -3916,8 +3954,8 @@ async function startOutboundRelay() {
 
 server.listen(PORT, '127.0.0.1', () => {
   const maskedToken = `${BRIDGE_TOKEN.slice(0, 4)}...${BRIDGE_TOKEN.slice(-4)}`;
-  console.log(`[J.A.R.V.I.S. Desktop v5.2.1] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
-  console.log(`[J.A.R.V.I.S. Desktop v5.2.1] Local token loaded (${maskedToken}, stored at ~/.one-jarvis/bridge-token.txt)`);
+  console.log(`[J.A.R.V.I.S. Desktop v5.3.0] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
+  console.log(`[J.A.R.V.I.S. Desktop v5.3.0] Local token loaded (${maskedToken}, stored at ~/.one-jarvis/bridge-token.txt)`);
   void ensureMacControlHelper();
   void startOutboundRelay();
 });
