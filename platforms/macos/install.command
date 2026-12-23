@@ -31,8 +31,10 @@ fi
 mkdir -p "$INSTALL_ROOT/packages" "$INSTALL_ROOT/platforms" "$HOME/Library/LaunchAgents"
 chmod 700 "$INSTALL_ROOT"
 rm -rf "$INSTALL_ROOT/platforms/macos.new" "$INSTALL_ROOT/packages/one-device-agent.new"
-cp -R "$APP_ROOT/platforms/macos" "$INSTALL_ROOT/platforms/macos.new"
-cp -R "$APP_ROOT/packages/one-device-agent" "$INSTALL_ROOT/packages/one-device-agent.new"
+# In the release archive this script lives at platforms/macos/install.command.
+# Use paths relative to that location; never assume the extracted archive root is the script directory.
+cp -R "$APP_ROOT" "$INSTALL_ROOT/platforms/macos.new"
+cp -R "$APP_ROOT/../../packages/one-device-agent" "$INSTALL_ROOT/packages/one-device-agent.new"
 rm -rf "$INSTALL_ROOT/platforms/macos" "$INSTALL_ROOT/packages/one-device-agent"
 mv "$INSTALL_ROOT/platforms/macos.new" "$INSTALL_ROOT/platforms/macos"
 mv "$INSTALL_ROOT/packages/one-device-agent.new" "$INSTALL_ROOT/packages/one-device-agent"

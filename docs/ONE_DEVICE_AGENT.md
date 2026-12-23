@@ -56,7 +56,7 @@ The shared TypeScript contract is in `packages/one-device-agent/src/protocol.ts`
 9. Screen captures, message contents, file contents and other private data are not written to routine logs. Data access is scoped to the requesting owner and task.
 10. Devices can be paused, disconnected and revoked independently. Revoking one device must not revoke or expose another device's data.
 
-The generic dispatcher blocks denied permissions, expired commands, unapproved high-risk commands and generic critical actions. Its memory-only receipt store is for tests/development; production agents must inject encrypted durable storage.
+The generic dispatcher blocks denied permissions, expired commands, unapproved high-risk commands and generic critical actions. The macOS preview uses an AES-256-GCM encrypted local receipt cache keyed from the credential stored in macOS Keychain. The in-memory receipt store remains for tests/development only. The gateway deliberately downgrades remote agent "verified" claims until server-side independent verification exists.
 
 ## Platform reality
 
@@ -72,26 +72,29 @@ The generic dispatcher blocks denied permissions, expired commands, unapproved h
 
 ## Delivery stages
 
-### Stage 1 — shared contract (this branch)
+### Stage 1 — shared contract (implemented in this branch)
 
 - Cross-platform identity, capability, command, approval and receipt types.
 - Local dispatcher with expiry, permission, idempotency and independent-verification gates.
-- Contract regression tests.
-- No changes to existing Mac relay, Android app, website UI, user data or production server.
+- Contract tests, including high-risk approval failure and duplicate command replay.
 
-### Stage 2 — multi-device gateway
+### Stage 2 — multi-device gateway (initial slice implemented in this branch)
 
-- One-time pairing issuance and redemption for authenticated owners.
-- Persist per-device records, credential hashes, capabilities, heartbeat and revocation state.
-- Scope every device to the authenticated owner; keep the 00001/00002 privacy partitions unchanged.
-- Add per-device outbound WSS connections and route tasks by device/capability fit.
+- Authenticated one-time pairing challenge creation with five-minute expiry.
+- Per-device credential hashes, capability manifests, heartbeat and revocation records in the existing AI SQLite database.
+- Owner-scoped listing/revocation and command dispatch API.
+- Separate outbound WSS endpoint /ws/one-device-agent; existing /ws/jarvis-desktop is unchanged.
+- Tests cover single-use pairing, expiry, owner separation and revocation.
+- High/critical commands are blocked until a separate per-command approval flow is implemented.
 
-### Stage 3 — macOS adapter
+### Stage 3 — macOS preview adapter (implemented, not yet deployed)
 
-- Wrap the existing real Mac daemon as the first Device Agent adapter.
-- Preserve existing mouse, keyboard, screen, browser, AppleScript and native execution paths.
-- Add per-device credentials, secure token storage, device naming, heartbeat and durable receipts.
-- Provide a signed macOS app/installer and launch-at-login option; never silently grant Accessibility or Screen Recording.
+- Additive Node.js companion that reuses the existing real Mac daemon through loopback HTTP.
+- Keeps device credentials in macOS Keychain and receipts in an encrypted local cache.
+- Creates a per-user LaunchAgent and reconnects to ONE over outbound WSS.
+- Preview allowlist: app check, app launch, ordinary web navigation/search, diagnostics and file-name search. It does not expose unrestricted mouse/keyboard, shell, AppleScript, messaging or browser mutation through this new gateway.
+- An unsigned preview ZIP/installer is built by GitHub Actions. It is not a signed/notarized public release and is not yet installable against production until this branch is reviewed, merged and deployed.
+- The existing JARVIS Mac daemon remains untouched; the new companion does not grant Accessibility or Screen Recording automatically.
 
 ### Stage 4 — mobile and other desktop adapters
 
@@ -107,4 +110,6 @@ The generic dispatcher blocks denied permissions, expired commands, unapproved h
 
 ## Current status
 
-This branch implements Stage 1 only. It does not yet ship an installer, issue pairing codes, create server-side device records or claim that multi-device execution is live. Those are the next implementation stages and must pass platform-specific tests before being advertised as available.
+This branch contains the shared contract, the first authenticated multi-device gateway slice and a macOS preview installer. The preview package does not make the feature live on the production website: the server routes and pairing page only become available after the branch is reviewed, merged and deployed. No live Mac pairing/E2E run has been performed from this development session.
+
+Android, Windows, Linux and iOS/iPadOS native adapters have not yet been built. The existing Android app is a ONE app wrapper, not yet the Device Agent service. The next stages are Android's native background/permission adapter, Windows/Linux desktop adapters, and iOS/iPadOS App Intents/Shortcuts integrations. Every platform must publish only capabilities it really implements and the owner has granted.

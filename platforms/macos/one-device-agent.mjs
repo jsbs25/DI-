@@ -211,29 +211,27 @@ class EncryptedReceiptStore {
 }
 
 function buildCapabilities(daemonCapabilities) {
-  const supported = new Set(daemonCapabilities.map(String));
+  const installedDaemonCapabilities = new Set(daemonCapabilities.map(String));
   const result = [];
-  for (const action of supported) {
-    if (!(action in ACTION_RISK)) continue;
-    const risk = ACTION_RISK[action];
-    const limited = LIMITED_ACTIONS.has(action);
+  // Advertise only actions this adapter actually registers in DeviceAgentDispatcher.
+  // Other daemon operations remain on the existing, policy-gated JARVIS path.
+  for (const action of SAFE_ACTIONS) {
+    if (!installedDaemonCapabilities.has(action) || !(action in ACTION_RISK)) continue;
     result.push({
       id: `mac.${action}`,
       label: `Mac ${action.replace(/_/g, " ")}`,
       version: "1",
-      status: limited ? "limited" : "ready",
-      risk,
-      permission: limited
-        ? { state: "prompt", explanation: "需要在 macOS 系统设置中授予屏幕录制/辅助功能权限；当前代理不会代替用户授予。" }
-        : { state: "not_required" },
-      requiresApproval: HIGH_RISK_ACTIONS.has(action) || CRITICAL_ACTIONS.has(action),
+      status: "ready",
+      risk: ACTION_RISK[action],
+      permission: { state: "not_required" },
+      requiresApproval: false,
       dataScopes: action === "find_files"
-        ? ["user_selected_file_names"]
+        ? ["home_folder_file_names"]
         : action === "system_diagnostics"
           ? ["system_health_summary"]
           : action === "open_url" || action === "real_browser_search"
             ? ["browser_navigation"]
-            : ["local_mac_action"],
+            : ["local_mac_app_state"],
     });
   }
   return result;
