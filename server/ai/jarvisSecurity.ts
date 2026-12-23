@@ -384,15 +384,15 @@ export function classifyJarvisActionRisk(
   if (act === 'mac_shell' || act === 'mac_applescript') return 'critical';
 
   // Open Computer Use is restricted to an explicit native-tool allowlist in the Mac daemon.
-  // Observation is read-only; text/value writes and keyboard input remain confirmation-gated.
+  // Text/value writes and non-navigation key presses always require explicit confirmation.
   if (act === 'computer_use') {
     const nativeTool = String(args.toolName || '').trim();
     if (['list_apps', 'list_windows', 'get_window', 'get_window_state', 'get_app_state'].includes(nativeTool)) return 'read';
-    if (['type_text', 'set_value'].includes(nativeTool)) return 'reversible_write';
+    if (['type_text', 'set_value'].includes(nativeTool)) return 'critical';
     if (nativeTool === 'press_key') {
-      const key = String((args.toolArgs as Record<string, unknown> | undefined)?.key || '').toLowerCase();
-      if (/cmd\s*\+\s*(q|w|delete|backspace)|ctrl\s*\+\s*(c|x|v|delete)/i.test(key)) return 'high_risk';
-      return 'safe_ui';
+      const key = String((args.toolArgs as Record<string, unknown> | undefined)?.key || '').trim().toLowerCase();
+      const navigationKeys = new Set(['tab', 'escape', 'esc', 'up', 'down', 'left', 'right', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'pageup', 'pagedown', 'home', 'end']);
+      return navigationKeys.has(key) ? 'safe_ui' : 'critical';
     }
     if (['launch_app', 'activate_window', 'click', 'scroll', 'drag'].includes(nativeTool)) return 'safe_ui';
     return 'critical';
