@@ -502,10 +502,10 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
             <button
               type="button"
               onClick={() => void handleOpenPairFlow()}
-              title={isEn ? 'Pair another Mac' : '换台电脑 / 重新配对'}
+              title={isEn ? 'Update this Mac desktop engine' : '升级本机贾维斯引擎并重新配对'}
               className="inline-flex h-9 items-center rounded-[8px] border border-[var(--hairline-strong)] bg-[#FAF9F5] px-2.5 text-[11.5px] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
             >
-              {isEn ? 'Re-pair' : '重新配对'}
+              {isEn ? 'Update Mac' : '更新 Mac 引擎'}
             </button>
           )}
         </div>
