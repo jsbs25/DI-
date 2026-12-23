@@ -2519,6 +2519,8 @@ const server = http.createServer(async (req, res) => {
       version: '5.0.0',
       platform: process.platform,
       realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
+      outboundRelay: outboundRelayState,
+      outboundRelayError: outboundRelayError || undefined,
       capabilities: CAPABILITIES,
     });
     return;
@@ -2554,15 +2556,39 @@ const server = http.createServer(async (req, res) => {
 });
 
 // ---------- Persistent Outbound WSS Relay to EARTH ONE (Zero Chrome Loopback CORS Blocks!) ----------
+let outboundRelayState = 'starting';
+let outboundRelayError = '';
+
 async function startOutboundRelay() {
   const wsBase = SITE_ORIGIN.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
   const relayUrl = `${wsBase}/ws/jarvis-desktop?token=${encodeURIComponent(BRIDGE_TOKEN)}`;
   const pw = await loadPlaywright();
+  let WebSocketCtor = globalThis.WebSocket;
+  if (typeof WebSocketCtor !== 'function') {
+    try {
+      const wsModule = await import('ws');
+      WebSocketCtor = wsModule.WebSocket || wsModule.default;
+    } catch (err) {
+      outboundRelayState = 'unavailable';
+      outboundRelayError = `WebSocket runtime unavailable: ${String(err?.message || err).slice(0, 180)}`;
+      console.error('[J.A.R.V.I.S. Desktop] ' + outboundRelayError);
+      return;
+    }
+  }
+  if (typeof WebSocketCtor !== 'function') {
+    outboundRelayState = 'unavailable';
+    outboundRelayError = 'No compatible WebSocket implementation is available.';
+    console.error('[J.A.R.V.I.S. Desktop] ' + outboundRelayError);
+    return;
+  }
 
   const connect = () => {
     try {
-      const ws = new WebSocket(relayUrl);
+      outboundRelayState = 'connecting';
+      const ws = new WebSocketCtor(relayUrl);
       ws.addEventListener('open', () => {
+        outboundRelayState = 'connected';
+        outboundRelayError = '';
         console.log(`[J.A.R.V.I.S. Desktop v5.0] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
         ws.send(
           JSON.stringify({
@@ -2670,15 +2696,24 @@ async function startOutboundRelay() {
           }
         }
       });
-      ws.addEventListener('close', () => {
+      ws.addEventListener('close', (ev) => {
+        outboundRelayState = 'reconnecting';
+        outboundRelayError = `WebSocket closed (${ev?.code || 'unknown'}): ${String(ev?.reason || '').slice(0, 120)}`;
+        console.warn('[J.A.R.V.I.S. Desktop] ' + outboundRelayError);
         setTimeout(connect, 2500);
       });
-      ws.addEventListener('error', () => {
+      ws.addEventListener('error', (ev) => {
+        outboundRelayState = 'error';
+        outboundRelayError = String(ev?.message || 'WebSocket connection error').slice(0, 180);
+        console.error('[J.A.R.V.I.S. Desktop] ' + outboundRelayError);
         try {
           ws.close();
         } catch {}
       });
-    } catch {
+    } catch (err) {
+      outboundRelayState = 'error';
+      outboundRelayError = String(err?.message || err).slice(0, 180);
+      console.error('[J.A.R.V.I.S. Desktop] Outbound relay start failed: ' + outboundRelayError);
       setTimeout(connect, 3000);
     }
   };

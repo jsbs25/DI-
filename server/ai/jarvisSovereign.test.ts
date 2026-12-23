@@ -99,6 +99,9 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(script.includes('X-Jarvis-Bridge-Token: ' + 'a'.repeat(40)));
     assert.ok(script.includes('"connected"[[:space:]]*:[[:space:]]*true'));
     assert.ok(script.includes('本机后台已启动，但服务器尚未收到这台 Mac 的配对握手'));
+    assert.ok(script.includes('typeof globalThis.WebSocket === "function"'));
+    assert.ok(script.includes('"$NPM_BIN" install --prefix "$INSTALL_DIR" --no-save --no-package-lock --no-audit --no-fund ws'));
+    assert.ok(script.includes('WebSocket 兼容组件'));
     assert.ok(!script.includes('rm -rf "$HOME/.one-jarvis"'));
   });
 });
