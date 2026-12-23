@@ -354,6 +354,11 @@ public final class OneDeviceAgentService extends Service {
 
         String fingerprint = sha256(taskId + "|" + capabilityId + "|" + args.toString());
         String receiptStoreKey = deviceId + ":" + idempotencyKey;
+        String encryptedReceipts = prefs().getString("receipts_enc", "");
+        if (!encryptedReceipts.isEmpty() && decrypt(encryptedReceipts).isEmpty()) {
+            sendReceipt(webSocket, receipt(command, "blocked", "本机加密回执缓存无法解密；为防止重复执行，本次命令已停止。", false));
+            return;
+        }
         JSONObject cached = readReceipts().optJSONObject(receiptStoreKey);
         if (cached != null) {
             String priorFingerprint = cached.optString("fingerprint");
@@ -366,21 +371,33 @@ public final class OneDeviceAgentService extends Service {
             return;
         }
 
+        // Persist an uncertainty marker before side effects. If Android kills this
+        // service between execution and the final receipt, the same idempotency key
+        // will not execute again automatically after restart.
+        JSONObject inProgress = receipt(command, "blocked", "命令执行状态尚未确认；为避免重复操作，ONE 不会自动重放。请先检查设备状态。", false);
+        if (!cacheReceipt(receiptStoreKey, fingerprint, inProgress)) {
+            sendReceipt(webSocket, receipt(command, "blocked", "无法安全保存本机回执，命令未执行。", false));
+            return;
+        }
+
         try {
             ActionResult result = executeCapability(capabilityId, args);
             String status = result.ok ? "completed_unverified" : (result.unsupported ? "unsupported" : "failed");
-            JSONObject receipt = receipt(command, status, result.summary, false);
+            JSONObject finalReceipt = receipt(command, status, result.summary, false);
             JSONObject evidence = new JSONObject();
             evidence.put("kind", "system_receipt");
             evidence.put("observedAt", isoNow());
             evidence.put("summary", "Android 系统接口返回操作回执；最终状态尚未独立验证。");
-            receipt.put("evidence", new JSONArray().put(evidence));
-            cacheReceipt(receiptStoreKey, fingerprint, receipt);
-            webSocketSend(webSocket, receipt);
+            finalReceipt.put("evidence", new JSONArray().put(evidence));
+            if (!cacheReceipt(receiptStoreKey, fingerprint, finalReceipt)) {
+                sendReceipt(webSocket, inProgress);
+                return;
+            }
+            webSocketSend(webSocket, finalReceipt);
         } catch (Exception error) {
-            JSONObject receipt = receipt(command, "failed", "Android 本机操作未能完成。", false);
-            cacheReceipt(receiptStoreKey, fingerprint, receipt);
-            sendReceipt(webSocket, receipt);
+            JSONObject finalReceipt = receipt(command, "failed", "Android 本机操作未能完成。", false);
+            if (cacheReceipt(receiptStoreKey, fingerprint, finalReceipt)) sendReceipt(webSocket, finalReceipt);
+            else sendReceipt(webSocket, inProgress);
         }
     }
 
@@ -491,7 +508,7 @@ public final class OneDeviceAgentService extends Service {
         catch (JSONException error) { return new JSONObject(); }
     }
 
-    private synchronized void cacheReceipt(String key, String fingerprint, JSONObject receipt) {
+    private synchronized boolean cacheReceipt(String key, String fingerprint, JSONObject receipt) {
         JSONObject receipts = readReceipts();
         try {
             receipts.put(key, new JSONObject().put("fingerprint", fingerprint).put("receipt", receipt));
@@ -503,8 +520,13 @@ public final class OneDeviceAgentService extends Service {
                     }
                 }
             }
-            prefs().edit().putString("receipts_enc", encrypt(receipts.toString())).apply();
-        } catch (JSONException ignored) { }
+            String encrypted = encrypt(receipts.toString());
+            if (encrypted.isEmpty()) return false;
+            prefs().edit().putString("receipts_enc", encrypted).commit();
+            return true;
+        } catch (JSONException ignored) {
+            return false;
+        }
     }
 
     private void setStatus(String status, boolean connected) {

@@ -618,14 +618,15 @@ export function attachOneDeviceAgentWs(wss: WebSocketServer, registry = getShare
       if (message.type === "device_command_receipt") {
         const receipt = parseReceipt(message, connection.deviceId);
         if (!receipt) return;
-        try { registry.recordReceipt(connection.ownerUserId, receipt); } catch { return; }
         const dispatchKey = `${connection.deviceId}:${receipt.idempotencyKey}`;
         const pending = pendingCommands.get(dispatchKey);
-        if (pending && receipt.taskId === pending.taskId && receipt.capabilityId === pending.capabilityId) {
-          clearTimeout(pending.timer);
-          pendingCommands.delete(dispatchKey);
-          pending.resolve(receipt);
-        }
+        // Only accept a receipt that matches a command currently awaiting this
+        // authenticated device. This prevents unsolicited/stale task receipts.
+        if (!pending || receipt.taskId !== pending.taskId || receipt.capabilityId !== pending.capabilityId) return;
+        try { registry.recordReceipt(connection.ownerUserId, receipt); } catch { return; }
+        clearTimeout(pending.timer);
+        pendingCommands.delete(dispatchKey);
+        pending.resolve(receipt);
       }
     });
 
@@ -660,7 +661,6 @@ export function mountOneDeviceAgentRoutes(app: Express, deps: DeviceAgentRouteDe
         ok: true,
         challenge: challenge.code,
         expiresAt: challenge.expiresAt,
-        pairingScheme: `one-device://pair?challenge=${challenge.code}`,
         singleUse: true,
       });
     } catch (error) {
