@@ -100,7 +100,20 @@ export async function discoverAndProposeToolPlaybook(
       : skill.status === 'pending_approval'
         ? 'pending_approval'
         : 'rejected';
-    const sourceUrls = skill.source.split('\\n').filter((value) => /^https?:\\/\\//i.test(value));
+    let sourceUrls: string[] = [];
+    try {
+      const sourceMetadata = JSON.parse(skill.source) as { sourceUrls?: unknown };
+      if (Array.isArray(sourceMetadata.sourceUrls)) {
+        sourceUrls = sourceMetadata.sourceUrls.filter((value): value is string =>
+          typeof value === 'string' && (value.startsWith('https://') || value.startsWith('http://')),
+        );
+      }
+    } catch {
+      const separator = String.fromCharCode(92) + 'n';
+      sourceUrls = skill.source.split(separator).filter((value) =>
+        value.startsWith('https://') || value.startsWith('http://'),
+      );
+    }
     const rawAllowed = skill.tests[0]?.input.allowedTools;
     const availableReadTools = Array.isArray(rawAllowed)
       ? rawAllowed.filter((value): value is string => typeof value === 'string')
@@ -233,7 +246,7 @@ export async function discoverAndProposeToolPlaybook(
     slug,
     name,
     description,
-    source: `autonomous_tool_scout\n${sourceUrls.join('\n')}`,
+    source: JSON.stringify({ kind: 'autonomous_tool_scout', sourceUrls }),
     permissions: { requiredTier: 'read', allowNetwork: false, allowFilesystem: false },
     inputSchema: {
       type: 'object',
