@@ -84,6 +84,8 @@ The generic dispatcher blocks denied permissions, expired commands, unapproved h
 - Per-device credential hashes, capability manifests, heartbeat and revocation records in the existing AI SQLite database.
 - Owner-scoped listing/revocation and command dispatch API.
 - Separate outbound WSS endpoint /ws/one-device-agent; existing /ws/jarvis-desktop is unchanged.
+- Safe-action fallback is connected to Jarvis's durable computer-use engine: the legacy Mac relay remains first priority; only when it is offline can Jarvis route a supported action to a matching, online device owned by the task user.
+- The fallback selects only a declared capability ID (for the Mac preview, mac.<action>), applies owner scoping, risk and permission checks, and returns the device receipt to the existing task ledger.
 - Tests cover single-use pairing, expiry, owner separation and revocation.
 - High/critical commands are blocked until a separate per-command approval flow is implemented.
 
@@ -110,6 +112,6 @@ The generic dispatcher blocks denied permissions, expired commands, unapproved h
 
 ## Current status
 
-This branch contains the shared contract, the first authenticated multi-device gateway slice and a macOS preview installer. The preview package does not make the feature live on the production website: the server routes and pairing page only become available after the branch is reviewed, merged and deployed. No live Mac pairing/E2E run has been performed from this development session.
+This branch contains the shared contract, the first authenticated multi-device gateway slice, a Jarvis safe-action fallback, a macOS preview installer and a device management page. The preview package does not make the feature live on the production website: the server routes and pairing page only become available after the branch is reviewed, merged and deployed. No live Mac pairing/E2E run has been performed from this development session.
 
 Android, Windows, Linux and iOS/iPadOS native adapters have not yet been built. The existing Android app is a ONE app wrapper, not yet the Device Agent service. The next stages are Android's native background/permission adapter, Windows/Linux desktop adapters, and iOS/iPadOS App Intents/Shortcuts integrations. Every platform must publish only capabilities it really implements and the owner has granted.
