@@ -1838,8 +1838,8 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
               <div className="text-[10.5px] leading-relaxed text-[#5E5C56]">
                 {desktopStatus.connected
                   ? isZh
-                    ? '本机 Mac 已接入 v4.0 原生引擎，点「进入控机台」或直接喊「贾维斯」即可控制所有软件与文件。'
-                    : 'Your Mac v4.0 engine is live. Open Mac Console or speak to Jarvis.'
+                    ? `本机 Mac 已连接 · 原生引擎 v${desktopStatus.version || '版本待核验'}。进入控机台可查看屏幕并发起操作；OCU 能力以真实链路验收为准。`
+                    : `Your Mac is connected · desktop engine ${desktopStatus.version ? `v${desktopStatus.version}` : 'version unverified'}. Open Mac Console to inspect and run actions; OCU must pass its live diagnostic.`
                   : isZh
                     ? '点「连接我的 Mac」进入控机台，生成 10 分钟短期加密配置指令，在终端执行一次即可永久自动接管。'
                     : 'Click "Connect Mac" to generate a short-lived encrypted pairing command.'}
