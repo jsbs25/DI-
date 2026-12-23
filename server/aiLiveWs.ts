@@ -1166,6 +1166,19 @@ export function attachAiLiveWs(
           let jarvisBrainTimer: ReturnType<typeof setTimeout> | null = null;
           let jarvisActiveUtterance = '';
           let jarvisPreExecutedKey = '';
+          let jarvisInterimTranscript = '';
+          let jarvisInterimOpenTimer: ReturnType<typeof setTimeout> | null = null;
+
+          const combineFinalAndInterimTranscript = (finalText: string, interimText: string) => {
+            const finalPart = String(finalText || '').replace(/\\s+/g, ' ').trim();
+            const interimPart = String(interimText || '').replace(/\\s+/g, ' ').trim();
+            if (!finalPart) return interimPart;
+            if (!interimPart) return finalPart;
+            if (interimPart.toLocaleLowerCase().startsWith(finalPart.toLocaleLowerCase())) return interimPart;
+            if (finalPart.toLocaleLowerCase().endsWith(interimPart.toLocaleLowerCase())) return finalPart;
+            if (finalPart.toLocaleLowerCase().startsWith(interimPart.toLocaleLowerCase())) return finalPart;
+            return `${finalPart} ${interimPart}`.trim();
+          };
 
           // Progressive YouTube lane: safe, explicit substeps can run while the
           // user continues speaking. Search and player actions are serialized,
@@ -1587,6 +1600,36 @@ export function attachAiLiveWs(
                 safeSend(clientWs, { type: 'interrupted' });
               }
 
+              if (sc?.interimInputTranscription?.text && isJarvisMode) {
+                // Low-latency interim hypothesis: replace the previous hypothesis
+                // instead of appending it as though it were a finalized transcript chunk.
+                const interimText = String(sc.interimInputTranscription.text || '').trim();
+                if (interimText) {
+                  if (!bufferedUserSpeech) {
+                    userSpeechStartedAt = userSpeechStartedAt || Date.now();
+                    resetProactive();
+                  }
+                  jarvisInterimTranscript = interimText;
+                  const progressiveText = combineFinalAndInterimTranscript(
+                    bufferedUserSpeech,
+                    jarvisInterimTranscript,
+                  );
+                  jarvisActiveUtterance = progressiveText;
+
+                  // Delay only the reversible app-open by a short stable-hypothesis
+                  // window. Search has its own longer debounce below.
+                  if (jarvisInterimOpenTimer) clearTimeout(jarvisInterimOpenTimer);
+                  jarvisInterimOpenTimer = setTimeout(() => {
+                    jarvisInterimOpenTimer = null;
+                    if (!isClosing && isJarvisMode) {
+                      maybeSpeculativePreExecuteWhileSpeaking(progressiveText);
+                    }
+                  }, 320);
+
+                  maybeQueueYoutubeProgressiveActions(progressiveText);
+                }
+              }
+
               if (sc?.inputTranscription?.text) {
                 // New user speech recognized by Gemini Live — release local barge-in suppression
                 suppressAudioUntilNextTurn = false;
@@ -1614,14 +1657,17 @@ export function attachAiLiveWs(
                 }
                 bufferedUserSpeech += sc.inputTranscription.text;
                 if (isJarvisMode) {
+                  jarvisInterimTranscript = '';
+                  if (jarvisInterimOpenTimer) {
+                    clearTimeout(jarvisInterimOpenTimer);
+                    jarvisInterimOpenTimer = null;
+                  }
                   jarvisActiveUtterance = bufferedUserSpeech;
-                  // Safe app opening may start immediately; explicit YouTube substeps
-                  // are separately parsed and queued while the microphone remains live.
+                  // Finalized transcript is the reliable fallback on models that
+                  // do not emit interim hypotheses; the low-latency lane above
+                  // already starts safe app navigation when interim is available.
                   maybeSpeculativePreExecuteWhileSpeaking(jarvisActiveUtterance);
                   maybeQueueYoutubeProgressiveActions(jarvisActiveUtterance);
-                  // Do not treat a 220–550ms breath/pause as the end of a spoken task.
-                  // Broad planning waits for Gemini's actual turn transition; the
-                  // narrow, reversible YouTube lane above is responsible for live progress.
                   clearJarvisBrainTimer();
                 }
                 // 用户纠正强制先核查（第 1 批）：用户说没打开/没反应时，禁止模型无核查反驳，
@@ -2019,6 +2065,11 @@ export function attachAiLiveWs(
                   jarvisTurnBrainTriggered = false;
                   jarvisActiveUtterance = '';
                   jarvisPreExecutedKey = '';
+                  jarvisInterimTranscript = '';
+                  if (jarvisInterimOpenTimer) {
+                    clearTimeout(jarvisInterimOpenTimer);
+                    jarvisInterimOpenTimer = null;
+                  }
                   youtubeProgressiveHandledThisTurn = false;
                   youtubeReceiptDirectiveSentThisTurn = false;
                 }
