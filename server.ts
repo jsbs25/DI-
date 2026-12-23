@@ -376,6 +376,7 @@ import { getLastOsirisCard } from './server/ai/osirisTools2.ts';
 import { detectOpensourceTtsLang, opensourceTtsLocaleOk, streamOpensourceTtsPcm, synthesizeOpensourceTts } from './server/ai/opensourceTts.ts';
 import { defaultRuntimeExecutor } from './server/agentRuntime/worker.ts';
 import { parseJsonSafe } from './server/agentRuntime/runtimeDb.ts';
+import { executeSovereignRuntimeTask } from './server/sovereignCore/backgroundRuntime.ts';
 
 dotenv.config();
 
@@ -13447,6 +13448,8 @@ registerAgentRuntimeRoutes(app, {
       activeCount: 0,
       concurrency: 0,
     },
+  cancelRuntimeTask: (runtimeTaskId) =>
+    getActiveRuntimeHandles()?.worker.cancelTask(runtimeTaskId) ?? false,
 });
 // 编排器/工作空间的 isBoss 收的是 user 对象（非 req），按各自签名适配
 registerAgentOrchestratorRoutes(app, {
@@ -15254,6 +15257,9 @@ export class ErrorOverlay extends BaseHTMLElement {}
     startAgentRuntime({
       executor: async (task, ctx) => {
         const payload = parseJsonSafe<Record<string, unknown>>(task.payload_json) ?? {};
+        if (task.kind === 'sovereign') {
+          return executeSovereignRuntimeTask(task, ctx);
+        }
         if (libraryIntelHandles?.researchExecutor && payload.libraryIntel === 'research') {
           return libraryIntelHandles.researchExecutor(task as any, ctx as any);
         }
