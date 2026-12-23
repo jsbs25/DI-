@@ -223,16 +223,28 @@ describe('Jarvis Firewall: Prompt Injection & Taint Tracking', () => {
     assert.equal(finderState.allowed, true);
     assert.equal(finderState.riskTier, 'read');
 
-    const click = authorizeJarvisAction({
+    const launchFinder = authorizeJarvisAction({
       entrypoint: 'http_exec',
+      userId: 'u_test',
+      toolName: 'desktop_control',
+      action: 'computer_use',
+      args: { toolName: 'launch_app', toolArgs: { app: 'Finder' } },
+      confirmed: false,
+    });
+    assert.equal(launchFinder.allowed, true);
+    assert.equal(launchFinder.riskTier, 'safe_ui');
+
+    const click = authorizeJarvisAction({
+      entrypoint: 'computer_use',
       userId: 'u_test',
       toolName: 'desktop_control',
       action: 'computer_use',
       args: { toolName: 'click', toolArgs: { element_index: 0 } },
       confirmed: false,
     });
-    assert.equal(click.allowed, true);
-    assert.equal(click.riskTier, 'safe_ui');
+    assert.equal(click.allowed, false);
+    assert.equal(click.requiresConfirm, true);
+    assert.equal(click.riskTier, 'critical');
 
     const typing = authorizeJarvisAction({
       entrypoint: 'computer_use',
