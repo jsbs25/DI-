@@ -65,11 +65,11 @@ export function parseYoutubeProgressiveIntent(
   const hasYoutubeContext = mentionedYoutube || openYoutube || hasRecentYoutubeContext;
 
   const negatedSearch = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:搜索|搜一下|搜|找一下|search)/i.test(text);
-  const searchQuery = negatedSearch ? null : extractYoutubeSearchQuery(text, hasYoutubeContext);
+  const searchQuery = negatedOpen || negatedSearch ? null : extractYoutubeSearchQuery(text, hasYoutubeContext);
   const followupSteps: YoutubeProgressiveStep[] = [];
 
   const negatedOpenResult = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:打开|点开|播放|选择)/i.test(text);
-  const resultMatch = negatedOpenResult
+  const resultMatch = negatedOpen || negatedOpenResult
     ? null
     : text.match(/(?:打开|点开|播放|选择)(?:一下)?\s*(?:搜索结果中的?)?(?:第)?(一|二|三|四|五|1|2|3|4|5)(?:个|条)?(?:个)?(?:视频|结果)/i);
   if (hasYoutubeContext && resultMatch) {
@@ -82,16 +82,17 @@ export function parseYoutubeProgressiveIntent(
   }
 
   const negatedFullscreen = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:进入|弄成|切到)?\s*(?:全屏|fullscreen)/i.test(text);
-  if (hasYoutubeContext && !negatedFullscreen && /(?:全屏|fullscreen)/i.test(text)) {
+  if (hasYoutubeContext && !negatedOpen && !negatedFullscreen && /(?:全屏|fullscreen)/i.test(text)) {
     followupSteps.push({ kind: 'fullscreen' });
   }
   const negatedSkipAd = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:跳过|略过).*广告/i.test(text);
-  if (hasYoutubeContext && !negatedSkipAd && /(?:跳过|略过)(?:当前|这个|视频中的?)?广告|skip\s+ads?/i.test(text)) {
+  if (hasYoutubeContext && !negatedOpen && !negatedSkipAd && /(?:跳过|略过)(?:当前|这个|视频中的?)?广告|skip\s+ads?/i.test(text)) {
     followupSteps.push({ kind: 'skip_ad' });
   }
   const negatedQuality = /(?:不要|别|不想|不用|无需|取消|停止).{0,8}(?:最高|最好|最高清|超清|2160p|4k)/i.test(text);
   if (
     hasYoutubeContext &&
+    !negatedOpen &&
     !negatedQuality &&
     /(?:画质|清晰度).{0,14}(?:最高|最好|最高清|超清|2160p|4k)|(?:最高|最好|最高清|超清|2160p|4k).{0,14}(?:画质|清晰度)/i.test(text)
   ) {
