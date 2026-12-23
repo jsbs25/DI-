@@ -13,12 +13,13 @@ import type { ExecutorContext } from '../agentRuntime/worker.ts';
 import { buildPrincipal } from './securityGovernance.ts';
 import { getSharedSovereignKernel, type OneSovereignKernel } from './kernel.ts';
 import type { SovereignPrincipal, SovereignTaskRecord } from './types.ts';
+import { discoverAndProposeToolPlaybook } from './toolScout.ts';
 
 const SOVEREIGN_RUNTIME_SCHEMA = 'one.sovereign.runtime.v1';
 
 interface SovereignRuntimePayload {
   schema: typeof SOVEREIGN_RUNTIME_SCHEMA;
-  action: 'run' | 'resume';
+  action: 'run' | 'resume' | 'discover_skill';
   memberNumber?: string;
   sessionId: string;
   goal?: string;
@@ -43,6 +44,15 @@ export interface QueueSovereignResumeInput {
   sessionId?: string;
   requestKey?: string;
   enableLiveWeb?: boolean;
+  lang?: 'zh' | 'en';
+  priority?: number;
+}
+
+export interface QueueSovereignSkillDiscoveryInput {
+  principal: SovereignPrincipal;
+  goal: string;
+  sessionId?: string;
+  requestKey?: string;
   lang?: 'zh' | 'en';
   priority?: number;
 }
@@ -196,6 +206,37 @@ export function queueSovereignResume(input: QueueSovereignResumeInput): QueueSov
   });
 }
 
+export function queueSovereignSkillDiscovery(input: QueueSovereignSkillDiscoveryInput): QueueSovereignResult {
+  const goal = String(input.goal || '').trim();
+  if (!goal) throw new Error('A tool-discovery goal is required.');
+  if (goal.length > 6_000) throw new Error('The tool-discovery goal exceeds the 6,000 character limit.');
+  if (!input.principal.userId || input.principal.userId === 'guest') {
+    throw new Error('Tool discovery requires an authenticated user.');
+  }
+  const sessionId = String(input.sessionId || '').trim() || `tool-scout-${Date.now().toString(36)}`;
+  const payload: SovereignRuntimePayload = {
+    schema: SOVEREIGN_RUNTIME_SCHEMA,
+    action: 'discover_skill',
+    memberNumber: input.principal.memberNumber,
+    sessionId,
+    goal,
+    enableLiveWeb: true,
+    lang: input.lang === 'en' ? 'en' : 'zh',
+  };
+  const requestKey = normalizeRequestKey(input.requestKey);
+  return enqueueIdempotently({
+    userId: input.principal.userId,
+    title: `ONE · 发现新工具能力`,
+    prompt: goal,
+    payload,
+    requestKey,
+    requestHash: createHash('sha256')
+      .update(JSON.stringify({ action: 'discover_skill', goal, lang: payload.lang }))
+      .digest('hex'),
+    priority: input.priority,
+  });
+}
+
 function toPublicOutcome(outcome: {
   task: SovereignTaskRecord;
   plan: { steps: Array<{ stepId: string; title: string; status: string }> };
@@ -225,7 +266,10 @@ function toPublicOutcome(outcome: {
 export async function executeSovereignRuntimeTask(
   task: RuntimeTask,
   ctx: ExecutorContext,
-  deps: { kernel?: OneSovereignKernel } = {},
+  deps: {
+    kernel?: OneSovereignKernel;
+    discoverSkill?: typeof discoverAndProposeToolPlaybook;
+  } = {},
 ): Promise<{ result: unknown }> {
   if (task.kind !== 'sovereign') throw new Error('Sovereign executor received a non-Sovereign runtime task.');
   const payload = parseJsonSafe<Record<string, unknown>>(task.payload_json);
@@ -235,7 +279,7 @@ export async function executeSovereignRuntimeTask(
   if (task.user_id === '' || task.user_id === 'guest') {
     throw new Error('Sovereign runtime task is not bound to an authenticated owner.');
   }
-  if (payload.action !== 'run' && payload.action !== 'resume') {
+  if (payload.action !== 'run' && payload.action !== 'resume' && payload.action !== 'discover_skill') {
     throw new Error('Unsupported Sovereign background action.');
   }
 
@@ -255,6 +299,39 @@ export async function executeSovereignRuntimeTask(
   const kernel = deps.kernel || getSharedSovereignKernel();
   const requestedSovereignTaskId =
     typeof payload.sovereignTaskId === 'string' ? payload.sovereignTaskId : '';
+
+  if (payload.action === 'discover_skill') {
+    const scout = await (deps.discoverSkill || discoverAndProposeToolPlaybook)({
+      ownerId: task.user_id,
+      goal: String(payload.goal || task.prompt || ''),
+      taskId: task.id,
+      signal: ctx.signal,
+      lang,
+    }, { kernel });
+    if (ctx.signal.aborted && ctx.signal.reason === 'worker_shutdown') {
+      // The research run and candidate (if created) are durable. The runtime lease
+      // will retry this same task; the scout uses the runtime task ID in its slug.
+      throw new Error('Worker shutdown interrupted tool discovery; the durable task will be retried.');
+    }
+    return {
+      result: {
+        action: 'discover_skill',
+        status: scout.status,
+        skillCandidate: {
+          skillId: scout.skillId,
+          slug: scout.skillSlug,
+          name: scout.skillName,
+          status: scout.status,
+          validation: scout.validation,
+        },
+        researchId: scout.researchId,
+        sourceUrls: scout.sourceUrls,
+        inspectedSources: scout.inspectedSources,
+        availableReadTools: scout.availableReadTools,
+        reply: scout.note,
+      },
+    };
+  }
 
   const unsubscribe = kernel.eventBus.subscribe('*', (event) => {
     if (event.ownerId !== principal.userId) return;

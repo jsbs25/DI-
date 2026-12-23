@@ -71,6 +71,9 @@ interface SovereignSidebarProps {
   onCancelBackgroundTask: (runtimeTaskId: string) => Promise<void>;
   onResumeBackgroundTask: (sovereignTaskId: string) => Promise<void>;
   onLoadBackgroundTaskLogs: (runtimeTaskId: string) => Promise<SovereignBackgroundTaskLog[]>;
+  onDiscoverTools: (goal: string) => Promise<void>;
+  canApproveDiscoveredSkills: boolean;
+  onApproveDiscoveredSkill: (skillId: string) => Promise<void>;
 }
 
 function formatShortDate(ts: number): string {
@@ -117,6 +120,9 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
   onCancelBackgroundTask,
   onResumeBackgroundTask,
   onLoadBackgroundTaskLogs,
+  onDiscoverTools,
+  canApproveDiscoveredSkills,
+  onApproveDiscoveredSkill,
 }) => {
   const [query, setQuery] = useState('');
   const [newMemSummary, setNewMemSummary] = useState('');
@@ -136,6 +142,7 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
   const [backgroundTaskLogs, setBackgroundTaskLogs] = useState<Record<string, SovereignBackgroundTaskLog[]>>({});
   const [loadingTaskLogsId, setLoadingTaskLogsId] = useState<string | null>(null);
   const [taskActionId, setTaskActionId] = useState<string | null>(null);
+  const [toolDiscoveryGoal, setToolDiscoveryGoal] = useState('研究一种安全的只读工具工作流，并提出可重复验证的技能。');
 
   const proposedSkillsCount = useMemo(() => skills.filter((s) => s.status === 'proposed').length, [skills]);
   const activeBackgroundCount = useMemo(
@@ -643,6 +650,42 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
                 <span className="text-[11px]">刷新</span>
               </button>
             </div>
+            <div className={"rounded-lg border " + borderCol + " p-2.5 space-y-2 " + (isDark ? 'bg-[#181B21]' : 'bg-white')}>
+              <div className="flex items-center gap-1.5 text-[11.5px] font-medium">
+                <Compass className="w-3.5 h-3.5 text-[#E04A22]" />
+                <span>自主发现新工具能力</span>
+              </div>
+              <input
+                value={toolDiscoveryGoal}
+                onChange={(event) => setToolDiscoveryGoal(event.target.value)}
+                className={"w-full rounded-md border px-2.5 py-2 text-[11.5px] outline-none " + inputCls}
+                placeholder="描述希望 ONE 研究并掌握的能力"
+                maxLength={6000}
+              />
+              <button
+                type="button"
+                disabled={!toolDiscoveryGoal.trim() || taskActionId === 'tool-scout'}
+                onClick={async () => {
+                  setTaskActionId('tool-scout');
+                  setFormError('');
+                  try {
+                    await onDiscoverTools(toolDiscoveryGoal.trim());
+                    await onRefreshBackgroundTasks();
+                  } catch (error) {
+                    setFormError(error instanceof Error ? error.message : '工具研究任务提交失败');
+                  } finally {
+                    setTaskActionId(null);
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#E04A22] px-2.5 py-1.5 text-[11px] font-medium text-white disabled:opacity-40"
+              >
+                {taskActionId === 'tool-scout' ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Compass className="w-3 h-3" />}
+                {taskActionId === 'tool-scout' ? '提交中…' : '研究并验证能力'}
+              </button>
+              <div className={"text-[10px] leading-relaxed " + textMuted}>
+                只研究公开来源与当前只读工具；通过沙箱验证的候选仍需有权限的用户人工批准。
+              </div>
+            </div>
 
             {backgroundTasks.length === 0 ? (
               <div className={"px-3 py-8 text-center text-[12px] " + textMuted}>
@@ -689,6 +732,66 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
                         {typeof result.reply === 'string' ? (
                           <div className={"text-[11px] leading-relaxed " + textMuted + " line-clamp-3"}>{result.reply}</div>
                         ) : null}
+                        {result.skillCandidate && typeof result.skillCandidate === 'object' ? (() => {
+                          const candidate = result.skillCandidate as {
+                            skillId?: string;
+                            name?: string;
+                            slug?: string;
+                            status?: string;
+                            validation?: {
+                              passed?: boolean;
+                              securityPassed?: boolean;
+                              permissionPassed?: boolean;
+                              functionalPassed?: boolean;
+                              passedTests?: number;
+                              totalTests?: number;
+                              avgLatencyMs?: number;
+                              securityFindings?: string[];
+                            };
+                          };
+                          const validation = candidate.validation;
+                          const pendingApproval = candidate.status === 'pending_approval' && validation?.passed === true;
+                          const alreadyPublished = candidate.status === 'published';
+                          return (
+                            <div className={"rounded-md border " + borderCol + " p-2 space-y-1.5 " + (isDark ? 'bg-[#111318]' : 'bg-[#FAF9F6]')}>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11.5px] font-medium">{candidate.name || '技能候选'}</span>
+                                <span className={"text-[10px] " + (alreadyPublished ? 'text-[#16835D]' : pendingApproval ? 'text-[#B7791F]' : 'text-[#DC2626]')}>
+                                  {alreadyPublished ? '已批准并启用' : pendingApproval ? '等待人工批准' : '验证未通过'}
+                                </span>
+                              </div>
+                              <div className={"text-[10px] " + textMuted}>
+                                安全 {validation?.securityPassed ? '通过' : '未通过'} · 权限 {validation?.permissionPassed ? '通过' : '未通过'} · 功能 {validation?.passedTests ?? 0}/{validation?.totalTests ?? 0} · {validation?.avgLatencyMs ?? 0} ms
+                              </div>
+                              {Array.isArray(validation?.securityFindings) && validation.securityFindings.length > 0 ? (
+                                <div className="text-[10px] text-[#DC2626]">{validation.securityFindings.join('；')}</div>
+                              ) : null}
+                              {pendingApproval && canApproveDiscoveredSkills && candidate.skillId ? (
+                                <button
+                                  type="button"
+                                  disabled={taskActionId === "skill:" + candidate.skillId}
+                                  onClick={async () => {
+                                    setTaskActionId("skill:" + candidate.skillId);
+                                    setFormError('');
+                                    try {
+                                      await onApproveDiscoveredSkill(candidate.skillId!);
+                                      await onRefreshBackgroundTasks();
+                                    } catch (error) {
+                                      setFormError(error instanceof Error ? error.message : '技能批准失败');
+                                    } finally {
+                                      setTaskActionId(null);
+                                    }
+                                  }}
+                                  className="text-[11px] font-medium text-[#E04A22] hover:underline disabled:opacity-40"
+                                >
+                                  {taskActionId === "skill:" + candidate.skillId ? '批准中…' : '人工批准并启用'}
+                                </button>
+                              ) : pendingApproval ? (
+                                <div className={"text-[10px] " + textMuted}>等待管理员审核，不会自动启用。</div>
+                              ) : null}
+                            </div>
+                          );
+                        })() : null}
                         <div className="flex items-center justify-between gap-2 pt-1">
                           <button
                             type="button"

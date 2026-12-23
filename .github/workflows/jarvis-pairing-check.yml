@@ -2,7 +2,7 @@ name: Jarvis Mac Pairing Checks
 
 on:
   pull_request:
-    branches: [main, feat/jarvis-personal-os-truthful-execution, feat/jarvis-sovereign-agent-execution-bridge]
+    branches: [main, feat/jarvis-personal-os-truthful-execution, feat/jarvis-sovereign-agent-execution-bridge, feat/jarvis-sovereign-background-runtime]
     paths:
       - "server/ai/jarvis*.ts"
       - "server/ai/agentExecutor.ts"
@@ -12,6 +12,7 @@ on:
       - "server.ts"
       - "scripts/test-sovereign-agent-execution-bridge.ts"
       - "scripts/test-sovereign-background-runtime.ts"
+      - "scripts/test-sovereign-tool-scout.ts"
       - "server/aiLiveWs.ts"
       - "server.ts"
       - "src/services/jarvis/**"
@@ -21,7 +22,7 @@ on:
       - ".github/workflows/jarvis-pairing-check.yml"
       - ".github/workflows/deploy-production.yml"
   push:
-    branches: [main, fix/jarvis-mac-pairing-handshake, feat/jarvis-sovereign-agent-execution-bridge]
+    branches: [main, fix/jarvis-mac-pairing-handshake, feat/jarvis-sovereign-agent-execution-bridge, feat/jarvis-safe-tool-scout]
     paths:
       - "server/ai/jarvis*.ts"
       - "server/ai/agentExecutor.ts"
@@ -73,6 +74,9 @@ jobs:
 
       - name: Sovereign persistent background runtime regression
         run: npx tsx scripts/test-sovereign-background-runtime.ts
+
+      - name: Sovereign tool scout sandbox and allowlist regression
+        run: npx tsx scripts/test-sovereign-tool-scout.ts
 
       - name: TypeScript check
         run: npm run lint

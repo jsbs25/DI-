@@ -89,6 +89,80 @@ async function main(): Promise<void> {
       assert.equal(payload?.goal, 'Research and prepare a report on a public topic.');
     });
 
+    await check('Tool discovery is queued as a durable, owner-scoped Sovereign action', () => {
+      const queued = background.queueSovereignSkillDiscovery({
+        principal: principalA,
+        goal: 'Discover a safe read-only workflow for public research and source verification.',
+        sessionId: 'tool-scout-queue-session',
+        requestKey: 'tool-scout-request-001',
+      });
+      assert.equal(queued.task.kind, 'sovereign');
+      assert.equal(queued.task.status, 'queued');
+      assert.equal(queued.task.user_id, principalA.userId);
+      const payload = runtimeDb.parseJsonSafe<Record<string, unknown>>(queued.task.payload_json);
+      assert.equal(payload?.schema, 'one.sovereign.runtime.v1');
+      assert.equal(payload?.action, 'discover_skill');
+      assert.equal(payload?.memberNumber, '00001');
+      assert.match(String(payload?.goal || ''), /read-only workflow/i);
+    });
+
+    await check('Background worker dispatches tool discovery and returns a pending-approval candidate only', async () => {
+      const queued = background.queueSovereignSkillDiscovery({
+        principal: principalA,
+        goal: 'Discover a reusable safe public research workflow.',
+        requestKey: 'tool-scout-executor-002',
+      });
+      const fakeKernel = { eventBus: { subscribe: () => () => undefined } } as unknown as OneSovereignKernel;
+      let scoutOwner = '';
+      let scoutGoal = '';
+      let scoutSignal: AbortSignal | undefined;
+      const result = await background.executeSovereignRuntimeTask(queued.task, {
+        heartbeat: () => undefined,
+        log: () => undefined,
+        signal: new AbortController().signal,
+      }, {
+        kernel: fakeKernel,
+        discoverSkill: async (input) => {
+          scoutOwner = input.ownerId;
+          scoutGoal = input.goal;
+          scoutSignal = input.signal;
+          return {
+            status: 'pending_approval',
+            researchId: 'research_stub',
+            sourceUrls: ['https://docs.example.org/guide'],
+            inspectedSources: 1,
+            availableReadTools: ['web_research', 'fetch_page_text'],
+            skillId: 'skill_candidate_stub',
+            skillSlug: 'public_research_playbook',
+            skillName: 'Public Research Playbook',
+            validation: {
+              passed: true,
+              securityPassed: true,
+              permissionPassed: true,
+              functionalPassed: true,
+              passedTests: 1,
+              totalTests: 1,
+              avgLatencyMs: 2,
+              securityFindings: [],
+            },
+            note: 'Candidate passed sandbox tests and awaits human approval.',
+          };
+        },
+      });
+      assert.equal(scoutOwner, principalA.userId);
+      assert.match(scoutGoal, /public research workflow/i);
+      assert.ok(scoutSignal);
+      const value = result.result as {
+        action?: string;
+        status?: string;
+        skillCandidate?: { skillId?: string; status?: string };
+      };
+      assert.equal(value.action, 'discover_skill');
+      assert.equal(value.status, 'pending_approval');
+      assert.equal(value.skillCandidate?.skillId, 'skill_candidate_stub');
+      assert.equal(value.skillCandidate?.status, 'pending_approval');
+    });
+
     await check('Repeated request key returns the same runtime task and does not create a duplicate', () => {
       const first = background.queueSovereignGoal({
         principal: principalA,

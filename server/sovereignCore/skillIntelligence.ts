@@ -27,6 +27,14 @@ export interface SkillTestCase {
   input: Record<string, unknown>;
   expectedContains?: string;
   expectedKey?: string;
+  /** Optional deterministic scope assertion: every output array item must reference an input allowlist value. */
+  allowedArrayItems?: {
+    outputKey: string;
+    itemKey?: string;
+    inputKey: string;
+    minItems?: number;
+    maxItems?: number;
+  };
 }
 
 export interface SkillValidationReport {
@@ -210,6 +218,16 @@ export class SkillIntelligenceEngine {
     return row ? hydrateSkill(row) : null;
   }
 
+  /** Finds the latest version of a deterministic task-scoped skill slug for retry recovery. */
+  public findLatestSkillBySlug(slug: string): SovereignSkillRecord | null {
+    const cleanSlug = String(slug || '').trim().toLowerCase();
+    if (!cleanSlug) return null;
+    const row = this.db
+      .prepare('SELECT * FROM sov_skills WHERE slug = ? ORDER BY version DESC LIMIT 1')
+      .get(cleanSlug) as Record<string, any> | undefined;
+    return row ? hydrateSkill(row) : null;
+  }
+
   /**
    * 4-gate isolated validation gauntlet: Static Security -> Permission Scope -> Functional Tests -> Performance Benchmark.
    */
@@ -247,7 +265,27 @@ export class SkillIntelligenceEngine {
           const serialized = JSON.stringify(out);
           const containsOk = !tc.expectedContains || serialized.includes(tc.expectedContains);
           const keyOk = !tc.expectedKey || (out && typeof out === 'object' && tc.expectedKey in (out as Record<string, unknown>));
-          if (containsOk && keyOk) passedTests += 1;
+          let scopeOk = true;
+          if (tc.allowedArrayItems) {
+            const spec = tc.allowedArrayItems;
+            const outputObject = out && typeof out === 'object' ? out as Record<string, unknown> : {};
+            const outputItems = outputObject[spec.outputKey];
+            const allowedValues = tc.input[spec.inputKey];
+            scopeOk =
+              Array.isArray(outputItems) &&
+              outputItems.length >= (spec.minItems ?? 1) &&
+              outputItems.length <= (spec.maxItems ?? 12) &&
+              Array.isArray(allowedValues) &&
+              outputItems.every((item) => {
+                const candidate = spec.itemKey
+                  ? item && typeof item === 'object'
+                    ? (item as Record<string, unknown>)[spec.itemKey]
+                    : undefined
+                  : item;
+                return typeof candidate === 'string' && allowedValues.includes(candidate);
+              });
+          }
+          if (containsOk && keyOk && scopeOk) passedTests += 1;
         } catch {
           latencies.push(Math.max(1, Date.now() - t0));
         }
@@ -298,8 +336,8 @@ export class SkillIntelligenceEngine {
     if (skill.status !== 'pending_approval' || !skill.validationReport?.passed) {
       throw new Error('Only validated skills in pending_approval status may be published.');
     }
-    if (!approver.isBoss && approver.tier === 'read') {
-      throw new Error('Approver lacks permission to publish skills.');
+    if (!approver.isBoss) {
+      throw new Error('Boss authorization is required to publish skills.');
     }
 
     this.governance.saveRollbackSnapshot({
@@ -329,6 +367,9 @@ export class SkillIntelligenceEngine {
   public rollbackSkill(skillId: string, actor: SovereignPrincipal, reason = 'Manual rollback'): SovereignSkillRecord {
     const skill = this.getSkillById(skillId);
     if (!skill) throw new Error(`Skill not found: ${skillId}`);
+    if (!actor.isBoss) {
+      throw new Error('Boss authorization is required to roll back skills.');
+    }
     this.db
       .prepare("UPDATE sov_skills SET status = 'rolled_back', updated_at = ? WHERE skill_id = ?")
       .run(Date.now(), skillId);
@@ -363,6 +404,48 @@ export class SkillIntelligenceEngine {
     try {
       const output = runSkillInZeroPrivilegeSandbox(skill.codeBody, input, 500);
       const latencyMs = Math.max(1, Date.now() - t0);
+
+      // Re-check the current invocation's scope, not only the test fixture used
+      // at approval time. A published playbook can never emit a tool outside the
+      // allowlist supplied by the caller for this exact execution.
+      if (skill.tests.some((testCase) => {
+        const spec = testCase.allowedArrayItems;
+        if (!spec) return false;
+        const outputObject = output && typeof output === 'object' ? output as Record<string, unknown> : {};
+        const outputItems = outputObject[spec.outputKey];
+        const allowedValues = input[spec.inputKey];
+        return !(
+          Array.isArray(outputItems) &&
+          outputItems.length >= (spec.minItems ?? 1) &&
+          outputItems.length <= (spec.maxItems ?? 12) &&
+          Array.isArray(allowedValues) &&
+          outputItems.every((item) => {
+            const candidate = spec.itemKey
+              ? item && typeof item === 'object'
+                ? (item as Record<string, unknown>)[spec.itemKey]
+                : undefined
+              : item;
+            return typeof candidate === 'string' && allowedValues.includes(candidate);
+          })
+        );
+      })) {
+        this.db
+          .prepare('UPDATE sov_skills SET usage_count = usage_count + 1, updated_at = ? WHERE skill_id = ?')
+          .run(Date.now(), skillId);
+        this.governance.recordAudit({
+          actorId: 'skill_intelligence',
+          action: 'skill_runtime_scope_rejected',
+          target: skillId,
+          decision: 'blocked',
+          reason: 'Published skill output referenced a tool outside the current invocation allowlist.',
+        });
+        return {
+          ok: false,
+          latencyMs,
+          error: 'Skill output violated the current tool allowlist and was blocked at runtime.',
+        };
+      }
+
       const nextUsage = skill.usageCount + 1;
       const nextAvg = Number(((skill.avgLatencyMs * skill.usageCount + latencyMs) / nextUsage).toFixed(2));
       this.db

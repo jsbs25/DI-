@@ -524,6 +524,42 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
     return Array.isArray(data.logs) ? data.logs : [];
   }, []);
 
+  const handleDiscoverTools = useCallback(async (goal: string) => {
+    const data = await sovereignJson<{ runtimeTask: SovereignBackgroundTask; deduplicated?: boolean }>(
+      '/api/sovereign-core/tools/discover',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          goal,
+          sessionId: activeSessionId || undefined,
+          idempotencyKey: `tool_scout_ui_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`,
+          lang: 'zh',
+        }),
+      },
+    );
+    setBackgroundTasks((prev) => [
+      data.runtimeTask,
+      ...prev.filter((task) => task.id !== data.runtimeTask.id),
+    ].sort((a, b) => b.createdAt - a.createdAt));
+    setSidebarTab('tasks');
+    setSidebarOpen(true);
+    setEvolutionBanner(
+      data.deduplicated
+        ? '这个工具研究任务已存在，已重新显示原任务。'
+        : '已启动后台工具研究。它会检查公开资料和当前只读工具，再运行沙箱验证；不会自行启用候选技能。',
+    );
+  }, [activeSessionId]);
+
+  const handleApproveDiscoveredSkill = useCallback(async (skillId: string) => {
+    await sovereignJson<{ skill: SovereignSkill }>(
+      `/api/sovereign-core/skills/${encodeURIComponent(skillId)}/approve`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+    await loadBootstrap();
+    await loadBackgroundTasks();
+    setEvolutionBanner('技能已由有权限的用户批准并发布。');
+  }, [loadBootstrap, loadBackgroundTasks]);
+
   const handleSend = useCallback(
     async (overridePrompt?: string, overrideMode?: SovereignMode) => {
       const text = (overridePrompt ?? draft).trim();
@@ -943,6 +979,9 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
         onCancelBackgroundTask={handleCancelBackgroundTask}
         onResumeBackgroundTask={handleResumeBackgroundTask}
         onLoadBackgroundTaskLogs={handleLoadBackgroundTaskLogs}
+        onDiscoverTools={handleDiscoverTools}
+        canApproveDiscoveredSkills={isBoss}
+        onApproveDiscoveredSkill={handleApproveDiscoveredSkill}
       />
 
       {/* Main Column: Minimalist Flagship Conversation */}
