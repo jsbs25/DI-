@@ -32,13 +32,20 @@
   <div class="rule"></div>
   <section>
     <h2 style="font-size:16px;font-weight:600">添加一台新设备</h2>
-    <p>先下载并运行对应平台的 ONE Device Agent。Mac 首个版本会复用现有 JARVIS 守护进程。</p>
+    <p>Mac 与 Android 正在提供首批预览代理。Mac 复用现有 JARVIS 守护进程；Android 需要安装集成了原生代理服务的新版 ONE APK，并由你主动启动连接。</p>
     <div class="row">
       <button id="create">生成一次性配对码</button>
       <button id="copy" class="secondary" disabled>复制配对码</button>
     </div>
     <div id="code" class="code" hidden></div>
     <div id="expiry" class="muted"></div>
+    <div id="native-agent" hidden style="margin-top:14px">
+      <div class="row">
+        <button id="pair-native">在这台 Android 设备上配对</button>
+        <button id="stop-native" class="secondary">停止本机代理</button>
+      </div>
+      <div id="native-status" class="muted" style="margin-top:8px"></div>
+    </div>
     <div id="status" class="status" role="status" aria-live="polite"></div>
   </section>
   <div class="note">
@@ -59,6 +66,19 @@
   const $ = (id) => document.getElementById(id);
   let pairingCode = "";
   const status = (value) => { $("status").textContent = value; };
+  const nativeAgent = () => window.Capacitor?.Plugins?.OneDeviceAgent || null;
+  async function refreshNativeStatus() {
+    const plugin = nativeAgent();
+    if (!plugin) return;
+    $("native-agent").hidden = false;
+    try {
+      const value = await plugin.getStatus();
+      const state = value.connected ? "已连接" : (value.paired ? (value.status || "已配对，等待连接") : "尚未配对");
+      $("native-status").textContent = "本机 Android 代理：" + state;
+    } catch {
+      $("native-status").textContent = "无法读取本机代理状态。";
+    }
+  }
   async function request(path, options = {}) {
     const response = await fetch(path, { credentials: "same-origin", cache: "no-store", ...options });
     let data = {};
@@ -80,7 +100,8 @@
       $("code").textContent = pairingCode;
       $("copy").disabled = !pairingCode;
       $("expiry").textContent = "有效期至 " + new Date(result.expiresAt).toLocaleString();
-      status("配对码已生成。请在设备安装器中粘贴；不要公开转发。");
+      status("配对码已生成。请只在你自己的设备上使用，不要公开转发。");
+      if (nativeAgent()) $("native-agent").hidden = false;
     } catch (error) { status(error.message); }
     finally { $("create").disabled = false; }
   });
@@ -88,6 +109,38 @@
     if (!pairingCode) return;
     try { await navigator.clipboard.writeText(pairingCode); status("配对码已复制。"); }
     catch { status("无法访问剪贴板，请手动复制配对码。"); }
+  });
+  $("pair-native").addEventListener("click", async () => {
+    const plugin = nativeAgent();
+    if (!plugin || !pairingCode) {
+      status("请先生成配对码，并使用集成原生设备代理的 Android ONE 应用打开此页面。");
+      return;
+    }
+    $("pair-native").disabled = true;
+    try {
+      await plugin.pair({
+        challenge: pairingCode,
+        serverOrigin: window.location.origin,
+        deviceName: (navigator.userAgent || "Android device").slice(0, 96),
+      });
+      $("native-status").textContent = "已提交本机配对请求。请保持 ONE 代理通知处于运行状态。";
+      status("Android 代理已启动，正在连接 ONE。");
+      setTimeout(refreshNativeStatus, 1500);
+      setTimeout(refreshNativeStatus, 5000);
+    } catch (error) {
+      status(error?.message || "Android 本机配对启动失败。");
+    } finally {
+      $("pair-native").disabled = false;
+    }
+  });
+  $("stop-native").addEventListener("click", async () => {
+    const plugin = nativeAgent();
+    if (!plugin) return;
+    try {
+      await plugin.stop();
+      $("native-status").textContent = "已请求停止本机代理。";
+      setTimeout(refreshNativeStatus, 700);
+    } catch (error) { status(error?.message || "停止本机代理失败。"); }
   });
   $("refresh").addEventListener("click", loadDevices);
   async function loadDevices() {
@@ -133,6 +186,7 @@
     } catch (error) { $("devices").textContent = error.message; }
   }
   loadDevices();
+  refreshNativeStatus();
 })();
 </script>
 </body>
