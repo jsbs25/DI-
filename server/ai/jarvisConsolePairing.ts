@@ -4,8 +4,8 @@
  * Generates a 10-minute AES-256-GCM encrypted pairing ticket for owner-authorized Mac connection:
  *  - `POST /api/jarvis/console/pair-session`: mints a short-lived encrypted code + one-line terminal command + `.command` launcher URL.
  *  - `GET /api/jarvis/console/setup.sh?code=...`: validates/decrypts the code and streams a clean macOS bootstrap script
- *    that writes `~/.one-jarvis/bridge-token.txt` (chmod 600), downloads the current v5.1.0 daemon, installs LaunchAgent auto-start,
- *    and connects outbound WSS so the Console UI flips to "已连接" automatically in ~2 seconds!
+ *    that writes `~/.one-jarvis/bridge-token.txt` (chmod 600), downloads the current Mac daemon, installs LaunchAgent auto-start,
+ *    and connects outbound WSS so the Console UI can verify the paired Mac relay.
  *  - `GET /api/jarvis/console/connect-mac.command?code=...`: downloadable double-click Terminal launcher (zero pasting!).
  */
 import crypto from 'node:crypto';
@@ -273,7 +273,10 @@ if [[ -n "$TOKEN" && \${#TOKEN} -ge 16 ]]; then
   if [[ "$TOKEN" != "$OLD_TOKEN" ]]; then
     printf '%s' "$TOKEN" > "$INSTALL_DIR/bridge-token.txt"
     chmod 600 "$INSTALL_DIR/bridge-token.txt"
-    launchctl kickstart -k "$GUI_DOMAIN/com.earthone.jarvis.desktop" 2>/dev/null || true
+    if ! launchctl kickstart -k "$GUI_DOMAIN/com.earthone.jarvis.desktop" 2>/dev/null; then
+      launchctl bootstrap "$GUI_DOMAIN" "$PLIST_PATH" 2>/dev/null || true
+      launchctl kickstart -k "$GUI_DOMAIN/com.earthone.jarvis.desktop" 2>/dev/null || true
+    fi
     exit 0
   fi
 fi
@@ -283,18 +286,32 @@ fi
 URIEOF
 chmod +x "$HELPER_SH"
 rm -rf "$HELPER_APP"
-if command -v osacompile >/dev/null 2>&1; then
-  osacompile -o "$HELPER_APP" -e 'on open location this_URL' -e 'do shell script (quoted form of (POSIX path of (path to home folder) & ".one-jarvis/handle-uri.sh")) & " " & quoted form of this_URL & " >/dev/null 2>&1 &"' -e 'end open location' 2>/dev/null || true
-  if [[ -f "$HELPER_APP/Contents/Info.plist" ]]; then
-    /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.earthone.jarvis.connect" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.earthone.jarvis.connect" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
-    /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
-    /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
-    /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
-    /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string EarthOneJarvisConnect" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
-    /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
-    /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string earthone-jarvis" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
-    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$HELPER_APP" 2>/dev/null || true
-  fi
+if ! command -v osacompile >/dev/null 2>&1; then
+  echo "❌ 找不到 macOS osacompile，无法注册 earthone-jarvis 一键连接协议；请更新 macOS 开发工具后重新运行配对。"
+  exit 1
+fi
+if ! osacompile -o "$HELPER_APP" -e 'on open location this_URL' -e 'do shell script (quoted form of (POSIX path of (path to home folder) & ".one-jarvis/handle-uri.sh")) & " " & quoted form of this_URL & " >/dev/null 2>&1 &"' -e 'end open location'; then
+  echo "❌ macOS 一键连接助手编译失败，未能注册 earthone-jarvis 协议。"
+  exit 1
+fi
+if [[ ! -f "$HELPER_APP/Contents/Info.plist" ]]; then
+  echo "❌ 一键连接助手未生成有效的 macOS 应用配置。"
+  exit 1
+fi
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.earthone.jarvis.connect" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.earthone.jarvis.connect" "$HELPER_APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :LSUIElement true" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$HELPER_APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string EarthOneJarvisConnect" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string earthone-jarvis" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
+if ! /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$HELPER_APP/Contents/Info.plist" 2>/dev/null | grep -Fxq "earthone-jarvis"; then
+  echo "❌ 一键连接助手没有正确写入 earthone-jarvis 协议。"
+  exit 1
+fi
+if ! /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$HELPER_APP"; then
+  echo "❌ macOS LaunchServices 注册一键连接助手失败。"
+  exit 1
 fi
 
 # Stop both current and legacy LaunchAgents so an old daemon cannot keep port 18791 or an old token.
