@@ -834,10 +834,14 @@ describe('ONE Agent OS: Jarvis lifecycle convergence into Sovereign Core', () =>
   it('keeps a central pulse and degrades the whole body when a critical organ is offline', () => {
     const { kernel } = fixture('jarvis_heart_health', 'owner_heart');
     try {
-      assert.equal(kernel.heart.pulse(), 'healthy');
+      assert.equal(kernel.heart.pulse(), 'degraded', 'unintegrated non-critical organs must be visible, not counted as healthy');
       const initial = kernel.heart.getSnapshot();
       assert.ok(initial.pulseCount >= 1);
       assert.ok(initial.organs.some((organ) => organ.id === 'security_governance' && organ.status === 'ready'));
+      assert.ok(initial.organs.some((organ) => organ.id === 'eyes_screen_observation' && organ.status === 'standby'));
+      assert.ok(initial.organs.some((organ) => organ.id === 'knees_joints_adapters' && organ.status === 'not_integrated'));
+      assert.ok(initial.organs.some((organ) => organ.id === 'gut_ingestion' && organ.status === 'degraded'));
+      assert.ok(initial.organCounts.not_integrated >= 3);
 
       kernel.heart.registerOrgan({
         id: 'test_critical_organ',
