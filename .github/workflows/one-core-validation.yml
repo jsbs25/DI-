@@ -16,6 +16,7 @@ on:
       - "scripts/test-sovereign-intelligence.ts"
       - "scripts/test-sovereign-background-runtime.ts"
       - "src/components/ai/OneAiAdminConsole.tsx"
+      - "src/components/ai/sovereign/**"
       - "scripts/test-one-core-evaluation.ts"
       - ".github/workflows/one-core-validation.yml"
   push:
