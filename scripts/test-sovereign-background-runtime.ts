@@ -142,12 +142,12 @@ async function main(): Promise<void> {
         goal: 'A harmless deterministic sub-goal',
         requestKey: 'executor-identity-check',
       });
-      let capturedPrincipal: SovereignPrincipal | null = null;
+      const capturedPrincipal: SovereignPrincipal[] = [];
       let capturedSignal: AbortSignal | undefined;
       const fakeKernel = {
         eventBus: { subscribe: () => () => undefined },
         runGoal: async (input: { principal: SovereignPrincipal; signal?: AbortSignal }) => {
-          capturedPrincipal = input.principal;
+          capturedPrincipal.push(input.principal);
           capturedSignal = input.signal;
           return fakeOutcome('completed', 'completed');
         },
@@ -162,11 +162,12 @@ async function main(): Promise<void> {
         signal: controller.signal,
       };
       const task = await background.executeSovereignRuntimeTask(queued.task, ctx, { kernel: fakeKernel });
-      assert.ok(capturedPrincipal);
-      assert.equal(capturedPrincipal!.userId, principalA.userId);
-      assert.equal(capturedPrincipal!.memberNumber, '00001');
-      assert.equal(capturedPrincipal!.isBoss, false);
-      assert.equal(capturedPrincipal!.isolationNamespace, 'couple_00001_private');
+      assert.equal(capturedPrincipal.length, 1);
+      const observedPrincipal = capturedPrincipal[0]!;
+      assert.equal(observedPrincipal.userId, principalA.userId);
+      assert.equal(observedPrincipal.memberNumber, '00001');
+      assert.equal(observedPrincipal.isBoss, false);
+      assert.equal(observedPrincipal.isolationNamespace, 'couple_00001_private');
       assert.equal(capturedSignal, controller.signal);
       assert.ok(task.result && (task.result as { sovereignTaskId?: string }).sovereignTaskId);
       assert.equal(heartbeats, 0);
