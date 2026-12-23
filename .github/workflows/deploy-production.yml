@@ -48,6 +48,9 @@ jobs:
       - name: Jarvis Mac pairing and desktop relay regression
         run: npx tsx --test server/ai/jarvisSovereign.test.ts
 
+      - name: Sovereign Kernel durable evidence and recovery regression
+        run: npx tsx scripts/test-sovereign-intelligence.ts
+
       - name: Jarvis Mac daemon runtime syntax
         run: node --check jarvis-desktop/daemon.mjs
 

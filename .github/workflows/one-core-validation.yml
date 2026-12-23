@@ -7,11 +7,13 @@ on:
       - "package.json"
       - "package-lock.json"
       - "server/oneAi/**"
+      - "server/sovereignCore/**"
+      - "scripts/test-sovereign-intelligence.ts"
       - "src/components/ai/OneAiAdminConsole.tsx"
       - "scripts/test-one-core-evaluation.ts"
       - ".github/workflows/one-core-validation.yml"
   push:
-    branches: [feat/one-core-control-plane]
+    branches: [main, feat/one-core-control-plane]
 
 permissions:
   contents: read
@@ -40,6 +42,9 @@ jobs:
 
       - name: ONE CORE capability score regression
         run: npm run test:one-core
+
+      - name: Sovereign Kernel durable evidence and recovery regression
+        run: npx tsx scripts/test-sovereign-intelligence.ts
 
       - name: TypeScript check
         run: npm run lint

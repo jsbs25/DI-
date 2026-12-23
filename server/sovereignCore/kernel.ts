@@ -32,6 +32,7 @@ import { ModelIntelligenceRouter } from './modelRouter.ts';
 import { WorldModelEngine } from './worldModel.ts';
 import { AutonomousResearchEngine } from './researchEngine.ts';
 import { ComputerIntelligenceEngine } from './computerIntelligence.ts';
+import { fetchAndExtract } from '../webFetcher.ts';
 import { OneEvolutionLab, SelfEvaluationEngine } from './evaluationAndEvolution.ts';
 import {
   SOVEREIGN_CORE_VERSION,
@@ -39,6 +40,18 @@ import {
   type SovereignPrincipal,
   type SovereignTaskRecord,
 } from './types.ts';
+
+type SovereignEvidenceType = 'tool_output' | 'source_citation' | 'deterministic_check' | 'security_veto';
+
+interface SovereignStepEvidence {
+  summary: string;
+  evidenceType: SovereignEvidenceType;
+  verified: boolean;
+  artifacts: string[];
+  confidence?: number;
+}
+
+const MAX_REPLANS_PER_TASK = 2;
 
 export interface RunGoalOptions {
   principal: SovereignPrincipal;
@@ -176,7 +189,7 @@ export class OneSovereignKernel {
         planVersion: plan.version,
         workflowPredictionId: workflowSim.predictionId,
         primaryModelId: routing.primary.modelId,
-        verifierModelId: routing.independentVerifier?.modelId || null,
+        candidateVerifierModelId: routing.independentVerifier?.modelId || null,
         executedStepIds: [],
       },
     });
@@ -191,7 +204,7 @@ export class OneSovereignKernel {
         planId: plan.planId,
         stepCount: plan.steps.length,
         primaryModelId: routing.primary.modelId,
-        verifierModelId: routing.independentVerifier?.modelId || null,
+        candidateVerifierModelId: routing.independentVerifier?.modelId || null,
         worldRiskScore: workflowSim.riskScore,
         isPrediction: workflowSim.isPrediction,
       },
@@ -243,8 +256,22 @@ export class OneSovereignKernel {
       };
     }
 
+    const resumePlan = task.planJson ? (JSON.parse(task.planJson) as SovereignExecutionPlan) : null;
+    if (!resumePlan) throw new Error('Task checkpoint has no persisted execution plan; refusing an unverifiable resume.');
+    const interruptedSteps = resumePlan.steps.filter(
+      (step) => step.status === 'running' || (task.status === 'failed' && step.status === 'failed'),
+    );
+    if (task.status === 'failed' && interruptedSteps.length === 0) {
+      throw new Error('Failed task has no retryable failed step in its checkpoint.');
+    }
+    for (const step of interruptedSteps) {
+      step.status = 'pending';
+      step.error = undefined;
+    }
+    if (interruptedSteps.length > 0) resumePlan.updatedAt = Date.now();
+
     this.eventBus.startRecovery(task.taskId, input.principal.userId, `Cross-session resume in session ${input.newSessionId}`);
-    this.eventBus.transitionTask(task.taskId, 'running');
+    this.eventBus.transitionTask(task.taskId, 'running', { plan: resumePlan });
 
     return this.driveTaskExecution({
       taskId: task.taskId,
@@ -268,7 +295,7 @@ export class OneSovereignKernel {
     const checkpoint = JSON.parse(task.checkpointJson || '{}') as {
       workflowPredictionId?: string;
       primaryModelId?: string;
-      verifierModelId?: string | null;
+      candidateVerifierModelId?: string | null;
       executedStepIds?: string[];
     };
 
@@ -310,7 +337,7 @@ export class OneSovereignKernel {
           eventsCount: this.eventBus.getTaskEvents(task.taskId).length,
           routingDecision: {
             primaryModelId: checkpoint.primaryModelId || 'unknown',
-            verifierModelId: checkpoint.verifierModelId || null,
+            verifierModelId: null,
           },
         };
       }
@@ -345,27 +372,27 @@ export class OneSovereignKernel {
               throw new Error(`Simulated transient failure on ${step.stepId}`);
             }
 
-            const evidenceText = await this.executeStepAction({
+            const evidence = await this.executeStepAction({
               taskId: task.taskId,
               sessionId: input.sessionId,
               principal: input.principal,
               step,
+              plan,
               goal: task.goal,
               enableLiveWeb: input.enableLiveWeb,
             });
+            if (!evidence.summary.trim() || !evidence.verified || evidence.artifacts.length === 0) {
+              throw new Error(`Step did not produce independently checkable evidence: ${step.stepId}`);
+            }
 
             const packet = this.agentSociety.submitEvidence({
               agentId: agent.agentId,
               claimKey: step.stepId,
-              claim: evidenceText,
-              evidenceType:
-                step.assignedArchetype === 'VerificationAgent'
-                  ? 'deterministic_check'
-                  : step.requiredTools.length > 0
-                    ? 'tool_output'
-                    : 'analysis',
-              verified: true,
-              confidence: 0.92,
+              claim: evidence.summary,
+              evidenceType: evidence.evidenceType,
+              verified: evidence.verified,
+              confidence: evidence.confidence ?? 0.9,
+              artifacts: evidence.artifacts,
             });
 
             this.eventBus.emit({
@@ -374,7 +401,16 @@ export class OneSovereignKernel {
               ownerId: task.ownerId,
               type: 'EvidenceCollected',
               module: 'agentSociety',
-              payload: { packetId: packet.packetId, stepId: step.stepId, archetype: agent.archetype, verified: packet.verified },
+              payload: {
+                packetId: packet.packetId,
+                stepId: step.stepId,
+                archetype: agent.archetype,
+                evidenceType: packet.evidenceType,
+                verified: packet.verified,
+                confidence: packet.confidence,
+                artifacts: packet.artifacts,
+                summary: packet.claim.slice(0, 600),
+              },
             });
 
             if (step.assignedArchetype === 'VerificationAgent') {
@@ -387,7 +423,8 @@ export class OneSovereignKernel {
                 module: 'agentSociety',
                 payload: {
                   verifierAgentId: agent.agentId,
-                  verifierModelId: checkpoint.verifierModelId || 'deterministic',
+                  verifierModelId: null,
+                  verificationMode: 'deterministic_durable_receipt_audit',
                   conflictsResolved: conflicts.length,
                   evidenceCount: this.agentSociety.getTaskBlackboard(task.taskId).length,
                 },
@@ -395,7 +432,7 @@ export class OneSovereignKernel {
             }
 
             this.agentSociety.terminateAgent(agent.agentId, false);
-            return { step, ok: true as const, summary: evidenceText };
+            return { step, ok: true as const, summary: evidence.summary };
           } catch (err: any) {
             this.agentSociety.terminateAgent(agent.agentId, true);
             return { step, ok: false as const, error: String(err?.message || 'Step failed') };
@@ -411,16 +448,25 @@ export class OneSovereignKernel {
         } else {
           out.step.status = 'failed';
           out.step.error = out.error;
-          riskNotes.push(`Step ${out.step.stepId} failed (${out.error}); triggered dynamic replanning.`);
-          this.eventBus.emit({
-            taskId: task.taskId,
-            sessionId: input.sessionId,
-            ownerId: task.ownerId,
-            type: 'RecoveryStarted',
-            module: 'cognitivePlanner',
-            payload: { failedStepId: out.step.stepId, error: out.error },
-          });
-          plan = this.planner.replanAfterFailure(plan, out.step.stepId, out.error);
+          if (plan.replanCount < MAX_REPLANS_PER_TASK) {
+            riskNotes.push(`Step ${out.step.stepId} failed (${out.error}); bounded retry scheduled.`);
+            this.eventBus.emit({
+              taskId: task.taskId,
+              sessionId: input.sessionId,
+              ownerId: task.ownerId,
+              type: 'RecoveryStarted',
+              module: 'cognitivePlanner',
+              payload: {
+                failedStepId: out.step.stepId,
+                error: out.error,
+                replanCount: plan.replanCount + 1,
+                maxReplans: MAX_REPLANS_PER_TASK,
+              },
+            });
+            plan = this.planner.replanAfterFailure(plan, out.step.stepId, out.error);
+          } else {
+            riskNotes.push(`Step ${out.step.stepId} failed (${out.error}); recovery budget exhausted after ${MAX_REPLANS_PER_TASK} replans.`);
+          }
         }
       }
 
@@ -435,12 +481,25 @@ export class OneSovereignKernel {
       });
     }
 
-    const blackboard = this.agentSociety.getTaskBlackboard(task.taskId);
-    const verifiedSteps = blackboard.filter((p) => p.verified).length;
+    // Read proof from the durable event log, not only the in-memory agent blackboard.
+    // This keeps the acceptance gate valid after a process restart or cross-session resume.
+    const persistedEvents = this.eventBus.getTaskEvents(task.taskId);
+    const evidenceEvents = persistedEvents.filter((event) => event.type === 'EvidenceCollected');
+    const verifiedStepIds = new Set(
+      evidenceEvents
+        .filter((event) =>
+          event.payload.verified === true &&
+          Array.isArray(event.payload.artifacts) &&
+          event.payload.artifacts.length > 0,
+        )
+        .map((event) => String(event.payload.stepId || '')),
+    );
+    const completedStepIds = plan.steps.filter((step) => step.status === 'completed').map((step) => step.stepId);
+    const verifiedSteps = completedStepIds.filter((stepId) => verifiedStepIds.has(stepId)).length;
     const report = this.planner.buildStructuredReport({
       taskId: task.taskId,
       plan,
-      evidenceCount: blackboard.length,
+      evidenceCount: evidenceEvents.length,
       verifiedSteps,
       riskNotes,
       durationMs: Math.max(1, Date.now() - startedAt),
@@ -456,7 +515,7 @@ export class OneSovereignKernel {
     }
 
     // Record episodic memory of the completed task (strictly respecting owner & namespace boundary)
-    if (input.principal.userId !== 'guest') {
+    if (input.principal.userId !== 'guest' && report.status === 'completed') {
       const mem = this.memory.store({
         principal: input.principal,
         plane: 'episodic',
@@ -475,7 +534,7 @@ export class OneSovereignKernel {
       });
     }
 
-    const terminalStatus = report.status === 'failed' ? 'failed' : 'completed';
+    const terminalStatus = report.status === 'completed' ? 'completed' : 'failed';
     task = this.eventBus.transitionTask(task.taskId, terminalStatus, {
       plan,
       report,
@@ -509,22 +568,46 @@ export class OneSovereignKernel {
     sessionId: string;
     principal: SovereignPrincipal;
     step: SovereignPlanStep;
+    plan: SovereignExecutionPlan;
     goal: string;
     enableLiveWeb?: boolean;
-  }): Promise<string> {
-    if (input.step.assignedArchetype === 'ResearchAgent') {
+  }): Promise<SovereignStepEvidence> {
+    if (input.step.assignedArchetype === 'ResearchAgent' || input.step.assignedArchetype === 'AnalystAgent') {
       const res = await this.research.runResearchCycle({
         taskId: input.taskId,
         ownerId: input.principal.userId,
         question: input.goal,
         enableLiveWeb: input.enableLiveWeb ?? false,
       });
-      return `Research cycle ${res.researchId} (${res.status}): ${res.sources.length} sources, ${res.experiments.length} experiments.`;
+      const sourceUrls = res.sources.slice(0, 3).map((source) => source.url);
+      const pages = await Promise.allSettled(sourceUrls.map((url) => fetchAndExtract(url)));
+      const verifiedPages = pages
+        .filter((result): result is PromiseFulfilledResult<Awaited<ReturnType<typeof fetchAndExtract>>> =>
+          result.status === 'fulfilled' && String(result.value.content || '').trim().length >= 80,
+        )
+        .map((result) => result.value);
+      if (verifiedPages.length === 0) {
+        throw new Error(
+          res.sources.length === 0
+            ? 'Live research returned no traceable sources; the research step is unverified.'
+            : 'Search results were found, but none could be fetched and independently inspected.',
+        );
+      }
+      const artifacts = verifiedPages.map((page) => page.url);
+      const summaries = verifiedPages.map((page) => `${page.title} (${page.wordCount ?? page.content.length} words)`);
+      return {
+        summary: `Inspected ${verifiedPages.length} live source page(s): ${summaries.join('; ')}.`,
+        evidenceType: 'source_citation',
+        verified: true,
+        artifacts,
+        confidence: 0.95,
+      };
     }
 
     if (input.step.assignedArchetype === 'DataAgent') {
       const mathMatch = input.goal.match(/[\d.(][\d\s+\-*/%^().]+[\d)]/);
-      const expr = mathMatch ? mathMatch[0] : '(100 + 25) * 2';
+      const expr = mathMatch?.[0]?.trim();
+      if (!expr) throw new Error('No explicit numeric expression was found; refusing to substitute a made-up calculation.');
       const out = await this.computer.execute({
         taskId: input.taskId,
         sessionId: input.sessionId,
@@ -533,11 +616,19 @@ export class OneSovereignKernel {
         target: expr,
         args: { expression: expr },
       });
-      if (!out.ok) throw new Error(out.error || 'Math computation failed');
-      return `Deterministic computation: ${expr} = ${String(out.output?.formatted)}`;
+      if (!out.ok || typeof out.output?.formatted !== 'string') {
+        throw new Error(out.error || 'Deterministic calculation returned no usable receipt.');
+      }
+      return {
+        summary: `Deterministic computation receipt: ${expr} = ${String(out.output.formatted)}.`,
+        evidenceType: 'tool_output',
+        verified: true,
+        artifacts: [`computer:calculate_precision:${out.predictionId}`],
+        confidence: 1,
+      };
     }
 
-    if (input.step.assignedArchetype === 'ArchitectAgent' || input.step.assignedArchetype === 'DeveloperAgent') {
+    if (input.step.assignedArchetype === 'ArchitectAgent') {
       const out = await this.computer.execute({
         taskId: input.taskId,
         sessionId: input.sessionId,
@@ -545,9 +636,45 @@ export class OneSovereignKernel {
         action: 'repo_analyze',
         target: 'server/sovereignCore',
       });
-      if (!out.ok) throw new Error(out.error || 'Repo analysis failed');
-      const count = Array.isArray(out.output?.entries) ? out.output.entries.length : 0;
-      return `Inspected server/sovereignCore (${count} entries) and verified modular non-destructive boundaries.`;
+      if (!out.ok || !Array.isArray(out.output?.entries)) {
+        throw new Error(out.error || 'Read-only repository inventory returned no entries.');
+      }
+      const entries = out.output.entries as Array<{ name?: string; kind?: string }>;
+      const names = entries.slice(0, 20).map((entry) => String(entry.name || '')).filter(Boolean);
+      if (names.length === 0) throw new Error('Read-only repository inventory was empty.');
+      return {
+        summary: `Read-only architecture inventory captured for server/sovereignCore: ${names.join(', ')}. This is an inventory receipt, not a completed code design or implementation.`,
+        evidenceType: 'tool_output',
+        verified: true,
+        artifacts: names.map((name) => `repo-entry:server/sovereignCore/${name}`),
+        confidence: 0.9,
+      };
+    }
+
+    if (input.step.assignedArchetype === 'DeveloperAgent') {
+      throw new Error(
+        'Capability gap: the Sovereign Kernel does not yet have a governed code-write executor connected. Repository inspection is not code implementation.',
+      );
+    }
+
+    if (input.step.assignedArchetype === 'ExecutionAgent') {
+      const match = input.goal.match(/https?:\/\/[^\s<>"')\]]+/i);
+      if (!match) {
+        throw new Error(
+          'Capability gap: this Sovereign executor can inspect an explicitly supplied public URL, but it is not connected to the live Mac/Chrome control bridge for arbitrary computer actions.',
+        );
+      }
+      const page = await fetchAndExtract(match[0]);
+      if (String(page.content || '').trim().length < 80) {
+        throw new Error(`The target page was reachable but yielded insufficient extractable content: ${page.url}`);
+      }
+      return {
+        summary: `Fetched and inspected ${page.title} from ${page.url} (${page.wordCount ?? page.content.length} words).`,
+        evidenceType: 'source_citation',
+        verified: true,
+        artifacts: [page.url],
+        confidence: 0.95,
+      };
     }
 
     if (input.step.assignedArchetype === 'SecurityAgent') {
@@ -560,23 +687,52 @@ export class OneSovereignKernel {
         taskId: input.taskId,
       });
       if (!decision.allowed) throw new Error(decision.reason);
-      return `Security audit passed under isolation namespace ${input.principal.isolationNamespace}; zero policy violations.`;
+      return {
+        summary: 'The Sentinel governance preflight allowed this read-only scoped operation. This receipt does not claim a full repository static-analysis or penetration audit.',
+        evidenceType: 'tool_output',
+        verified: true,
+        artifacts: [`governance:read-only-preflight:${input.taskId}`],
+        confidence: 1,
+      };
     }
 
     if (input.step.assignedArchetype === 'VerificationAgent') {
-      const board = this.agentSociety.getTaskBlackboard(input.taskId);
-      const verifiedCount = board.filter((b) => b.verified).length;
-      return `Independent verification confirmed ${verifiedCount}/${board.length} evidence packets satisfy goal acceptance criteria.`;
+      const completedPrerequisites = input.plan.steps.filter(
+        (step) => step.stepId !== input.step.stepId && step.status === 'completed',
+      );
+      const durableEvidence = this.eventBus
+        .getTaskEvents(input.taskId)
+        .filter((event) => event.type === 'EvidenceCollected');
+      const evidenceByStep = new Map<string, Record<string, unknown>>();
+      for (const event of durableEvidence) {
+        const stepId = String(event.payload.stepId || '');
+        if (stepId) evidenceByStep.set(stepId, event.payload);
+      }
+      const missing = completedPrerequisites.filter((step) => {
+        const receipt = evidenceByStep.get(step.stepId);
+        return !receipt ||
+          receipt.verified !== true ||
+          !Array.isArray(receipt.artifacts) ||
+          receipt.artifacts.length === 0;
+      });
+      if (completedPrerequisites.length === 0 || missing.length > 0) {
+        throw new Error(
+          missing.length > 0
+            ? `Independent receipt audit failed; missing durable evidence for: ${missing.map((step) => step.stepId).join(', ')}.`
+            : 'Independent receipt audit found no completed prerequisite actions to verify.',
+        );
+      }
+      const artifacts = completedPrerequisites.map((step) => `verified-step:${step.stepId}`);
+      return {
+        summary: `Deterministic independent receipt audit passed: ${completedPrerequisites.length} completed prerequisite step(s) each have a persisted verified evidence event and at least one artifact. This verifier checks execution receipts; it does not claim a separate model-judge run.`,
+        evidenceType: 'deterministic_check',
+        verified: true,
+        artifacts,
+        confidence: 1,
+      };
     }
 
-    const mcpOut = await this.computer.execute({
-      taskId: input.taskId,
-      sessionId: input.sessionId,
-      principal: input.principal,
-      action: 'mcp_catalog',
-      target: 'catalog',
-    });
-    return `Completed step "${input.step.title}" (MCP tool catalog verified: ${String(mcpOut.output?.totalMcpTools ?? 0)} tools).`;
+    throw new Error(`No governed executor is registered for agent archetype ${input.step.assignedArchetype}.`);
   }
 }
 
