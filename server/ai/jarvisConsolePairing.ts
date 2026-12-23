@@ -177,12 +177,25 @@ PLIST_PATH="$HOME/Library/LaunchAgents/com.earthone.jarvis.desktop.plist"
 mkdir -p "$INSTALL_DIR" "$HOME/Library/LaunchAgents"
 chmod 700 "$INSTALL_DIR"
 
-echo "▸ [1/4] 写入您的专属加密配对密钥（仅本机可读 chmod 600）..."
+echo "▸ [1/4] 下载并验证网站当前版本的 J.A.R.V.I.S. 原生控机引擎..."
+DAEMON_TMP="$INSTALL_DIR/daemon.mjs.download.$"
+trap 'rm -f "$DAEMON_TMP"' EXIT
+curl --fail --show-error --silent --location --retry 2 --retry-delay 1 \
+  "${safeOrigin}/api/jarvis-desktop/daemon.mjs" --output "$DAEMON_TMP"
+if [[ ! -s "$DAEMON_TMP" ]]; then
+  echo "❌ 下载的 Mac 引擎文件为空，旧版本已保留。"
+  exit 1
+fi
+"$NODE_BIN" --check "$DAEMON_TMP"
+if ! grep -q "version: '5.1.0'" "$DAEMON_TMP"; then
+  echo "❌ 下载到的引擎版本不是预期的 v5.1.0；为保护现有安装，未替换旧版本。"
+  exit 1
+fi
+mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"
+
+echo "▸ [2/4] 写入您的专属加密配对密钥（仅本机可读 chmod 600）..."
 printf '%s' "${safeToken}" > "$INSTALL_DIR/bridge-token.txt"
 chmod 600 "$INSTALL_DIR/bridge-token.txt"
-
-echo "▸ [2/4] 下载最新 J.A.R.V.I.S. v5.1 原生控机引擎（直连 Open Computer Use 鼠标引擎）..."
-curl -fsSL "${safeOrigin}/api/jarvis-desktop/daemon.mjs" -o "$INSTALL_DIR/daemon.mjs"
 
 OCU_BIN="$(command -v ocu || command -v open-computer-use || true)"
 OCU_ENV_XML=""
