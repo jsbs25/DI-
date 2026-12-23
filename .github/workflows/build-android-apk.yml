@@ -140,24 +140,20 @@ jobs:
 
           root = Path("/tmp/earth-one-apk/android")
           activity = root / "app/src/main/java/com/earthone/app/MainActivity.java"
-          source = activity.read_text()
-          if "OneDeviceAgentPlugin" not in source:
-              source = source.replace(
-                  "import com.getcapacitor.BridgeActivity;",
-                  "import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;\nimport com.earthone.app.deviceagent.OneDeviceAgentPlugin;"
-              )
-              pattern = r"public\s+class\s+MainActivity\s+extends\s+BridgeActivity\s*\{\s*\}"
-              replacement = """public class MainActivity extends BridgeActivity {
+          activity.write_text("""package com.earthone.app;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+          import com.earthone.app.deviceagent.OneDeviceAgentPlugin;
+
+          public class MainActivity extends BridgeActivity {
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   registerPlugin(OneDeviceAgentPlugin.class);
                   super.onCreate(savedInstanceState);
               }
-          }"""
-              source, replaced = re.subn(pattern, replacement, source, count=1)
-              if replaced != 1:
-                  raise SystemExit("Could not safely register OneDeviceAgentPlugin in generated MainActivity")
-          activity.write_text(source)
+          }
+          """)
 
           gradle = root / "app/build.gradle"
           gradle_text = gradle.read_text()
