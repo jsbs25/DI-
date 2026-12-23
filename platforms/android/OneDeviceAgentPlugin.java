@@ -14,9 +14,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class OneDeviceAgentPlugin extends Plugin {
     @PluginMethod
     public void pair(PluginCall call) {
-        String challenge = call.getString("challenge", "");
-        String origin = call.getString("serverOrigin", "https://www.xn--dqry4os3s3gb.com");
-        String deviceName = call.getString("deviceName", android.os.Build.MODEL);
+        String challenge = call.getString("challenge");
+        String origin = call.getString("serverOrigin");
+        String deviceName = call.getString("deviceName");
+        if (origin == null || origin.trim().isEmpty()) origin = "https://www.xn--dqry4os3s3gb.com";
+        if (deviceName == null || deviceName.trim().isEmpty()) deviceName = Build.MODEL;
 
         if (challenge == null || challenge.trim().isEmpty() || challenge.length() > 256) {
             call.reject("需要有效的一次性配对码。");
@@ -84,7 +86,10 @@ public class OneDeviceAgentPlugin extends Plugin {
             call.resolve(result);
         } catch (Exception error) {
             context.stopService(new Intent(context, OneDeviceAgentService.class));
-            call.resolve(new JSObject().put("ok", true).put("status", "stopped"));
+            JSObject result = new JSObject();
+            result.put("ok", true);
+            result.put("status", "stopped");
+            call.resolve(result);
         }
     }
 }

@@ -51,12 +51,18 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          cmdline-tools-version: 20.0
-          packages: |
-            platform-tools
-            platforms;android-36
-            build-tools;36.0.0
+          cmdline-tools-version: 14742923
+          packages: platform-tools
           accept-android-sdk-licenses: true
+
+      - name: Install Android compile and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          test -x "$ANDROID_SDK_ROOT/platform-tools/adb"
+          test -d "$ANDROID_SDK_ROOT/platforms/android-36"
+          test -d "$ANDROID_SDK_ROOT/build-tools/36.0.0"
 
       - name: Prepare Capacitor Android wrapper
         shell: bash
@@ -138,18 +144,19 @@ jobs:
           if "OneDeviceAgentPlugin" not in source:
               source = source.replace(
                   "import com.getcapacitor.BridgeActivity;",
-                  "import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;\nimport com.earthone.app.deviceagent.OneDeviceAgentPlugin;"
+                  "import android.os.Bundle;\\nimport com.getcapacitor.BridgeActivity;\\nimport com.earthone.app.deviceagent.OneDeviceAgentPlugin;"
               )
-              source = source.replace(
-                  "public class MainActivity extends BridgeActivity {}",
-                  """public class MainActivity extends BridgeActivity {
+              pattern = r"public\\s+class\\s+MainActivity\\s+extends\\s+BridgeActivity\\s*\\{\\s*\\}"
+              replacement = """public class MainActivity extends BridgeActivity {
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   registerPlugin(OneDeviceAgentPlugin.class);
                   super.onCreate(savedInstanceState);
               }
           }"""
-              )
+              source, replaced = re.subn(pattern, replacement, source, count=1)
+              if replaced != 1:
+                  raise SystemExit("Could not safely register OneDeviceAgentPlugin in generated MainActivity")
           activity.write_text(source)
 
           gradle = root / "app/build.gradle"

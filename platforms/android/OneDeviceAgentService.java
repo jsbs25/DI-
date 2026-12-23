@@ -215,7 +215,13 @@ public final class OneDeviceAgentService extends Service {
                         stopped = true;
                         handler.removeCallbacks(heartbeat);
                         handler.removeCallbacks(reconnect);
-                        setStatus("needs_repair", false);
+                        if (code == 4006 || code == 4007 || code == 4008) {
+                            prefs().edit().putString("credential_enc", "").apply();
+                            credential = "";
+                            deviceId = "and_" + UUID.randomUUID().toString().replace("-", "");
+                            prefs().edit().putString("device_id", deviceId).apply();
+                        }
+                        setStatus(code == 4004 ? "pairing_expired" : "needs_repair", false);
                         stopForeground(true);
                         stopSelf();
                         return;
@@ -254,8 +260,14 @@ public final class OneDeviceAgentService extends Service {
                 stopAgent();
                 return;
             }
+            String encryptedCredential = encrypt(newCredential);
+            if (encryptedCredential.isEmpty()) {
+                setStatus("secure_storage_failed", false);
+                stopAgent();
+                return;
+            }
             credential = newCredential;
-            prefs().edit().putString("credential_enc", encrypt(credential)).apply();
+            prefs().edit().putString("credential_enc", encryptedCredential).apply();
             pairedThisRun = true;
             challenge = "";
             webSocket.send(buildHello().toString());
@@ -341,7 +353,8 @@ public final class OneDeviceAgentService extends Service {
         }
 
         String fingerprint = sha256(taskId + "|" + capabilityId + "|" + args.toString());
-        JSONObject cached = readReceipts().optJSONObject(idempotencyKey);
+        String receiptStoreKey = deviceId + ":" + idempotencyKey;
+        JSONObject cached = readReceipts().optJSONObject(receiptStoreKey);
         if (cached != null) {
             String priorFingerprint = cached.optString("fingerprint");
             if (!fingerprint.equals(priorFingerprint)) {
@@ -362,11 +375,11 @@ public final class OneDeviceAgentService extends Service {
             evidence.put("observedAt", isoNow());
             evidence.put("summary", "Android 系统接口返回操作回执；最终状态尚未独立验证。");
             receipt.put("evidence", new JSONArray().put(evidence));
-            cacheReceipt(idempotencyKey, fingerprint, receipt);
+            cacheReceipt(receiptStoreKey, fingerprint, receipt);
             webSocketSend(webSocket, receipt);
         } catch (Exception error) {
             JSONObject receipt = receipt(command, "failed", "Android 本机操作未能完成。", false);
-            cacheReceipt(idempotencyKey, fingerprint, receipt);
+            cacheReceipt(receiptStoreKey, fingerprint, receipt);
             sendReceipt(webSocket, receipt);
         }
     }
