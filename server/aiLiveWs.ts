@@ -85,7 +85,11 @@ import {
 import { runJarvisSuperBrain } from './ai/jarvisSuperBrain.ts';
 import { deriveUserBridgeToken, execDesktopRelayAction } from './ai/jarvisDesktopRelay.ts';
 import { authorizeJarvisAction } from './ai/jarvisSecurity.ts';
-import { parseYoutubeProgressiveIntent, type YoutubeProgressiveStep } from './ai/jarvisIncrementalVoice.ts';
+import {
+  parseYoutubeProgressiveIntent,
+  stripNegatedYoutubeInstructions,
+  type YoutubeProgressiveStep,
+} from './ai/jarvisIncrementalVoice.ts';
 
 export interface AiLiveUserIdentity {
   id: string;
@@ -1433,7 +1437,7 @@ export function attachAiLiveWs(
               clearJarvisBrainTimer();
               return;
             }
-            const cleanUtterance = String(utterance || '').trim();
+            const cleanUtterance = stripNegatedYoutubeInstructions(String(utterance || '')).trim();
             if (cleanUtterance.length < 2) return;
             // Skip if frontend already executed locally via [系统提示：前端已在50毫秒内完成...]
             if (/^\[(?:系统提示：前端已|System note: UI already executed)/i.test(cleanUtterance)) return;
