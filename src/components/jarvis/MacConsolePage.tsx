@@ -664,13 +664,13 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
                 </button>
                 <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--ink-stone)]">
                   <Loader2 className="h-3 w-3 animate-spin" />
-                  <span>{isEn ? 'Waiting for Mac handshake…' : '正在自动监听 Mac 接入（执行完 2 秒自动亮绿灯）'}</span>
+                  <span>{isEn ? 'Waiting for Mac handshake…' : '正在等待 Mac 完成服务器加密握手（收到真实回执后亮绿灯）'}</span>
                 </span>
               </div>
 
               <p className="text-[11.5px] leading-relaxed text-[var(--ink-archive)]">
                 {isEn
-                  ? 'macOS protects your computer so no webpage can open Terminal silently without your click. Double-click the downloaded .command file (or paste in Terminal once) — it installs the local v4.0 LaunchAgent and stays permanently paired.'
+                  ? 'macOS protects your computer so no webpage can open Terminal silently without your click. Double-click the downloaded .command file (or paste in Terminal once) — it installs the local v5.1.0 LaunchAgent and stays permanently paired.'
                   : '说明：受 macOS 系统安全保护，任何网页都无法未经点击静默拉起终端。您只需双击刚下载的「连接我的Mac.command」或在终端粘贴回车一次，后台即自动写入加密密钥并配置开机自启，以后打开网站秒连，无需再次操作。'}
               </p>
             </div>
@@ -741,7 +741,7 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
             <p className="text-[13.5px] text-[var(--ink-stone)]">
               {status.connected
                 ? isEn
-                  ? 'Your Mac v4.0 engine is standing by. Type any command above to execute immediately.'
+                  ? 'Your Mac v5.1.0 engine is standing by. Type any command above to execute immediately.'
                   : '您的 Mac 原生引擎已就绪。在上方输入一句话，即刻全自动操作整台电脑。'
                 : isEn
                   ? 'Click "Connect My Mac" above to generate a 10-minute encrypted pairing command.'
