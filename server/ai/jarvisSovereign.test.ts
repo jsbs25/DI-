@@ -116,7 +116,8 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(script.includes('node --check "$DAEMON_TMP"'));
     assert.ok(script.includes("version: '5.1.0'"));
     assert.ok(script.includes('mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"'));
-    assert.ok(script.indexOf('node --check "$DAEMON_TMP"') < script.indexOf('bridge-token.txt'));
+    const tokenWrite = 'printf \'%s\' "' + 'b'.repeat(40) + '"';
+    assert.ok(script.indexOf('node --check "$DAEMON_TMP"') < script.indexOf(tokenWrite));
   });
 });
 
