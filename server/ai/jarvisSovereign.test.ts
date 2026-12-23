@@ -106,6 +106,18 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(script.includes('本机后台已启动，但服务器尚未收到这台 Mac 的配对握手'));
     assert.ok(!script.includes('rm -rf "$HOME/.one-jarvis"'));
   });
+
+  it('validates the downloaded Mac daemon before atomically replacing the installed engine', () => {
+    const script = buildMacBootstrapScript({
+      origin: 'https://www.xn--dqry4os3s3gb.com',
+      bridgeToken: 'b'.repeat(40),
+    });
+    assert.ok(script.includes('mktemp "$INSTALL_DIR/daemon.mjs.download.XXXXXX"'));
+    assert.ok(script.includes('node --check "$DAEMON_TMP"'));
+    assert.ok(script.includes("version: '5.1.0'"));
+    assert.ok(script.includes('mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"'));
+    assert.ok(script.indexOf('node --check "$DAEMON_TMP"') < script.indexOf('bridge-token.txt'));
+  });
 });
 
 describe('Jarvis authenticated desktop relay: protocol round-trip', () => {
