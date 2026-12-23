@@ -87,6 +87,35 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
     return { toolName: 'desktop_control', args: { action: 'observe_computer' } };
   }
 
+  // 000a. Inquiry / investigation guard (2026-12-23 real-device bug):
+  // "查一下仓库，查找为什么我给你下指令去打开微信给我老婆发消息，你做不到"
+  // must NEVER be parsed as send_wechat_message just because it contains
+  // "给我老婆发消息". Questions about why/how, repo/GitHub/code audits and
+  // capability complaints go to autonomous planning (plan -> act -> verify).
+  if (
+    /(?:为什么|为何|什么原因|原因是什么|怎么回事|做不到|发不了|不能发|听不懂|查(?:一下|清楚|找)?.{0,12}(?:仓库|github|代码|原因)|(?:仓库|github|代码).{0,12}(?:查|看|审查|检查)|审查|排查)/i.test(
+      cmd,
+    )
+  ) {
+    return { toolName: 'autonomous_desktop_task', args: { goal: cmd } };
+  }
+
+  // 000b. WeChat watch mode: "全程操作我的电脑，等来消息了你自己看自己处理/回"
+  // Covers ALL contacts, not only the wife. Stop phrases first.
+  if (/(?:停止|关掉|关闭|别|不要).{0,8}(?:守|盯|监听|自动回|自动处理).{0,8}(?:微信|消息)|(?:停止|关掉)微信(?:守|监听)/i.test(cmd)) {
+    return { toolName: 'desktop_control', args: { action: 'stop_wechat_watch' } };
+  }
+  if (
+    /(?:全程操作|守着|盯着|监听|看着).{0,16}(?:微信|电脑|消息)|(?:等|只要).{0,10}(?:来消息|有人发消息|收到消息).{0,16}(?:自己|自动).{0,10}(?:看|回|处理|回复)|来消息.{0,10}(?:自己|自动).{0,10}(?:看|回|处理)/i.test(
+      cmd,
+    )
+  ) {
+    return {
+      toolName: 'desktop_control',
+      args: { action: 'watch_wechat_messages', autoReply: true },
+    };
+  }
+
   // 000. WeChat Direct Message on Mac
   // Handles:
   //  - "打开微信给我老婆发微信" -> contact="老婆", message="", autoSend=false
@@ -98,6 +127,10 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
     ) ||
     cmd.match(
       /(?:发(?:一?[条个])?(?:微信|消息)|微信(?:消息|通知))(?:给|发给)(?:我的|我)?([^\s，,。！？:：]{1,14}?)(?:说|内容是|[:：])(.*)$/i,
+    ) ||
+    // "去我的微信给我老婆发一个我爱你" / "给老婆发我爱你" (no 消息 noun)
+    cmd.match(
+      /(?:微信|wechat)(?:里面|里|上)?(?:给|向)(?:我的|我)?([^\s，,。！？:：]{1,10}?)(?:发(?:一个|一条|个|条)?|说)(.+)$/i,
     );
   if (wechatMsgMatch && /(?:微信|wechat|给.*发(?:一?[条个])?(?:微信|消息|信息))/i.test(cmd)) {
     const rawContact = (wechatMsgMatch[1] || '').trim().replace(/^(?:我的|我)(?=[\u4e00-\u9fff]{1,6})/, '');

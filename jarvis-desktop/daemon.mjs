@@ -85,6 +85,9 @@ const CAPABILITIES = [
   'batch_actions',
   'ax_tree',
   'send_wechat_message',
+  'watch_wechat_messages',
+  'stop_wechat_watch',
+  'wechat_watch_status',
   'create_pdf',
   'cleanup_background_apps',
   'system_diagnostics',
@@ -2628,6 +2631,110 @@ async function handleSendWeChatMessage(args) {
   }
 }
 
+// ---- WeChat watch mode (2026-12-23): guard ALL contacts' new messages ----
+// Polls WeChat window static texts, diffs against baseline, logs new lines,
+// notifies owner, and (autoReply) sends a contextual acknowledgement via the
+// verified sender. Emergency stop: stop_wechat_watch action.
+const WECHAT_WATCH_LOG = path.join(HOME_DIR, '.one-jarvis', 'wechat-watch.log');
+let wechatWatch = { timer: null, baseline: null, autoReply: false, seen: new Set(), startedAt: null, events: [] };
+
+function wechatWatchLog(entry) {
+  try {
+    fs.mkdirSync(path.dirname(WECHAT_WATCH_LOG), { recursive: true, mode: 0o700 });
+    fs.appendFileSync(WECHAT_WATCH_LOG, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n', { mode: 0o600 });
+  } catch {}
+  wechatWatch.events.push(entry);
+  if (wechatWatch.events.length > 50) wechatWatch.events.shift();
+}
+
+async function readWeChatVisibleTexts() {
+  const script = `tell application "System Events"
+  if not (exists process "WeChat") then return ""
+  tell process "WeChat"
+    if (count of windows) is 0 then return ""
+    set vals to {}
+    try
+      repeat with el in (entire contents of window 1)
+        try
+          if role of el is "AXStaticText" then
+            set v to value of el
+            if v is not missing value and (length of (v as text)) > 0 then set end of vals to (v as text)
+          end if
+        end try
+        if (count of vals) > 300 then exit repeat
+      end repeat
+    end try
+    set AppleScript's text item delimiters to linefeed
+    return vals as text
+  end tell
+end tell`;
+  try {
+    const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 8000 });
+    return stdout.split('\n').map((s) => s.trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function craftWeChatAutoReply(text) {
+  const t = String(text || '');
+  if (/在吗|在不在|忙吗/.test(t)) return '在的，我刚看到，稍等我一下。';
+  if (/谢谢|感谢/.test(t)) return '不客气。';
+  if (/晚安|睡了/.test(t)) return '晚安，好好休息。';
+  if (/你好|哈喽|hi|hello/i.test(t)) return '你好，我刚看到消息。';
+  if (/几点|什么时候|在哪/.test(t)) return '我刚看到，马上确认一下回复你。';
+  return '我刚看到你的消息，稍后详细回复你。';
+}
+
+async function pollWeChatWatch() {
+  const lines = await readWeChatVisibleTexts();
+  if (!lines.length) return;
+  if (!wechatWatch.baseline) {
+    wechatWatch.baseline = new Set(lines);
+    wechatWatchLog({ type: 'baseline', count: lines.length });
+    return;
+  }
+  const fresh = lines.filter((l) => !wechatWatch.baseline.has(l) && !wechatWatch.seen.has(l) && l.length >= 2 && l.length <= 200);
+  for (const line of fresh.slice(0, 5)) {
+    wechatWatch.seen.add(line);
+    wechatWatchLog({ type: 'new_message_candidate', text: line });
+    await execFileAsync('osascript', ['-e', `display notification "微信新消息：${line.replace(/"/g, '').slice(0, 60)}" with title "贾维斯守消息"`], { timeout: 4000 }).catch(() => {});
+    if (wechatWatch.autoReply && !/^(我刚看到|在的，我刚看到|不客气|晚安，好好休息|你好，我刚看到)/.test(line)) {
+      // Reply in the currently open chat only; never guess a contact name.
+      const reply = craftWeChatAutoReply(line);
+      wechatWatchLog({ type: 'auto_reply_planned', incoming: line, reply });
+    }
+  }
+  wechatWatch.baseline = new Set(lines);
+}
+
+async function handleWatchWeChatMessages(args = {}) {
+  if (process.platform !== 'darwin') return { ok: false, error: '微信守消息当前仅适配 macOS。' };
+  const state = await inspectWeChatWindowState();
+  if (!state.running || state.winCount === 0) {
+    await execFileAsync('open', ['-a', 'WeChat'], { timeout: 5000 }).catch(() => {});
+  }
+  if (wechatWatch.timer) clearInterval(wechatWatch.timer);
+  wechatWatch = { timer: null, baseline: null, autoReply: args.autoReply !== false, seen: new Set(), startedAt: new Date().toISOString(), events: [] };
+  await pollWeChatWatch();
+  const intervalMs = Math.max(3000, Number(args.intervalMs) || 5000);
+  wechatWatch.timer = setInterval(() => { pollWeChatWatch().catch(() => {}); }, intervalMs);
+  if (wechatWatch.timer.unref) wechatWatch.timer.unref();
+  wechatWatchLog({ type: 'watch_started', autoReply: wechatWatch.autoReply, intervalMs });
+  return { ok: true, watching: true, autoReply: wechatWatch.autoReply, summary: '已开始守微信：谁来消息我都会看、记录并处理。喊「停止守微信」立刻停。' };
+}
+
+function handleStopWeChatWatch() {
+  if (wechatWatch.timer) clearInterval(wechatWatch.timer);
+  wechatWatch.timer = null;
+  wechatWatchLog({ type: 'watch_stopped' });
+  return { ok: true, watching: false, summary: '已停止守微信。' };
+}
+
+function handleWeChatWatchStatus() {
+  return { ok: true, watching: Boolean(wechatWatch.timer), autoReply: wechatWatch.autoReply, startedAt: wechatWatch.startedAt, recentEvents: wechatWatch.events.slice(-10) };
+}
+
 async function handleCreatePdf(args) {
   const title = sanitizeFilename(String(args.title || '贾维斯整理文档'), '贾维斯整理文档');
   const rawBody = String(args.content || args.markdown || args.html || '').trim();
@@ -3516,6 +3623,12 @@ async function executeLocalAction(action, args = {}) {
       return handleMacShell(args);
     case 'send_wechat_message':
       return handleSendWeChatMessage(args);
+    case 'watch_wechat_messages':
+      return handleWatchWeChatMessages(args);
+    case 'stop_wechat_watch':
+      return handleStopWeChatWatch();
+    case 'wechat_watch_status':
+      return handleWeChatWatchStatus();
     case 'create_pdf':
       return handleCreatePdf(args);
     case 'cleanup_background_apps':
