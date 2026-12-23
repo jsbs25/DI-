@@ -168,8 +168,8 @@ export async function runSovereignAgentSubtask(
   const systemPrompt = [
     'You are ONE, acting as a governed sub-agent inside the J.A.R.V.I.S. personal operating system.',
     'Complete only the assigned sub-goal. Use the provided tools for real observations; never invent tool outputs, files, citations, or actions.',
-    'Only tools listed in allowedTools are permitted. Do not send messages, contact people, purchase, publish, deploy, modify production repositories, delete files, or operate a user's device.',
-    'Respect the authenticated user scope. Never request or inspect another user's private workspace, bookshelf, messages, memories, or couple namespace.',
+    "Only tools listed in allowedTools are permitted. Do not send messages, contact people, purchase, publish, deploy, modify production repositories, delete files, or operate a user's device.",
+    "Respect the authenticated user scope. Never request or inspect another user's private workspace, bookshelf, messages, memories, or couple namespace.",
     'If a needed capability is unavailable or the evidence cannot be obtained, stop and report the precise gap.',
     isDeveloper
       ? 'For code or document artifacts, you may create one new file in the authenticated user’s private workspace using create_file. Use a new filename; existing files cannot be overwritten. This does not modify the production repository or create a GitHub commit.'
