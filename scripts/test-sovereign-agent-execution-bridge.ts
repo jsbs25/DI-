@@ -184,7 +184,6 @@ async function main(): Promise<void> {
           assert.equal(ctx.exclusiveFileCreate, true);
           return { ok: true };
         },
-        fileExists: () => false,
       });
       assert.ok(captured);
       assert.equal(captured.length, 1);
@@ -218,15 +217,14 @@ async function main(): Promise<void> {
       assert.equal(executionCount, 1);
     });
 
-    await check('Private workspace file handler rejects overwrite attempts', async () => {
+    await check('Private workspace file handler delegates only through atomic exclusive-create mode', async () => {
       let executionCount = 0;
       const handler = createNoOverwriteWorkspaceFileHandler(
         async (_args, ctx) => {
           executionCount += 1;
           assert.equal(ctx.exclusiveFileCreate, true);
-          return { ok: true };
+          return { ok: false, error: 'same filename exists with different content' };
         },
-        () => true,
       );
       const ctx = {
         authUserId: principal.userId,
@@ -234,7 +232,7 @@ async function main(): Promise<void> {
       } as unknown as VoiceToolContext;
       const result = await handler({ name: 'existing.md', content: 'replacement' }, ctx);
       assert.equal(result.ok, false);
-      assert.equal(executionCount, 0);
+      assert.equal(executionCount, 1, 'atomic writer must make the final exists-vs-identical decision');
     });
 
     await check('Private workspace file handler rejects path traversal and hidden environment files', async () => {
@@ -244,7 +242,6 @@ async function main(): Promise<void> {
           executionCount += 1;
           return { ok: true };
         },
-        () => false,
       );
       const ctx = {
         authUserId: principal.userId,

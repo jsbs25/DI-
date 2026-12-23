@@ -561,11 +561,24 @@ const handlers: Record<string, VoiceToolHandler> = {
       }
       const contentStr = String(args.content || '').slice(0, 1024 * 1024);
       fsMod.mkdirSync(dir, { recursive: true });
-      fsMod.writeFileSync(
-        target.resolvedPath,
-        contentStr,
-        ctx.exclusiveFileCreate ? { encoding: 'utf8', flag: 'wx' } : 'utf8',
-      );
+      let reusedExisting = false;
+      try {
+        fsMod.writeFileSync(
+          target.resolvedPath,
+          contentStr,
+          ctx.exclusiveFileCreate ? { encoding: 'utf8', flag: 'wx' } : 'utf8',
+        );
+      } catch (writeError) {
+        const code = String((writeError as NodeJS.ErrnoException)?.code || '');
+        if (!ctx.exclusiveFileCreate || code !== 'EEXIST') throw writeError;
+        const existingContent = fsMod.readFileSync(target.resolvedPath, 'utf8');
+        if (existingContent !== contentStr) {
+          return { ok: false, error: '同名文件已存在且内容不同，Sovereign 桥拒绝覆盖。' };
+        }
+        // A previous worker may have created the exact same deterministic artifact
+        // before crashing. Reuse it and re-emit a receipt instead of failing or rewriting.
+        reusedExisting = true;
+      }
       const qs = !ctx.authUserId && ctx.urlProfileKey ? `?profileKey=${encodeURIComponent(ctx.urlProfileKey)}` : '';
       const downloadUrl = `/api/ai/files/${encodeURIComponent(target.safeName)}${qs}`;
       ctx.sendToClient({
@@ -575,7 +588,7 @@ const handlers: Record<string, VoiceToolHandler> = {
         fileName: target.safeName,
         downloadUrl,
       });
-      return { ok: true, fileName: target.safeName, downloadUrl };
+      return { ok: true, fileName: target.safeName, downloadUrl, ...(reusedExisting ? { reusedExisting: true } : {}) };
     } catch {
       return { ok: false, error: '文件没能创建。' };
     }

@@ -38,6 +38,8 @@ export interface AgentRuntimeDeps {
   verifyMutationOrigin?: (req: Request, res: Response) => boolean;
   /** 可选：worker 状态提供者（health 接口展示） */
   getWorkerStatus?: () => { running: boolean; workerId: string; activeCount: number; concurrency: number };
+  /** Abort an active worker task as well as updating its durable queue row. */
+  cancelActiveTask?: (taskId: string) => boolean;
 }
 
 const VALID_STATUSES: RuntimeTaskStatus[] = [
@@ -94,6 +96,12 @@ export function registerAgentRuntimeRoutes(app: Express, deps: AgentRuntimeDeps)
     const prompt = String(req.body?.prompt || '').trim();
     if (!prompt) {
       return res.status(400).json({ success: false, error: '请写清要 ONE AI 做的事。' });
+    }
+    if (req.body?.kind === 'sovereign') {
+      return res.status(403).json({
+        success: false,
+        error: 'Sovereign tasks must be submitted through the authenticated Sovereign Core queue endpoint.',
+      });
     }
     const task = enqueue({
       userId: user.id,
@@ -159,7 +167,21 @@ export function registerAgentRuntimeRoutes(app: Express, deps: AgentRuntimeDeps)
 
   app.post('/api/agent-runtime/tasks/:id/pause', transition(pause, '这个任务现在不能暂停。'));
   app.post('/api/agent-runtime/tasks/:id/resume', transition(resume, '这个任务现在不能恢复。'));
-  app.post('/api/agent-runtime/tasks/:id/cancel', transition(cancel, '这个任务已经结束，不能取消。'));
+  app.post('/api/agent-runtime/tasks/:id/cancel', (req, res) => {
+    if (!guardEnabled(req, res)) return;
+    if (!checkOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const task = loadOwnedTask(req, res, user);
+    if (!task) return;
+    let updated: RuntimeTask | null = null;
+    try {
+      if (deps.cancelActiveTask?.(task.id)) updated = getTask(task.id);
+    } catch {}
+    if (!updated) updated = cancel(task.id);
+    if (!updated) return res.status(409).json({ success: false, error: '这个任务已经结束，不能取消。' });
+    return res.json({ success: true, task: serializeTask(updated) });
+  });
   app.post('/api/agent-runtime/tasks/:id/retry', transition(retryNow, '这个任务现在不能重试。'));
 
   /* ---------------- 计划（Scheduler） ---------------- */

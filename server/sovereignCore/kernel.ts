@@ -68,6 +68,8 @@ export interface RunGoalOptions {
   /** Internal route mode: delegate research/analysis/architecture/development sub-goals to the real governed AgentExecutor. */
   agentExecutionMode?: 'agent' | 'deterministic';
   lang?: 'zh' | 'en';
+  /** Runtime cancellation / graceful shutdown signal. */
+  signal?: AbortSignal;
 }
 
 export interface RunGoalOutcome {
@@ -130,12 +132,54 @@ export class OneSovereignKernel {
    * Executes a goal end-to-end (or pauses cleanly at a checkpoint for cross-session resumption).
    */
   public async runGoal(opts: RunGoalOptions): Promise<RunGoalOutcome> {
-    const { task } = this.eventBus.createTask({
+    const created = this.eventBus.createTask({
       principal: opts.principal,
       sessionId: opts.sessionId,
       goal: opts.goal,
       idempotencyKey: opts.idempotencyKey,
     });
+    let task = created.task;
+
+    // An idempotent retry after a worker/process restart must resume the existing
+    // durable task rather than trying to create a second plan over a running task.
+    if (created.deduplicated) {
+      if (task.status === 'completed' || task.status === 'cancelled') {
+        const plan = task.planJson
+          ? (JSON.parse(task.planJson) as SovereignExecutionPlan)
+          : this.planner.generatePlan(this.planner.understandGoal({
+              goal: task.goal,
+              availableTools: [],
+              availableSkills: [],
+              recalledMemories: [],
+            }));
+        const report = task.reportJson ? (JSON.parse(task.reportJson) as StructuredTaskReport) : null;
+        return {
+          task,
+          plan,
+          report,
+          paused: false,
+          eventsCount: this.eventBus.getTaskEvents(task.taskId).length,
+          routingDecision: { primaryModelId: 'cached', verifierModelId: null },
+        };
+      }
+      if (task.planJson && ['running', 'recovering', 'paused', 'failed'].includes(task.status)) {
+        return this.resumeTask({
+          taskId: task.taskId,
+          principal: opts.principal,
+          newSessionId: opts.sessionId,
+          enableLiveWeb: opts.enableLiveWeb,
+          agentExecutionMode: opts.agentExecutionMode,
+          lang: opts.lang,
+          signal: opts.signal,
+        });
+      }
+      if (task.status === 'waiting_approval') {
+        throw new Error('This Sovereign task is waiting for an approval decision and cannot be silently restarted.');
+      }
+      if (task.status !== 'created' && task.status !== 'planning') {
+        throw new Error(`Cannot safely resume idempotent Sovereign task in status ${task.status}.`);
+      }
+    }
 
     this.eventBus.transitionTask(task.taskId, 'planning');
 
@@ -235,6 +279,7 @@ export class OneSovereignKernel {
       enableLiveWeb: opts.enableLiveWeb,
       agentExecutionMode: opts.agentExecutionMode,
       lang: opts.lang,
+      signal: opts.signal,
     });
   }
 
@@ -248,6 +293,7 @@ export class OneSovereignKernel {
     enableLiveWeb?: boolean;
     agentExecutionMode?: 'agent' | 'deterministic';
     lang?: 'zh' | 'en';
+    signal?: AbortSignal;
   }): Promise<RunGoalOutcome> {
     const task = this.eventBus.getTaskForOwner(input.taskId, input.principal.userId);
     if (!task) throw new Error('Task not found or cross-tenant access denied.');
@@ -266,17 +312,41 @@ export class OneSovereignKernel {
 
     const resumePlan = task.planJson ? (JSON.parse(task.planJson) as SovereignExecutionPlan) : null;
     if (!resumePlan) throw new Error('Task checkpoint has no persisted execution plan; refusing an unverifiable resume.');
-    const interruptedSteps = resumePlan.steps.filter(
-      (step) => step.status === 'running' || (task.status === 'failed' && step.status === 'failed'),
-    );
-    if (task.status === 'failed' && interruptedSteps.length === 0) {
-      throw new Error('Failed task has no retryable failed step in its checkpoint.');
+    const durableReceipts = new Map<string, Record<string, unknown>>();
+    for (const event of this.eventBus.getTaskEvents(task.taskId)) {
+      if (event.type !== 'EvidenceCollected') continue;
+      const stepId = String(event.payload.stepId || '');
+      if (
+        stepId &&
+        event.payload.verified === true &&
+        Array.isArray(event.payload.artifacts) &&
+        event.payload.artifacts.length > 0
+      ) {
+        durableReceipts.set(stepId, event.payload);
+      }
     }
-    for (const step of interruptedSteps) {
-      step.status = 'pending';
-      step.error = undefined;
+
+    let changedCheckpoint = false;
+    for (const step of resumePlan.steps) {
+      const receipt = durableReceipts.get(step.stepId);
+      if (receipt) {
+        // The action may have completed just before the process stopped. Reconcile
+        // its durable receipt even if the last plan checkpoint still says "pending".
+        if (step.status !== 'completed') changedCheckpoint = true;
+        step.status = 'completed';
+        step.evidenceSummary = String(receipt.summary || 'Recovered from durable evidence receipt').slice(0, 260);
+        step.error = undefined;
+        continue;
+      }
+      // A completion marker without a durable receipt is not accepted. Re-run only
+      // this step; downstream work remains blocked by its dependency graph.
+      if (step.status === 'completed' || step.status === 'running' || step.status === 'failed') {
+        step.status = 'pending';
+        step.error = undefined;
+        changedCheckpoint = true;
+      }
     }
-    if (interruptedSteps.length > 0) resumePlan.updatedAt = Date.now();
+    if (changedCheckpoint) resumePlan.updatedAt = Date.now();
 
     this.eventBus.startRecovery(task.taskId, input.principal.userId, `Cross-session resume in session ${input.newSessionId}`);
     this.eventBus.transitionTask(task.taskId, 'running', { plan: resumePlan });
@@ -288,6 +358,7 @@ export class OneSovereignKernel {
       enableLiveWeb: input.enableLiveWeb,
       agentExecutionMode: input.agentExecutionMode,
       lang: input.lang,
+      signal: input.signal,
     });
   }
 
@@ -300,6 +371,7 @@ export class OneSovereignKernel {
     enableLiveWeb?: boolean;
     agentExecutionMode?: 'agent' | 'deterministic';
     lang?: 'zh' | 'en';
+    signal?: AbortSignal;
   }): Promise<RunGoalOutcome> {
     const startedAt = Date.now();
     let task = this.eventBus.getTask(input.taskId)!;
@@ -315,7 +387,74 @@ export class OneSovereignKernel {
     const riskNotes: string[] = [];
     let injectedFailureUsed = false;
 
+    const stopFromSignal = (): RunGoalOutcome => {
+      const current = this.eventBus.getTask(task.taskId) || task;
+      if (input.signal?.reason === 'worker_shutdown' && !['cancelled', 'completed', 'failed'].includes(current.status)) {
+        const receipts = new Map<string, Record<string, unknown>>();
+        for (const event of this.eventBus.getTaskEvents(task.taskId)) {
+          if (
+            event.type === 'EvidenceCollected' &&
+            event.payload.verified === true &&
+            Array.isArray(event.payload.artifacts) &&
+            event.payload.artifacts.length > 0
+          ) {
+            receipts.set(String(event.payload.stepId || ''), event.payload);
+          }
+        }
+        for (const step of plan.steps) {
+          if (step.status !== 'running') continue;
+          const receipt = receipts.get(step.stepId);
+          if (receipt) {
+            step.status = 'completed';
+            step.evidenceSummary = String(receipt.summary || 'Recovered from durable evidence receipt').slice(0, 260);
+            step.error = undefined;
+          } else {
+            step.status = 'pending';
+            step.error = undefined;
+          }
+        }
+        const pausedTask = this.eventBus.transitionTask(task.taskId, 'paused', {
+          plan,
+          checkpoint: {
+            ...checkpoint,
+            executedStepIds: plan.steps.filter((step) => step.status === 'completed').map((step) => step.stepId),
+          },
+          stepsCompleted: plan.steps.filter((step) => step.status === 'completed').length,
+          lastError: 'Worker shutdown; checkpoint saved for lease-based restart recovery.',
+        });
+        this.eventBus.emit({
+          taskId: task.taskId,
+          sessionId: input.sessionId,
+          ownerId: task.ownerId,
+          type: 'RecoveryStarted',
+          module: 'kernel',
+          payload: { reason: 'worker_shutdown', resumable: true },
+        });
+        return {
+          task: pausedTask,
+          plan,
+          report: null,
+          paused: true,
+          eventsCount: this.eventBus.getTaskEvents(task.taskId).length,
+          routingDecision: { primaryModelId: checkpoint.primaryModelId || 'unknown', verifierModelId: null },
+        };
+      }
+
+      const cancelledTask = current.status === 'cancelled'
+        ? current
+        : this.eventBus.cancelTask(task.taskId, task.ownerId, 'Cancelled by the background runtime owner.');
+      return {
+        task: cancelledTask,
+        plan,
+        report: null,
+        paused: false,
+        eventsCount: this.eventBus.getTaskEvents(task.taskId).length,
+        routingDecision: { primaryModelId: checkpoint.primaryModelId || 'unknown', verifierModelId: null },
+      };
+    };
+
     while (true) {
+      if (input.signal?.aborted) return stopFromSignal();
       if (this.eventBus.isTaskTimedOut(task.taskId)) {
         task = this.eventBus.transitionTask(task.taskId, 'failed', { lastError: 'Task deadline exceeded' });
         this.eventBus.emit({
@@ -394,6 +533,7 @@ export class OneSovereignKernel {
               enableLiveWeb: input.enableLiveWeb,
               agentExecutionMode: input.agentExecutionMode,
               lang: input.lang,
+              signal: input.signal,
             });
             if (!evidence.summary.trim() || !evidence.verified || evidence.artifacts.length === 0) {
               throw new Error(`Step did not produce independently checkable evidence: ${step.stepId}`);
@@ -453,6 +593,8 @@ export class OneSovereignKernel {
           }
         }),
       );
+
+      if (input.signal?.aborted) return stopFromSignal();
 
       for (const out of outcomes) {
         if (out.ok) {
@@ -587,6 +729,7 @@ export class OneSovereignKernel {
     enableLiveWeb?: boolean;
     agentExecutionMode?: 'agent' | 'deterministic';
     lang?: 'zh' | 'en';
+    signal?: AbortSignal;
   }): Promise<SovereignStepEvidence> {
     if (
       input.agentExecutionMode === 'agent' &&
@@ -600,6 +743,7 @@ export class OneSovereignKernel {
         goal: input.goal,
         enableLiveWeb: input.enableLiveWeb,
         lang: input.lang,
+        signal: input.signal,
         onEvent: (event) => {
           this.eventBus.emit({
             taskId: input.taskId,

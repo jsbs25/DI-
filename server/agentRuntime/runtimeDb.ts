@@ -17,7 +17,7 @@ export function isRuntimeEnabled(): boolean {
   return isOneAiSwitchOn('ONE_AGENT_RUNTIME');
 }
 
-export type RuntimeTaskKind = 'chat_task' | 'orchestrated' | 'browser' | 'dev' | 'maintenance' | 'custom';
+export type RuntimeTaskKind = 'chat_task' | 'orchestrated' | 'browser' | 'dev' | 'maintenance' | 'custom' | 'sovereign';
 export type RuntimeTaskStatus =
   | 'queued'
   | 'running'
@@ -34,6 +34,7 @@ export const RUNTIME_TASK_KINDS: RuntimeTaskKind[] = [
   'dev',
   'maintenance',
   'custom',
+  'sovereign',
 ];
 
 export const TERMINAL_STATUSES: RuntimeTaskStatus[] = ['succeeded', 'failed', 'cancelled'];
@@ -194,6 +195,18 @@ export function initRuntimeTables(db: DatabaseSync): void {
       message TEXT NOT NULL DEFAULT '',
       data_json TEXT
     );
+
+    -- Additive idempotency ledger for queued Sovereign jobs; existing runtime task rows are untouched.
+    CREATE TABLE IF NOT EXISTS sovereign_runtime_idempotency (
+      user_id TEXT NOT NULL,
+      request_key TEXT NOT NULL,
+      request_hash TEXT NOT NULL,
+      runtime_task_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, request_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sovereign_runtime_idempotency_task
+      ON sovereign_runtime_idempotency (runtime_task_id);
     CREATE INDEX IF NOT EXISTS idx_agent_runtime_logs_task
       ON agent_runtime_logs (task_id, ts ASC);
 

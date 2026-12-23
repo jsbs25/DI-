@@ -9,6 +9,7 @@ import {
   Check,
   Cpu,
   FileCode2,
+  ListChecks,
   MessageSquare,
   Pin,
   Plug,
@@ -25,13 +26,15 @@ import {
   type EnginesSnapshot,
   type MemoryCategory,
   type SovereignArtifact,
+  type SovereignBackgroundTask,
+  type SovereignBackgroundTaskLog,
   type SovereignMcpServer,
   type SovereignMemory,
   type SovereignSession,
   type SovereignSkill,
 } from './types.ts';
 
-export type SidebarTab = 'threads' | 'vault' | 'memory' | 'skills' | 'mcp';
+export type SidebarTab = 'threads' | 'vault' | 'memory' | 'skills' | 'mcp' | 'tasks';
 
 interface SovereignSidebarProps {
   isDark: boolean;
@@ -62,6 +65,12 @@ interface SovereignSidebarProps {
   onAddMcpServer: (payload: { name: string; url: string; authHeaderName?: string; authSecret?: string }) => Promise<void>;
   onDiscoverMcp: (id: string) => Promise<void>;
   onDeleteMcpServer: (id: string) => Promise<void>;
+  backgroundTasks: SovereignBackgroundTask[];
+  backgroundTasksLoading: boolean;
+  onRefreshBackgroundTasks: () => Promise<void>;
+  onCancelBackgroundTask: (runtimeTaskId: string) => Promise<void>;
+  onResumeBackgroundTask: (sovereignTaskId: string) => Promise<void>;
+  onLoadBackgroundTaskLogs: (runtimeTaskId: string) => Promise<SovereignBackgroundTaskLog[]>;
 }
 
 function formatShortDate(ts: number): string {
@@ -102,6 +111,12 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
   onAddMcpServer,
   onDiscoverMcp,
   onDeleteMcpServer,
+  backgroundTasks,
+  backgroundTasksLoading,
+  onRefreshBackgroundTasks,
+  onCancelBackgroundTask,
+  onResumeBackgroundTask,
+  onLoadBackgroundTaskLogs,
 }) => {
   const [query, setQuery] = useState('');
   const [newMemSummary, setNewMemSummary] = useState('');
@@ -117,8 +132,16 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
   const [mcpSecret, setMcpSecret] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
+  const [expandedBackgroundTaskId, setExpandedBackgroundTaskId] = useState<string | null>(null);
+  const [backgroundTaskLogs, setBackgroundTaskLogs] = useState<Record<string, SovereignBackgroundTaskLog[]>>({});
+  const [loadingTaskLogsId, setLoadingTaskLogsId] = useState<string | null>(null);
+  const [taskActionId, setTaskActionId] = useState<string | null>(null);
 
   const proposedSkillsCount = useMemo(() => skills.filter((s) => s.status === 'proposed').length, [skills]);
+  const activeBackgroundCount = useMemo(
+    () => backgroundTasks.filter((task) => ['queued', 'running', 'waiting_confirm', 'paused'].includes(task.status)).length,
+    [backgroundTasks],
+  );
 
   const filteredSessions = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -142,6 +165,7 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
     { id: 'memory', label: '记忆', icon: <Brain className="w-3.5 h-3.5" /> },
     { id: 'skills', label: '技能', icon: <Compass className="w-3.5 h-3.5" />, alertCount: proposedSkillsCount },
     { id: 'mcp', label: '引擎', icon: <Plug className="w-3.5 h-3.5" /> },
+    { id: 'tasks', label: '后台', icon: <ListChecks className="w-3.5 h-3.5" />, alertCount: activeBackgroundCount },
   ];
 
   const handleCreateMemory = async (e: React.FormEvent) => {
@@ -251,7 +275,7 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
       </div>
 
       {/* Compact 5-Way Rail Navigation */}
-      <div className={`px-2 py-2 border-b ${borderCol} grid grid-cols-5 gap-1`}>
+      <div className={`px-2 py-2 border-b ${borderCol} grid grid-cols-6 gap-1`}>
         {navItems.map((item) => {
           const active = activeTab === item.id;
           return (
@@ -596,6 +620,162 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {activeTab === 'tasks' && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <div>
+                <div className="text-[12px] font-semibold">持续运行任务</div>
+                <div className={"mt-0.5 text-[10.5px] font-mono " + textMuted}>
+                  {activeBackgroundCount} 个仍在运行或等待处理
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={backgroundTasksLoading}
+                onClick={() => void onRefreshBackgroundTasks()}
+                className={"inline-flex items-center gap-1 px-2 py-1 rounded-md border " + borderCol + " " + textMuted + " disabled:opacity-40"}
+                title="刷新后台任务"
+              >
+                <RefreshCw className={"w-3 h-3 " + (backgroundTasksLoading ? 'animate-spin' : '')} />
+                <span className="text-[11px]">刷新</span>
+              </button>
+            </div>
+
+            {backgroundTasks.length === 0 ? (
+              <div className={"px-3 py-8 text-center text-[12px] " + textMuted}>
+                暂无后台任务。发送指令时打开“后台持续运行”，关闭页面后任务也会继续。
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {backgroundTasks.map((task) => {
+                  const result = task.result && typeof task.result === 'object'
+                    ? task.result as Record<string, unknown>
+                    : {};
+                  const sovereignTaskId =
+                    (typeof result.sovereignTaskId === 'string' ? result.sovereignTaskId : '') ||
+                    (typeof task.payload?.sovereignTaskId === 'string' ? task.payload.sovereignTaskId : '');
+                  const statusMeta: Record<string, { label: string; className: string }> = {
+                    queued: { label: '排队中', className: 'text-[#B7791F]' },
+                    running: { label: '运行中', className: 'text-[#E04A22]' },
+                    paused: { label: '已暂停', className: textMuted },
+                    waiting_confirm: { label: '等待处理', className: 'text-[#B7791F]' },
+                    succeeded: { label: '已完成', className: 'text-[#16835D]' },
+                    failed: { label: '执行失败', className: 'text-[#DC2626]' },
+                    cancelled: { label: '已取消', className: textMuted },
+                  };
+                  const meta = statusMeta[task.status] || { label: task.status, className: textMuted };
+                  const cancellable = ['queued', 'running', 'paused', 'waiting_confirm'].includes(task.status);
+                  const resumable = ['paused', 'waiting_confirm'].includes(task.status) && result.status === 'paused' && Boolean(sovereignTaskId);
+                  const expanded = expandedBackgroundTaskId === task.id;
+                  const logs = backgroundTaskLogs[task.id] || [];
+                  return (
+                    <div key={task.id} className={"rounded-lg border " + borderCol + " " + (isDark ? 'bg-[#181B21]' : 'bg-white') + " overflow-hidden"}>
+                      <div className="px-2.5 py-2.5 space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-medium leading-snug break-words">{task.title || task.prompt}</div>
+                            <div className={"mt-1 text-[10.5px] font-mono " + textMuted}>
+                              {formatShortDate(task.createdAt)} · 尝试 {task.attempts}/{task.maxAttempts}
+                            </div>
+                          </div>
+                          <span className={"shrink-0 text-[11px] font-semibold " + meta.className}>{meta.label}</span>
+                        </div>
+                        {task.error ? (
+                          <div className="text-[11px] leading-relaxed text-[#DC2626] break-words">{task.error}</div>
+                        ) : null}
+                        {typeof result.reply === 'string' ? (
+                          <div className={"text-[11px] leading-relaxed " + textMuted + " line-clamp-3"}>{result.reply}</div>
+                        ) : null}
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (expanded) {
+                                setExpandedBackgroundTaskId(null);
+                                return;
+                              }
+                              setExpandedBackgroundTaskId(task.id);
+                              if (backgroundTaskLogs[task.id]) return;
+                              setLoadingTaskLogsId(task.id);
+                              try {
+                                const nextLogs = await onLoadBackgroundTaskLogs(task.id);
+                                setBackgroundTaskLogs((prev) => ({ ...prev, [task.id]: nextLogs }));
+                              } catch (error) {
+                                setFormError(error instanceof Error ? error.message : '读取任务日志失败');
+                              } finally {
+                                setLoadingTaskLogsId(null);
+                              }
+                            }}
+                            className={"text-[11px] " + textMuted + " hover:underline"}
+                          >
+                            {loadingTaskLogsId === task.id ? '读取日志中…' : expanded ? '收起日志' : '查看日志'}
+                          </button>
+                          <div className="flex items-center gap-2">
+                            {resumable ? (
+                              <button
+                                type="button"
+                                disabled={taskActionId === task.id}
+                                onClick={async () => {
+                                  setTaskActionId(task.id);
+                                  try {
+                                    await onResumeBackgroundTask(sovereignTaskId);
+                                    await onRefreshBackgroundTasks();
+                                  } catch (error) {
+                                    setFormError(error instanceof Error ? error.message : '恢复任务失败');
+                                  } finally {
+                                    setTaskActionId(null);
+                                  }
+                                }}
+                                className="text-[11px] font-medium text-[#E04A22] hover:underline disabled:opacity-40"
+                              >
+                                排队恢复
+                              </button>
+                            ) : null}
+                            {cancellable ? (
+                              <button
+                                type="button"
+                                disabled={taskActionId === task.id}
+                                onClick={async () => {
+                                  setTaskActionId(task.id);
+                                  try {
+                                    await onCancelBackgroundTask(task.id);
+                                    await onRefreshBackgroundTasks();
+                                  } catch (error) {
+                                    setFormError(error instanceof Error ? error.message : '取消任务失败');
+                                  } finally {
+                                    setTaskActionId(null);
+                                  }
+                                }}
+                                className={"text-[11px] " + textMuted + " hover:text-[#DC2626] disabled:opacity-40"}
+                              >
+                                取消
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                      {expanded ? (
+                        <div className={"px-2.5 py-2 border-t " + borderCol + " space-y-1.5 " + (isDark ? 'bg-[#111318]' : 'bg-[#FAF9F6]')}>
+                          {logs.length === 0 ? (
+                            <div className={"text-[11px] " + textMuted}>尚无可展示的运行日志。</div>
+                          ) : logs.slice(-24).map((log) => (
+                            <div key={log.id} className="text-[10.5px] leading-relaxed flex gap-2">
+                              <span className={"font-mono shrink-0 " + textMuted}>
+                                {new Date(log.ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}
+                              </span>
+                              <span className={log.level === 'error' ? 'text-[#DC2626]' : textMain}>{log.message}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

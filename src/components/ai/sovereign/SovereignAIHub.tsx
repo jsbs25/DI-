@@ -50,6 +50,8 @@ import {
   type PendingApproval,
   type ResearchPlan,
   type SovereignArtifact,
+  type SovereignBackgroundTask,
+  type SovereignBackgroundTaskLog,
   type SovereignMcpServer,
   type SovereignMemory,
   type SovereignMessage,
@@ -134,6 +136,8 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
   const [memories, setMemories] = useState<SovereignMemory[]>([]);
   const [skills, setSkills] = useState<SovereignSkill[]>([]);
   const [mcpServers, setMcpServers] = useState<SovereignMcpServer[]>([]);
+  const [backgroundTasks, setBackgroundTasks] = useState<SovereignBackgroundTask[]>([]);
+  const [backgroundTasksLoading, setBackgroundTasksLoading] = useState(false);
 
   // Composer state
   const [draft, setDraft] = useState('');
@@ -147,6 +151,8 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
   const [recordingMemo, setRecordingMemo] = useState(false);
   const [transcribingMemo, setTranscribingMemo] = useState(false);
   const [speakingBusy, setSpeakingBusy] = useState(false);
+  const [backgroundModeEnabled, setBackgroundModeEnabled] = useState(false);
+  const [backgroundQueueing, setBackgroundQueueing] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -180,6 +186,39 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
   useEffect(() => {
     loadBootstrap();
   }, [loadBootstrap]);
+
+  const loadBackgroundTasks = useCallback(async () => {
+    setBackgroundTasksLoading(true);
+    try {
+      const data = await sovereignJson<{ backgroundTasks?: SovereignBackgroundTask[] }>('/api/sovereign-core/tasks');
+      setBackgroundTasks(
+        Array.isArray(data.backgroundTasks)
+          ? [...data.backgroundTasks].sort((a, b) => b.createdAt - a.createdAt)
+          : [],
+      );
+    } catch {
+      // A signed-in session may not be available yet; do not interrupt the regular AI chat.
+    } finally {
+      setBackgroundTasksLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBackgroundTasks();
+  }, [loadBackgroundTasks]);
+
+  const hasActiveBackgroundTasks = useMemo(
+    () => backgroundTasks.some((task) => ['queued', 'running', 'waiting_confirm'].includes(task.status)),
+    [backgroundTasks],
+  );
+
+  useEffect(() => {
+    if (!hasActiveBackgroundTasks) return;
+    const timer = window.setInterval(() => {
+      void loadBackgroundTasks();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveBackgroundTasks, loadBackgroundTasks]);
 
   // Load a specific session
   const handleSelectSession = useCallback(async (sessionId: string) => {
@@ -409,10 +448,90 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
     [mode, enginePref, loadBootstrap],
   );
 
+  const handleQueueBackgroundTask = useCallback(async (goal: string) => {
+    const cleanGoal = goal.trim();
+    if (!cleanGoal || backgroundQueueing) return;
+    if (attachments.length > 0 || iteratingArtifact) {
+      setEvolutionBanner('后台运行目前接收纯文本目标。请先移除附件或退出产物迭代，再提交后台任务。');
+      return;
+    }
+    setBackgroundQueueing(true);
+    setEvolutionBanner(null);
+    try {
+      const data = await sovereignJson<{
+        runtimeTask: SovereignBackgroundTask;
+        deduplicated?: boolean;
+      }>('/api/sovereign-core/tasks/queue', {
+        method: 'POST',
+        body: JSON.stringify({
+          goal: cleanGoal,
+          sessionId: activeSessionId || undefined,
+          idempotencyKey: `sov_ui_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`,
+          enableLiveWeb: true,
+          lang: 'zh',
+        }),
+      });
+      setBackgroundTasks((prev) => [
+        data.runtimeTask,
+        ...prev.filter((task) => task.id !== data.runtimeTask.id),
+      ].sort((a, b) => b.createdAt - a.createdAt));
+      setDraft('');
+      setSidebarTab('tasks');
+      setSidebarOpen(true);
+      setEvolutionBanner(
+        data.deduplicated
+          ? '这个后台任务已存在，已恢复显示原任务。'
+          : '已交给 ONE 后台持续运行。你可以关闭页面，任务会保存在后台队列中。',
+      );
+    } catch (error) {
+      setEvolutionBanner(error instanceof Error ? error.message : '后台任务提交失败，请检查登录状态后重试。');
+    } finally {
+      setBackgroundQueueing(false);
+    }
+  }, [backgroundQueueing, attachments.length, iteratingArtifact, activeSessionId]);
+
+  const handleCancelBackgroundTask = useCallback(async (runtimeTaskId: string) => {
+    const data = await sovereignJson<{ runtimeTask: SovereignBackgroundTask }>(
+      `/api/sovereign-core/background/${encodeURIComponent(runtimeTaskId)}/cancel`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+    setBackgroundTasks((prev) => prev.map((task) => task.id === runtimeTaskId ? data.runtimeTask : task));
+  }, []);
+
+  const handleResumeBackgroundTask = useCallback(async (sovereignTaskId: string) => {
+    const data = await sovereignJson<{ runtimeTask: SovereignBackgroundTask }>(
+      `/api/sovereign-core/tasks/${encodeURIComponent(sovereignTaskId)}/queue-resume`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          sessionId: activeSessionId || undefined,
+          idempotencyKey: `sov_resume_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+          enableLiveWeb: true,
+          lang: 'zh',
+        }),
+      },
+    );
+    setBackgroundTasks((prev) => [
+      data.runtimeTask,
+      ...prev.filter((task) => task.id !== data.runtimeTask.id),
+    ].sort((a, b) => b.createdAt - a.createdAt));
+  }, [activeSessionId]);
+
+  const handleLoadBackgroundTaskLogs = useCallback(async (runtimeTaskId: string) => {
+    const data = await sovereignJson<{ logs?: SovereignBackgroundTaskLog[] }>(
+      `/api/sovereign-core/background/${encodeURIComponent(runtimeTaskId)}`,
+    );
+    return Array.isArray(data.logs) ? data.logs : [];
+  }, []);
+
   const handleSend = useCallback(
     async (overridePrompt?: string, overrideMode?: SovereignMode) => {
       const text = (overridePrompt ?? draft).trim();
-      if (!text || isStreaming) return;
+      if (!text || isStreaming || backgroundQueueing) return;
+      if (backgroundModeEnabled) {
+        await handleQueueBackgroundTask(text);
+        return;
+      }
 
       const effectiveMode = overrideMode ?? mode;
       if (overrideMode) setMode(overrideMode);
@@ -478,7 +597,7 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
         assistantTempId,
       );
     },
-    [draft, isStreaming, mode, attachments, iteratingArtifact, activeSessionId, enginePref, collaborativePlan, consumeStream],
+    [draft, isStreaming, backgroundQueueing, backgroundModeEnabled, handleQueueBackgroundTask, mode, attachments, iteratingArtifact, activeSessionId, enginePref, collaborativePlan, consumeStream],
   );
 
   const handleResolveApproval = useCallback(
@@ -818,6 +937,12 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
         onAddMcpServer={handleAddMcpServer}
         onDiscoverMcp={handleDiscoverMcp}
         onDeleteMcpServer={handleDeleteMcpServer}
+        backgroundTasks={backgroundTasks}
+        backgroundTasksLoading={backgroundTasksLoading}
+        onRefreshBackgroundTasks={loadBackgroundTasks}
+        onCancelBackgroundTask={handleCancelBackgroundTask}
+        onResumeBackgroundTask={handleResumeBackgroundTask}
+        onLoadBackgroundTaskLogs={handleLoadBackgroundTaskLogs}
       />
 
       {/* Main Column: Minimalist Flagship Conversation */}
@@ -1148,6 +1273,19 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
                       <span>先规划大纲</span>
                     </label>
                   ) : null}
+                  <label
+                    className={`ml-1.5 inline-flex items-center gap-1 text-[11.5px] cursor-pointer whitespace-nowrap ${backgroundModeEnabled ? 'text-[#E04A22]' : textMuted}`}
+                    title="将纯文本目标交给服务器后台持续运行；普通发送方式不变"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={backgroundModeEnabled}
+                      onChange={(e) => setBackgroundModeEnabled(e.target.checked)}
+                      disabled={backgroundQueueing}
+                      className="accent-[#E04A22]"
+                    />
+                    <span>后台持续运行</span>
+                  </label>
                 </div>
 
                 {/* Action Icons + Send/Stop */}
@@ -1198,7 +1336,16 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
                     <span className="hidden sm:inline">实时语音</span>
                   </button>
 
-                  {isStreaming ? (
+                  {backgroundQueueing ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#E04A22] text-white opacity-70"
+                      title="正在提交后台任务"
+                    >
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    </button>
+                  ) : isStreaming ? (
                     <button
                       type="button"
                       onClick={() => abortRef.current?.abort()}
@@ -1213,7 +1360,7 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
                       disabled={!draft.trim()}
                       onClick={() => handleSend()}
                       className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#E04A22] text-white disabled:opacity-35 transition-opacity"
-                      title="发送指令 (Enter)"
+                      title={backgroundModeEnabled ? '提交后台任务 (Enter)' : '发送指令 (Enter)'}
                     >
                       <ArrowUp className="w-4 h-4" />
                     </button>

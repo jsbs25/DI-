@@ -54,6 +54,9 @@ jobs:
       - name: Sovereign AgentExecutor bridge security and evidence regression
         run: npx tsx scripts/test-sovereign-agent-execution-bridge.ts
 
+      - name: Sovereign persistent background runtime regression
+        run: npx tsx scripts/test-sovereign-background-runtime.ts
+
       - name: Jarvis Mac daemon runtime syntax
         run: node --check jarvis-desktop/daemon.mjs
 

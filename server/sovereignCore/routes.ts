@@ -24,11 +24,20 @@
 import type { Express, Request, Response } from 'express';
 import { getSharedSovereignKernel } from './kernel.ts';
 import { buildPrincipal } from './securityGovernance.ts';
+import { isRuntimeEnabled, serializeLog, serializeTask } from '../agentRuntime/runtimeDb.ts';
+import { cancel as cancelRuntimeQueueTask, getTask as getRuntimeTask, listLogs as listRuntimeLogs } from '../agentRuntime/taskQueue.ts';
+import {
+  getSovereignBackgroundTask,
+  listSovereignBackgroundTasks,
+  queueSovereignGoal,
+  queueSovereignResume,
+} from './backgroundRuntime.ts';
 import type { SovereignPrincipal } from './types.ts';
 
 export interface SovereignCoreRouteDeps {
   getAuthUser?: (req: Request) => { id?: string; memberNumber?: string; isBoss?: boolean } | null | undefined;
   verifyMutationOrigin?: (req: Request, res: Response) => boolean;
+  cancelRuntimeTask?: (runtimeTaskId: string) => boolean;
 }
 
 function resolvePrincipal(req: Request, deps: SovereignCoreRouteDeps): SovereignPrincipal {
@@ -54,6 +63,97 @@ export function mountSovereignCoreRoutes(app: Express, deps: SovereignCoreRouteD
   app.get('/api/sovereign-core/models', (_req, res) => {
     const kernel = getSharedSovereignKernel();
     res.json({ ok: true, models: kernel.modelRouter.listModels() });
+  });
+
+  app.post('/api/sovereign-core/tasks/queue', (req, res) => {
+    if (!guardMutation(req, res)) return;
+    if (!isRuntimeEnabled()) {
+      return res.status(503).json({ ok: false, error: 'Persistent Agent Runtime is disabled.' });
+    }
+    const user = deps.getAuthUser?.(req);
+    if (!user?.id) return res.status(401).json({ ok: false, error: 'Please sign in to queue a persistent task.' });
+    try {
+      const principal = resolvePrincipal(req, deps);
+      const goal = String(req.body?.goal || '').trim();
+      if (!goal) return res.status(400).json({ ok: false, error: 'Goal is required.' });
+      const queued = queueSovereignGoal({
+        principal,
+        goal,
+        sessionId: typeof req.body?.sessionId === 'string' ? req.body.sessionId : undefined,
+        requestKey: typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey : undefined,
+        enableLiveWeb: req.body?.enableLiveWeb !== false,
+        lang: req.body?.lang === 'en' ? 'en' : 'zh',
+        priority: typeof req.body?.priority === 'number' ? req.body.priority : undefined,
+      });
+      return res.status(queued.deduplicated ? 200 : 202).json({
+        ok: true,
+        queued: queued.task.status === 'queued' || queued.task.status === 'running',
+        deduplicated: queued.deduplicated,
+        runtimeTask: serializeTask(queued.task),
+      });
+    } catch (err: any) {
+      return res.status(400).json({ ok: false, error: String(err?.message || 'Sovereign queue failed') });
+    }
+  });
+
+  app.post('/api/sovereign-core/tasks/:taskId/queue-resume', (req, res) => {
+    if (!guardMutation(req, res)) return;
+    if (!isRuntimeEnabled()) {
+      return res.status(503).json({ ok: false, error: 'Persistent Agent Runtime is disabled.' });
+    }
+    const user = deps.getAuthUser?.(req);
+    if (!user?.id) return res.status(401).json({ ok: false, error: 'Please sign in to queue a persistent task.' });
+    try {
+      const principal = resolvePrincipal(req, deps);
+      const queued = queueSovereignResume({
+        principal,
+        sovereignTaskId: String(req.params.taskId),
+        sessionId: typeof req.body?.sessionId === 'string' ? req.body.sessionId : undefined,
+        requestKey: typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey : undefined,
+        enableLiveWeb: req.body?.enableLiveWeb !== false,
+        lang: req.body?.lang === 'en' ? 'en' : 'zh',
+        priority: typeof req.body?.priority === 'number' ? req.body.priority : undefined,
+      });
+      return res.status(queued.deduplicated ? 200 : 202).json({
+        ok: true,
+        queued: queued.task.status === 'queued' || queued.task.status === 'running',
+        deduplicated: queued.deduplicated,
+        runtimeTask: serializeTask(queued.task),
+      });
+    } catch (err: any) {
+      return res.status(400).json({ ok: false, error: String(err?.message || 'Sovereign resume queue failed') });
+    }
+  });
+
+  app.get('/api/sovereign-core/background/:runtimeTaskId', (req, res) => {
+    const user = deps.getAuthUser?.(req);
+    if (!user?.id) return res.status(401).json({ ok: false, error: 'Please sign in.' });
+    const task = getSovereignBackgroundTask(String(req.params.runtimeTaskId), user.id);
+    if (!task) return res.status(404).json({ ok: false, error: 'Background task not found.' });
+    return res.json({
+      ok: true,
+      runtimeTask: serializeTask(task),
+      logs: listRuntimeLogs(task.id).map(serializeLog),
+    });
+  });
+
+  app.post('/api/sovereign-core/background/:runtimeTaskId/cancel', (req, res) => {
+    if (!guardMutation(req, res)) return;
+    const user = deps.getAuthUser?.(req);
+    if (!user?.id) return res.status(401).json({ ok: false, error: 'Please sign in.' });
+    const task = getSovereignBackgroundTask(String(req.params.runtimeTaskId), user.id);
+    if (!task) return res.status(404).json({ ok: false, error: 'Background task not found.' });
+    let cancelledByWorker = false;
+    try {
+      cancelledByWorker = deps.cancelRuntimeTask?.(task.id) === true;
+    } catch {}
+    const updated = cancelledByWorker
+      ? getRuntimeTask(task.id)
+      : cancelRuntimeQueueTask(task.id);
+    if (!updated || updated.status !== 'cancelled') {
+      return res.status(409).json({ ok: false, error: 'Background task is already terminal.' });
+    }
+    return res.json({ ok: true, runtimeTask: serializeTask(updated) });
   });
 
   app.post('/api/sovereign-core/tasks/run', async (req, res) => {
@@ -83,7 +183,8 @@ export function mountSovereignCoreRoutes(app: Express, deps: SovereignCoreRouteD
     const kernel = getSharedSovereignKernel();
     const principal = resolvePrincipal(req, deps);
     const tasks = kernel.eventBus.listTasksForOwner(principal.userId, { limit: 30 });
-    res.json({ ok: true, tasks });
+    const backgroundTasks = listSovereignBackgroundTasks(principal.userId, 30).map(serializeTask);
+    res.json({ ok: true, tasks, backgroundTasks });
   });
 
   app.get('/api/sovereign-core/tasks/:taskId/events', (req, res) => {

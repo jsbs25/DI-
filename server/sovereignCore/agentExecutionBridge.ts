@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import type { AgentRunInput, AgentRunResult, ExtraServerToolHandler } from '../ai/agentExecutor.ts';
@@ -28,6 +27,7 @@ export interface SovereignAgentStepInput {
   goal: string;
   enableLiveWeb?: boolean;
   lang?: 'zh' | 'en';
+  signal?: AbortSignal;
   onEvent?: (event: { step: number; tool?: string; status: string; label?: string }) => void;
 }
 
@@ -65,7 +65,6 @@ export function createOwnerRepositoryReadHandler(
 
 export function createNoOverwriteWorkspaceFileHandler(
   execute: SafeAgentServerToolExecutor,
-  exists: (filePath: string) => boolean = fs.existsSync,
 ): ExtraServerToolHandler {
   return async (args, ctx) => {
     const name = String(args.name || '').trim();
@@ -94,12 +93,8 @@ export function createNoOverwriteWorkspaceFileHandler(
     if (!target.startsWith(`${root}${path.sep}`)) {
       return { ok: false, error: 'The requested file path is outside the private workspace.' };
     }
-    if (exists(target)) {
-      return { ok: false, error: 'That file already exists. Choose a new filename; existing workspace files are never overwritten by this bridge.' };
-    }
-
-    // The underlying create_file handler uses an atomic wx write when this private
-    // bridge flag is present; this closes the exists-check/write race and prevents overwrite.
+    // The underlying create_file handler uses an atomic wx write. If the target
+    // already exists, it may only be reused when its bytes exactly match this request.
     const result = await execute(args, { ...ctx, exclusiveFileCreate: true });
     return result || { ok: false, error: 'The workspace file executor returned no receipt.' };
   };
@@ -149,7 +144,6 @@ export async function runSovereignAgentSubtask(
     runner?: SovereignAgentRunner;
     fetchPage?: typeof fetchAndExtract;
     executeCreateFile?: SafeAgentServerToolExecutor;
-    fileExists?: (filePath: string) => boolean;
   } = {},
 ): Promise<SovereignAgentEvidence> {
   if (!isTextToolsEnabled()) {
@@ -185,10 +179,7 @@ export async function runSovereignAgentSubtask(
     github_read: createOwnerRepositoryReadHandler(executeGithubRead),
     ...(isDeveloper
       ? {
-          create_file: createNoOverwriteWorkspaceFileHandler(
-            executeCreateFile,
-            deps.fileExists || fs.existsSync,
-          ),
+          create_file: createNoOverwriteWorkspaceFileHandler(executeCreateFile),
         }
       : {}),
   };
@@ -232,6 +223,7 @@ export async function runSovereignAgentSubtask(
     prompt,
     systemPrompt,
     history: [],
+    signal: input.signal,
     maxSteps: 8,
     deadlineMs: 120_000,
     taskId,
@@ -272,6 +264,7 @@ export async function runSovereignAgentSubtask(
         page.status === 'fulfilled' && String(page.value.content || '').trim().length >= 80,
       )
       .map((page) => page.value);
+    if (input.signal?.aborted) throw input.signal.reason || new Error('Sovereign research was interrupted.');
     if (inspected.length === 0) throw new Error('Research search results were not independently readable; no source is accepted as evidence.');
     return {
       summary: `AgentExecutor completed the research sub-goal and independently fetched ${inspected.length} source page(s). ${result.reply.slice(0, 700)}`,
