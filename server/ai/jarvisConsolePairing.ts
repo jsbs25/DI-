@@ -178,7 +178,7 @@ mkdir -p "$INSTALL_DIR" "$HOME/Library/LaunchAgents"
 chmod 700 "$INSTALL_DIR"
 
 echo "▸ [1/4] 下载并验证网站当前版本的 J.A.R.V.I.S. 原生控机引擎..."
-DAEMON_TMP="$INSTALL_DIR/daemon.mjs.download.$"
+DAEMON_TMP="$(mktemp "$INSTALL_DIR/daemon.mjs.download.XXXXXX")"
 trap 'rm -f "$DAEMON_TMP"' EXIT
 curl --fail --show-error --silent --location --retry 2 --retry-delay 1 \
   "${safeOrigin}/api/jarvis-desktop/daemon.mjs" --output "$DAEMON_TMP"
