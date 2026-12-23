@@ -744,6 +744,7 @@ export class OneSovereignKernel {
         enableLiveWeb: input.enableLiveWeb,
         lang: input.lang,
         signal: input.signal,
+        skillEngine: this.skills,
         onEvent: (event) => {
           this.eventBus.emit({
             taskId: input.taskId,
