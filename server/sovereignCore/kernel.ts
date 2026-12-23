@@ -310,6 +310,7 @@ export class OneSovereignKernel {
       modelCount: this.modelRouter.listModels().length,
       worldCalibration: this.worldModel.getCalibrationSummary(),
       emergencyStopped: this.governance.isHalted(),
+      heart: { status: this.heart.getSnapshot().status, organCounts: this.heart.getSnapshot().organCounts },
     };
   }
 
