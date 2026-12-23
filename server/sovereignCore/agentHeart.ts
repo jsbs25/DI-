@@ -85,6 +85,7 @@ export class AgentHeart {
   private readonly probes = new Map<string, () => AgentOrganHealth>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly intervalMs: number;
+  private pulsesSinceTrim = 0;
 
   constructor(db: DatabaseSync, opts?: { runtimeId?: string; intervalMs?: number }) {
     this.db = db;
@@ -166,8 +167,17 @@ export class AgentHeart {
     details?: Record<string, unknown>,
   ): boolean {
     if (!ORGAN_STATUSES.includes(status)) return false;
+    const current = this.db.prepare(
+      'SELECT status, last_error FROM sov_agent_organs WHERE organ_id = ?',
+    ).get(organId) as { status?: string; last_error?: string | null } | undefined;
+    if (!current) return false;
+    const nextError =
+      status === 'degraded' || status === 'offline' || status === 'blocked'
+        ? String(detail || status).slice(0, 500)
+        : null;
+    const changed = current.status !== status || (current.last_error || null) !== nextError || Boolean(details);
     const now = Date.now();
-    const result = this.db.prepare(`
+    this.db.prepare(`
       UPDATE sov_agent_organs
       SET status = ?,
           last_error = ?,
@@ -176,14 +186,14 @@ export class AgentHeart {
       WHERE organ_id = ?
     `).run(
       status,
-      status === 'degraded' || status === 'offline' || status === 'blocked' ? String(detail || status).slice(0, 500) : null,
+      nextError,
       details ? 1 : null,
       details ? JSON.stringify(details) : null,
       now,
       organId,
     );
-    this.recordPulse(organId, 'status_changed', { status, detail: detail || null });
-    return Number(result.changes || 0) > 0;
+    if (changed) this.recordPulse(organId, 'status_changed', { status, detail: nextError });
+    return true;
   }
 
   public recordActivity(
@@ -217,6 +227,18 @@ export class AgentHeart {
       JSON.stringify(details).slice(0, 4000),
       Date.now(),
     );
+    this.pulsesSinceTrim += 1;
+    if (this.pulsesSinceTrim >= 256) {
+      this.pulsesSinceTrim = 0;
+      this.db.exec(`
+        DELETE FROM sov_agent_heart_pulses
+        WHERE pulse_id NOT IN (
+          SELECT pulse_id FROM sov_agent_heart_pulses
+          ORDER BY created_at DESC
+          LIMIT 20000
+        )
+      `);
+    }
   }
 
   private aggregateStatus(): AgentHeartStatus {
