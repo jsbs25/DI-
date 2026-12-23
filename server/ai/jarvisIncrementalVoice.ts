@@ -119,6 +119,22 @@ export function parseYoutubeProgressiveIntent(
   };
 }
 
+export function stripNegatedYoutubeInstructions(rawTranscript: string): string {
+  const negation = '(?:不要|别|不想|不用|无需|取消|停止|do not|don\\'t|never)';
+  let text = cleanTranscript(rawTranscript);
+  text = text
+    .replace(new RegExp(`${negation}\\s*(?:再)?(?:打开|启动|去|进入|切到|切回)\\s*(?:youtube|油管)`, 'gi'), ' ')
+    .replace(new RegExp(`${negation}\\s*(?:再)?(?:搜索|搜一下|搜|找一下|search(?:\\\\s+for)?)\\s*.*?(?=(?:然后|再帮我|接下来|并且|随后|但是|不过|而且|但)|[，,。！？!?；;]|$)`, 'gi'), ' ')
+    .replace(new RegExp(`${negation}\\s*(?:再)?(?:打开|点开|播放|选择)(?:一下)?\\s*(?:搜索结果中的?)?(?:第)?(?:一|二|三|四|五|1|2|3|4|5)(?:个|条)?(?:个)?(?:视频|结果)`, 'gi'), ' ')
+    .replace(new RegExp(`${negation}\\s*(?:再)?(?:进入|弄成|切到)?\\s*(?:全屏|fullscreen)`, 'gi'), ' ')
+    .replace(new RegExp(`${negation}\\s*(?:再)?(?:跳过|略过)[^，,。！？!?；;]*?广告`, 'gi'), ' ')
+    .replace(new RegExp(`${negation}\\s*(?:再)?(?:把)?(?:画质|清晰度)[^，,。！？!?；;]*`, 'gi'), ' ')
+    .replace(/[，,、]{2,}/g, '，')
+    .replace(/^[，,、。！？!?；;\\s]+|[，,、。！？!?；;\\s]+$/g, '')
+    .trim();
+  return text;
+}
+
 export function buildYoutubeFollowupGoal(steps: YoutubeProgressiveStep[]): string {
   const tasks: string[] = [];
   for (const step of steps) {
