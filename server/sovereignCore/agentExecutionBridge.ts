@@ -8,6 +8,7 @@ import { isTextToolsEnabled } from '../ai/reasoningEngine.ts';
 import { fetchAndExtract } from '../webFetcher.ts';
 import type { SovereignPlanStep } from './cognitivePlanner.ts';
 import type { SovereignPrincipal } from './types.ts';
+import { DEFAULT_GITHUB_REPO } from '../agentDeveloper/githubFlow.ts';
 
 export type SovereignAgentEvidenceType = 'agent_output' | 'tool_output' | 'source_citation';
 
@@ -31,7 +32,7 @@ export interface SovereignAgentStepInput {
 }
 
 export type SovereignAgentRunner = (input: AgentRunInput) => Promise<AgentRunResult>;
-export type SafeCreateFileExecutor = (
+export type SafeAgentServerToolExecutor = (
   args: Record<string, unknown>,
   ctx: VoiceToolContext,
 ) => Promise<Record<string, unknown> | null>;
@@ -41,8 +42,29 @@ export type SafeCreateFileExecutor = (
  * Existing files are never silently overwritten, even though the underlying
  * create_file tool supports replacing a same-name file.
  */
+export function createOwnerRepositoryReadHandler(
+  execute: SafeAgentServerToolExecutor,
+  allowedRepository = DEFAULT_GITHUB_REPO,
+): ExtraServerToolHandler {
+  return async (args, ctx) => {
+    const requestedRepository = String(args.repo || '').trim();
+    if (requestedRepository !== allowedRepository) {
+      return {
+        ok: false,
+        error: `Sovereign sub-agents may only read the owner's configured project repository (${allowedRepository}); access to other repositories is blocked.`,
+      };
+    }
+    const action = String(args.action || 'repo').trim().toLowerCase();
+    if (!['repo', 'commits', 'prs', 'file'].includes(action)) {
+      return { ok: false, error: 'Unsupported read-only repository action.' };
+    }
+    const result = await execute(args, ctx);
+    return result || { ok: false, error: 'The GitHub read-only executor returned no receipt.' };
+  };
+}
+
 export function createNoOverwriteWorkspaceFileHandler(
-  execute: SafeCreateFileExecutor,
+  execute: SafeAgentServerToolExecutor,
   exists: (filePath: string) => boolean = fs.existsSync,
 ): ExtraServerToolHandler {
   return async (args, ctx) => {
@@ -126,7 +148,7 @@ export async function runSovereignAgentSubtask(
   deps: {
     runner?: SovereignAgentRunner;
     fetchPage?: typeof fetchAndExtract;
-    executeCreateFile?: SafeCreateFileExecutor;
+    executeCreateFile?: SafeAgentServerToolExecutor;
     fileExists?: (filePath: string) => boolean;
   } = {},
 ): Promise<SovereignAgentEvidence> {
@@ -149,21 +171,27 @@ export async function runSovereignAgentSubtask(
   const taskId = makeSubtaskId(input.taskId, input.step.stepId);
   const language = input.lang === 'en' ? 'en' : 'zh';
   const isDeveloper = input.step.assignedArchetype === 'DeveloperAgent';
-  const createFileExecutor: SafeCreateFileExecutor =
-    deps.executeCreateFile ||
-    (async (args, ctx) => {
-      const { executeVoiceServerTool } = await import('../ai/toolExecutor.ts');
-      const result = await executeVoiceServerTool('create_file', args, ctx);
-      return result || { ok: false, error: 'The private workspace file executor is unavailable.' };
-    });
-  const extraServerHandlers: AgentRunInput['extraServerHandlers'] = isDeveloper
-    ? {
-        create_file: createNoOverwriteWorkspaceFileHandler(
-          createFileExecutor,
-          deps.fileExists || fs.existsSync,
-        ),
-      }
-    : {};
+  const executeGithubRead: SafeAgentServerToolExecutor = async (args, ctx) => {
+    const { executeVoiceServerTool } = await import('../ai/toolExecutor.ts');
+    const result = await executeVoiceServerTool('github_read', args, ctx);
+    return result || { ok: false, error: 'The GitHub read-only executor is unavailable.' };
+  };
+  const executeCreateFile: SafeAgentServerToolExecutor = deps.executeCreateFile || (async (args, ctx) => {
+    const { executeVoiceServerTool } = await import('../ai/toolExecutor.ts');
+    const result = await executeVoiceServerTool('create_file', args, ctx);
+    return result || { ok: false, error: 'The private workspace file executor is unavailable.' };
+  });
+  const extraServerHandlers: AgentRunInput['extraServerHandlers'] = {
+    github_read: createOwnerRepositoryReadHandler(executeGithubRead),
+    ...(isDeveloper
+      ? {
+          create_file: createNoOverwriteWorkspaceFileHandler(
+            executeCreateFile,
+            deps.fileExists || fs.existsSync,
+          ),
+        }
+      : {}),
+  };
 
   const systemPrompt = [
     'You are ONE, acting as a governed sub-agent inside the J.A.R.V.I.S. personal operating system.',
