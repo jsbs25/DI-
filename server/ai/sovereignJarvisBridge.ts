@@ -115,7 +115,7 @@ function emitBridgeEvent(
 
 /**
  * Creates an injectable bridge for deterministic tests. Production uses the shared
- * Sovereign Kernel and the existing durable Jarvis task ledger.
+ * Sovereign event bus and Agent Heart with the existing durable Jarvis task ledger.
  */
 export function createJarvisSovereignBridge(
   deps: JarvisSovereignBridgeDependencies = {},
