@@ -29,6 +29,7 @@ export interface JarvisLifecycleEvent {
   terminalStatus?: string;
   sent?: boolean;
   blockedByPolicy?: boolean;
+  desktopOffline?: boolean;
   text?: string;
   action?: string;
   summary?: string;
@@ -136,11 +137,29 @@ export function createJarvisSovereignBridge(
     if (!snapshot?.userId || !snapshot.goal) return false;
 
     const bus = getEventBus();
-    getHeart().recordActivity('jarvis_computer_use', event.type, {
+    const heart = getHeart();
+    heart.recordActivity('jarvis_computer_use', event.type, {
       taskId: sourceTaskId,
       eventSeq: sourceSeq,
       terminalStatus: event.terminalStatus || null,
     });
+    if (event.type === 'task_started') {
+      heart.setOrganStatus('jarvis_computer_use', 'ready', undefined, {
+        lastTaskId: sourceTaskId,
+        taskState: 'running',
+      });
+    } else if (event.type === 'done') {
+      heart.setOrganStatus(
+        'jarvis_computer_use',
+        event.desktopOffline ? 'offline' : 'standby',
+        event.desktopOffline ? 'The paired Mac relay reported offline.' : undefined,
+        {
+          lastTaskId: sourceTaskId,
+          terminalStatus: event.terminalStatus || 'unknown',
+          verified: event.verified === true,
+        },
+      );
+    }
     // The bridge is observational only. It uses the authenticated owner ID and read-tier
     // principal; it never accesses private memories or requests additional permissions.
     const principal = buildPrincipal({ userId: snapshot.userId, isBoss: false, tier: 'read' });
