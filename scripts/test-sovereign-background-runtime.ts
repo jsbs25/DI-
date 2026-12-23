@@ -298,6 +298,55 @@ async function main(): Promise<void> {
       assert.equal(queueApi.getTask(queued.id)?.status, 'queued');
     });
 
+    await check('Sovereign create_file safely reuses identical content but never overwrites different content', async () => {
+      const originalCwd = process.cwd();
+      process.chdir(tempDir);
+      try {
+        const toolExecutor = await import('../server/ai/toolExecutor.ts');
+        const ctx = {
+          uid: principalA.userId,
+          lang: 'zh',
+          authUserId: principalA.userId,
+          urlProfileKey: '',
+          sessionId: 'runtime-create-file-test',
+          taskId: 'runtime-create-file-task',
+          confirmed: true,
+          isBoss: false,
+          exclusiveFileCreate: true,
+          sendToClient: () => undefined,
+        } as unknown as import('../server/ai/toolExecutor.ts').VoiceToolContext;
+
+        const first = await toolExecutor.executeVoiceServerTool(
+          'create_file',
+          { name: 'JARVIS-recovery-note.md', content: 'durable artifact body' },
+          ctx,
+        );
+        assert.equal(first?.ok, true);
+
+        const second = await toolExecutor.executeVoiceServerTool(
+          'create_file',
+          { name: 'JARVIS-recovery-note.md', content: 'durable artifact body' },
+          ctx,
+        );
+        assert.equal(second?.ok, true);
+        assert.equal(second?.reusedExisting, true);
+
+        const third = await toolExecutor.executeVoiceServerTool(
+          'create_file',
+          { name: 'JARVIS-recovery-note.md', content: 'different body must never overwrite' },
+          ctx,
+        );
+        assert.equal(third?.ok, false);
+        const actual = fs.readFileSync(
+          path.join(tempDir, 'data', 'ai-files', `user_${principalA.userId}`, 'JARVIS-recovery-note.md'),
+          'utf8',
+        );
+        assert.equal(actual, 'durable artifact body');
+      } finally {
+        process.chdir(originalCwd);
+      }
+    });
+
     await check('A generic runtime task cannot enter the Sovereign executor through a forged payload', async () => {
       const malformed = {
         ...background.queueSovereignGoal({
