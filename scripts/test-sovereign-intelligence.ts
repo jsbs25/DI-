@@ -1,5 +1,5 @@
 /**
- * ONE SOVEREIGN INTELLIGENCE · Phase 13 Complete 14-Point Acceptance, Security & Benchmark Suite
+ * ONE SOVEREIGN INTELLIGENCE · Phase 14 Complete 16-Point Acceptance, Security & Benchmark Suite
  *
  * Empirically proves every single acceptance criterion in an isolated `:memory:` SQLite kernel
  * without touching production user data or triggering production deploys:
@@ -32,7 +32,7 @@ async function verify(label: string, fn: () => void | Promise<void>) {
   console.log(`  ✓ [${passed}] ${label} (${Date.now() - t0}ms)`);
 }
 
-console.log('\n=== ONE SOVEREIGN INTELLIGENCE · 14-Point Acceptance & Security Suite ===\n');
+console.log('\n=== ONE SOVEREIGN INTELLIGENCE · 16-Point Acceptance & Security Suite ===\n');
 
 const kernel = new OneSovereignKernel({
   dbPath: ':memory:',
@@ -104,7 +104,7 @@ await verify('AC-4 & AC-5: Durable Event Bus + Cross-Session pause & checkpoint 
   const part1 = await kernel.runGoal({
     principal: regularUser,
     sessionId: 'session_day_1',
-    goal: '分析 (240 * 5) + 80 并设计模块化架构和独立安全校验',
+    goal: '分析 (240 * 5) + 80 并执行安全权限预检',
     idempotencyKey: 'idem_long_horizon_01',
     pauseAfterSteps: 2,
   });
@@ -130,7 +130,8 @@ await verify('AC-4 & AC-5: Durable Event Bus + Cross-Session pause & checkpoint 
   });
   assert.equal(part2.paused, false);
   assert.equal(part2.task.status, 'completed');
-  assert.ok(part2.report && part2.report.completedSteps >= 4);
+  assert.ok(part2.report && part2.report.completedSteps >= 3);
+  assert.equal(part2.report?.verifiedSteps, part2.report?.completedSteps, 'every completed step must have a durable verified receipt');
 
   const events = kernel.eventBus.getTaskEvents(pausedTaskId);
   const eventTypes = new Set(events.map((e) => e.type));
@@ -356,8 +357,33 @@ await verify('AC-11: Deterministic fault detection, dynamic replanning & automat
   });
   recoveredTaskId = res.task.taskId;
   assert.equal(res.task.status, 'completed');
+  assert.equal(res.report?.verifiedSteps, res.report?.completedSteps, 'recovered tasks still require one durable receipt per completed step');
   assert.ok(res.plan.replanCount >= 1, 'should have dynamically replanned around failed step');
   assert.ok(res.plan.steps.some((s) => s.stepId.includes('_recovery_') && s.status === 'completed'));
+});
+
+await verify('AC-15: Unsupported code-writing capability never produces a false completed task', async () => {
+  const res = await kernel.runGoal({
+    principal: regularUser,
+    sessionId: 'unsupported_developer_sess',
+    goal: '实现一个新的 TypeScript 模块并编写自动化测试',
+    enableLiveWeb: false,
+  });
+  assert.equal(res.task.status, 'failed', 'a directory listing must not be reported as successful implementation');
+  assert.notEqual(res.report?.status, 'completed');
+  assert.ok(res.report?.riskNotes.some((note) => /code-write executor|recovery budget exhausted/i.test(note)));
+});
+
+await verify('AC-16: Offline research with no inspected sources cannot be marked complete', async () => {
+  const res = await kernel.runGoal({
+    principal: regularUser,
+    sessionId: 'offline_research_sess',
+    goal: '研究最新的多智能体工具使用与安全架构',
+    enableLiveWeb: false,
+  });
+  assert.equal(res.task.status, 'failed');
+  assert.notEqual(res.report?.status, 'completed');
+  assert.ok(res.report?.riskNotes.some((note) => /no traceable sources|independently inspected/i.test(note)));
 });
 
 // 12. Autonomous Research + 12-Metric ONE Intelligence Benchmark (Fixed & Hidden + Non-Self-Judge) + Evolution Lab

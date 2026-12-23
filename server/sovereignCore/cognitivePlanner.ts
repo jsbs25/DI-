@@ -135,7 +135,7 @@ export class CognitivePlannerEngine {
 
     const acceptanceCriteria: string[] = [
       'All planned DAG steps either succeed with verifiable evidence or explicitly report failure cause',
-      'Independent verification step validates output against goal constraints',
+      'A deterministic receipt audit checks every completed step against persisted execution evidence',
     ];
     if (needsCodeWork) acceptanceCriteria.push('Generated artifacts/code pass deterministic structural & test checks');
     if (needsResearch) acceptanceCriteria.push('Research findings retain traceable sources and distinguish facts from hypotheses');
@@ -240,13 +240,13 @@ export class CognitivePlannerEngine {
       const archId = 'step_architect';
       steps.push({
         stepId: archId,
-        title: 'Design modular architecture & interface contracts',
-        description: `Define module boundaries, rollback points, and non-destructive integration plan for: ${understanding.coreObjective}`,
+        title: 'Inspect existing architecture and module boundaries',
+        description: `Collect a read-only repository inventory and identify existing module boundaries for: ${understanding.coreObjective}`,
         assignedArchetype: 'ArchitectAgent',
         requiredCapabilities: ['architecture', 'repo_analysis'],
         requiredTools: ['search_earth_knowledge'],
         dependsOn: [...parallelFoundationIds],
-        verificationCriterion: 'Architecture satisfies all constraints and preserves backward compatibility',
+        verificationCriterion: 'A real repository inventory receipt is captured; do not claim code design or implementation from directory inspection alone',
         riskLevel: 'low',
         estimatedDurationSec: 10,
         status: 'pending',
@@ -305,13 +305,13 @@ export class CognitivePlannerEngine {
     if (understanding.needsSecurityAudit || understanding.riskLevel === 'high') {
       steps.push({
         stepId: 'step_security',
-        title: 'Independent security, privacy & policy audit',
-        description: 'Verify least-privilege permissions, prompt-injection safety, and tenant/001-002 isolation.',
+        title: 'Run scoped Sentinel governance preflight',
+        description: 'Evaluate the current task against Sentinel identity, emergency-stop, tenant isolation, prompt-injection, and permission policy gates.',
         assignedArchetype: 'SecurityAgent',
         requiredCapabilities: ['policy_audit', 'static_scan'],
         requiredTools: [],
         dependsOn: [...workStepIds],
-        verificationCriterion: 'Zero critical policy or privacy violations',
+        verificationCriterion: 'The requested scoped governance preflight is allowed; this is not a full repository static-analysis or penetration audit',
         riskLevel: 'low',
         estimatedDurationSec: 5,
         status: 'pending',
@@ -322,13 +322,13 @@ export class CognitivePlannerEngine {
     const preVerifyIds = steps.map((s) => s.stepId);
     steps.push({
       stepId: 'step_verify',
-      title: 'Independent multi-evidence result verification',
-      description: 'Cross-check all collected evidence against goal acceptance criteria using an independent verifier.',
+      title: 'Verify durable execution receipts',
+      description: 'Independently inspect the persisted evidence events for every completed prerequisite step and reject missing or unverifiable receipts.',
       assignedArchetype: 'VerificationAgent',
       requiredCapabilities: ['independent_verification'],
       requiredTools: [],
       dependsOn: preVerifyIds,
-      verificationCriterion: 'All acceptance criteria verified against real execution evidence',
+      verificationCriterion: 'Every completed prerequisite has a persisted verified evidence event with at least one inspectable artifact',
       riskLevel: 'low',
       estimatedDurationSec: 5,
       status: 'pending',
@@ -371,15 +371,15 @@ export class CognitivePlannerEngine {
     const recoveryStepId = `${failedStepId}_recovery_${plan.replanCount + 1}`;
     const recoveryStep: SovereignPlanStep = {
       stepId: recoveryStepId,
-      title: `Fallback recovery for ${failed.title}`,
-      description: `Recover from failure (${errorReason.slice(0, 140)}) using alternate safe read-only strategy.`,
-      assignedArchetype: 'AnalystAgent',
-      requiredCapabilities: ['evidence_synthesis'],
-      requiredTools: ['search_earth_knowledge'],
-      dependsOn: failed.dependsOn,
-      verificationCriterion: 'Produce honest degraded evidence or validated alternative path',
-      riskLevel: 'low',
-      estimatedDurationSec: 6,
+      title: `Bounded retry for ${failed.title}`,
+      description: `Retry the same governed executor after failure (${errorReason.slice(0, 140)}); do not substitute an unrelated tool and claim success.`,
+      assignedArchetype: failed.assignedArchetype,
+      requiredCapabilities: [...failed.requiredCapabilities],
+      requiredTools: [...failed.requiredTools],
+      dependsOn: [...failed.dependsOn],
+      verificationCriterion: 'The same executor must produce its own durable evidence receipt or the retry remains failed',
+      riskLevel: failed.riskLevel,
+      estimatedDurationSec: failed.estimatedDurationSec,
       status: 'pending',
       attempts: 0,
     };
@@ -420,8 +420,11 @@ export class CognitivePlannerEngine {
     const completedSteps = input.plan.steps.filter((s) => s.status === 'completed').length;
     const failedSteps = input.plan.steps.filter((s) => s.status === 'failed').length;
     const totalSteps = input.plan.steps.length;
+    const requiredSteps = input.plan.steps.filter((s) => s.status !== 'skipped').length;
+    const everyRequiredStepCompleted = requiredSteps > 0 && failedSteps === 0 && completedSteps === requiredSteps;
+    const everyCompletedStepVerified = input.verifiedSteps === completedSteps;
     const status: StructuredTaskReport['status'] =
-      failedSteps === 0 && completedSteps >= totalSteps - input.plan.replanCount
+      everyRequiredStepCompleted && everyCompletedStepVerified
         ? 'completed'
         : completedSteps > 0
           ? 'partial'
