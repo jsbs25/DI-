@@ -751,12 +751,13 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
                           };
                           const validation = candidate.validation;
                           const pendingApproval = candidate.status === 'pending_approval' && validation?.passed === true;
+                          const alreadyPublished = candidate.status === 'published';
                           return (
                             <div className={"rounded-md border " + borderCol + " p-2 space-y-1.5 " + (isDark ? 'bg-[#111318]' : 'bg-[#FAF9F6]')}>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-[11.5px] font-medium">{candidate.name || '技能候选'}</span>
-                                <span className={"text-[10px] " + (pendingApproval ? 'text-[#B7791F]' : 'text-[#DC2626]')}>
-                                  {pendingApproval ? '等待人工批准' : '验证未通过'}
+                                <span className={"text-[10px] " + (alreadyPublished ? 'text-[#16835D]' : pendingApproval ? 'text-[#B7791F]' : 'text-[#DC2626]')}>
+                                  {alreadyPublished ? '已批准并启用' : pendingApproval ? '等待人工批准' : '验证未通过'}
                                 </span>
                               </div>
                               <div className={"text-[10px] " + textMuted}>
