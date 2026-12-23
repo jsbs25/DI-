@@ -2,18 +2,21 @@ name: ONE CORE Validation
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/jarvis-personal-os-truthful-execution]
     paths:
       - "package.json"
       - "package-lock.json"
       - "server/oneAi/**"
       - "server/sovereignCore/**"
+      - "server/ai/agentExecutor.ts"
+      - "server/ai/toolExecutor.ts"
+      - "scripts/test-sovereign-agent-execution-bridge.ts"
       - "scripts/test-sovereign-intelligence.ts"
       - "src/components/ai/OneAiAdminConsole.tsx"
       - "scripts/test-one-core-evaluation.ts"
       - ".github/workflows/one-core-validation.yml"
   push:
-    branches: [main, feat/one-core-control-plane]
+    branches: [main, feat/one-core-control-plane, feat/jarvis-sovereign-agent-execution-bridge]
 
 permissions:
   contents: read
@@ -45,6 +48,9 @@ jobs:
 
       - name: Sovereign Kernel durable evidence and recovery regression
         run: npx tsx scripts/test-sovereign-intelligence.ts
+
+      - name: Sovereign AgentExecutor bridge security and evidence regression
+        run: npx tsx scripts/test-sovereign-agent-execution-bridge.ts
 
       - name: TypeScript check
         run: npm run lint
