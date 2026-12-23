@@ -39,7 +39,11 @@ import {
   recoverOrphanedJarvisTasksOnBoot,
   resetJarvisDurableSchemaForTests,
 } from './jarvisDurableStore.ts';
-import { buildYoutubeFollowupGoal, parseYoutubeProgressiveIntent } from './jarvisIncrementalVoice.ts';
+import {
+  buildYoutubeFollowupGoal,
+  parseYoutubeProgressiveIntent,
+  stripNegatedYoutubeInstructions,
+} from './jarvisIncrementalVoice.ts';
 import { closeRuntimeDb } from '../agentRuntime/runtimeDb.ts';
 import { attachJarvisDesktopRelayWs, deriveUserBridgeToken, execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRelay.ts';
 
@@ -220,6 +224,9 @@ describe('Jarvis progressive full-duplex voice intent parsing', () => {
 
     const doNotSkipOrFullscreen = parseYoutubeProgressiveIntent('不要跳过广告，也不要全屏', true);
     assert.deepEqual(doNotSkipOrFullscreen.followupSteps, []);
+
+    const mixed = stripNegatedYoutubeInstructions('不要打开 YouTube，然后给老婆发一条微信');
+    assert.equal(mixed, '然后给老婆发一条微信');
   });
 });
 
