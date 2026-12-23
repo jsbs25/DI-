@@ -64,6 +64,7 @@ async function main(): Promise<void> {
   try {
     const runtimeDb = await import('../server/agentRuntime/runtimeDb.ts');
     const queueApi = await import('../server/agentRuntime/taskQueue.ts');
+    const workerApi = await import('../server/agentRuntime/worker.ts');
     const { buildPrincipal } = await import('../server/sovereignCore/securityGovernance.ts');
     const background = await import('../server/sovereignCore/backgroundRuntime.ts');
 
@@ -218,6 +219,82 @@ async function main(): Promise<void> {
       };
       const result = await background.executeSovereignRuntimeTask(queued.task, ctx, { kernel: fakeKernel });
       assert.equal((result.result as { status?: string }).status, 'cancelled');
+    });
+
+    await check('The active runtime worker aborts immediately when an owner cancels a task', async () => {
+      const queued = queueApi.enqueue({
+        userId: principalA.userId,
+        title: 'worker cancellation test',
+        prompt: 'wait for cancellation',
+        kind: 'sovereign',
+        payload: { test: true },
+      });
+      const seenSignals: AbortSignal[] = [];
+      const worker = workerApi.createRuntimeWorker({
+        concurrency: 1,
+        pollMs: 60_000,
+        notify: false,
+        executor: async (_task, ctx) => {
+          seenSignals.push(ctx.signal);
+          await new Promise<never>((_resolve, reject) => {
+            if (ctx.signal.aborted) {
+              reject(ctx.signal.reason);
+              return;
+            }
+            ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason), { once: true });
+          });
+          throw new Error('unreachable');
+        },
+      });
+      const running = worker.runOnce();
+      for (let i = 0; i < 100 && seenSignals.length === 0; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      assert.equal(seenSignals.length, 1, 'worker must claim the queued task');
+      assert.equal(worker.cancelTask(queued.id), true);
+      await running;
+      assert.equal(seenSignals[0]!.reason, 'user_cancelled');
+      assert.equal(queueApi.getTask(queued.id)?.status, 'cancelled');
+      await worker.stop();
+    });
+
+    await check('Graceful worker shutdown leaves the queue lease recoverable', async () => {
+      const queued = queueApi.enqueue({
+        userId: principalA.userId,
+        title: 'worker shutdown test',
+        prompt: 'wait for server shutdown',
+        kind: 'sovereign',
+        payload: { test: true },
+      });
+      const seenSignals: AbortSignal[] = [];
+      const worker = workerApi.createRuntimeWorker({
+        concurrency: 1,
+        pollMs: 60_000,
+        notify: false,
+        executor: async (_task, ctx) => {
+          seenSignals.push(ctx.signal);
+          await new Promise<never>((_resolve, reject) => {
+            if (ctx.signal.aborted) {
+              reject(ctx.signal.reason);
+              return;
+            }
+            ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason), { once: true });
+          });
+          throw new Error('unreachable');
+        },
+      });
+      const running = worker.runOnce();
+      for (let i = 0; i < 100 && seenSignals.length === 0; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      assert.equal(seenSignals.length, 1, 'worker must claim the queued task');
+      await worker.stop();
+      await running;
+      assert.equal(seenSignals[0]!.reason, 'worker_shutdown');
+      assert.equal(queueApi.getTask(queued.id)?.status, 'running', 'shutdown must leave the durable lease for restart recovery');
+      const recovered = queueApi.recoverExpiredLeases(Date.now() + 120_000);
+      assert.equal(recovered, 1);
+      assert.equal(queueApi.getTask(queued.id)?.status, 'queued');
     });
 
     await check('A generic runtime task cannot enter the Sovereign executor through a forged payload', async () => {
