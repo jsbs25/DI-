@@ -19,6 +19,8 @@ on:
       - "packages/one-device-agent/**"
       - "server/deviceAgent/**"
       - "server.ts"
+      - "platforms/macos/**"
+      - "public/one-device-agent.html"
       - "docs/ONE_DEVICE_AGENT.md"
       - ".github/workflows/one-device-agent-check.yml"
       - "package.json"
@@ -48,6 +50,10 @@ jobs:
         run: npm install --legacy-peer-deps --include=dev --no-audit --no-fund
       - name: Device protocol and dispatcher regression
         run: npx tsx --test packages/one-device-agent/test/*.test.ts server/deviceAgent/*.test.ts
+      - name: macOS adapter and installer syntax
+        run: |
+          node --check platforms/macos/one-device-agent.mjs
+          bash -n platforms/macos/install.command
       - name: TypeScript check
         run: npm run lint
       - name: Production build
