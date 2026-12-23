@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import type { AgentRunInput, AgentRunResult, ExtraServerToolHandler } from '../ai/agentExecutor.ts';
@@ -66,7 +65,6 @@ export function createOwnerRepositoryReadHandler(
 
 export function createNoOverwriteWorkspaceFileHandler(
   execute: SafeAgentServerToolExecutor,
-  exists: (filePath: string) => boolean = fs.existsSync,
 ): ExtraServerToolHandler {
   return async (args, ctx) => {
     const name = String(args.name || '').trim();
@@ -95,12 +93,8 @@ export function createNoOverwriteWorkspaceFileHandler(
     if (!target.startsWith(`${root}${path.sep}`)) {
       return { ok: false, error: 'The requested file path is outside the private workspace.' };
     }
-    if (exists(target)) {
-      return { ok: false, error: 'That file already exists. Choose a new filename; existing workspace files are never overwritten by this bridge.' };
-    }
-
-    // The underlying create_file handler uses an atomic wx write when this private
-    // bridge flag is present; this closes the exists-check/write race and prevents overwrite.
+    // The underlying create_file handler uses an atomic wx write. If the target
+    // already exists, it may only be reused when its bytes exactly match this request.
     const result = await execute(args, { ...ctx, exclusiveFileCreate: true });
     return result || { ok: false, error: 'The workspace file executor returned no receipt.' };
   };
@@ -150,7 +144,6 @@ export async function runSovereignAgentSubtask(
     runner?: SovereignAgentRunner;
     fetchPage?: typeof fetchAndExtract;
     executeCreateFile?: SafeAgentServerToolExecutor;
-    fileExists?: (filePath: string) => boolean;
   } = {},
 ): Promise<SovereignAgentEvidence> {
   if (!isTextToolsEnabled()) {
