@@ -57,6 +57,16 @@ export interface JarvisDesktopStatus {
   capabilities?: string[];
 }
 
+export interface JarvisComputerUseDiagnostics {
+  ok: boolean;
+  stage: 'list_apps' | 'get_app_state' | 'complete';
+  summary: string;
+  appsSummary?: string;
+  accessibilityText?: string;
+  screenshotBase64?: string | null;
+  screenshotMimeType?: string;
+}
+
 export interface DesktopBridgeExecResult {
   ok: boolean;
   desktopOffline?: boolean;
@@ -87,6 +97,80 @@ async function callRelayExec(action: string, args: Record<string, unknown> = {})
     body: JSON.stringify({ action, args }),
   });
   return res.json().catch(() => null);
+}
+
+/**
+ * Read-only end-to-end smoke test for the optional Open Computer Use adapter.
+ * Exercises authenticated website -> server policy/HTTP -> outbound WSS relay -> Mac daemon -> OCU.
+ * It intentionally does not click, type, launch, or modify anything on the user's Mac.
+ */
+export async function runJarvisComputerUseDiagnostics(): Promise<JarvisComputerUseDiagnostics> {
+  let apps: any;
+  try {
+    apps = await callRelayExec('computer_use', { toolName: 'list_apps', toolArgs: {} });
+  } catch (err: any) {
+    return {
+      ok: false,
+      stage: 'list_apps',
+      summary: `无法通过 ONE 控制通道读取应用列表：${String(err?.message || '网络请求失败')}`,
+    };
+  }
+  if (!apps?.ok) {
+    return {
+      ok: false,
+      stage: 'list_apps',
+      summary: String(apps?.error || apps?.summary || (apps?.desktopOffline ? 'Mac 中继当前离线。' : 'OCU 应用列表读取失败。')),
+    };
+  }
+
+  let state: any;
+  try {
+    state = await callRelayExec('computer_use', {
+      toolName: 'get_app_state',
+      toolArgs: { app: 'Finder' },
+    });
+  } catch (err: any) {
+    return {
+      ok: false,
+      stage: 'get_app_state',
+      appsSummary: String(apps.summary || ''),
+      summary: `应用列表已返回，但 Finder 屏幕观察请求失败：${String(err?.message || '网络请求失败')}`,
+    };
+  }
+  if (!state?.ok) {
+    return {
+      ok: false,
+      stage: 'get_app_state',
+      appsSummary: String(apps.summary || ''),
+      summary: String(state?.error || state?.summary || (state?.desktopOffline ? 'Mac 中继在屏幕观察前断开。' : 'Finder 屏幕观察失败。')),
+    };
+  }
+
+  const accessibilityText = String(state.accessibilityText || state.summary || '');
+  const screenshotBase64 = typeof state.screenshotBase64 === 'string' ? state.screenshotBase64 : '';
+  const screenshotMimeType = String(state.screenshotMimeType || 'image/png');
+  const supportedMime = ['image/png', 'image/jpeg', 'image/webp'].includes(screenshotMimeType);
+  if (!accessibilityText.trim() || screenshotBase64.length < 200 || !supportedMime) {
+    return {
+      ok: false,
+      stage: 'get_app_state',
+      appsSummary: String(apps.summary || ''),
+      accessibilityText,
+      screenshotBase64: screenshotBase64 || null,
+      screenshotMimeType,
+      summary: 'Mac 已返回 OCU 响应，但无障碍文本、截图数据或图片格式不完整；真实观察链路尚未通过。',
+    };
+  }
+
+  return {
+    ok: true,
+    stage: 'complete',
+    appsSummary: String(apps.summary || ''),
+    accessibilityText,
+    screenshotBase64,
+    screenshotMimeType,
+    summary: '真实控制链路通过：ONE 已经经认证中继调用 Mac 上的 OCU，并收到 Finder 无障碍信息和屏幕截图。此测试为只读，没有修改电脑内容。',
+  };
 }
 
 export async function probeJarvisDesktop(): Promise<JarvisDesktopStatus> {
