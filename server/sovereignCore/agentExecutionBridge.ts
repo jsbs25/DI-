@@ -179,10 +179,7 @@ export async function runSovereignAgentSubtask(
     github_read: createOwnerRepositoryReadHandler(executeGithubRead),
     ...(isDeveloper
       ? {
-          create_file: createNoOverwriteWorkspaceFileHandler(
-            executeCreateFile,
-            deps.fileExists || fs.existsSync,
-          ),
+          create_file: createNoOverwriteWorkspaceFileHandler(executeCreateFile),
         }
       : {}),
   };
