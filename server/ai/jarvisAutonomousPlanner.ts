@@ -110,7 +110,7 @@ Example: Opening Notes and writing a note in ONE turn:
 Only stop a batch when you need to SEE the new screen/page before deciding the next click!
 
 AVAILABLE LOCAL ACTIONS:
-0. computer_use: { toolName, toolArgs } — Use the local Open Computer Use runtime for native macOS Accessibility actions, visible software-cursor clicks, window/app state, typing, key presses, scrolling and dragging. First call get_app_state or list_windows/get_window_state to observe; prefer element_index over coordinates; re-observe after every state-changing action and verify the result. Never use it to send, delete, purchase, install, or change account/security settings without explicit user confirmation.
+0. computer_use: { toolName, toolArgs } — Use the connected Peekaboo MCP runtime to inspect and control native Mac apps and browser UI. Start with see or inspect_ui for the exact app/window. Use opaque element IDs from that fresh snapshot for click/type; press needs the matching snapshot. Re-observe and verify after every state-changing action. Use app with {action:"launch",name:"..."} to open an app; use image for screen capture. Never send, delete, purchase, install, or change account/security settings without explicit user confirmation.
 1. check_app: { appName } — Check if a Mac app is installed.
 2. open_app: { appName } — Launch an installed Mac app instantly.
 3. wait: { ms } — Brief pause (100–2000ms) inside a batch after opening an app or pressing a hotkey.
@@ -126,14 +126,14 @@ AVAILABLE LOCAL ACTIONS:
 6. browser_click: { ref?, text? } — Click Playwright Chrome element by ref ("e12") or text.
 7. browser_type: { ref?, placeholder?, text, pressEnter? } — Type into Chrome input or contenteditable editor.
 8. browser_press_key: { key } / browser_scroll: { direction: "down" | "up" }
-9. mac_click: { xPx?, yPx?, xPct?, yPct?, doubleClick?, rightClick? } — Visible Open Computer Use cursor move + click!
+9. mac_click is legacy compatibility only; use computer_use with Peekaboo click and a fresh UI snapshot.
    COORDINATE PRECISION LAW (CRITICAL — NEVER CLICK RANDOM CORNERS!):
    - BEST: If \`accessibilityText\` gives \`Frame: x=X, y=Y, w=W, h=H\` for your target UI element, compute the EXACT center pixel \`xPx = Math.round(X + W/2)\`, \`yPx = Math.round(Y + H/2)\` and pass \`{ "xPx": ..., "yPx": ... }\`!
    - SECOND BEST: If using screenshot visual estimation, pass \`xPct\` and \`yPct\` strictly in **0 to 100** (e.g. screen center is \`xPct: 50, yPct: 50\` — NEVER 0.5!).
    - NEVER guess clicks near (0,0) or random empty space. If Chrome shows "谁在使用 Chrome？" (profile picker), click the user's profile button using its exact Frame center first!
-10. mac_scroll: { xPx?, yPx?, xPct?, yPct?, direction: "down" | "up", amount? } — Visible cursor scroll anywhere on Mac!
-11. mac_type: { text, pressEnter? } — 15ms native IME-immune paste/type into focused Mac input!
-12. mac_hotkey: { keys } — 15ms native IME-immune hotkey ("cmd+f", "cmd+n", "cmd+s", "cmd+w", "enter", "escape", "tab", "down").
+10. mac_scroll is legacy compatibility only; use computer_use with Peekaboo scroll and a fresh UI snapshot.
+11. mac_type is legacy compatibility only; use computer_use with Peekaboo paste/type targeted to the observed app/window.
+12. mac_hotkey is legacy compatibility only; use computer_use with Peekaboo press and the fresh snapshot.
 13. mac_applescript: { script } — Direct AppleScript for Notes, Calendar, Reminders, Mail, Finder, Safari, Chrome, Music, Photos.
 14. mac_shell: { command } — Safe local zsh command (mkdir, mv, ls, find, zip, python3, sips, etc.; NEVER destructive rm -rf).
 15. send_wechat_message: { contact, message?, autoSend? } — Verified WeChat 4.x sender (strip leading "我/我的" from contact name!).

@@ -188,8 +188,8 @@ if [[ ! -s "$DAEMON_TMP" ]]; then
   exit 1
 fi
 "$NODE_BIN" --check "$DAEMON_TMP"
-if ! grep -q "version: '5.3.0'" "$DAEMON_TMP"; then
-  echo "❌ 下载到的引擎版本不是预期的 v5.3.0；为保护现有安装，未替换旧版本。"
+if ! grep -q "version: '5.4.0'" "$DAEMON_TMP"; then
+  echo "❌ 下载到的引擎版本不是预期的 v5.4.0；为保护现有安装，未替换旧版本。"
   exit 1
 fi
 mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"
@@ -206,6 +206,23 @@ if [[ -n "$OCU_BIN" ]]; then
     <key>OPEN_COMPUTER_USE_MACOS_ALLOW_FOREGROUND_INPUT</key>
     <string>1</string>
     <key>OPEN_COMPUTER_USE_ALLOW_GLOBAL_POINTER_FALLBACKS</key>
+    <string>1</string>"
+fi
+
+PEEKABOO_BIN="$(command -v peekaboo || true)"
+PEEKABOO_PKG_BIN="$INSTALL_DIR/vendor/peekaboo/node_modules/@steipete/peekaboo/peekaboo"
+if [[ -z "$PEEKABOO_BIN" && -d "/Applications/Peekaboo.app" && "$(command -v npm || true)" ]]; then
+  echo "▸ 安装 Peekaboo 贾维斯连接器..."
+  npm install --prefix "$INSTALL_DIR/vendor/peekaboo" --no-save --no-audit --no-fund @steipete/peekaboo@4.11.1 >/dev/null 2>&1 || true
+  [[ -x "$PEEKABOO_PKG_BIN" ]] && PEEKABOO_BIN="$PEEKABOO_PKG_BIN"
+fi
+COMPUTER_USE_PROVIDER="ocu"
+PEEKABOO_ENV_XML=""
+if [[ -n "$PEEKABOO_BIN" ]]; then
+  COMPUTER_USE_PROVIDER="peekaboo"
+  PEEKABOO_ENV_XML="    <key>JARVIS_PEEKABOO_BIN</key>
+    <string>$PEEKABOO_BIN</string>
+    <key>JARVIS_PEEKABOO_ALLOW_FOREGROUND</key>
     <string>1</string>"
 fi
 
@@ -254,9 +271,12 @@ cat > "$PLIST_PATH" <<PLISTEOF
   <dict>
     <key>JARVIS_SITE_ORIGIN</key>
     <string>${safeOrigin}</string>
+    <key>JARVIS_COMPUTER_USE_PROVIDER</key>
+    <string>$COMPUTER_USE_PROVIDER</string>
     <key>PATH</key>
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
 $OCU_ENV_XML
+$PEEKABOO_ENV_XML
   </dict>
   <key>RunAtLoad</key>
   <true/>

@@ -519,7 +519,7 @@ async function captureCompressedScreenJpeg(maxWidth = 800) {
     }
 
     // Fast direct Open Computer Use screenshot when `node` lacks Screen Recording permission
-    if (!captured) {
+    if (!captured && getComputerUseProvider() !== 'peekaboo') {
       const ocuBin = resolveOcuBin();
       if (ocuBin) {
         try {
@@ -534,6 +534,22 @@ async function captureCompressedScreenJpeg(maxWidth = 800) {
           }
         } catch {}
       }
+    }
+
+    if (!captured && getComputerUseProvider() === 'peekaboo' && resolvePeekabooBin()) {
+      try {
+        const peekabooCapture = await handleComputerUse({
+          toolName: 'image',
+          toolArgs: { format: 'data', max_dimension: targetWidth, app_target: 'screen:0' },
+          timeoutMs: 6000,
+        });
+        if (peekabooCapture?.ok && peekabooCapture.screenshotBase64) {
+          fs.writeFileSync(ocuPngPath, Buffer.from(peekabooCapture.screenshotBase64, 'base64'));
+          await execFileAsync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '46', '-Z', String(targetWidth), ocuPngPath, '--out', outPath], { timeout: 2800 });
+          captured = fs.existsSync(outPath) && fs.statSync(outPath).size > 1000;
+          usedOcu = captured;
+        }
+      } catch {}
     }
 
     if (!captured) return null;
@@ -687,7 +703,7 @@ async function handleCheckAppInstalled(args) {
 async function handleObserveComputer(args = {}) {
   const includeScreenshot = args.includeScreenshot !== false;
   const includeAx = args.includeAx !== false;
-  const hasOcu = Boolean(resolveOcuBin());
+  const hasOcu = getComputerUseProvider() === 'peekaboo' ? Boolean(resolvePeekabooBin()) : Boolean(resolveOcuBin());
 
   // Start screenshot + displaySize + Playwright + frontmost context ALL IN PARALLEL!
   const screenPromise = includeScreenshot ? captureCompressedScreenJpeg(Number(args.maxWidth) || 800) : Promise.resolve(null);
@@ -747,6 +763,8 @@ async function handleObserveComputer(args = {}) {
     screenshotSizeBytes: screen?.sizeBytes || 0,
     displaySize: { width: disp.width, height: disp.height },
     ocuReady: Boolean(resolveOcuBin()),
+      peekabooCliReady: Boolean(resolvePeekabooBin()),
+      computerUseProvider: getComputerUseProvider(),
     summary: summaryParts.join('；') || '已获取当前电脑屏幕视角',
   };
 }
@@ -3406,6 +3424,37 @@ const OPEN_COMPUTER_USE_TOOLS = new Set([
   'press_key', 'set_value', 'capture_display',
 ]);
 
+
+const PEEKABOO_COMPUTER_USE_TOOLS = new Set([
+  'action', 'app', 'browser', 'capture', 'click', 'drag', 'image', 'inspect_ui',
+  'menu', 'paste', 'press', 'scroll', 'see', 'select_text', 'set_value',
+  'space', 'type', 'verify_state', 'window',
+]);
+const LEGACY_PEEKABOO_ALIASES = new Set([
+  'list_apps', 'list_windows', 'get_window', 'get_window_state',
+  'get_app_state', 'launch_app', 'capture_display',
+]);
+let cachedPeekabooBin;
+function resolvePeekabooBin() {
+  if (cachedPeekabooBin !== undefined) return cachedPeekabooBin;
+  const candidates = [
+    String(process.env.JARVIS_PEEKABOO_BIN || '').trim(),
+    path.join(HOME_DIR, '.one-jarvis', 'vendor', 'peekaboo', 'node_modules', '@steipete', 'peekaboo', 'peekaboo'),
+    '/opt/homebrew/bin/peekaboo',
+    '/usr/local/bin/peekaboo',
+  ].filter(Boolean);
+  cachedPeekabooBin = candidates.find((candidate) => {
+    try { return fs.existsSync(candidate); } catch { return false; }
+  }) || '';
+  return cachedPeekabooBin;
+}
+function getComputerUseProvider() {
+  const requested = String(process.env.JARVIS_COMPUTER_USE_PROVIDER || '').trim().toLowerCase();
+  if (requested === 'peekaboo') return 'peekaboo';
+  if (requested === 'ocu' || requested === 'open-computer-use') return 'open-computer-use';
+  return resolvePeekabooBin() ? 'peekaboo' : resolveOcuBin() ? 'open-computer-use' : 'none';
+}
+
 let cachedOcuBin = undefined;
 function resolveOcuBin() {
   if (cachedOcuBin !== undefined) return cachedOcuBin;
@@ -3508,11 +3557,15 @@ function sendOcuMcpRpc(method, params, timeoutMs = 15_000) {
 
 async function ensureOcuMcpReady() {
   if (ocuMcpReadyPromise && ocuMcpProc && !ocuMcpProc.killed) return ocuMcpReadyPromise;
-  const ocuBin = resolveOcuBin();
-  if (!ocuBin) throw Object.assign(new Error('ocu not installed'), { code: 'ENOENT' });
+  const provider = getComputerUseProvider();
+  const executable = provider === 'peekaboo' ? resolvePeekabooBin() : resolveOcuBin();
+  if (!executable) throw Object.assign(new Error(provider === 'peekaboo' ? 'peekaboo not installed' : 'ocu not installed'), { code: 'ENOENT' });
 
   ocuMcpReadyPromise = (async () => {
-    const child = spawn(ocuBin, ['mcp'], {
+    const mcpArgs = provider === 'peekaboo'
+      ? ['mcp', 'serve', ...(String(process.env.JARVIS_PEEKABOO_ALLOW_FOREGROUND || '') === '1' ? ['--allow-foreground'] : [])]
+      : ['mcp'];
+    const child = spawn(executable, mcpArgs, {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: buildOcuEnv(),
     });
@@ -3552,7 +3605,7 @@ async function ensureOcuMcpReady() {
       {
         protocolVersion: '2025-03-26',
         capabilities: {},
-        clientInfo: { name: 'earthone-jarvis', version: '5.3.0' },
+        clientInfo: { name: 'earthone-jarvis', version: '5.4.0' },
       },
       6000,
     );
@@ -3572,13 +3625,26 @@ async function handleComputerUse(args = {}) {
   if (process.platform !== 'darwin') {
     return { ok: false, error: 'Open Computer Use 当前适配目标为 macOS。' };
   }
-  const toolName = String(args.toolName || '').trim();
-  if (!OPEN_COMPUTER_USE_TOOLS.has(toolName)) {
-    return { ok: false, error: '不允许调用该 Computer Use 工具。' };
-  }
+  const requestedToolName = String(args.toolName || '').trim();
+  const provider = getComputerUseProvider();
   const toolArgs = args.toolArgs && typeof args.toolArgs === 'object' && !Array.isArray(args.toolArgs)
     ? args.toolArgs
     : {};
+  let toolName = requestedToolName;
+  let callArgs = toolArgs;
+  if (provider === 'peekaboo') {
+    if (LEGACY_PEEKABOO_ALIASES.has(requestedToolName)) {
+      if (requestedToolName === 'list_apps') { toolName = 'app'; callArgs = { action: 'list' }; }
+      else if (requestedToolName === 'list_windows') { toolName = 'window'; callArgs = { action: 'list' }; }
+      else if (requestedToolName === 'launch_app') { toolName = 'app'; callArgs = { action: 'launch', name: String(toolArgs.app || toolArgs.name || '') }; }
+      else if (requestedToolName === 'capture_display') { toolName = 'image'; callArgs = { format: 'data', max_dimension: 1500, app_target: 'screen:0' }; }
+      else { toolName = 'inspect_ui'; callArgs = { app_target: String(toolArgs.app || toolArgs.appName || 'frontmost'), fresh: true, include_elements: true }; }
+    } else if (!PEEKABOO_COMPUTER_USE_TOOLS.has(requestedToolName)) {
+      return { ok: false, provider, error: '该 Peekaboo 控屏工具未开放给贾维斯。' };
+    }
+  } else if (!OPEN_COMPUTER_USE_TOOLS.has(requestedToolName)) {
+    return { ok: false, error: '不允许调用该 Computer Use 工具。' };
+  }
   let serializedArgs;
   try {
     serializedArgs = JSON.stringify(toolArgs);
@@ -3595,14 +3661,14 @@ async function handleComputerUse(args = {}) {
   // Fast path: persistent warm `ocu mcp` session (preserves element_index across calls & avoids spawn overhead!)
   try {
     await ensureOcuMcpReady();
-    const result = await sendOcuMcpRpc('tools/call', { name: toolName, arguments: toolArgs }, timeoutMs);
+    const result = await sendOcuMcpRpc('tools/call', { name: toolName, arguments: callArgs }, timeoutMs);
     const content = Array.isArray(result?.content) ? result.content : [];
     const textParts = content.filter((item) => item?.type === 'text').map((item) => String(item.text || ''));
     const imagePart = content.find((item) => item?.type === 'image' && typeof item.data === 'string');
     const isError = result?.isError === true;
     return {
       ok: !isError,
-      provider: 'open-computer-use',
+      provider,
       toolName,
       summary: textParts.join('\n').slice(0, 2400) || (isError ? 'Computer Use 操作失败。' : 'Computer Use 已返回结果。'),
       accessibilityText: textParts.join('\n').slice(0, 18_000),
@@ -3611,6 +3677,10 @@ async function handleComputerUse(args = {}) {
       error: isError ? textParts.join('\n').slice(0, 1200) : undefined,
     };
   } catch (mcpErr) {
+    if (provider === 'peekaboo') {
+      resetOcuMcp('peekaboo mcp call failed');
+      return { ok: false, provider, toolName, error: `Peekaboo MCP 执行失败：${String(mcpErr?.message || mcpErr).slice(0, 400)}` };
+    }
     if (String(mcpErr?.code || '') === 'ENOENT') {
       return {
         ok: false,
@@ -3768,10 +3838,12 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       name: 'J.A.R.V.I.S. Desktop',
-      version: '5.3.0',
+      version: '5.4.0',
       platform: process.platform,
       realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
       ocuReady: Boolean(resolveOcuBin()),
+      peekabooCliReady: Boolean(resolvePeekabooBin()),
+      computerUseProvider: getComputerUseProvider(),
       capabilities: CAPABILITIES,
     });
     return;
@@ -3817,14 +3889,16 @@ async function startOutboundRelay() {
       const ws = new WebSocket(relayUrl);
       desktopRelaySocket = ws;
       ws.addEventListener('open', () => {
-        console.log(`[J.A.R.V.I.S. Desktop v5.3.0] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
+        console.log(`[J.A.R.V.I.S. Desktop v5.4.0] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
         ws.send(
           JSON.stringify({
             type: 'hello',
-            version: '5.3.0',
+            version: '5.4.0',
             platform: process.platform,
             realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
             ocuReady: Boolean(resolveOcuBin()),
+            peekabooCliReady: Boolean(resolvePeekabooBin()),
+            computerUseProvider: getComputerUseProvider(),
             downloadsDir: BOOKS_DOWNLOAD_DIR,
             capabilities: CAPABILITIES,
           }),

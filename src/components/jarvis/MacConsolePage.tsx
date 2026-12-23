@@ -255,13 +255,17 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
       if (firstCheck.connected) {
         setPairOpen(false);
         setAutoConnectNotice(
-          firstCheck.ocuReady
+          firstCheck.peekabooCliReady
             ? isEn
-              ? 'Mac connected · OCU runtime detected; live control verification is still required.'
-              : '已连接本机 Mac · OCU 程序已检测，真实控制能力仍需验收'
-            : isEn
-              ? 'Mac connected automatically.'
-              : '已自动连接本机 Mac',
+              ? 'Mac connected · Peekaboo is linked; live control verification is still required.'
+              : '已连接本机 Mac · Peekaboo 控屏已接入，正在验收真实操作'
+            : firstCheck.ocuReady
+              ? isEn
+                ? 'Mac connected · OCU runtime detected.'
+                : '已连接本机 Mac · OCU 程序已检测'
+              : isEn
+                ? 'Mac connected automatically.'
+                : '已自动连接本机 Mac',
         );
         return;
       }
@@ -274,13 +278,17 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
         if (st.connected) {
           setPairOpen(false);
           setAutoConnectNotice(
-            st.ocuReady
+            st.peekabooCliReady
               ? isEn
-                ? 'Mac woken & connected · OCU runtime detected; live control verification is still required.'
-                : '已自动唤醒并连接本机 Mac · OCU 程序已检测，真实控制能力仍需验收'
-              : isEn
-                ? 'Mac woken & connected automatically.'
-                : '已自动唤醒并连接本机 Mac',
+                ? 'Mac woken & connected · Peekaboo is linked; live control verification is still required.'
+                : '本机 Mac 已唤醒连接 · Peekaboo 控屏已接入，正在验收真实操作'
+              : st.ocuReady
+                ? isEn
+                  ? 'Mac woken & connected · OCU runtime detected.'
+                  : '本机 Mac 已唤醒连接 · OCU 程序已检测'
+                : isEn
+                  ? 'Mac woken & connected automatically.'
+                  : '已自动唤醒并连接本机 Mac',
           );
           return;
         }
@@ -469,8 +477,8 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
                   : '自动连接中…'
                 : status.connected
                   ? isEn
-                    ? `Mac Online · v${status.version || 'unknown'}${status.ocuReady ? ' · OCU detected' : ''}`
-                    : `Mac 已连接 · v${status.version || '未知'}${status.ocuReady ? ' · OCU 程序已检测' : ''}`
+                    ? `Mac Online · v${status.version || 'unknown'}${status.peekabooCliReady ? ' · Peekaboo connected' : status.ocuReady ? ' · OCU detected' : ''}`
+                    : `Mac 已连接 · v${status.version || '未知'}${status.peekabooCliReady ? ' · Peekaboo 控屏已接入' : status.ocuReady ? ' · OCU 程序已检测' : ''}`
                   : isEn
                     ? 'Not Connected'
                     : '未连接'}
@@ -479,8 +487,8 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
           <p className="mt-1 text-[12.5px] text-[var(--ink-stone)]">
             {autoConnectNotice ||
               (isEn
-                ? 'One click to auto-connect · Jarvis directs Open Computer Use visible cursor across your Mac.'
-                : '点一下自动秒连 · 贾维斯下指令，Open Computer Use 可见鼠标与键盘全程接管执行')}
+                ? 'One click to auto-connect · Jarvis routes live screen and app actions through Peekaboo on your Mac.'
+                : '点一下自动秒连 · 贾维斯通过 Peekaboo 读取界面并执行本机应用操作')}
           </p>
         </div>
 
@@ -558,7 +566,7 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
         <section className="mt-3 rounded-[10px] border border-[var(--hairline-strong)] bg-[#FAF9F5] p-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-[13.5px] font-medium text-[var(--ink-primary)]">
-              {isEn ? 'Open Computer Use · Relay Diagnostic' : 'Open Computer Use · 真实链路验收'}
+              {isEn ? 'Peekaboo · Relay Diagnostic' : 'Peekaboo · 真实链路验收'}
             </h2>
             <span className={`rounded-full px-2.5 py-1 text-[11px] ${diagnosticResult.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>
               {diagnosticResult.ok ? (isEn ? 'Passed' : '通过') : (isEn ? 'Not passed' : '未通过')}

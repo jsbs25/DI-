@@ -54,6 +54,8 @@ export interface JarvisDesktopStatus {
   platform?: string;
   realBrowserReady?: boolean;
   ocuReady?: boolean;
+  peekabooCliReady?: boolean;
+  computerUseProvider?: string;
   downloadsDir?: string;
   capabilities?: string[];
 }
@@ -224,6 +226,8 @@ export async function probeJarvisDesktop(): Promise<JarvisDesktopStatus> {
       platform: data.platform,
       realBrowserReady: Boolean(data.realBrowserReady),
       ocuReady: Boolean(data.ocuReady),
+      peekabooCliReady: Boolean(data.peekabooCliReady),
+      computerUseProvider: String(data.computerUseProvider || ''),
       downloadsDir: data.downloadsDir,
       capabilities: Array.isArray(data.capabilities) ? data.capabilities : [],
     };

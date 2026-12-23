@@ -22,6 +22,8 @@ interface RelayConnection {
     platform: string;
     realBrowserReady: boolean;
     ocuReady?: boolean;
+    peekabooCliReady?: boolean;
+    computerUseProvider?: string;
     downloadsDir: string;
     capabilities: string[];
   };
@@ -142,6 +144,8 @@ export function getDesktopRelayStatus(candidateTokens: Array<string | undefined 
   platform?: string;
   realBrowserReady?: boolean;
   ocuReady?: boolean;
+  peekabooCliReady?: boolean;
+  computerUseProvider?: string;
   downloadsDir?: string;
   capabilities?: string[];
 } {
@@ -290,6 +294,8 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
           platform: String(msg.platform || 'darwin'),
           realBrowserReady: Boolean(msg.realBrowserReady),
           ocuReady: Boolean(msg.ocuReady),
+          peekabooCliReady: Boolean(msg.peekabooCliReady),
+          computerUseProvider: String(msg.computerUseProvider || ''),
           downloadsDir: String(msg.downloadsDir || ''),
           capabilities: Array.isArray(msg.capabilities) ? msg.capabilities : [],
         };
