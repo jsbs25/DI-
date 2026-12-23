@@ -146,6 +146,10 @@ public final class OneDeviceAgentService extends Service {
             prefs.edit().putString("device_id", deviceId).apply();
         }
         credential = decrypt(prefs.getString("credential_enc", ""));
+        if (socket != null) {
+            setStatus(credential.isEmpty() ? "pairing" : "connected", !credential.isEmpty());
+            return START_STICKY;
+        }
         if (origin.isEmpty() || (credential.isEmpty() && challenge.isEmpty())) {
             setStatus("pairing_required", false);
             stopAgent();
@@ -207,8 +211,17 @@ public final class OneDeviceAgentService extends Service {
 
                 @Override
                 public void onClosed(WebSocket webSocket, int code, String reason) {
+                    if (code == 4004 || code == 4005 || code == 4006 || code == 4007 || code == 4008) {
+                        stopped = true;
+                        handler.removeCallbacks(heartbeat);
+                        handler.removeCallbacks(reconnect);
+                        setStatus("needs_repair", false);
+                        stopForeground(true);
+                        stopSelf();
+                        return;
+                    }
                     setStatus("offline", false);
-                    if (!stopped && code != 4005 && code != 4006 && code != 4008) {
+                    if (!stopped) {
                         handler.removeCallbacks(reconnect);
                         handler.postDelayed(reconnect, RECONNECT_MS);
                     }
