@@ -193,7 +193,7 @@ export class OneSovereignKernel {
       system: 'growth',
       critical: false,
       initialStatus: 'ready',
-      healthCheck: () => ({ status: typeof this.evolutionLab.proposeFromEvidence === 'function' ? 'ready' : 'offline' }),
+      healthCheck: () => ({ status: typeof this.evolutionLab.analyzeTrajectoriesAndPropose === 'function' ? 'ready' : 'offline' }),
     });
     this.heart.registerOrgan({
       id: 'voice_sensory',
