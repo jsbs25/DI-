@@ -665,7 +665,7 @@ describe('Jarvis native Mac pointer and Apple Screen Sharing regression', () => 
 
   it('makes Apple Screen Sharing discoverable and launchable from the Mac Console', () => {
     assert.ok(daemon.includes("屏幕共享: 'Screen Sharing'"));
-    assert.ok(bridge.includes('screen\\\\s*sharing'));
+    assert.ok(bridge.includes('screen\\s*sharing'));
     assert.ok(consoleSource.includes("cmd: '打开苹果屏幕共享'"));
     assert.ok(consoleSource.includes('Apple Screen Sharing'));
   });
