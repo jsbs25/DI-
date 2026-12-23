@@ -155,7 +155,7 @@ set -euo pipefail
 
 echo ""
 echo "======================================================"
-echo "  EARTH ONE · 控机台 — Mac 加密连接与原生引擎安装 (v4.0)"
+echo "  EARTH ONE · 控机台 — Mac 加密连接与原生引擎安装 (v5.1)"
 echo "======================================================"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -175,11 +175,23 @@ PLIST_PATH="$HOME/Library/LaunchAgents/com.earthone.jarvis.desktop.plist"
 mkdir -p "$INSTALL_DIR" "$HOME/Library/LaunchAgents"
 chmod 700 "$INSTALL_DIR"
 
+# Older macOS Node runtimes do not expose global WebSocket. Install the small,
+# free ws fallback locally only when the built-in implementation is absent.
+if ! "$NODE_BIN" -e 'process.exit(typeof globalThis.WebSocket === "function" ? 0 : 1)' >/dev/null 2>&1; then
+  NPM_BIN="$(command -v npm || true)"
+  if [[ -z "$NPM_BIN" ]]; then
+    echo "❌ 当前 Node.js 没有内置 WebSocket，且未找到 npm，无法建立安全的远程连接。请安装完整 Node.js LTS 后重新配对。"
+    exit 1
+  fi
+  echo "▸ 正在安装免费的 WebSocket 兼容组件（仅放入 ~/.one-jarvis，不修改系统 Node.js）..."
+  "$NPM_BIN" install --prefix "$INSTALL_DIR" --no-save --no-package-lock --no-audit --no-fund ws
+fi
+
 echo "▸ [1/4] 写入您的专属加密配对密钥（仅本机可读 chmod 600）..."
 printf '%s' "${safeToken}" > "$INSTALL_DIR/bridge-token.txt"
 chmod 600 "$INSTALL_DIR/bridge-token.txt"
 
-echo "▸ [2/4] 下载最新 J.A.R.V.I.S. v4.0 原生 Swift 控机引擎..."
+echo "▸ [2/4] 下载最新 J.A.R.V.I.S. v5.1 Mac 控机引擎..."
 curl -fsSL "${safeOrigin}/api/jarvis-desktop/daemon.mjs" -o "$INSTALL_DIR/daemon.mjs"
 
 echo "▸ [3/4] 配置开机自启后台守护（LaunchAgent）与一键卸载脚本..."
@@ -295,8 +307,11 @@ if [[ "$remote_ready" -eq 1 ]]; then
 else
   echo "⚠️ 本机后台已启动，但服务器尚未收到这台 Mac 的配对握手；现在不能算连接成功。"
   if [[ -n "$remote_status" ]]; then echo "服务器返回：$remote_status"; fi
+  echo "本机诊断："
+  curl -fsS --max-time 3 "http://127.0.0.1:18791/health" 2>/dev/null || true
+  echo ""
   echo "请检查网络是否允许访问 ${safeOrigin}，并查看日志：$INSTALL_DIR/daemon.err.log"
-  tail -n 20 "$INSTALL_DIR/daemon.err.log" 2>/dev/null || true
+  tail -n 30 "$INSTALL_DIR/daemon.log" "$INSTALL_DIR/daemon.err.log" 2>/dev/null || true
   exit 2
 fi
 `;
