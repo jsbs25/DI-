@@ -17,8 +17,10 @@ import {
   getStoredBridgeToken,
   probeJarvisDesktop,
   runAutonomousDesktopTask,
+  runJarvisComputerUseDiagnostics,
   saveBridgeToken,
   type JarvisDesktopStatus,
+  type JarvisComputerUseDiagnostics,
 } from '../../services/jarvis/localDesktopBridge.ts';
 import { NexusControlPanel } from './NexusControlPanel.tsx';
 
@@ -44,6 +46,7 @@ interface ConsoleRunEntry {
   steps: string[];
   summary: string;
   screenshotBase64?: string;
+  screenshotMimeType?: string;
   startedAt: number;
 }
 
@@ -76,6 +79,8 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
   const isEn = lang === 'en';
   const [status, setStatus] = useState<JarvisDesktopStatus>({ connected: false });
   const [checkingStatus, setCheckingStatus] = useState(true);
+  const [diagnosticRunning, setDiagnosticRunning] = useState(false);
+  const [diagnosticResult, setDiagnosticResult] = useState<JarvisComputerUseDiagnostics | null>(null);
   const [pairOpen, setPairOpen] = useState(false);
   const [pairLoading, setPairLoading] = useState(false);
   const [pairSession, setPairSession] = useState<PairSessionData | null>(null);
@@ -119,6 +124,19 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
       window.clearInterval(pollId);
     };
   }, [pairOpen, pairSession]);
+
+  const handleRunComputerUseDiagnostics = useCallback(async () => {
+    if (diagnosticRunning || !status.connected) return;
+    setDiagnosticRunning(true);
+    setDiagnosticResult(null);
+    try {
+      const result = await runJarvisComputerUseDiagnostics();
+      setDiagnosticResult(result);
+    } finally {
+      setDiagnosticRunning(false);
+      void refreshStatus();
+    }
+  }, [diagnosticRunning, refreshStatus, status.connected]);
 
   const handleOpenPairFlow = useCallback(async () => {
     setPairOpen(true);
@@ -246,6 +264,7 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
   const isExpired = Boolean(pairSession && remainingMs <= 0);
   const anyRunning = runs.some((r) => r.running);
   const quickList = isEn ? QUICK_COMMANDS_EN : QUICK_COMMANDS_ZH;
+  const supportsComputerUse = Boolean(status.capabilities?.includes('computer_use'));
 
   return (
     <div className="mx-auto flex w-full max-w-[760px] flex-col px-4 sm:px-8 pt-6 sm:pt-10 pb-24">
@@ -319,6 +338,61 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
           </button>
         </div>
       </header>
+
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+        {status.connected && !supportsComputerUse && (
+          <span className="text-[11px] text-[var(--ink-archive)]">
+            {isEn ? 'Mac daemon update required for OCU diagnostics.' : 'Mac 后台版本尚未包含 OCU 适配，更新后才能验收。'}
+          </span>
+        )}
+        <button
+          type="button"
+          disabled={!status.connected || !supportsComputerUse || diagnosticRunning}
+          onClick={() => void handleRunComputerUseDiagnostics()}
+          className="inline-flex h-9 items-center gap-2 rounded-[8px] border border-[var(--hairline-strong)] bg-[#FAF9F5] px-3.5 text-[12.5px] text-[var(--ink-primary)] hover:border-[var(--ink-primary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+        >
+          {diagnosticRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+          <span>{diagnosticRunning ? (isEn ? 'Testing real control path…' : '正在验证真实控制链路…') : (isEn ? 'Test real control path' : '验证真实控制链路')}</span>
+        </button>
+      </div>
+
+      {diagnosticResult && (
+        <section className="mt-3 rounded-[10px] border border-[var(--hairline-strong)] bg-[#FAF9F5] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[13.5px] font-medium text-[var(--ink-primary)]">
+              {isEn ? 'Open Computer Use · Relay Diagnostic' : 'Open Computer Use · 真实链路验收'}
+            </h2>
+            <span className={`rounded-full px-2.5 py-1 text-[11px] ${diagnosticResult.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>
+              {diagnosticResult.ok ? (isEn ? 'Passed' : '通过') : (isEn ? 'Not passed' : '未通过')}
+            </span>
+          </div>
+          <p className="text-[12.5px] leading-relaxed text-[var(--ink-stone)]">{diagnosticResult.summary}</p>
+          {diagnosticResult.appsSummary && (
+            <details className="rounded-[7px] border border-[var(--hairline)] px-3 py-2">
+              <summary className="cursor-pointer text-[12px] text-[var(--ink-primary)]">{isEn ? 'Mac app-list receipt' : 'Mac 应用列表回执'}</summary>
+              <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-words text-[10.5px] text-[var(--ink-stone)]">{diagnosticResult.appsSummary}</pre>
+            </details>
+          )}
+          {diagnosticResult.accessibilityText && (
+            <details className="rounded-[7px] border border-[var(--hairline)] px-3 py-2">
+              <summary className="cursor-pointer text-[12px] text-[var(--ink-primary)]">{isEn ? 'Finder Accessibility receipt' : 'Finder 无障碍树回执'}</summary>
+              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-[10.5px] text-[var(--ink-stone)]">{diagnosticResult.accessibilityText.slice(0, 6000)}</pre>
+            </details>
+          )}
+          {diagnosticResult.screenshotBase64 && (
+            <div className="overflow-hidden rounded-[8px] border border-[var(--hairline)] bg-black/5">
+              <img
+                src={`data:${diagnosticResult.screenshotMimeType || 'image/png'};base64,${diagnosticResult.screenshotBase64}`}
+                alt={isEn ? 'Verified Mac Finder screenshot' : '已验证的 Mac Finder 屏幕截图'}
+                className="max-h-[320px] w-full object-contain"
+              />
+            </div>
+          )}
+          <p className="text-[10.5px] text-[var(--ink-archive)]">
+            {isEn ? 'Read-only test: no clicks, typing, file changes or app launches.' : '只读验收：未执行点击、输入、文件修改或应用启动。'}
+          </p>
+        </section>
+      )}
 
       {/* Short-Lived Encrypted Mac Pairing Drawer */}
       {pairOpen && (
@@ -541,7 +615,7 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
               {run.screenshotBase64 && (
                 <div className="overflow-hidden rounded-[8px] border border-[var(--hairline)] bg-black/5">
                   <img
-                    src={`data:image/jpeg;base64,${run.screenshotBase64}`}
+                    src={`data:${run.screenshotMimeType || 'image/jpeg'};base64,${run.screenshotBase64}`}
                     alt={isEn ? 'Mac live screen frame' : 'Mac 实时画面'}
                     className="max-h-[260px] w-full object-contain"
                   />

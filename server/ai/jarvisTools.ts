@@ -328,6 +328,7 @@ export function getJarvisToolDeclarations() {
                   'find_files',
                   'import_local_book',
                   'screen_capture',
+                  'computer_use',
                 ],
                 description: 'Desktop control action to execute on the user\'s Mac.',
               },
@@ -348,6 +349,8 @@ export function getJarvisToolDeclarations() {
                 description: 'For system_control: volume_set, volume_up, volume_down, mute, unmute, toggle_dark_mode, sleep_display, reveal_downloads, reveal_desktop, notify, clipboard_read, clipboard_write, active_app.',
               },
               value: { type: Type.STRING, description: 'Numeric volume (0-100) or text payload for system_control.' },
+              toolName: { type: Type.STRING, description: 'Allow-listed native Open Computer Use tool name when action=computer_use.' },
+              toolArgs: { type: Type.OBJECT, description: 'Arguments for the native Open Computer Use tool.' },
             },
             required: ['action'],
           },
@@ -386,7 +389,7 @@ export interface JarvisToolExecutionContext {
   confirmed?: boolean;
   taint?: TaintState | null;
   sendToClient: (payload: Record<string, unknown>) => void;
-  onVisionFrame?: (base64Jpeg: string) => void;
+  onVisionFrame?: (base64Image: string, mimeType?: string) => void;
   onBackgroundTaskComplete?: (task: JarvisDurableTaskRecord) => void;
 }
 
@@ -853,6 +856,8 @@ export async function executeJarvisTool(
         ...(args.scope !== undefined ? { scope: args.scope } : {}),
         ...(args.command !== undefined ? { command: args.command } : {}),
         ...(args.value !== undefined ? { value: args.value } : {}),
+        ...(args.toolName !== undefined ? { toolName: args.toolName } : {}),
+        ...(args.toolArgs !== undefined ? { toolArgs: args.toolArgs } : {}),
       };
 
       const candidateTokens = [ctx.bridgeToken, ctx.authUserId ? deriveUserBridgeToken(ctx.authUserId) : null];
@@ -907,7 +912,10 @@ export async function executeJarvisTool(
 
       // If on-demand screen observation returned a screenshot, feed it straight into Gemini Live!
       if (typeof relayResult.screenshotBase64 === 'string' && relayResult.screenshotBase64.length > 200) {
-        ctx.onVisionFrame?.(relayResult.screenshotBase64);
+        ctx.onVisionFrame?.(
+          relayResult.screenshotBase64,
+          typeof relayResult.screenshotMimeType === 'string' ? relayResult.screenshotMimeType : 'image/jpeg',
+        );
       }
 
       // Strip huge base64 blobs before sending JSON tool result back to Gemini
