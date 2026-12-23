@@ -1016,10 +1016,27 @@ async function handleOpenApp(args) {
       };
     } catch {}
 
-    // 3. ONLY if no local app exists, fall back to web service while REUSING any existing Chrome tab!
+    // 3. YouTube is a browser-first workflow. Open it in the same managed Chrome
+    // context used by the subsequent progressive search/result/player steps.
     const fallbackUrl =
       WEB_SERVICE_FALLBACK_URLS[rawName.toLowerCase()] ||
       WEB_SERVICE_FALLBACK_URLS[mapped.toLowerCase()];
+    if (fallbackUrl && ['youtube', '油管'].includes(rawName.toLowerCase())) {
+      try {
+        const page = await getOrCreateAutomationPage();
+        if (page) {
+          await page.goto(fallbackUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => {});
+          await page.bringToFront().catch(() => {});
+          return {
+            ok: true,
+            source: 'managed_chrome',
+            url: page.url(),
+            appName: 'YouTube',
+            summary: '已在贾维斯可继续控制的 Chrome 页面打开 YouTube',
+          };
+        }
+      } catch {}
+    }
     if (fallbackUrl) {
       const opened = await openUrlInChromeReuseTab(fallbackUrl);
       if (opened.ok) {
@@ -1082,6 +1099,27 @@ async function handleRealBrowserSearch(args) {
     } else {
       targetUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
     }
+  }
+
+  // Keep YouTube search and all later player controls on the same managed Chrome page.
+  // This prevents opening a result in one browser profile and trying to control another.
+  if (engine === 'youtube') {
+    try {
+      const page = await getOrCreateAutomationPage();
+      if (page) {
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => {});
+        await page.bringToFront().catch(() => {});
+        const title = await page.title().catch(() => 'YouTube');
+        return {
+          ok: true,
+          url: page.url(),
+          query,
+          source: 'managed_chrome',
+          summary: `已在同一个 Chrome 控制页面搜索「${query}」`,
+          title,
+        };
+      }
+    } catch {}
   }
 
   // App-First check: if opening a site homepage and a local native/PWA app exists on this Mac, focus it first!
