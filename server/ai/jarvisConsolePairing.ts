@@ -4,7 +4,7 @@
  * Generates a 10-minute AES-256-GCM encrypted pairing ticket for owner-authorized Mac connection:
  *  - `POST /api/jarvis/console/pair-session`: mints a short-lived encrypted code + one-line terminal command + `.command` launcher URL.
  *  - `GET /api/jarvis/console/setup.sh?code=...`: validates/decrypts the code and streams a clean macOS bootstrap script
- *    that writes `~/.one-jarvis/bridge-token.txt` (chmod 600), downloads daemon v4.0, installs LaunchAgent auto-start,
+ *    that writes `~/.one-jarvis/bridge-token.txt` (chmod 600), downloads the current v5.1.0 daemon, installs LaunchAgent auto-start,
  *    and connects outbound WSS so the Console UI flips to "已连接" automatically in ~2 seconds!
  *  - `GET /api/jarvis/console/connect-mac.command?code=...`: downloadable double-click Terminal launcher (zero pasting!).
  */
@@ -157,7 +157,7 @@ set -euo pipefail
 
 echo ""
 echo "======================================================"
-echo "  EARTH ONE · 控机台 — Mac 加密连接与原生引擎安装 (v4.0)"
+echo "  EARTH ONE · 控机台 — Mac 加密连接与原生引擎安装 (v5.1.0)"
 echo "======================================================"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
