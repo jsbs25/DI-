@@ -1220,7 +1220,7 @@ async function getActiveYoutubePage() {
   } catch {
     return { page: null, error: '无法读取当前浏览器页面地址；没有执行页面操作。' };
   }
-  if (!/(^|\\.)youtube\\.com$/i.test(current.hostname)) {
+  if (!/(^|\.)youtube\.com$/i.test(current.hostname)) {
     return { page: null, error: '当前受控 Chrome 标签页不是 YouTube；为避免误点其他网站，已停止操作。' };
   }
   return { page, error: '' };
@@ -1231,7 +1231,7 @@ async function handleYoutubeOpenResult(args = {}) {
   const { page, error } = await getActiveYoutubePage();
   if (!page) return { ok: false, error };
 
-  if (!/\\/results(?:\\?|$)/i.test(page.url())) {
+  if (!/\/results(?:\?|$)/i.test(page.url())) {
     return { ok: false, error: '当前 YouTube 页面不是搜索结果页，未点击任何视频。' };
   }
 
@@ -1241,11 +1241,11 @@ async function handleYoutubeOpenResult(args = {}) {
       return anchors.map((anchor) => {
         const card = anchor.closest('ytd-video-renderer');
         const rect = anchor.getBoundingClientRect();
-        const text = String(anchor.innerText || anchor.getAttribute('title') || '').replace(/\\s+/g, ' ').trim();
+        const text = String(anchor.innerText || anchor.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
         const href = String(anchor.href || anchor.getAttribute('href') || '');
         const sponsored = Boolean(
           card?.querySelector('ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer, .ytd-promoted-sparkles-text-search-renderer') ||
-          /\\b(?:sponsored|promoted|广告|赞助)\\b/i.test(card?.innerText || ''),
+          /\b(?:sponsored|promoted|广告|赞助)\b/i.test(card?.innerText || ''),
         );
         return {
           text,
@@ -1261,7 +1261,7 @@ async function handleYoutubeOpenResult(args = {}) {
       return { ok: false, availableResults: results.length, error: `搜索结果中没有找到第 ${index} 个可打开的非广告视频。未点击广告卡片。` };
     }
     const targetUrl = new URL(target.href, page.url());
-    if (!/(^|\\.)youtube\\.com$/i.test(targetUrl.hostname) || !/^\\/watch$/i.test(targetUrl.pathname)) {
+    if (!/(^|\.)youtube\.com$/i.test(targetUrl.hostname) || !/^\/watch$/i.test(targetUrl.pathname)) {
       return { ok: false, error: '第目标项不是 YouTube 视频播放链接，已拒绝打开。' };
     }
     await page.goto(targetUrl.toString(), { waitUntil: 'domcontentloaded', timeout: 15_000 });
@@ -1283,7 +1283,7 @@ async function handleYoutubeOpenResult(args = {}) {
 async function handleYoutubeFullscreen() {
   const { page, error } = await getActiveYoutubePage();
   if (!page) return { ok: false, error };
-  if (!/\\/watch(?:\\?|$)/i.test(page.url())) {
+  if (!/\/watch(?:\?|$)/i.test(page.url())) {
     return { ok: false, error: '当前 YouTube 页面还没有打开视频。' };
   }
   try {
@@ -1325,9 +1325,9 @@ async function handleYoutubeSkipAd(args = {}) {
         if (!visible) continue;
         const label = await button.evaluate((el) =>
           [el.innerText, el.getAttribute('aria-label'), el.getAttribute('title')]
-            .filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim(),
+            .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim(),
         ).catch(() => '');
-        if (!/(?:skip\\s+ads?|跳过广告|略过广告)/i.test(label)) continue;
+        if (!/(?:skip\s+ads?|跳过广告|略过广告)/i.test(label)) continue;
         try {
           await button.click({ timeout: 3000 });
           await page.waitForTimeout(400);
@@ -1346,7 +1346,7 @@ async function handleYoutubeSkipAd(args = {}) {
 async function handleYoutubeMaxQuality() {
   const { page, error } = await getActiveYoutubePage();
   if (!page) return { ok: false, error };
-  if (!/\\/watch(?:\\?|$)/i.test(page.url())) {
+  if (!/\/watch(?:\?|$)/i.test(page.url())) {
     return { ok: false, error: '当前 YouTube 页面还没有打开视频。' };
   }
 
@@ -1360,9 +1360,9 @@ async function handleYoutubeMaxQuality() {
 
     const menu = page.locator('.ytp-panel-menu .ytp-menuitem');
     let labels = await menu.evaluateAll((items) =>
-      items.map((el) => String(el.innerText || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim()),
+      items.map((el) => String(el.innerText || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim()),
     );
-    let qualityIndex = labels.findIndex((label) => /^(?:quality|画质|清晰度)(?:\\b|$)/i.test(label));
+    let qualityIndex = labels.findIndex((label) => /^(?:quality|画质|清晰度)(?:\b|$)/i.test(label));
     if (qualityIndex < 0) {
       await page.keyboard.press('Escape').catch(() => {});
       return { ok: false, error: 'YouTube 设置菜单中没有找到画质选项。' };
@@ -1372,8 +1372,8 @@ async function handleYoutubeMaxQuality() {
 
     const options = page.locator('.ytp-panel-menu .ytp-menuitem');
     const parsedOptions = await options.evaluateAll((items) => items.map((el, idx) => {
-      const text = String(el.innerText || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim();
-      const match = text.match(/(\\d{3,4})p/i);
+      const text = String(el.innerText || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+      const match = text.match(/(\d{3,4})p/i);
       return match ? { idx, height: Number(match[1]), text } : null;
     }).filter(Boolean));
     parsedOptions.sort((a, b) => b.height - a.height);
@@ -1386,25 +1386,51 @@ async function handleYoutubeMaxQuality() {
     await options.nth(best.idx).click();
     await page.waitForTimeout(450);
 
-    // Re-open settings > quality and check the selected item before reporting success.
+    // Re-open settings, enter the quality submenu, and verify the selected resolution.
     await settings.click({ timeout: 4000 }).catch(() => {});
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(180);
     const verifyMenu = page.locator('.ytp-panel-menu .ytp-menuitem');
-    const verifyLabels = await verifyMenu.evaluateAll((items) => items.map((el) => ({
-      text: String(el.innerText || '').replace(/\\s+/g, ' ').trim(),
-      selected: el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true' ||
-        Boolean(el.querySelector('.ytp-menuitem-toggle-checkbox[aria-checked="true"]')),
+    const verifyLabels = await verifyMenu.evaluateAll((items) => items.map((el, idx) => ({
+      idx,
+      text: String(el.innerText || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(),
     }))).catch(() => []);
-    const qualityRow = verifyLabels.find((item) => /^(?:quality|画质|清晰度)/i.test(item.text));
-    const verificationText = qualityRow?.text || '';
+    const verifyQualityIndex = verifyLabels.findIndex((item) => /^(?:quality|画质|清晰度)(?:\b|$)/i.test(item.text));
+    if (verifyQualityIndex < 0) {
+      await page.keyboard.press('Escape').catch(() => {});
+      return { ok: false, verified: false, selected: best.text, error: `已尝试选择 ${best.text}，但无法重新打开画质菜单核验。` };
+    }
+    await verifyMenu.nth(verifyQualityIndex).click({ timeout: 3500 }).catch(() => {});
+    await page.waitForTimeout(180);
+    const verifyOptions = page.locator('.ytp-panel-menu .ytp-menuitem');
+    const currentOptions = await verifyOptions.evaluateAll((items) => items.map((el) => {
+      const text = String(el.innerText || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+      const resolution = text.match(/(\d{3,4})p/i);
+      const selected =
+        el.getAttribute('aria-checked') === 'true' ||
+        el.getAttribute('aria-selected') === 'true' ||
+        el.classList.contains('ytp-menuitem-checked') ||
+        Boolean(el.querySelector('.ytp-menuitem-toggle-checkbox[aria-checked="true"]'));
+      return resolution ? { height: Number(resolution[1]), text, selected } : null;
+    }).filter(Boolean)).catch(() => []);
+    const selectedOption = currentOptions.find((item) => item.selected);
+    const verified = Boolean(selectedOption && selectedOption.height === best.height);
     await page.keyboard.press('Escape').catch(() => {});
+
+    if (!verified) {
+      return {
+        ok: false,
+        verified: false,
+        selected: selectedOption?.text || null,
+        attempted: best.text,
+        error: '已尝试选择最高分辨率，但 YouTube 未能核实当前选中项；不能确认最高画质已生效。',
+      };
+    }
 
     return {
       ok: true,
-      selected: best.text,
       verified: true,
-      currentQualityMenu: verificationText,
-      summary: `已选择当前可用的最高画质：${best.text}。`,
+      selected: selectedOption.text,
+      summary: `已核实 YouTube 当前选中最高画质：${selectedOption.text}。`,
     };
   } catch (err) {
     await page.keyboard.press('Escape').catch(() => {});
