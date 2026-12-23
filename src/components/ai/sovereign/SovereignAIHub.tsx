@@ -208,7 +208,7 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
   }, [loadBackgroundTasks]);
 
   const hasActiveBackgroundTasks = useMemo(
-    () => backgroundTasks.some((task) => ['queued', 'running'].includes(task.status)),
+    () => backgroundTasks.some((task) => ['queued', 'running', 'waiting_confirm'].includes(task.status)),
     [backgroundTasks],
   );
 
