@@ -19,7 +19,7 @@ import {
   rerankAndDeduplicateSources,
   verifyAndRepairHubAnswer,
 } from '../server/ai/hubVerifier.ts';
-import { executeHubTool, getGeminiHubToolDeclarations } from '../server/ai/hubTools.ts';
+import { executeHubTool, getGeminiHubToolDeclarations, getUnifiedHubToolSpecs } from '../server/ai/hubTools.ts';
 import {
   analyzeAndDecomposeTurn,
   createOneAiOutputConverter,
@@ -43,6 +43,17 @@ async function test(name: string, fn: () => void | Promise<void>) {
 }
 
 console.log('\n=== ONE AI · Frontier AI Center Engine Test Suite ===\n');
+
+await test('hubTools: Muse exposes the existing paired Mac tools to Gemini and unified model routers', () => {
+  const geminiNames = getGeminiHubToolDeclarations(true).map((tool) => tool.name);
+  const unifiedNames = getUnifiedHubToolSpecs(true).map((tool) => tool.name);
+  for (const name of ['desktop_control', 'autonomous_desktop_task']) {
+    assert.ok(geminiNames.includes(name), `Gemini tool declaration missing ${name}`);
+    assert.ok(unifiedNames.includes(name), `Unified router tool declaration missing ${name}`);
+  }
+});
+
+
 
 await test('hubContext: accurate bilingual token estimation', () => {
   const zh = estimateHubTokens('人工智能引擎全面升级测试');

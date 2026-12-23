@@ -1018,6 +1018,22 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                   ];
               return { ...m, toolCalls: updated };
             });
+          } else if (ev.type === 'desktop_task_done') {
+            applyPatch((m) => {
+              const prevCalls = m.toolCalls || [];
+              const index = prevCalls.map((c) => c.name).lastIndexOf('autonomous_desktop_task');
+              if (index < 0) return m;
+              const updated = [...prevCalls];
+              const previous = updated[index];
+              updated[index] = {
+                ...previous,
+                status: ev.ok === false ? 'error' : 'done',
+                summary: typeof ev.summary === 'string'
+                  ? ev.summary
+                  : (ev.ok === false ? 'Mac 任务未能完成。' : 'Mac 后台任务已完成。'),
+              };
+              return { ...m, toolCalls: updated };
+            });
           } else if (ev.type === 'quality_report') {
             applyPatch((m) => ({
               ...m,

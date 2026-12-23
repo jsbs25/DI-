@@ -6165,7 +6165,11 @@ app.post('/api/ai/hub-stream', async (req, res) => {
     typeof req.body?.profileKey === 'string' ? req.body.profileKey : undefined,
     extractMemoryToken(req),
   );
-  return handleAIHubStream(req, res, store, { subjectKey });
+  return handleAIHubStream(req, res, store, {
+    subjectKey,
+    authUserId: authUser?.id,
+    isBoss: authUser ? isBossUser(authUser) : false,
+  });
 });
 
 app.get('/api/ai/image-health', async (_req, res) => {

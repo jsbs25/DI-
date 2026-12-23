@@ -6,6 +6,12 @@ on:
     paths:
       - "server/ai/jarvisConsolePairing.ts"
       - "server/ai/jarvisSovereign.test.ts"
+      - "server/ai/jarvisTools.ts"
+      - "server/ai/hubTools.ts"
+      - "server/ai/hubOrchestrator.ts"
+      - "server.ts"
+      - "src/components/ai/AIHub.tsx"
+      - "scripts/test-ai-hub-engine.ts"
       - "jarvis-desktop/**"
       - ".github/workflows/jarvis-pairing-check.yml"
   push:
@@ -38,6 +44,9 @@ jobs:
 
       - name: Mac pairing and desktop relay regression
         run: npx tsx --test server/ai/jarvisSovereign.test.ts
+
+      - name: Muse Mac control tool and AI Hub regression
+        run: npx tsx scripts/test-ai-hub-engine.ts
 
       - name: TypeScript check
         run: npm run lint
