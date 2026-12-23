@@ -269,7 +269,7 @@ export function createRuntimeWorker(opts: RuntimeWorkerOptions = {}): RuntimeWor
       // 中止在跑的任务；其状态由租约过期回收兜底回 queued
       for (const controller of active.values()) {
         try {
-          controller.abort();
+          controller.abort('worker_shutdown');
         } catch {}
       }
       active.clear();
@@ -279,7 +279,7 @@ export function createRuntimeWorker(opts: RuntimeWorkerOptions = {}): RuntimeWor
       const controller = active.get(taskId);
       if (controller) {
         try {
-          controller.abort();
+          controller.abort('user_cancelled');
         } catch {}
       }
       return cancelTaskInQueue(taskId) !== null;
