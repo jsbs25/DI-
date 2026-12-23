@@ -211,6 +211,95 @@ export class OneSovereignKernel {
       initialStatus: 'not_integrated',
       details: { plannedPhase: 6 },
     });
+    this.heart.registerOrgan({
+      id: 'eyes_screen_observation',
+      name: 'Eyes · Screen & Browser Observation',
+      system: 'senses',
+      critical: false,
+      initialStatus: 'standby',
+      details: { adapters: ['macOS screenshot', 'Accessibility tree', 'Chrome DOM'], unifiedContract: false },
+    });
+    this.heart.registerOrgan({
+      id: 'ears_voice_input',
+      name: 'Ears · Full-Duplex Voice Input',
+      system: 'senses',
+      critical: false,
+      initialStatus: 'standby',
+      details: { existingVoicePath: true, unifiedSensoryContract: false },
+    });
+    this.heart.registerOrgan({
+      id: 'mouth_response',
+      name: 'Mouth · Speech & Progress Output',
+      system: 'communication',
+      critical: false,
+      initialStatus: 'standby',
+      details: { speaksTaskProgress: true, heartDrivenStatus: false },
+    });
+    this.heart.registerOrgan({
+      id: 'arms_hands_actuation',
+      name: 'Arms & Hands · Pointer, Keyboard & Touch',
+      system: 'body',
+      critical: false,
+      initialStatus: 'standby',
+      details: { existingMacActuators: ['native pointer', 'keyboard', 'scroll', 'AppleScript', 'OCU'] },
+    });
+    this.heart.registerOrgan({
+      id: 'legs_navigation',
+      name: 'Legs & Feet · App, Window & Tab Navigation',
+      system: 'body',
+      critical: false,
+      initialStatus: 'standby',
+      details: { existingNavigationAdapters: true, unifiedRoutePlanner: false },
+    });
+    this.heart.registerOrgan({
+      id: 'knees_joints_adapters',
+      name: 'Knees & Joints · Typed Adapter Contracts',
+      system: 'skeleton',
+      critical: false,
+      initialStatus: 'not_integrated',
+      details: { plannedPhase: 3 },
+    });
+    this.heart.registerOrgan({
+      id: 'skeleton_capability_registry',
+      name: 'Skeleton · Unified Capability Registry',
+      system: 'skeleton',
+      critical: false,
+      initialStatus: 'not_integrated',
+      details: { currentRegistriesRemainDistributed: true, plannedPhase: 3 },
+    });
+    this.heart.registerOrgan({
+      id: 'gut_ingestion',
+      name: 'Stomach & Gut · Safe Data Ingestion',
+      system: 'gut',
+      critical: false,
+      initialStatus: 'degraded',
+      details: { existingPipelines: ['web research', 'document parsing', 'library import'], unifiedIngestionService: false },
+    });
+    this.heart.registerOrgan({
+      id: 'liver_kidney_hygiene',
+      name: 'Liver & Kidneys · Data Hygiene',
+      system: 'data_hygiene',
+      critical: false,
+      initialStatus: 'degraded',
+      details: { existingControls: ['secret redaction', 'memory deduplication'], unifiedRetentionAndQuarantine: false },
+    });
+    this.heart.registerOrgan({
+      id: 'blood_resource_metabolism',
+      name: 'Blood & Metabolism · Context, Queue & Resource Budgets',
+      system: 'metabolism',
+      critical: false,
+      initialStatus: 'not_integrated',
+      details: { plannedPhase: 6, ownerScopedContextRequired: true },
+    });
+    this.heart.registerOrgan({
+      id: 'repair_recovery',
+      name: 'Repair · Checkpoint & Task Recovery',
+      system: 'homeostasis',
+      critical: false,
+      initialStatus: 'ready',
+      healthCheck: () => ({ status: typeof this.eventBus.startRecovery === 'function' ? 'ready' : 'offline' }),
+      details: { durableJarvisRecoveryAndSovereignCheckpointRecovery: true },
+    });
   }
 
   public getSystemOverview() {
