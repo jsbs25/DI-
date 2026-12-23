@@ -2,13 +2,14 @@ name: Jarvis Mac Pairing Checks
 
 on:
   pull_request:
-    branches: [main, feat/jarvis-personal-os-truthful-execution]
+    branches: [main, feat/jarvis-personal-os-truthful-execution, feat/jarvis-sovereign-agent-execution-bridge]
     paths:
       - "server/ai/jarvis*.ts"
       - "server/ai/agentExecutor.ts"
       - "server/ai/toolExecutor.ts"
       - "server/sovereignCore/**"
       - "server/agentRuntime/**"
+      - "server.ts"
       - "scripts/test-sovereign-agent-execution-bridge.ts"
       - "scripts/test-sovereign-background-runtime.ts"
       - "server/aiLiveWs.ts"
@@ -69,6 +70,9 @@ jobs:
 
       - name: Sovereign AgentExecutor bridge security and evidence regression
         run: npx tsx scripts/test-sovereign-agent-execution-bridge.ts
+
+      - name: Sovereign persistent background runtime regression
+        run: npx tsx scripts/test-sovereign-background-runtime.ts
 
       - name: Sovereign persistent background runtime regression
         run: npx tsx scripts/test-sovereign-background-runtime.ts
