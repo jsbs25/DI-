@@ -558,7 +558,7 @@ export class OneSovereignKernel {
       eventsCount: this.eventBus.getTaskEvents(task.taskId).length,
       routingDecision: {
         primaryModelId: checkpoint.primaryModelId || 'unknown',
-        verifierModelId: checkpoint.verifierModelId || null,
+        verifierModelId: null,
       },
     };
   }
