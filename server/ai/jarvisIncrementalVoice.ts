@@ -52,6 +52,33 @@ function extractYoutubeSearchQuery(text: string, hasYoutubeContext: boolean): st
   return query;
 }
 
+const YOUTUBE_WATCH_VERB_RE =
+  /(?:我想要|我想|我要|我希望|我准备|想要|想|要|帮我|给我|请|i\s+(?:want|would\s+like)\s+to)?\s*(?:在|去)?\s*(?:看|播放|找|点播|打开|watch|play|find|show\s+me)(?:一下|一个|一段|一些)?/i;
+
+function extractYoutubeWatchQuery(text: string): string | null {
+  const match = text.match(
+    /(?:我想要|我想|我要|我希望|我准备|想要|想|要|帮我|给我|请|i\s+(?:want|would\s+like)\s+to)?\s*(?:在|去)?\s*(?:看|播放|找|点播|打开|watch|play|find|show\s+me)(?:一下|一个|一段|一些)?\s*(.+)$/i,
+  );
+  if (!match) return null;
+
+  let query = String(match[1] || '')
+    .split(/[，,。！？!?；;]/)[0]
+    .split(/(?:然后|再帮我|接下来|接着|并且|随后|and then|and)(?=\s*(?:打开|点开|播放|把画质|画质|清晰度|open|play|set|it\s+(?:will|automatically)))/i)[0]
+    .split(/(?:它(?:会|自动)?|it\s+(?:will|automatically))(?=\s*(?:打开|点开|播放|选择|把画质|画质|清晰度|调到|设置|open|play|set))/i)[0]
+    .replace(/(?:youtube|油管)/gi, '')
+    .replace(/^\s*(?:当中的|当中|里面的|里面|里边|之中的|之中|上面的|上面|在上|上的|里|中|上|在|的|in|on)\s*/i, '')
+    .replace(/^(?:(?:一个|一些|一段|一条|那种|这种)\s*|(?:some|an|a|the)\b\s*)/i, '')
+    .replace(/\b(?:in|on)\s*$/i, '')
+    .replace(/的(?=视频|影片)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (query.length < 3) return null;
+  if (/(?:的|把|帮我|一下|然后|再|那个|一|在|and|to)$/i.test(query)) return null;
+  if (/^(?:一下|一会儿|什么|怎么|如何|视频|影片)$/i.test(query)) return null;
+  return query;
+}
+
 export function parseYoutubeProgressiveIntent(
   rawTranscript: string,
   hasRecentYoutubeContext = false,
@@ -59,13 +86,23 @@ export function parseYoutubeProgressiveIntent(
   const text = cleanTranscript(rawTranscript);
   const mentionedYoutube = /youtube|油管/i.test(text);
   const negatedOpen = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:打开|启动|去|进入|切到|切回)\s*(?:youtube|油管)/i.test(text);
+  const negatedWatch = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:(?:want|wanna)\s+to\s*)?(?:再)?(?:看|播放|找|点播|watch|play|find).{0,28}(?:youtube|油管)/i.test(text);
   const openYoutube =
     !negatedOpen &&
     /(?:打开|启动|去|进入|切到|切回)(?:一下|那个|我的)?\s*(?:youtube|油管)(?=$|[\s，,。！？、；：]|然后|再|并|搜索|搜)/i.test(text);
   const hasYoutubeContext = mentionedYoutube || openYoutube || hasRecentYoutubeContext;
 
   const negatedSearch = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:搜索|搜一下|搜|找一下|search)/i.test(text);
-  const searchQuery = negatedOpen || negatedSearch ? null : extractYoutubeSearchQuery(text, hasYoutubeContext);
+  const watchIntent =
+    mentionedYoutube &&
+    !negatedOpen &&
+    !negatedWatch &&
+    YOUTUBE_WATCH_VERB_RE.test(text);
+  const explicitSearchQuery = extractYoutubeSearchQuery(text, hasYoutubeContext);
+  const watchQuery = watchIntent ? extractYoutubeWatchQuery(text) : null;
+  const searchQuery = negatedOpen || negatedWatch || negatedSearch
+    ? null
+    : explicitSearchQuery || watchQuery;
   const followupSteps: YoutubeProgressiveStep[] = [];
 
   const negatedOpenResult = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:打开|点开|播放|选择)/i.test(text);
@@ -81,6 +118,13 @@ export function parseYoutubeProgressiveIntent(
     }
   }
 
+  // “I want to watch an 8K video on YouTube” already asks for a video to be
+  // played. Search first, then open the first ordinary video result. An
+  // explicitly numbered result below still takes priority.
+  if (watchIntent && watchQuery && !followupSteps.some((step) => step.kind === 'open_result')) {
+    followupSteps.push({ kind: 'open_result', index: 1 });
+  }
+
   const negatedFullscreen = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:进入|弄成|切到)?\s*(?:全屏|fullscreen)/i.test(text);
   if (hasYoutubeContext && !negatedOpen && !negatedFullscreen && /(?:全屏|fullscreen)/i.test(text)) {
     followupSteps.push({ kind: 'fullscreen' });
@@ -89,19 +133,23 @@ export function parseYoutubeProgressiveIntent(
   if (hasYoutubeContext && !negatedOpen && !negatedSkipAd && /(?:跳过|略过)(?:当前|这个|视频中的?)?广告|skip\s+ads?/i.test(text)) {
     followupSteps.push({ kind: 'skip_ad' });
   }
-  const negatedQuality = /(?:不要|别|不想|不用|无需|取消|停止).{0,8}(?:最高|最好|最高清|超清|2160p|4k)/i.test(text);
+  const negatedQuality = /(?:不要|别|不想|不用|无需|取消|停止).{0,8}(?:最高|最好|最高清|超清|2160p|4k|8k)/i.test(text);
+  const requestsHighestQuality =
+    /(?:画质|清晰度).{0,14}(?:最高|最好|最高清|超清|2160p|4k|8k)|(?:最高|最好|最高清|超清|2160p|4k|8k).{0,14}(?:画质|清晰度)/i.test(text) ||
+    (watchIntent && /(?:^|\b)(?:8k|4k|2160p|1440p|超清|高清)(?:\b|$)/i.test(watchQuery || ''));
   if (
     hasYoutubeContext &&
     !negatedOpen &&
+    !negatedWatch &&
     !negatedQuality &&
-    /(?:画质|清晰度).{0,14}(?:最高|最好|最高清|超清|2160p|4k)|(?:最高|最好|最高清|超清|2160p|4k).{0,14}(?:画质|清晰度)/i.test(text)
+    requestsHighestQuality
   ) {
     followupSteps.push({ kind: 'max_quality' });
   }
 
   const hasIncrementalYoutubeWork = Boolean(searchQuery || followupSteps.length > 0);
   const hasExplicitNegativeYoutubeIntent =
-    negatedOpen || negatedSearch || negatedOpenResult || negatedFullscreen || negatedSkipAd || negatedQuality;
+    negatedOpen || negatedWatch || negatedSearch || negatedOpenResult || negatedFullscreen || negatedSkipAd || negatedQuality;
   // Opening YouTube is already dispatched by the instant safe-open lane;
   // suppress broad planning for this narrow intent to avoid a duplicate launch.
   // Negative-only YouTube utterances are also consumed here so the broad planner
@@ -123,6 +171,7 @@ export function stripNegatedYoutubeInstructions(rawTranscript: string): string {
   let text = cleanTranscript(rawTranscript);
   text = text
     .replace(/(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:打开|启动|去|进入|切到|切回)\s*(?:youtube|油管)/gi, ' ')
+    .replace(/(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:(?:want|wanna)\s+to\s*)?(?:再)?(?:看|播放|找|点播|watch|play|find)(?:一下|一个|一段|一些)?\s*(?:youtube|油管)(?:里面|里边|当中|之中|上|里|中)?(?:的)?(?:视频|影片|video)?/gi, ' ')
     .replace(/(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:搜索|搜一下|搜|找一下|search(?:\s+for)?)\s*.*?(?=(?:然后|再帮我|接下来|并且|随后|但是|不过|而且|但)|[，,。！？!?；;]|$)/gi, ' ')
     .replace(/(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:打开|点开|播放|选择)(?:一下)?\s*(?:搜索结果中的?)?(?:第)?(?:一|二|三|四|五|1|2|3|4|5)(?:个|条)?(?:个)?(?:视频|结果)/gi, ' ')
     .replace(/(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:进入|弄成|切到)?\s*(?:全屏|fullscreen)/gi, ' ')

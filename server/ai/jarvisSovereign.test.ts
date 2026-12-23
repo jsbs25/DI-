@@ -195,6 +195,27 @@ describe('Jarvis progressive full-duplex voice intent parsing', () => {
     assert.equal(plan.suppressFullBrain, true);
   });
 
+  it('turns a natural 8K watch request into search, first video, and maximum quality', () => {
+    const plan = parseYoutubeProgressiveIntent(
+      '贾维斯，我要看YouTube当中8K的视频，它自动打开一个，然后是将画质调到最高',
+    );
+    assert.equal(plan.searchQuery, '8K视频');
+    assert.deepEqual(plan.followupSteps, [
+      { kind: 'open_result', index: 1 },
+      { kind: 'max_quality' },
+    ]);
+    assert.equal(plan.suppressFullBrain, true);
+  });
+
+  it('supports the equivalent English 8K watch request', () => {
+    const plan = parseYoutubeProgressiveIntent('I want to watch an 8K video on YouTube and set quality to the highest');
+    assert.equal(plan.searchQuery, '8K video');
+    assert.deepEqual(plan.followupSteps, [
+      { kind: 'open_result', index: 1 },
+      { kind: 'max_quality' },
+    ]);
+  });
+
   it('extracts second-result, fullscreen, skip-ad and highest-quality steps in order', () => {
     const plan = parseYoutubeProgressiveIntent('再帮我打开第二个视频，弄成全屏，跳过广告，然后把画质拉到最高', true);
     assert.deepEqual(plan.followupSteps, [
@@ -220,6 +241,11 @@ describe('Jarvis progressive full-duplex voice intent parsing', () => {
     const doNotOpen = parseYoutubeProgressiveIntent('贾维斯，不要打开 YouTube');
     assert.equal(doNotOpen.openYoutube, false);
     assert.equal(doNotOpen.suppressFullBrain, true);
+
+    const doNotWatch = parseYoutubeProgressiveIntent('不要看 YouTube 里面的 8K 视频');
+    assert.equal(doNotWatch.searchQuery, null);
+    assert.deepEqual(doNotWatch.followupSteps, []);
+    assert.equal(doNotWatch.suppressFullBrain, true);
 
     const doNotSearch = parseYoutubeProgressiveIntent('不要搜索 4K 超清视频', true);
     assert.equal(doNotSearch.searchQuery, null);
