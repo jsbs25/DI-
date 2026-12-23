@@ -1983,7 +1983,30 @@ async function handleMacClick(args) {
   if (!pt) return { ok: false, error: '无效的屏幕坐标' };
   const mode = args.rightClick ? 'right' : args.doubleClick ? 'double' : 'left';
 
-  // Prefer Open Computer Use (`ocu input`) for visible real-cursor movement & click (ChatGPT-style!)
+  if (getComputerUseProvider() === 'peekaboo') {
+    const result = await handleComputerUse({
+      toolName: 'click',
+      toolArgs: {
+        coords: String(pt.px) + ',' + String(pt.py),
+        foreground: true,
+        ...(mode === 'right' ? { right: true } : {}),
+        ...(mode === 'double' ? { double: true } : {}),
+      },
+    });
+    return {
+      ok: result.ok,
+      provider: 'peekaboo',
+      xPct: pt.xPct,
+      yPct: pt.yPct,
+      px: pt.px,
+      py: pt.py,
+      mode,
+      summary: result.summary || result.error || ('Peekaboo 点击 ' + pt.px + ', ' + pt.py),
+      error: result.error,
+    };
+  }
+
+  // Legacy OCU path remains available when Peekaboo is not selected.
   const ocuBin = resolveOcuBin();
   if (ocuBin && process.platform === 'darwin') {
     try {
@@ -2044,10 +2067,23 @@ async function handleMacScroll(args) {
   const amount = Math.min(1200, Math.max(80, Number(args.amount) || 420));
   const dy = dir === 'up' ? amount : -amount;
 
+  const scrollDir = dir === 'up' || dir === 'left' || dir === 'right' ? dir : 'down';
+  if (getComputerUseProvider() === 'peekaboo') {
+    const result = await handleComputerUse({
+      toolName: 'scroll',
+      toolArgs: {
+        coords: String(pt.px) + ',' + String(pt.py),
+        direction: scrollDir,
+        amount: Math.max(2, Math.min(12, Math.round(amount / 80))),
+        foreground: true,
+      },
+    });
+    return { ok: result.ok, provider: 'peekaboo', summary: result.summary || result.error || ('已向' + (dir === 'up' ? '上' : '下') + '滚动屏幕'), error: result.error };
+  }
+
   const ocuBin = resolveOcuBin();
   if (ocuBin && process.platform === 'darwin') {
     try {
-      const scrollDir = dir === 'up' || dir === 'left' || dir === 'right' ? dir : 'down';
       const ticks = Math.max(2, Math.min(12, Math.round(amount / 80)));
       await runOcuInput(['scroll', scrollDir, '--amount', String(ticks), '--x', String(pt.px), '--y', String(pt.py)], 3000);
       return { ok: true, provider: 'open-computer-use', summary: `已向${dir === 'up' ? '上' : '下'}滚动屏幕` };
@@ -2069,6 +2105,25 @@ async function handleMacType(args) {
   const pressEnter = Boolean(args.pressEnter);
   if (!text) return { ok: false, error: '缺少要输入的文本' };
   if (process.platform !== 'darwin') return { ok: false, error: '仅适配 macOS' };
+  if (getComputerUseProvider() === 'peekaboo') {
+    const frontmost = await getMacFrontmostContext();
+    if (!frontmost.frontmostApp) return { ok: false, provider: 'peekaboo', error: '无法识别当前输入目标应用。' };
+    const pasted = await handleComputerUse({
+      toolName: 'paste',
+      toolArgs: { app: frontmost.frontmostApp, text },
+    });
+    if (!pasted.ok || !pressEnter) return pasted;
+    const observed = await handleComputerUse({
+      toolName: 'inspect_ui',
+      toolArgs: { app_target: frontmost.frontmostApp, fresh: true },
+    });
+    if (!observed.snapshotId) return { ok: false, provider: 'peekaboo', error: '文字已交给目标应用，但没有新鲜界面回执，未按回车。' };
+    const pressed = await handleComputerUse({
+      toolName: 'press',
+      toolArgs: { keys: ['Return'], snapshot: observed.snapshotId },
+    });
+    return { ...pressed, summary: pressed.summary || '已输入文本并按下回车。' };
+  }
   try {
     await new Promise((resolve, reject) => {
       const p = spawn('pbcopy');
@@ -2177,6 +2232,18 @@ async function handleMacHotkey(args) {
   if (process.platform !== 'darwin') return { ok: false, error: '仅适配 macOS' };
   const parts = raw.split('+').map((s) => s.trim()).filter(Boolean);
   const key = parts[parts.length - 1];
+  if (getComputerUseProvider() === 'peekaboo') {
+    const observed = await handleComputerUse({
+      toolName: 'inspect_ui',
+      toolArgs: { app_target: 'frontmost', fresh: true },
+    });
+    if (!observed.snapshotId) return { ok: false, provider: 'peekaboo', error: '没有获得新鲜界面快照，未发送快捷键。' };
+    const result = await handleComputerUse({
+      toolName: 'press',
+      toolArgs: { keys: [raw], snapshot: observed.snapshotId },
+    });
+    return { ...result, summary: result.summary || ('已按下快捷键 ' + raw) };
+  }
   let modMask = 0;
   const mods = [];
   if (parts.includes('cmd') || parts.includes('command') || parts.includes('meta')) {
