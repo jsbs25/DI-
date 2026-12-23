@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchDeterministicJarvisTool } from './jarvisSuperBrain.ts';
+import { buildJarvisRouteToolSpecs, matchDeterministicJarvisTool } from './jarvisSuperBrain.ts';
 
 describe('jarvis intent routing (2026-12-23 WeChat bug)', () => {
   it('inquiry about why WeChat send fails must not send WeChat', () => {
@@ -24,5 +24,27 @@ describe('jarvis intent routing (2026-12-23 WeChat bug)', () => {
   it('stop watch', () => {
     const r = matchDeterministicJarvisTool('停止守微信');
     assert.equal(r?.args.action, 'stop_wechat_watch');
+  });
+});
+
+
+describe('jarvis free-model tool planning contract', () => {
+  it('exports portable JSON-schema tools for ONE AI providers', () => {
+    const tools = buildJarvisRouteToolSpecs();
+    assert.ok(tools.length >= 8);
+    const send = tools.find((tool) => tool.name === 'desktop_control');
+    assert.ok(send);
+    assert.equal(send.parameters.type, 'object');
+    const action = (send.parameters.properties as Record<string, any>).action;
+    assert.equal(action.type, 'string');
+    assert.ok(Array.isArray(action.enum));
+  });
+
+  it('keeps tool names explicit and unique for model routing', () => {
+    const tools = buildJarvisRouteToolSpecs();
+    const names = tools.map((tool) => tool.name);
+    assert.equal(new Set(names).size, names.length);
+    assert.ok(names.includes('autonomous_desktop_task'));
+    assert.ok(names.includes('platform_control'));
   });
 });
