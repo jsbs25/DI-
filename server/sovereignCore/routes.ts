@@ -143,11 +143,13 @@ export function mountSovereignCoreRoutes(app: Express, deps: SovereignCoreRouteD
     if (!user?.id) return res.status(401).json({ ok: false, error: 'Please sign in.' });
     const task = getSovereignBackgroundTask(String(req.params.runtimeTaskId), user.id);
     if (!task) return res.status(404).json({ ok: false, error: 'Background task not found.' });
-    let cancelled = false;
+    let cancelledByWorker = false;
     try {
-      cancelled = deps.cancelRuntimeTask?.(task.id) === true;
+      cancelledByWorker = deps.cancelRuntimeTask?.(task.id) === true;
     } catch {}
-    const updated = getRuntimeTask(task.id) || (cancelled ? task : cancelRuntimeQueueTask(task.id));
+    const updated = cancelledByWorker
+      ? getRuntimeTask(task.id)
+      : cancelRuntimeQueueTask(task.id);
     if (!updated || updated.status !== 'cancelled') {
       return res.status(409).json({ ok: false, error: 'Background task is already terminal.' });
     }
