@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "server/ai/jarvis*.ts"
+      - "server/ai/sovereignJarvisBridge.ts"
+      - "server/sovereignCore/**"
       - "server/aiLiveWs.ts"
       - "server.ts"
       - "src/services/jarvis/**"
