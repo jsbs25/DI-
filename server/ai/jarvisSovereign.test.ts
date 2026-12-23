@@ -122,7 +122,7 @@ describe('Jarvis authenticated desktop relay: protocol round-trip', () => {
       server.listen(0, '127.0.0.1', resolve);
     });
     const address = server.address();
-    assert.ok(address && typeof address !== 'string');
+    if (!address || typeof address === 'string') throw new Error('Test relay server did not bind a TCP port.');
     const token = deriveUserBridgeToken('u_test');
     const client = new WebSocket(`ws://127.0.0.1:${address.port}/ws/jarvis-desktop?token=${encodeURIComponent(token)}`);
 
