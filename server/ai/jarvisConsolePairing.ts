@@ -74,7 +74,9 @@ export function createShortLivedPairSession(opts: {
 
   const cleanOrigin = opts.origin.replace(/\/+$/, '');
   const setupUrl = `${cleanOrigin}/api/jarvis/console/setup.sh?code=${encodeURIComponent(code)}`;
-  const terminalCommand = `curl -fsSL "${setupUrl}" | bash`;
+  // Download and validate before executing: a 404 must be visible and must never pipe an empty body to bash.
+  const terminalCommand =
+    `script_file="$(mktemp)" && trap 'rm -f "$script_file"' EXIT && curl --fail --show-error --silent --location --retry 2 --retry-delay 1 "${setupUrl}" --output "$script_file" && grep -q "EARTH ONE" "$script_file" && /bin/bash "$script_file"`;
   const commandFileUrl = `/api/jarvis/console/connect-mac.command?code=${encodeURIComponent(code)}`;
 
   return {
