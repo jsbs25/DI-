@@ -17,7 +17,7 @@ export function isRuntimeEnabled(): boolean {
   return isOneAiSwitchOn('ONE_AGENT_RUNTIME');
 }
 
-export type RuntimeTaskKind = 'chat_task' | 'orchestrated' | 'browser' | 'dev' | 'maintenance' | 'custom';
+export type RuntimeTaskKind = 'chat_task' | 'orchestrated' | 'browser' | 'dev' | 'maintenance' | 'custom' | 'sovereign';
 export type RuntimeTaskStatus =
   | 'queued'
   | 'running'
@@ -34,6 +34,7 @@ export const RUNTIME_TASK_KINDS: RuntimeTaskKind[] = [
   'dev',
   'maintenance',
   'custom',
+  'sovereign',
 ];
 
 export const TERMINAL_STATUSES: RuntimeTaskStatus[] = ['succeeded', 'failed', 'cancelled'];
