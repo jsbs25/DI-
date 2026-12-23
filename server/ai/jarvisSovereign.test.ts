@@ -156,6 +156,8 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
       'utf8',
     );
     assert.ok(uiSource.includes('maybeQueueYoutubeProgressiveActions(jarvisActiveUtterance)'));
+    assert.ok(uiSource.includes('sc?.interimInputTranscription?.text'));
+    assert.ok(uiSource.includes('combineFinalAndInterimTranscript'));
     assert.ok(uiSource.includes('youtubeProgressiveHandledThisTurn'));
     assert.ok(!uiSource.includes('looksCompleteSentence ? 220 : 550'));
   });
