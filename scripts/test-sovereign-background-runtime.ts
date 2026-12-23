@@ -231,11 +231,13 @@ async function main(): Promise<void> {
         payload: { test: true },
       });
       const seenSignals: AbortSignal[] = [];
+      const seenTaskIds: string[] = [];
       const worker = workerApi.createRuntimeWorker({
         concurrency: 1,
         pollMs: 60_000,
         notify: false,
-        executor: async (_task, ctx) => {
+        executor: async (runtimeTask, ctx) => {
+          seenTaskIds.push(runtimeTask.id);
           seenSignals.push(ctx.signal);
           await new Promise<never>((_resolve, reject) => {
             if (ctx.signal.aborted) {
@@ -252,6 +254,7 @@ async function main(): Promise<void> {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
       assert.equal(seenSignals.length, 1, 'worker must claim the queued task');
+      assert.deepEqual(seenTaskIds, [queued.id]);
       assert.equal(worker.cancelTask(queued.id), true);
       await running;
       assert.equal(seenSignals[0]!.reason, 'user_cancelled');
@@ -289,6 +292,7 @@ async function main(): Promise<void> {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
       assert.equal(seenSignals.length, 1, 'worker must claim the queued task');
+      assert.deepEqual(seenTaskIds, [queued.id]);
       await worker.stop();
       await running;
       assert.equal(seenSignals[0]!.reason, 'worker_shutdown');
