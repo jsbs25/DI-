@@ -129,12 +129,20 @@ export function resolveSafePublicOrigin(headers: Record<string, unknown>, protoc
   const rawHost = String(headers['x-forwarded-host'] || headers.host || '').split(',')[0].trim();
   const proto = rawProto === 'http' ? 'http' : 'https';
   const candidate = rawHost ? `${proto}://${rawHost}` : '';
+  const normalizeCanonicalOrigin = (raw: string): string => {
+    const url = new URL(raw);
+    // The apex domain is not served by Enzonic; always issue pairing URLs on the working www host.
+    if (url.hostname.toLowerCase() === 'xn--dqry4os3s3gb.com') {
+      url.hostname = 'www.xn--dqry4os3s3gb.com';
+    }
+    return url.origin;
+  };
   if (candidate && isAllowedPublicOrigin(candidate)) {
-    return candidate.replace(/\/+$/, '');
+    return normalizeCanonicalOrigin(candidate);
   }
   const envPublic = String(process.env.PUBLIC_ORIGIN || process.env.APP_URL || '').trim();
   if (envPublic && isAllowedPublicOrigin(envPublic)) {
-    return envPublic.replace(/\/+$/, '');
+    return normalizeCanonicalOrigin(envPublic);
   }
   return DEFAULT_PUBLIC_ORIGIN;
 }

@@ -70,6 +70,8 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
 
     const safe = resolveSafePublicOrigin({ 'x-forwarded-host': 'attacker.com', host: 'attacker.com' }, 'https');
     assert.equal(safe, 'https://www.xn--dqry4os3s3gb.com');
+    const apex = resolveSafePublicOrigin({ 'x-forwarded-host': 'xn--dqry4os3s3gb.com', host: 'xn--dqry4os3s3gb.com' }, 'https');
+    assert.equal(apex, 'https://www.xn--dqry4os3s3gb.com');
 
     assert.throws(() => buildMacBootstrapScript({ origin: 'https://attacker.com', bridgeToken: 'a'.repeat(32) }));
   });
