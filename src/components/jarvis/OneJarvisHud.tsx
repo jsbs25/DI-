@@ -37,6 +37,7 @@ import {
   getStoredBridgeToken,
   pollJarvisDesktopEvents,
   probeJarvisDesktop,
+  publishJarvisScreenFrame,
   runAutonomousDesktopTask,
   uploadBookPayloadToLibrary,
   type JarvisDesktopStatus,
@@ -206,10 +207,9 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [pairCopied, setPairCopied] = useState(false);
   const [desktopStatus, setDesktopStatus] = useState<JarvisDesktopStatus>({ connected: false });
-  const [screenVisionOn, setScreenVisionOn] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    return window.localStorage.getItem('one_jarvis_screen_vision_off') !== '1';
-  });
+  // Browser capture is opt-in each page load. A green state means an actual
+  // getDisplayMedia stream exists, never just a saved preference.
+  const [screenVisionOn, setScreenVisionOn] = useState(false);
 
   const [selectedVoice, setSelectedVoice] = useState<string>(() => {
     if (typeof window === 'undefined') return 'Charon';
@@ -251,6 +251,11 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
   const lastInstantDispatchedRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
   const recentActionKeysRef = useRef<Map<string, number>>(new Map());
   const wsRef = useRef<WebSocket | null>(null);
+  const screenShareStreamRef = useRef<MediaStream | null>(null);
+  const screenShareVideoRef = useRef<HTMLVideoElement | null>(null);
+  const screenShareCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const screenShareTimerRef = useRef<number | null>(null);
+  const screenFrameRelayBusyRef = useRef(false);
   const micStreamRef = useRef<MediaStream | null>(null);
   const captureCtxRef = useRef<AudioContext | null>(null);
   const captureProcRef = useRef<ScriptProcessorNode | null>(null);
@@ -572,6 +577,140 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     }
     outputLevelRef.current = 0;
     isSpeakingRef.current = false;
+  }, []);
+
+  const sendScreenVisionState = useCallback((visionActive: boolean) => {
+    const ws = wsRef.current;
+    if (ws?.readyState !== WebSocket.OPEN) return;
+    try {
+      ws.send(JSON.stringify({ type: 'context', visionActive }));
+    } catch {}
+  }, []);
+
+  const captureAndSendScreenFrame = useCallback(() => {
+    const stream = screenShareStreamRef.current;
+    const video = screenShareVideoRef.current;
+    const ws = wsRef.current;
+    if (!stream?.active || !video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+
+    const sourceWidth = video.videoWidth;
+    const sourceHeight = video.videoHeight;
+    if (!sourceWidth || !sourceHeight) return;
+    const scale = Math.min(1, 1024 / sourceWidth, 576 / sourceHeight);
+    const width = Math.max(1, Math.round(sourceWidth * scale));
+    const height = Math.max(1, Math.round(sourceHeight * scale));
+    const canvas = screenShareCanvasRef.current || document.createElement('canvas');
+    screenShareCanvasRef.current = canvas;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    try {
+      context.drawImage(video, 0, 0, width, height);
+      const data = canvas.toDataURL('image/jpeg', 0.56).split(',')[1];
+      if (data && data.length > 100) {
+        if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount <= 1_500_000) {
+          ws.send(JSON.stringify({ type: 'vision_frame', data, mimeType: 'image/jpeg' }));
+        }
+        if (!screenFrameRelayBusyRef.current) {
+          screenFrameRelayBusyRef.current = true;
+          void publishJarvisScreenFrame(data).finally(() => {
+            screenFrameRelayBusyRef.current = false;
+          });
+        }
+      }
+    } catch {
+      // A frame can be unavailable while the browser switches captured surfaces.
+    }
+  }, []);
+
+  const stopScreenVision = useCallback((showNotice = false) => {
+    if (screenShareTimerRef.current !== null) {
+      window.clearInterval(screenShareTimerRef.current);
+      screenShareTimerRef.current = null;
+    }
+    const stream = screenShareStreamRef.current;
+    screenShareStreamRef.current = null;
+    void publishJarvisScreenFrame(null);
+    if (stream) {
+      for (const track of stream.getTracks()) {
+        track.onended = null;
+        track.stop();
+      }
+    }
+    const video = screenShareVideoRef.current;
+    screenShareVideoRef.current = null;
+    if (video) {
+      video.pause();
+      video.srcObject = null;
+    }
+    setScreenVisionOn(false);
+    sendScreenVisionState(false);
+    if (showNotice) {
+      setStatusLine(isZh ? '已停止屏幕共享' : 'Screen sharing stopped');
+    }
+  }, [isZh, sendScreenVisionState]);
+
+  const startScreenVision = useCallback(async () => {
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setStatusLine(isZh ? '当前浏览器不支持屏幕共享' : 'Screen sharing is not supported in this browser');
+      return;
+    }
+    try {
+      // The browser's own picker is the consent boundary. Audio is never captured.
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = stream;
+      screenShareStreamRef.current = stream;
+      screenShareVideoRef.current = video;
+      for (const track of stream.getVideoTracks()) {
+        track.onended = () => stopScreenVision(false);
+      }
+      await video.play();
+      setScreenVisionOn(true);
+      const surface = stream.getVideoTracks()[0]?.getSettings().displaySurface;
+      setStatusLine(
+        isZh
+          ? surface === 'monitor'
+            ? '整个屏幕已共享 · 贾维斯正在看并可操控 Mac'
+            : '窗口已共享 · 若要操控整台 Mac，请选择“整个屏幕”'
+          : surface === 'monitor'
+            ? 'Entire screen shared · J.A.R.V.I.S. can see and control the Mac'
+            : 'Window shared · choose “Entire Screen” to control the whole Mac',
+      );
+      sendScreenVisionState(true);
+      captureAndSendScreenFrame();
+      screenShareTimerRef.current = window.setInterval(captureAndSendScreenFrame, 1100);
+    } catch (error) {
+      stopScreenVision(false);
+      const name = String((error as { name?: string })?.name || '');
+      if (name === 'AbortError') {
+        setStatusLine(isZh ? '未选择共享屏幕' : 'No screen was selected');
+      } else {
+        setStatusLine(isZh ? '屏幕共享未能启动，请在浏览器中允许后重试' : 'Could not start screen sharing; allow it in the browser and try again');
+      }
+    }
+  }, [captureAndSendScreenFrame, isZh, sendScreenVisionState, stopScreenVision]);
+
+  useEffect(() => () => {
+    if (screenShareTimerRef.current !== null) window.clearInterval(screenShareTimerRef.current);
+    void publishJarvisScreenFrame(null);
+    const stream = screenShareStreamRef.current;
+    screenShareStreamRef.current = null;
+    stream?.getTracks().forEach((track) => {
+      track.onended = null;
+      track.stop();
+    });
+    const video = screenShareVideoRef.current;
+    screenShareVideoRef.current = null;
+    if (video) {
+      video.pause();
+      video.srcObject = null;
+    }
   }, []);
 
   const stopWakeSentinel = useCallback(() => {
@@ -972,7 +1111,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
             voiceName: voiceToUse,
             ownerVerified: voiceprintCheck.verified,
             ownerName: storedVp?.ownerName || user?.displayName || user?.username || (isZh ? '先生' : 'Sir'),
-            visionActive: Boolean(screenVisionOn && desktopStatus.connected),
+            visionActive: Boolean(screenShareStreamRef.current?.active),
             bridgeToken: getStoredBridgeToken() || undefined,
             ...(opts?.initialCommand ? { initialCommand: opts.initialCommand } : {}),
             pageContext: {
@@ -1712,33 +1851,29 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
 
             {/* Right: Live Screen Vision + Settings + Standby */}
             <div className="flex items-center gap-0.5 pl-1 border-l border-white/12">
-              {desktopStatus.connected && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !screenVisionOn;
-                    setScreenVisionOn(next);
-                    try {
-                      if (next) window.localStorage.removeItem('one_jarvis_screen_vision_off');
-                      else window.localStorage.setItem('one_jarvis_screen_vision_off', '1');
-                    } catch {}
-                  }}
-                  title={
-                    screenVisionOn
-                      ? isZh
-                        ? '电脑屏幕实时共享已开启 · 贾维斯正看见您的屏幕（点击关闭）'
-                        : 'Live screen vision active (click to pause)'
-                      : isZh
-                        ? '开启电脑屏幕共享，让贾维斯实时看见当前页面'
-                        : 'Enable live screen vision'
-                  }
-                  className={`flex h-6 w-6 items-center justify-center rounded-full transition-colors cursor-pointer ${
-                    screenVisionOn ? 'bg-[#2E7D4F]/30 text-[#7EE2A8]' : 'text-[#F4F3EE]/55 hover:bg-white/12 hover:text-white'
-                  }`}
-                >
-                  <Monitor className="h-3.5 w-3.5" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => (screenVisionOn ? stopScreenVision(true) : void startScreenVision())}
+                aria-label={
+                  screenVisionOn
+                    ? isZh ? '停止屏幕共享' : 'Stop screen sharing'
+                    : isZh ? '开启实时屏幕共享' : 'Start live screen sharing'
+                }
+                title={
+                  screenVisionOn
+                    ? isZh
+                      ? '电脑屏幕实时共享已开启 · 贾维斯正看见您选择的屏幕（点击停止）'
+                      : 'Live screen sharing is on; click to stop'
+                    : isZh
+                      ? '开启实时屏幕共享 · 若要让贾维斯操控整台 Mac，请选择“整个屏幕”'
+                      : 'Start live screen sharing; choose “Entire Screen” to let J.A.R.V.I.S. control the whole Mac'
+                }
+                className={`flex h-6 w-6 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                  screenVisionOn ? 'bg-[#2E7D4F]/30 text-[#7EE2A8]' : 'text-[#F4F3EE]/55 hover:bg-white/12 hover:text-white'
+                }`}
+              >
+                <Monitor className="h-3.5 w-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={() => setSettingsOpen((v) => !v)}

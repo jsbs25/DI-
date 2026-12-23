@@ -60,6 +60,7 @@ const QUICK_COMMANDS_ZH = [
   { label: '清理后台', cmd: '清理后台闲置软件' },
   { label: '打开照片', cmd: '打开照片' },
   { label: '看看屏幕', cmd: '看看我现在的屏幕在哪个页面' },
+  { label: '打开苹果屏幕共享', cmd: '打开苹果屏幕共享' },
   { label: '检查电量', cmd: '检查电脑电量' },
 ];
 
@@ -69,6 +70,7 @@ const QUICK_COMMANDS_EN = [
   { label: 'Clean Background', cmd: '清理后台闲置软件' },
   { label: 'Open Photos', cmd: '打开照片' },
   { label: 'Inspect Screen', cmd: '看看我现在的屏幕在哪个页面' },
+  { label: 'Apple Screen Sharing', cmd: '打开苹果屏幕共享' },
   { label: 'Battery', cmd: '检查电脑电量' },
 ];
 

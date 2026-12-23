@@ -48,6 +48,28 @@ function buildRelayHeaders(): Record<string, string> {
   };
 }
 
+/** Forward the current browser-approved screen frame to the paired Mac in memory only. */
+export async function publishJarvisScreenFrame(data: string | null): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 4500);
+  try {
+    const res = await fetch('/api/jarvis/desktop/screen-frame', {
+      method: 'POST',
+      headers: buildRelayHeaders(),
+      credentials: 'include',
+      cache: 'no-store',
+      signal: controller.signal,
+      body: JSON.stringify(data === null ? { active: false } : { active: true, data }),
+    });
+    const result = await res.json().catch(() => null);
+    return Boolean(res.ok && result?.ok);
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 export interface JarvisDesktopStatus {
   connected: boolean;
   version?: string;
@@ -406,7 +428,7 @@ export function isComputerControlCommand(raw: string): boolean {
     /(?:检查|查|看|清理).*(?:电脑缓存|缓存情况|磁盘空间|内存占用|cpu)/i.test(s) ||
     /(?:看.*屏幕|我现在在哪个页面|当前在哪个应用)/i.test(s) ||
     /(?:整理成|生成|做成)\s*pdf/i.test(s) ||
-    /(?:帮我|给我|在电脑上|请)?(?:打开|启动)(?:一下|那个|我的)?\s*(?:照片|相册|图库|photos|预览|preview|微信|wechat|备忘录|notes|访达|finder|终端|terminal|音乐|music|日历|calendar|提醒事项|reminders|系统设置|邮件|mail|信息|短信|facetime|地图|计算器|活动监视器|钉钉|飞书|腾讯会议|剪映|网易云音乐|qq音乐|qq|safari|谷歌浏览器|chrome|vscode|cursor|xcode|notion|obsidian|slack|discord|word|excel|ppt|wps|pages|numbers|keynote|spotify|telegram|whatsapp)/i.test(s)
+    /(?:帮我|给我|在电脑上|请)?(?:打开|启动)(?:一下|那个|我的)?\s*(?:苹果|apple)?\s*(?:照片|相册|图库|photos|预览|preview|微信|wechat|备忘录|notes|访达|finder|终端|terminal|音乐|music|日历|calendar|提醒事项|reminders|屏幕共享|共享屏幕|screen\s*sharing|screensharing|系统设置|邮件|mail|信息|短信|facetime|地图|计算器|活动监视器|钉钉|飞书|腾讯会议|剪映|网易云音乐|qq音乐|qq|safari|谷歌浏览器|chrome|vscode|cursor|xcode|notion|obsidian|slack|discord|word|excel|ppt|wps|pages|numbers|keynote|spotify|telegram|whatsapp)/i.test(s)
   );
 }
 

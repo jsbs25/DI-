@@ -76,6 +76,7 @@ const CAPABILITIES = [
   'browser_type',
   'browser_press_key',
   'browser_scroll',
+  'mac_move',
   'mac_click',
   'mac_scroll',
   'mac_type',
@@ -155,6 +156,11 @@ const ALLOWED_ORIGINS = new Set([
 
 const MAC_APP_ALIASES = {
   // Apple built-in apps (Chinese & English)
+  苹果屏幕共享: 'Screen Sharing',
+  屏幕共享: 'Screen Sharing',
+  共享屏幕: 'Screen Sharing',
+  'screen sharing': 'Screen Sharing',
+  screensharing: 'Screen Sharing',
   照片: 'Photos',
   相册: 'Photos',
   图库: 'Photos',
@@ -496,10 +502,17 @@ return appName & "|||" & winTitle & "|||" & chromeUrl & "|||" & chromeTitle`;
 
 let nodeScreencaptureDenied = false;
 let nodeAxDenied = false;
+let latestBrowserScreenFrame = null;
 
 async function captureCompressedScreenJpeg(maxWidth = 800) {
   if (process.platform !== 'darwin') return null;
   const targetWidth = Math.min(960, Math.max(480, Number(maxWidth) || 800));
+  if (latestBrowserScreenFrame && Date.now() - latestBrowserScreenFrame.receivedAt <= 2600) {
+    const frame = Buffer.from(latestBrowserScreenFrame.data, 'base64');
+    if (frame.length > 1000) {
+      return { mimeType: 'image/jpeg', sizeBytes: frame.length, imageBase64: frame.toString('base64'), source: 'browser-screen-share' };
+    }
+  }
   const outPath = path.join(os.tmpdir(), `jarvis_vision_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.jpg`);
   const ocuPngPath = path.join(os.tmpdir(), `jarvis_ocu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.png`);
   try {
@@ -519,7 +532,7 @@ async function captureCompressedScreenJpeg(maxWidth = 800) {
     }
 
     // Fast direct Open Computer Use screenshot when `node` lacks Screen Recording permission
-    if (!captured) {
+    if (!captured && getComputerUseProvider() !== 'peekaboo') {
       const ocuBin = resolveOcuBin();
       if (ocuBin) {
         try {
@@ -534,6 +547,22 @@ async function captureCompressedScreenJpeg(maxWidth = 800) {
           }
         } catch {}
       }
+    }
+
+    if (!captured && getComputerUseProvider() === 'peekaboo' && resolvePeekabooBin()) {
+      try {
+        const peekabooCapture = await handleComputerUse({
+          toolName: 'image',
+          toolArgs: { format: 'data', max_dimension: targetWidth, app_target: 'screen:0' },
+          timeoutMs: 6000,
+        });
+        if (peekabooCapture?.ok && peekabooCapture.screenshotBase64) {
+          fs.writeFileSync(ocuPngPath, Buffer.from(peekabooCapture.screenshotBase64, 'base64'));
+          await execFileAsync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '46', '-Z', String(targetWidth), ocuPngPath, '--out', outPath], { timeout: 2800 });
+          captured = fs.existsSync(outPath) && fs.statSync(outPath).size > 1000;
+          usedOcu = captured;
+        }
+      } catch {}
     }
 
     if (!captured) return null;
@@ -687,7 +716,7 @@ async function handleCheckAppInstalled(args) {
 async function handleObserveComputer(args = {}) {
   const includeScreenshot = args.includeScreenshot !== false;
   const includeAx = args.includeAx !== false;
-  const hasOcu = Boolean(resolveOcuBin());
+  const hasOcu = getComputerUseProvider() === 'peekaboo' ? Boolean(resolvePeekabooBin()) : Boolean(resolveOcuBin());
 
   // Start screenshot + displaySize + Playwright + frontmost context ALL IN PARALLEL!
   const screenPromise = includeScreenshot ? captureCompressedScreenJpeg(Number(args.maxWidth) || 800) : Promise.resolve(null);
@@ -747,6 +776,8 @@ async function handleObserveComputer(args = {}) {
     screenshotSizeBytes: screen?.sizeBytes || 0,
     displaySize: { width: disp.width, height: disp.height },
     ocuReady: Boolean(resolveOcuBin()),
+      peekabooCliReady: Boolean(resolvePeekabooBin()),
+      computerUseProvider: getComputerUseProvider(),
     summary: summaryParts.join('；') || '已获取当前电脑屏幕视角',
   };
 }
@@ -1738,8 +1769,13 @@ async function ensureMacControlHelper() {
   if (process.platform !== 'darwin') return false;
   if (macControlReady && fs.existsSync(MAC_CONTROL_BIN)) return true;
   if (fs.existsSync(MAC_CONTROL_BIN)) {
-    macControlReady = true;
-    return true;
+    try {
+      const { stdout } = await execFileAsync(MAC_CONTROL_BIN, ['version'], { timeout: 700 });
+      if (stdout.trim() === 'mac-control-v6') {
+        macControlReady = true;
+        return true;
+      }
+    } catch {}
   }
   if (macControlPromise) return macControlPromise;
   macControlPromise = (async () => {
@@ -1782,6 +1818,11 @@ func postScroll(xPct: Double, yPct: Double, dy: Int32) {
   if let ev = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0) {
     ev.post(tap: .cghidEventTap)
   }
+}
+
+func postMove(xPct: Double, yPct: Double) {
+  let pt = CGPoint(x: bounds.origin.x + bounds.size.width * (xPct / 100.0), y: bounds.origin.y + bounds.size.height * (yPct / 100.0))
+  CGWarpMouseCursorPosition(pt)
 }
 
 func postHotkey(code: CGKeyCode, mask: Int) {
@@ -1873,7 +1914,25 @@ func dumpAxTree() {
   }
 }
 
-if cmd == "click" && args.count >= 5 {
+if cmd == "move" && args.count >= 4 {
+  let xPct = Double(args[2]) ?? 50
+  let yPct = Double(args[3]) ?? 50
+  let result = CGWarpMouseCursorPosition(CGPoint(x: bounds.origin.x + bounds.size.width * (xPct / 100.0), y: bounds.origin.y + bounds.size.height * (yPct / 100.0)))
+  if result != .success {
+    fputs("CGWarpMouseCursorPosition failed: \(result.rawValue)\n", stderr)
+    exit(2)
+  }
+  usleep(35000)
+  let cocoaPoint = NSEvent.mouseLocation
+  let observed = CGPoint(x: bounds.origin.x + cocoaPoint.x, y: bounds.origin.y + bounds.size.height - cocoaPoint.y)
+  let requested = CGPoint(x: bounds.origin.x + bounds.size.width * (xPct / 100.0), y: bounds.origin.y + bounds.size.height * (yPct / 100.0))
+  let distance = hypot(observed.x - requested.x, observed.y - requested.y)
+  if distance > 8 {
+    fputs("System pointer did not reach the requested position (distance \(distance)).\n", stderr)
+    exit(3)
+  }
+  print("{\"ok\":true,\"pointerMode\":\"system\",\"x\":\(observed.x),\"y\":\(observed.y),\"xPct\":\(xPct),\"yPct\":\(yPct)}")
+} else if cmd == "click" && args.count >= 5 {
   postClick(mode: args[2], xPct: Double(args[3]) ?? 50, yPct: Double(args[4]) ?? 50)
 } else if cmd == "scroll" && args.count >= 5 {
   postScroll(xPct: Double(args[2]) ?? 50, yPct: Double(args[3]) ?? 50, dy: Int32(args[4]) ?? -360)
@@ -1881,6 +1940,8 @@ if cmd == "click" && args.count >= 5 {
   postHotkey(code: CGKeyCode(Int(args[2]) ?? 36), mask: Int(args[3]) ?? 0)
 } else if cmd == "ax_tree" {
   dumpAxTree()
+} else if cmd == "version" {
+  print("mac-control-v6")
 } else {
   exit(1)
 }
@@ -1965,7 +2026,39 @@ async function handleMacClick(args) {
   if (!pt) return { ok: false, error: '无效的屏幕坐标' };
   const mode = args.rightClick ? 'right' : args.doubleClick ? 'double' : 'left';
 
-  // Prefer Open Computer Use (`ocu input`) for visible real-cursor movement & click (ChatGPT-style!)
+  // Use macOS CGEvent first so pointer and click target the real desktop directly.
+  const nativeReady = await ensureMacControlHelper();
+  if (nativeReady) {
+    try {
+      await execFileAsync(MAC_CONTROL_BIN, ['click', mode, String(pt.xPct), String(pt.yPct)], { timeout: 3000 });
+      return { ok: true, provider: 'macos-cgevent', pointerMode: 'system', xPct: pt.xPct, yPct: pt.yPct, px: pt.px, py: pt.py, mode, summary: `已在 Mac 原生桌面点击 (${pt.xPct}%, ${pt.yPct}%)` };
+    } catch {}
+  }
+
+  if (getComputerUseProvider() === 'peekaboo') {
+    const result = await handleComputerUse({
+      toolName: 'click',
+      toolArgs: {
+        coords: String(pt.px) + ',' + String(pt.py),
+        foreground: true,
+        ...(mode === 'right' ? { right: true } : {}),
+        ...(mode === 'double' ? { double: true } : {}),
+      },
+    });
+    return {
+      ok: result.ok,
+      provider: 'peekaboo',
+      xPct: pt.xPct,
+      yPct: pt.yPct,
+      px: pt.px,
+      py: pt.py,
+      mode,
+      summary: result.summary || result.error || ('Peekaboo 点击 ' + pt.px + ', ' + pt.py),
+      error: result.error,
+    };
+  }
+
+  // Legacy OCU path remains available when Peekaboo is not selected.
   const ocuBin = resolveOcuBin();
   if (ocuBin && process.platform === 'darwin') {
     try {
@@ -2011,6 +2104,29 @@ async function handleMacClick(args) {
   }
 }
 
+async function handleMacMove(args = {}) {
+  const disp = await getOcuDisplaySize();
+  const pt = resolveMacScreenCoords(args, disp);
+  if (!pt) return { ok: false, error: '无效的屏幕坐标' };
+  if (!(await ensureMacControlHelper())) return { ok: false, error: '本机原生鼠标引擎初始化失败' };
+  try {
+    const { stdout } = await execFileAsync(MAC_CONTROL_BIN, ['move', String(pt.xPct), String(pt.yPct)], { timeout: 2000 });
+    const verified = JSON.parse(stdout.trim());
+    return {
+      ok: verified.ok === true,
+      provider: 'macos-cgevent',
+      pointerMode: verified.pointerMode,
+      xPct: pt.xPct,
+      yPct: pt.yPct,
+      actualX: verified.x,
+      actualY: verified.y,
+      summary: verified.ok === true ? `已核实 Mac 系统鼠标移动到 (${pt.xPct}%, ${pt.yPct}%)` : 'Mac 系统鼠标位置未通过核验',
+    };
+  } catch (err) {
+    return { ok: false, error: `Mac 鼠标移动失败：${String(err?.message || err).slice(0, 140)}` };
+  }
+}
+
 async function handleMacScroll(args) {
   const disp = await getOcuDisplaySize();
   const pt = resolveMacScreenCoords(
@@ -2026,10 +2142,31 @@ async function handleMacScroll(args) {
   const amount = Math.min(1200, Math.max(80, Number(args.amount) || 420));
   const dy = dir === 'up' ? amount : -amount;
 
+  const nativeReady = await ensureMacControlHelper();
+  if (nativeReady) {
+    try {
+      await execFileAsync(MAC_CONTROL_BIN, ['scroll', String(pt.xPct), String(pt.yPct), String(dy)], { timeout: 3000 });
+      return { ok: true, provider: 'macos-cgevent', pointerMode: 'system', summary: `已通过 Mac 原生滚轮向${dir === 'up' ? '上' : '下'}滚动` };
+    } catch {}
+  }
+
+  const scrollDir = dir === 'up' || dir === 'left' || dir === 'right' ? dir : 'down';
+  if (getComputerUseProvider() === 'peekaboo') {
+    const result = await handleComputerUse({
+      toolName: 'scroll',
+      toolArgs: {
+        coords: String(pt.px) + ',' + String(pt.py),
+        direction: scrollDir,
+        amount: Math.max(2, Math.min(12, Math.round(amount / 80))),
+        foreground: true,
+      },
+    });
+    return { ok: result.ok, provider: 'peekaboo', summary: result.summary || result.error || ('已向' + (dir === 'up' ? '上' : '下') + '滚动屏幕'), error: result.error };
+  }
+
   const ocuBin = resolveOcuBin();
   if (ocuBin && process.platform === 'darwin') {
     try {
-      const scrollDir = dir === 'up' || dir === 'left' || dir === 'right' ? dir : 'down';
       const ticks = Math.max(2, Math.min(12, Math.round(amount / 80)));
       await runOcuInput(['scroll', scrollDir, '--amount', String(ticks), '--x', String(pt.px), '--y', String(pt.py)], 3000);
       return { ok: true, provider: 'open-computer-use', summary: `已向${dir === 'up' ? '上' : '下'}滚动屏幕` };
@@ -2051,6 +2188,42 @@ async function handleMacType(args) {
   const pressEnter = Boolean(args.pressEnter);
   if (!text) return { ok: false, error: '缺少要输入的文本' };
   if (process.platform !== 'darwin') return { ok: false, error: '仅适配 macOS' };
+  // Clipboard paste through native CGEvent is the primary path (supports Chinese and other IMEs).
+  try {
+    await new Promise((resolve, reject) => {
+      const p = spawn('pbcopy');
+      p.on('close', () => resolve());
+      p.on('error', reject);
+      p.stdin.end(text);
+    });
+    if (await ensureMacControlHelper()) {
+      await execFileAsync(MAC_CONTROL_BIN, ['hotkey', '9', '1'], { timeout: 2000 });
+      if (pressEnter) {
+        await new Promise((r) => setTimeout(r, 80));
+        await execFileAsync(MAC_CONTROL_BIN, ['hotkey', '36', '0'], { timeout: 2000 });
+      }
+      return { ok: true, provider: 'macos-cgevent', summary: `已通过 Mac 原生键盘输入：${text.slice(0, 32)}${text.length > 32 ? '…' : ''}` };
+    }
+  } catch {}
+  if (getComputerUseProvider() === 'peekaboo') {
+    const frontmost = await getMacFrontmostContext();
+    if (!frontmost.frontmostApp) return { ok: false, provider: 'peekaboo', error: '无法识别当前输入目标应用。' };
+    const pasted = await handleComputerUse({
+      toolName: 'paste',
+      toolArgs: { app: frontmost.frontmostApp, text },
+    });
+    if (!pasted.ok || !pressEnter) return pasted;
+    const observed = await handleComputerUse({
+      toolName: 'inspect_ui',
+      toolArgs: { app_target: frontmost.frontmostApp, fresh: true },
+    });
+    if (!observed.snapshotId) return { ok: false, provider: 'peekaboo', error: '文字已交给目标应用，但没有新鲜界面回执，未按回车。' };
+    const pressed = await handleComputerUse({
+      toolName: 'press',
+      toolArgs: { keys: ['Return'], snapshot: observed.snapshotId },
+    });
+    return { ...pressed, summary: pressed.summary || '已输入文本并按下回车。' };
+  }
   try {
     await new Promise((resolve, reject) => {
       const p = spawn('pbcopy');
@@ -2159,6 +2332,29 @@ async function handleMacHotkey(args) {
   if (process.platform !== 'darwin') return { ok: false, error: '仅适配 macOS' };
   const parts = raw.split('+').map((s) => s.trim()).filter(Boolean);
   const key = parts[parts.length - 1];
+  let nativeMask = 0;
+  if (parts.includes('cmd') || parts.includes('command') || parts.includes('meta')) nativeMask |= 1;
+  if (parts.includes('shift')) nativeMask |= 2;
+  if (parts.includes('alt') || parts.includes('option')) nativeMask |= 4;
+  if (parts.includes('ctrl') || parts.includes('control')) nativeMask |= 8;
+  if (KEY_CODE_MAP[key] != null && await ensureMacControlHelper()) {
+    try {
+      await execFileAsync(MAC_CONTROL_BIN, ['hotkey', String(KEY_CODE_MAP[key]), String(nativeMask)], { timeout: 2000 });
+      return { ok: true, provider: 'macos-cgevent', summary: `已通过 Mac 原生键盘执行快捷键 ${raw}` };
+    } catch {}
+  }
+  if (getComputerUseProvider() === 'peekaboo') {
+    const observed = await handleComputerUse({
+      toolName: 'inspect_ui',
+      toolArgs: { app_target: 'frontmost', fresh: true },
+    });
+    if (!observed.snapshotId) return { ok: false, provider: 'peekaboo', error: '没有获得新鲜界面快照，未发送快捷键。' };
+    const result = await handleComputerUse({
+      toolName: 'press',
+      toolArgs: { keys: [raw], snapshot: observed.snapshotId },
+    });
+    return { ...result, summary: result.summary || ('已按下快捷键 ' + raw) };
+  }
   let modMask = 0;
   const mods = [];
   if (parts.includes('cmd') || parts.includes('command') || parts.includes('meta')) {
@@ -3406,6 +3602,37 @@ const OPEN_COMPUTER_USE_TOOLS = new Set([
   'press_key', 'set_value', 'capture_display',
 ]);
 
+
+const PEEKABOO_COMPUTER_USE_TOOLS = new Set([
+  'action', 'app', 'browser', 'capture', 'click', 'drag', 'image', 'inspect_ui',
+  'menu', 'paste', 'press', 'scroll', 'see', 'select_text', 'set_value',
+  'space', 'type', 'verify_state', 'window',
+]);
+const LEGACY_PEEKABOO_ALIASES = new Set([
+  'list_apps', 'list_windows', 'get_window', 'get_window_state',
+  'get_app_state', 'launch_app', 'capture_display',
+]);
+let cachedPeekabooBin;
+function resolvePeekabooBin() {
+  if (cachedPeekabooBin !== undefined) return cachedPeekabooBin;
+  const candidates = [
+    String(process.env.JARVIS_PEEKABOO_BIN || '').trim(),
+    path.join(HOME_DIR, '.one-jarvis', 'vendor', 'peekaboo', 'node_modules', '@steipete', 'peekaboo', 'peekaboo'),
+    '/opt/homebrew/bin/peekaboo',
+    '/usr/local/bin/peekaboo',
+  ].filter(Boolean);
+  cachedPeekabooBin = candidates.find((candidate) => {
+    try { return fs.existsSync(candidate); } catch { return false; }
+  }) || '';
+  return cachedPeekabooBin;
+}
+function getComputerUseProvider() {
+  const requested = String(process.env.JARVIS_COMPUTER_USE_PROVIDER || '').trim().toLowerCase();
+  if (requested === 'peekaboo') return 'peekaboo';
+  if (requested === 'ocu' || requested === 'open-computer-use') return 'open-computer-use';
+  return resolvePeekabooBin() ? 'peekaboo' : resolveOcuBin() ? 'open-computer-use' : 'none';
+}
+
 let cachedOcuBin = undefined;
 function resolveOcuBin() {
   if (cachedOcuBin !== undefined) return cachedOcuBin;
@@ -3508,11 +3735,21 @@ function sendOcuMcpRpc(method, params, timeoutMs = 15_000) {
 
 async function ensureOcuMcpReady() {
   if (ocuMcpReadyPromise && ocuMcpProc && !ocuMcpProc.killed) return ocuMcpReadyPromise;
-  const ocuBin = resolveOcuBin();
-  if (!ocuBin) throw Object.assign(new Error('ocu not installed'), { code: 'ENOENT' });
+  const provider = getComputerUseProvider();
+  const executable = provider === 'peekaboo' ? resolvePeekabooBin() : resolveOcuBin();
+  if (!executable) throw Object.assign(new Error(provider === 'peekaboo' ? 'peekaboo not installed' : 'ocu not installed'), { code: 'ENOENT' });
 
   ocuMcpReadyPromise = (async () => {
-    const child = spawn(ocuBin, ['mcp'], {
+    const bridgeSocket = path.join(HOME_DIR, 'Library', 'Application Support', 'Peekaboo', 'bridge.sock');
+    const mcpArgs = provider === 'peekaboo'
+      ? [
+          'mcp',
+          'serve',
+          ...(fs.existsSync(bridgeSocket) ? ['--bridge-socket', bridgeSocket] : []),
+          ...(String(process.env.JARVIS_PEEKABOO_ALLOW_FOREGROUND || '1') === '1' ? ['--allow-foreground'] : []),
+        ]
+      : ['mcp'];
+    const child = spawn(executable, mcpArgs, {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: buildOcuEnv(),
     });
@@ -3552,7 +3789,7 @@ async function ensureOcuMcpReady() {
       {
         protocolVersion: '2025-03-26',
         capabilities: {},
-        clientInfo: { name: 'earthone-jarvis', version: '5.3.0' },
+        clientInfo: { name: 'earthone-jarvis', version: '5.4.0' },
       },
       6000,
     );
@@ -3570,15 +3807,28 @@ async function ensureOcuMcpReady() {
 
 async function handleComputerUse(args = {}) {
   if (process.platform !== 'darwin') {
-    return { ok: false, error: 'Open Computer Use 当前适配目标为 macOS。' };
+    return { ok: false, error: '本机桌面控制当前仅适配 macOS。' };
   }
-  const toolName = String(args.toolName || '').trim();
-  if (!OPEN_COMPUTER_USE_TOOLS.has(toolName)) {
-    return { ok: false, error: '不允许调用该 Computer Use 工具。' };
-  }
+  const requestedToolName = String(args.toolName || '').trim();
+  const provider = getComputerUseProvider();
   const toolArgs = args.toolArgs && typeof args.toolArgs === 'object' && !Array.isArray(args.toolArgs)
     ? args.toolArgs
     : {};
+  let toolName = requestedToolName;
+  let callArgs = toolArgs;
+  if (provider === 'peekaboo') {
+    if (LEGACY_PEEKABOO_ALIASES.has(requestedToolName)) {
+      if (requestedToolName === 'list_apps') { toolName = 'app'; callArgs = { action: 'list' }; }
+      else if (requestedToolName === 'list_windows') { toolName = 'window'; callArgs = { action: 'list' }; }
+      else if (requestedToolName === 'launch_app') { toolName = 'app'; callArgs = { action: 'launch', name: String(toolArgs.app || toolArgs.name || '') }; }
+      else if (requestedToolName === 'capture_display') { toolName = 'image'; callArgs = { format: 'data', max_dimension: 1500, app_target: 'screen:0' }; }
+      else { toolName = 'inspect_ui'; callArgs = { app_target: String(toolArgs.app || toolArgs.appName || 'frontmost'), fresh: true, include_elements: true }; }
+    } else if (!PEEKABOO_COMPUTER_USE_TOOLS.has(requestedToolName)) {
+      return { ok: false, provider, error: '该 Peekaboo 控屏工具未开放给贾维斯。' };
+    }
+  } else if (!OPEN_COMPUTER_USE_TOOLS.has(requestedToolName)) {
+    return { ok: false, error: '不允许调用该 Computer Use 工具。' };
+  }
   let serializedArgs;
   try {
     serializedArgs = JSON.stringify(toolArgs);
@@ -3595,14 +3845,14 @@ async function handleComputerUse(args = {}) {
   // Fast path: persistent warm `ocu mcp` session (preserves element_index across calls & avoids spawn overhead!)
   try {
     await ensureOcuMcpReady();
-    const result = await sendOcuMcpRpc('tools/call', { name: toolName, arguments: toolArgs }, timeoutMs);
+    const result = await sendOcuMcpRpc('tools/call', { name: toolName, arguments: callArgs }, timeoutMs);
     const content = Array.isArray(result?.content) ? result.content : [];
     const textParts = content.filter((item) => item?.type === 'text').map((item) => String(item.text || ''));
     const imagePart = content.find((item) => item?.type === 'image' && typeof item.data === 'string');
     const isError = result?.isError === true;
     return {
       ok: !isError,
-      provider: 'open-computer-use',
+      provider,
       toolName,
       summary: textParts.join('\n').slice(0, 2400) || (isError ? 'Computer Use 操作失败。' : 'Computer Use 已返回结果。'),
       accessibilityText: textParts.join('\n').slice(0, 18_000),
@@ -3611,6 +3861,10 @@ async function handleComputerUse(args = {}) {
       error: isError ? textParts.join('\n').slice(0, 1200) : undefined,
     };
   } catch (mcpErr) {
+    if (provider === 'peekaboo') {
+      resetOcuMcp('peekaboo mcp call failed');
+      return { ok: false, provider, toolName, error: `Peekaboo MCP 执行失败：${String(mcpErr?.message || mcpErr).slice(0, 400)}` };
+    }
     if (String(mcpErr?.code || '') === 'ENOENT') {
       return {
         ok: false,
@@ -3696,6 +3950,8 @@ async function executeLocalAction(action, args = {}) {
       return handleComputerUse(args);
     case 'mac_click':
       return handleMacClick(args);
+    case 'mac_move':
+      return handleMacMove(args);
     case 'mac_scroll':
       return handleMacScroll(args);
     case 'mac_type':
@@ -3768,10 +4024,12 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       name: 'J.A.R.V.I.S. Desktop',
-      version: '5.3.0',
+      version: '5.5.0',
       platform: process.platform,
       realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
       ocuReady: Boolean(resolveOcuBin()),
+      peekabooCliReady: Boolean(resolvePeekabooBin()),
+      computerUseProvider: getComputerUseProvider(),
       capabilities: CAPABILITIES,
     });
     return;
@@ -3817,14 +4075,16 @@ async function startOutboundRelay() {
       const ws = new WebSocket(relayUrl);
       desktopRelaySocket = ws;
       ws.addEventListener('open', () => {
-        console.log(`[J.A.R.V.I.S. Desktop v5.3.0] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
+        console.log(`[J.A.R.V.I.S. Desktop v5.5.0] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
         ws.send(
           JSON.stringify({
             type: 'hello',
-            version: '5.3.0',
+            version: '5.5.0',
             platform: process.platform,
             realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
             ocuReady: Boolean(resolveOcuBin()),
+            peekabooCliReady: Boolean(resolvePeekabooBin()),
+            computerUseProvider: getComputerUseProvider(),
             downloadsDir: BOOKS_DOWNLOAD_DIR,
             capabilities: CAPABILITIES,
           }),
@@ -3871,6 +4131,17 @@ async function startOutboundRelay() {
           try {
             ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
           } catch {}
+          return;
+        }
+        if (msg.type === 'screen_frame') {
+          if (msg.active === false) {
+            latestBrowserScreenFrame = null;
+            return;
+          }
+          const data = typeof msg.data === 'string' ? msg.data : '';
+          if (data.length >= 100 && data.length <= 1_500_000 && /^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+            latestBrowserScreenFrame = { data, receivedAt: Date.now() };
+          }
           return;
         }
         if (msg.type === 'exec' && typeof msg.reqId === 'string') {
@@ -3954,8 +4225,8 @@ async function startOutboundRelay() {
 
 server.listen(PORT, '127.0.0.1', () => {
   const maskedToken = `${BRIDGE_TOKEN.slice(0, 4)}...${BRIDGE_TOKEN.slice(-4)}`;
-  console.log(`[J.A.R.V.I.S. Desktop v5.3.0] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
-  console.log(`[J.A.R.V.I.S. Desktop v5.3.0] Local token loaded (${maskedToken}, stored at ~/.one-jarvis/bridge-token.txt)`);
+  console.log(`[J.A.R.V.I.S. Desktop v5.5.0] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
+  console.log(`[J.A.R.V.I.S. Desktop v5.5.0] Local token loaded (${maskedToken}, stored at ~/.one-jarvis/bridge-token.txt)`);
   void ensureMacControlHelper();
   void startOutboundRelay();
 });
