@@ -2009,8 +2009,10 @@ export function attachAiLiveWs(
           msg.sessionMode === 'world-tutor' || msg.sessionMode === 'arabic-tutor' || msg.sessionMode === 'jarvis'
             ? msg.sessionMode
             : 'companion';
-        latestOwnerVerified = Boolean(msg.ownerVerified);
-        latestOwnerName = typeof msg.ownerName === 'string' ? msg.ownerName.trim().slice(0, 24) : '';
+        // Voiceprint verification is currently client-local. Never trust a client boolean as
+        // server-side identity evidence or authorization; account identity comes from the session.
+        latestOwnerVerified = false;
+        latestOwnerName = authUser?.name?.trim().slice(0, 24) || '';
         latestVisionActive = Boolean(msg.visionActive);
         if (typeof msg.bridgeToken === 'string' && msg.bridgeToken.trim().length >= 16) {
           latestBridgeToken = msg.bridgeToken.trim().slice(0, 128);
