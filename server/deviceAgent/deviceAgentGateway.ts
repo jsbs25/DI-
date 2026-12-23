@@ -271,12 +271,16 @@ interface LiveDeviceConnection {
   deviceId: string;
   ownerUserId: string;
   connectedAt: number;
+  lastHeartbeatAt: number;
 }
+const DEVICE_HEARTBEAT_INTERVAL_MS = 25_000;
+const DEVICE_HEARTBEAT_TIMEOUT_MS = 90_000;
 const liveConnections = new Map<string, LiveDeviceConnection>();
 const pendingCommands = new Map<string, {
   resolve: (receipt: DeviceCommandReceipt | null) => void;
   timer: ReturnType<typeof setTimeout>;
 }>();
+const inFlightCommandDispatches = new Map<string, Promise<DeviceCommandReceipt | null>>();
 let sharedRegistry: DeviceAgentRegistry | null = null;
 let sharedRegistryPath = "";
 
@@ -324,7 +328,12 @@ function parseReceipt(value: unknown, deviceId: string): DeviceCommandReceipt | 
 }
 
 export function isDeviceOnline(deviceId: string): boolean {
-  return liveConnections.get(deviceId)?.ws.readyState === 1;
+  const connection = liveConnections.get(deviceId);
+  return Boolean(
+    connection &&
+    connection.ws.readyState === 1 &&
+    Date.now() - connection.lastHeartbeatAt <= DEVICE_HEARTBEAT_TIMEOUT_MS,
+  );
 }
 
 export async function dispatchDeviceCommand(
@@ -333,22 +342,46 @@ export async function dispatchDeviceCommand(
   timeoutMs = 45_000,
 ): Promise<DeviceCommandReceipt | null> {
   const connection = liveConnections.get(deviceId);
-  if (!connection || connection.ws.readyState !== 1) return null;
-  return new Promise((resolve) => {
+  if (!connection || !isDeviceOnline(deviceId)) return null;
+  const dispatchKey = `${deviceId}:${command.idempotencyKey}`;
+  const active = inFlightCommandDispatches.get(dispatchKey);
+  if (active) return active;
+
+  const pending = new Promise<DeviceCommandReceipt | null>((resolve) => {
     const timer = setTimeout(() => {
-      pendingCommands.delete(command.commandId);
+      pendingCommands.delete(dispatchKey);
       resolve(null);
     }, timeoutMs);
-    pendingCommands.set(command.commandId, { resolve, timer });
+    pendingCommands.set(dispatchKey, { resolve, timer });
     if (!sendJson(connection.ws, command as unknown as Record<string, unknown>)) {
       clearTimeout(timer);
-      pendingCommands.delete(command.commandId);
+      pendingCommands.delete(dispatchKey);
       resolve(null);
     }
   });
+  const tracked = pending.finally(() => {
+    if (inFlightCommandDispatches.get(dispatchKey) === tracked) {
+      inFlightCommandDispatches.delete(dispatchKey);
+    }
+  });
+  inFlightCommandDispatches.set(dispatchKey, tracked);
+  return tracked;
 }
 
 export function attachOneDeviceAgentWs(wss: WebSocketServer, registry = getSharedDeviceAgentRegistry()): void {
+  const heartbeatMonitor = setInterval(() => {
+    const now = Date.now();
+    for (const [deviceId, connection] of liveConnections) {
+      if (connection.ws.readyState !== 1 || now - connection.lastHeartbeatAt > DEVICE_HEARTBEAT_TIMEOUT_MS) {
+        liveConnections.delete(deviceId);
+        try { connection.ws.close(4010, "Device heartbeat timed out"); } catch {}
+        continue;
+      }
+      sendJson(connection.ws, { type: "device_ping", sentAt: new Date(now).toISOString() });
+    }
+  }, DEVICE_HEARTBEAT_INTERVAL_MS);
+  heartbeatMonitor.unref?.();
+
   wss.on("connection", (ws: WebSocket, _req: IncomingMessage) => {
     let connection: LiveDeviceConnection | null = null;
     const authTimer = setTimeout(() => {
@@ -394,7 +427,7 @@ export function attachOneDeviceAgentWs(wss: WebSocketServer, registry = getShare
             try { ws.close(4004, paired.reason); } catch {}
             return;
           }
-          connection = { ws, deviceId: hello.deviceId, ownerUserId: paired.ownerUserId, connectedAt: Date.now() };
+          connection = { ws, deviceId: hello.deviceId, ownerUserId: paired.ownerUserId, connectedAt: Date.now(), lastHeartbeatAt: Date.now() };
           const old = liveConnections.get(connection.deviceId);
           if (old && old.ws !== ws) {
             try { old.ws.close(4005, "Replaced by a newer device connection"); } catch {}
@@ -420,7 +453,7 @@ export function attachOneDeviceAgentWs(wss: WebSocketServer, registry = getShare
             try { ws.close(4006, "Device authentication failed"); } catch {}
             return;
           }
-          connection = { ws, deviceId, ownerUserId: auth.ownerUserId, connectedAt: Date.now() };
+          connection = { ws, deviceId, ownerUserId: auth.ownerUserId, connectedAt: Date.now(), lastHeartbeatAt: Date.now() };
           const old = liveConnections.get(deviceId);
           if (old && old.ws !== ws) {
             try { old.ws.close(4005, "Replaced by a newer device connection"); } catch {}
@@ -441,13 +474,15 @@ export function attachOneDeviceAgentWs(wss: WebSocketServer, registry = getShare
         return;
       }
 
-      if (message.type === "device_heartbeat") {
+      if (message.type === "device_heartbeat" || message.type === "device_pong") {
+        connection.lastHeartbeatAt = Date.now();
         registry.heartbeat(connection.deviceId, connection.ownerUserId);
         sendJson(ws, { type: "device_heartbeat_ack", deviceId: connection.deviceId, receivedAt: new Date().toISOString() });
         return;
       }
 
       if (message.type === "device_hello") {
+        connection.lastHeartbeatAt = Date.now();
         const hello = parseDeviceHello(message);
         if (!hello || hello.deviceId !== connection.deviceId) return;
         registry.updateDeviceHello(connection.deviceId, connection.ownerUserId, hello);
@@ -459,10 +494,11 @@ export function attachOneDeviceAgentWs(wss: WebSocketServer, registry = getShare
         const receipt = parseReceipt(message, connection.deviceId);
         if (!receipt) return;
         try { registry.recordReceipt(connection.ownerUserId, receipt); } catch { return; }
-        const pending = pendingCommands.get(receipt.commandId);
+        const dispatchKey = `${connection.deviceId}:${receipt.idempotencyKey}`;
+        const pending = pendingCommands.get(dispatchKey);
         if (pending) {
           clearTimeout(pending.timer);
-          pendingCommands.delete(receipt.commandId);
+          pendingCommands.delete(dispatchKey);
           pending.resolve(receipt);
         }
       }
@@ -512,7 +548,11 @@ export function mountOneDeviceAgentRoutes(app: Express, deps: DeviceAgentRouteDe
     if (!ownerUserId) return;
     res.setHeader("Cache-Control", "no-store");
     return res.json({ ok: true, devices: registry.listDevices(ownerUserId, new Set(
-      Array.from(liveConnections.values()).filter((item) => item.ownerUserId === ownerUserId && item.ws.readyState === 1).map((item) => item.deviceId),
+      Array.from(liveConnections.values()).filter((item) =>
+        item.ownerUserId === ownerUserId &&
+        item.ws.readyState === 1 &&
+        Date.now() - item.lastHeartbeatAt <= DEVICE_HEARTBEAT_TIMEOUT_MS,
+      ).map((item) => item.deviceId),
     )) });
   });
 
