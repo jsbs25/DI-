@@ -991,6 +991,24 @@ async function handleOpenApp(args) {
   const mapped = MAC_APP_ALIASES[rawName.toLowerCase()] || MAC_APP_ALIASES[rawName] || rawName;
 
   if (process.platform === 'darwin') {
+    // YouTube is browser-first: open it in the same visible, managed Chrome
+    // page that the progressive speech controller will search and operate.
+    if (/^(?:youtube|油管)$/i.test(rawName)) {
+      try {
+        const page = await getOrCreateAutomationPage();
+        if (page) {
+          await page.goto(WEB_SERVICE_FALLBACK_URLS.youtube, { waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => {});
+          await page.bringToFront().catch(() => {});
+          return {
+            ok: true,
+            source: 'managed_chrome',
+            url: page.url(),
+            appName: 'YouTube',
+            summary: '已在贾维斯可继续控制的 Chrome 页面打开 YouTube',
+          };
+        }
+      } catch {}
+    }
     // 1. Check local installed apps FIRST (including /Applications, ~/Applications, Chrome Apps, PlayCover, Spotlight)
     const localApp = await findLocalMacApp(rawName);
     if (localApp) {
