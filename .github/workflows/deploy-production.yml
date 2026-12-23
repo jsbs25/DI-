@@ -189,5 +189,5 @@ jobs:
           daemon_code=$(curl -sS -o /tmp/jarvis-daemon.mjs -w '%{http_code}' "${DEPLOY_HEALTHCHECK_URL}/api/jarvis-desktop/daemon.mjs" || true)
           [ "$daemon_code" = "200" ] || { echo "::error::Jarvis Mac daemon endpoint returned $daemon_code"; exit 1; }
           grep -q "startOutboundRelay" /tmp/jarvis-daemon.mjs || { echo "::error::Jarvis Mac daemon endpoint returned unexpected content"; exit 1; }
-          grep -q "version: '5.2.0'" /tmp/jarvis-daemon.mjs || { echo "::error::Production Mac daemon is not v5.2.0; pairing would install a stale build."; exit 1; }
+          grep -q "version: '5.3.0'" /tmp/jarvis-daemon.mjs || { echo "::error::Production Mac daemon is not v5.2.0; pairing would install a stale build."; exit 1; }
           echo "Jarvis Mac daemon endpoint=$daemon_code (v5.2.0 verified)"
