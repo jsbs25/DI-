@@ -85,6 +85,7 @@ import {
 import { runJarvisSuperBrain } from './ai/jarvisSuperBrain.ts';
 import { deriveUserBridgeToken, execDesktopRelayAction } from './ai/jarvisDesktopRelay.ts';
 import { authorizeJarvisAction } from './ai/jarvisSecurity.ts';
+import { parseYoutubeProgressiveIntent, type YoutubeProgressiveStep } from './ai/jarvisIncrementalVoice.ts';
 
 export interface AiLiveUserIdentity {
   id: string;
@@ -1162,6 +1163,21 @@ export function attachAiLiveWs(
           let jarvisActiveUtterance = '';
           let jarvisPreExecutedKey = '';
 
+          // Progressive YouTube lane: safe, explicit substeps can run while the
+          // user continues speaking. Search and player actions are serialized,
+          // deduplicated per step, and never sent through the broad Super-Brain.
+          let youtubeContextExpiresAt = 0;
+          let youtubeSearchTimer: ReturnType<typeof setTimeout> | null = null;
+          let youtubeWorkflowTimer: ReturnType<typeof setTimeout> | null = null;
+          let youtubeSearchSignature = '';
+          let youtubeSearchPendingQuery = '';
+          let youtubeWorkflowPendingSteps: YoutubeProgressiveStep[] = [];
+          let youtubeProgressiveHandledThisTurn = false;
+          let youtubeProgressiveQueue: Promise<void> = Promise.resolve();
+          const youtubeStepStates = new Map<string, 'queued' | 'done'>();
+          const youtubeKeyForStep = (step: YoutubeProgressiveStep) =>
+            step.kind === 'open_result' ? `open_result:${step.index}` : step.kind;
+
           const SPECULATIVE_OPEN_RE =
             /(?:打开|启动|切到|切回|去|进)(?:一下|那个|我的)?\s*(youtube|油管|微信|wechat|小红书|rednote|b站|bilibili|网易云音乐|网易云|照片|相册|备忘录|访达|finder|谷歌浏览器|chrome|safari|系统设置|设置|终端|音乐|日历|计算器|github|chatgpt|claude|gemini|剪映|capcut|腾讯视频|z-library|x|推特)/i;
 
@@ -1200,6 +1216,158 @@ export function attachAiLiveWs(
             void execDesktopRelayAction(candidateTokens, 'open_app', { appName: targetApp }, 8000).catch(() => {});
           };
 
+          const getJarvisDesktopTokens = () => [
+            latestBridgeToken || null,
+            authUser?.id ? deriveUserBridgeToken(authUser.id) : null,
+          ].filter(Boolean);
+
+          const sendYoutubeProgress = (status: 'running' | 'done' | 'error', label: string) => {
+            safeSend(clientWs, {
+              type: 'jarvis_tool_event',
+              toolName: 'youtube_progressive',
+              status,
+              label,
+            });
+          };
+
+          const enqueueYoutubeProgressiveAction = (
+            label: string,
+            action: 'real_browser_search' | 'youtube_workflow',
+            args: Record<string, unknown>,
+            idempotencyKey: string,
+          ) => {
+            const candidateTokens = getJarvisDesktopTokens();
+            if (!candidateTokens.length) {
+              sendYoutubeProgress('error', 'YouTube 控制通道未连接，这一步没有执行。');
+              return;
+            }
+
+            const decision = authorizeJarvisAction({
+              entrypoint: 'voice_ws',
+              userId: authUser?.id || 'bridge_paired',
+              toolName: 'desktop_control',
+              action,
+              args,
+            });
+            if (!decision.allowed) {
+              sendYoutubeProgress('error', decision.reason || 'YouTube 操作未通过安全策略，没有执行。');
+              return;
+            }
+
+            sendYoutubeProgress('running', label);
+            youtubeProgressiveQueue = youtubeProgressiveQueue
+              .then(async () => {
+                const result = await execDesktopRelayAction(
+                  candidateTokens,
+                  action,
+                  args,
+                  action === 'youtube_workflow' ? 45_000 : 18_000,
+                  { idempotencyKey },
+                );
+                if (!result) {
+                  const failure = { ok: false, error: 'Mac 控制通道未返回结果。' };
+                  recordVoiceEvidence(action, failure);
+                  sendYoutubeProgress('error', failure.error);
+                  return;
+                }
+
+                recordVoiceEvidence(action, result);
+                if (result.ok === true) {
+                  const summary = String(result.summary || label);
+                  sendYoutubeProgress('done', summary);
+                  // Supply a factual tool receipt to the live voice model without
+                  // forcing a turn end or interrupting the user's next phrase.
+                  try {
+                    geminiSession?.sendClientContent({
+                      turns: [{
+                        role: 'user',
+                        parts: [{ text: `[YouTube progressive action receipt; internal context, do not read tags aloud] ${summary}` }],
+                      }],
+                      turnComplete: false,
+                    });
+                  } catch {}
+                } else {
+                  const failure = String(result.error || result.summary || 'YouTube 操作未成功。');
+                  sendYoutubeProgress('error', failure);
+                }
+              })
+              .catch((err) => {
+                sendYoutubeProgress('error', String(err?.message || err).slice(0, 180));
+              });
+          };
+
+          const maybeQueueYoutubeProgressiveActions = (partialUtterance: string) => {
+            if (!isJarvisMode || !partialUtterance.trim()) return;
+            const contextActive = Date.now() < youtubeContextExpiresAt;
+            const plan = parseYoutubeProgressiveIntent(partialUtterance, contextActive);
+            if (plan.openYoutube || plan.mentionedYoutube) {
+              youtubeContextExpiresAt = Date.now() + 5 * 60_000;
+            }
+
+            if (!plan.suppressFullBrain) return;
+            youtubeProgressiveHandledThisTurn = true;
+            jarvisTurnBrainTriggered = true;
+            clearJarvisBrainTimer();
+
+            if (plan.searchQuery) {
+              const query = plan.searchQuery.trim();
+              const signature = query.toLocaleLowerCase();
+              if (
+                signature !== youtubeSearchSignature &&
+                query !== youtubeSearchPendingQuery
+              ) {
+                youtubeSearchPendingQuery = query;
+                if (youtubeSearchTimer) clearTimeout(youtubeSearchTimer);
+                // Wait briefly for the query to stabilize; a continuing speech
+                // chunk replaces this timer instead of dispatching a partial query.
+                youtubeSearchTimer = setTimeout(() => {
+                  youtubeSearchTimer = null;
+                  const settledQuery = youtubeSearchPendingQuery;
+                  if (!settledQuery || settledQuery.toLocaleLowerCase() !== signature) return;
+                  youtubeSearchSignature = signature;
+                  youtubeSearchPendingQuery = '';
+                  youtubeContextExpiresAt = Date.now() + 5 * 60_000;
+                  enqueueYoutubeProgressiveAction(
+                    `正在 YouTube 搜索「${settledQuery}」…`,
+                    'real_browser_search',
+                    { engine: 'youtube', query: settledQuery },
+                    `jarvis-youtube-search:${signature}`,
+                  );
+                }, 850);
+              }
+            }
+
+            if (plan.followupSteps.length > 0) {
+              const freshSteps = plan.followupSteps.filter((step) => {
+                const key = youtubeKeyForStep(step);
+                return !youtubeStepStates.has(key);
+              });
+              if (freshSteps.length > 0) {
+                for (const step of freshSteps) youtubeStepStates.set(youtubeKeyForStep(step), 'queued');
+                youtubeWorkflowPendingSteps = [
+                  ...youtubeWorkflowPendingSteps,
+                  ...freshSteps,
+                ];
+                if (youtubeWorkflowTimer) clearTimeout(youtubeWorkflowTimer);
+                youtubeWorkflowTimer = setTimeout(() => {
+                  youtubeWorkflowTimer = null;
+                  const steps = youtubeWorkflowPendingSteps;
+                  youtubeWorkflowPendingSteps = [];
+                  if (!steps.length) return;
+                  const keys = steps.map(youtubeKeyForStep);
+                  enqueueYoutubeProgressiveAction(
+                    '正在按顺序操作 YouTube 播放器…',
+                    'youtube_workflow',
+                    { steps },
+                    `jarvis-youtube-workflow:${keys.join('|')}`,
+                  );
+                  // The receipt handler below is intentionally not optimistic:
+                  // the queue state will be reconciled by the real relay result.
+                }, 950);
+              }
+            }
+          };
+
           const clearJarvisBrainTimer = () => {
             if (jarvisBrainTimer) {
               clearTimeout(jarvisBrainTimer);
@@ -1209,6 +1377,11 @@ export function attachAiLiveWs(
 
           const triggerJarvisSuperBrainForTurn = (utterance: string, liveSessionObj?: Session | null) => {
             if (!isJarvisMode || jarvisTurnToolCalled || jarvisTurnBrainTriggered) return;
+            if (youtubeProgressiveHandledThisTurn) {
+              jarvisTurnBrainTriggered = true;
+              clearJarvisBrainTimer();
+              return;
+            }
             const cleanUtterance = String(utterance || '').trim();
             if (cleanUtterance.length < 2) return;
             // Skip if frontend already executed locally via [系统提示：前端已在50毫秒内完成...]
@@ -1365,20 +1538,14 @@ export function attachAiLiveWs(
                 bufferedUserSpeech += sc.inputTranscription.text;
                 if (isJarvisMode) {
                   jarvisActiveUtterance = bufferedUserSpeech;
-                  // 边说边干活：话还没说完就提前安全打开/切到目标应用或标签页！
+                  // Safe app opening may start immediately; explicit YouTube substeps
+                  // are separately parsed and queued while the microphone remains live.
                   maybeSpeculativePreExecuteWhileSpeaking(jarvisActiveUtterance);
+                  maybeQueueYoutubeProgressiveActions(jarvisActiveUtterance);
+                  // Do not treat a 220–550ms breath/pause as the end of a spoken task.
+                  // Broad planning waits for Gemini's actual turn transition; the
+                  // narrow, reversible YouTube lane above is responsible for live progress.
                   clearJarvisBrainTimer();
-                  // Fast turn-end reaction: 220ms on sentence punctuation, 550ms on brief pause
-                  if (!jarvisTurnToolCalled && !jarvisTurnBrainTriggered) {
-                    const snapshotText = jarvisActiveUtterance;
-                    const looksCompleteSentence = /[。！？!?]$/.test(snapshotText.trim());
-                    jarvisBrainTimer = setTimeout(
-                      () => {
-                        triggerJarvisSuperBrainForTurn(snapshotText, geminiSession);
-                      },
-                      looksCompleteSentence ? 220 : 550,
-                    );
-                  }
                 }
                 // 用户纠正强制先核查（第 1 批）：用户说没打开/没反应时，禁止模型无核查反驳，
                 // 必须先调 control_browser snapshot/get_text 看小浏览器真实状态再回应。
@@ -1721,6 +1888,7 @@ export function attachAiLiveWs(
                   jarvisTurnBrainTriggered = false;
                   jarvisActiveUtterance = '';
                   jarvisPreExecutedKey = '';
+                  youtubeProgressiveHandledThisTurn = false;
                 }
                 safeSend(clientWs, { type: 'turn_complete' });
                 // 主动续说：说完后用户没开口时，有限次自然接着说/找话聊（伙伴模式专属；
