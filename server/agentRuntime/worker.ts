@@ -204,7 +204,11 @@ export function createRuntimeWorker(opts: RuntimeWorkerOptions = {}): RuntimeWor
     } catch (err) {
       const current = getTask(task.id);
       if (controller.signal.aborted || (current && current.status === 'cancelled')) {
-        appendLog(task.id, 'info', '任务已被取消，执行已中止。');
+        if (controller.signal.reason === 'worker_shutdown') {
+          appendLog(task.id, 'info', 'Worker 正在关闭；Sovereign 检查点已保存，租约过期后由新 Worker 恢复。');
+        } else {
+          appendLog(task.id, 'info', '任务已被用户取消，执行已中止。');
+        }
         return;
       }
       if (!current || current.status !== 'running') return;
