@@ -490,32 +490,43 @@ return appName & "|||" & winTitle & "|||" & chromeUrl & "|||" & chromeTitle`;
   return { frontmostApp, frontmostWindowTitle, chromeActiveTab };
 }
 
-async function captureCompressedScreenJpeg(maxWidth = 720) {
+let nodeScreencaptureDenied = false;
+let nodeAxDenied = false;
+
+async function captureCompressedScreenJpeg(maxWidth = 800) {
   if (process.platform !== 'darwin') return null;
-  const targetWidth = Math.min(960, Math.max(480, Number(maxWidth) || 720));
+  const targetWidth = Math.min(960, Math.max(480, Number(maxWidth) || 800));
   const outPath = path.join(os.tmpdir(), `jarvis_vision_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.jpg`);
   const ocuPngPath = path.join(os.tmpdir(), `jarvis_ocu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.png`);
   try {
     let captured = false;
-    try {
-      await execFileAsync('screencapture', ['-x', '-t', 'jpg', outPath], { timeout: 2500 });
-      if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1500) {
-        captured = true;
+    let usedOcu = false;
+    if (!nodeScreencaptureDenied) {
+      try {
+        await execFileAsync('screencapture', ['-x', '-t', 'jpg', outPath], { timeout: 2200 });
+        if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1500) {
+          captured = true;
+        } else {
+          nodeScreencaptureDenied = true;
+        }
+      } catch {
+        nodeScreencaptureDenied = true;
       }
-    } catch {}
+    }
 
-    // Fallback to Open Computer Use (`ocu screenshot`) when `node` lacks Screen Recording permission
+    // Fast direct Open Computer Use screenshot when `node` lacks Screen Recording permission
     if (!captured) {
       const ocuBin = resolveOcuBin();
       if (ocuBin) {
         try {
           await execFileAsync(ocuBin, ['screenshot', '--output', ocuPngPath], {
-            timeout: 4500,
+            timeout: 4000,
             env: buildOcuEnv(),
           });
           if (fs.existsSync(ocuPngPath) && fs.statSync(ocuPngPath).size > 1500) {
-            await execFileAsync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '42', '-Z', String(targetWidth), ocuPngPath, '--out', outPath], { timeout: 3000 });
+            await execFileAsync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '46', '-Z', String(targetWidth), ocuPngPath, '--out', outPath], { timeout: 2800 });
             captured = fs.existsSync(outPath) && fs.statSync(outPath).size > 1000;
+            usedOcu = captured;
           }
         } catch {}
       }
@@ -523,9 +534,8 @@ async function captureCompressedScreenJpeg(maxWidth = 720) {
 
     if (!captured) return null;
 
-    // Compress screencapture output to <=720px quality 42 (~18-30KB JPEG for fast relay!)
-    if (!fs.existsSync(ocuPngPath)) {
-      await execFileAsync('sips', ['-Z', String(targetWidth), '-s', 'formatOptions', '42', outPath], { timeout: 2500 }).catch(() => {});
+    if (!usedOcu) {
+      await execFileAsync('sips', ['-Z', String(targetWidth), '-s', 'formatOptions', '46', outPath], { timeout: 2500 }).catch(() => {});
     }
     const buf = fs.readFileSync(outPath);
     return {
@@ -673,28 +683,47 @@ async function handleCheckAppInstalled(args) {
 async function handleObserveComputer(args = {}) {
   const includeScreenshot = args.includeScreenshot !== false;
   const includeAx = args.includeAx !== false;
-  const [macCtx, axElements, pageSnap, screen, disp] = await Promise.all([
-    getMacFrontmostContext(),
-    includeAx ? getMacAxTree() : Promise.resolve([]),
-    activePlaywrightPage && !activePlaywrightPage.isClosed() ? collectPageSnapshot(activePlaywrightPage) : Promise.resolve(null),
-    includeScreenshot ? captureCompressedScreenJpeg(Number(args.maxWidth) || 720) : Promise.resolve(null),
-    getOcuDisplaySize(),
+  const hasOcu = Boolean(resolveOcuBin());
+
+  // Start screenshot + displaySize + Playwright + frontmost context ALL IN PARALLEL!
+  const screenPromise = includeScreenshot ? captureCompressedScreenJpeg(Number(args.maxWidth) || 800) : Promise.resolve(null);
+  const dispPromise = getOcuDisplaySize();
+  const pagePromise =
+    activePlaywrightPage && !activePlaywrightPage.isClosed() ? collectPageSnapshot(activePlaywrightPage) : Promise.resolve(null);
+  const swiftAxPromise = includeAx && !nodeAxDenied ? getMacAxTree() : Promise.resolve([]);
+
+  // As soon as frontmostApp is known (~120ms), immediately launch warm `ocu mcp get_app_state` IN PARALLEL with screenshot!
+  const macCtx = await getMacFrontmostContext();
+  const ocuAxPromise =
+    includeAx && hasOcu && macCtx.frontmostApp && nodeAxDenied
+      ? handleComputerUse({ toolName: 'get_app_state', toolArgs: { app: macCtx.frontmostApp }, timeoutMs: 2800 }).catch(() => null)
+      : Promise.resolve(null);
+
+  const [axElements, pageSnap, screen, disp, earlyOcuObs] = await Promise.all([
+    swiftAxPromise,
+    pagePromise,
+    screenPromise,
+    dispPromise,
+    ocuAxPromise,
   ]);
 
-  // If native Swift AX returned empty (e.g. `node` lacks Accessibility) and Open Computer Use is installed,
-  // pull live Accessibility tree from the warm persistent `ocu mcp` session (~200ms)!
-  let accessibilityText = '';
-  if (includeAx && (!Array.isArray(axElements) || axElements.length === 0) && macCtx.frontmostApp && resolveOcuBin()) {
-    try {
-      const ocuObs = await handleComputerUse({
-        toolName: 'get_app_state',
-        toolArgs: { app: macCtx.frontmostApp },
-        timeoutMs: 3500,
-      });
-      if (ocuObs?.ok && typeof ocuObs.accessibilityText === 'string' && ocuObs.accessibilityText.trim()) {
-        accessibilityText = ocuObs.accessibilityText.slice(0, 6000);
-      }
-    } catch {}
+  let accessibilityText =
+    earlyOcuObs?.ok && typeof earlyOcuObs.accessibilityText === 'string' ? earlyOcuObs.accessibilityText.slice(0, 6000) : '';
+
+  if (includeAx && !nodeAxDenied && (!Array.isArray(axElements) || axElements.length === 0) && hasOcu) {
+    nodeAxDenied = true;
+    if (!accessibilityText && macCtx.frontmostApp) {
+      try {
+        const ocuObs = await handleComputerUse({
+          toolName: 'get_app_state',
+          toolArgs: { app: macCtx.frontmostApp },
+          timeoutMs: 2800,
+        });
+        if (ocuObs?.ok && typeof ocuObs.accessibilityText === 'string' && ocuObs.accessibilityText.trim()) {
+          accessibilityText = ocuObs.accessibilityText.slice(0, 6000);
+        }
+      } catch {}
+    }
   }
 
   const summaryParts = [];

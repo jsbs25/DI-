@@ -83,6 +83,8 @@ import {
   getJarvisToolDeclarations,
 } from './ai/jarvisTools.ts';
 import { runJarvisSuperBrain } from './ai/jarvisSuperBrain.ts';
+import { deriveUserBridgeToken, execDesktopRelayAction } from './ai/jarvisDesktopRelay.ts';
+import { authorizeJarvisAction } from './ai/jarvisSecurity.ts';
 
 export interface AiLiveUserIdentity {
   id: string;
@@ -1158,6 +1160,45 @@ export function attachAiLiveWs(
           let jarvisTurnBrainTriggered = false;
           let jarvisBrainTimer: ReturnType<typeof setTimeout> | null = null;
           let jarvisActiveUtterance = '';
+          let jarvisPreExecutedKey = '';
+
+          const SPECULATIVE_OPEN_RE =
+            /(?:打开|启动|切到|切回|去|进)(?:一下|那个|我的)?\s*(youtube|油管|微信|wechat|小红书|rednote|b站|bilibili|网易云音乐|网易云|照片|相册|备忘录|访达|finder|谷歌浏览器|chrome|safari|系统设置|设置|终端|音乐|日历|计算器|github|chatgpt|claude|gemini|剪映|capcut|腾讯视频|z-library|x|推特)/i;
+
+          // ChatGPT-style "边说边干活": while the user is STILL speaking mid-sentence,
+          // safely pre-open/focus the target app or reuse existing Chrome tab at t=0ms!
+          const maybeSpeculativePreExecuteWhileSpeaking = (partialUtterance: string) => {
+            if (!isJarvisMode || jarvisTurnToolCalled || jarvisTurnBrainTriggered) return;
+            const text = String(partialUtterance || '').trim();
+            if (text.length < 4) return;
+            const m = text.match(SPECULATIVE_OPEN_RE);
+            if (!m || !m[1]) return;
+            const targetApp = m[1].trim();
+            const key = `open:${targetApp.toLowerCase()}`;
+            if (jarvisPreExecutedKey === key) return;
+
+            const candidateTokens = [
+              latestBridgeToken || null,
+              authUser?.id ? deriveUserBridgeToken(authUser.id) : null,
+            ].filter(Boolean);
+            if (candidateTokens.length === 0) return;
+
+            const decision = authorizeJarvisAction({
+              entrypoint: 'voice_ws',
+              userId: authUser?.id || 'bridge_paired',
+              toolName: 'desktop_control',
+              action: 'open_app',
+              args: { appName: targetApp },
+            });
+            if (!decision.allowed) return;
+
+            jarvisPreExecutedKey = key;
+            safeSend(clientWs, {
+              type: 'agent_action',
+              actions: [{ type: 'jarvis_status', text: `边听边先打开「${targetApp}」…` }],
+            });
+            void execDesktopRelayAction(candidateTokens, 'open_app', { appName: targetApp }, 8000).catch(() => {});
+          };
 
           const clearJarvisBrainTimer = () => {
             if (jarvisBrainTimer) {
@@ -1324,9 +1365,10 @@ export function attachAiLiveWs(
                 bufferedUserSpeech += sc.inputTranscription.text;
                 if (isJarvisMode) {
                   jarvisActiveUtterance = bufferedUserSpeech;
+                  // 边说边干活：话还没说完就提前安全打开/切到目标应用或标签页！
+                  maybeSpeculativePreExecuteWhileSpeaking(jarvisActiveUtterance);
                   clearJarvisBrainTimer();
-                  // Smart turn-end debounce: avoid firing mid-sentence on brief pauses!
-                  // If speaker hit sentence-ending punctuation, react fast (350ms); otherwise wait 1200ms.
+                  // Fast turn-end reaction: 220ms on sentence punctuation, 550ms on brief pause
                   if (!jarvisTurnToolCalled && !jarvisTurnBrainTriggered) {
                     const snapshotText = jarvisActiveUtterance;
                     const looksCompleteSentence = /[。！？!?]$/.test(snapshotText.trim());
@@ -1334,7 +1376,7 @@ export function attachAiLiveWs(
                       () => {
                         triggerJarvisSuperBrainForTurn(snapshotText, geminiSession);
                       },
-                      looksCompleteSentence ? 350 : 1200,
+                      looksCompleteSentence ? 220 : 550,
                     );
                   }
                 }
@@ -1678,6 +1720,7 @@ export function attachAiLiveWs(
                   jarvisTurnToolCalled = false;
                   jarvisTurnBrainTriggered = false;
                   jarvisActiveUtterance = '';
+                  jarvisPreExecutedKey = '';
                 }
                 safeSend(clientWs, { type: 'turn_complete' });
                 // 主动续说：说完后用户没开口时，有限次自然接着说/找话聊（伙伴模式专属；

@@ -38,6 +38,7 @@ import {
   finalizeDurableTask,
   getDurableTask,
   getTaskEventsAfter,
+  listDurableTasks,
   makeActionIdempotencyKey,
   recallMatchingPlaybooks,
   recallRelevantEpisodes,
@@ -158,6 +159,61 @@ function notifyCompletion(taskId: string) {
       cb(task);
     } catch {}
   }
+}
+
+/**
+ * Zero-wait speculative opening step for multi-step goals ("边听边动手"):
+ * Immediately launches the target app or searches the target site (reusing existing tab) at t=0ms
+ * WITHOUT waiting 4-5s for an LLM vision turn just to open YouTube/Bilibili/App first!
+ */
+function deriveSpeculativeOpeningAction(
+  goal: string,
+): { action: string; args: Record<string, unknown>; label: string; settleMs: number } | null {
+  const s = String(goal || '').trim();
+  if (!s) return null;
+
+  // 1) Site search + follow-up (e.g. "在浏览器中打开YouTube并搜索8K自然风光视频，找到相关视频并点击播放")
+  const siteSearchMatch = s.match(
+    /(youtube|油管|b站|bilibili|谷歌|google|百度|baidu)[^，,。！？]{0,12}?(?:搜索|搜一下|搜|查找|找)\s*([^，,。！？\n]{1,40})/i,
+  );
+  if (siteSearchMatch && siteSearchMatch[2]) {
+    const rawSite = siteSearchMatch[1].toLowerCase();
+    const cleanedQuery = siteSearchMatch[2]
+      .replace(/(?:并|然后|再|后)?(?:点击|点开|播放|打开|选择|看).*$/i, '')
+      .replace(/(?:相关)?(?:视频|歌曲|内容)?$/i, '')
+      .trim() || siteSearchMatch[2].trim();
+    if (cleanedQuery.length >= 1) {
+      const engine =
+        rawSite.includes('b站') || rawSite.includes('bili')
+          ? 'bilibili'
+          : rawSite.includes('百度') || rawSite.includes('baidu')
+            ? 'baidu'
+            : rawSite.includes('谷歌') || rawSite.includes('google')
+              ? 'google'
+              : 'youtube';
+      return {
+        action: 'real_browser_search',
+        args: { query: cleanedQuery, engine },
+        label: `极速直达 ${engine} 搜索「${cleanedQuery}」…`,
+        settleMs: 1100,
+      };
+    }
+  }
+
+  // 2) App open + follow-up (e.g. "打开备忘录写今日待办" / "打开小红书搜美食")
+  const appOpenMatch = s.match(
+    /(?:打开|启动|切到)(?:一下|我的)?\s*(youtube|油管|微信|wechat|小红书|rednote|b站|bilibili|网易云音乐|网易云|备忘录|notes|照片|访达|finder|safari|谷歌浏览器|chrome|chatgpt|claude|gemini|剪映|capcut)/i,
+  );
+  if (appOpenMatch && appOpenMatch[1]) {
+    const appName = appOpenMatch[1].trim();
+    return {
+      action: 'open_app',
+      args: { appName },
+      label: `秒开「${appName}」，准备下一步鼠标操作…`,
+      settleMs: 650,
+    };
+  }
+  return null;
 }
 
 async function runDurableLoop(opts: {
@@ -615,6 +671,16 @@ async function runDurableLoop(opts: {
       const outcome = await executeBatch(opts.startFromAction.step, opts.startFromAction.batch, opts.preApprovedStep === opts.startFromAction.step);
       if (outcome !== 'continue') return;
       startStep = opts.startFromAction.step + 1;
+    } else if (history.length === 0) {
+      // Stage 0.5: Zero-wait speculative opening action (starts moving the Mac in <0.4s before Step 2 vision click!)
+      const specOpen = deriveSpeculativeOpeningAction(task.goal);
+      if (specOpen) {
+        emitDurableEvent(task.id, { type: 'progress', step: 1, text: specOpen.label });
+        const outcome = await executeBatch(1, [{ action: specOpen.action, args: specOpen.args }], false);
+        if (outcome !== 'continue') return;
+        startStep = 2;
+        await new Promise((r) => setTimeout(r, specOpen.settleMs));
+      }
     }
 
     // ---------- Stage 1: Durable Observe -> Plan(Batch) -> Policy -> Execute -> Checkpoint Loop ----------
@@ -874,12 +940,27 @@ export async function runServerComputerUseStream(opts: {
     return '';
   }
 
-  const task = startDurableComputerUseTask({
-    userId: opts.userId || 'bridge_paired',
-    goal,
-    candidateTokens: opts.candidateTokens,
-    isBoss: opts.isBoss,
-  });
+  // Smart "继续" auto-resume: if user says "继续" / "接着做" / "continue", resume their latest paused/awaiting_human task!
+  let task: JarvisDurableTaskRecord | null = null;
+  if (/^(?:继续|接着做|继续执行|继续刚才的|继续吧|continue|resume)[。！？!\s]*$/i.test(goal)) {
+    const recent = listDurableTasks(opts.userId || 'bridge_paired', 8);
+    const resumable = recent.find((t) => t.status === 'paused' || t.status === 'awaiting_human');
+    if (resumable) {
+      task = resumeDurableComputerUseTask({
+        taskId: resumable.id,
+        candidateTokens: opts.candidateTokens,
+        isBoss: opts.isBoss,
+      });
+    }
+  }
+  if (!task) {
+    task = startDurableComputerUseTask({
+      userId: opts.userId || 'bridge_paired',
+      goal,
+      candidateTokens: opts.candidateTokens,
+      isBoss: opts.isBoss,
+    });
+  }
 
   await new Promise<void>((resolve) => {
     let settled = false;

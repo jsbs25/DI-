@@ -255,66 +255,77 @@ Decide the single best next action right now (or mark done / need_user_action). 
     });
   }
 
-  const candidateModels = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+  const candidateModels = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
   let lastErr: any = null;
 
   for (const modelName of candidateModels) {
-    try {
-      const thinkingConfig = modelName.startsWith('gemini-2.5-')
-        ? { thinkingBudget: 0 }
-        : { thinkingLevel: 'MINIMAL' };
-      const resp = await ai.models.generateContent({
-        model: modelName,
-        contents: [{ role: 'user', parts: parts as any }],
-        config: {
-          systemInstruction: AUTONOMOUS_SYSTEM_PROMPT,
-          temperature: 0.15,
-          maxOutputTokens: 1024,
-          thinkingConfig,
-          responseMimeType: 'application/json',
-        } as any,
-      });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const thinkingConfig = modelName.startsWith('gemini-2.5-')
+          ? { thinkingBudget: 0 }
+          : { thinkingLevel: 'MINIMAL' };
+        const resp = await ai.models.generateContent({
+          model: modelName,
+          contents: [{ role: 'user', parts: parts as any }],
+          config: {
+            systemInstruction: AUTONOMOUS_SYSTEM_PROMPT,
+            temperature: 0.15,
+            maxOutputTokens: 1536,
+            thinkingConfig,
+            responseMimeType: 'application/json',
+          } as any,
+        });
 
-      const rawText = resp?.text || '';
-      const parsed = extractJsonObject(rawText);
-      if (!parsed) continue;
+        const rawText = resp?.text || '';
+        const parsed = extractJsonObject(rawText);
+        if (!parsed) {
+          lastErr = new Error(`invalid_json:${modelName}`);
+          continue;
+        }
 
-      const status =
-        parsed.status === 'done' || parsed.status === 'need_user_action' ? parsed.status : 'continue';
-      const parsedActions: AutonomousActionItem[] = Array.isArray(parsed.actions)
-        ? (parsed.actions as Array<any>)
-            .filter((a) => a && typeof a === 'object' && typeof a.action === 'string' && a.action.trim())
-            .slice(0, 5)
-            .map((a) => ({
-              action: String(a.action).trim(),
-              args: a.args && typeof a.args === 'object' ? (a.args as Record<string, unknown>) : {},
-            }))
-        : [];
-      const fallbackNext =
-        parsed.nextAction && typeof parsed.nextAction === 'object' && typeof (parsed.nextAction as any).action === 'string'
-          ? {
-              action: String((parsed.nextAction as any).action).trim(),
-              args:
-                (parsed.nextAction as any).args && typeof (parsed.nextAction as any).args === 'object'
-                  ? ((parsed.nextAction as any).args as Record<string, unknown>)
-                  : {},
-            }
-          : undefined;
-      const actions = parsedActions.length > 0 ? parsedActions : fallbackNext ? [fallbackNext] : [];
-      const nextAction = actions[0];
+        const status =
+          parsed.status === 'done' || parsed.status === 'need_user_action' ? parsed.status : 'continue';
+        const parsedActions: AutonomousActionItem[] = Array.isArray(parsed.actions)
+          ? (parsed.actions as Array<any>)
+              .filter((a) => a && typeof a === 'object' && typeof a.action === 'string' && a.action.trim())
+              .slice(0, 5)
+              .map((a) => ({
+                action: String(a.action).trim(),
+                args: a.args && typeof a.args === 'object' ? (a.args as Record<string, unknown>) : {},
+              }))
+          : [];
+        const fallbackNext =
+          parsed.nextAction && typeof parsed.nextAction === 'object' && typeof (parsed.nextAction as any).action === 'string'
+            ? {
+                action: String((parsed.nextAction as any).action).trim(),
+                args:
+                  (parsed.nextAction as any).args && typeof (parsed.nextAction as any).args === 'object'
+                    ? ((parsed.nextAction as any).args as Record<string, unknown>)
+                    : {},
+              }
+            : undefined;
+        const actions = parsedActions.length > 0 ? parsedActions : fallbackNext ? [fallbackNext] : [];
+        const nextAction = actions[0];
 
-      return {
-        thought: String(parsed.thought || ''),
-        status: status === 'continue' && actions.length === 0 ? 'done' : status,
-        speakProgress: String(parsed.speakProgress || '正在执行…'),
-        actions,
-        nextAction,
-        finalReport: typeof parsed.finalReport === 'string' ? parsed.finalReport : undefined,
-        taintDelta: sanitizedObs.taintDelta,
-        hasSensitivePasswordField: sanitizedObs.hasSensitivePasswordField,
-      };
-    } catch (err: any) {
-      lastErr = err;
+        return {
+          thought: String(parsed.thought || ''),
+          status: status === 'continue' && actions.length === 0 ? 'done' : status,
+          speakProgress: String(parsed.speakProgress || '正在执行…'),
+          actions,
+          nextAction,
+          finalReport: typeof parsed.finalReport === 'string' ? parsed.finalReport : undefined,
+          taintDelta: sanitizedObs.taintDelta,
+          hasSensitivePasswordField: sanitizedObs.hasSensitivePasswordField,
+        };
+      } catch (err: any) {
+        lastErr = err;
+        // Only retry once on the primary model for transient network/5xx errors; move to fallback on 4xx
+        const statusNum = Number(err?.status || err?.code || 0);
+        if (statusNum >= 400 && statusNum < 500 && statusNum !== 429) break;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
     }
   }
 
