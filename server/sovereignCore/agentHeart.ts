@@ -12,6 +12,7 @@
  */
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { getSharedSovereignCoreDb } from './db.ts';
 
 export type AgentOrganStatus =
   | 'booting'
@@ -367,4 +368,14 @@ export class AgentHeart {
       pendingApprovals: Number(approvalRow?.count) || 0,
     };
   }
+}
+
+
+let sharedAgentHeart: AgentHeart | null = null;
+
+export function getSharedAgentHeart(): AgentHeart {
+  if (!sharedAgentHeart) {
+    sharedAgentHeart = new AgentHeart(getSharedSovereignCoreDb());
+  }
+  return sharedAgentHeart;
 }
