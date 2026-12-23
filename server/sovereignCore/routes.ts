@@ -41,6 +41,14 @@ function resolvePrincipal(req: Request, deps: SovereignCoreRouteDeps): Sovereign
 }
 
 export function mountSovereignCoreRoutes(app: Express, deps: SovereignCoreRouteDeps = {}): void {
+  // Start the ONE Agent Heart once per server process; the timer is unref'd and cannot keep shutdown alive.
+  const heartKernel = getSharedSovereignKernel();
+  heartKernel.heart.start();
+
+  app.get('/api/sovereign-core/heart', (_req, res) => {
+    res.json({ ok: true, heart: heartKernel.heart.getSnapshot() });
+  });
+
   const guardMutation = (req: Request, res: Response): boolean => {
     if (!deps.verifyMutationOrigin) return true;
     return deps.verifyMutationOrigin(req, res);
