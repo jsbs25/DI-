@@ -6198,7 +6198,12 @@ mountTokenRefineryRoutes(app, {
     );
   },
 });
-mountSovereignCoreRoutes(app, { getAuthUser, verifyMutationOrigin });
+mountSovereignCoreRoutes(app, {
+  getAuthUser,
+  verifyMutationOrigin,
+  cancelRuntimeTask: (runtimeTaskId) =>
+    getActiveRuntimeHandles()?.worker.cancelTask(runtimeTaskId) ?? false,
+});
 
 app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   const {
@@ -13448,7 +13453,7 @@ registerAgentRuntimeRoutes(app, {
       activeCount: 0,
       concurrency: 0,
     },
-  cancelRuntimeTask: (runtimeTaskId) =>
+  cancelActiveTask: (runtimeTaskId) =>
     getActiveRuntimeHandles()?.worker.cancelTask(runtimeTaskId) ?? false,
 });
 // 编排器/工作空间的 isBoss 收的是 user 对象（非 req），按各自签名适配
