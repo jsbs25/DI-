@@ -21,7 +21,7 @@ export interface YoutubeProgressivePlan {
 }
 
 const WAKE_WORD_RE =
-  /^(?:嘿|嗨|喂|你好|您好|hey|hi|ok|okay)?\\s*(?:贾维斯|嘉维斯|加维斯|假维斯|乔威斯|乔维斯|贾卫斯|贾伟斯|小贾|j\\.?a\\.?r\\.?v\\.?i\\.?s\\.?)[\\s,，。！？、；：]*/i;
+  /^(?:嘿|嗨|喂|你好|您好|hey|hi|ok|okay)?\s*(?:贾维斯|嘉维斯|加维斯|假维斯|乔威斯|乔维斯|贾卫斯|贾伟斯|小贾|j\.?a\.?r\.?v\.?i\.?s\.?)[\s,，。！？、；：]*/i;
 
 const UNSUPPORTED_SIDE_EFFECT_RE =
   /(?:微信|wechat|短信|消息|发给|发送|邮件|email|删除|移除|清空|覆盖|购买|付款|支付|转账|上传|下载|保存到|导出|分享|发布|评论|点赞|订阅|登录|密码|账户|文件夹|文件|翻译|字幕|总结|剪辑)/i;
@@ -29,25 +29,25 @@ const UNSUPPORTED_SIDE_EFFECT_RE =
 function cleanTranscript(raw: string): string {
   return String(raw || '')
     .replace(WAKE_WORD_RE, '')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
 function extractYoutubeSearchQuery(text: string, hasYoutubeContext: boolean): string | null {
   if (!hasYoutubeContext) return null;
-  const match = text.match(/(?:在)?(?:youtube|油管)?(?:里面|里|上)?\\s*(?:然后是|然后|再)?\\s*(?:搜索|搜一下|搜|找一下|search(?:\\s+for)?)\\s*[:：]?\\s*(.+)$/i);
+  const match = text.match(/(?:在)?(?:youtube|油管)?(?:里面|里|上)?\s*(?:然后是|然后|再)?\s*(?:搜索|搜一下|搜|找一下|search(?:\s+for)?)\s*[:：]?\s*(.+)$/i);
   if (!match || typeof match.index !== 'number') return null;
 
   let query = String(match[1] || '');
-  query = query.split(/(?:然后|再帮我|接下来|接着|并且|随后)(?=\\s*(?:打开|点开|播放|全屏|弄成|跳过|略过|把画质|画质|清晰度))/i)[0];
+  query = query.split(/(?:然后|再帮我|接下来|接着|并且|随后)(?=\s*(?:打开|点开|播放|全屏|弄成|跳过|略过|把画质|画质|清晰度))/i)[0];
   query = query
-    .replace(/[，,。！？!?；;：:\\s]+$/g, '')
-    .replace(/^(?:一下|一条|一个|视频|内容)\\s*/i, '')
-    .replace(/\\s+/g, ' ')
+    .replace(/[，,。！？!?；;：:\s]+$/g, '')
+    .replace(/^(?:一下|一条|一个|视频|内容)\s*/i, '')
+    .replace(/\s+/g, ' ')
     .trim();
 
   if (query.length < 3) return null;
-  if (/(?:然后|再|并|和|的|把|帮我|一下|什么|怎么|如何)$/i.test(query)) return null;
+  if (/(?:然后|再|并|和|的|把|帮我|一下|什么|怎么|如何|那种|这种|这样|那样)$/i.test(query)) return null;
   if (/^(?:一下|一下子|一会儿|什么|怎么|如何)$/i.test(query)) return null;
   return query;
 }
@@ -58,13 +58,13 @@ export function parseYoutubeProgressiveIntent(
 ): YoutubeProgressivePlan {
   const text = cleanTranscript(rawTranscript);
   const mentionedYoutube = /youtube|油管/i.test(text);
-  const openYoutube = /(?:打开|启动|去|进入|切到|切回)(?:一下|那个|我的)?\\s*(?:youtube|油管)(?=$|[\\s，,。！？、；：]|然后|再|并|搜索|搜)/i.test(text);
+  const openYoutube = /(?:打开|启动|去|进入|切到|切回)(?:一下|那个|我的)?\s*(?:youtube|油管)(?=$|[\s，,。！？、；：]|然后|再|并|搜索|搜)/i.test(text);
   const hasYoutubeContext = mentionedYoutube || openYoutube || hasRecentYoutubeContext;
 
   const searchQuery = extractYoutubeSearchQuery(text, hasYoutubeContext);
   const followupSteps: YoutubeProgressiveStep[] = [];
 
-  const resultMatch = text.match(/(?:打开|点开|播放|选择)(?:一下)?\\s*(?:搜索结果中的?)?(?:第)?(一|二|三|四|五|1|2|3|4|5)(?:个|条)?(?:个)?(?:视频|结果)/i);
+  const resultMatch = text.match(/(?:打开|点开|播放|选择)(?:一下)?\s*(?:搜索结果中的?)?(?:第)?(一|二|三|四|五|1|2|3|4|5)(?:个|条)?(?:个)?(?:视频|结果)/i);
   if (hasYoutubeContext && resultMatch) {
     const numeral = String(resultMatch[1] || '');
     const indexMap: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5 };
@@ -77,7 +77,7 @@ export function parseYoutubeProgressiveIntent(
   if (hasYoutubeContext && /(?:全屏|fullscreen)/i.test(text)) {
     followupSteps.push({ kind: 'fullscreen' });
   }
-  if (hasYoutubeContext && /(?:跳过|略过)(?:当前|这个|视频中的?)?广告|skip\\s+ads?/i.test(text)) {
+  if (hasYoutubeContext && /(?:跳过|略过)(?:当前|这个|视频中的?)?广告|skip\s+ads?/i.test(text)) {
     followupSteps.push({ kind: 'skip_ad' });
   }
   if (
@@ -88,8 +88,10 @@ export function parseYoutubeProgressiveIntent(
   }
 
   const hasIncrementalYoutubeWork = Boolean(searchQuery || followupSteps.length > 0);
+  // Opening YouTube is already dispatched by the instant safe-open lane;
+  // suppress broad planning for this narrow intent to avoid a duplicate launch.
   const suppressFullBrain =
-    hasIncrementalYoutubeWork && !UNSUPPORTED_SIDE_EFFECT_RE.test(text);
+    (openYoutube || hasIncrementalYoutubeWork) && !UNSUPPORTED_SIDE_EFFECT_RE.test(text);
 
   return {
     mentionedYoutube,
