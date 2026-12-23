@@ -7,6 +7,8 @@ on:
       - "packages/one-device-agent/**"
       - "server/deviceAgent/**"
       - "server.ts"
+      - "platforms/macos/**"
+      - "public/one-device-agent.html"
       - "docs/ONE_DEVICE_AGENT.md"
       - ".github/workflows/one-device-agent-check.yml"
       - "package.json"

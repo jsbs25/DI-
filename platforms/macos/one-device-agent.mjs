@@ -368,10 +368,11 @@ async function main() {
   const deviceId = await stableDeviceId();
   const hello = makeHello(deviceId, daemonHealth);
   const pairOnly = process.env.ONE_DEVICE_PAIR_ONLY === "1";
-  const pairCode = await askForPairCodeIfNeeded(pairOnly, await keychainGet());
   let credential = await keychainGet();
+  const pairCode = await askForPairCodeIfNeeded(pairOnly, credential);
   if (pairOnly && credential) {
     log("This Mac is already paired; no new pairing code was used.");
+    return;
   }
   if (!credential && !pairCode) throw new Error("A one-time pairing code is required for the first connection.");
 

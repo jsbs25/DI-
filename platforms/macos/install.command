@@ -39,16 +39,22 @@ mv "$INSTALL_ROOT/packages/one-device-agent.new" "$INSTALL_ROOT/packages/one-dev
 chmod 700 "$INSTALL_ROOT" "$INSTALL_ROOT/platforms/macos"
 
 echo ""
-echo "请先在 ONE 网站打开 /one-device-agent.html，生成一个五分钟有效的一次性配对码。"
-echo "配对码只用于首次配对；长期设备凭证会保存在 macOS Keychain，不写入安装命令或 URL。"
-read -r -s -p "粘贴一次性配对码：" PAIR_CODE
-echo ""
-if [[ -z "$PAIR_CODE" ]]; then
-  echo "配对码为空，未安装。"
-  exit 1
+EXISTING_CREDENTIAL="$(/usr/bin/security find-generic-password -s "com.earthone.one-device-agent" -a "$(id -u)" -w 2>/dev/null || true)"
+PAIR_ENV=()
+if [[ -z "$EXISTING_CREDENTIAL" ]]; then
+  echo "请先在 ONE 网站打开 /one-device-agent.html，生成一个五分钟有效的一次性配对码。"
+  echo "配对码只用于首次配对；长期设备凭证会保存在 macOS Keychain，不写入安装命令或 URL。"
+  read -r -s -p "粘贴一次性配对码：" PAIR_CODE
+  echo ""
+  if [[ -z "$PAIR_CODE" ]]; then
+    echo "配对码为空，未安装。"
+    exit 1
+  fi
+  PAIR_ENV=(ONE_DEVICE_PAIRING_CODE="$PAIR_CODE")
 fi
+unset EXISTING_CREDENTIAL
 
-if ! ONE_SITE_ORIGIN="$SITE_ORIGIN" ONE_DEVICE_PAIRING_CODE="$PAIR_CODE" ONE_DEVICE_PAIR_ONLY=1 \
+if ! env ONE_SITE_ORIGIN="$SITE_ORIGIN" ONE_DEVICE_PAIR_ONLY=1 "${PAIR_ENV[@]}" \
   "$NODE_BIN" --experimental-strip-types "$INSTALL_ROOT/platforms/macos/one-device-agent.mjs"; then
   echo "设备配对失败；现有 JARVIS Mac 控机引擎未被修改。"
   exit 1
