@@ -46,7 +46,7 @@ The daemon calls the executable with an argument array (no shell), validates the
 - Generic click, secondary-action, scroll, drag, text/value writes, and non-navigation key presses require explicit confirmation because their effects depend on the current UI context.
 - Unknown native tool names fail closed at the daemon allowlist and are treated as critical by the server policy.
 - The adapter exposes no dedicated send/delete/purchase/install/shell/account-management tools.
-- The upstream runtime's global input fallback is not enabled by this adapter. Its visible cursor is a software cursor overlay; this is not a claim that the physical system pointer is moved.
+- The Mac daemon's `mac_click` and `mac_scroll` actions prefer its compiled Swift/CoreGraphics helper, which uses `CGWarpMouseCursorPosition` and `CGEvent` to move and operate the actual macOS system pointer. OCU input remains a fallback when the native helper is unavailable. A successful CI run does not replace a live visual check on the paired Mac.
 
 ## One-click read-only relay diagnostic
 
@@ -64,3 +64,8 @@ It then checks that the server received both the Accessibility text and a suppor
 - Existing local checks on the earlier adapter commit passed: 10/10 Mac pairing/security regressions, TypeScript, production build, and 22 ONE CORE assertions. GitHub Actions also passed on that earlier commit.
 - This branch now adds the one-click authenticated relay diagnostic and tests the OCU read/confirmation policy. CI for the latest commit and a live run against the paired Mac are still pending.
 - No merge or production deployment has been performed.
+
+
+## Apple Screen Sharing
+
+The Mac Console exposes an **Apple Screen Sharing** quick action. It launches the built-in macOS Screen Sharing app through the existing authenticated `open_app` action. This opens Apple's VNC client; it does not silently enable inbound Screen Sharing, change macOS Sharing settings, or grant remote access. The existing ONE screen snapshot/OCU observation remains the in-console live-view path. Enabling inbound sharing or connecting to another Mac remains a user-controlled macOS action.
