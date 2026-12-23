@@ -144,9 +144,9 @@ jobs:
           if "OneDeviceAgentPlugin" not in source:
               source = source.replace(
                   "import com.getcapacitor.BridgeActivity;",
-                  "import android.os.Bundle;\\nimport com.getcapacitor.BridgeActivity;\\nimport com.earthone.app.deviceagent.OneDeviceAgentPlugin;"
+                  "import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;\nimport com.earthone.app.deviceagent.OneDeviceAgentPlugin;"
               )
-              pattern = r"public\\s+class\\s+MainActivity\\s+extends\\s+BridgeActivity\\s*\\{\\s*\\}"
+              pattern = r"public\s+class\s+MainActivity\s+extends\s+BridgeActivity\s*\{\s*\}"
               replacement = """public class MainActivity extends BridgeActivity {
               @Override
               public void onCreate(Bundle savedInstanceState) {
