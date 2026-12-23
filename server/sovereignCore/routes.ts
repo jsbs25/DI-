@@ -31,6 +31,7 @@ import {
   listSovereignBackgroundTasks,
   queueSovereignGoal,
   queueSovereignResume,
+  queueSovereignSkillDiscovery,
 } from './backgroundRuntime.ts';
 import type { SovereignPrincipal } from './types.ts';
 
@@ -122,6 +123,36 @@ export function mountSovereignCoreRoutes(app: Express, deps: SovereignCoreRouteD
       });
     } catch (err: any) {
       return res.status(400).json({ ok: false, error: String(err?.message || 'Sovereign resume queue failed') });
+    }
+  });
+
+  app.post('/api/sovereign-core/tools/discover', (req, res) => {
+    if (!guardMutation(req, res)) return;
+    if (!isRuntimeEnabled()) {
+      return res.status(503).json({ ok: false, error: 'Persistent Agent Runtime is disabled.' });
+    }
+    const user = deps.getAuthUser?.(req);
+    if (!user?.id) return res.status(401).json({ ok: false, error: 'Please sign in to research new tool capabilities.' });
+    try {
+      const principal = resolvePrincipal(req, deps);
+      const goal = String(req.body?.goal || '').trim();
+      if (!goal) return res.status(400).json({ ok: false, error: 'A tool-discovery goal is required.' });
+      const queued = queueSovereignSkillDiscovery({
+        principal,
+        goal,
+        sessionId: typeof req.body?.sessionId === 'string' ? req.body.sessionId : undefined,
+        requestKey: typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey : undefined,
+        lang: req.body?.lang === 'en' ? 'en' : 'zh',
+        priority: typeof req.body?.priority === 'number' ? req.body.priority : undefined,
+      });
+      return res.status(queued.deduplicated ? 200 : 202).json({
+        ok: true,
+        queued: queued.task.status === 'queued' || queued.task.status === 'running',
+        deduplicated: queued.deduplicated,
+        runtimeTask: serializeTask(queued.task),
+      });
+    } catch (err: any) {
+      return res.status(400).json({ ok: false, error: String(err?.message || 'Tool discovery queue failed') });
     }
   });
 
