@@ -1179,6 +1179,7 @@ export function attachAiLiveWs(
           let youtubeProgressiveHandledThisTurn = false;
           let youtubeReceiptDirectiveSentThisTurn = false;
           let youtubeProgressiveQueue: Promise<void> = Promise.resolve();
+          let youtubeOpenPromise: Promise<Record<string, unknown> | null> | null = null;
           const youtubeStepStates = new Map<string, 'queued' | 'done'>();
           const youtubeKeyForStep = (step: YoutubeProgressiveStep) =>
             step.kind === 'open_result' ? `open_result:${step.index}` : step.kind;
@@ -1220,7 +1221,19 @@ export function attachAiLiveWs(
               type: 'agent_action',
               actions: [{ type: 'jarvis_status', text: `边听边先打开「${targetApp}」…` }],
             });
-            void execDesktopRelayAction(candidateTokens, 'open_app', { appName: targetApp }, 8000).catch(() => {});
+            const openPromise = execDesktopRelayAction(candidateTokens, 'open_app', { appName: targetApp }, 12_000)
+              .then((result) => {
+                if (/^(?:youtube|油管)$/i.test(targetApp) && result?.ok !== true) {
+                  sendYoutubeProgress('error', String(result?.error || 'YouTube 未能在可控 Chrome 页面打开。'));
+                }
+                return result;
+              })
+              .catch((err) => {
+                sendYoutubeProgress('error', String(err?.message || err).slice(0, 180));
+                return null;
+              });
+            if (/^(?:youtube|油管)$/i.test(targetApp)) youtubeOpenPromise = openPromise;
+            void openPromise;
           };
 
           const getJarvisDesktopTokens = () => [
@@ -1284,6 +1297,15 @@ export function attachAiLiveWs(
             sendYoutubeProgress('running', label);
             youtubeProgressiveQueue = youtubeProgressiveQueue
               .then(async () => {
+                if (action === 'real_browser_search' && youtubeOpenPromise) {
+                  const opened = await youtubeOpenPromise;
+                  if (!opened || opened.ok !== true) {
+                    youtubeSearchSignature = '';
+                    const reason = String(opened?.error || 'YouTube 没有成功打开；搜索未执行。');
+                    sendYoutubeProgress('error', reason);
+                    return;
+                  }
+                }
                 const result = await execDesktopRelayAction(
                   candidateTokens,
                   action,
