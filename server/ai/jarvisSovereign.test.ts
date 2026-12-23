@@ -799,6 +799,10 @@ describe('ONE Agent OS: Jarvis lifecycle convergence into Sovereign Core', () =>
     const { kernel, bridge, task } = fixture('jarvis_verified_case', 'owner_verified');
     try {
       bridge({ type: 'task_started', taskId: 'jarvis_verified_case', seq: 1 });
+      assert.equal(
+        kernel.heart.getSnapshot().organs.find((organ) => organ.id === 'jarvis_computer_use')?.status,
+        'ready',
+      );
       bridge({
         type: 'action',
         taskId: 'jarvis_verified_case',
@@ -826,6 +830,10 @@ describe('ONE Agent OS: Jarvis lifecycle convergence into Sovereign Core', () =>
       assert.equal(events.some((event) => event.type === 'EvidenceCollected'), true);
       assert.equal(events.some((event) => event.type === 'ResultVerified'), true);
       assert.equal(events.some((event) => event.type === 'TaskCompleted'), true);
+      assert.equal(
+        kernel.heart.getSnapshot().organs.find((organ) => organ.id === 'jarvis_computer_use')?.status,
+        'standby',
+      );
     } finally {
       kernel.db.close();
     }
