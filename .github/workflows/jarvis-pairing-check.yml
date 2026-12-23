@@ -36,6 +36,9 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps --include=dev --no-audit --no-fund
 
+      - name: Mac daemon runtime syntax
+        run: node --check jarvis-desktop/daemon.mjs
+
       - name: Mac pairing and desktop relay regression
         run: npx tsx --test server/ai/jarvisSovereign.test.ts
 
