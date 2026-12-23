@@ -266,7 +266,10 @@ function toPublicOutcome(outcome: {
 export async function executeSovereignRuntimeTask(
   task: RuntimeTask,
   ctx: ExecutorContext,
-  deps: { kernel?: OneSovereignKernel } = {},
+  deps: {
+    kernel?: OneSovereignKernel;
+    discoverSkill?: typeof discoverAndProposeToolPlaybook;
+  } = {},
 ): Promise<{ result: unknown }> {
   if (task.kind !== 'sovereign') throw new Error('Sovereign executor received a non-Sovereign runtime task.');
   const payload = parseJsonSafe<Record<string, unknown>>(task.payload_json);
@@ -298,7 +301,7 @@ export async function executeSovereignRuntimeTask(
     typeof payload.sovereignTaskId === 'string' ? payload.sovereignTaskId : '';
 
   if (payload.action === 'discover_skill') {
-    const scout = await discoverAndProposeToolPlaybook({
+    const scout = await (deps.discoverSkill || discoverAndProposeToolPlaybook)({
       ownerId: task.user_id,
       goal: String(payload.goal || task.prompt || ''),
       taskId: task.id,
