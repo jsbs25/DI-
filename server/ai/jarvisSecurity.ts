@@ -394,7 +394,9 @@ export function classifyJarvisActionRisk(
       const navigationKeys = new Set(['tab', 'escape', 'esc', 'up', 'down', 'left', 'right', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'pageup', 'pagedown', 'home', 'end']);
       return navigationKeys.has(key) ? 'safe_ui' : 'critical';
     }
-    if (['launch_app', 'activate_window', 'click', 'scroll', 'drag'].includes(nativeTool)) return 'safe_ui';
+    if (['launch_app', 'activate_window'].includes(nativeTool)) return 'safe_ui';
+    // Generic pointer actions can activate destructive controls or move files; require explicit confirmation.
+    if (['click', 'perform_secondary_action', 'scroll', 'drag'].includes(nativeTool)) return 'critical';
     return 'critical';
   }
 
