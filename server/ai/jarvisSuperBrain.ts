@@ -1,25 +1,17 @@
 /**
- * J.A.R.V.I.S. (贾维斯) — Sovereign Omnipotent Super-Brain Action Executor
+ * J.A.R.V.I.S. — Action planner and execution bridge for EARTH ONE.
  *
- * Why this exists:
- *   Gemini Native Audio Live preview models are great at natural human speech,
- *   but frequently skip `toolCall` and hallucinate ("已为您打开 AI 中心") without
- *   actually executing anything.
+ * Speech recognition remains in the live voice transport. This module turns the
+ * resulting utterance into a safe, executable action:
+ *   1. High-confidence deterministic routes for simple, unambiguous commands.
+ *   2. ONE AI's approved free tool-capable model pool for natural-language planning,
+ *      with provider failover, privacy filtering, and endpoint health/budget controls.
+ *   3. Existing Jarvis authorization, desktop relay, durable task and result-verification
+ *      layers remain responsible for whether and how an action is actually executed.
  *
- * Dual-Brain Architecture:
- *   - Mouth/Ears: Gemini Live Native Audio (`server/aiLiveWs.ts`) for natural human voice.
- *   - Omnipotent Action Brain (this module):
- *       Stage 1 (0ms):  Deterministic universal command matcher — executes navigation,
- *                       AI Center dispatch, Library, Interpreter, Language Center,
- *                       Messages, Calls, Browser, Weather, Clock in <20ms.
- *       Stage 2 (~300ms): Ultra-fast `gemini-2.5-flash` (thinkingBudget: 0) with ALL
- *                       Jarvis tool declarations (`dispatch_to_ai_center`,
- *                       `find_download_and_open_book`, `platform_control`, `web_search`,
- *                       `fetch_webpage`, `live_weather`, `world_clock`,
- *                       `calculate_precision`, `translate_precision`, `save_user_memory`).
- *                       Guarantees 99.9% reliable real tool execution for ANY nuanced,
- *                       colloquial, or multi-step spoken command!
+ * The live audio model is the mouth/ears, not the sole source of action intelligence.
  */
+
 import { oneAiRouter } from '../oneAi/router.ts';
 import type { UnifiedToolSpec } from '../oneAi/types.ts';
 import {
