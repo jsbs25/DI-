@@ -268,14 +268,17 @@ async function main(): Promise<void> {
         title: 'worker shutdown test',
         prompt: 'wait for server shutdown',
         kind: 'sovereign',
+        priority: 100,
         payload: { test: true },
       });
       const seenSignals: AbortSignal[] = [];
+      const seenTaskIds: string[] = [];
       const worker = workerApi.createRuntimeWorker({
         concurrency: 1,
         pollMs: 60_000,
         notify: false,
-        executor: async (_task, ctx) => {
+        executor: async (runtimeTask, ctx) => {
+          seenTaskIds.push(runtimeTask.id);
           seenSignals.push(ctx.signal);
           await new Promise<never>((_resolve, reject) => {
             if (ctx.signal.aborted) {
