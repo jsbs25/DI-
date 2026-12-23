@@ -996,18 +996,25 @@ async function handleOpenApp(args) {
     if (/^(?:youtube|油管)$/i.test(rawName)) {
       try {
         const page = await getOrCreateAutomationPage();
-        if (page) {
-          await page.goto(WEB_SERVICE_FALLBACK_URLS.youtube, { waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => {});
-          await page.bringToFront().catch(() => {});
-          return {
-            ok: true,
-            source: 'managed_chrome',
-            url: page.url(),
-            appName: 'YouTube',
-            summary: '已在贾维斯可继续控制的 Chrome 页面打开 YouTube',
-          };
+        if (!page) {
+          return { ok: false, error: 'YouTube 自动化浏览器未就绪，未打开不可继续控制的独立窗口。' };
         }
-      } catch {}
+        await page.goto(WEB_SERVICE_FALLBACK_URLS.youtube, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+        await page.bringToFront().catch(() => {});
+        const currentUrl = page.url();
+        if (!/(^|\\.)youtube\\.com$/i.test(new URL(currentUrl).hostname)) {
+          return { ok: false, error: 'YouTube 页面没有成功打开；当前控制页面仍未进入 YouTube。' };
+        }
+        return {
+          ok: true,
+          source: 'managed_chrome',
+          url: currentUrl,
+          appName: 'YouTube',
+          summary: '已在贾维斯可继续控制的 Chrome 页面打开 YouTube',
+        };
+      } catch (err) {
+        return { ok: false, error: `打开可控 YouTube 页面失败：${String(err?.message || err).slice(0, 180)}` };
+      }
     }
     // 1. Check local installed apps FIRST (including /Applications, ~/Applications, Chrome Apps, PlayCover, Spotlight)
     const localApp = await findLocalMacApp(rawName);
@@ -1121,24 +1128,47 @@ async function handleRealBrowserSearch(args) {
   }
 
   // Keep YouTube search and all later player controls on the same managed Chrome page.
-  // This prevents opening a result in one browser profile and trying to control another.
+  // No unmanaged-browser fallback is allowed: otherwise the next spoken step
+  // could control a different profile/tab and act on the wrong page.
   if (engine === 'youtube') {
     try {
       const page = await getOrCreateAutomationPage();
-      if (page) {
-        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => {});
-        await page.bringToFront().catch(() => {});
-        const title = await page.title().catch(() => 'YouTube');
+      if (!page) {
+        return { ok: false, error: 'YouTube 可控 Chrome 页面未就绪；搜索没有执行。' };
+      }
+      await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+      await page.bringToFront().catch(() => {});
+      const currentUrl = page.url();
+      const parsedCurrentUrl = new URL(currentUrl);
+      const actualQuery = parsedCurrentUrl.searchParams.get('search_query') || '';
+      if (
+        !/(^|\\.)youtube\\.com$/i.test(parsedCurrentUrl.hostname) ||
+        !/\\/results$/i.test(parsedCurrentUrl.pathname) ||
+        actualQuery.trim().toLocaleLowerCase() !== query.trim().toLocaleLowerCase()
+      ) {
         return {
-          ok: true,
-          url: page.url(),
-          query,
-          source: 'managed_chrome',
-          summary: `已在同一个 Chrome 控制页面搜索「${query}」`,
-          title,
+          ok: false,
+          url: currentUrl,
+          error: 'YouTube 没有停留在本次搜索结果页；未将搜索报告为成功。',
         };
       }
-    } catch {}
+      await page.waitForSelector('ytd-video-renderer a#video-title', { timeout: 6500 }).catch(() => {});
+      const title = await page.title().catch(() => 'YouTube 搜索结果');
+      const resultCount = await page.locator('ytd-video-renderer a#video-title').count().catch(() => 0);
+      return {
+        ok: true,
+        url: currentUrl,
+        query,
+        resultCount,
+        source: 'managed_chrome',
+        summary: resultCount > 0
+          ? `已在同一个 Chrome 控制页面搜索「${query}」，页面返回 ${resultCount} 个视频入口`
+          : `已打开 YouTube 对「${query}」的搜索结果页，但暂未检测到可播放视频入口`,
+        title,
+      };
+    } catch (err) {
+      return { ok: false, error: `YouTube 搜索失败：${String(err?.message || err).slice(0, 180)}` };
+    }
   }
 
   // App-First check: if opening a site homepage and a local native/PWA app exists on this Mac, focus it first!
