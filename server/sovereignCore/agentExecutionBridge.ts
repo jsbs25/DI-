@@ -56,7 +56,7 @@ export function createNoOverwriteWorkspaceFileHandler(
       name.startsWith('.') ||
       /\.env(?:\.|$)/i.test(name)
     ) {
-      return { ok: false, error: 'Only a new, plain filename in the current user's private workspace is allowed.' };
+      return { ok: false, error: "Only a new, plain filename in the current user's private workspace is allowed." };
     }
 
     const scopeId = ctx.authUserId
