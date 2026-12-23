@@ -177,7 +177,7 @@ PLIST_PATH="$HOME/Library/LaunchAgents/com.earthone.jarvis.desktop.plist"
 mkdir -p "$INSTALL_DIR" "$HOME/Library/LaunchAgents"
 chmod 700 "$INSTALL_DIR"
 
-echo "▸ [1/4] 下载并验证网站当前版本的 J.A.R.V.I.S. 原生控机引擎..."
+echo "▸ [1/4] 下载并验证网站当前版本的 J.A.R.V.I.S. v5.1.0 原生控机引擎..."
 DAEMON_TMP_DIR="$(mktemp -d "$INSTALL_DIR/daemon-update.XXXXXX")"
 DAEMON_TMP="$DAEMON_TMP_DIR/daemon.mjs"
 trap 'rm -f "$DAEMON_TMP"; rmdir "$DAEMON_TMP_DIR" 2>/dev/null || true' EXIT
