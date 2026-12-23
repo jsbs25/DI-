@@ -157,7 +157,7 @@ set -euo pipefail
 
 echo ""
 echo "======================================================"
-echo "  EARTH ONE · 控机台 — Mac 加密连接与原生引擎安装 (v5.2.0)"
+echo "  EARTH ONE · 控机台 — Mac 加密连接与原生引擎安装 (v5.2.1)"
 echo "======================================================"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -177,7 +177,7 @@ PLIST_PATH="$HOME/Library/LaunchAgents/com.earthone.jarvis.desktop.plist"
 mkdir -p "$INSTALL_DIR" "$HOME/Library/LaunchAgents"
 chmod 700 "$INSTALL_DIR"
 
-echo "▸ [1/4] 下载并验证网站当前版本的 J.A.R.V.I.S. v5.2.0 原生控机引擎..."
+echo "▸ [1/4] 下载并验证网站当前版本的 J.A.R.V.I.S. v5.2.1 原生控机引擎..."
 DAEMON_TMP_DIR="$(mktemp -d "$INSTALL_DIR/daemon-update.XXXXXX")"
 DAEMON_TMP="$DAEMON_TMP_DIR/daemon.mjs"
 trap 'rm -f "$DAEMON_TMP"; rmdir "$DAEMON_TMP_DIR" 2>/dev/null || true' EXIT
@@ -188,8 +188,8 @@ if [[ ! -s "$DAEMON_TMP" ]]; then
   exit 1
 fi
 "$NODE_BIN" --check "$DAEMON_TMP"
-if ! grep -q "version: '5.2.0'" "$DAEMON_TMP"; then
-  echo "❌ 下载到的引擎版本不是预期的 v5.2.0；为保护现有安装，未替换旧版本。"
+if ! grep -q "version: '5.2.1'" "$DAEMON_TMP"; then
+  echo "❌ 下载到的引擎版本不是预期的 v5.2.1；为保护现有安装，未替换旧版本。"
   exit 1
 fi
 mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"

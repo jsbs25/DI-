@@ -2313,6 +2313,45 @@ async function handleMacShell(args) {
   }
 }
 
+// WeChat on macOS often exposes NO Accessibility windows/controls even while
+// its main window is visibly open and logged in (verified on owner's Mac
+// 2026-12-23: process com.tencent.xinWeChat running, AX windows empty).
+// So "is WeChat open" must NOT depend on AX alone: combine process presence
+// (pgrep, no AX needed), the app's own AppleScript window list/bounds, and
+// AX state when available. Any positive signal counts as open.
+async function weChatProcessRunning() {
+  for (const argv of [['-x', 'WeChat'], ['-f', 'xinWeChat']]) {
+    try {
+      const { stdout } = await execFileAsync('pgrep', argv, { timeout: 3000 });
+      if (stdout.trim()) return true;
+    } catch {}
+  }
+  return false;
+}
+
+async function weChatAppWindowInfo() {
+  // Ask WeChat itself (not System Events/AX) for its windows + bounds.
+  const script = `
+try
+  tell application "WeChat"
+    set wc to count of windows
+    if wc is 0 then return "0|0|0|0|0"
+    set b to bounds of window 1
+    return wc & "|" & (item 1 of b) & "|" & (item 2 of b) & "|" & (item 3 of b) & "|" & (item 4 of b)
+  end tell
+on error
+  return "ERR|0|0|0|0"
+end try`;
+  try {
+    const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 5000 });
+    const parts = stdout.trim().split('|').map((s) => Number(s) || 0);
+    const [winCount = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0] = parts;
+    return { winCount, bounds: winCount > 0 ? { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } : null };
+  } catch {
+    return { winCount: 0, bounds: null };
+  }
+}
+
 async function inspectWeChatWindowState() {
   const script = `
 tell application "System Events"
@@ -2342,23 +2381,39 @@ tell application "System Events"
     return frontName & "|" & winCount & "|" & maxW & "|" & maxH & "|" & searchEnabled
   end tell
 end tell`;
+  const [procRunning, appInfo] = await Promise.all([weChatProcessRunning(), weChatAppWindowInfo()]);
+  let ax = { running: false, frontmost: '', winCount: 0, maxW: 0, maxH: 0, searchEnabled: 'unknown' };
   try {
     const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 5000 });
     const [frontmost = '', winCountStr = '0', maxWStr = '0', maxHStr = '0', searchEnabled = 'unknown'] = stdout
       .trim()
       .split('|');
-    return {
+    ax = {
       running: frontmost !== 'NOT_RUNNING',
-      frontmost,
+      frontmost: frontmost === 'NOT_RUNNING' ? '' : frontmost,
       winCount: Number(winCountStr) || 0,
       maxW: Number(maxWStr) || 0,
       maxH: Number(maxHStr) || 0,
       searchEnabled,
     };
-  } catch {
-    return { running: false, frontmost: '', winCount: 0, maxW: 0, maxH: 0, searchEnabled: 'unknown' };
-  }
+  } catch {}
+  const running = procRunning || ax.running || appInfo.winCount > 0;
+  return {
+    running,
+    frontmost: ax.frontmost,
+    // Process alive after activate/reopen counts as an open window even when
+    // AX and the app dictionary both report zero windows.
+    winCount: Math.max(ax.winCount, appInfo.winCount, running ? 1 : 0),
+    maxW: Math.max(ax.maxW, appInfo.bounds?.w || 0),
+    maxH: Math.max(ax.maxH, appInfo.bounds?.h || 0),
+    bounds: appInfo.bounds,
+    searchEnabled: ax.searchEnabled,
+    axWinCount: ax.winCount,
+    procRunning,
+  };
 }
+
+const isWeChatFrontmost = (name) => /wechat|微信/i.test(String(name || ''));
 
 async function handleSendWeChatMessage(args) {
   const rawContact = String(args.contact || args.recipient || args.to || '').trim();
@@ -2403,9 +2458,9 @@ async function handleSendWeChatMessage(args) {
         ]).catch(() => {});
         await new Promise((r) => setTimeout(r, 260));
         state = await inspectWeChatWindowState();
-        if (state.winCount > 0 && state.frontmost === 'WeChat') break;
+        if (state.running && isWeChatFrontmost(state.frontmost)) break;
       }
-    } else if (state.frontmost !== 'WeChat') {
+    } else if (!isWeChatFrontmost(state.frontmost)) {
       await runOsa([
         'tell application "WeChat" to activate',
         'tell application "System Events" to set frontmost of process "WeChat" to true',
@@ -2423,7 +2478,7 @@ async function handleSendWeChatMessage(args) {
         error: '微信主窗口未能打开，请先在 Mac 上打开微信并登录，本次未发送消息。',
       };
     }
-    if (state.maxW > 0 && state.maxW < 450) {
+    if (state.bounds && state.maxW > 0 && state.maxW < 450) {
       return {
         ok: false,
         sent: false,
@@ -2432,17 +2487,22 @@ async function handleSendWeChatMessage(args) {
         error: '您的 Mac 微信当前处于未登录或锁定界面（请先扫码登录或解锁微信），本次未发送消息。',
       };
     }
-    if (state.searchEnabled === 'false') {
-      return {
-        ok: false,
-        sent: false,
-        contact,
-        needsWeChatLogin: true,
-        error: '微信尚未进入主聊天界面（可能未登录或被锁定），本次未发送消息。',
-      };
-    }
+    // searchEnabled==='false' alone no longer blocks: without AX the menu
+    // state is unreliable; the Cmd+F + coordinate-click fallback below and
+    // the contact probe decide honestly whether search actually worked.
 
     // 3. Single batched IME-immune Search + Open Chat + Focus Verification (cuts 5s -> ~1.1s!)
+    // Coordinate fallback: when AX exposes no search field, click where the
+    // search box sits in the main window (top of the chat list) using the
+    // app-reported window bounds, then Cmd+F as a second fallback.
+    const searchClickLines = state.bounds
+      ? [
+          '  try',
+          `    click at {${Math.round(state.bounds.x + 180)}, ${Math.round(state.bounds.y + 58)}}`,
+          '    delay 0.18',
+          '  end try',
+        ]
+      : [];
     await writeClip(contact);
     await runOsa(
       [
@@ -2450,6 +2510,7 @@ async function handleSendWeChatMessage(args) {
         'tell application "System Events"',
         '  set frontmost of process "WeChat" to true',
         '  delay 0.12',
+        ...searchClickLines,
         '  try',
         '    tell process "WeChat" to click menu item "搜索" of menu "编辑" of menu bar 1',
         '  on error',
@@ -2477,7 +2538,7 @@ async function handleSendWeChatMessage(args) {
     const { stdout: postFront } = await runOsa([
       'tell application "System Events"',
       '  set fn to name of first application process whose frontmost is true',
-      '  if fn is "WeChat" then',
+      '  if fn is "WeChat" or fn is "微信" then',
       '    key code 0 using command down',
       '    delay 0.06',
       '    key code 8 using command down',
@@ -2486,7 +2547,7 @@ async function handleSendWeChatMessage(args) {
       '  return fn',
       'end tell',
     ]);
-    if (postFront.trim() !== 'WeChat') {
+    if (!isWeChatFrontmost(postFront.trim())) {
       return {
         ok: false,
         sent: false,
@@ -3465,7 +3526,7 @@ async function ensureOcuMcpReady() {
       {
         protocolVersion: '2025-03-26',
         capabilities: {},
-        clientInfo: { name: 'earthone-jarvis', version: '5.2.0' },
+        clientInfo: { name: 'earthone-jarvis', version: '5.2.1' },
       },
       6000,
     );
@@ -3681,7 +3742,7 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       name: 'J.A.R.V.I.S. Desktop',
-      version: '5.2.0',
+      version: '5.2.1',
       platform: process.platform,
       realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
       ocuReady: Boolean(resolveOcuBin()),
@@ -3729,11 +3790,11 @@ async function startOutboundRelay() {
     try {
       const ws = new WebSocket(relayUrl);
       ws.addEventListener('open', () => {
-        console.log(`[J.A.R.V.I.S. Desktop v5.2.0] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
+        console.log(`[J.A.R.V.I.S. Desktop v5.2.1] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
         ws.send(
           JSON.stringify({
             type: 'hello',
-            version: '5.2.0',
+            version: '5.2.1',
             platform: process.platform,
             realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
             ocuReady: Boolean(resolveOcuBin()),
@@ -3855,8 +3916,8 @@ async function startOutboundRelay() {
 
 server.listen(PORT, '127.0.0.1', () => {
   const maskedToken = `${BRIDGE_TOKEN.slice(0, 4)}...${BRIDGE_TOKEN.slice(-4)}`;
-  console.log(`[J.A.R.V.I.S. Desktop v5.2.0] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
-  console.log(`[J.A.R.V.I.S. Desktop v5.2.0] Local token loaded (${maskedToken}, stored at ~/.one-jarvis/bridge-token.txt)`);
+  console.log(`[J.A.R.V.I.S. Desktop v5.2.1] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
+  console.log(`[J.A.R.V.I.S. Desktop v5.2.1] Local token loaded (${maskedToken}, stored at ~/.one-jarvis/bridge-token.txt)`);
   void ensureMacControlHelper();
   void startOutboundRelay();
 });
