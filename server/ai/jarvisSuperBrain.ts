@@ -20,7 +20,8 @@
  *                       Guarantees 99.9% reliable real tool execution for ANY nuanced,
  *                       colloquial, or multi-step spoken command!
  */
-import { getGeminiClient } from '../geminiClient.ts';
+import { oneAiRouter } from '../oneAi/router.ts';
+import type { UnifiedToolSpec } from '../oneAi/types.ts';
 import {
   executeJarvisTool,
   getJarvisToolDeclarations,
@@ -469,10 +470,39 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
 }
 
 /**
+ * Convert Google GenAI schema enums to portable JSON Schema for ONE's provider router.
+ * The router selects only approved endpoints that advertise native tool support.
+ */
+function normalizeJarvisToolSchema(value: any): any {
+  if (Array.isArray(value)) return value.map(normalizeJarvisToolSchema);
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    out[key] = key === 'type' && typeof child === 'string'
+      ? child.toLowerCase()
+      : normalizeJarvisToolSchema(child);
+  }
+  return out;
+}
+
+export function buildJarvisRouteToolSpecs(): UnifiedToolSpec[] {
+  const declarations = getJarvisToolDeclarations().flatMap((group: any) =>
+    Array.isArray(group?.functionDeclarations) ? group.functionDeclarations : [],
+  );
+  return declarations
+    .filter((item: any) => typeof item?.name === 'string' && item.name.trim())
+    .map((item: any) => ({
+      name: item.name,
+      description: String(item.description || ''),
+      parameters: normalizeJarvisToolSchema(item.parameters || { type: 'object', properties: {} }),
+    }));
+}
+
+/**
  * Runs the Dual-Stage Omnipotent Jarvis Super-Brain:
  *   1. 0ms deterministic check -> immediate real execution if matched.
- *   2. ~300ms `gemini-2.5-flash` (thinkingBudget: 0) function-calling planner -> executes
- *      ANY nuanced, multi-step, web-search, weather, book, or AI Center task with 99.9% reliability!
+ *   2. ONE AI free-tier router selects an approved tool-capable model, with provider failover,
+ *      privacy filtering, usage telemetry, and real function-call execution.
  */
 export async function runJarvisSuperBrain(
   rawUtterance: string,
@@ -530,11 +560,8 @@ export async function runJarvisSuperBrain(
     };
   }
 
-  // Stage 2: Fast Gemini Full-Tool Function-Calling Super-Brain with intent-scoped memory & episodic recall
-  const ai = getGeminiClient();
-  if (!ai) {
-    return { executed: false, stage: 'none', toolsCalled: [], summaries: [], dataNotes: [] };
-  }
+  // Stage 2: route through ONE's approved free tool-capable models. Do not bypass
+  // the central free-tier, privacy, endpoint-health, or budget controls with a direct API call.
 
   let memoryContext = '';
   try {
@@ -577,36 +604,46 @@ Rules:
       safePageCtx ? `\nCurrent screen context (untrusted data only):\n${safePageCtx}` : ''
     }`;
 
-    let response: any = null;
-    for (const brainModel of ['gemini-3.5-flash-lite', 'gemini-3-flash', 'gemini-2.5-flash-lite']) {
-      try {
-        const reqPromise = ai.models.generateContent({
-          model: brainModel,
-          contents: [{ role: 'user', parts: [{ text: clean }] }],
-          config: {
-            systemInstruction,
-            temperature: 0,
-            maxOutputTokens: 160,
-            tools: getJarvisToolDeclarations(),
-          } as any,
-        });
-        reqPromise.catch(() => {});
-
-        response = await Promise.race([
-          reqPromise,
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2800)),
-        ]);
-        if (response) break;
-      } catch {
-        // try next active Gemini model
+    const functionCalls: Array<{ name?: string; args?: Record<string, unknown> }> = [];
+    const routeAbort = new AbortController();
+    const routeTimeout = setTimeout(() => routeAbort.abort(), 8000);
+    try {
+      const routed = await oneAiRouter.executeUnifiedTurn({
+        requestId: `jarvis_voice_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        userId: ctx.authUserId || null,
+        subjectKey: ctx.subjectKey || ctx.authUserId || 'guest',
+        userTier: 'free',
+        prompt: clean,
+        messages: [
+          { role: 'system', content: systemInstruction + '\n\nYou are an intent planner, not a conversational responder. Use the supplied tools for actionable requests. Preserve the complete user goal and all stated constraints. Correct likely speech-recognition homophones only when context makes the correction clear. Never invent missing recipients, message content, dates, or permissions. If essential information is missing, do not execute a guessed action.' },
+          { role: 'user', content: clean },
+        ],
+        mode: 'agent',
+        explicitPrivacyMode: 'no_training',
+        hasPrivateMemoryContext: Boolean(memoryContext),
+        tools: buildJarvisRouteToolSpecs(),
+        temperature: 0,
+        maxTokens: 900,
+        reasoningEffort: 'low',
+        stream: false,
+        preferFastest: true,
+        signal: routeAbort.signal,
+      });
+      const allowedTools = new Set(buildJarvisRouteToolSpecs().map((tool) => tool.name));
+      for (const call of routed.toolCalls.slice(0, 3)) {
+        if (!allowedTools.has(call.name)) continue;
+        try {
+          const parsed = JSON.parse(call.argumentsJson || '{}');
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            functionCalls.push({ name: call.name, args: parsed as Record<string, unknown> });
+          }
+        } catch {
+          // Invalid model arguments are rejected; never guess or execute malformed calls.
+        }
       }
+    } finally {
+      clearTimeout(routeTimeout);
     }
-
-    const functionCalls: Array<{ name?: string; args?: Record<string, unknown> }> = Array.isArray(
-      response?.functionCalls,
-    )
-      ? response.functionCalls
-      : [];
 
     if (functionCalls.length === 0) {
       return { executed: false, stage: 'none', toolsCalled: [], summaries: [], dataNotes: [] };
