@@ -41,6 +41,7 @@ export interface DeviceAgentDispatcherOptions {
 }
 export class DeviceAgentDispatcher {
   private readonly handlers = new Map<string, DeviceCapabilityHandler>();
+  private readonly inFlight = new Map<string, Promise<DeviceCommandReceipt>>();
   private readonly now: () => number;
 
   constructor(private readonly options: DeviceAgentDispatcherOptions) {
@@ -60,7 +61,50 @@ export class DeviceAgentDispatcher {
   async dispatch(raw: unknown): Promise<DeviceCommandReceipt | null> {
     const command = parseDeviceCommand(raw);
     if (!command) return null;
+
+    // Check the target before looking up cached receipts or in-flight work.
+    // A command for another device must never receive this device's receipt.
+    if (command.deviceId !== this.options.deviceId) {
+      return this.createReceipt(command, "blocked", "Command was addressed to a different device.");
+    }
+
     const receiptKey = `${this.options.deviceId}:${command.idempotencyKey}`;
+    const active = this.inFlight.get(receiptKey);
+    if (active) return active;
+
+    const work = this.dispatchValidated(command, receiptKey);
+    this.inFlight.set(receiptKey, work);
+    try {
+      return await work;
+    } finally {
+      if (this.inFlight.get(receiptKey) === work) this.inFlight.delete(receiptKey);
+    }
+  }
+
+  private createReceipt(
+    command: DeviceCommand,
+    status: DeviceCommandReceipt["status"],
+    summary: string,
+    evidence: DeviceEvidence[] = [],
+  ): DeviceCommandReceipt {
+    const timestamp = new Date(this.now()).toISOString();
+    return {
+      type: "device_command_receipt",
+      deviceId: this.options.deviceId,
+      commandId: command.commandId,
+      taskId: command.taskId,
+      idempotencyKey: command.idempotencyKey,
+      capabilityId: command.capabilityId,
+      status,
+      startedAt: timestamp,
+      finishedAt: timestamp,
+      summary: summary.slice(0, 400),
+      verified: status === "completed_verified",
+      evidence,
+    };
+  }
+
+  private async dispatchValidated(command: DeviceCommand, receiptKey: string): Promise<DeviceCommandReceipt> {
     const prior = await this.options.receiptStore.get(receiptKey);
     if (prior) return prior;
 
@@ -89,9 +133,6 @@ export class DeviceAgentDispatcher {
       return receipt;
     };
 
-    if (command.deviceId !== this.options.deviceId) {
-      return finish("blocked", "Command was addressed to a different device.", [], false);
-    }
     const now = this.now();
     const issuedAt = Date.parse(command.issuedAt);
     const expiresAt = Date.parse(command.expiresAt);

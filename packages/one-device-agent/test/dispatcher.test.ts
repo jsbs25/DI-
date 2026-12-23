@@ -140,3 +140,35 @@ test("expired work is rejected before invoking a capability", async () => {
   assert.equal(receipt?.status, "expired");
   assert.equal(executions, 0);
 });
+
+test("concurrent duplicate commands share one in-flight execution", async () => {
+  let executions = 0;
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const dispatcher = new DeviceAgentDispatcher({
+    deviceId: "device_abc123", receiptStore: new MemoryDeviceReceiptStore(), now: () => now,
+  });
+  dispatcher.register({
+    capability: makeCapability(),
+    execute: async () => {
+      executions += 1;
+      await gate;
+      return {
+        ok: true, summary: "Observed once.",
+        evidence: [{
+          kind: "state_observation", observedAt: new Date(now).toISOString(),
+          summary: "One observation receipt.",
+        }],
+      };
+    },
+    verify: async () => true,
+  });
+  const first = dispatcher.dispatch(makeCommand());
+  const second = dispatcher.dispatch(makeCommand());
+  await Promise.resolve();
+  release?.();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(a?.status, "completed_verified");
+  assert.deepEqual(b, a);
+  assert.equal(executions, 1);
+});
