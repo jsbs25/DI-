@@ -1745,6 +1745,44 @@ export function attachAiLiveWs(
                 for (const call of calls) {
                   const name = call.name || '';
                   const args = (call.args || {}) as Record<string, unknown>;
+                  const spokenText = bufferedUserSpeech || jarvisActiveUtterance;
+                  const hasExplicitNegativeYoutubeIntent =
+                    /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\\s*(?:再)?(?:打开|启动|去|进入|切到|切回|搜索|搜一下|搜|找一下|跳过|略过|进入|弄成|选择).{0,36}(?:youtube|油管|广告|全屏|画质|清晰度|4k|视频)/i.test(spokenText);
+
+                  if (isJarvisMode && hasExplicitNegativeYoutubeIntent && name === 'desktop_control') {
+                    const desktopAction = String(args.action || '');
+                    const targetsYoutube =
+                      /youtube|油管/i.test(String(args.appName || '')) ||
+                      String(args.engine || '').toLowerCase() === 'youtube' ||
+                      desktopAction === 'youtube_workflow' ||
+                      /youtube\\.com/i.test(String(args.url || args.query || ''));
+                    if (targetsYoutube) {
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: {
+                          ok: false,
+                          cancelled: true,
+                          summary: '用户明确否定了这项 YouTube 操作；没有执行。',
+                        },
+                      });
+                      continue;
+                    }
+                  }
+
+                  if (isJarvisMode && hasExplicitNegativeYoutubeIntent && name === 'autonomous_desktop_task') {
+                    const originalGoal = String(args.goal || '');
+                    const safeGoal = stripNegatedYoutubeInstructions(originalGoal);
+                    if (!safeGoal.trim()) {
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: { ok: false, cancelled: true, summary: '用户取消了这项 YouTube 操作；没有执行。' },
+                      });
+                      continue;
+                    }
+                    args.goal = safeGoal;
+                  }
 
                   // This transcript has already been split into explicit, safe
                   // YouTube substeps. Return a receipt to Gemini Live instead of
