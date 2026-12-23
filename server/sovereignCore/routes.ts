@@ -70,6 +70,8 @@ export function mountSovereignCoreRoutes(app: Express, deps: SovereignCoreRouteD
         idempotencyKey: typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey : undefined,
         pauseAfterSteps: typeof req.body?.pauseAfterSteps === 'number' ? req.body.pauseAfterSteps : undefined,
         enableLiveWeb: req.body?.enableLiveWeb === true,
+        agentExecutionMode: 'agent',
+        lang: req.body?.lang === 'en' ? 'en' : 'zh',
       });
       res.json({ ok: true, outcome });
     } catch (err: any) {
@@ -103,6 +105,8 @@ export function mountSovereignCoreRoutes(app: Express, deps: SovereignCoreRouteD
         principal,
         newSessionId: String(req.body?.sessionId || `resume_${Date.now().toString(36)}`),
         enableLiveWeb: req.body?.enableLiveWeb === true,
+        agentExecutionMode: 'agent',
+        lang: req.body?.lang === 'en' ? 'en' : 'zh',
       });
       res.json({ ok: true, outcome });
     } catch (err: any) {
