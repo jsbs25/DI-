@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { DeviceAgentRegistry } from "../deviceAgentGateway.ts";
-import type { DeviceHello } from "../../../packages/one-device-agent/src/protocol.ts";
+import { DeviceAgentRegistry } from "./deviceAgentGateway.ts";
+import type { DeviceHello } from "../../packages/one-device-agent/src/protocol.ts";
 
 function makeHello(deviceId = "device_abc123"): DeviceHello {
   return {

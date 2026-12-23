@@ -307,8 +307,19 @@ function parseReceipt(value: unknown, deviceId: string): DeviceCommandReceipt | 
       typeof raw.verified !== "boolean" || !Array.isArray(raw.evidence) || raw.evidence.length > 20) return null;
   const evidence = raw.evidence.map(parseDeviceEvidence).filter((item) => item !== null);
   if (evidence.length !== raw.evidence.length) return null;
-  if (raw.status === "completed_verified" && raw.verified !== true) return null;
+  if (raw.status === "completed_verified" && (raw.verified !== true || evidence.length === 0)) return null;
   if (raw.status !== "completed_verified" && raw.verified === true) return null;
+
+  // A remote agent's own assertion is not a server-side verification.
+  // Until the gateway has a platform-specific independent verifier, keep it unverified.
+  if (raw.status === "completed_verified") {
+    return {
+      ...(raw as unknown as DeviceCommandReceipt),
+      status: "completed_unverified",
+      verified: false,
+      summary: `设备报告操作完成；ONE 网关尚未独立核验最终状态。原始回执：${String(raw.summary).slice(0, 240)}`,
+    };
+  }
   return raw as unknown as DeviceCommandReceipt;
 }
 

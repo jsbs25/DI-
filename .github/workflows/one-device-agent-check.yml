@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "packages/one-device-agent/**"
+      - "server/deviceAgent/**"
+      - "server.ts"
       - "docs/ONE_DEVICE_AGENT.md"
       - ".github/workflows/one-device-agent-check.yml"
       - "package.json"
