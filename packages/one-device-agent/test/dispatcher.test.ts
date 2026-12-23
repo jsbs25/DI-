@@ -172,3 +172,52 @@ test("concurrent duplicate commands share one in-flight execution", async () => 
   assert.deepEqual(b, a);
   assert.equal(executions, 1);
 });
+
+test("approval verifier failures fail closed without escaping the dispatcher", async () => {
+  let executions = 0;
+  const dispatcher = new DeviceAgentDispatcher({
+    deviceId: "device_abc123",
+    receiptStore: new MemoryDeviceReceiptStore(),
+    now: () => now,
+    verifyApproval: async () => { throw new Error("approval service unavailable"); },
+  });
+  dispatcher.register({
+    capability: makeCapability({ id: "message.send", risk: "high", requiresApproval: true }),
+    execute: async () => { executions += 1; return { ok: true, summary: "Should not execute." }; },
+  });
+  const receipt = await dispatcher.dispatch(makeCommand({
+    capabilityId: "message.send",
+    approval: { token: "opaque-server-signed-approval" },
+  }));
+  assert.equal(receipt?.status, "needs_approval");
+  assert.equal(executions, 0);
+});
+
+test("a permission block is retryable after the operating-system permission is granted", async () => {
+  let executions = 0;
+  const capability = makeCapability({ permission: { state: "prompt" } });
+  const dispatcher = new DeviceAgentDispatcher({
+    deviceId: "device_abc123", receiptStore: new MemoryDeviceReceiptStore(), now: () => now,
+  });
+  dispatcher.register({
+    capability,
+    execute: async () => {
+      executions += 1;
+      return {
+        ok: true, summary: "Permission is now available.",
+        evidence: [{
+          kind: "state_observation", observedAt: new Date(now).toISOString(),
+          summary: "The operation completed after permission was granted.",
+        }],
+      };
+    },
+    verify: async () => true,
+  });
+  const command = makeCommand();
+  const blocked = await dispatcher.dispatch(command);
+  assert.equal(blocked?.status, "blocked");
+  capability.permission.state = "granted";
+  const retried = await dispatcher.dispatch(command);
+  assert.equal(retried?.status, "completed_verified");
+  assert.equal(executions, 1);
+});

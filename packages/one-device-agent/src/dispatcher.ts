@@ -143,16 +143,23 @@ export class DeviceAgentDispatcher {
     const handler = this.handlers.get(command.capabilityId);
     if (!handler) return finish("unsupported", "This device does not expose the requested capability.", [], false);
     const capability = handler.capability;
-    if (capability.status !== "ready") return finish("blocked", "The requested device capability is not ready.");
+    if (capability.status !== "ready") {
+      return finish("blocked", "The requested device capability is not ready.", [], false);
+    }
     if (capability.permission.state !== "granted" && capability.permission.state !== "not_required") {
-      return finish("blocked", "The operating-system permission required for this capability is not granted.");
+      return finish("blocked", "The operating-system permission required for this capability is not granted.", [], false);
     }
     if (capability.risk === "critical") {
-      return finish("blocked", "Critical actions are not executable through the generic device agent.");
+      return finish("blocked", "Critical actions are not executable through the generic device agent.", [], false);
     }
     if (capability.requiresApproval || capability.risk === "high") {
-      const approved = Boolean(command.approval?.token && this.options.verifyApproval &&
-        await this.options.verifyApproval(command, capability));
+      let approved = false;
+      try {
+        approved = Boolean(command.approval?.token && this.options.verifyApproval &&
+          await this.options.verifyApproval(command, capability));
+      } catch {
+        approved = false;
+      }
       if (!approved) {
         return finish("needs_approval", "This action requires a valid, command-scoped user approval.", [], false);
       }

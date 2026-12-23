@@ -279,8 +279,13 @@ const liveConnections = new Map<string, LiveDeviceConnection>();
 const pendingCommands = new Map<string, {
   resolve: (receipt: DeviceCommandReceipt | null) => void;
   timer: ReturnType<typeof setTimeout>;
+  taskId: string;
+  capabilityId: string;
 }>();
-const inFlightCommandDispatches = new Map<string, Promise<DeviceCommandReceipt | null>>();
+const inFlightCommandDispatches = new Map<string, {
+  fingerprint: string;
+  promise: Promise<DeviceCommandReceipt | null>;
+}>();
 let sharedRegistry: DeviceAgentRegistry | null = null;
 let sharedRegistryPath = "";
 
@@ -344,15 +349,25 @@ export async function dispatchDeviceCommand(
   const connection = liveConnections.get(deviceId);
   if (!connection || !isDeviceOnline(deviceId)) return null;
   const dispatchKey = `${deviceId}:${command.idempotencyKey}`;
+  const fingerprint = sha256(JSON.stringify({
+    taskId: command.taskId,
+    capabilityId: command.capabilityId,
+    args: command.args,
+  }));
   const active = inFlightCommandDispatches.get(dispatchKey);
-  if (active) return active;
+  if (active) return active.fingerprint === fingerprint ? active.promise : null;
 
   const pending = new Promise<DeviceCommandReceipt | null>((resolve) => {
     const timer = setTimeout(() => {
       pendingCommands.delete(dispatchKey);
       resolve(null);
     }, timeoutMs);
-    pendingCommands.set(dispatchKey, { resolve, timer });
+    pendingCommands.set(dispatchKey, {
+      resolve,
+      timer,
+      taskId: command.taskId,
+      capabilityId: command.capabilityId,
+    });
     if (!sendJson(connection.ws, command as unknown as Record<string, unknown>)) {
       clearTimeout(timer);
       pendingCommands.delete(dispatchKey);
@@ -360,11 +375,11 @@ export async function dispatchDeviceCommand(
     }
   });
   const tracked = pending.finally(() => {
-    if (inFlightCommandDispatches.get(dispatchKey) === tracked) {
+    if (inFlightCommandDispatches.get(dispatchKey)?.promise === tracked) {
       inFlightCommandDispatches.delete(dispatchKey);
     }
   });
-  inFlightCommandDispatches.set(dispatchKey, tracked);
+  inFlightCommandDispatches.set(dispatchKey, { fingerprint, promise: tracked });
   return tracked;
 }
 
@@ -496,7 +511,7 @@ export function attachOneDeviceAgentWs(wss: WebSocketServer, registry = getShare
         try { registry.recordReceipt(connection.ownerUserId, receipt); } catch { return; }
         const dispatchKey = `${connection.deviceId}:${receipt.idempotencyKey}`;
         const pending = pendingCommands.get(dispatchKey);
-        if (pending) {
+        if (pending && receipt.taskId === pending.taskId && receipt.capabilityId === pending.capabilityId) {
           clearTimeout(pending.timer);
           pendingCommands.delete(dispatchKey);
           pending.resolve(receipt);
