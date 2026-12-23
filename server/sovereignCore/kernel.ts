@@ -389,7 +389,7 @@ export class OneSovereignKernel {
 
     const stopFromSignal = (): RunGoalOutcome => {
       const current = this.eventBus.getTask(task.taskId) || task;
-      if (input.signal?.reason === 'worker_shutdown' && current.status !== 'cancelled' && current.status !== 'completed') {
+      if (input.signal?.reason === 'worker_shutdown' && !['cancelled', 'completed', 'failed'].includes(current.status)) {
         const receipts = new Map<string, Record<string, unknown>>();
         for (const event of this.eventBus.getTaskEvents(task.taskId)) {
           if (
