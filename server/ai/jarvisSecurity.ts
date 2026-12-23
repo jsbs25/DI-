@@ -640,6 +640,7 @@ export interface RawPlannerObservation {
   chromeActiveTab?: { url?: string; title?: string } | null;
   axElements?: Array<{ role: string; label: string; xPct: number; yPct: number }>;
   accessibilityText?: string;
+  displaySize?: { width: number; height: number } | null;
   playwrightPage?: {
     url?: string;
     title?: string;
@@ -756,6 +757,7 @@ export function sanitizeObservationForPlanner(obs: RawPlannerObservation): Sanit
     frontmostApp,
     frontmostWindowTitle,
     chromeActiveTab,
+    ...(obs.displaySize ? { displaySize: obs.displaySize } : {}),
     axElements,
     ...(accessibilityText ? { accessibilityText } : {}),
     playwrightPage,

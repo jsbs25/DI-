@@ -687,6 +687,7 @@ async function runDurableLoop(opts: {
           chromeActiveTab: (obs.chromeActiveTab as { url?: string; title?: string } | null) || null,
           axElements: Array.isArray(obs.axElements) ? (obs.axElements as any[]) : [],
           accessibilityText: typeof obs.accessibilityText === 'string' ? obs.accessibilityText : undefined,
+          displaySize: (obs.displaySize as { width: number; height: number } | null) || null,
           playwrightPage: (obs.playwrightPage as any) || null,
           screenshotBase64: typeof obs.screenshotBase64 === 'string' ? obs.screenshotBase64 : null,
           screenshotMimeType: typeof obs.screenshotMimeType === 'string' ? obs.screenshotMimeType : 'image/jpeg',

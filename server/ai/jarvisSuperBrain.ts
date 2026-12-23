@@ -126,7 +126,7 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
     /(?:网易云|qq音乐|酷狗|spotify|音乐).*(?:听|放|播|搜).+/i.test(cmd) ||
     /(?:想听|帮我放|给我放|播放)一?首/i.test(cmd) ||
     /(?:整理成|生成|做成)\s*pdf/i.test(cmd) ||
-    /(?:微信公众号|公众号|小红书|知乎|微博|今日头条|b站|bilibili|youtube|油管).*(?:写|发|搜|看|播|打开|创作|排版|排班)/i.test(cmd) ||
+    /(?:微信公众号|公众号|小红书|知乎|微博|今日头条|b站|bilibili|youtube|油管).*(?:写|发|搜|看|播|创作|排版|排班)/i.test(cmd) ||
     (/(?:打开|去).*(?:然后|再|并|顺便|帮我写|帮我搜|帮我放|帮我播|排版|整理)/.test(cmd) && !/ai中心|图书馆|实时翻译|语言中心/i.test(cmd))
   ) {
     return {
@@ -220,7 +220,7 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
     return { toolName: 'desktop_control', args: { action: 'find_files', query: q } };
   }
   const macAppMatch = cmd.match(
-    /(?:帮我|给我|在电脑上|请)?(?:打开|启动)(?:一下|那个|我的)?\s*(照片|相册|图库|photos|预览|preview|微信|wechat|备忘录|notes|访达|finder|终端|terminal|音乐|music|日历|calendar|提醒事项|reminders|系统设置|设置|邮件|mail|信息|短信|facetime|地图|天气|时钟|计算器|图书|播客|语音备忘录|快捷指令|活动监视器|磁盘工具|应用商店|app\s*store|钉钉|飞书|腾讯会议|微信读书|剪映|网易云音乐|qq音乐|qq|safari|谷歌浏览器|chrome|google\s*chrome|vscode|cursor|xcode|docker|notion|obsidian|slack|discord|word|excel|ppt|wps|pages|numbers|keynote|spotify|telegram|whatsapp)(?:软件|应用|app|程序)?[。！？\s]*$/i,
+    /(?:帮我|给我|在电脑上|请)?(?:打开|启动)(?:一下|那个|我的)?\s*(照片|相册|图库|photos|预览|preview|微信|wechat|备忘录|notes|访达|finder|终端|terminal|音乐|music|日历|calendar|提醒事项|reminders|系统设置|设置|邮件|mail|信息|短信|facetime|地图|天气|时钟|计算器|图书|播客|语音备忘录|快捷指令|活动监视器|磁盘工具|应用商店|app\s*store|钉钉|飞书|腾讯会议|微信读书|剪映|capcut|网易云|网易云音乐|qq音乐|qq|safari|谷歌浏览器|chrome|google\s*chrome|vscode|cursor|xcode|docker|notion|obsidian|slack|discord|word|excel|ppt|wps|pages|numbers|keynote|spotify|telegram|whatsapp|youtube|油管|小红书|rednote|b站|bilibili|x|推特|twitter|chatgpt|claude|gemini|github|z-library|腾讯视频|百度网盘)(?:软件|应用|app|程序)?[。！？\s]*$/i,
   );
   if (macAppMatch) {
     return { toolName: 'desktop_control', args: { action: 'open_app', appName: macAppMatch[1] } };

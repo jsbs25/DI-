@@ -226,10 +226,29 @@ const MAC_APP_ALIASES = {
   腾讯会议: 'TencentMeeting',
   zoom: 'zoom.us',
   微信读书: 'WeRead',
-  剪映: 'JianyingPro',
+  剪映: 'CapCut',
+  capcut: 'CapCut',
+  网易云: 'NeteaseMusic',
   网易云音乐: 'NeteaseMusic',
   qq音乐: 'QQMusic',
   spotify: 'Spotify',
+  小红书: 'rednote',
+  rednote: 'rednote',
+  油管: 'YouTube',
+  youtube: 'YouTube',
+  b站: 'Bilibili',
+  bilibili: 'Bilibili',
+  推特: 'X',
+  twitter: 'X',
+  x: 'X',
+  chatgpt: 'ChatGPT',
+  claude: 'Claude',
+  gemini: 'Gemini',
+  github: 'GitHub',
+  'z-library': 'Z-Library',
+  zlib: 'Z-Library',
+  腾讯视频: 'QQLive',
+  百度网盘: 'BaiduNetdisk_mac',
   telegram: 'Telegram',
   whatsapp: 'WhatsApp',
   discord: 'Discord',
@@ -522,6 +541,110 @@ async function captureCompressedScreenJpeg(maxWidth = 720) {
   }
 }
 
+function getMacAppSearchDirs() {
+  return [
+    '/Applications',
+    '/System/Applications',
+    '/System/Applications/Utilities',
+    path.join(HOME_DIR, 'Applications'),
+    path.join(HOME_DIR, 'Applications', 'Chrome Apps.localized'),
+    path.join(HOME_DIR, 'Applications', 'Safari Web Apps'),
+    path.join(HOME_DIR, 'Applications', 'PlayCover'),
+  ];
+}
+
+const WEB_SERVICE_FALLBACK_URLS = {
+  youtube: 'https://www.youtube.com/',
+  油管: 'https://www.youtube.com/',
+  bilibili: 'https://www.bilibili.com/',
+  b站: 'https://www.bilibili.com/',
+  xiaohongshu: 'https://www.xiaohongshu.com/',
+  小红书: 'https://www.xiaohongshu.com/',
+  rednote: 'https://www.xiaohongshu.com/',
+  twitter: 'https://x.com/',
+  x: 'https://x.com/',
+  github: 'https://github.com/',
+  music163: 'https://music.163.com/',
+  neteasemusic: 'https://music.163.com/',
+};
+
+const DOMAIN_TO_LOCAL_APP = [
+  { hostRe: /(^|\.)youtube\.com$|youtu\.be$/i, app: 'YouTube' },
+  { hostRe: /(^|\.)xiaohongshu\.com$/i, app: 'rednote' },
+  { hostRe: /(^|\.)bilibili\.com$/i, app: 'Bilibili' },
+  { hostRe: /(^|\.)music\.163\.com$/i, app: 'NeteaseMusic' },
+  { hostRe: /(^|\.)x\.com$|(^|\.)twitter\.com$/i, app: 'X' },
+  { hostRe: /(^|\.)github\.com$/i, app: 'GitHub' },
+  { hostRe: /(^|\.)chatgpt\.com$/i, app: 'ChatGPT' },
+  { hostRe: /(^|\.)claude\.ai$/i, app: 'Claude' },
+];
+
+async function findLocalMacApp(rawName) {
+  const clean = String(rawName || '')
+    .replace(/^(?:那个|一下|我的|苹果|电脑里的?)?/g, '')
+    .replace(/[。！？\s]+$/g, '')
+    .trim();
+  if (!clean) return null;
+  const mapped = MAC_APP_ALIASES[clean.toLowerCase()] || MAC_APP_ALIASES[clean] || clean;
+  const candidates = [...new Set([mapped.toLowerCase(), clean.toLowerCase()])];
+  const appDirs = getMacAppSearchDirs();
+
+  // Pass 1: exact basename match across all local app & PWA directories
+  for (const dir of appDirs) {
+    if (!fs.existsSync(dir)) continue;
+    try {
+      const entries = fs.readdirSync(dir);
+      const exact = entries.find((f) => {
+        if (!f.endsWith('.app')) return false;
+        const base = f.replace(/\.app$/i, '').toLowerCase();
+        return candidates.includes(base);
+      });
+      if (exact) {
+        return { appName: exact.replace(/\.app$/i, ''), appPath: path.join(dir, exact) };
+      }
+    } catch {}
+  }
+
+  // Pass 2: substring match (ignore single-char ambiguous names like "x")
+  const safeSub = candidates.filter((c) => c.length >= 2);
+  if (safeSub.length > 0) {
+    for (const dir of appDirs) {
+      if (!fs.existsSync(dir)) continue;
+      try {
+        const entries = fs.readdirSync(dir);
+        const hit = entries.find((f) => {
+          if (!f.endsWith('.app')) return false;
+          const base = f.replace(/\.app$/i, '').toLowerCase();
+          return safeSub.some((c) => base.includes(c));
+        });
+        if (hit) {
+          return { appName: hit.replace(/\.app$/i, ''), appPath: path.join(dir, hit) };
+        }
+      } catch {}
+    }
+  }
+
+  // Pass 3: Spotlight mdfind fallback (catches apps in custom folders / subdirs)
+  if (mapped.length >= 2) {
+    try {
+      const safeQ = mapped.replace(/["\\]/g, '');
+      const { stdout } = await execFileAsync(
+        'mdfind',
+        [`kMDItemKind == "Application" && kMDItemFSName == "*${safeQ}*"c`],
+        { timeout: 2500 },
+      );
+      const firstApp = stdout
+        .split('\n')
+        .map((s) => s.trim())
+        .find((s) => s.endsWith('.app') && !s.includes('/Trash/'));
+      if (firstApp) {
+        return { appName: path.basename(firstApp, '.app'), appPath: firstApp };
+      }
+    } catch {}
+  }
+  return null;
+}
+
 async function handleCheckAppInstalled(args) {
   const rawName = String(args.appName || args.name || args.query || '')
     .replace(/^(?:那个|一下|我的|苹果|电脑里的?)?/g, '')
@@ -529,27 +652,15 @@ async function handleCheckAppInstalled(args) {
     .trim();
   if (!rawName) return { ok: false, installed: false, error: '缺少应用名称' };
   const mapped = MAC_APP_ALIASES[rawName.toLowerCase()] || MAC_APP_ALIASES[rawName] || rawName;
-  const appDirs = ['/Applications', '/System/Applications', '/System/Applications/Utilities', path.join(HOME_DIR, 'Applications')];
-  const candidates = [mapped.toLowerCase(), rawName.toLowerCase()];
-  for (const dir of appDirs) {
-    if (!fs.existsSync(dir)) continue;
-    try {
-      const entries = fs.readdirSync(dir);
-      const hit = entries.find((f) => {
-        if (!f.endsWith('.app')) return false;
-        const base = f.replace(/\.app$/i, '').toLowerCase();
-        return candidates.some((c) => base === c || base.includes(c));
-      });
-      if (hit) {
-        return {
-          ok: true,
-          installed: true,
-          appName: hit.replace(/\.app$/i, ''),
-          appPath: path.join(dir, hit),
-          summary: `电脑上已安装「${hit.replace(/\.app$/i, '')}」`,
-        };
-      }
-    } catch {}
+  const found = await findLocalMacApp(rawName);
+  if (found) {
+    return {
+      ok: true,
+      installed: true,
+      appName: found.appName,
+      appPath: found.appPath,
+      summary: `电脑上已安装「${found.appName}」`,
+    };
   }
   return {
     ok: true,
@@ -562,11 +673,12 @@ async function handleCheckAppInstalled(args) {
 async function handleObserveComputer(args = {}) {
   const includeScreenshot = args.includeScreenshot !== false;
   const includeAx = args.includeAx !== false;
-  const [macCtx, axElements, pageSnap, screen] = await Promise.all([
+  const [macCtx, axElements, pageSnap, screen, disp] = await Promise.all([
     getMacFrontmostContext(),
     includeAx ? getMacAxTree() : Promise.resolve([]),
     activePlaywrightPage && !activePlaywrightPage.isClosed() ? collectPageSnapshot(activePlaywrightPage) : Promise.resolve(null),
     includeScreenshot ? captureCompressedScreenJpeg(Number(args.maxWidth) || 720) : Promise.resolve(null),
+    getOcuDisplaySize(),
   ]);
 
   // If native Swift AX returned empty (e.g. `node` lacks Accessibility) and Open Computer Use is installed,
@@ -600,6 +712,7 @@ async function handleObserveComputer(args = {}) {
     screenshotBase64: screen?.imageBase64 || null,
     screenshotMimeType: screen?.mimeType || 'image/jpeg',
     screenshotSizeBytes: screen?.sizeBytes || 0,
+    displaySize: { width: disp.width, height: disp.height },
     ocuReady: Boolean(resolveOcuBin()),
     summary: summaryParts.join('；') || '已获取当前电脑屏幕视角',
   };
@@ -610,7 +723,10 @@ async function handleBrowserOpen(args) {
   if (!rawUrl) return { ok: false, error: '缺少目标网址' };
   const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
   const page = await getOrCreateAutomationPage();
-  if (!page) return { ok: false, error: '本机 Playwright Chrome 内核不可用' };
+  if (!page) {
+    // Gracefully reuse the user's real Google Chrome (with tab deduplication!) instead of failing!
+    return handleRealBrowserSearch({ url });
+  }
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 22_000 }).catch(() => {});
   await page.bringToFront().catch(() => {});
   await new Promise((r) => setTimeout(r, Math.min(3500, Math.max(600, Number(args.waitMs) || 1500))));
@@ -769,7 +885,73 @@ function formatBytesHuman(bytes) {
   return `${bytes} B`;
 }
 
-// ---------- Action 1: Native OS App Launcher & File Opener ----------
+// Open or reuse an existing Google Chrome tab for the same site domain — NEVER spawns duplicate YouTube/site tabs!
+async function openUrlInChromeReuseTab(targetUrl) {
+  let siteDomain = '';
+  let isSiteHome = false;
+  try {
+    const u = new URL(targetUrl);
+    const parts = u.hostname.replace(/^www\./i, '').split('.');
+    siteDomain = parts.length >= 2 ? parts.slice(-2).join('.').toLowerCase() : u.hostname.toLowerCase();
+    isSiteHome = (u.pathname === '/' || u.pathname === '') && !u.search;
+  } catch {}
+
+  if (process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app') && siteDomain) {
+    const safeUrl = targetUrl.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const safeDomain = siteDomain.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const script = `
+tell application "Google Chrome"
+  activate
+  set targetUrl to "${safeUrl}"
+  set siteDomain to "${safeDomain}"
+  set isHome to ${isSiteHome ? 'true' : 'false'}
+  repeat with w in windows
+    set ti to 1
+    repeat with t in tabs of w
+      set u to ""
+      try
+        set u to URL of t
+      end try
+      if u contains siteDomain then
+        set active tab index of w to ti
+        set index of w to 1
+        if not isHome then
+          if u is not targetUrl then
+            set URL of t to targetUrl
+          end if
+        end if
+        return "reused|||" & (URL of t)
+      end if
+      set ti to ti + 1
+    end repeat
+  end repeat
+  if (count of windows) > 0 then
+    tell front window
+      set newTab to make new tab with properties {URL:targetUrl}
+      set active tab index to (count of tabs)
+    end tell
+    return "new_tab|||" & targetUrl
+  else
+    make new window
+    set URL of active tab of front window to targetUrl
+    return "new_window|||" & targetUrl
+  end if
+end tell`;
+    try {
+      const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 4500 });
+      const [mode = 'new_tab', finalUrl = targetUrl] = String(stdout || '').trim().split('|||');
+      return { ok: true, reused: mode === 'reused', url: finalUrl || targetUrl };
+    } catch {}
+  }
+
+  if (process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app')) {
+    await execFileAsync('open', ['-a', 'Google Chrome', targetUrl], { timeout: 5000 });
+    return { ok: true, reused: false, url: targetUrl };
+  }
+  return { ok: false, reused: false, url: targetUrl };
+}
+
+// ---------- Action 1: Native OS App Launcher & File Opener (App-First -> Single-Tab Web Fallback) ----------
 async function handleOpenApp(args) {
   const rawName = String(args.appName || args.name || args.query || '')
     .replace(/^(?:那个|一下|我的|苹果|电脑里的?)?/g, '')
@@ -779,41 +961,53 @@ async function handleOpenApp(args) {
   const mapped = MAC_APP_ALIASES[rawName.toLowerCase()] || MAC_APP_ALIASES[rawName] || rawName;
 
   if (process.platform === 'darwin') {
+    // 1. Check local installed apps FIRST (including /Applications, ~/Applications, Chrome Apps, PlayCover, Spotlight)
+    const localApp = await findLocalMacApp(rawName);
+    if (localApp) {
+      try {
+        await execFileAsync('open', [localApp.appPath], { timeout: 6000 });
+        return {
+          ok: true,
+          source: 'local_app',
+          appName: localApp.appName,
+          appPath: localApp.appPath,
+          summary: `已打开您电脑本地安装的「${localApp.appName}」（不会重复多开）`,
+        };
+      } catch {}
+    }
+
+    // 2. Try macOS direct bundle resolution (`open -a`)
     try {
       await execFileAsync('open', ['-a', mapped], { timeout: 6000 });
-      return { ok: true, appName: mapped, summary: `已在您的 Mac 上打开「${rawName}」（${mapped}）` };
-    } catch {
-      // Search /Applications, /System/Applications, ~/Applications directly
-      const appDirs = ['/Applications', '/System/Applications', '/System/Applications/Utilities', path.join(HOME_DIR, 'Applications')];
-      const lower = rawName.toLowerCase();
-      for (const dir of appDirs) {
-        if (!fs.existsSync(dir)) continue;
-        try {
-          const hit = fs.readdirSync(dir).find((f) => f.endsWith('.app') && f.toLowerCase().includes(lower));
-          if (hit) {
-            await execFileAsync('open', [path.join(dir, hit)], { timeout: 6000 });
-            const nice = hit.replace(/\.app$/i, '');
-            return { ok: true, appName: nice, summary: `已在您的 Mac 上打开 ${nice}` };
-          }
-        } catch {}
+      return {
+        ok: true,
+        source: 'local_app',
+        appName: mapped,
+        summary: `已在您的 Mac 上打开「${rawName}」（${mapped}）`,
+      };
+    } catch {}
+
+    // 3. ONLY if no local app exists, fall back to web service while REUSING any existing Chrome tab!
+    const fallbackUrl =
+      WEB_SERVICE_FALLBACK_URLS[rawName.toLowerCase()] ||
+      WEB_SERVICE_FALLBACK_URLS[mapped.toLowerCase()];
+    if (fallbackUrl) {
+      const opened = await openUrlInChromeReuseTab(fallbackUrl);
+      if (opened.ok) {
+        return {
+          ok: true,
+          source: 'browser_reused_or_single',
+          reused: opened.reused,
+          url: opened.url,
+          appName: mapped,
+          summary: opened.reused
+            ? `本机未安装独立「${rawName}」客户端，已为您直接切到浏览器中已打开的「${rawName}」标签页（未重复新建）`
+            : `本机未安装独立「${rawName}」客户端，已在浏览器为您打开「${rawName}」`,
+        };
       }
-      // Spotlight fallback
-      try {
-        const { stdout } = await execFileAsync('mdfind', [`kMDItemKind == "Application" && kMDItemFSName == "*${rawName.replace(/"/g, '')}*"c`], {
-          timeout: 4000,
-        });
-        const firstApp = stdout
-          .split('\n')
-          .map((s) => s.trim())
-          .find((s) => s.endsWith('.app'));
-        if (firstApp) {
-          await execFileAsync('open', [firstApp], { timeout: 6000 });
-          const nice = path.basename(firstApp, '.app');
-          return { ok: true, appName: nice, summary: `已在您的 Mac 上打开 ${nice}` };
-        }
-      } catch {}
-      return { ok: false, error: `在您电脑上没找到名为「${rawName}」的应用。` };
     }
+
+    return { ok: false, error: `在您电脑上没找到名为「${rawName}」的应用。` };
   }
   return { ok: false, error: '当前仅支持 macOS 应用启动。' };
 }
@@ -861,18 +1055,46 @@ async function handleRealBrowserSearch(args) {
     }
   }
 
-  // Open directly in user's ACTUAL everyday Google Chrome browser window (open -a focuses Chrome natively in ~50ms!)
+  // App-First check: if opening a site homepage and a local native/PWA app exists on this Mac, focus it first!
+  try {
+    const parsedUrl = new URL(targetUrl);
+    const isHome = (parsedUrl.pathname === '/' || parsedUrl.pathname === '') && !parsedUrl.search;
+    if (isHome) {
+      const domainMatch = DOMAIN_TO_LOCAL_APP.find((d) => d.hostRe.test(parsedUrl.hostname));
+      if (domainMatch) {
+        const localApp = await findLocalMacApp(domainMatch.app);
+        if (localApp) {
+          await execFileAsync('open', [localApp.appPath], { timeout: 5000 });
+          return {
+            ok: true,
+            source: 'local_app',
+            appName: localApp.appName,
+            summary: `检测到您电脑本地已安装「${localApp.appName}」，已优先为您打开本地应用`,
+          };
+        }
+      }
+    }
+  } catch {}
+
+  // Reuse an existing Google Chrome tab for the same site domain — NEVER open duplicate 2nd/3rd YouTube tabs!
   if (process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app')) {
     try {
-      await execFileAsync('open', ['-a', 'Google Chrome', targetUrl], { timeout: 5000 });
-      return {
-        ok: true,
-        url: targetUrl,
-        query: query || targetUrl,
-        summary: query
-          ? `已在您的谷歌浏览器实时打开并搜索「${query}」`
-          : `已在您的谷歌浏览器打开 ${targetUrl}`,
-      };
+      const opened = await openUrlInChromeReuseTab(targetUrl);
+      if (opened.ok) {
+        return {
+          ok: true,
+          reused: opened.reused,
+          url: opened.url,
+          query: query || targetUrl,
+          summary: opened.reused
+            ? query
+              ? `已复用谷歌浏览器已有标签页并搜索「${query}」（未重复新开窗口）`
+              : `已直接切到谷歌浏览器已打开的 ${opened.url}（未重复新开）`
+            : query
+              ? `已在您的谷歌浏览器实时打开并搜索「${query}」`
+              : `已在您的谷歌浏览器打开 ${targetUrl}`,
+        };
+      }
     } catch {}
   }
 
@@ -1318,36 +1540,72 @@ async function getMacAxTree() {
   }
 }
 
+/**
+ * Resolve click/scroll coordinates accurately across ALL three formats the LLM might emit:
+ *  1. Exact logical pixels: `xPx`/`yPx` (from OCU Accessibility `Frame: x=X, y=Y, w=W, h=H`), OR `rawX > 100 || rawY > 100`
+ *  2. Normalized 0..1 decimals: `0 < rawX <= 1 && 0 < rawY <= 1` (e.g. 0.5, 0.7 -> 50%, 70%; fixes top-left (6,6) bug!)
+ *  3. Standard 0..100 percentages: `xPct`/`yPct` in (1, 100]
+ */
+function resolveMacScreenCoords(args, disp) {
+  const width = Math.max(320, Number(disp?.width) || 1280);
+  const height = Math.max(240, Number(disp?.height) || 832);
+  const explicitPx = args.xPx != null || args.yPx != null || String(args.unit || '').toLowerCase() === 'px';
+  const rawX = Number(args.xPx ?? args.xPct ?? args.x ?? NaN);
+  const rawY = Number(args.yPx ?? args.yPct ?? args.y ?? NaN);
+  if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) return null;
+
+  let px;
+  let py;
+  let modeUsed = 'pct';
+  if (explicitPx || rawX > 100 || rawY > 100) {
+    px = Math.round(Math.max(2, Math.min(width - 2, rawX)));
+    py = Math.round(Math.max(2, Math.min(height - 2, rawY)));
+    modeUsed = 'px';
+  } else if (rawX > 0 && rawX <= 1 && rawY > 0 && rawY <= 1) {
+    // LLM emitted normalized 0.0–1.0 coordinates (e.g. 0.5, 0.7 -> 50%, 70%)
+    const pctX = rawX * 100;
+    const pctY = rawY * 100;
+    px = Math.round(Math.max(2, Math.min(width - 2, (pctX / 100) * width)));
+    py = Math.round(Math.max(2, Math.min(height - 2, (pctY / 100) * height)));
+    modeUsed = 'unit01';
+  } else {
+    const pctX = Math.max(0.5, Math.min(99.5, rawX));
+    const pctY = Math.max(0.5, Math.min(99.5, rawY));
+    px = Math.round((pctX / 100) * width);
+    py = Math.round((pctY / 100) * height);
+    modeUsed = 'pct';
+  }
+  const xPct = Number(((px / width) * 100).toFixed(1));
+  const yPct = Number(((py / height) * 100).toFixed(1));
+  return { px, py, xPct, yPct, width, height, modeUsed };
+}
+
 async function handleMacClick(args) {
-  const xPct = Number(args.xPct ?? args.x ?? 50);
-  const yPct = Number(args.yPct ?? args.y ?? 50);
-  if (!Number.isFinite(xPct) || !Number.isFinite(yPct)) return { ok: false, error: '无效的屏幕坐标' };
-  const clampedX = Math.max(0.5, Math.min(99.5, xPct));
-  const clampedY = Math.max(0.5, Math.min(99.5, yPct));
+  const disp = await getOcuDisplaySize();
+  const pt = resolveMacScreenCoords(args, disp);
+  if (!pt) return { ok: false, error: '无效的屏幕坐标' };
   const mode = args.rightClick ? 'right' : args.doubleClick ? 'double' : 'left';
 
   // Prefer Open Computer Use (`ocu input`) for visible real-cursor movement & click (ChatGPT-style!)
   const ocuBin = resolveOcuBin();
   if (ocuBin && process.platform === 'darwin') {
     try {
-      const disp = await getOcuDisplaySize();
-      const px = Math.round((clampedX / 100) * disp.width);
-      const py = Math.round((clampedY / 100) * disp.height);
       const button = mode === 'right' ? 'right' : 'left';
       const count = mode === 'double' ? '2' : '1';
-      await runOcuInput(['move', String(px), String(py)], 2500);
-      await new Promise((r) => setTimeout(r, 45));
-      await runOcuInput(['click', '--button', button, '--count', count, '--x', String(px), '--y', String(py)], 3000);
+      await runOcuInput(['move', String(pt.px), String(pt.py)], 2500);
+      await new Promise((r) => setTimeout(r, 60));
+      await runOcuInput(['click', '--button', button, '--count', count, '--x', String(pt.px), '--y', String(pt.py)], 3000);
       await new Promise((r) => setTimeout(r, 90));
       return {
         ok: true,
         provider: 'open-computer-use',
-        xPct: clampedX,
-        yPct: clampedY,
-        px,
-        py,
+        xPct: pt.xPct,
+        yPct: pt.yPct,
+        px: pt.px,
+        py: pt.py,
+        coordMode: pt.modeUsed,
         mode,
-        summary: `已移动鼠标并点击 (${clampedX.toFixed(1)}%, ${clampedY.toFixed(1)}%)`,
+        summary: `已移动鼠标至 (${pt.px}, ${pt.py}) [${pt.xPct}%, ${pt.yPct}%] 并点击`,
       };
     } catch {}
   }
@@ -1355,14 +1613,16 @@ async function handleMacClick(args) {
   const ok = await ensureMacControlHelper();
   if (!ok) return { ok: false, error: '本机原生操控引擎初始化失败' };
   try {
-    await execFileAsync(MAC_CONTROL_BIN, ['click', mode, String(clampedX), String(clampedY)], { timeout: 3000 });
+    await execFileAsync(MAC_CONTROL_BIN, ['click', mode, String(pt.xPct), String(pt.yPct)], { timeout: 3000 });
     await new Promise((r) => setTimeout(r, 120));
     return {
       ok: true,
-      xPct: clampedX,
-      yPct: clampedY,
+      xPct: pt.xPct,
+      yPct: pt.yPct,
+      px: pt.px,
+      py: pt.py,
       mode,
-      summary: `已点击 (${clampedX.toFixed(1)}%, ${clampedY.toFixed(1)}%)`,
+      summary: `已点击 (${pt.xPct}%, ${pt.yPct}%)`,
     };
   } catch (err) {
     return {
@@ -1373,8 +1633,16 @@ async function handleMacClick(args) {
 }
 
 async function handleMacScroll(args) {
-  const xPct = Math.max(5, Math.min(95, Number(args.xPct ?? args.x ?? 50)));
-  const yPct = Math.max(5, Math.min(95, Number(args.yPct ?? args.y ?? 50)));
+  const disp = await getOcuDisplaySize();
+  const pt = resolveMacScreenCoords(
+    {
+      xPx: args.xPx,
+      yPx: args.yPx,
+      xPct: args.xPct ?? args.x ?? 50,
+      yPct: args.yPct ?? args.y ?? 50,
+    },
+    disp,
+  ) || { px: Math.round(disp.width / 2), py: Math.round(disp.height / 2), xPct: 50, yPct: 50 };
   const dir = String(args.direction || 'down').toLowerCase();
   const amount = Math.min(1200, Math.max(80, Number(args.amount) || 420));
   const dy = dir === 'up' ? amount : -amount;
@@ -1382,12 +1650,9 @@ async function handleMacScroll(args) {
   const ocuBin = resolveOcuBin();
   if (ocuBin && process.platform === 'darwin') {
     try {
-      const disp = await getOcuDisplaySize();
-      const px = Math.round((xPct / 100) * disp.width);
-      const py = Math.round((yPct / 100) * disp.height);
       const scrollDir = dir === 'up' || dir === 'left' || dir === 'right' ? dir : 'down';
       const ticks = Math.max(2, Math.min(12, Math.round(amount / 80)));
-      await runOcuInput(['scroll', scrollDir, '--amount', String(ticks), '--x', String(px), '--y', String(py)], 3000);
+      await runOcuInput(['scroll', scrollDir, '--amount', String(ticks), '--x', String(pt.px), '--y', String(pt.py)], 3000);
       return { ok: true, provider: 'open-computer-use', summary: `已向${dir === 'up' ? '上' : '下'}滚动屏幕` };
     } catch {}
   }
@@ -1395,7 +1660,7 @@ async function handleMacScroll(args) {
   const ok = await ensureMacControlHelper();
   if (!ok) return { ok: false, error: '本机原生滚动引擎初始化失败' };
   try {
-    await execFileAsync(MAC_CONTROL_BIN, ['scroll', String(xPct), String(yPct), String(dy)], { timeout: 3000 });
+    await execFileAsync(MAC_CONTROL_BIN, ['scroll', String(pt.xPct), String(pt.yPct), String(dy)], { timeout: 3000 });
     return { ok: true, summary: `已向${dir === 'up' ? '上' : '下'}滚动屏幕` };
   } catch (err) {
     return { ok: false, error: `滚动失败：${String(err?.message || err).slice(0, 120)}` };
