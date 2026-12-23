@@ -155,6 +155,10 @@ const ALLOWED_ORIGINS = new Set([
 
 const MAC_APP_ALIASES = {
   // Apple built-in apps (Chinese & English)
+  屏幕共享: 'Screen Sharing',
+  共享屏幕: 'Screen Sharing',
+  'screen sharing': 'Screen Sharing',
+  screensharing: 'Screen Sharing',
   照片: 'Photos',
   相册: 'Photos',
   图库: 'Photos',
@@ -1965,7 +1969,29 @@ async function handleMacClick(args) {
   if (!pt) return { ok: false, error: '无效的屏幕坐标' };
   const mode = args.rightClick ? 'right' : args.doubleClick ? 'double' : 'left';
 
-  // Prefer Open Computer Use (`ocu input`) for visible real-cursor movement & click (ChatGPT-style!)
+  // Prefer the compiled macOS CoreGraphics path: CGWarpMouseCursorPosition moves
+  // the actual system pointer, then CGEvent posts the click at that position.
+  const nativeReady = await ensureMacControlHelper();
+  if (nativeReady) {
+    try {
+      await execFileAsync(MAC_CONTROL_BIN, ['click', mode, String(pt.xPct), String(pt.yPct)], { timeout: 3000 });
+      await new Promise((r) => setTimeout(r, 120));
+      return {
+        ok: true,
+        provider: 'macos-cgevent',
+        pointerMode: 'system',
+        xPct: pt.xPct,
+        yPct: pt.yPct,
+        px: pt.px,
+        py: pt.py,
+        coordMode: pt.modeUsed,
+        mode,
+        summary: `已移动 macOS 系统鼠标至 (${pt.px}, ${pt.py}) 并完成点击`,
+      };
+    } catch {}
+  }
+
+  // OCU remains a compatible fallback when the native Swift helper cannot compile.
   const ocuBin = resolveOcuBin();
   if (ocuBin && process.platform === 'darwin') {
     try {
@@ -1978,37 +2004,19 @@ async function handleMacClick(args) {
       return {
         ok: true,
         provider: 'open-computer-use',
+        pointerMode: 'ocu-fallback',
         xPct: pt.xPct,
         yPct: pt.yPct,
         px: pt.px,
         py: pt.py,
         coordMode: pt.modeUsed,
         mode,
-        summary: `已移动鼠标至 (${pt.px}, ${pt.py}) [${pt.xPct}%, ${pt.yPct}%] 并点击`,
+        summary: `OCU 已完成点击 (${pt.px}, ${pt.py})`,
       };
     } catch {}
   }
 
-  const ok = await ensureMacControlHelper();
-  if (!ok) return { ok: false, error: '本机原生操控引擎初始化失败' };
-  try {
-    await execFileAsync(MAC_CONTROL_BIN, ['click', mode, String(pt.xPct), String(pt.yPct)], { timeout: 3000 });
-    await new Promise((r) => setTimeout(r, 120));
-    return {
-      ok: true,
-      xPct: pt.xPct,
-      yPct: pt.yPct,
-      px: pt.px,
-      py: pt.py,
-      mode,
-      summary: `已点击 (${pt.xPct}%, ${pt.yPct}%)`,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      error: `点击失败（请确认 macOS 辅助功能已开启）：${String(err?.message || err).slice(0, 120)}`,
-    };
-  }
+  return { ok: false, error: '原生鼠标控制不可用：请检查 macOS 辅助功能权限，或 OCU 是否已安装。' };
 }
 
 async function handleMacScroll(args) {
@@ -2026,24 +2034,26 @@ async function handleMacScroll(args) {
   const amount = Math.min(1200, Math.max(80, Number(args.amount) || 420));
   const dy = dir === 'up' ? amount : -amount;
 
+  // Use native CoreGraphics first so scroll positioning uses the real macOS pointer.
+  const nativeReady = await ensureMacControlHelper();
+  if (nativeReady) {
+    try {
+      await execFileAsync(MAC_CONTROL_BIN, ['scroll', String(pt.xPct), String(pt.yPct), String(dy)], { timeout: 3000 });
+      return { ok: true, provider: 'macos-cgevent', pointerMode: 'system', summary: `已移动系统鼠标并向${dir === 'up' ? '上' : '下'}滚动屏幕` };
+    } catch {}
+  }
+
   const ocuBin = resolveOcuBin();
   if (ocuBin && process.platform === 'darwin') {
     try {
       const scrollDir = dir === 'up' || dir === 'left' || dir === 'right' ? dir : 'down';
       const ticks = Math.max(2, Math.min(12, Math.round(amount / 80)));
       await runOcuInput(['scroll', scrollDir, '--amount', String(ticks), '--x', String(pt.px), '--y', String(pt.py)], 3000);
-      return { ok: true, provider: 'open-computer-use', summary: `已向${dir === 'up' ? '上' : '下'}滚动屏幕` };
+      return { ok: true, provider: 'open-computer-use', pointerMode: 'ocu-fallback', summary: `OCU 已向${dir === 'up' ? '上' : '下'}滚动屏幕` };
     } catch {}
   }
 
-  const ok = await ensureMacControlHelper();
-  if (!ok) return { ok: false, error: '本机原生滚动引擎初始化失败' };
-  try {
-    await execFileAsync(MAC_CONTROL_BIN, ['scroll', String(pt.xPct), String(pt.yPct), String(dy)], { timeout: 3000 });
-    return { ok: true, summary: `已向${dir === 'up' ? '上' : '下'}滚动屏幕` };
-  } catch (err) {
-    return { ok: false, error: `滚动失败：${String(err?.message || err).slice(0, 120)}` };
-  }
+  return { ok: false, error: '原生滚动控制不可用：请检查 macOS 辅助功能权限。' };
 }
 
 async function handleMacType(args) {
