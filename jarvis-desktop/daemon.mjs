@@ -2487,7 +2487,6 @@ async function handleComputerUse(args = {}) {
       accessibilityText: textParts.join('\n').slice(0, 18_000),
       screenshotBase64: imagePart?.data || null,
       screenshotMimeType: imagePart?.mimeType || 'image/png',
-      rawResult: isError ? undefined : payload,
       error: isError ? textParts.join('\n').slice(0, 1200) : undefined,
     };
   } catch (err) {
