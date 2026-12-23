@@ -1185,11 +1185,12 @@ export function attachAiLiveWs(
               pageContextText: pageCtxText,
               entrypoint: 'super_brain',
               sendToClient: (payload) => safeSend(clientWs, payload),
-              onVisionFrame: (b64) => {
+              onVisionFrame: (b64, mimeType = 'image/jpeg') => {
                 const sess = liveSessionObj || geminiSession;
                 if (!sess) return;
+                const safeMimeType = ['image/jpeg', 'image/png', 'image/webp'].includes(mimeType) ? mimeType : 'image/jpeg';
                 try {
-                  sess.sendRealtimeInput({ media: { data: b64, mimeType: 'image/jpeg' } });
+                  sess.sendRealtimeInput({ media: { data: b64, mimeType: safeMimeType } });
                 } catch {}
               },
               onBackgroundTaskComplete: (finished) => {
@@ -1498,9 +1499,10 @@ export function attachAiLiveWs(
                       entrypoint: 'voice_ws',
                       confirmed: isVoiceConfirmed,
                       sendToClient: (payload) => safeSend(clientWs, payload),
-                      onVisionFrame: (b64) => {
+                      onVisionFrame: (b64, mimeType = 'image/jpeg') => {
+                        const safeMimeType = ['image/jpeg', 'image/png', 'image/webp'].includes(mimeType) ? mimeType : 'image/jpeg';
                         try {
-                          liveSessionRef.sendRealtimeInput({ media: { data: b64, mimeType: 'image/jpeg' } });
+                          liveSessionRef.sendRealtimeInput({ media: { data: b64, mimeType: safeMimeType } });
                         } catch {}
                       },
                       onBackgroundTaskComplete: (finished) => {
