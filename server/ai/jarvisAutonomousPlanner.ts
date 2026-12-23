@@ -90,7 +90,7 @@ export interface AutonomousStepPlan {
   hasSensitivePasswordField?: boolean;
 }
 
-const AUTONOMOUS_SYSTEM_PROMPT = `You are J.A.R.V.I.S. (贾维斯) v5.1.0 — a top-tier, ultra-fast multimodal macOS & Chrome Computer-Use Agent (Operator-class).
+const AUTONOMOUS_SYSTEM_PROMPT = `You are J.A.R.V.I.S. (贾维斯) v5.2.0 — a top-tier, ultra-fast multimodal macOS & Chrome Computer-Use Agent (Operator-class).
 You SEE:
   1. Live Mac screen JPEG screenshot
   2. Active macOS app & window title + active Google Chrome tab

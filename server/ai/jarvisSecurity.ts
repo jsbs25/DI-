@@ -408,6 +408,17 @@ export function classifyJarvisActionRisk(
     return 'critical';
   }
 
+  // A constrained YouTube UI workflow uses only fixed, verified player controls and
+  // never exposes free-form clicks, typing, shell, messages, account actions or ad links.
+  if (act === 'youtube_workflow') {
+    const steps = Array.isArray(args.steps) ? args.steps as Array<Record<string, unknown>> : [];
+    const allowedKinds = new Set(['open_result', 'fullscreen', 'skip_ad', 'max_quality']);
+    if (steps.length > 0 && steps.length <= 4 && steps.every((step) => allowedKinds.has(String(step.kind || '')))) {
+      return 'safe_ui';
+    }
+    return 'critical';
+  }
+
   // High-risk external side effects
   if (act === 'send_wechat_message') {
     // Opening a chat window without sending is reversible; actually sending requires high_risk classification

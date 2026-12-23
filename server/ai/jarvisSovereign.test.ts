@@ -39,6 +39,11 @@ import {
   recoverOrphanedJarvisTasksOnBoot,
   resetJarvisDurableSchemaForTests,
 } from './jarvisDurableStore.ts';
+import {
+  buildYoutubeFollowupGoal,
+  parseYoutubeProgressiveIntent,
+  stripNegatedYoutubeInstructions,
+} from './jarvisIncrementalVoice.ts';
 import { closeRuntimeDb } from '../agentRuntime/runtimeDb.ts';
 import { attachJarvisDesktopRelayWs, deriveUserBridgeToken, execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRelay.ts';
 
@@ -104,7 +109,7 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(script.includes('X-Jarvis-Bridge-Token: ' + 'a'.repeat(40)));
     assert.ok(script.includes('"connected"[[:space:]]*:[[:space:]]*true'));
     assert.ok(script.includes('本机后台已启动，但服务器尚未收到这台 Mac 的配对握手'));
-    assert.ok(script.includes('v5.1.0'));
+    assert.ok(script.includes('v5.2.0'));
     assert.ok(script.includes('if ! command -v osacompile'));
     assert.ok(script.includes('earthone-jarvis'));
     assert.ok(script.includes('lsregister -f "$HELPER_APP"'));
@@ -122,7 +127,7 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(script.includes('DAEMON_TMP="$DAEMON_TMP_DIR/daemon.mjs"'));
     assert.ok(script.includes('rmdir "$DAEMON_TMP_DIR" 2>/dev/null || true'));
     assert.ok(script.includes('"$NODE_BIN" --check "$DAEMON_TMP"'));
-    assert.ok(script.includes("version: '5.1.0'"));
+    assert.ok(script.includes("version: '5.2.0'"));
     assert.ok(script.includes('mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"'));
     const validationAt = script.indexOf('"$NODE_BIN" --check "$DAEMON_TMP"');
     const installAt = script.indexOf('mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"');
@@ -145,6 +150,18 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(uiSource.includes('更新 Mac 引擎'));
   });
 
+  it('does not launch the broad brain from a short transcript pause; progressive intent owns safe substeps', () => {
+    const uiSource = fs.readFileSync(
+      new URL('../../server/aiLiveWs.ts', import.meta.url),
+      'utf8',
+    );
+    assert.ok(uiSource.includes('maybeQueueYoutubeProgressiveActions(jarvisActiveUtterance)'));
+    assert.ok(uiSource.includes('sc?.interimInputTranscription?.text'));
+    assert.ok(uiSource.includes('combineFinalAndInterimTranscript'));
+    assert.ok(uiSource.includes('youtubeProgressiveHandledThisTurn'));
+    assert.ok(!uiSource.includes('looksCompleteSentence ? 220 : 550'));
+  });
+
   it('dispatches the Mac wake protocol during the click gesture before awaiting relay status', () => {
     const uiSource = fs.readFileSync(
       new URL('../../src/components/jarvis/MacConsolePage.tsx', import.meta.url),
@@ -160,6 +177,58 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(awaitedProbe >= 0, 'connect handler must verify relay status');
     assert.ok(wakeDispatch < awaitedProbe, 'protocol launch must happen before the first async network await');
     assert.ok(handler.includes('for (let i = 0; i < 12; i++)'), 'allow enough time for daemon startup and WSS handshake');
+  });
+});
+
+describe('Jarvis progressive full-duplex voice intent parsing', () => {
+  it('recognizes YouTube opening immediately and extracts a complete search query', () => {
+    const plan = parseYoutubeProgressiveIntent('打开 YouTube，然后搜索 4K 的那种超清视频');
+    assert.equal(plan.openYoutube, true);
+    assert.equal(plan.searchQuery, '4K 的那种超清视频');
+    assert.equal(plan.suppressFullBrain, true);
+  });
+
+  it('continues a YouTube workflow across separate spoken turns', () => {
+    const plan = parseYoutubeProgressiveIntent('搜索 4K 超清视频', true);
+    assert.equal(plan.mentionedYoutube, false);
+    assert.equal(plan.searchQuery, '4K 超清视频');
+    assert.equal(plan.suppressFullBrain, true);
+  });
+
+  it('extracts second-result, fullscreen, skip-ad and highest-quality steps in order', () => {
+    const plan = parseYoutubeProgressiveIntent('再帮我打开第二个视频，弄成全屏，跳过广告，然后把画质拉到最高', true);
+    assert.deepEqual(plan.followupSteps, [
+      { kind: 'open_result', index: 2 },
+      { kind: 'fullscreen' },
+      { kind: 'skip_ad' },
+      { kind: 'max_quality' },
+    ]);
+    const goal = buildYoutubeFollowupGoal(plan.followupSteps);
+    assert.match(goal, /第 2 个非广告视频结果/);
+    assert.match(goal, /只点击 YouTube 播放器官方/);
+    assert.match(goal, /实际提供的最高分辨率/);
+  });
+
+  it('does not dispatch an incomplete search prefix or suppress unrelated side effects', () => {
+    const incomplete = parseYoutubeProgressiveIntent('打开 YouTube，然后搜索 4K 的');
+    assert.equal(incomplete.searchQuery, null);
+    const mixed = parseYoutubeProgressiveIntent('打开 YouTube 搜索 4K 视频，然后给老婆发微信');
+    assert.equal(mixed.suppressFullBrain, false);
+  });
+
+  it('honors negative voice instructions and does not treat them as commands', () => {
+    const doNotOpen = parseYoutubeProgressiveIntent('贾维斯，不要打开 YouTube');
+    assert.equal(doNotOpen.openYoutube, false);
+    assert.equal(doNotOpen.suppressFullBrain, true);
+
+    const doNotSearch = parseYoutubeProgressiveIntent('不要搜索 4K 超清视频', true);
+    assert.equal(doNotSearch.searchQuery, null);
+
+    const doNotSkipOrFullscreen = parseYoutubeProgressiveIntent('不要跳过广告，也不要全屏', true);
+    assert.deepEqual(doNotSkipOrFullscreen.followupSteps, []);
+
+    const mixed = stripNegatedYoutubeInstructions('不要打开 YouTube，然后给老婆发一条微信');
+    assert.equal(mixed, '然后给老婆发一条微信');
   });
 });
 
@@ -337,6 +406,38 @@ describe('Jarvis Firewall: Prompt Injection & Taint Tracking', () => {
     } finally {
       delete process.env.ONE_AGENT_EMERGENCY_STOP;
     }
+  });
+
+  it('allows only the fixed YouTube player workflow through the safe UI tier', () => {
+    const allowed = authorizeJarvisAction({
+      entrypoint: 'voice_ws',
+      userId: 'u_test',
+      toolName: 'desktop_control',
+      action: 'youtube_workflow',
+      args: {
+        steps: [
+          { kind: 'open_result', index: 2 },
+          { kind: 'fullscreen' },
+          { kind: 'skip_ad' },
+          { kind: 'max_quality' },
+        ],
+      },
+      confirmed: false,
+    });
+    assert.equal(allowed.allowed, true);
+    assert.equal(allowed.requiresConfirm, false);
+    assert.equal(allowed.riskTier, 'safe_ui');
+
+    const arbitrary = authorizeJarvisAction({
+      entrypoint: 'voice_ws',
+      userId: 'u_test',
+      toolName: 'desktop_control',
+      action: 'youtube_workflow',
+      args: { steps: [{ kind: 'mac_shell', command: 'echo unsafe' }] },
+      confirmed: false,
+    });
+    assert.equal(arbitrary.allowed, false);
+    assert.equal(arbitrary.requiresConfirm, true);
   });
 
   it('allows read-only OCU diagnostics but confirmation-gates native writes', () => {
