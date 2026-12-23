@@ -5,6 +5,7 @@ import type { VoiceToolContext } from '../server/ai/toolExecutor.ts';
 import type { SovereignPlanStep } from '../server/sovereignCore/cognitivePlanner.ts';
 import {
   createNoOverwriteWorkspaceFileHandler,
+  createOwnerRepositoryReadHandler,
   runSovereignAgentSubtask,
 } from '../server/sovereignCore/agentExecutionBridge.ts';
 import type { SovereignPrincipal } from '../server/sovereignCore/types.ts';
@@ -194,6 +195,27 @@ async function main(): Promise<void> {
       assert.ok(!agentInput.allowedTools?.includes('device_action'));
       assert.equal(result.evidenceType, 'tool_output');
       assert.ok(result.artifacts.some((artifact) => artifact.includes('/api/ai/files/')));
+    });
+
+    await check('Delegated GitHub reads cannot access unrelated private repositories', async () => {
+      let executionCount = 0;
+      const handler = createOwnerRepositoryReadHandler(
+        async (args) => {
+          executionCount += 1;
+          return { ok: true, repo: args.repo };
+        },
+        'jsbs25/DI-',
+      );
+      const ctx = {
+        authUserId: principal.userId,
+        urlProfileKey: '',
+      } as unknown as VoiceToolContext;
+      const blocked = await handler({ repo: 'another-owner/private-repo', action: 'file', path: 'secrets.md' }, ctx);
+      assert.equal(blocked.ok, false);
+      assert.equal(executionCount, 0);
+      const allowed = await handler({ repo: 'jsbs25/DI-', action: 'repo' }, ctx);
+      assert.equal(allowed.ok, true);
+      assert.equal(executionCount, 1);
     });
 
     await check('Private workspace file handler rejects overwrite attempts', async () => {
