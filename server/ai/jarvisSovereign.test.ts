@@ -113,7 +113,7 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
       bridgeToken: 'b'.repeat(40),
     });
     assert.ok(script.includes('mktemp "$INSTALL_DIR/daemon.mjs.download.XXXXXX"'));
-    assert.ok(script.includes('node --check "$DAEMON_TMP"'));
+    assert.ok(script.includes('"$NODE_BIN" --check "$DAEMON_TMP"'));
     assert.ok(script.includes("version: '5.1.0'"));
     assert.ok(script.includes('mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"'));
     const tokenWrite = 'printf \'%s\' "' + 'b'.repeat(40) + '"';
