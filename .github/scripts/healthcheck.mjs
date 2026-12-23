@@ -8,10 +8,12 @@ const MAX_ATTEMPTS = Number(process.env.HEALTHCHECK_ATTEMPTS || 24);
 const INTERVAL_MS = Number(process.env.HEALTHCHECK_INTERVAL_MS || 4000);
 
 async function checkOnce() {
-  const [homeRes, healthRes, authRes] = await Promise.all([
+  const [homeRes, healthRes, authRes, setupRes, commandRes] = await Promise.all([
     fetch(`${BASE_URL}/`, { signal: AbortSignal.timeout(10000) }),
     fetch(`${BASE_URL}/api/system/health`, { signal: AbortSignal.timeout(10000) }),
     fetch(`${BASE_URL}/api/auth/status`, { signal: AbortSignal.timeout(10000) }),
+    fetch(`${BASE_URL}/api/jarvis/console/setup.sh`, { signal: AbortSignal.timeout(10000) }),
+    fetch(`${BASE_URL}/api/jarvis/console/connect-mac.command`, { signal: AbortSignal.timeout(10000) }),
   ]);
 
   if (!homeRes.ok) {
@@ -36,6 +38,15 @@ async function checkOnce() {
   const authJson = await authRes.json();
   if (!authJson?.success) {
     throw new Error(`Unexpected /api/auth/status payload: ${JSON.stringify(authJson).slice(0, 200)}`);
+  }
+
+  // Missing code must reach the pairing handlers and return their intentional 400,
+  // not a 404 from a stale server build, wrong route mount, or proxy rewrite.
+  if (setupRes.status !== 400) {
+    throw new Error(`GET /api/jarvis/console/setup.sh expected HTTP 400 without a code, received ${setupRes.status}`);
+  }
+  if (commandRes.status !== 400) {
+    throw new Error(`GET /api/jarvis/console/connect-mac.command expected HTTP 400 without a code, received ${commandRes.status}`);
   }
 
   return {
