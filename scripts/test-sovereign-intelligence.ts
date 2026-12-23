@@ -315,6 +315,12 @@ await verify('AC-8 & AC-9: Skill Intelligence sandbox validation, malicious skil
   // Still blocked before human approval!
   assert.equal(kernel.skills.executePublishedSkill(csvSkill.skillId, { csv: 'x,y\n1,2' }).ok, false);
 
+  // Publishing and rollback are Boss-only at the service layer, not just hidden in the UI.
+  assert.throws(
+    () => kernel.skills.approveAndPublishSkill(csvSkill.skillId, regularUser),
+    /Boss authorization is required/i,
+  );
+
   // Publish after explicit approval -> executes cleanly -> rollback disables it instantly
   const pub = kernel.skills.approveAndPublishSkill(csvSkill.skillId, bossPrincipal);
   assert.equal(pub.status, 'published');
@@ -322,6 +328,11 @@ await verify('AC-8 & AC-9: Skill Intelligence sandbox validation, malicious skil
   assert.equal(run.ok, true);
   assert.deepEqual(run.output, { rows: 2, cols: 2 });
 
+  assert.throws(
+    () => kernel.skills.rollbackSkill(csvSkill.skillId, regularUser, 'Unauthorized rollback attempt'),
+    /Boss authorization is required/i,
+  );
+  assert.equal(kernel.skills.getSkillById(csvSkill.skillId)?.status, 'published');
   const rolled = kernel.skills.rollbackSkill(csvSkill.skillId, bossPrincipal, 'Verification rollback drill');
   assert.equal(rolled.status, 'rolled_back');
   assert.equal(kernel.skills.executePublishedSkill(csvSkill.skillId, { csv: 'x,y\n1,2' }).ok, false);
