@@ -1143,7 +1143,7 @@ async function handleRealBrowserSearch(args) {
       const actualQuery = parsedCurrentUrl.searchParams.get('search_query') || '';
       if (
         !/(^|\\.)youtube\\.com$/i.test(parsedCurrentUrl.hostname) ||
-        !/\\/results$/i.test(parsedCurrentUrl.pathname) ||
+        !/\/results$/i.test(parsedCurrentUrl.pathname) ||
         actualQuery.trim().toLocaleLowerCase() !== query.trim().toLocaleLowerCase()
       ) {
         return {
