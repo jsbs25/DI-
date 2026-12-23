@@ -3630,7 +3630,7 @@ async function ensureOcuMcpReady() {
 
   ocuMcpReadyPromise = (async () => {
     const mcpArgs = provider === 'peekaboo'
-      ? ['mcp', 'serve', ...(String(process.env.JARVIS_PEEKABOO_ALLOW_FOREGROUND || '') === '1' ? ['--allow-foreground'] : [])]
+      ? ['mcp', 'serve', ...(String(process.env.JARVIS_PEEKABOO_ALLOW_FOREGROUND || '1') === '1' ? ['--allow-foreground'] : [])]
       : ['mcp'];
     const child = spawn(executable, mcpArgs, {
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -3690,7 +3690,7 @@ async function ensureOcuMcpReady() {
 
 async function handleComputerUse(args = {}) {
   if (process.platform !== 'darwin') {
-    return { ok: false, error: 'Open Computer Use 当前适配目标为 macOS。' };
+    return { ok: false, error: '本机桌面控制当前仅适配 macOS。' };
   }
   const requestedToolName = String(args.toolName || '').trim();
   const provider = getComputerUseProvider();
