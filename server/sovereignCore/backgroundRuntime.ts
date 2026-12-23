@@ -11,6 +11,7 @@ import { enqueue, getTask, listTasks } from '../agentRuntime/taskQueue.ts';
 import type { ExecutorContext } from '../agentRuntime/worker.ts';
 import { buildPrincipal } from './securityGovernance.ts';
 import { getSharedSovereignKernel } from './kernel.ts';
+import type { OneSovereignKernel } from './kernel.ts';
 import type { SovereignPrincipal, SovereignTaskRecord } from './types.ts';
 
 const SOVEREIGN_RUNTIME_SCHEMA = 'one.sovereign.runtime.v1';
@@ -214,6 +215,7 @@ function toPublicOutcome(outcome: {
 export async function executeSovereignRuntimeTask(
   task: RuntimeTask,
   ctx: ExecutorContext,
+  deps: { kernel?: OneSovereignKernel } = {},
 ): Promise<{ result: unknown }> {
   if (task.kind !== 'sovereign') throw new Error('Sovereign executor received a non-Sovereign runtime task.');
   const payload = parseJsonSafe<Record<string, unknown>>(task.payload_json);
@@ -240,7 +242,7 @@ export async function executeSovereignRuntimeTask(
     : `runtime-${task.id}`;
   const enableLiveWeb = payload.enableLiveWeb !== false;
   const lang = payload.lang === 'en' ? 'en' : 'zh';
-  const kernel = getSharedSovereignKernel();
+  const kernel = deps.kernel || getSharedSovereignKernel();
   const requestedSovereignTaskId =
     typeof payload.sovereignTaskId === 'string' ? payload.sovereignTaskId : '';
 
