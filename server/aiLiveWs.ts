@@ -1173,6 +1173,7 @@ export function attachAiLiveWs(
           let youtubeSearchPendingQuery = '';
           let youtubeWorkflowPendingSteps: YoutubeProgressiveStep[] = [];
           let youtubeProgressiveHandledThisTurn = false;
+          let youtubeReceiptDirectiveSentThisTurn = false;
           let youtubeProgressiveQueue: Promise<void> = Promise.resolve();
           const youtubeStepStates = new Map<string, 'queued' | 'done'>();
           const youtubeKeyForStep = (step: YoutubeProgressiveStep) =>
@@ -1331,9 +1332,25 @@ export function attachAiLiveWs(
             }
 
             if (!plan.suppressFullBrain) return;
-            youtubeProgressiveHandledThisTurn = true;
+            if (!youtubeProgressiveHandledThisTurn) {
+              youtubeProgressiveHandledThisTurn = true;
+            }
             jarvisTurnBrainTriggered = true;
             clearJarvisBrainTimer();
+            if (!youtubeReceiptDirectiveSentThisTurn) {
+              youtubeReceiptDirectiveSentThisTurn = true;
+              try {
+                geminiSession?.sendClientContent({
+                  turns: [{
+                    role: 'user',
+                    parts: [{
+                      text: '[YouTube progressive voice mode: the user is still speaking. Execute only the explicitly parsed YouTube substeps. Do not call duplicate desktop tools. Acknowledge progress naturally, but do not claim a step is complete until its actual Mac receipt arrives. If a requested action is unavailable, explain that accurately.]',
+                    }],
+                  }],
+                  turnComplete: false,
+                });
+              } catch {}
+            }
 
             if (plan.searchQuery) {
               const query = plan.searchQuery.trim();
@@ -1342,6 +1359,12 @@ export function attachAiLiveWs(
                 signature !== youtubeSearchSignature &&
                 query !== youtubeSearchPendingQuery
               ) {
+                if (youtubeSearchSignature && signature !== youtubeSearchSignature) {
+                  youtubeStepStates.clear();
+                  youtubeWorkflowPendingSteps = [];
+                  if (youtubeWorkflowTimer) clearTimeout(youtubeWorkflowTimer);
+                  youtubeWorkflowTimer = null;
+                }
                 youtubeSearchPendingQuery = query;
                 if (youtubeSearchTimer) clearTimeout(youtubeSearchTimer);
                 // Wait briefly for the query to stabilize; a continuing speech
@@ -1717,6 +1740,22 @@ export function attachAiLiveWs(
                   const name = call.name || '';
                   const args = (call.args || {}) as Record<string, unknown>;
 
+                  // This transcript has already been split into explicit, safe
+                  // YouTube substeps. Return a receipt to Gemini Live instead of
+                  // letting its broad planner repeat the same desktop operations.
+                  if (isJarvisMode && youtubeProgressiveHandledThisTurn && name) {
+                    immediateResponses.push({
+                      id: call.id,
+                      name,
+                      response: {
+                        ok: true,
+                        progressiveExecution: true,
+                        summary: 'The explicitly parsed YouTube substeps are being executed by the progressive controller; do not dispatch a duplicate action.',
+                      },
+                    });
+                    continue;
+                  }
+
                   if (isJarvisMode && name) {
                     jarvisTurnToolCalled = true;
                     clearJarvisBrainTimer();
@@ -1915,6 +1954,7 @@ export function attachAiLiveWs(
                   jarvisActiveUtterance = '';
                   jarvisPreExecutedKey = '';
                   youtubeProgressiveHandledThisTurn = false;
+                  youtubeReceiptDirectiveSentThisTurn = false;
                 }
                 safeSend(clientWs, { type: 'turn_complete' });
                 // 主动续说：说完后用户没开口时，有限次自然接着说/找话聊（伙伴模式专属；
