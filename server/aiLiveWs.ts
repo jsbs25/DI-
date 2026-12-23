@@ -1189,7 +1189,7 @@ export function attachAiLiveWs(
             const text = String(partialUtterance || '').trim();
             if (text.length < 4) return;
             // A negative/stop phrase is never an open command.
-            if (/(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\\s*(?:再)?(?:打开|启动|切到|切回|去|进)\\s*(?:youtube|油管)/i.test(text)) return;
+            if (/(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:打开|启动|切到|切回|去|进)\s*(?:youtube|油管)/i.test(text)) return;
             const m = text.match(SPECULATIVE_OPEN_RE);
             if (!m || !m[1]) return;
             const targetApp = m[1].trim();
