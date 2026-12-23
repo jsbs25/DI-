@@ -51,6 +51,9 @@ jobs:
       - name: Sovereign Kernel durable evidence and recovery regression
         run: npx tsx scripts/test-sovereign-intelligence.ts
 
+      - name: Sovereign AgentExecutor bridge security and evidence regression
+        run: npx tsx scripts/test-sovereign-agent-execution-bridge.ts
+
       - name: Jarvis Mac daemon runtime syntax
         run: node --check jarvis-desktop/daemon.mjs
 

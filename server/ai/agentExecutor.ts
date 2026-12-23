@@ -814,6 +814,26 @@ async function runAgentTaskInner(
       parallelBatchId: opts?.parallelBatchId,
     });
 
+    // 工具子集硬过滤（编排器角色）：名单外工具一律不执行（模型即使点名也不跑）
+    if (Array.isArray(input.allowedTools) && !input.allowedTools.includes(call.name)) {
+      steps.push({
+        step: stepNo,
+        tool: call.name,
+        argsSummary,
+        ok: false,
+        resultSummary: `工具 ${call.name} 不在本任务允许的工具范围内，已拦截未执行。`,
+        errorCode: 'tool_not_allowed',
+      });
+      trace.finishToolEvent(traceEv, {
+        ok: false,
+        errorCode: 'tool_not_allowed',
+        errorMessage: 'tool_not_allowed',
+      });
+      emit({ type: 'agent_step', step: stepNo, tool: call.name, status: 'failed', label: `${toolLabel(call.name)}不在允许范围内` });
+      persistSession('running');
+      return { kind: 'blocked', ok: false };
+    }
+
     // 里程碑③ 幂等：副作用步已执行过 → 跳过并复用上次结果（不重复扣配额、不重复发）
     if (isSideEffect && idemKeys.has(idemKey)) {
       const cached = stepCache.get(idemKey);
@@ -850,6 +870,8 @@ async function runAgentTaskInner(
       persistSession('running');
       return { kind: 'reused', ok: reusedOk };
     }
+
+
 
     // 权限防线：需确认的对外动作绝不自动执行，停住生成确认请求
     // 里程碑⑤：requiresConfirmFor 按参数判定（如 workspace_files 只有 delete 走确认门）
@@ -891,25 +913,7 @@ async function runAgentTaskInner(
       return { kind: 'confirm_required', confirmToken, summary };
     }
 
-    // 工具子集硬过滤（编排器角色）：名单外工具一律不执行（模型即使点名也不跑）
-    if (Array.isArray(input.allowedTools) && !input.allowedTools.includes(call.name)) {
-      steps.push({
-        step: stepNo,
-        tool: call.name,
-        argsSummary,
-        ok: false,
-        resultSummary: `工具 ${call.name} 不在本任务允许的工具范围内，已拦截未执行。`,
-        errorCode: 'tool_not_allowed',
-      });
-      trace.finishToolEvent(traceEv, {
-        ok: false,
-        errorCode: 'tool_not_allowed',
-        errorMessage: 'tool_not_allowed',
-      });
-      emit({ type: 'agent_step', step: stepNo, tool: call.name, status: 'failed', label: `${toolLabel(call.name)}不在允许范围内` });
-      persistSession('running');
-      return { kind: 'blocked', ok: false };
-    }
+
 
     // 夫妻专属边界：非 001/002 账号不执行夫妻工具
     if (def.coupleOnly && !isFixedMember(input.memberNumber)) {

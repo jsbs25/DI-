@@ -181,6 +181,8 @@ export interface VoiceToolContext {
   sendToClient?: (payload: Record<string, unknown>) => void;
   /** 任务级取消信号（文字执行器注入；语音链路不传，行为不变） */
   signal?: AbortSignal;
+  /** Internal Sovereign bridge flag: create_file must use exclusive wx semantics and never overwrite. */
+  exclusiveFileCreate?: boolean;
 }
 
 type NormalizedVoiceToolContext = Omit<VoiceToolContext, 'urlProfileKey' | 'sendToClient'> & {
@@ -559,7 +561,11 @@ const handlers: Record<string, VoiceToolHandler> = {
       }
       const contentStr = String(args.content || '').slice(0, 1024 * 1024);
       fsMod.mkdirSync(dir, { recursive: true });
-      fsMod.writeFileSync(target.resolvedPath, contentStr, 'utf8');
+      fsMod.writeFileSync(
+        target.resolvedPath,
+        contentStr,
+        ctx.exclusiveFileCreate ? { encoding: 'utf8', flag: 'wx' } : 'utf8',
+      );
       const qs = !ctx.authUserId && ctx.urlProfileKey ? `?profileKey=${encodeURIComponent(ctx.urlProfileKey)}` : '';
       const downloadUrl = `/api/ai/files/${encodeURIComponent(target.safeName)}${qs}`;
       ctx.sendToClient({

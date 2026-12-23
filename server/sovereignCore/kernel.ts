@@ -33,6 +33,7 @@ import { WorldModelEngine } from './worldModel.ts';
 import { AutonomousResearchEngine } from './researchEngine.ts';
 import { ComputerIntelligenceEngine } from './computerIntelligence.ts';
 import { fetchAndExtract } from '../webFetcher.ts';
+import { runSovereignAgentSubtask } from './agentExecutionBridge.ts';
 import { OneEvolutionLab, SelfEvaluationEngine } from './evaluationAndEvolution.ts';
 import {
   SOVEREIGN_CORE_VERSION,
@@ -41,7 +42,7 @@ import {
   type SovereignTaskRecord,
 } from './types.ts';
 
-type SovereignEvidenceType = 'tool_output' | 'source_citation' | 'deterministic_check' | 'security_veto';
+type SovereignEvidenceType = 'agent_output' | 'tool_output' | 'source_citation' | 'deterministic_check' | 'security_veto';
 
 interface SovereignStepEvidence {
   summary: string;
@@ -64,6 +65,9 @@ export interface RunGoalOptions {
   injectTransientFailureOnStep?: string;
   /** Optional live web search toggle (default false in offline/deterministic runs unless explicitly enabled) */
   enableLiveWeb?: boolean;
+  /** Internal route mode: delegate research/analysis/architecture/development sub-goals to the real governed AgentExecutor. */
+  agentExecutionMode?: 'agent' | 'deterministic';
+  lang?: 'zh' | 'en';
 }
 
 export interface RunGoalOutcome {
@@ -229,6 +233,8 @@ export class OneSovereignKernel {
       pauseAfterSteps: opts.pauseAfterSteps,
       injectTransientFailureOnStep: opts.injectTransientFailureOnStep,
       enableLiveWeb: opts.enableLiveWeb,
+      agentExecutionMode: opts.agentExecutionMode,
+      lang: opts.lang,
     });
   }
 
@@ -240,6 +246,8 @@ export class OneSovereignKernel {
     principal: SovereignPrincipal;
     newSessionId: string;
     enableLiveWeb?: boolean;
+    agentExecutionMode?: 'agent' | 'deterministic';
+    lang?: 'zh' | 'en';
   }): Promise<RunGoalOutcome> {
     const task = this.eventBus.getTaskForOwner(input.taskId, input.principal.userId);
     if (!task) throw new Error('Task not found or cross-tenant access denied.');
@@ -278,6 +286,8 @@ export class OneSovereignKernel {
       principal: input.principal,
       sessionId: input.newSessionId,
       enableLiveWeb: input.enableLiveWeb,
+      agentExecutionMode: input.agentExecutionMode,
+      lang: input.lang,
     });
   }
 
@@ -288,6 +298,8 @@ export class OneSovereignKernel {
     pauseAfterSteps?: number;
     injectTransientFailureOnStep?: string;
     enableLiveWeb?: boolean;
+    agentExecutionMode?: 'agent' | 'deterministic';
+    lang?: 'zh' | 'en';
   }): Promise<RunGoalOutcome> {
     const startedAt = Date.now();
     let task = this.eventBus.getTask(input.taskId)!;
@@ -380,6 +392,8 @@ export class OneSovereignKernel {
               plan,
               goal: task.goal,
               enableLiveWeb: input.enableLiveWeb,
+              agentExecutionMode: input.agentExecutionMode,
+              lang: input.lang,
             });
             if (!evidence.summary.trim() || !evidence.verified || evidence.artifacts.length === 0) {
               throw new Error(`Step did not produce independently checkable evidence: ${step.stepId}`);
@@ -571,7 +585,40 @@ export class OneSovereignKernel {
     plan: SovereignExecutionPlan;
     goal: string;
     enableLiveWeb?: boolean;
+    agentExecutionMode?: 'agent' | 'deterministic';
+    lang?: 'zh' | 'en';
   }): Promise<SovereignStepEvidence> {
+    if (
+      input.agentExecutionMode === 'agent' &&
+      ['ResearchAgent', 'AnalystAgent', 'ArchitectAgent', 'DeveloperAgent'].includes(input.step.assignedArchetype)
+    ) {
+      return runSovereignAgentSubtask({
+        taskId: input.taskId,
+        sessionId: input.sessionId,
+        principal: input.principal,
+        step: input.step,
+        goal: input.goal,
+        enableLiveWeb: input.enableLiveWeb,
+        lang: input.lang,
+        onEvent: (event) => {
+          this.eventBus.emit({
+            taskId: input.taskId,
+            sessionId: input.sessionId,
+            ownerId: input.principal.userId,
+            type: event.status === 'started' ? 'ToolRequested' : 'ToolExecuted',
+            module: 'agentSociety',
+            payload: {
+              stepId: input.step.stepId,
+              agentStep: event.step,
+              tool: event.tool || '',
+              status: event.status,
+              label: event.label || '',
+            },
+          });
+        },
+      });
+    }
+
     if (input.step.assignedArchetype === 'ResearchAgent' || input.step.assignedArchetype === 'AnalystAgent') {
       const res = await this.research.runResearchCycle({
         taskId: input.taskId,

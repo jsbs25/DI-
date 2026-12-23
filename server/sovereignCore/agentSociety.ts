@@ -53,7 +53,7 @@ export interface EvidencePacket {
   archetype: DynamicAgentArchetype;
   claimKey: string;
   claim: string;
-  evidenceType: 'tool_output' | 'source_citation' | 'deterministic_check' | 'analysis' | 'security_veto';
+  evidenceType: 'agent_output' | 'tool_output' | 'source_citation' | 'deterministic_check' | 'analysis' | 'security_veto';
   verified: boolean;
   confidence: number;
   artifacts: string[];

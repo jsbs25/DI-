@@ -69,7 +69,9 @@ export function mountSovereignCoreRoutes(app: Express, deps: SovereignCoreRouteD
         goal,
         idempotencyKey: typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey : undefined,
         pauseAfterSteps: typeof req.body?.pauseAfterSteps === 'number' ? req.body.pauseAfterSteps : undefined,
-        enableLiveWeb: req.body?.enableLiveWeb === true,
+        enableLiveWeb: req.body?.enableLiveWeb !== false,
+        agentExecutionMode: 'agent',
+        lang: req.body?.lang === 'en' ? 'en' : 'zh',
       });
       res.json({ ok: true, outcome });
     } catch (err: any) {
@@ -102,7 +104,9 @@ export function mountSovereignCoreRoutes(app: Express, deps: SovereignCoreRouteD
         taskId: String(req.params.taskId),
         principal,
         newSessionId: String(req.body?.sessionId || `resume_${Date.now().toString(36)}`),
-        enableLiveWeb: req.body?.enableLiveWeb === true,
+        enableLiveWeb: req.body?.enableLiveWeb !== false,
+        agentExecutionMode: 'agent',
+        lang: req.body?.lang === 'en' ? 'en' : 'zh',
       });
       res.json({ ok: true, outcome });
     } catch (err: any) {
@@ -219,7 +223,7 @@ export function mountSovereignCoreRoutes(app: Express, deps: SovereignCoreRouteD
       const report = await kernel.research.runResearchCycle({
         ownerId: principal.userId,
         question: String(req.body?.question || ''),
-        enableLiveWeb: req.body?.enableLiveWeb === true,
+        enableLiveWeb: req.body?.enableLiveWeb !== false,
         experiments: Array.isArray(req.body?.experiments) ? req.body.experiments : undefined,
       });
       res.json({ ok: true, report });
