@@ -200,16 +200,39 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
   }, []);
 
   /**
-   * 1-Click Smart Auto-Connect:
-   *  1. Immediately probes if the paired Mac daemon is already online -> instant green connect!
-   *  2. If offline, triggers `earthone-jarvis://connect` local protocol handler to wake LaunchAgent
-   *     silently and fast-polls every 450ms (~1s reconnect, zero Terminal steps!).
-   *  3. Only opens the one-time setup drawer if this Mac has never been installed before.
+   * One-click Mac reconnect.
+   * Dispatch the custom URL scheme synchronously in the original click gesture
+   * (before any awaited network request), so Safari does not lose user activation.
+   * Then verify the authenticated relay; only fall back to pairing if it stays offline.
    */
   const handleSmartConnect = useCallback(async () => {
     if (autoConnecting) return;
     setAutoConnecting(true);
     setAutoConnectNotice('');
+
+    // Safari can reject custom-protocol launches after an await. Keep this dispatch
+    // inside the real click gesture, and use an anchor rather than a hidden iframe.
+    try {
+      const token = getStoredBridgeToken();
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const uri = `earthone-jarvis://connect?token=${encodeURIComponent(token || '')}&origin=${encodeURIComponent(origin)}`;
+      const wakeLink = document.createElement('a');
+      wakeLink.href = uri;
+      wakeLink.rel = 'noreferrer';
+      wakeLink.tabIndex = -1;
+      wakeLink.setAttribute('aria-hidden', 'true');
+      wakeLink.style.position = 'fixed';
+      wakeLink.style.left = '-10000px';
+      wakeLink.style.width = '1px';
+      wakeLink.style.height = '1px';
+      document.body.appendChild(wakeLink);
+      wakeLink.click();
+      window.setTimeout(() => wakeLink.remove(), 1200);
+      setAutoConnectNotice(isEn ? 'Wake request sent · verifying the secure Mac relay…' : '已发送 Mac 唤醒请求，正在确认加密中继…');
+    } catch {
+      setAutoConnectNotice(isEn ? 'Checking the Mac relay…' : '正在检查 Mac 加密中继…');
+    }
+
     try {
       const firstCheck = await probeJarvisDesktop();
       setStatus(firstCheck);
@@ -219,7 +242,7 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
           firstCheck.ocuReady
             ? isEn
               ? 'Mac connected · Open Computer Use cursor ready.'
-              : '已秒连本机 Mac · Open Computer Use 鼠标控制就绪'
+              : '已连接本机 Mac · Open Computer Use 鼠标控制就绪'
             : isEn
               ? 'Mac connected automatically.'
               : '已自动连接本机 Mac',
@@ -227,22 +250,9 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
         return;
       }
 
-      // Attempt zero-Terminal auto-wake via custom macOS URL scheme (`earthone-jarvis://connect`)
-      const token = getStoredBridgeToken();
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const uri = `earthone-jarvis://connect?token=${encodeURIComponent(token || '')}&origin=${encodeURIComponent(origin)}`;
-      try {
-        const iframe = document.createElement('iframe');
-        iframe.style.display = 'none';
-        iframe.src = uri;
-        document.body.appendChild(iframe);
-        window.setTimeout(() => {
-          try { document.body.removeChild(iframe); } catch {}
-        }, 1200);
-      } catch {}
-
-      for (let i = 0; i < 7; i++) {
-        await new Promise((r) => window.setTimeout(r, 450));
+      // The daemon may need a few seconds to launch and complete its outbound WSS handshake.
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => window.setTimeout(r, 500));
         const st = await probeJarvisDesktop();
         setStatus(st);
         if (st.connected) {
@@ -260,7 +270,7 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
         }
       }
 
-      // Never installed on this Mac -> fall back to one-time pairing drawer
+      setAutoConnectNotice(isEn ? 'Mac relay did not respond · opening secure pairing…' : 'Mac 中继仍未响应，正在打开安全配对…');
       await handleOpenPairFlow();
     } finally {
       setAutoConnecting(false);
