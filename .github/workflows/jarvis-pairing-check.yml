@@ -8,7 +8,9 @@ on:
       - "server/ai/agentExecutor.ts"
       - "server/ai/toolExecutor.ts"
       - "server/sovereignCore/**"
+      - "server/agentRuntime/**"
       - "scripts/test-sovereign-agent-execution-bridge.ts"
+      - "scripts/test-sovereign-background-runtime.ts"
       - "server/aiLiveWs.ts"
       - "server.ts"
       - "src/services/jarvis/**"
@@ -67,6 +69,9 @@ jobs:
 
       - name: Sovereign AgentExecutor bridge security and evidence regression
         run: npx tsx scripts/test-sovereign-agent-execution-bridge.ts
+
+      - name: Sovereign persistent background runtime regression
+        run: npx tsx scripts/test-sovereign-background-runtime.ts
 
       - name: TypeScript check
         run: npm run lint
