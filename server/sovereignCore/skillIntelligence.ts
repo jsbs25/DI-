@@ -27,6 +27,14 @@ export interface SkillTestCase {
   input: Record<string, unknown>;
   expectedContains?: string;
   expectedKey?: string;
+  /** Optional deterministic scope assertion: every output array item must reference an input allowlist value. */
+  allowedArrayItems?: {
+    outputKey: string;
+    itemKey?: string;
+    inputKey: string;
+    minItems?: number;
+    maxItems?: number;
+  };
 }
 
 export interface SkillValidationReport {
@@ -247,7 +255,27 @@ export class SkillIntelligenceEngine {
           const serialized = JSON.stringify(out);
           const containsOk = !tc.expectedContains || serialized.includes(tc.expectedContains);
           const keyOk = !tc.expectedKey || (out && typeof out === 'object' && tc.expectedKey in (out as Record<string, unknown>));
-          if (containsOk && keyOk) passedTests += 1;
+          let scopeOk = true;
+          if (tc.allowedArrayItems) {
+            const spec = tc.allowedArrayItems;
+            const outputObject = out && typeof out === 'object' ? out as Record<string, unknown> : {};
+            const outputItems = outputObject[spec.outputKey];
+            const allowedValues = tc.input[spec.inputKey];
+            scopeOk =
+              Array.isArray(outputItems) &&
+              outputItems.length >= (spec.minItems ?? 1) &&
+              outputItems.length <= (spec.maxItems ?? 12) &&
+              Array.isArray(allowedValues) &&
+              outputItems.every((item) => {
+                const candidate = spec.itemKey
+                  ? item && typeof item === 'object'
+                    ? (item as Record<string, unknown>)[spec.itemKey]
+                    : undefined
+                  : item;
+                return typeof candidate === 'string' && allowedValues.includes(candidate);
+              });
+          }
+          if (containsOk && keyOk && scopeOk) passedTests += 1;
         } catch {
           latencies.push(Math.max(1, Date.now() - t0));
         }
