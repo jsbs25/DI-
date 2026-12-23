@@ -58,13 +58,20 @@ export function parseYoutubeProgressiveIntent(
 ): YoutubeProgressivePlan {
   const text = cleanTranscript(rawTranscript);
   const mentionedYoutube = /youtube|油管/i.test(text);
-  const openYoutube = /(?:打开|启动|去|进入|切到|切回)(?:一下|那个|我的)?\s*(?:youtube|油管)(?=$|[\s，,。！？、；：]|然后|再|并|搜索|搜)/i.test(text);
+  const negatedOpen = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:打开|启动|去|进入|切到|切回)\s*(?:youtube|油管)/i.test(text);
+  const openYoutube =
+    !negatedOpen &&
+    /(?:打开|启动|去|进入|切到|切回)(?:一下|那个|我的)?\s*(?:youtube|油管)(?=$|[\s，,。！？、；：]|然后|再|并|搜索|搜)/i.test(text);
   const hasYoutubeContext = mentionedYoutube || openYoutube || hasRecentYoutubeContext;
 
-  const searchQuery = extractYoutubeSearchQuery(text, hasYoutubeContext);
+  const negatedSearch = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:搜索|搜一下|搜|找一下|search)/i.test(text);
+  const searchQuery = negatedSearch ? null : extractYoutubeSearchQuery(text, hasYoutubeContext);
   const followupSteps: YoutubeProgressiveStep[] = [];
 
-  const resultMatch = text.match(/(?:打开|点开|播放|选择)(?:一下)?\s*(?:搜索结果中的?)?(?:第)?(一|二|三|四|五|1|2|3|4|5)(?:个|条)?(?:个)?(?:视频|结果)/i);
+  const negatedOpenResult = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:打开|点开|播放|选择)/i.test(text);
+  const resultMatch = negatedOpenResult
+    ? null
+    : text.match(/(?:打开|点开|播放|选择)(?:一下)?\s*(?:搜索结果中的?)?(?:第)?(一|二|三|四|五|1|2|3|4|5)(?:个|条)?(?:个)?(?:视频|结果)/i);
   if (hasYoutubeContext && resultMatch) {
     const numeral = String(resultMatch[1] || '');
     const indexMap: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5 };
@@ -74,14 +81,18 @@ export function parseYoutubeProgressiveIntent(
     }
   }
 
-  if (hasYoutubeContext && /(?:全屏|fullscreen)/i.test(text)) {
+  const negatedFullscreen = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:进入|弄成|切到)?\s*(?:全屏|fullscreen)/i.test(text);
+  if (hasYoutubeContext && !negatedFullscreen && /(?:全屏|fullscreen)/i.test(text)) {
     followupSteps.push({ kind: 'fullscreen' });
   }
-  if (hasYoutubeContext && /(?:跳过|略过)(?:当前|这个|视频中的?)?广告|skip\s+ads?/i.test(text)) {
+  const negatedSkipAd = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:跳过|略过).*广告/i.test(text);
+  if (hasYoutubeContext && !negatedSkipAd && /(?:跳过|略过)(?:当前|这个|视频中的?)?广告|skip\s+ads?/i.test(text)) {
     followupSteps.push({ kind: 'skip_ad' });
   }
+  const negatedQuality = /(?:不要|别|不想|不用|无需|取消|停止).{0,8}(?:最高|最好|最高清|超清|2160p|4k)/i.test(text);
   if (
     hasYoutubeContext &&
+    !negatedQuality &&
     /(?:画质|清晰度).{0,14}(?:最高|最好|最高清|超清|2160p|4k)|(?:最高|最好|最高清|超清|2160p|4k).{0,14}(?:画质|清晰度)/i.test(text)
   ) {
     followupSteps.push({ kind: 'max_quality' });
