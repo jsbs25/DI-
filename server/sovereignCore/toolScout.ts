@@ -114,7 +114,9 @@ export async function discoverAndProposeToolPlaybook(
   if (!inspected.length) throw new Error('Public search results were not independently readable; no candidate was created.');
 
   // Only currently available server-side read tools are disclosed to the generator.
-  const catalog = (deps.catalog || (() => listUnifiedToolCatalog({ channel: 'text', onlyAvailable: true }))())
+  const catalog = (deps.catalog
+    ? deps.catalog()
+    : listUnifiedToolCatalog({ channel: 'text', onlyAvailable: true }))
     .filter(isSafeReadTool)
     .slice(0, 28)
     .map((tool) => ({
