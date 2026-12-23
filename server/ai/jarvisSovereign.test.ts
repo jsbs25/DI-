@@ -146,6 +146,16 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(uiSource.includes('更新 Mac 引擎'));
   });
 
+  it('does not launch the broad brain from a short transcript pause; progressive intent owns safe substeps', () => {
+    const uiSource = fs.readFileSync(
+      new URL('../../server/aiLiveWs.ts', import.meta.url),
+      'utf8',
+    );
+    assert.ok(uiSource.includes('maybeQueueYoutubeProgressiveActions(jarvisActiveUtterance)'));
+    assert.ok(uiSource.includes('youtubeProgressiveHandledThisTurn'));
+    assert.ok(!uiSource.includes('looksCompleteSentence ? 220 : 550'));
+  });
+
   it('dispatches the Mac wake protocol during the click gesture before awaiting relay status', () => {
     const uiSource = fs.readFileSync(
       new URL('../../src/components/jarvis/MacConsolePage.tsx', import.meta.url),
@@ -198,6 +208,18 @@ describe('Jarvis progressive full-duplex voice intent parsing', () => {
     assert.equal(incomplete.searchQuery, null);
     const mixed = parseYoutubeProgressiveIntent('打开 YouTube 搜索 4K 视频，然后给老婆发微信');
     assert.equal(mixed.suppressFullBrain, false);
+  });
+
+  it('honors negative voice instructions and does not treat them as commands', () => {
+    const doNotOpen = parseYoutubeProgressiveIntent('贾维斯，不要打开 YouTube');
+    assert.equal(doNotOpen.openYoutube, false);
+    assert.equal(doNotOpen.suppressFullBrain, false);
+
+    const doNotSearch = parseYoutubeProgressiveIntent('不要搜索 4K 超清视频', true);
+    assert.equal(doNotSearch.searchQuery, null);
+
+    const doNotSkipOrFullscreen = parseYoutubeProgressiveIntent('不要跳过广告，也不要全屏', true);
+    assert.deepEqual(doNotSkipOrFullscreen.followupSteps, []);
   });
 });
 
@@ -375,6 +397,38 @@ describe('Jarvis Firewall: Prompt Injection & Taint Tracking', () => {
     } finally {
       delete process.env.ONE_AGENT_EMERGENCY_STOP;
     }
+  });
+
+  it('allows only the fixed YouTube player workflow through the safe UI tier', () => {
+    const allowed = authorizeJarvisAction({
+      entrypoint: 'voice_ws',
+      userId: 'u_test',
+      toolName: 'desktop_control',
+      action: 'youtube_workflow',
+      args: {
+        steps: [
+          { kind: 'open_result', index: 2 },
+          { kind: 'fullscreen' },
+          { kind: 'skip_ad' },
+          { kind: 'max_quality' },
+        ],
+      },
+      confirmed: false,
+    });
+    assert.equal(allowed.allowed, true);
+    assert.equal(allowed.requiresConfirm, false);
+    assert.equal(allowed.riskTier, 'safe_ui');
+
+    const arbitrary = authorizeJarvisAction({
+      entrypoint: 'voice_ws',
+      userId: 'u_test',
+      toolName: 'desktop_control',
+      action: 'youtube_workflow',
+      args: { steps: [{ kind: 'mac_shell', command: 'echo unsafe' }] },
+      confirmed: false,
+    });
+    assert.equal(arbitrary.allowed, false);
+    assert.equal(arbitrary.requiresConfirm, true);
   });
 
   it('allows read-only OCU diagnostics but confirmation-gates native writes', () => {
