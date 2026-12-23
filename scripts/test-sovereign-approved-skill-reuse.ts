@@ -113,7 +113,7 @@ async function main(): Promise<void> {
               }]
             : [],
           rationale: 'Use one available read-only lookup before summarizing.',
-          verification: ['A real lookup receipt is required']
+          verification: ['A real lookup receipt must exist']
         };
       `,
       tests: [{
