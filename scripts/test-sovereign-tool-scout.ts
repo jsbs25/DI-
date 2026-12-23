@@ -164,6 +164,16 @@ async function main(): Promise<void> {
         goal: 'try before approval',
         allowedTools: ['web_research'],
       }).ok, false, 'a validated candidate must remain non-executable before explicit approval');
+
+      const retry = await discoverAndProposeToolPlaybook({
+        ownerId: 'tool_scout_owner',
+        taskId: 'runtime_tool_scout_001',
+        goal: 'Discover a safe reusable public research and source verification workflow.',
+        lang: 'en',
+      }, { kernel });
+      assert.equal(retry.skillId, result.skillId, 'retry must reuse the same task-scoped skill candidate');
+      assert.equal(retry.status, 'pending_approval');
+      assert.equal(retry.validation.passed, true);
     });
 
     await check('Tool scout refuses search results that cannot be independently inspected', async () => {
