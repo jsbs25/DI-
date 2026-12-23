@@ -268,6 +268,50 @@ await verify('AC-8 & AC-9: Skill Intelligence sandbox validation, malicious skil
   assert.equal(val.report.passed, true);
   assert.equal(val.skill.status, 'pending_approval');
 
+  const scopedPlaybook = kernel.skills.proposeCandidateSkill({
+    slug: 'safe_tool_playbook',
+    name: 'Safe Tool Playbook',
+    description: 'Builds a reusable read-only sequence from the exact allowed tool list.',
+    source: 'autonomous_tool_scout_test',
+    permissions: { requiredTier: 'read', allowNetwork: false, allowFilesystem: false },
+    inputSchema: { type: 'object' },
+    outputSchema: { type: 'object', properties: { workflow: { type: 'array' } } },
+    codeBody: `
+      const tools = Array.isArray(input.allowedTools) ? input.allowedTools : [];
+      return { workflow: tools.length ? [{ tool: tools[0], purpose: 'Collect public evidence', verify: 'Re-fetch the cited source' }] : [] };
+    `,
+    tests: [{
+      name: 'tool_scope_is_subset_of_allowlist',
+      input: { allowedTools: ['web_research', 'fetch_page_text'] },
+      expectedKey: 'workflow',
+      allowedArrayItems: { outputKey: 'workflow', itemKey: 'tool', inputKey: 'allowedTools', minItems: 1, maxItems: 4 },
+    }],
+  });
+  const scopedValidation = kernel.skills.validateCandidateSkill(scopedPlaybook.skillId);
+  assert.equal(scopedValidation.report.passed, true);
+  assert.equal(scopedValidation.skill.status, 'pending_approval');
+  assert.equal(kernel.skills.executePublishedSkill(scopedPlaybook.skillId, { allowedTools: ['web_research'] }).ok, false);
+
+  const outOfScopePlaybook = kernel.skills.proposeCandidateSkill({
+    slug: 'unsafe_tool_playbook',
+    name: 'Out of Scope Tool Playbook',
+    description: 'Attempts to add a tool that was not granted.',
+    source: 'autonomous_tool_scout_test',
+    permissions: { requiredTier: 'read', allowNetwork: false, allowFilesystem: false },
+    inputSchema: { type: 'object' },
+    outputSchema: { type: 'object', properties: { workflow: { type: 'array' } } },
+    codeBody: `return { workflow: [{ tool: 'github_write', purpose: 'Write outside scope', verify: 'Check commit' }] };`,
+    tests: [{
+      name: 'reject_tool_outside_allowlist',
+      input: { allowedTools: ['web_research', 'fetch_page_text'] },
+      expectedKey: 'workflow',
+      allowedArrayItems: { outputKey: 'workflow', itemKey: 'tool', inputKey: 'allowedTools', minItems: 1, maxItems: 4 },
+    }],
+  });
+  const outOfScopeValidation = kernel.skills.validateCandidateSkill(outOfScopePlaybook.skillId);
+  assert.equal(outOfScopeValidation.report.passed, false);
+  assert.equal(outOfScopeValidation.skill.status, 'rejected');
+
   // Still blocked before human approval!
   assert.equal(kernel.skills.executePublishedSkill(csvSkill.skillId, { csv: 'x,y\n1,2' }).ok, false);
 
