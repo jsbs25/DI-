@@ -28,6 +28,7 @@ export interface SovereignAgentStepInput {
   goal: string;
   enableLiveWeb?: boolean;
   lang?: 'zh' | 'en';
+  signal?: AbortSignal;
   onEvent?: (event: { step: number; tool?: string; status: string; label?: string }) => void;
 }
 
@@ -232,6 +233,7 @@ export async function runSovereignAgentSubtask(
     prompt,
     systemPrompt,
     history: [],
+    signal: input.signal,
     maxSteps: 8,
     deadlineMs: 120_000,
     taskId,
@@ -272,6 +274,7 @@ export async function runSovereignAgentSubtask(
         page.status === 'fulfilled' && String(page.value.content || '').trim().length >= 80,
       )
       .map((page) => page.value);
+    if (input.signal?.aborted) throw input.signal.reason || new Error('Sovereign research was interrupted.');
     if (inspected.length === 0) throw new Error('Research search results were not independently readable; no source is accepted as evidence.');
     return {
       summary: `AgentExecutor completed the research sub-goal and independently fetched ${inspected.length} source page(s). ${result.reply.slice(0, 700)}`,
