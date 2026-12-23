@@ -401,6 +401,48 @@ export class SkillIntelligenceEngine {
     try {
       const output = runSkillInZeroPrivilegeSandbox(skill.codeBody, input, 500);
       const latencyMs = Math.max(1, Date.now() - t0);
+
+      // Re-check the current invocation's scope, not only the test fixture used
+      // at approval time. A published playbook can never emit a tool outside the
+      // allowlist supplied by the caller for this exact execution.
+      if (skill.tests.some((testCase) => {
+        const spec = testCase.allowedArrayItems;
+        if (!spec) return false;
+        const outputObject = output && typeof output === 'object' ? output as Record<string, unknown> : {};
+        const outputItems = outputObject[spec.outputKey];
+        const allowedValues = input[spec.inputKey];
+        return !(
+          Array.isArray(outputItems) &&
+          outputItems.length >= (spec.minItems ?? 1) &&
+          outputItems.length <= (spec.maxItems ?? 12) &&
+          Array.isArray(allowedValues) &&
+          outputItems.every((item) => {
+            const candidate = spec.itemKey
+              ? item && typeof item === 'object'
+                ? (item as Record<string, unknown>)[spec.itemKey]
+                : undefined
+              : item;
+            return typeof candidate === 'string' && allowedValues.includes(candidate);
+          })
+        );
+      })) {
+        this.db
+          .prepare('UPDATE sov_skills SET usage_count = usage_count + 1, updated_at = ? WHERE skill_id = ?')
+          .run(Date.now(), skillId);
+        this.governance.recordAudit({
+          actorId: 'skill_intelligence',
+          action: 'skill_runtime_scope_rejected',
+          target: skillId,
+          decision: 'blocked',
+          reason: 'Published skill output referenced a tool outside the current invocation allowlist.',
+        });
+        return {
+          ok: false,
+          latencyMs,
+          error: 'Skill output violated the current tool allowlist and was blocked at runtime.',
+        };
+      }
+
       const nextUsage = skill.usageCount + 1;
       const nextAvg = Number(((skill.avgLatencyMs * skill.usageCount + latencyMs) / nextUsage).toFixed(2));
       this.db
