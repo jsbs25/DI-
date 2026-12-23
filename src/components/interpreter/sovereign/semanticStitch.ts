@@ -37,15 +37,10 @@ function joinRuns(runs: SemanticTextRun[]): string {
   for (const run of runs) {
     const next = String(run.text || '').trim();
     if (!next) continue;
-    if (!output) {
-      output = next;
-      continue;
-    }
+    if (!output) { output = next; continue; }
     const left = output.slice(-1);
     const right = next.slice(0, 1);
-    const needsSpace =
-      !/\s/u.test(left) &&
-      !OPENING_PUNCTUATION.test(right) &&
+    const needsSpace = !/\s/u.test(left) && !OPENING_PUNCTUATION.test(right) &&
       !(CJK_CHAR.test(left) && CJK_CHAR.test(right));
     output += `${needsSpace ? ' ' : ''}${next}`;
   }
@@ -59,55 +54,37 @@ function explicitTopicShift(previousText: string, nextText: string): boolean {
 }
 
 function canStitch(previous: SemanticParagraph, next: SovereignCaptionItem): boolean {
-  if (previous.speakerId !== next.speakerId) return false;
-  if (previous.direction !== next.direction) return false;
+  if (previous.speakerId !== next.speakerId || previous.direction !== next.direction) return false;
   if (previous.sourceLanguage !== next.sourceLanguage || previous.targetLanguage !== next.targetLanguage) return false;
-  const previousSource = joinRuns(previous.sourceRuns);
-  return !explicitTopicShift(previousSource, next.sourceText);
+  return !explicitTopicShift(joinRuns(previous.sourceRuns), next.sourceText);
 }
 
 function makeRun(segment: SovereignCaptionItem): SemanticTextRun {
   const partial = segment.status === 'partial';
   return {
-    id: segment.id,
-    text: String(segment.sourceText || ''),
-    partial,
+    id: segment.id, text: String(segment.sourceText || ''), partial,
     stableText: partial ? String(segment.stablePrefix || '') : undefined,
-    draftText: partial ? String(segment.draftSuffix || '') : undefined,
-    segment,
+    draftText: partial ? String(segment.draftSuffix || '') : undefined, segment,
   };
 }
 
 function makeParagraph(segment: SovereignCaptionItem): SemanticParagraph {
   const run = makeRun(segment);
   return {
-    id: segment.id,
-    speakerId: segment.speakerId,
-    speakerLabel: segment.speakerLabel,
-    direction: segment.direction,
-    sourceLanguage: segment.sourceLanguage,
-    targetLanguage: segment.targetLanguage,
-    startMs: segment.startMs,
-    endMs: segment.endMs,
-    sourceRuns: [run],
-    translationRuns: [{
-      ...run,
-      text: String(segment.translatedText || ''),
-    }],
-    segmentIds: [segment.id],
-    isLive: run.partial,
-    bookmarkKind: segment.bookmarkKind,
+    id: segment.id, speakerId: segment.speakerId, speakerLabel: segment.speakerLabel,
+    direction: segment.direction, sourceLanguage: segment.sourceLanguage, targetLanguage: segment.targetLanguage,
+    startMs: segment.startMs, endMs: segment.endMs, sourceRuns: [run],
+    translationRuns: [{ ...run, text: String(segment.translatedText || '') }],
+    segmentIds: [segment.id], isLive: run.partial, bookmarkKind: segment.bookmarkKind,
   };
 }
 
 /**
  * Joins ASR segments by speaker and explicit discourse changes, never by elapsed pause.
- * Raw segment identities remain attached to every paragraph for playback, bookmarks and
- * exact timestamp navigation. Partial updates replace the same segment run in place.
+ * Segment identity is global across the result: late partial/final revisions replace their
+ * original run even after newer segments have created later paragraphs.
  */
-export function stitchSemanticParagraphs(
-  items: SovereignCaptionItem[],
-): SemanticParagraph[] {
+export function stitchSemanticParagraphs(items: SovereignCaptionItem[]): SemanticParagraph[] {
   const ordered = [...items].sort((a, b) => {
     if (a.startMs !== b.startMs) return a.startMs - b.startMs;
     if (a.status !== b.status) return a.status === 'finalized' ? -1 : 1;
@@ -116,24 +93,23 @@ export function stitchSemanticParagraphs(
 
   const paragraphs: SemanticParagraph[] = [];
   for (const item of ordered) {
-    const last = paragraphs[paragraphs.length - 1];
-    const existingIndex = last?.segmentIds.indexOf(item.id) ?? -1;
-    if (last && existingIndex >= 0) {
+    const existingParagraph = paragraphs.find((paragraph) => paragraph.segmentIds.includes(item.id));
+    if (existingParagraph) {
+      const index = existingParagraph.segmentIds.indexOf(item.id);
       const sourceRun = makeRun(item);
-      const translationRun = { ...sourceRun, text: String(item.translatedText || '') };
-      last.sourceRuns[existingIndex] = sourceRun;
-      last.translationRuns[existingIndex] = translationRun;
-      last.endMs = Math.max(last.endMs, item.endMs);
-      last.isLive = last.sourceRuns.some((run) => run.partial);
-      last.bookmarkKind = item.bookmarkKind || last.bookmarkKind;
+      existingParagraph.sourceRuns[index] = sourceRun;
+      existingParagraph.translationRuns[index] = { ...sourceRun, text: String(item.translatedText || '') };
+      existingParagraph.endMs = Math.max(existingParagraph.endMs, item.endMs);
+      existingParagraph.isLive = existingParagraph.sourceRuns.some((run) => run.partial);
+      existingParagraph.bookmarkKind = item.bookmarkKind || existingParagraph.bookmarkKind;
       continue;
     }
 
+    const last = paragraphs[paragraphs.length - 1];
     if (!last || !canStitch(last, item)) {
       paragraphs.push(makeParagraph(item));
       continue;
     }
-
     const sourceRun = makeRun(item);
     last.sourceRuns.push(sourceRun);
     last.translationRuns.push({ ...sourceRun, text: String(item.translatedText || '') });
@@ -142,11 +118,9 @@ export function stitchSemanticParagraphs(
     last.isLive = last.isLive || sourceRun.partial;
     last.bookmarkKind = item.bookmarkKind || last.bookmarkKind;
   }
-
   return paragraphs;
 }
 
 export function semanticParagraphText(paragraph: SemanticParagraph, track: 'source' | 'translation'): string {
-  const runs = track === 'source' ? paragraph.sourceRuns : paragraph.translationRuns;
-  return joinRuns(runs);
+  return joinRuns(track === 'source' ? paragraph.sourceRuns : paragraph.translationRuns);
 }

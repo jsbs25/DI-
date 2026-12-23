@@ -77,4 +77,19 @@ assert.equal(withPartial[0].isLive, true);
 assert.equal(withPartial[0].translationRuns[1].stableText, '知识');
 assert.equal(withPartial[0].translationRuns[1].draftText, '是光');
 
+
+ // A delayed revision for an older segment must update its original paragraph,
+ // not append a duplicate after a newer paragraph has already appeared.
+const lateRevision = stitchSemanticParagraphs([
+  caption({ id: 'old-live', sourceText: 'العلم مفيد', translatedText: '知识有用', startMs: 100, status: 'partial', stablePrefix: '知识', draftSuffix: '有用' }),
+  caption({ id: 'new-turn', sourceText: 'Now a different speaker.', translatedText: '现在换了一位说话人。', startMs: 200, speakerId: 'student-2' }),
+  caption({ id: 'old-live', sourceText: 'العلم مفيد جداً', translatedText: '知识非常有用', startMs: 100, endMs: 900, status: 'finalized' }),
+]);
+assert.equal(lateRevision.length, 2);
+assert.deepEqual(lateRevision[0].segmentIds, ['old-live']);
+assert.equal(lateRevision[0].sourceRuns[0].text, 'العلم مفيد جداً');
+assert.equal(lateRevision[0].translationRuns[0].text, '知识非常有用');
+assert.equal(lateRevision[0].isLive, false);
+assert.deepEqual(lateRevision[1].segmentIds, ['new-turn']);
+
 console.log('Interpreter semantic stitch regressions passed.');
