@@ -657,7 +657,12 @@ async function runDurableLoop(opts: {
       }
 
       if (typeof obs.screenshotBase64 === 'string' && obs.screenshotBase64.length > 200) {
-        emitDurableEvent(task.id, { type: 'vision', step, screenshotBase64: obs.screenshotBase64 });
+        emitDurableEvent(task.id, {
+          type: 'vision',
+          step,
+          screenshotBase64: obs.screenshotBase64,
+          ...(typeof obs.screenshotMimeType === 'string' ? { screenshotMimeType: obs.screenshotMimeType } : {}),
+        } as any);
       }
 
       const plan = await planNextAutonomousStep({
@@ -681,8 +686,10 @@ async function runDurableLoop(opts: {
           frontmostWindowTitle: typeof obs.frontmostWindowTitle === 'string' ? obs.frontmostWindowTitle : '',
           chromeActiveTab: (obs.chromeActiveTab as { url?: string; title?: string } | null) || null,
           axElements: Array.isArray(obs.axElements) ? (obs.axElements as any[]) : [],
+          accessibilityText: typeof obs.accessibilityText === 'string' ? obs.accessibilityText : undefined,
           playwrightPage: (obs.playwrightPage as any) || null,
           screenshotBase64: typeof obs.screenshotBase64 === 'string' ? obs.screenshotBase64 : null,
+          screenshotMimeType: typeof obs.screenshotMimeType === 'string' ? obs.screenshotMimeType : 'image/jpeg',
         },
       });
 

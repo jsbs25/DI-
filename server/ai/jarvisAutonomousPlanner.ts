@@ -30,6 +30,7 @@ export interface AutonomousObservation {
   frontmostWindowTitle?: string;
   chromeActiveTab?: { url?: string; title?: string } | null;
   axElements?: Array<{ role: string; label: string; xPct: number; yPct: number }>;
+  accessibilityText?: string;
   playwrightPage?: {
     url?: string;
     title?: string;
@@ -45,6 +46,7 @@ export interface AutonomousObservation {
     }>;
   } | null;
   screenshotBase64?: string | null;
+  screenshotMimeType?: string;
 }
 
 export interface AutonomousStepRequest {
@@ -235,27 +237,32 @@ Decide the single best next action right now (or mark done / need_user_action). 
     },
   ];
 
-  // Attach real Mac screen JPEG so Gemini 2.5 Flash literally SEES what's on the screen!
+  // Attach real Mac screen image so Gemini literally SEES what's on the screen!
   if (typeof req.observation?.screenshotBase64 === 'string' && req.observation.screenshotBase64.length > 200) {
     parts.push({
       inlineData: {
-        mimeType: 'image/jpeg',
+        mimeType: req.observation.screenshotMimeType || 'image/jpeg',
         data: req.observation.screenshotBase64,
       },
     });
   }
 
-  const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3-flash', 'gemini-2.5-flash-lite'];
+  const candidateModels = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
   let lastErr: any = null;
 
   for (const modelName of candidateModels) {
     try {
+      const thinkingConfig = modelName.startsWith('gemini-2.5-')
+        ? { thinkingBudget: 0 }
+        : { thinkingLevel: 'MINIMAL' };
       const resp = await ai.models.generateContent({
         model: modelName,
         contents: [{ role: 'user', parts: parts as any }],
         config: {
           systemInstruction: AUTONOMOUS_SYSTEM_PROMPT,
           temperature: 0.15,
+          maxOutputTokens: 1024,
+          thinkingConfig,
           responseMimeType: 'application/json',
         } as any,
       });

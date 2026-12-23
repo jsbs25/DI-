@@ -475,24 +475,50 @@ async function captureCompressedScreenJpeg(maxWidth = 720) {
   if (process.platform !== 'darwin') return null;
   const targetWidth = Math.min(960, Math.max(480, Number(maxWidth) || 720));
   const outPath = path.join(os.tmpdir(), `jarvis_vision_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.jpg`);
+  const ocuPngPath = path.join(os.tmpdir(), `jarvis_ocu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.png`);
   try {
-    await execFileAsync('screencapture', ['-x', '-t', 'jpg', outPath], { timeout: 3500 });
-    // Quality 42 + <=720px produces a super-crisp ~18-25KB JPEG (7x smaller over Cloudflare FRA!)
-    await execFileAsync('sips', ['-Z', String(targetWidth), '-s', 'formatOptions', '42', outPath], { timeout: 3000 }).catch(() => {});
-    const buf = fs.readFileSync(outPath);
+    let captured = false;
     try {
-      fs.unlinkSync(outPath);
+      await execFileAsync('screencapture', ['-x', '-t', 'jpg', outPath], { timeout: 2500 });
+      if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1500) {
+        captured = true;
+      }
     } catch {}
+
+    // Fallback to Open Computer Use (`ocu screenshot`) when `node` lacks Screen Recording permission
+    if (!captured) {
+      const ocuBin = resolveOcuBin();
+      if (ocuBin) {
+        try {
+          await execFileAsync(ocuBin, ['screenshot', '--output', ocuPngPath], {
+            timeout: 4500,
+            env: buildOcuEnv(),
+          });
+          if (fs.existsSync(ocuPngPath) && fs.statSync(ocuPngPath).size > 1500) {
+            await execFileAsync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '42', '-Z', String(targetWidth), ocuPngPath, '--out', outPath], { timeout: 3000 });
+            captured = fs.existsSync(outPath) && fs.statSync(outPath).size > 1000;
+          }
+        } catch {}
+      }
+    }
+
+    if (!captured) return null;
+
+    // Compress screencapture output to <=720px quality 42 (~18-30KB JPEG for fast relay!)
+    if (!fs.existsSync(ocuPngPath)) {
+      await execFileAsync('sips', ['-Z', String(targetWidth), '-s', 'formatOptions', '42', outPath], { timeout: 2500 }).catch(() => {});
+    }
+    const buf = fs.readFileSync(outPath);
     return {
       mimeType: 'image/jpeg',
       sizeBytes: buf.length,
       imageBase64: buf.toString('base64'),
     };
   } catch {
-    try {
-      if (fs.existsSync(outPath)) fs.unlinkSync(outPath);
-    } catch {}
     return null;
+  } finally {
+    try { if (fs.existsSync(outPath)) fs.unlinkSync(outPath); } catch {}
+    try { if (fs.existsSync(ocuPngPath)) fs.unlinkSync(ocuPngPath); } catch {}
   }
 }
 
@@ -542,6 +568,23 @@ async function handleObserveComputer(args = {}) {
     activePlaywrightPage && !activePlaywrightPage.isClosed() ? collectPageSnapshot(activePlaywrightPage) : Promise.resolve(null),
     includeScreenshot ? captureCompressedScreenJpeg(Number(args.maxWidth) || 720) : Promise.resolve(null),
   ]);
+
+  // If native Swift AX returned empty (e.g. `node` lacks Accessibility) and Open Computer Use is installed,
+  // pull live Accessibility tree from the warm persistent `ocu mcp` session (~200ms)!
+  let accessibilityText = '';
+  if (includeAx && (!Array.isArray(axElements) || axElements.length === 0) && macCtx.frontmostApp && resolveOcuBin()) {
+    try {
+      const ocuObs = await handleComputerUse({
+        toolName: 'get_app_state',
+        toolArgs: { app: macCtx.frontmostApp },
+        timeoutMs: 3500,
+      });
+      if (ocuObs?.ok && typeof ocuObs.accessibilityText === 'string' && ocuObs.accessibilityText.trim()) {
+        accessibilityText = ocuObs.accessibilityText.slice(0, 6000);
+      }
+    } catch {}
+  }
+
   const summaryParts = [];
   if (macCtx.frontmostApp) summaryParts.push(`当前前台应用：${macCtx.frontmostApp}${macCtx.frontmostWindowTitle ? `（${macCtx.frontmostWindowTitle}）` : ''}`);
   if (macCtx.chromeActiveTab?.url) summaryParts.push(`Chrome 当前网页：${macCtx.chromeActiveTab.title || macCtx.chromeActiveTab.url}`);
@@ -552,9 +595,12 @@ async function handleObserveComputer(args = {}) {
     frontmostWindowTitle: macCtx.frontmostWindowTitle,
     chromeActiveTab: macCtx.chromeActiveTab,
     axElements: Array.isArray(axElements) ? axElements : [],
+    ...(accessibilityText ? { accessibilityText } : {}),
     playwrightPage: pageSnap,
     screenshotBase64: screen?.imageBase64 || null,
+    screenshotMimeType: screen?.mimeType || 'image/jpeg',
     screenshotSizeBytes: screen?.sizeBytes || 0,
+    ocuReady: Boolean(resolveOcuBin()),
     summary: summaryParts.join('；') || '已获取当前电脑屏幕视角',
   };
 }
@@ -1279,6 +1325,33 @@ async function handleMacClick(args) {
   const clampedX = Math.max(0.5, Math.min(99.5, xPct));
   const clampedY = Math.max(0.5, Math.min(99.5, yPct));
   const mode = args.rightClick ? 'right' : args.doubleClick ? 'double' : 'left';
+
+  // Prefer Open Computer Use (`ocu input`) for visible real-cursor movement & click (ChatGPT-style!)
+  const ocuBin = resolveOcuBin();
+  if (ocuBin && process.platform === 'darwin') {
+    try {
+      const disp = await getOcuDisplaySize();
+      const px = Math.round((clampedX / 100) * disp.width);
+      const py = Math.round((clampedY / 100) * disp.height);
+      const button = mode === 'right' ? 'right' : 'left';
+      const count = mode === 'double' ? '2' : '1';
+      await runOcuInput(['move', String(px), String(py)], 2500);
+      await new Promise((r) => setTimeout(r, 45));
+      await runOcuInput(['click', '--button', button, '--count', count, '--x', String(px), '--y', String(py)], 3000);
+      await new Promise((r) => setTimeout(r, 90));
+      return {
+        ok: true,
+        provider: 'open-computer-use',
+        xPct: clampedX,
+        yPct: clampedY,
+        px,
+        py,
+        mode,
+        summary: `已移动鼠标并点击 (${clampedX.toFixed(1)}%, ${clampedY.toFixed(1)}%)`,
+      };
+    } catch {}
+  }
+
   const ok = await ensureMacControlHelper();
   if (!ok) return { ok: false, error: '本机原生操控引擎初始化失败' };
   try {
@@ -1305,6 +1378,20 @@ async function handleMacScroll(args) {
   const dir = String(args.direction || 'down').toLowerCase();
   const amount = Math.min(1200, Math.max(80, Number(args.amount) || 420));
   const dy = dir === 'up' ? amount : -amount;
+
+  const ocuBin = resolveOcuBin();
+  if (ocuBin && process.platform === 'darwin') {
+    try {
+      const disp = await getOcuDisplaySize();
+      const px = Math.round((xPct / 100) * disp.width);
+      const py = Math.round((yPct / 100) * disp.height);
+      const scrollDir = dir === 'up' || dir === 'left' || dir === 'right' ? dir : 'down';
+      const ticks = Math.max(2, Math.min(12, Math.round(amount / 80)));
+      await runOcuInput(['scroll', scrollDir, '--amount', String(ticks), '--x', String(px), '--y', String(py)], 3000);
+      return { ok: true, provider: 'open-computer-use', summary: `已向${dir === 'up' ? '上' : '下'}滚动屏幕` };
+    } catch {}
+  }
+
   const ok = await ensureMacControlHelper();
   if (!ok) return { ok: false, error: '本机原生滚动引擎初始化失败' };
   try {
@@ -1327,6 +1414,20 @@ async function handleMacType(args) {
       p.on('error', reject);
       p.stdin.end(text);
     });
+
+    // Prefer Open Computer Use (`ocu input key super+v`) — Chinese/IME-immune and uses granted OCU Accessibility!
+    const ocuBin = resolveOcuBin();
+    if (ocuBin) {
+      try {
+        await runOcuInput(['key', 'super+v'], 2500);
+        if (pressEnter) {
+          await new Promise((r) => setTimeout(r, 70));
+          await runOcuInput(['key', 'Return'], 2500);
+        }
+        return { ok: true, provider: 'open-computer-use', summary: `已输入：${text.slice(0, 32)}${text.length > 32 ? '…' : ''}` };
+      } catch {}
+    }
+
     // Native Swift 15ms CGEvent paste (100% immune to Chinese Pinyin IME & 20x faster than osascript!)
     const swiftOk = await ensureMacControlHelper();
     if (swiftOk) {
@@ -1431,6 +1532,41 @@ async function handleMacHotkey(args) {
   if (parts.includes('ctrl') || parts.includes('control')) {
     modMask |= 8;
     mods.push('control down');
+  }
+
+  // Prefer Open Computer Use (`ocu input key`) when installed so hotkeys work via OCU's granted Accessibility!
+  const ocuBin = resolveOcuBin();
+  if (ocuBin) {
+    const ocuKeyMap = {
+      enter: 'Return',
+      return: 'Return',
+      esc: 'Escape',
+      escape: 'Escape',
+      tab: 'Tab',
+      space: 'space',
+      backspace: 'BackSpace',
+      delete: 'BackSpace',
+      up: 'Up',
+      down: 'Down',
+      left: 'Left',
+      right: 'Right',
+      pageup: 'Page_Up',
+      pagedown: 'Page_Down',
+      home: 'Home',
+      end: 'End',
+    };
+    const ocuParts = parts.map((p) => {
+      if (p === 'cmd' || p === 'command' || p === 'meta' || p === 'super') return 'super';
+      if (p === 'alt' || p === 'option') return 'alt';
+      if (p === 'ctrl' || p === 'control') return 'ctrl';
+      if (p === 'shift') return 'shift';
+      return ocuKeyMap[p] || p;
+    });
+    try {
+      await runOcuInput(['key', ocuParts.join('+')], 2500);
+      await new Promise((r) => setTimeout(r, 70));
+      return { ok: true, provider: 'open-computer-use', summary: `已按下快捷键 ${raw}` };
+    } catch {}
   }
 
   // Fast 15ms native Swift CGEvent hotkey when key code is known!
@@ -2432,8 +2568,170 @@ const OPEN_COMPUTER_USE_TOOLS = new Set([
   'list_apps', 'list_windows', 'get_window', 'get_window_state',
   'get_app_state', 'launch_app', 'activate_window', 'click',
   'perform_secondary_action', 'scroll', 'drag', 'type_text',
-  'press_key', 'set_value',
+  'press_key', 'set_value', 'capture_display',
 ]);
+
+let cachedOcuBin = undefined;
+function resolveOcuBin() {
+  if (cachedOcuBin !== undefined) return cachedOcuBin;
+  const candidates = [
+    String(process.env.JARVIS_COMPUTER_USE_BIN || '').trim(),
+    '/opt/homebrew/bin/ocu',
+    '/usr/local/bin/ocu',
+    '/opt/homebrew/bin/open-computer-use',
+    '/usr/local/bin/open-computer-use',
+  ].filter(Boolean);
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c)) {
+        cachedOcuBin = c;
+        return cachedOcuBin;
+      }
+    } catch {}
+  }
+  cachedOcuBin = '';
+  return cachedOcuBin;
+}
+
+function buildOcuEnv() {
+  const basePath = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
+  return {
+    ...process.env,
+    PATH: process.env.PATH ? `${basePath}:${process.env.PATH}` : basePath,
+    OPEN_COMPUTER_USE_MACOS_ALLOW_FOREGROUND_INPUT: '1',
+    OPEN_COMPUTER_USE_ALLOW_GLOBAL_POINTER_FALLBACKS: '1',
+  };
+}
+
+let cachedOcuDisplay = { width: 1280, height: 832, ts: 0 };
+async function getOcuDisplaySize() {
+  if (Date.now() - cachedOcuDisplay.ts < 30_000) return cachedOcuDisplay;
+  const ocuBin = resolveOcuBin();
+  if (!ocuBin) return cachedOcuDisplay;
+  try {
+    const { stdout } = await execFileAsync(ocuBin, ['cursor-position'], { timeout: 2500, env: buildOcuEnv() });
+    const parsed = JSON.parse(String(stdout || '').trim());
+    if (Number(parsed?.screen_width) > 200 && Number(parsed?.screen_height) > 200) {
+      cachedOcuDisplay = {
+        width: Number(parsed.screen_width),
+        height: Number(parsed.screen_height),
+        ts: Date.now(),
+      };
+    }
+  } catch {}
+  return cachedOcuDisplay;
+}
+
+async function runOcuInput(cliArgs, timeoutMs = 3500) {
+  const ocuBin = resolveOcuBin();
+  if (!ocuBin) throw new Error('ocu not installed');
+  return execFileAsync(ocuBin, ['input', ...cliArgs], { timeout: timeoutMs, env: buildOcuEnv() });
+}
+
+// Persistent warm `ocu mcp` JSON-RPC stdio client:
+// Keeps element_index state across get_app_state -> click -> type_text AND removes ~450ms process spawn overhead!
+let ocuMcpProc = null;
+let ocuMcpReadyPromise = null;
+let ocuMcpNextId = 1;
+let ocuMcpBuffer = '';
+const ocuMcpPending = new Map();
+
+function resetOcuMcp(errMsg = 'ocu mcp process closed') {
+  const p = ocuMcpProc;
+  ocuMcpProc = null;
+  ocuMcpReadyPromise = null;
+  ocuMcpBuffer = '';
+  for (const [, entry] of ocuMcpPending) {
+    clearTimeout(entry.timer);
+    entry.reject(new Error(errMsg));
+  }
+  ocuMcpPending.clear();
+  try { p?.kill(); } catch {}
+}
+
+function sendOcuMcpRpc(method, params, timeoutMs = 15_000) {
+  return new Promise((resolve, reject) => {
+    if (!ocuMcpProc || ocuMcpProc.killed || !ocuMcpProc.stdin?.writable) {
+      reject(new Error('ocu mcp not writable'));
+      return;
+    }
+    const id = ocuMcpNextId++;
+    const timer = setTimeout(() => {
+      ocuMcpPending.delete(id);
+      reject(new Error(`ocu mcp timeout (${method})`));
+    }, timeoutMs);
+    ocuMcpPending.set(id, { resolve, reject, timer });
+    try {
+      ocuMcpProc.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    } catch (err) {
+      clearTimeout(timer);
+      ocuMcpPending.delete(id);
+      reject(err);
+    }
+  });
+}
+
+async function ensureOcuMcpReady() {
+  if (ocuMcpReadyPromise && ocuMcpProc && !ocuMcpProc.killed) return ocuMcpReadyPromise;
+  const ocuBin = resolveOcuBin();
+  if (!ocuBin) throw Object.assign(new Error('ocu not installed'), { code: 'ENOENT' });
+
+  ocuMcpReadyPromise = (async () => {
+    const child = spawn(ocuBin, ['mcp'], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: buildOcuEnv(),
+    });
+    ocuMcpProc = child;
+    ocuMcpBuffer = '';
+
+    child.stdout.on('data', (chunk) => {
+      ocuMcpBuffer += chunk.toString('utf8');
+      for (let idx; (idx = ocuMcpBuffer.indexOf('\n')) >= 0;) {
+        const line = ocuMcpBuffer.slice(0, idx).trim();
+        ocuMcpBuffer = ocuMcpBuffer.slice(idx + 1);
+        if (!line) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg && msg.id != null && ocuMcpPending.has(msg.id)) {
+            const entry = ocuMcpPending.get(msg.id);
+            ocuMcpPending.delete(msg.id);
+            clearTimeout(entry.timer);
+            if (msg.error) {
+              entry.reject(new Error(String(msg.error?.message || JSON.stringify(msg.error))));
+            } else {
+              entry.resolve(msg.result);
+            }
+          }
+        } catch {}
+      }
+    });
+    child.on('exit', () => {
+      if (ocuMcpProc === child) resetOcuMcp('ocu mcp exited');
+    });
+    child.on('error', () => {
+      if (ocuMcpProc === child) resetOcuMcp('ocu mcp spawn error');
+    });
+
+    await sendOcuMcpRpc(
+      'initialize',
+      {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 'earthone-jarvis', version: '5.1.0' },
+      },
+      6000,
+    );
+    try {
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+    } catch {}
+    return true;
+  })().catch((err) => {
+    resetOcuMcp(String(err?.message || err));
+    throw err;
+  });
+
+  return ocuMcpReadyPromise;
+}
 
 async function handleComputerUse(args = {}) {
   if (process.platform !== 'darwin') {
@@ -2456,14 +2754,45 @@ async function handleComputerUse(args = {}) {
     return { ok: false, error: 'Computer Use 参数超出长度限制。' };
   }
 
-  // Optional local runtime: never auto-download or install code from the daemon.
-  // Set JARVIS_COMPUTER_USE_BIN to an absolute executable path when PATH is restricted.
-  const executable = String(process.env.JARVIS_COMPUTER_USE_BIN || 'ocu').trim();
+  const timeoutMs = Math.min(20_000, Math.max(2000, Number(args.timeoutMs) || 18_000));
+  const executable = resolveOcuBin() || String(process.env.JARVIS_COMPUTER_USE_BIN || 'ocu').trim();
+
+  // Fast path: persistent warm `ocu mcp` session (preserves element_index across calls & avoids spawn overhead!)
+  try {
+    await ensureOcuMcpReady();
+    const result = await sendOcuMcpRpc('tools/call', { name: toolName, arguments: toolArgs }, timeoutMs);
+    const content = Array.isArray(result?.content) ? result.content : [];
+    const textParts = content.filter((item) => item?.type === 'text').map((item) => String(item.text || ''));
+    const imagePart = content.find((item) => item?.type === 'image' && typeof item.data === 'string');
+    const isError = result?.isError === true;
+    return {
+      ok: !isError,
+      provider: 'open-computer-use',
+      toolName,
+      summary: textParts.join('\n').slice(0, 2400) || (isError ? 'Computer Use 操作失败。' : 'Computer Use 已返回结果。'),
+      accessibilityText: textParts.join('\n').slice(0, 18_000),
+      screenshotBase64: imagePart?.data || null,
+      screenshotMimeType: imagePart?.mimeType || 'image/png',
+      error: isError ? textParts.join('\n').slice(0, 1200) : undefined,
+    };
+  } catch (mcpErr) {
+    if (String(mcpErr?.code || '') === 'ENOENT') {
+      return {
+        ok: false,
+        provider: 'open-computer-use',
+        error: '尚未安装 Open Computer Use。本机需先安装免费本地运行时并完成 macOS 权限授权。',
+        setupRequired: true,
+      };
+    }
+    resetOcuMcp('fallback to cli');
+  }
+
+  // Fallback: single-shot CLI call
   try {
     const { stdout } = await execFileAsync(
       executable,
       ['call', toolName, '--args', serializedArgs],
-      { timeout: 20_000, maxBuffer: 12 * 1024 * 1024, encoding: 'utf8' },
+      { timeout: timeoutMs, maxBuffer: 12 * 1024 * 1024, encoding: 'utf8', env: buildOcuEnv() },
     );
     let payload;
     try {
@@ -2596,9 +2925,10 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       name: 'J.A.R.V.I.S. Desktop',
-      version: '5.0.0',
+      version: '5.1.0',
       platform: process.platform,
       realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
+      ocuReady: Boolean(resolveOcuBin()),
       capabilities: CAPABILITIES,
     });
     return;
@@ -2647,9 +2977,10 @@ async function startOutboundRelay() {
         ws.send(
           JSON.stringify({
             type: 'hello',
-            version: '5.0.0',
+            version: '5.1.0',
             platform: process.platform,
             realBrowserReady: Boolean(pw) || fs.existsSync('/Applications/Google Chrome.app'),
+            ocuReady: Boolean(resolveOcuBin()),
             downloadsDir: BOOKS_DOWNLOAD_DIR,
             capabilities: CAPABILITIES,
           }),

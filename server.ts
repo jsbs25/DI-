@@ -9499,7 +9499,9 @@ app.post('/api/jarvis/computer-use/stream', async (req, res) => {
   res.flushHeaders?.();
 
   const ac = new AbortController();
-  req.on('close', () => ac.abort()); // Only unsubscribes SSE listener!
+  res.on('close', () => {
+    if (!res.writableEnded) ac.abort(); // Only unsubscribes SSE listener on genuine client disconnect!
+  });
 
   const sendEv = (ev: Record<string, unknown>) => {
     if (res.writableEnded) return;
@@ -9569,7 +9571,9 @@ app.get('/api/jarvis/tasks/:taskId/stream', (req, res) => {
       }
     } catch {}
   });
-  req.on('close', () => unsub());
+  res.on('close', () => {
+    if (!res.writableEnded) unsub();
+  });
 });
 
 app.post('/api/jarvis/tasks/:taskId/resume', (req, res) => {

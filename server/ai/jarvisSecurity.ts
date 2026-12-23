@@ -639,6 +639,7 @@ export interface RawPlannerObservation {
   frontmostWindowTitle?: string;
   chromeActiveTab?: { url?: string; title?: string } | null;
   axElements?: Array<{ role: string; label: string; xPct: number; yPct: number }>;
+  accessibilityText?: string;
   playwrightPage?: {
     url?: string;
     title?: string;
@@ -746,11 +747,17 @@ export function sanitizeObservationForPlanner(obs: RawPlannerObservation): Sanit
     };
   }
 
+  const accessibilityText =
+    typeof obs.accessibilityText === 'string' && obs.accessibilityText.trim()
+      ? track(sanitizeUntrustedContent(obs.accessibilityText, { source: 'ocu_ax_tree', maxChars: 4200, wrap: false }))
+      : '';
+
   const sanitized = {
     frontmostApp,
     frontmostWindowTitle,
     chromeActiveTab,
     axElements,
+    ...(accessibilityText ? { accessibilityText } : {}),
     playwrightPage,
     hasSensitivePasswordField,
     ...(obs.screenshotBase64

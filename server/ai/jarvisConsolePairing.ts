@@ -181,10 +181,21 @@ echo "▸ [1/4] 写入您的专属加密配对密钥（仅本机可读 chmod 600
 printf '%s' "${safeToken}" > "$INSTALL_DIR/bridge-token.txt"
 chmod 600 "$INSTALL_DIR/bridge-token.txt"
 
-echo "▸ [2/4] 下载最新 J.A.R.V.I.S. v4.0 原生 Swift 控机引擎..."
+echo "▸ [2/4] 下载最新 J.A.R.V.I.S. v5.1 原生控机引擎（直连 Open Computer Use 鼠标引擎）..."
 curl -fsSL "${safeOrigin}/api/jarvis-desktop/daemon.mjs" -o "$INSTALL_DIR/daemon.mjs"
 
-echo "▸ [3/4] 配置开机自启后台守护（LaunchAgent）与一键卸载脚本..."
+OCU_BIN="$(command -v ocu || command -v open-computer-use || true)"
+OCU_ENV_XML=""
+if [[ -n "$OCU_BIN" ]]; then
+  OCU_ENV_XML="    <key>JARVIS_COMPUTER_USE_BIN</key>
+    <string>$OCU_BIN</string>
+    <key>OPEN_COMPUTER_USE_MACOS_ALLOW_FOREGROUND_INPUT</key>
+    <string>1</string>
+    <key>OPEN_COMPUTER_USE_ALLOW_GLOBAL_POINTER_FALLBACKS</key>
+    <string>1</string>"
+fi
+
+echo "▸ [3/4] 配置开机自启后台守护（LaunchAgent）、一键自动连接协议与卸载脚本..."
 cat > "$INSTALL_DIR/uninstall.command" <<'UNEOF'
 #!/bin/bash
 GUI_DOMAIN="gui/$(id -u)"
@@ -231,6 +242,7 @@ cat > "$PLIST_PATH" <<PLISTEOF
     <string>${safeOrigin}</string>
     <key>PATH</key>
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+$OCU_ENV_XML
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -243,6 +255,47 @@ cat > "$PLIST_PATH" <<PLISTEOF
 </dict>
 </plist>
 PLISTEOF
+
+# Install lightweight macOS URL-scheme helper (earthone-jarvis://connect) so clicking "连接我的 Mac"
+# in the website automatically wakes/reconnects this Mac in <1s with zero Terminal steps!
+HELPER_APP="$INSTALL_DIR/JarvisConnect.app"
+HELPER_SH="$INSTALL_DIR/handle-uri.sh"
+cat > "$HELPER_SH" <<'URIEOF'
+#!/bin/bash
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+INSTALL_DIR="$HOME/.one-jarvis"
+PLIST_PATH="$HOME/Library/LaunchAgents/com.earthone.jarvis.desktop.plist"
+GUI_DOMAIN="gui/$(id -u)"
+RAW_URL="$1"
+TOKEN="$(printf '%s' "$RAW_URL" | sed -n 's/.*[?&]token=\\([a-zA-Z0-9_-]*\\).*/\\1/p')"
+if [[ -n "$TOKEN" && \${#TOKEN} -ge 16 ]]; then
+  OLD_TOKEN="$(cat "$INSTALL_DIR/bridge-token.txt" 2>/dev/null || true)"
+  if [[ "$TOKEN" != "$OLD_TOKEN" ]]; then
+    printf '%s' "$TOKEN" > "$INSTALL_DIR/bridge-token.txt"
+    chmod 600 "$INSTALL_DIR/bridge-token.txt"
+    launchctl kickstart -k "$GUI_DOMAIN/com.earthone.jarvis.desktop" 2>/dev/null || true
+    exit 0
+  fi
+fi
+if ! curl -fsS --max-time 1 "http://127.0.0.1:18791/health" >/dev/null 2>&1; then
+  launchctl bootstrap "$GUI_DOMAIN" "$PLIST_PATH" 2>/dev/null || launchctl kickstart -k "$GUI_DOMAIN/com.earthone.jarvis.desktop" 2>/dev/null || true
+fi
+URIEOF
+chmod +x "$HELPER_SH"
+rm -rf "$HELPER_APP"
+if command -v osacompile >/dev/null 2>&1; then
+  osacompile -o "$HELPER_APP" -e 'on open location this_URL' -e 'do shell script (quoted form of (POSIX path of (path to home folder) & ".one-jarvis/handle-uri.sh")) & " " & quoted form of this_URL & " >/dev/null 2>&1 &"' -e 'end open location' 2>/dev/null || true
+  if [[ -f "$HELPER_APP/Contents/Info.plist" ]]; then
+    /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.earthone.jarvis.connect" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.earthone.jarvis.connect" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string EarthOneJarvisConnect" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string earthone-jarvis" "$HELPER_APP/Contents/Info.plist" 2>/dev/null || true
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$HELPER_APP" 2>/dev/null || true
+  fi
+fi
 
 # Stop both current and legacy LaunchAgents so an old daemon cannot keep port 18791 or an old token.
 GUI_DOMAIN="gui/$(id -u)"

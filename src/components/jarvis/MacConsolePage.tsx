@@ -14,11 +14,13 @@ import {
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import {
+  confirmAndStreamJarvisTask,
   getStoredBridgeToken,
   probeJarvisDesktop,
   runAutonomousDesktopTask,
   runJarvisComputerUseDiagnostics,
   saveBridgeToken,
+  type JarvisConfirmPrompt,
   type JarvisDesktopStatus,
   type JarvisComputerUseDiagnostics,
 } from '../../services/jarvis/localDesktopBridge.ts';
@@ -40,11 +42,13 @@ interface PairSessionData {
 
 interface ConsoleRunEntry {
   id: string;
+  taskId?: string;
   goal: string;
   running: boolean;
   ok?: boolean;
   steps: string[];
   summary: string;
+  confirmRequired?: JarvisConfirmPrompt;
   screenshotBase64?: string;
   screenshotMimeType?: string;
   startedAt: number;
@@ -79,6 +83,8 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
   const isEn = lang === 'en';
   const [status, setStatus] = useState<JarvisDesktopStatus>({ connected: false });
   const [checkingStatus, setCheckingStatus] = useState(true);
+  const [autoConnecting, setAutoConnecting] = useState(false);
+  const [autoConnectNotice, setAutoConnectNotice] = useState('');
   const [diagnosticRunning, setDiagnosticRunning] = useState(false);
   const [diagnosticResult, setDiagnosticResult] = useState<JarvisComputerUseDiagnostics | null>(null);
   const [pairOpen, setPairOpen] = useState(false);
@@ -97,6 +103,9 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
     try {
       const st = await probeJarvisDesktop();
       setStatus(st);
+      if (st.connected) {
+        setPairOpen(false);
+      }
       return st;
     } finally {
       setCheckingStatus(false);
@@ -105,9 +114,20 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
 
   useEffect(() => {
     void refreshStatus();
+    const onFocusOrVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void refreshStatus();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
   }, [refreshStatus]);
 
-  // Countdown tick + live auto-detect polling while pairing drawer is open
+  // Countdown tick + snappy 900ms auto-detect polling while pairing drawer is open
   useEffect(() => {
     if (!pairOpen || !pairSession) return;
     const tickId = window.setInterval(() => setNowTs(Date.now()), 1000);
@@ -116,14 +136,15 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
         setStatus(st);
         if (st.connected) {
           setPairOpen(false);
+          setAutoConnectNotice(isEn ? 'Connected to your Mac automatically.' : '已自动连接到您的 Mac。');
         }
       });
-    }, 2500);
+    }, 900);
     return () => {
       window.clearInterval(tickId);
       window.clearInterval(pollId);
     };
-  }, [pairOpen, pairSession]);
+  }, [isEn, pairOpen, pairSession]);
 
   const handleRunComputerUseDiagnostics = useCallback(async () => {
     if (diagnosticRunning || !status.connected) return;
@@ -178,6 +199,129 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
     }
   }, []);
 
+  /**
+   * 1-Click Smart Auto-Connect:
+   *  1. Immediately probes if the paired Mac daemon is already online -> instant green connect!
+   *  2. If offline, triggers `earthone-jarvis://connect` local protocol handler to wake LaunchAgent
+   *     silently and fast-polls every 450ms (~1s reconnect, zero Terminal steps!).
+   *  3. Only opens the one-time setup drawer if this Mac has never been installed before.
+   */
+  const handleSmartConnect = useCallback(async () => {
+    if (autoConnecting) return;
+    setAutoConnecting(true);
+    setAutoConnectNotice('');
+    try {
+      const firstCheck = await probeJarvisDesktop();
+      setStatus(firstCheck);
+      if (firstCheck.connected) {
+        setPairOpen(false);
+        setAutoConnectNotice(
+          firstCheck.ocuReady
+            ? isEn
+              ? 'Mac connected · Open Computer Use cursor ready.'
+              : '已秒连本机 Mac · Open Computer Use 鼠标控制就绪'
+            : isEn
+              ? 'Mac connected automatically.'
+              : '已自动连接本机 Mac',
+        );
+        return;
+      }
+
+      // Attempt zero-Terminal auto-wake via custom macOS URL scheme (`earthone-jarvis://connect`)
+      const token = getStoredBridgeToken();
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const uri = `earthone-jarvis://connect?token=${encodeURIComponent(token || '')}&origin=${encodeURIComponent(origin)}`;
+      try {
+        const iframe = document.createElement('iframe');
+        iframe.style.display = 'none';
+        iframe.src = uri;
+        document.body.appendChild(iframe);
+        window.setTimeout(() => {
+          try { document.body.removeChild(iframe); } catch {}
+        }, 1200);
+      } catch {}
+
+      for (let i = 0; i < 7; i++) {
+        await new Promise((r) => window.setTimeout(r, 450));
+        const st = await probeJarvisDesktop();
+        setStatus(st);
+        if (st.connected) {
+          setPairOpen(false);
+          setAutoConnectNotice(
+            st.ocuReady
+              ? isEn
+                ? 'Mac woken & connected · Open Computer Use cursor ready.'
+                : '已自动唤醒并连接本机 Mac · Open Computer Use 鼠标控制就绪'
+              : isEn
+                ? 'Mac woken & connected automatically.'
+                : '已自动唤醒并连接本机 Mac',
+          );
+          return;
+        }
+      }
+
+      // Never installed on this Mac -> fall back to one-time pairing drawer
+      await handleOpenPairFlow();
+    } finally {
+      setAutoConnecting(false);
+    }
+  }, [autoConnecting, handleOpenPairFlow, isEn]);
+
+  const handleConfirmStep = useCallback(
+    (runId: string, taskId: string, approved: boolean) => {
+      activeAbortRef.current?.abort();
+      const ac = new AbortController();
+      activeAbortRef.current = ac;
+      setRuns((prev) =>
+        prev.map((r) =>
+          r.id === runId
+            ? {
+                ...r,
+                running: true,
+                confirmRequired: undefined,
+                steps: [...r.steps, approved ? (isEn ? 'Approved, continuing…' : '已确认，继续操控…') : (isEn ? 'Cancelling…' : '正在取消…')].slice(-10),
+              }
+            : r,
+        ),
+      );
+      void confirmAndStreamJarvisTask(
+        taskId,
+        approved,
+        (progressText) => {
+          setRuns((prev) =>
+            prev.map((r) =>
+              r.id === runId
+                ? { ...r, steps: r.steps[r.steps.length - 1] === progressText ? r.steps : [...r.steps, progressText].slice(-10) }
+                : r,
+            ),
+          );
+        },
+        (b64, mime) => {
+          setRuns((prev) =>
+            prev.map((r) => (r.id === runId ? { ...r, screenshotBase64: b64, screenshotMimeType: mime || 'image/jpeg' } : r)),
+          );
+        },
+        ac.signal,
+      ).then((res) => {
+        setRuns((prev) =>
+          prev.map((r) =>
+            r.id === runId
+              ? {
+                  ...r,
+                  running: false,
+                  ok: res.ok,
+                  taskId: res.taskId || r.taskId,
+                  confirmRequired: res.confirmRequired,
+                  summary: res.summary,
+                }
+              : r,
+          ),
+        );
+      });
+    },
+    [isEn],
+  );
+
   const handleCopyCommand = useCallback(() => {
     if (!pairSession?.terminalCommand) return;
     if (navigator.clipboard?.writeText) {
@@ -227,8 +371,12 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
             ),
           );
         },
-        (b64Jpeg) => {
-          setRuns((prev) => prev.map((r) => (r.id === runId ? { ...r, screenshotBase64: b64Jpeg } : r)));
+        (b64Jpeg, mime) => {
+          setRuns((prev) =>
+            prev.map((r) =>
+              r.id === runId ? { ...r, screenshotBase64: b64Jpeg, screenshotMimeType: mime || 'image/jpeg' } : r,
+            ),
+          );
         },
         ac.signal,
       ).then((res) => {
@@ -239,6 +387,8 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
                   ...r,
                   running: false,
                   ok: res.ok,
+                  taskId: res.taskId || r.taskId,
+                  confirmRequired: res.confirmRequired,
                   summary: res.summary,
                 }
               : r,
@@ -287,23 +437,24 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
                   status.connected ? 'bg-emerald-600' : 'bg-[var(--ink-archive)]'
                 }`}
               />
-              {checkingStatus
+              {checkingStatus || autoConnecting
                 ? isEn
-                  ? 'Checking…'
-                  : '检测中…'
+                  ? 'Connecting…'
+                  : '自动连接中…'
                 : status.connected
                   ? isEn
-                    ? `Mac Online · v${status.version || '4.0'}`
-                    : `Mac 已连接 · v${status.version || '4.0'}`
+                    ? `Mac Online · v${status.version || '5.1'}${status.ocuReady ? ' · OCU Cursor' : ''}`
+                    : `Mac 已连接 · v${status.version || '5.1'}${status.ocuReady ? ' · OCU 可见鼠标' : ''}`
                   : isEn
                     ? 'Not Connected'
                     : '未连接'}
             </span>
           </div>
           <p className="mt-1 text-[12.5px] text-[var(--ink-stone)]">
-            {isEn
-              ? 'One sentence to operate your entire Mac via native Swift AX + multi-action engine.'
-              : '一句话直接操控您的整台 Mac · 原生 Swift 界面树与多步并发执行引擎'}
+            {autoConnectNotice ||
+              (isEn
+                ? 'One click to auto-connect · Jarvis directs Open Computer Use visible cursor across your Mac.'
+                : '点一下自动秒连 · 贾维斯下指令，Open Computer Use 可见鼠标与键盘全程接管执行')}
           </p>
         </div>
 
@@ -318,24 +469,45 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
           </button>
           <button
             type="button"
-            onClick={() => void handleOpenPairFlow()}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-[8px] px-3.5 text-[12.5px] tracking-[0.03em] transition-all cursor-pointer ${
+            disabled={autoConnecting}
+            onClick={() => void handleSmartConnect()}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-[8px] px-3.5 text-[12.5px] tracking-[0.03em] transition-all cursor-pointer disabled:opacity-60 ${
               status.connected
-                ? 'border border-[var(--hairline-strong)] bg-[#FAF9F5] text-[var(--ink-primary)] hover:border-[var(--ink-primary)]'
+                ? 'border border-emerald-600/35 bg-emerald-50/80 text-emerald-900 hover:bg-emerald-50'
                 : 'bg-[var(--ink-primary)] text-[var(--bg-paper)] hover:bg-[#2A2926]'
             }`}
           >
-            <Monitor className="h-3.5 w-3.5 stroke-[1.6]" />
+            {autoConnecting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : status.connected ? (
+              <Check className="h-3.5 w-3.5 text-emerald-700" />
+            ) : (
+              <Monitor className="h-3.5 w-3.5 stroke-[1.6]" />
+            )}
             <span>
-              {status.connected
+              {autoConnecting
                 ? isEn
-                  ? 'Reconnect / Pair Mac'
-                  : '连接我的 Mac'
-                : isEn
-                  ? 'Connect My Mac'
-                  : '连接我的 Mac'}
+                  ? 'Connecting Mac…'
+                  : '正在自动连接…'
+                : status.connected
+                  ? isEn
+                    ? 'Mac Auto-Connected'
+                    : '已自动连接 Mac'
+                  : isEn
+                    ? 'Connect My Mac'
+                    : '连接我的 Mac'}
             </span>
           </button>
+          {status.connected && (
+            <button
+              type="button"
+              onClick={() => void handleOpenPairFlow()}
+              title={isEn ? 'Pair another Mac' : '换台电脑 / 重新配对'}
+              className="inline-flex h-9 items-center rounded-[8px] border border-[var(--hairline-strong)] bg-[#FAF9F5] px-2.5 text-[11.5px] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+            >
+              {isEn ? 'Re-pair' : '重新配对'}
+            </button>
+          )}
         </div>
       </header>
 
@@ -598,6 +770,28 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
                     </li>
                   ))}
                 </ul>
+              )}
+
+              {run.confirmRequired && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-amber-500/35 bg-amber-50/75 px-3 py-2.5">
+                  <p className="text-[12px] text-amber-950">{run.confirmRequired.reason}</p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleConfirmStep(run.id, run.confirmRequired!.taskId, true)}
+                      className="rounded-[6px] bg-[var(--ink-primary)] px-3 py-1 text-[11.5px] text-[var(--bg-paper)] hover:bg-[#2A2926] cursor-pointer"
+                    >
+                      {isEn ? 'Approve & Continue' : '确认并继续执行'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleConfirmStep(run.id, run.confirmRequired!.taskId, false)}
+                      className="rounded-[6px] border border-[var(--hairline-strong)] bg-white px-2.5 py-1 text-[11.5px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
+                    >
+                      {isEn ? 'Cancel' : '取消'}
+                    </button>
+                  </div>
+                </div>
               )}
 
               {run.summary && (

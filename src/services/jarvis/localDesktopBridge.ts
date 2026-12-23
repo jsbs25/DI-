@@ -53,8 +53,17 @@ export interface JarvisDesktopStatus {
   version?: string;
   platform?: string;
   realBrowserReady?: boolean;
+  ocuReady?: boolean;
   downloadsDir?: string;
   capabilities?: string[];
+}
+
+export interface JarvisConfirmPrompt {
+  taskId: string;
+  step: number;
+  action: string;
+  reason: string;
+  riskTier: string;
 }
 
 export interface JarvisComputerUseDiagnostics {
@@ -69,11 +78,13 @@ export interface JarvisComputerUseDiagnostics {
 
 export interface DesktopBridgeExecResult {
   ok: boolean;
+  taskId?: string;
   desktopOffline?: boolean;
   summary: string;
   importedBookId?: string;
   importedBookTitle?: string;
   needsHumanVerification?: boolean;
+  confirmRequired?: JarvisConfirmPrompt;
   screenshotBase64?: string | null;
   frontmostApp?: string;
   frontmostWindowTitle?: string;
@@ -176,12 +187,13 @@ export async function runJarvisComputerUseDiagnostics(): Promise<JarvisComputerU
 export async function probeJarvisDesktop(): Promise<JarvisDesktopStatus> {
   if (typeof window === 'undefined') return { connected: false };
   const ctrl = new AbortController();
-  const timer = window.setTimeout(() => ctrl.abort(), 3500);
+  const timer = window.setTimeout(() => ctrl.abort(), 2400);
   try {
     const res = await fetch('/api/jarvis/desktop/status', {
       method: 'GET',
       headers: buildRelayHeaders(),
       credentials: 'include',
+      cache: 'no-store',
       signal: ctrl.signal,
     });
     if (!res.ok) return { connected: false };
@@ -192,6 +204,7 @@ export async function probeJarvisDesktop(): Promise<JarvisDesktopStatus> {
       version: data.version,
       platform: data.platform,
       realBrowserReady: Boolean(data.realBrowserReady),
+      ocuReady: Boolean(data.ocuReady),
       downloadsDir: data.downloadsDir,
       capabilities: Array.isArray(data.capabilities) ? data.capabilities : [],
     };
@@ -358,11 +371,12 @@ export function isComputerControlCommand(raw: string): boolean {
 export async function runAutonomousDesktopTask(
   goal: string,
   onProgress?: (msg: string) => void,
-  onVisionFrame?: (b64Jpeg: string) => void,
+  onVisionFrame?: (b64Jpeg: string, mimeType?: string) => void,
   signal?: AbortSignal,
 ): Promise<DesktopBridgeExecResult> {
   let importedBookId: string | undefined;
   let importedBookTitle: string | undefined;
+  let taskId: string | undefined;
 
   try {
     const res = await fetch('/api/jarvis/computer-use/stream', {
@@ -401,22 +415,39 @@ export async function runAutonomousDesktopTask(
           continue;
         }
         if (!ev || typeof ev !== 'object') continue;
+        if (typeof ev.taskId === 'string' && ev.taskId) {
+          taskId = ev.taskId;
+        }
 
         if (ev.type === 'progress' && typeof ev.text === 'string') {
           onProgress?.(ev.text);
         } else if (ev.type === 'action' && typeof ev.summary === 'string') {
           onProgress?.(ev.summary);
         } else if (ev.type === 'vision' && typeof ev.screenshotBase64 === 'string') {
-          onVisionFrame?.(ev.screenshotBase64);
+          onVisionFrame?.(ev.screenshotBase64, typeof ev.screenshotMimeType === 'string' ? ev.screenshotMimeType : 'image/jpeg');
         } else if (ev.type === 'book_payload' && ev.bookPayload) {
           const up = await uploadBookPayloadToLibrary(ev.bookPayload, onProgress);
           if (up.importedBookId) {
             importedBookId = up.importedBookId;
             importedBookTitle = up.importedBookTitle;
           }
+        } else if (ev.type === 'confirm_required' && ev.confirmPayload && taskId) {
+          finalResult = {
+            ok: false,
+            taskId,
+            confirmRequired: {
+              taskId,
+              step: Number(ev.confirmPayload.step || 1),
+              action: String(ev.confirmPayload.action || 'computer_use'),
+              reason: String(ev.confirmPayload.reason || ev.summary || '该操作需要您的确认。'),
+              riskTier: String(ev.confirmPayload.riskTier || 'high_risk'),
+            },
+            summary: String(ev.summary || ev.confirmPayload.reason || '等待您确认后继续执行。'),
+          };
         } else if (ev.type === 'done') {
           finalResult = {
             ok: Boolean(ev.ok),
+            taskId,
             desktopOffline: Boolean(ev.desktopOffline),
             needsHumanVerification: Boolean(ev.needsHumanVerification),
             importedBookId,
@@ -427,15 +458,98 @@ export async function runAutonomousDesktopTask(
       }
     }
 
-    return finalResult || { ok: false, importedBookId, importedBookTitle, summary: '执行已结束，请查看屏幕确认结果。' };
+    return finalResult || { ok: false, taskId, importedBookId, importedBookTitle, summary: '执行已结束，请查看屏幕确认结果。' };
   } catch (err: any) {
     if (err?.name === 'AbortError') {
-      return { ok: false, summary: '已停止执行。' };
+      return { ok: false, taskId, summary: '已停止执行。' };
     }
     return {
       ok: false,
+      taskId,
       desktopOffline: true,
       summary: '连接本机电脑控制引擎时网络波动，请稍后再试。',
     };
+  }
+}
+
+export async function confirmAndStreamJarvisTask(
+  taskId: string,
+  approved: boolean,
+  onProgress?: (msg: string) => void,
+  onVisionFrame?: (b64Jpeg: string, mimeType?: string) => void,
+  signal?: AbortSignal,
+): Promise<DesktopBridgeExecResult> {
+  try {
+    const confirmRes = await fetch(`/api/jarvis/tasks/${encodeURIComponent(taskId)}/confirm`, {
+      method: 'POST',
+      headers: buildRelayHeaders(),
+      credentials: 'include',
+      body: JSON.stringify({ approved }),
+    });
+    const confirmData = await confirmRes.json().catch(() => null);
+    if (!confirmRes.ok || !confirmData?.success) {
+      return { ok: false, taskId, summary: String(confirmData?.error || '确认操作失败。') };
+    }
+    if (!approved) {
+      return { ok: false, taskId, summary: '已取消该高风险动作。' };
+    }
+
+    const res = await fetch(`/api/jarvis/tasks/${encodeURIComponent(taskId)}/stream?afterSeq=0`, {
+      method: 'GET',
+      headers: buildRelayHeaders(),
+      credentials: 'include',
+      signal,
+    });
+    if (!res.ok || !res.body) {
+      return { ok: true, taskId, summary: '已确认放行，任务正在后台继续执行。' };
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalResult: DesktopBridgeExecResult | null = null;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const chunks = buffer.split('\n\n');
+      buffer = chunks.pop() || '';
+      for (const chunk of chunks) {
+        const line = chunk.split('\n').find((l) => l.startsWith('data:'));
+        if (!line) continue;
+        let ev: any;
+        try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
+        if (!ev || typeof ev !== 'object') continue;
+        if (ev.type === 'progress' && typeof ev.text === 'string') onProgress?.(ev.text);
+        else if (ev.type === 'action' && typeof ev.summary === 'string') onProgress?.(ev.summary);
+        else if (ev.type === 'vision' && typeof ev.screenshotBase64 === 'string') {
+          onVisionFrame?.(ev.screenshotBase64, typeof ev.screenshotMimeType === 'string' ? ev.screenshotMimeType : 'image/jpeg');
+        } else if (ev.type === 'confirm_required' && ev.confirmPayload) {
+          finalResult = {
+            ok: false,
+            taskId,
+            confirmRequired: {
+              taskId,
+              step: Number(ev.confirmPayload.step || 1),
+              action: String(ev.confirmPayload.action || 'computer_use'),
+              reason: String(ev.confirmPayload.reason || ev.summary || '该操作需要您的确认。'),
+              riskTier: String(ev.confirmPayload.riskTier || 'high_risk'),
+            },
+            summary: String(ev.summary || ev.confirmPayload.reason || '等待您确认后继续执行。'),
+          };
+        } else if (ev.type === 'done') {
+          finalResult = {
+            ok: Boolean(ev.ok),
+            taskId,
+            desktopOffline: Boolean(ev.desktopOffline),
+            needsHumanVerification: Boolean(ev.needsHumanVerification),
+            summary: String(ev.summary || (ev.ok ? '已完成。' : '未能完成。')),
+          };
+        }
+      }
+    }
+    return finalResult || { ok: true, taskId, summary: '已完成确认执行。' };
+  } catch {
+    return { ok: false, taskId, summary: '继续执行时网络波动，请重试。' };
   }
 }
