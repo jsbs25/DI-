@@ -15,6 +15,8 @@ on:
     branches: [feat/one-device-agent-20261224]
     paths:
       - "packages/one-device-agent/**"
+      - "server/deviceAgent/**"
+      - "server.ts"
       - "docs/ONE_DEVICE_AGENT.md"
       - ".github/workflows/one-device-agent-check.yml"
       - "package.json"
@@ -43,7 +45,7 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps --include=dev --no-audit --no-fund
       - name: Device protocol and dispatcher regression
-        run: npx tsx --test packages/one-device-agent/test/*.test.ts
+        run: npx tsx --test packages/one-device-agent/test/*.test.ts server/deviceAgent/*.test.ts
       - name: TypeScript check
         run: npm run lint
       - name: Production build
