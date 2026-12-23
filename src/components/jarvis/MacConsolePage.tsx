@@ -264,6 +264,7 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
   const isExpired = Boolean(pairSession && remainingMs <= 0);
   const anyRunning = runs.some((r) => r.running);
   const quickList = isEn ? QUICK_COMMANDS_EN : QUICK_COMMANDS_ZH;
+  const supportsComputerUse = Boolean(status.capabilities?.includes('computer_use'));
 
   return (
     <div className="mx-auto flex w-full max-w-[760px] flex-col px-4 sm:px-8 pt-6 sm:pt-10 pb-24">
@@ -338,10 +339,15 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
         </div>
       </header>
 
-      <div className="mt-3 flex justify-end">
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+        {status.connected && !supportsComputerUse && (
+          <span className="text-[11px] text-[var(--ink-archive)]">
+            {isEn ? 'Mac daemon update required for OCU diagnostics.' : 'Mac 后台版本尚未包含 OCU 适配，更新后才能验收。'}
+          </span>
+        )}
         <button
           type="button"
-          disabled={!status.connected || diagnosticRunning}
+          disabled={!status.connected || !supportsComputerUse || diagnosticRunning}
           onClick={() => void handleRunComputerUseDiagnostics()}
           className="inline-flex h-9 items-center gap-2 rounded-[8px] border border-[var(--hairline-strong)] bg-[#FAF9F5] px-3.5 text-[12.5px] text-[var(--ink-primary)] hover:border-[var(--ink-primary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
         >
