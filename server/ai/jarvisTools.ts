@@ -389,7 +389,7 @@ export interface JarvisToolExecutionContext {
   confirmed?: boolean;
   taint?: TaintState | null;
   sendToClient: (payload: Record<string, unknown>) => void;
-  onVisionFrame?: (base64Jpeg: string) => void;
+  onVisionFrame?: (base64Image: string, mimeType?: string) => void;
   onBackgroundTaskComplete?: (task: JarvisDurableTaskRecord) => void;
 }
 
@@ -912,7 +912,10 @@ export async function executeJarvisTool(
 
       // If on-demand screen observation returned a screenshot, feed it straight into Gemini Live!
       if (typeof relayResult.screenshotBase64 === 'string' && relayResult.screenshotBase64.length > 200) {
-        ctx.onVisionFrame?.(relayResult.screenshotBase64);
+        ctx.onVisionFrame?.(
+          relayResult.screenshotBase64,
+          typeof relayResult.screenshotMimeType === 'string' ? relayResult.screenshotMimeType : 'image/jpeg',
+        );
       }
 
       // Strip huge base64 blobs before sending JSON tool result back to Gemini
