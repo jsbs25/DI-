@@ -114,6 +114,7 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     });
     assert.ok(script.includes('mktemp -d "$INSTALL_DIR/daemon-update.XXXXXX"'));
     assert.ok(script.includes('DAEMON_TMP="$DAEMON_TMP_DIR/daemon.mjs"'));
+    assert.ok(script.includes('rmdir "$DAEMON_TMP_DIR" 2>/dev/null || true'));
     assert.ok(script.includes('"$NODE_BIN" --check "$DAEMON_TMP"'));
     assert.ok(script.includes("version: '5.1.0'"));
     assert.ok(script.includes('mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"'));
