@@ -218,8 +218,8 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
         setAutoConnectNotice(
           firstCheck.ocuReady
             ? isEn
-              ? 'Mac connected · Open Computer Use cursor ready.'
-              : '已秒连本机 Mac · Open Computer Use 鼠标控制就绪'
+              ? 'Mac connected · OCU runtime detected; live control verification is still required.'
+              : '已连接本机 Mac · OCU 程序已检测，真实控制能力仍需验收'
             : isEn
               ? 'Mac connected automatically.'
               : '已自动连接本机 Mac',
@@ -250,8 +250,8 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
           setAutoConnectNotice(
             st.ocuReady
               ? isEn
-                ? 'Mac woken & connected · Open Computer Use cursor ready.'
-                : '已自动唤醒并连接本机 Mac · Open Computer Use 鼠标控制就绪'
+                ? 'Mac woken & connected · OCU runtime detected; live control verification is still required.'
+                : '已自动唤醒并连接本机 Mac · OCU 程序已检测，真实控制能力仍需验收'
               : isEn
                 ? 'Mac woken & connected automatically.'
                 : '已自动唤醒并连接本机 Mac',
@@ -443,8 +443,8 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
                   : '自动连接中…'
                 : status.connected
                   ? isEn
-                    ? `Mac Online · v${status.version || '5.1'}${status.ocuReady ? ' · OCU Cursor' : ''}`
-                    : `Mac 已连接 · v${status.version || '5.1'}${status.ocuReady ? ' · OCU 可见鼠标' : ''}`
+                    ? `Mac Online · v${status.version || 'unknown'}${status.ocuReady ? ' · OCU detected' : ''}`
+                    : `Mac 已连接 · v${status.version || '未知'}${status.ocuReady ? ' · OCU 程序已检测' : ''}`
                   : isEn
                     ? 'Not Connected'
                     : '未连接'}
@@ -660,7 +660,7 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
 
               <p className="text-[11.5px] leading-relaxed text-[var(--ink-archive)]">
                 {isEn
-                  ? 'macOS protects your computer so no webpage can open Terminal silently without your click. Double-click the downloaded .command file (or paste in Terminal once) — it installs the local v4.0 LaunchAgent and stays permanently paired.'
+                  ? 'macOS protects your computer so no webpage can open Terminal silently without your click. Double-click the downloaded .command file (or paste in Terminal once) — it installs the current Jarvis desktop daemon as a LaunchAgent and keeps the Mac paired.'
                   : '说明：受 macOS 系统安全保护，任何网页都无法未经点击静默拉起终端。您只需双击刚下载的「连接我的Mac.command」或在终端粘贴回车一次，后台即自动写入加密密钥并配置开机自启，以后打开网站秒连，无需再次操作。'}
               </p>
             </div>
@@ -731,7 +731,7 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
             <p className="text-[13.5px] text-[var(--ink-stone)]">
               {status.connected
                 ? isEn
-                  ? 'Your Mac v4.0 engine is standing by. Type any command above to execute immediately.'
+                  ? `Your Mac desktop engine ${status.version ? `v${status.version}` : 'version unverified'} is connected. Type a command above to request an action; verify OCU through the diagnostic first.`
                   : '您的 Mac 原生引擎已就绪。在上方输入一句话，即刻全自动操作整台电脑。'
                 : isEn
                   ? 'Click "Connect My Mac" above to generate a 10-minute encrypted pairing command.'
