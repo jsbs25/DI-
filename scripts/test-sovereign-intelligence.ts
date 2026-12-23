@@ -1,5 +1,5 @@
 /**
- * ONE SOVEREIGN INTELLIGENCE · Phase 14 Complete 16-Point Acceptance, Security & Benchmark Suite
+ * ONE SOVEREIGN INTELLIGENCE · Phase 15 Complete 18-Point Acceptance, Security & Benchmark Suite
  *
  * Empirically proves every single acceptance criterion in an isolated `:memory:` SQLite kernel
  * without touching production user data or triggering production deploys:
@@ -32,7 +32,7 @@ async function verify(label: string, fn: () => void | Promise<void>) {
   console.log(`  ✓ [${passed}] ${label} (${Date.now() - t0}ms)`);
 }
 
-console.log('\n=== ONE SOVEREIGN INTELLIGENCE · 16-Point Acceptance & Security Suite ===\n');
+console.log('\n=== ONE SOVEREIGN INTELLIGENCE · 18-Point Acceptance & Security Suite ===\n');
 
 const kernel = new OneSovereignKernel({
   dbPath: ':memory:',
@@ -384,6 +384,50 @@ await verify('AC-16: Offline research with no inspected sources cannot be marked
   assert.equal(res.task.status, 'failed');
   assert.notEqual(res.report?.status, 'completed');
   assert.ok(res.report?.riskNotes.some((note) => /no traceable sources|independently inspected/i.test(note)));
+});
+
+await verify('AC-17: Worker shutdown persists a checkpoint and an idempotent retry resumes the same Sovereign task', async () => {
+  const idempotencyKey = 'worker_restart_acceptance_17';
+  const controller = new AbortController();
+  controller.abort('worker_shutdown');
+  const interrupted = await kernel.runGoal({
+    principal: regularUser,
+    sessionId: 'worker_restart_first_session',
+    goal: '执行数据计算 (15 * 6) 并输出验证报告',
+    idempotencyKey,
+    enableLiveWeb: false,
+    signal: controller.signal,
+  });
+  assert.equal(interrupted.task.status, 'paused');
+  assert.equal(interrupted.paused, true);
+  assert.ok(interrupted.task.planJson, 'shutdown must persist a resumable plan checkpoint');
+
+  const resumed = await kernel.runGoal({
+    principal: regularUser,
+    sessionId: 'worker_restart_second_session',
+    goal: '执行数据计算 (15 * 6) 并输出验证报告',
+    idempotencyKey,
+    enableLiveWeb: false,
+  });
+  assert.equal(resumed.task.taskId, interrupted.task.taskId, 'restart retry must reuse the original Sovereign task');
+  assert.equal(resumed.task.status, 'completed');
+  assert.equal(resumed.report?.status, 'completed');
+  assert.equal(resumed.report?.verifiedSteps, resumed.report?.completedSteps);
+});
+
+await verify('AC-18: A user cancellation signal marks the Sovereign task cancelled, not resumable', async () => {
+  const controller = new AbortController();
+  controller.abort('user_cancelled');
+  const res = await kernel.runGoal({
+    principal: regularUser,
+    sessionId: 'user_cancel_background_sess',
+    goal: '执行数据计算 (15 * 6) 并输出验证报告',
+    idempotencyKey: 'user_cancel_acceptance_18',
+    enableLiveWeb: false,
+    signal: controller.signal,
+  });
+  assert.equal(res.task.status, 'cancelled');
+  assert.equal(res.paused, false);
 });
 
 // 12. Autonomous Research + 12-Metric ONE Intelligence Benchmark (Fixed & Hidden + Non-Self-Judge) + Evolution Lab
