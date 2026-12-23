@@ -94,6 +94,7 @@ const CAPABILITIES = [
   'real_browser_book_import',
   'screen_capture',
   'receipt_journal',
+  'computer_use',
 ];
 
 let receiptJournal = new Map();
@@ -2426,6 +2427,84 @@ async function readJsonBody(req) {
   return text ? JSON.parse(text) : {};
 }
 
+
+const OPEN_COMPUTER_USE_TOOLS = new Set([
+  'list_apps', 'list_windows', 'get_window', 'get_window_state',
+  'get_app_state', 'launch_app', 'activate_window', 'click',
+  'perform_secondary_action', 'scroll', 'drag', 'type_text',
+  'press_key', 'set_value',
+]);
+
+async function handleComputerUse(args = {}) {
+  if (process.platform !== 'darwin') {
+    return { ok: false, error: 'Open Computer Use 当前适配目标为 macOS。' };
+  }
+  const toolName = String(args.toolName || '').trim();
+  if (!OPEN_COMPUTER_USE_TOOLS.has(toolName)) {
+    return { ok: false, error: '不允许调用该 Computer Use 工具。' };
+  }
+  const toolArgs = args.toolArgs && typeof args.toolArgs === 'object' && !Array.isArray(args.toolArgs)
+    ? args.toolArgs
+    : {};
+  let serializedArgs;
+  try {
+    serializedArgs = JSON.stringify(toolArgs);
+  } catch {
+    return { ok: false, error: 'Computer Use 参数不是有效 JSON。' };
+  }
+  if (serializedArgs.length > 64_000) {
+    return { ok: false, error: 'Computer Use 参数超出长度限制。' };
+  }
+
+  // Optional local runtime: never auto-download or install code from the daemon.
+  // Set JARVIS_COMPUTER_USE_BIN to an absolute executable path when PATH is restricted.
+  const executable = String(process.env.JARVIS_COMPUTER_USE_BIN || 'ocu').trim();
+  try {
+    const { stdout } = await execFileAsync(
+      executable,
+      ['call', toolName, '--args', serializedArgs],
+      { timeout: 30_000, maxBuffer: 12 * 1024 * 1024, encoding: 'utf8' },
+    );
+    let payload;
+    try {
+      payload = JSON.parse(String(stdout || '').trim());
+    } catch {
+      return { ok: false, provider: 'open-computer-use', toolName, error: '本机 Computer Use 返回了无法解析的结果。' };
+    }
+    const content = Array.isArray(payload?.content)
+      ? payload.content
+      : Array.isArray(payload?.result?.content)
+        ? payload.result.content
+        : [];
+    const textParts = content.filter((item) => item?.type === 'text').map((item) => String(item.text || ''));
+    const imagePart = content.find((item) => item?.type === 'image' && typeof item.data === 'string');
+    const isError = payload?.isError === true || payload?.result?.isError === true;
+    return {
+      ok: !isError,
+      provider: 'open-computer-use',
+      toolName,
+      summary: textParts.join('\n').slice(0, 2400) || (isError ? 'Computer Use 操作失败。' : 'Computer Use 已返回结果。'),
+      accessibilityText: textParts.join('\n').slice(0, 18_000),
+      screenshotBase64: imagePart?.data || null,
+      screenshotMimeType: imagePart?.mimeType || 'image/png',
+      rawResult: isError ? undefined : payload,
+      error: isError ? textParts.join('\n').slice(0, 1200) : undefined,
+    };
+  } catch (err) {
+    const code = String(err?.code || '');
+    const detail = String(err?.message || err).slice(0, 500);
+    if (code === 'ENOENT') {
+      return {
+        ok: false,
+        provider: 'open-computer-use',
+        error: '尚未安装 Open Computer Use。本机需先安装免费本地运行时并完成 macOS 权限授权。',
+        setupRequired: true,
+      };
+    }
+    return { ok: false, provider: 'open-computer-use', toolName, error: `Computer Use 调用失败：${detail}` };
+  }
+}
+
 async function executeLocalAction(action, args = {}) {
   switch (action) {
     case 'observe_computer':
@@ -2450,6 +2529,8 @@ async function executeLocalAction(action, args = {}) {
     case 'browser_press_key':
     case 'browser_scroll':
       return handleBrowserKeyOrScroll(action, args);
+    case 'computer_use':
+      return handleComputerUse(args);
     case 'mac_click':
       return handleMacClick(args);
     case 'mac_scroll':
