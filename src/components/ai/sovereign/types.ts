@@ -139,6 +139,38 @@ export interface SovereignMcpServer {
   createdAt: number;
 }
 
+export interface SovereignBackgroundTask {
+  id: string;
+  userId: string;
+  title: string;
+  prompt: string;
+  kind: string;
+  payload: Record<string, unknown> | null;
+  status: 'queued' | 'running' | 'paused' | 'waiting_confirm' | 'succeeded' | 'failed' | 'cancelled';
+  priority: number;
+  attempts: number;
+  maxAttempts: number;
+  runAfter: number;
+  leaseOwner: string | null;
+  leaseExpiresAt: number | null;
+  heartbeatAt: number | null;
+  result: unknown;
+  error: string | null;
+  createdAt: number;
+  updatedAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+}
+
+export interface SovereignBackgroundTaskLog {
+  id: string;
+  taskId: string;
+  ts: number;
+  level: 'debug' | 'info' | 'warn' | 'error';
+  message: string;
+  data: unknown;
+}
+
 export interface EnginesSnapshot {
   geminiReady: boolean;
   ownModels: Array<{ id: string; name: string; provider: string; status: string }>;
