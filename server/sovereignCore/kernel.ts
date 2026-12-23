@@ -18,6 +18,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { createSovereignCoreDb, getSharedSovereignCoreDb } from './db.ts';
 import { SovereignEventBus } from './eventBus.ts';
+import { AgentHeart } from './agentHeart.ts';
 import { SecurityGovernanceEngine } from './securityGovernance.ts';
 import {
   CognitivePlannerEngine,
@@ -70,6 +71,7 @@ export class OneSovereignKernel {
   public readonly moduleVersions = SOVEREIGN_MODULE_VERSIONS;
   public readonly db: DatabaseSync;
   public readonly eventBus: SovereignEventBus;
+  public readonly heart: AgentHeart;
   public readonly governance: SecurityGovernanceEngine;
   public readonly planner: CognitivePlannerEngine;
   public readonly agentSociety: DynamicAgentSociety;
@@ -85,6 +87,7 @@ export class OneSovereignKernel {
   constructor(opts?: { dbPath?: string; includeLegacyMemoryBridge?: boolean; hydrateOneAiModels?: boolean }) {
     this.db = opts?.dbPath ? createSovereignCoreDb(opts.dbPath) : getSharedSovereignCoreDb();
     this.eventBus = new SovereignEventBus(this.db);
+    this.heart = new AgentHeart(this.db);
     this.governance = new SecurityGovernanceEngine(this.db);
     this.planner = new CognitivePlannerEngine();
     this.agentSociety = new DynamicAgentSociety(4);
@@ -96,6 +99,118 @@ export class OneSovereignKernel {
     this.computer = new ComputerIntelligenceEngine(this.eventBus, this.governance, this.worldModel);
     this.evaluation = new SelfEvaluationEngine(this.modelRouter, this.db);
     this.evolutionLab = new OneEvolutionLab(this.eventBus, this.governance, this.db);
+    this.heart.registerOrgan({
+      id: 'event_spine',
+      name: 'Durable Event Spine',
+      system: 'nervous_system',
+      critical: true,
+      initialStatus: 'ready',
+      healthCheck: () => ({ status: typeof this.eventBus.emit === 'function' ? 'ready' : 'offline' }),
+    });
+    this.heart.registerOrgan({
+      id: 'cognitive_planner',
+      name: 'Cognitive Planner',
+      system: 'brain',
+      critical: true,
+      initialStatus: 'ready',
+      healthCheck: () => ({ status: typeof this.planner.generatePlan === 'function' ? 'ready' : 'offline' }),
+    });
+    this.heart.registerOrgan({
+      id: 'agent_society',
+      name: 'Dynamic Agent Society',
+      system: 'brain',
+      critical: false,
+      initialStatus: 'ready',
+      healthCheck: () => ({ status: typeof this.agentSociety.spawnAgent === 'function' ? 'ready' : 'offline' }),
+    });
+    this.heart.registerOrgan({
+      id: 'memory_service',
+      name: 'Unified Memory Service',
+      system: 'memory',
+      critical: true,
+      initialStatus: 'ready',
+      healthCheck: () => ({ status: typeof this.memory.retrieve === 'function' ? 'ready' : 'offline' }),
+    });
+    this.heart.registerOrgan({
+      id: 'skill_intelligence',
+      name: 'Skill Intelligence',
+      system: 'growth',
+      critical: false,
+      initialStatus: 'ready',
+      healthCheck: () => ({ status: typeof this.skills.searchPublishedSkills === 'function' ? 'ready' : 'offline' }),
+    });
+    this.heart.registerOrgan({
+      id: 'security_governance',
+      name: 'Security & Governance',
+      system: 'immune_system',
+      critical: true,
+      initialStatus: 'ready',
+      healthCheck: () => ({ status: typeof this.governance.evaluatePolicy === 'function' ? 'ready' : 'offline' }),
+    });
+    this.heart.registerOrgan({
+      id: 'computer_gateway',
+      name: 'Governed Computer Gateway',
+      system: 'body',
+      critical: false,
+      initialStatus: 'ready',
+      healthCheck: () => ({ status: typeof this.computer.execute === 'function' ? 'ready' : 'offline' }),
+    });
+    this.heart.registerOrgan({
+      id: 'jarvis_computer_use',
+      name: 'Jarvis Mac & Browser Body',
+      system: 'body',
+      critical: false,
+      initialStatus: 'standby',
+      details: { authority: 'existing_jarvis_computer_use_engine', executionNotReplaced: true },
+    });
+    this.heart.registerOrgan({
+      id: 'world_model',
+      name: 'World Model',
+      system: 'prediction',
+      critical: false,
+      initialStatus: 'ready',
+      healthCheck: () => ({ status: typeof this.worldModel.simulateAction === 'function' ? 'ready' : 'offline' }),
+    });
+    this.heart.registerOrgan({
+      id: 'research_engine',
+      name: 'Autonomous Research',
+      system: 'gut',
+      critical: false,
+      initialStatus: 'ready',
+      healthCheck: () => ({ status: typeof this.research.runResearchCycle === 'function' ? 'ready' : 'offline' }),
+    });
+    this.heart.registerOrgan({
+      id: 'evaluation_engine',
+      name: 'Self-Evaluation',
+      system: 'homeostasis',
+      critical: false,
+      initialStatus: 'ready',
+      healthCheck: () => ({ status: typeof this.evaluation.runBenchmark === 'function' ? 'ready' : 'offline' }),
+    });
+    this.heart.registerOrgan({
+      id: 'evolution_lab',
+      name: 'Governed Evolution Lab',
+      system: 'growth',
+      critical: false,
+      initialStatus: 'ready',
+      healthCheck: () => ({ status: typeof this.evolutionLab.proposeFromEvidence === 'function' ? 'ready' : 'offline' }),
+    });
+    this.heart.registerOrgan({
+      id: 'voice_sensory',
+      name: 'Voice & Live Sensory Input',
+      system: 'senses',
+      critical: false,
+      initialStatus: 'standby',
+      details: { state: 'existing_voice_and_screen_paths_not_yet_unified' },
+    });
+    this.heart.registerOrgan({
+      id: 'task_scheduler',
+      name: 'Autonomous Scheduler',
+      system: 'metabolism',
+      critical: false,
+      initialStatus: 'not_integrated',
+      details: { plannedPhase: 6 },
+    });
   }
 
   public getSystemOverview() {
