@@ -741,6 +741,7 @@ describe('ONE Agent OS: Jarvis lifecycle convergence into Sovereign Core', () =>
     };
     const bridge = createJarvisSovereignBridge({
       getEventBus: () => kernel.eventBus,
+      getHeart: () => kernel.heart,
       getTask: (taskId) => taskId === id ? snapshot : null,
     });
     const task = () => kernel.eventBus.listTasksForOwner(userId, { limit: 10 }).find((row) => row.idempotencyKey === `jarvis-computer-use:${id}`);
@@ -825,6 +826,28 @@ describe('ONE Agent OS: Jarvis lifecycle convergence into Sovereign Core', () =>
       assert.equal(events.some((event) => event.type === 'EvidenceCollected'), true);
       assert.equal(events.some((event) => event.type === 'ResultVerified'), true);
       assert.equal(events.some((event) => event.type === 'TaskCompleted'), true);
+    } finally {
+      kernel.db.close();
+    }
+  });
+
+  it('keeps a central pulse and degrades the whole body when a critical organ is offline', () => {
+    const { kernel } = fixture('jarvis_heart_health', 'owner_heart');
+    try {
+      assert.equal(kernel.heart.pulse(), 'healthy');
+      const initial = kernel.heart.getSnapshot();
+      assert.ok(initial.pulseCount >= 1);
+      assert.ok(initial.organs.some((organ) => organ.id === 'security_governance' && organ.status === 'ready'));
+
+      kernel.heart.registerOrgan({
+        id: 'test_critical_organ',
+        name: 'Injected Critical Organ Failure',
+        system: 'test',
+        critical: true,
+        initialStatus: 'offline',
+      });
+      assert.equal(kernel.heart.pulse(), 'critical');
+      assert.equal(kernel.heart.getSnapshot().status, 'critical');
     } finally {
       kernel.db.close();
     }
