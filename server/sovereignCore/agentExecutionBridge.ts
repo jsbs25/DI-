@@ -76,7 +76,9 @@ export function createNoOverwriteWorkspaceFileHandler(
       return { ok: false, error: 'That file already exists. Choose a new filename; existing workspace files are never overwritten by this bridge.' };
     }
 
-    const result = await execute(args, ctx);
+    // The underlying create_file handler uses an atomic wx write when this private
+    // bridge flag is present; this closes the exists-check/write race and prevents overwrite.
+    const result = await execute(args, { ...ctx, exclusiveFileCreate: true });
     return result || { ok: false, error: 'The workspace file executor returned no receipt.' };
   };
 }
@@ -147,16 +149,21 @@ export async function runSovereignAgentSubtask(
   const taskId = makeSubtaskId(input.taskId, input.step.stepId);
   const language = input.lang === 'en' ? 'en' : 'zh';
   const isDeveloper = input.step.assignedArchetype === 'DeveloperAgent';
-  const createFileExecutor = deps.executeCreateFile;
-  const extraServerHandlers: AgentRunInput['extraServerHandlers'] =
-    isDeveloper && createFileExecutor
-      ? {
-          create_file: createNoOverwriteWorkspaceFileHandler(
-            createFileExecutor,
-            deps.fileExists || fs.existsSync,
-          ),
-        }
-      : {};
+  const createFileExecutor: SafeCreateFileExecutor =
+    deps.executeCreateFile ||
+    (async (args, ctx) => {
+      const { executeVoiceServerTool } = await import('../ai/toolExecutor.ts');
+      const result = await executeVoiceServerTool('create_file', args, ctx);
+      return result || { ok: false, error: 'The private workspace file executor is unavailable.' };
+    });
+  const extraServerHandlers: AgentRunInput['extraServerHandlers'] = isDeveloper
+    ? {
+        create_file: createNoOverwriteWorkspaceFileHandler(
+          createFileExecutor,
+          deps.fileExists || fs.existsSync,
+        ),
+      }
+    : {};
 
   const systemPrompt = [
     'You are ONE, acting as a governed sub-agent inside the J.A.R.V.I.S. personal operating system.',
