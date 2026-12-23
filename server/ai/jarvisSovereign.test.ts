@@ -646,3 +646,27 @@ describe('Jarvis Durable Store: Replay, Boot Recovery & Episodic/Playbook Memory
     assert.equal(playbooks[0].successCount, 1);
   });
 });
+
+
+describe('Jarvis native Mac pointer and Apple Screen Sharing regression', () => {
+  const daemon = fs.readFileSync(new URL('../../jarvis-desktop/daemon.mjs', import.meta.url), 'utf8');
+  const bridge = fs.readFileSync(new URL('../../src/services/jarvis/localDesktopBridge.ts', import.meta.url), 'utf8');
+  const consoleSource = fs.readFileSync(new URL('../../src/components/jarvis/MacConsolePage.tsx', import.meta.url), 'utf8');
+
+  it('prefers the native CoreGraphics system-pointer path before the OCU fallback', () => {
+    const clickStart = daemon.indexOf('async function handleMacClick(args)');
+    const clickEnd = daemon.indexOf('async function handleMacScroll(args)', clickStart);
+    const clickSource = daemon.slice(clickStart, clickEnd);
+    assert.ok(clickStart >= 0 && clickEnd > clickStart);
+    assert.ok(clickSource.indexOf('ensureMacControlHelper()') < clickSource.indexOf('runOcuInput('));
+    assert.ok(clickSource.includes("provider: 'macos-cgevent'"));
+    assert.ok(daemon.includes('CGWarpMouseCursorPosition(pt)'));
+  });
+
+  it('makes Apple Screen Sharing discoverable and launchable from the Mac Console', () => {
+    assert.ok(daemon.includes("屏幕共享: 'Screen Sharing'"));
+    assert.ok(bridge.includes('screen\\\\s*sharing'));
+    assert.ok(consoleSource.includes("cmd: '打开苹果屏幕共享'"));
+    assert.ok(consoleSource.includes('Apple Screen Sharing'));
+  });
+});
