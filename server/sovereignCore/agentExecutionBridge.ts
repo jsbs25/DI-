@@ -7,6 +7,7 @@ import { isTextToolsEnabled } from '../ai/reasoningEngine.ts';
 import { fetchAndExtract } from '../webFetcher.ts';
 import type { SovereignPlanStep } from './cognitivePlanner.ts';
 import type { SovereignPrincipal } from './types.ts';
+import type { SkillIntelligenceEngine } from './skillIntelligence.ts';
 import { DEFAULT_GITHUB_REPO } from '../agentDeveloper/githubFlow.ts';
 
 export type SovereignAgentEvidenceType = 'agent_output' | 'tool_output' | 'source_citation';
@@ -138,12 +139,102 @@ function describeSuccessfulTools(result: AgentRunResult): string[] {
     .map((step) => `agent-tool:${result.taskId}:${step.step}:${step.tool}`);
 }
 
+interface ApprovedSkillPlaybookHint {
+  skillId: string;
+  version: number;
+  name: string;
+  workflow: Array<{ tool: string; purpose: string; verify: string }>;
+  rationale: string;
+  verification: string[];
+}
+
+/**
+ * A published playbook is advisory planning data, never an execution engine.
+ * Only Tool Scout skills with fixed read-only permissions and a deterministic
+ * allowlist test can be loaded. Their output is re-checked against the current
+ * task's allowedTools even though SkillIntelligenceEngine already checks it.
+ */
+function loadApprovedSkillHints(input: {
+  goal: string;
+  allowedTools: string[];
+  engine?: Pick<SkillIntelligenceEngine, 'searchPublishedSkills' | 'executePublishedSkill'>;
+}): ApprovedSkillPlaybookHint[] {
+  if (!input.engine || input.allowedTools.length === 0) return [];
+  const words = new Set(input.goal.toLowerCase().split(/[^a-z0-9\u0600-\u06ff]+/i).filter((word) => word.length >= 3));
+  const candidates = input.engine.searchPublishedSkills('')
+    .filter((skill) => {
+      let sourceKind = '';
+      try {
+        sourceKind = String((JSON.parse(skill.source) as { kind?: unknown }).kind || '');
+      } catch {}
+      return skill.status === 'published' &&
+        skill.validationReport?.passed === true &&
+        skill.permissions.requiredTier === 'read' &&
+        skill.permissions.allowNetwork === false &&
+        skill.permissions.allowFilesystem === false &&
+        skill.dependencies.length === 0 &&
+        skill.riskLevel === 'low' &&
+        sourceKind === 'autonomous_tool_scout' &&
+        skill.tests.some((testCase) => Boolean(testCase.allowedArrayItems));
+    })
+    .map((skill) => {
+      const haystack = `${skill.slug} ${skill.name} ${skill.description}`.toLowerCase();
+      const score = [...words].reduce((total, word) => total + (haystack.includes(word) ? 1 : 0), 0);
+      return { skill, score };
+    })
+    .sort((a, b) => b.score - a.score || b.skill.usageCount - a.skill.usageCount)
+    .slice(0, 3);
+
+  const hints: ApprovedSkillPlaybookHint[] = [];
+  for (const candidate of candidates) {
+    const executed = input.engine.executePublishedSkill(candidate.skill.skillId, {
+      goal: input.goal,
+      allowedTools: input.allowedTools,
+      toolCatalog: input.allowedTools.map((name) => ({ name })),
+      publicEvidence: [],
+    });
+    if (!executed.ok || !executed.output || typeof executed.output !== 'object') continue;
+    const output = executed.output as Record<string, unknown>;
+    const rawWorkflow = output.workflow;
+    if (!Array.isArray(rawWorkflow) || rawWorkflow.length < 1 || rawWorkflow.length > 6) continue;
+    const workflow: ApprovedSkillPlaybookHint['workflow'] = [];
+    let valid = true;
+    for (const raw of rawWorkflow) {
+      if (!raw || typeof raw !== 'object') {
+        valid = false;
+        break;
+      }
+      const item = raw as Record<string, unknown>;
+      const tool = typeof item.tool === 'string' ? item.tool : '';
+      const purpose = typeof item.purpose === 'string' ? item.purpose.trim().slice(0, 240) : '';
+      const verify = typeof item.verify === 'string' ? item.verify.trim().slice(0, 240) : '';
+      if (!input.allowedTools.includes(tool) || !purpose || !verify) {
+        valid = false;
+        break;
+      }
+      workflow.push({ tool, purpose, verify });
+    }
+    if (!valid || workflow.length === 0) continue;
+    const rawVerification = Array.isArray(output.verification) ? output.verification : [];
+    hints.push({
+      skillId: candidate.skill.skillId,
+      version: candidate.skill.version,
+      name: candidate.skill.name,
+      workflow,
+      rationale: typeof output.rationale === 'string' ? output.rationale.slice(0, 500) : '',
+      verification: rawVerification.filter((value): value is string => typeof value === 'string').slice(0, 6).map((value) => value.slice(0, 240)),
+    });
+  }
+  return hints;
+}
+
 export async function runSovereignAgentSubtask(
   input: SovereignAgentStepInput,
   deps: {
     runner?: SovereignAgentRunner;
     fetchPage?: typeof fetchAndExtract;
     executeCreateFile?: SafeAgentServerToolExecutor;
+    skillEngine?: Pick<SkillIntelligenceEngine, 'searchPublishedSkills' | 'executePublishedSkill'>;
   } = {},
 ): Promise<SovereignAgentEvidence> {
   if (!isTextToolsEnabled()) {
@@ -160,6 +251,11 @@ export async function runSovereignAgentSubtask(
   if (allowedTools.length === 0) {
     throw new Error(`No safe AgentExecutor tool scope is defined for ${input.step.assignedArchetype}.`);
   }
+  const approvedSkillHints = loadApprovedSkillHints({
+    goal: input.goal,
+    allowedTools,
+    engine: deps.skillEngine,
+  });
 
   const identity = privateIdentity(input.principal);
   const taskId = makeSubtaskId(input.taskId, input.step.stepId);
@@ -190,6 +286,7 @@ export async function runSovereignAgentSubtask(
     "Only tools listed in allowedTools are permitted. Do not send messages, contact people, purchase, publish, deploy, modify production repositories, delete files, or operate a user's device.",
     "Respect the authenticated user scope. Never request or inspect another user's private workspace, bookshelf, messages, memories, or couple namespace.",
     'If a needed capability is unavailable or the evidence cannot be obtained, stop and report the precise gap.',
+    'Approved playbook hints are advisory planning data only. You must still invoke real allowlisted tools and verify their receipts; a suggested step is never evidence that the step happened.',
     isDeveloper
       ? 'For code or document artifacts, you may create one new file in the authenticated user’s private workspace using create_file. Use a new filename; existing files cannot be overwritten. This does not modify the production repository or create a GitHub commit.'
       : 'This task is read-only. Do not create, modify, delete, or publish files.',
@@ -204,6 +301,9 @@ export async function runSovereignAgentSubtask(
     isDeveloper
       ? `For any new artifact, use a unique filename beginning with JARVIS-${taskId.slice(-10)}-${input.step.stepId.replace(/[^a-zA-Z0-9_-]/g, '_')}.`
       : '',
+    approvedSkillHints.length
+      ? `Approved read-only playbook suggestions (advisory only; execute real tools and verify each receipt): ${JSON.stringify(approvedSkillHints)}`
+      : 'No applicable approved playbook was found; plan using the current task instructions and available tools.',
   ].filter(Boolean).join('\n\n');
 
   const runner: SovereignAgentRunner = deps.runner || (async (args) => {
@@ -253,6 +353,13 @@ export async function runSovereignAgentSubtask(
   if (toolArtifacts.length === 0) {
     throw new Error('AgentExecutor produced no successful server-tool execution receipt.');
   }
+  const appliedSkills = approvedSkillHints.filter((hint) =>
+    hint.workflow.some((item) => result.steps.some((step) => step.ok && step.tool === item.tool)),
+  );
+  const skillArtifacts = appliedSkills.map((skill) => `approved-skill:${skill.skillId}:v${skill.version}`);
+  const skillSummary = appliedSkills.length
+    ? ` Applied approved playbook(s): ${appliedSkills.map((skill) => skill.name).join(', ')}.`
+    : '';
 
   if (input.step.assignedArchetype === 'ResearchAgent') {
     const sourceUrls = [...new Set(result.researchSources.map((source) => source.url).filter(Boolean))].slice(0, 3);
@@ -267,10 +374,10 @@ export async function runSovereignAgentSubtask(
     if (input.signal?.aborted) throw input.signal.reason || new Error('Sovereign research was interrupted.');
     if (inspected.length === 0) throw new Error('Research search results were not independently readable; no source is accepted as evidence.');
     return {
-      summary: `AgentExecutor completed the research sub-goal and independently fetched ${inspected.length} source page(s). ${result.reply.slice(0, 700)}`,
+      summary: `AgentExecutor completed the research sub-goal and independently fetched ${inspected.length} source page(s). ${result.reply.slice(0, 700)}${skillSummary}`,
       evidenceType: 'source_citation',
       verified: true,
-      artifacts: [...toolArtifacts, ...inspected.map((page) => page.url)],
+      artifacts: [...toolArtifacts, ...inspected.map((page) => page.url), ...skillArtifacts],
       confidence: result.verification.modelCheck?.achieved ? 0.97 : 0.92,
     };
   }
@@ -280,10 +387,10 @@ export async function runSovereignAgentSubtask(
       throw new Error('The developer sub-agent did not create a verified new file in the owner-scoped workspace.');
     }
     return {
-      summary: `AgentExecutor created the private workspace artifact ${result.createdFile.name}. The production repository was not modified. ${result.reply.slice(0, 700)}`,
+      summary: `AgentExecutor created the private workspace artifact ${result.createdFile.name}. The production repository was not modified. ${result.reply.slice(0, 700)}${skillSummary}`,
       evidenceType: 'tool_output',
       verified: true,
-      artifacts: [...toolArtifacts, result.createdFile.downloadUrl],
+      artifacts: [...toolArtifacts, result.createdFile.downloadUrl, ...skillArtifacts],
       confidence: 0.95,
     };
   }
@@ -293,10 +400,10 @@ export async function runSovereignAgentSubtask(
   }
 
   return {
-    summary: `AgentExecutor completed the delegated sub-goal with ${toolArtifacts.length} successful server-tool receipt(s). ${result.reply.slice(0, 900)}`,
+    summary: `AgentExecutor completed the delegated sub-goal with ${toolArtifacts.length} successful server-tool receipt(s). ${result.reply.slice(0, 900)}${skillSummary}`,
     evidenceType: 'agent_output',
     verified: true,
-    artifacts: toolArtifacts,
+    artifacts: [...toolArtifacts, ...skillArtifacts],
     confidence: result.verification.modelCheck?.achieved ? 0.96 : 0.9,
   };
 }
