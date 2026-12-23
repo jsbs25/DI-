@@ -7,7 +7,7 @@ const BASE_URL = String(process.env.DEPLOY_HEALTHCHECK_URL || 'https://www.xn--d
 const MAX_ATTEMPTS = Number(process.env.HEALTHCHECK_ATTEMPTS || 24);
 const INTERVAL_MS = Number(process.env.HEALTHCHECK_INTERVAL_MS || 4000);
 const FILES_UPLOADED_AT = Number(process.env.DEPLOY_FILES_UPLOADED_AT || 0);
-const PROCESS_BOOT_TOLERANCE_SEC = 60;
+const PROCESS_BOOT_TOLERANCE_SEC = 5;
 
 async function checkOnce() {
   const [homeRes, healthRes, authRes, setupRes, commandRes] = await Promise.all([
