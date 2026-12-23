@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { AgentRunInput, AgentRunResult } from '../server/ai/agentExecutor.ts';
 import { listUnifiedToolCatalog } from '../server/ai/toolRegistry.ts';
 import type { fetchAndExtract } from '../server/webFetcher.ts';
+import { buildPrincipal } from '../server/sovereignCore/securityGovernance.ts';
 import { OneSovereignKernel } from '../server/sovereignCore/kernel.ts';
 import {
   discoverAndProposeToolPlaybook,
@@ -174,6 +175,61 @@ async function main(): Promise<void> {
       assert.equal(retry.skillId, result.skillId, 'retry must reuse the same task-scoped skill candidate');
       assert.equal(retry.status, 'pending_approval');
       assert.equal(retry.validation.passed, true);
+    });
+
+    await check('Published playbooks are re-checked against the current tool allowlist at every execution', async () => {
+      const generatedSkill = await discoverAndProposeToolPlaybook({
+        ownerId: 'tool_scout_owner',
+        taskId: 'runtime_tool_scout_runtime_scope',
+        goal: 'Create a read-only public research workflow.',
+      }, {
+        kernel,
+        catalog: () => safeCatalog,
+        research: async () => ({
+          researchId: 'research_runtime_scope',
+          status: 'completed',
+          sources: [{ title: 'Public source', url: primaryUrl, snippet: 'Public source.' }],
+        }),
+        fetchPage: async (url) => ({
+          url,
+          title: 'Public source',
+          content: 'Public read-only research and verification documentation. '.repeat(4),
+          wordCount: 40,
+        } as Awaited<ReturnType<typeof fetchAndExtract>>),
+        generate: async (input) => makeGeneratedResult(input, `
+          const tool = input.injectOutOfScope ? 'github_write' : input.allowedTools[0];
+          return {
+            workflow: [{
+              tool,
+              purpose: 'Collect public evidence',
+              verify: 'Re-fetch the source'
+            }],
+            rationale: 'Select only a currently allowed read tool.',
+            verification: ['Tool output must stay inside the current allowlist']
+          };
+        `),
+      });
+      assert.equal(generatedSkill.status, 'pending_approval');
+      const boss = buildPrincipal({
+        userId: 'tool_scout_boss',
+        memberNumber: '00001',
+        isBoss: true,
+      });
+      const published = kernel.skills.approveAndPublishSkill(generatedSkill.skillId, boss);
+      assert.equal(published.status, 'published');
+
+      const outOfScope = kernel.skills.executePublishedSkill(generatedSkill.skillId, {
+        allowedTools: ['web_research'],
+        injectOutOfScope: true,
+      });
+      assert.equal(outOfScope.ok, false);
+      assert.match(outOfScope.error || '', /current tool allowlist/i);
+
+      const inScope = kernel.skills.executePublishedSkill(generatedSkill.skillId, {
+        allowedTools: ['web_research'],
+        injectOutOfScope: false,
+      });
+      assert.equal(inScope.ok, true);
     });
 
     await check('Tool scout refuses search results that cannot be independently inspected', async () => {
