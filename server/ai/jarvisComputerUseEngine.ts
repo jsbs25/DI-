@@ -49,6 +49,7 @@ import {
   type JarvisDurableTaskRecord,
 } from './jarvisDurableStore.ts';
 import { submitToNexus } from '../nexus/nexusTerminal.ts';
+import { mirrorJarvisEventToSovereignCore } from './sovereignJarvisBridge.ts';
 
 export interface ComputerUseStreamEvent {
   type: 'task_started' | 'progress' | 'action' | 'vision' | 'book_payload' | 'confirm_required' | 'done';
@@ -95,6 +96,12 @@ function emitDurableEvent(taskId: string, ev: ComputerUseStreamEvent): ComputerU
   }
   const enriched: ComputerUseStreamEvent = { ...ev, taskId, ...(seq ? { seq } : {}) };
   taskBus.emit(`task:${taskId}`, enriched);
+  // Sovereign Core receives the durable lifecycle facts, but never takes over Mac execution.
+  try {
+    mirrorJarvisEventToSovereignCore(enriched);
+  } catch {
+    // The bridge is additive: its failure must never interrupt an existing Jarvis task.
+  }
   return enriched;
 }
 
