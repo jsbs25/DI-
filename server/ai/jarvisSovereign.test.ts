@@ -740,7 +740,7 @@ describe('ONE Agent OS: Jarvis lifecycle convergence into Sovereign Core', () =>
       },
     };
     const bridge = createJarvisSovereignBridge({
-      getKernel: () => kernel,
+      getEventBus: () => kernel.eventBus,
       getTask: (taskId) => taskId === id ? snapshot : null,
     });
     const task = () => kernel.eventBus.listTasksForOwner(userId, { limit: 10 }).find((row) => row.idempotencyKey === `jarvis-computer-use:${id}`);
