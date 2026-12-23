@@ -199,6 +199,65 @@ describe('Jarvis Firewall: Prompt Injection & Taint Tracking', () => {
       delete process.env.ONE_AGENT_EMERGENCY_STOP;
     }
   });
+
+  it('allows read-only OCU diagnostics but confirmation-gates native writes', () => {
+    const listApps = authorizeJarvisAction({
+      entrypoint: 'http_exec',
+      userId: 'u_test',
+      toolName: 'desktop_control',
+      action: 'computer_use',
+      args: { toolName: 'list_apps', toolArgs: {} },
+      confirmed: false,
+    });
+    assert.equal(listApps.allowed, true);
+    assert.equal(listApps.riskTier, 'read');
+
+    const finderState = authorizeJarvisAction({
+      entrypoint: 'http_exec',
+      userId: 'u_test',
+      toolName: 'desktop_control',
+      action: 'computer_use',
+      args: { toolName: 'get_app_state', toolArgs: { app: 'Finder' } },
+      confirmed: false,
+    });
+    assert.equal(finderState.allowed, true);
+    assert.equal(finderState.riskTier, 'read');
+
+    const click = authorizeJarvisAction({
+      entrypoint: 'http_exec',
+      userId: 'u_test',
+      toolName: 'desktop_control',
+      action: 'computer_use',
+      args: { toolName: 'click', toolArgs: { element_index: 0 } },
+      confirmed: false,
+    });
+    assert.equal(click.allowed, true);
+    assert.equal(click.riskTier, 'safe_ui');
+
+    const typing = authorizeJarvisAction({
+      entrypoint: 'computer_use',
+      userId: 'u_test',
+      toolName: 'desktop_control',
+      action: 'computer_use',
+      args: { toolName: 'type_text', toolArgs: { text: 'must not run automatically' } },
+      confirmed: false,
+    });
+    assert.equal(typing.allowed, false);
+    assert.equal(typing.requiresConfirm, true);
+    assert.equal(typing.riskTier, 'critical');
+
+    const unknown = authorizeJarvisAction({
+      entrypoint: 'computer_use',
+      userId: 'u_test',
+      toolName: 'desktop_control',
+      action: 'computer_use',
+      args: { toolName: 'arbitrary_shell', toolArgs: {} },
+      confirmed: false,
+    });
+    assert.equal(unknown.allowed, false);
+    assert.equal(unknown.requiresConfirm, true);
+    assert.equal(unknown.riskTier, 'critical');
+  });
 });
 
 describe('Jarvis TaskContract & Grounded Verifier (Zero Lies)', () => {
