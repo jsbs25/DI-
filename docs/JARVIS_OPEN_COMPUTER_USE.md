@@ -37,7 +37,7 @@ Supported native tool names:
 - Window/app: `launch_app`, `activate_window`
 - UI interaction: `click`, `perform_secondary_action`, `scroll`, `drag`, `type_text`, `press_key`, `set_value`
 
-The daemon calls the executable with an argument array (no shell), validates the tool name against the allowlist, limits serialized arguments, and returns the native result to Jarvis. The planner must observe before acting and verify state after actions.
+The daemon calls the executable with an argument array (no shell), validates the tool name against the allowlist, limits serialized arguments, and returns the native result to Jarvis. Text accessibility output is bounded, screenshot bytes are kept out of duplicate raw-result fields, and the original screenshot MIME type (for example, `image/png`) is preserved when forwarding the frame to Gemini Live. The local command timeout is shorter than the server relay response window. The planner must observe before acting and verify state after actions.
 
 ## Safety boundary
 
@@ -50,4 +50,4 @@ The daemon calls the executable with an argument array (no shell), validates the
 
 ## Validation status
 
-The local CLI has been confirmed to return a valid JSON MCP envelope for `list_apps`, and macOS Accessibility and Screen Recording permissions were granted by the user. Finder `get_app_state` output has not yet been inspected in a compact form, so screenshot and Accessibility-tree parsing remain to be verified. TypeScript checks, production build, regression tests, and end-to-end relay tests have not yet been run.
+The local CLI has been confirmed to return a valid JSON MCP envelope for `list_apps`, and macOS Accessibility and Screen Recording permissions were granted by the user. The user confirmed Finder `get_app_state` returns `isError: false`, a 3,051-character Accessibility text result, and a PNG image payload. The server relay-to-Gemini MIME handoff has been statically checked but still needs an end-to-end run. TypeScript checks, production build, regression tests, and end-to-end relay tests have not yet been run.
