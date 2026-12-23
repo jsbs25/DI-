@@ -92,6 +92,7 @@ const CAPABILITIES = [
   'find_files',
   'import_local_book',
   'real_browser_book_import',
+  'youtube_workflow',
   'screen_capture',
   'receipt_journal',
   'computer_use',
@@ -3455,6 +3456,8 @@ async function executeLocalAction(action, args = {}) {
       return handleImportLocalBook(args);
     case 'real_browser_book_import':
       return handleRealBrowserBookImport(args);
+    case 'youtube_workflow':
+      return handleYoutubeWorkflow(args);
     case 'screen_capture':
       return handleScreenCapture();
     default:
