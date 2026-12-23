@@ -21,6 +21,10 @@ on:
     branches: [main, fix/jarvis-mac-pairing-handshake, feat/jarvis-sovereign-agent-execution-bridge]
     paths:
       - "server/ai/jarvis*.ts"
+      - "server/ai/agentExecutor.ts"
+      - "server/ai/toolExecutor.ts"
+      - "server/sovereignCore/**"
+      - "scripts/test-sovereign-agent-execution-bridge.ts"
       - "server/aiLiveWs.ts"
       - "server.ts"
       - "src/services/jarvis/**"
@@ -28,6 +32,7 @@ on:
       - "jarvis-desktop/**"
       - ".github/workflows/jarvis-pairing-check.yml"
       - ".github/workflows/deploy-production.yml"
+
 
 permissions:
   contents: read
