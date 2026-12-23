@@ -2,9 +2,13 @@ name: Jarvis Mac Pairing Checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/jarvis-personal-os-truthful-execution]
     paths:
       - "server/ai/jarvis*.ts"
+      - "server/ai/agentExecutor.ts"
+      - "server/ai/toolExecutor.ts"
+      - "server/sovereignCore/**"
+      - "scripts/test-sovereign-agent-execution-bridge.ts"
       - "server/aiLiveWs.ts"
       - "server.ts"
       - "src/services/jarvis/**"
@@ -14,7 +18,7 @@ on:
       - ".github/workflows/jarvis-pairing-check.yml"
       - ".github/workflows/deploy-production.yml"
   push:
-    branches: [main, fix/jarvis-mac-pairing-handshake]
+    branches: [main, fix/jarvis-mac-pairing-handshake, feat/jarvis-sovereign-agent-execution-bridge]
     paths:
       - "server/ai/jarvis*.ts"
       - "server/aiLiveWs.ts"
@@ -55,6 +59,9 @@ jobs:
 
       - name: Mac pairing and desktop relay regression
         run: npx tsx --test server/ai/jarvisSovereign.test.ts
+
+      - name: Sovereign AgentExecutor bridge security and evidence regression
+        run: npx tsx scripts/test-sovereign-agent-execution-bridge.ts
 
       - name: TypeScript check
         run: npm run lint
