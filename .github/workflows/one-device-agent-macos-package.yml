@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   package:
-    runs-on: macos-14
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,7 +35,7 @@ jobs:
             platforms/macos/one-device-agent.mjs \
             platforms/macos/README.md \
             packages/one-device-agent/src
-          shasum -a 256 release/ONE-Device-Agent-macOS-preview.zip > release/SHA256SUMS.txt
+          sha256sum release/ONE-Device-Agent-macOS-preview.zip > release/SHA256SUMS.txt
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
         with:

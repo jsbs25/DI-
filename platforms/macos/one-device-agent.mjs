@@ -409,7 +409,15 @@ async function main() {
             return;
           }
           credential = message.credential;
-          await keychainSet(credential);
+          try {
+            await keychainSet(credential);
+          } catch {
+            log("macOS Keychain could not store the new device credential; the agent will stop.");
+            stopping = true;
+            process.exitCode = 1;
+            current.close(4008, "Secure credential storage failed");
+            return;
+          }
           dispatcher = makeDispatcher(deviceId, credential, bridgeToken);
           log("This Mac has been paired with ONE. The device key is stored in macOS Keychain.");
           if (pairOnly) {
@@ -451,6 +459,11 @@ async function main() {
       current.addEventListener("close", () => {
         if (heartbeatTimer) clearInterval(heartbeatTimer);
         heartbeatTimer = null;
+        if (pairOnly && !stopping) {
+          log("Pairing did not complete; check that the one-time code is current and that ONE is reachable.");
+          process.exitCode = 1;
+          return;
+        }
         if (!stopping && !pairOnly) {
           reconnectTimer = setTimeout(connect, 3_000);
         }
