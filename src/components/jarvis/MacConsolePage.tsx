@@ -89,6 +89,7 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
   const [diagnosticResult, setDiagnosticResult] = useState<JarvisComputerUseDiagnostics | null>(null);
   const [pairOpen, setPairOpen] = useState(false);
   const [pairLoading, setPairLoading] = useState(false);
+  const [pairError, setPairError] = useState('');
   const [pairSession, setPairSession] = useState<PairSessionData | null>(null);
   const [pairCopied, setPairCopied] = useState(false);
   const [nowTs, setNowTs] = useState(() => Date.now());
@@ -162,6 +163,8 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
   const handleOpenPairFlow = useCallback(async () => {
     setPairOpen(true);
     setPairLoading(true);
+    setPairError('');
+    setPairSession(null);
     setPairCopied(false);
     try {
       const existingToken = getStoredBridgeToken();
@@ -175,11 +178,11 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
         body: JSON.stringify({ bridgeToken: existingToken || undefined }),
       });
       const data = await res.json().catch(() => null);
-      if (res.ok && data?.success && data.terminalCommand) {
+      if (res.ok && data?.success && data.code && data.bridgeToken && data.terminalCommand && data.commandFileUrl) {
         saveBridgeToken(data.bridgeToken);
         setPairSession({
-          code: data.code,
-          bridgeToken: data.bridgeToken,
+          code: String(data.code),
+          bridgeToken: String(data.bridgeToken),
           expiresAt: Number(data.expiresAt || Date.now() + 600_000),
           ttlSeconds: Number(data.ttlSeconds || 600),
           terminalCommand: String(data.terminalCommand),
@@ -193,11 +196,24 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
             .then(() => setPairCopied(true))
             .catch(() => {});
         }
+      } else {
+        const detail = String(data?.error || data?.message || '').trim().slice(0, 220);
+        setPairError(
+          isEn
+            ? `Pairing could not be started (HTTP ${res.status}). ${detail || 'The server did not return a complete pairing ticket.'} Please refresh your sign-in and try again.`
+            : `配对请求失败（HTTP ${res.status}）。${detail || '服务器没有返回完整的配对凭据。'}请确认登录状态后重试。`,
+        );
       }
+    } catch {
+      setPairError(
+        isEn
+          ? 'Could not reach the pairing service. Check your connection and try again.'
+          : '暂时无法连接配对服务，请检查网络后重试。',
+      );
     } finally {
       setPairLoading(false);
     }
-  }, []);
+  }, [isEn]);
 
   /**
    * 1-Click Smart Auto-Connect:
@@ -601,6 +617,17 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
             <div className="flex items-center gap-2 py-6 text-[13px] text-[var(--ink-stone)]">
               <Loader2 className="h-4 w-4 animate-spin" />
               <span>{isEn ? 'Minting AES-256-GCM short-lived pairing ticket…' : '正在签发 AES-256-GCM 短期专属加密指令…'}</span>
+            </div>
+          ) : pairError ? (
+            <div role="alert" aria-live="polite" className="mt-3.5 rounded-[9px] border border-red-500/25 bg-red-50/70 px-3.5 py-3 text-[12.5px] leading-relaxed text-red-900">
+              <p>{pairError}</p>
+              <button
+                type="button"
+                onClick={() => void handleOpenPairFlow()}
+                className="mt-2 inline-flex h-8 items-center rounded-[7px] border border-red-700/25 bg-white/80 px-3 text-[12px] font-medium text-red-900 hover:bg-white cursor-pointer"
+              >
+                {isEn ? 'Try again' : '重新尝试'}
+              </button>
             </div>
           ) : pairSession ? (
             <div className="mt-3.5 space-y-3.5">
