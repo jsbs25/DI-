@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [feat/one-device-agent-20261224]
+    branches: [main, feat/one-device-agent-20261224]
     paths:
       - "platforms/android/**"
       - "public/one-device-agent.html"
