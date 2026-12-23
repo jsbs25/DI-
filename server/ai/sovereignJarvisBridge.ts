@@ -15,8 +15,8 @@
  */
 import { getDurableTask } from './jarvisDurableStore.ts';
 import { buildPrincipal } from '../sovereignCore/securityGovernance.ts';
-import { getSharedSovereignKernel, type OneSovereignKernel } from '../sovereignCore/kernel.ts';
-import type { SovereignEventBus } from '../sovereignCore/eventBus.ts';
+import { getSharedSovereignCoreDb } from '../sovereignCore/db.ts';
+import { SovereignEventBus } from '../sovereignCore/eventBus.ts';
 
 export interface JarvisLifecycleEvent {
   type: 'task_started' | 'progress' | 'action' | 'vision' | 'book_payload' | 'confirm_required' | 'done';
@@ -53,8 +53,17 @@ export interface JarvisTaskSnapshot {
 }
 
 export interface JarvisSovereignBridgeDependencies {
-  getKernel?: () => Pick<OneSovereignKernel, 'eventBus'>;
+  getEventBus?: () => SovereignEventBus;
   getTask?: (taskId: string) => JarvisTaskSnapshot | null;
+}
+
+let sharedBridgeEventBus: SovereignEventBus | null = null;
+
+function getSharedBridgeEventBus(): SovereignEventBus {
+  if (!sharedBridgeEventBus) {
+    sharedBridgeEventBus = new SovereignEventBus(getSharedSovereignCoreDb());
+  }
+  return sharedBridgeEventBus;
 }
 
 type BusTask = ReturnType<SovereignEventBus['getTask']>;
@@ -111,7 +120,7 @@ function emitBridgeEvent(
 export function createJarvisSovereignBridge(
   deps: JarvisSovereignBridgeDependencies = {},
 ): (event: JarvisLifecycleEvent) => boolean {
-  const getKernel = deps.getKernel || getSharedSovereignKernel;
+  const getEventBus = deps.getEventBus || getSharedBridgeEventBus;
   const getTask = deps.getTask || ((taskId: string) => getDurableTask(taskId));
 
   return (event: JarvisLifecycleEvent): boolean => {
@@ -123,7 +132,7 @@ export function createJarvisSovereignBridge(
     const snapshot = getTask(sourceTaskId);
     if (!snapshot?.userId || !snapshot.goal) return false;
 
-    const bus = getKernel().eventBus;
+    const bus = getEventBus();
     // The bridge is observational only. It uses the authenticated owner ID and read-tier
     // principal; it never accesses private memories or requests additional permissions.
     const principal = buildPrincipal({ userId: snapshot.userId, isBoss: false, tier: 'read' });
