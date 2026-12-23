@@ -1,11 +1,18 @@
 name: Build Android APK
 
 on:
+  push:
+    branches: [feat/one-device-agent-20261224]
+    paths:
+      - "platforms/android/**"
+      - "public/one-device-agent.html"
+      - ".github/workflows/build-android-apk.yml"
   workflow_dispatch:
     inputs:
       server_url:
-        description: '国内可访问的 EARTH ONE 网址（例如 https://你的域名.com）'
-        required: true
+        description: 'EARTH ONE 网站地址'
+        required: false
+        default: 'https://www.xn--dqry4os3s3gb.com'
         type: string
       app_name:
         description: '安卓桌面显示名称'
@@ -23,7 +30,7 @@ jobs:
       - name: Validate server_url
         shell: bash
         env:
-          SERVER_URL: ${{ inputs.server_url }}
+          SERVER_URL: ${{ inputs.server_url || 'https://www.xn--dqry4os3s3gb.com' }}
         run: |
           if [[ ! "$SERVER_URL" =~ ^https?://[a-zA-Z0-9.-]+(:[0-9]+)?(/.*)?$ ]]; then
             echo "Invalid server_url: must start with http:// or https://"
@@ -48,7 +55,7 @@ jobs:
         shell: bash
         env:
           SERVER_URL: ${{ inputs.server_url }}
-          APP_NAME: ${{ inputs.app_name }}
+          APP_NAME: ${{ inputs.app_name || 'EARTH ONE' }}
         run: |
           mkdir -p /tmp/earth-one-apk/www
           cp public/earth-one-icon.png /tmp/earth-one-apk/www/icon.png || true
@@ -103,6 +110,99 @@ jobs:
               fi
             done
           fi
+
+      - name: Add ONE Device Agent native Android companion
+        shell: bash
+        run: |
+          set -euo pipefail
+          ANDROID_ROOT="/tmp/earth-one-apk/android"
+          PACKAGE_DIR="$ANDROID_ROOT/app/src/main/java/com/earthone/app/deviceagent"
+          mkdir -p "$PACKAGE_DIR"
+          cp "$GITHUB_WORKSPACE/platforms/android/OneDeviceAgentPlugin.java" "$PACKAGE_DIR/"
+          cp "$GITHUB_WORKSPACE/platforms/android/OneDeviceAgentService.java" "$PACKAGE_DIR/"
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("/tmp/earth-one-apk/android")
+          activity = root / "app/src/main/java/com/earthone/app/MainActivity.java"
+          source = activity.read_text()
+          if "OneDeviceAgentPlugin" not in source:
+              source = source.replace(
+                  "import com.getcapacitor.BridgeActivity;",
+                  "import android.os.Bundle;\\nimport com.getcapacitor.BridgeActivity;\\nimport com.earthone.app.deviceagent.OneDeviceAgentPlugin;"
+              )
+              source = source.replace(
+                  "public class MainActivity extends BridgeActivity {}",
+                  """public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(OneDeviceAgentPlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          }"""
+              )
+          activity.write_text(source)
+
+          gradle = root / "app/build.gradle"
+          gradle_text = gradle.read_text()
+          if "com.squareup.okhttp3:okhttp" not in gradle_text:
+              gradle_text = gradle_text.replace(
+                  "dependencies {",
+                  'dependencies {\\n    implementation "com.squareup.okhttp3:okhttp:4.12.0"',
+                  1
+              )
+          gradle.write_text(gradle_text)
+
+          variables = root / "variables.gradle"
+          if variables.exists():
+              text = variables.read_text()
+              text = re.sub(r"compileSdkVersion\\s*=\\s*\\d+", "compileSdkVersion = 36", text)
+              text = re.sub(r"targetSdkVersion\\s*=\\s*\\d+", "targetSdkVersion = 36", text)
+              variables.write_text(text)
+
+          manifest = root / "app/src/main/AndroidManifest.xml"
+          text = manifest.read_text()
+          if "<queries>" not in text:
+              text = text.replace(
+                  "<application",
+                  """<queries>
+              <intent>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+              </intent>
+          </queries>
+          <application""",
+                  1
+              )
+          if "OneDeviceAgentService" not in text:
+              text = text.replace(
+                  "</application>",
+                  """<service
+                  android:name="com.earthone.app.deviceagent.OneDeviceAgentService"
+                  android:enabled="true"
+                  android:exported="false"
+                  android:foregroundServiceType="dataSync"
+                  android:stopWithTask="false" />
+          </application>""",
+                  1
+              )
+          permissions = [
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+              "android.permission.POST_NOTIFICATIONS",
+          ]
+          for permission in permissions:
+              token = f'<uses-permission android:name="{permission}"'
+              if token not in text:
+                  text = text.replace(
+                      "</manifest>",
+                      f'    <uses-permission android:name="{permission}" />\\n</manifest>',
+                      1
+                  )
+          manifest.write_text(text)
+          PY
 
       - name: Build Android APK
         shell: bash
