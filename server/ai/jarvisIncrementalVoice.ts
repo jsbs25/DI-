@@ -99,10 +99,15 @@ export function parseYoutubeProgressiveIntent(
   }
 
   const hasIncrementalYoutubeWork = Boolean(searchQuery || followupSteps.length > 0);
+  const hasExplicitNegativeYoutubeIntent =
+    negatedOpen || negatedSearch || negatedOpenResult || negatedFullscreen || negatedSkipAd || negatedQuality;
   // Opening YouTube is already dispatched by the instant safe-open lane;
   // suppress broad planning for this narrow intent to avoid a duplicate launch.
+  // Negative-only YouTube utterances are also consumed here so the broad planner
+  // cannot reinterpret "don't open/skip/search" as a positive action.
   const suppressFullBrain =
-    (openYoutube || hasIncrementalYoutubeWork) && !UNSUPPORTED_SIDE_EFFECT_RE.test(text);
+    (openYoutube || hasIncrementalYoutubeWork || hasExplicitNegativeYoutubeIntent) &&
+    !UNSUPPORTED_SIDE_EFFECT_RE.test(text);
 
   return {
     mentionedYoutube,
