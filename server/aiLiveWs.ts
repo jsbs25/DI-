@@ -1255,6 +1255,7 @@ export function attachAiLiveWs(
 
             if (!candidateTokens.length) {
               reconcileSteps(null);
+              if (action === 'real_browser_search') youtubeSearchSignature = '';
               sendYoutubeProgress('error', 'YouTube 控制通道未连接，这一步没有执行。');
               return;
             }
@@ -1268,6 +1269,7 @@ export function attachAiLiveWs(
             });
             if (!decision.allowed) {
               reconcileSteps(null);
+              if (action === 'real_browser_search') youtubeSearchSignature = '';
               sendYoutubeProgress('error', decision.reason || 'YouTube 操作未通过安全策略，没有执行。');
               return;
             }
@@ -1283,6 +1285,9 @@ export function attachAiLiveWs(
                   { idempotencyKey },
                 );
                 reconcileSteps(result);
+                if (action === 'real_browser_search' && result?.ok !== true) {
+                  youtubeSearchSignature = '';
+                }
                 if (!result) {
                   const failure = { ok: false, error: 'Mac 控制通道未返回结果。' };
                   recordVoiceEvidence(action, failure);
@@ -1312,6 +1317,7 @@ export function attachAiLiveWs(
               })
               .catch((err) => {
                 reconcileSteps(null);
+                if (action === 'real_browser_search') youtubeSearchSignature = '';
                 sendYoutubeProgress('error', String(err?.message || err).slice(0, 180));
               });
           };
