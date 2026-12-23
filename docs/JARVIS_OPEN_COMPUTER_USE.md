@@ -42,12 +42,25 @@ The daemon calls the executable with an argument array (no shell), validates the
 ## Safety boundary
 
 - Read-only observation is classified as read.
-- Click/scroll/drag and non-destructive navigation keys are classified as safe UI actions.
-- Text/value writes are classified as reversible writes and remain blocked until an explicit confirmation flow is connected.
-- Destructive keyboard shortcuts are escalated to high risk.
-- Sending, deleting, purchasing, installing, shell execution, and account/security changes are not part of this adapter's allowlist.
+- App launch/window activation and non-destructive navigation keys are classified as safe UI actions.
+- Generic click, secondary-action, scroll, drag, text/value writes, and non-navigation key presses require explicit confirmation because their effects depend on the current UI context.
+- Unknown native tool names fail closed at the daemon allowlist and are treated as critical by the server policy.
+- The adapter exposes no dedicated send/delete/purchase/install/shell/account-management tools.
 - The upstream runtime's global input fallback is not enabled by this adapter. Its visible cursor is a software cursor overlay; this is not a claim that the physical system pointer is moved.
+
+## One-click read-only relay diagnostic
+
+The Mac Console includes **Test real control path / 验证真实控制链路** when the Mac relay reports online. The button runs two read-only calls through the authenticated production-shaped path:
+
+1. `computer_use → list_apps`
+2. `computer_use → get_app_state({ app: "Finder" })`
+
+It then checks that the server received both the Accessibility text and a supported image payload (`image/png`, `image/jpeg`, or `image/webp`) and renders the screenshot using its actual MIME type. It does not click, type, launch apps, or modify files. A pass proves the authenticated browser-to-server-to-WebSocket-to-daemon-to-OCU observation path, but does not by itself prove pointer interaction.
 
 ## Validation status
 
-The local CLI has been confirmed to return a valid JSON MCP envelope for `list_apps`, and macOS Accessibility and Screen Recording permissions were granted by the user. The user confirmed Finder `get_app_state` returns `isError: false`, a 3,051-character Accessibility text result, and a PNG image payload. The server relay-to-Gemini MIME handoff has been statically checked but still needs an end-to-end run. TypeScript checks, production build, regression tests, and end-to-end relay tests have not yet been run.
+- The local CLI has been confirmed to return a valid JSON MCP envelope for `list_apps`, and macOS Accessibility and Screen Recording permissions were granted by the user.
+- The user confirmed Finder `get_app_state` returns `isError: false`, a 3,051-character Accessibility text result, and a PNG image payload.
+- Existing local checks on the earlier adapter commit passed: 10/10 Mac pairing/security regressions, TypeScript, production build, and 22 ONE CORE assertions. GitHub Actions also passed on that earlier commit.
+- This branch now adds the one-click authenticated relay diagnostic and tests the OCU read/confirmation policy. CI for the latest commit and a live run against the paired Mac are still pending.
+- No merge or production deployment has been performed.
