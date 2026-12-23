@@ -16,7 +16,7 @@ on:
       - ".github/workflows/jarvis-pairing-check.yml"
       - ".github/workflows/deploy-production.yml"
   push:
-    branches: [main, fix/jarvis-mac-pairing-handshake]
+    branches: [main, fix/jarvis-mac-pairing-handshake, feat/agent-os-unified-jarvis-event-spine-20261224]
     paths:
       - "server/ai/jarvis*.ts"
       - "server/aiLiveWs.ts"
