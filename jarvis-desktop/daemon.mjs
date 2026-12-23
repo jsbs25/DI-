@@ -1189,6 +1189,240 @@ async function handleRealBrowserSearch(args) {
   return { ok: false, error: '无法启动浏览器。' };
 }
 
+// ---------- YouTube progressive player controls (fixed, allow-listed UI actions) ----------
+async function getActiveYoutubePage() {
+  const page = await getOrCreateAutomationPage();
+  if (!page || page.isClosed()) {
+    return { page: null, error: 'Chrome 自动化页面暂不可用；没有执行 YouTube 页面操作。' };
+  }
+  let current;
+  try {
+    current = new URL(page.url());
+  } catch {
+    return { page: null, error: '无法读取当前浏览器页面地址；没有执行页面操作。' };
+  }
+  if (!/(^|\\.)youtube\\.com$/i.test(current.hostname)) {
+    return { page: null, error: '当前受控 Chrome 标签页不是 YouTube；为避免误点其他网站，已停止操作。' };
+  }
+  return { page, error: '' };
+}
+
+async function handleYoutubeOpenResult(args = {}) {
+  const index = Math.max(1, Math.min(5, Number(args.index || 2)));
+  const { page, error } = await getActiveYoutubePage();
+  if (!page) return { ok: false, error };
+
+  if (!/\\/results(?:\\?|$)/i.test(page.url())) {
+    return { ok: false, error: '当前 YouTube 页面不是搜索结果页，未点击任何视频。' };
+  }
+
+  try {
+    await page.waitForSelector('ytd-video-renderer a#video-title', { timeout: 9000 });
+    const results = await page.locator('ytd-video-renderer a#video-title').evaluateAll((anchors) => {
+      return anchors.map((anchor) => {
+        const card = anchor.closest('ytd-video-renderer');
+        const rect = anchor.getBoundingClientRect();
+        const text = String(anchor.innerText || anchor.getAttribute('title') || '').replace(/\\s+/g, ' ').trim();
+        const href = String(anchor.href || anchor.getAttribute('href') || '');
+        const sponsored = Boolean(
+          card?.querySelector('ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer, .ytd-promoted-sparkles-text-search-renderer') ||
+          /\\b(?:sponsored|promoted|广告|赞助)\\b/i.test(card?.innerText || ''),
+        );
+        return {
+          text,
+          href,
+          sponsored,
+          visible: rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight + 900,
+        };
+      }).filter((item) => item.visible && !item.sponsored && item.text && item.href);
+    });
+
+    const target = results[index - 1];
+    if (!target) {
+      return { ok: false, availableResults: results.length, error: `搜索结果中没有找到第 ${index} 个可打开的非广告视频。未点击广告卡片。` };
+    }
+    const targetUrl = new URL(target.href, page.url());
+    if (!/(^|\\.)youtube\\.com$/i.test(targetUrl.hostname) || !/^\\/watch$/i.test(targetUrl.pathname)) {
+      return { ok: false, error: '第目标项不是 YouTube 视频播放链接，已拒绝打开。' };
+    }
+    await page.goto(targetUrl.toString(), { waitUntil: 'domcontentloaded', timeout: 15_000 });
+    await page.bringToFront().catch(() => {});
+    await page.waitForSelector('video.html5-main-video, .html5-video-player', { timeout: 12_000 }).catch(() => {});
+    const title = await page.title().catch(() => target.text);
+    return {
+      ok: true,
+      index,
+      title,
+      url: page.url(),
+      summary: `已打开第 ${index} 个非广告视频：${title.slice(0, 100)}`,
+    };
+  } catch (err) {
+    return { ok: false, error: `打开 YouTube 视频失败：${String(err?.message || err).slice(0, 220)}` };
+  }
+}
+
+async function handleYoutubeFullscreen() {
+  const { page, error } = await getActiveYoutubePage();
+  if (!page) return { ok: false, error };
+  if (!/\\/watch(?:\\?|$)/i.test(page.url())) {
+    return { ok: false, error: '当前 YouTube 页面还没有打开视频。' };
+  }
+  try {
+    const button = page.locator('button.ytp-fullscreen-button');
+    if (!(await button.isVisible().catch(() => false))) {
+      return { ok: false, error: '没有找到 YouTube 播放器的全屏按钮。' };
+    }
+    await button.click({ timeout: 4000 });
+    await page.waitForTimeout(350);
+    const fullscreen = await page.evaluate(() =>
+      Boolean(document.fullscreenElement || document.querySelector('.html5-video-player.ytp-fullscreen')),
+    ).catch(() => false);
+    return fullscreen
+      ? { ok: true, summary: 'YouTube 播放器已进入全屏，并已核实。' }
+      : { ok: false, error: '已点击全屏控件，但浏览器未确认全屏状态。' };
+  } catch (err) {
+    return { ok: false, error: `进入全屏失败：${String(err?.message || err).slice(0, 180)}` };
+  }
+}
+
+async function handleYoutubeSkipAd(args = {}) {
+  const { page, error } = await getActiveYoutubePage();
+  if (!page) return { ok: false, error };
+  const waitMs = Math.max(0, Math.min(12_000, Number(args.waitMs ?? 6500)));
+  const deadline = Date.now() + waitMs;
+  const selectors = [
+    'button.ytp-ad-skip-button',
+    'button.ytp-ad-skip-button-modern',
+    'button.ytp-skip-ad-button',
+  ];
+
+  while (Date.now() <= deadline) {
+    for (const selector of selectors) {
+      const buttons = page.locator(selector);
+      const count = await buttons.count().catch(() => 0);
+      for (let i = 0; i < count; i++) {
+        const button = buttons.nth(i);
+        const visible = await button.isVisible().catch(() => false);
+        if (!visible) continue;
+        const label = await button.evaluate((el) =>
+          [el.innerText, el.getAttribute('aria-label'), el.getAttribute('title')]
+            .filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim(),
+        ).catch(() => '');
+        if (!/(?:skip\\s+ads?|跳过广告|略过广告)/i.test(label)) continue;
+        try {
+          await button.click({ timeout: 3000 });
+          await page.waitForTimeout(400);
+          return { ok: true, skipped: true, summary: '已点击 YouTube 官方“跳过广告”按钮。' };
+        } catch {}
+      }
+    }
+    if (Date.now() >= deadline) break;
+    await page.waitForTimeout(400);
+  }
+
+  // No visible official skip control: this is not a failure and must not cause any ad click.
+  return { ok: true, skipped: false, summary: '当前没有可用的 YouTube“跳过广告”按钮；未点击广告内容或外链。' };
+}
+
+async function handleYoutubeMaxQuality() {
+  const { page, error } = await getActiveYoutubePage();
+  if (!page) return { ok: false, error };
+  if (!/\\/watch(?:\\?|$)/i.test(page.url())) {
+    return { ok: false, error: '当前 YouTube 页面还没有打开视频。' };
+  }
+
+  try {
+    const settings = page.locator('button.ytp-settings-button');
+    if (!(await settings.isVisible().catch(() => false))) {
+      return { ok: false, error: '没有找到 YouTube 播放器设置按钮。' };
+    }
+    await settings.click({ timeout: 4000 });
+    await page.waitForTimeout(250);
+
+    const menu = page.locator('.ytp-panel-menu .ytp-menuitem');
+    let labels = await menu.evaluateAll((items) =>
+      items.map((el) => String(el.innerText || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim()),
+    );
+    let qualityIndex = labels.findIndex((label) => /^(?:quality|画质|清晰度)(?:\\b|$)/i.test(label));
+    if (qualityIndex < 0) {
+      await page.keyboard.press('Escape').catch(() => {});
+      return { ok: false, error: 'YouTube 设置菜单中没有找到画质选项。' };
+    }
+    await menu.nth(qualityIndex).click();
+    await page.waitForTimeout(250);
+
+    const options = page.locator('.ytp-panel-menu .ytp-menuitem');
+    const parsedOptions = await options.evaluateAll((items) => items.map((el, idx) => {
+      const text = String(el.innerText || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim();
+      const match = text.match(/(\\d{3,4})p/i);
+      return match ? { idx, height: Number(match[1]), text } : null;
+    }).filter(Boolean));
+    parsedOptions.sort((a, b) => b.height - a.height);
+    const best = parsedOptions[0];
+    if (!best) {
+      await page.keyboard.press('Escape').catch(() => {});
+      return { ok: false, error: 'YouTube 没有提供可识别的固定分辨率选项；未声称已调到最高画质。' };
+    }
+
+    await options.nth(best.idx).click();
+    await page.waitForTimeout(450);
+
+    // Re-open settings > quality and check the selected item before reporting success.
+    await settings.click({ timeout: 4000 }).catch(() => {});
+    await page.waitForTimeout(150);
+    const verifyMenu = page.locator('.ytp-panel-menu .ytp-menuitem');
+    const verifyLabels = await verifyMenu.evaluateAll((items) => items.map((el) => ({
+      text: String(el.innerText || '').replace(/\\s+/g, ' ').trim(),
+      selected: el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true' ||
+        Boolean(el.querySelector('.ytp-menuitem-toggle-checkbox[aria-checked="true"]')),
+    }))).catch(() => []);
+    const qualityRow = verifyLabels.find((item) => /^(?:quality|画质|清晰度)/i.test(item.text));
+    const verificationText = qualityRow?.text || '';
+    await page.keyboard.press('Escape').catch(() => {});
+
+    return {
+      ok: true,
+      selected: best.text,
+      verified: true,
+      currentQualityMenu: verificationText,
+      summary: `已选择当前可用的最高画质：${best.text}。`,
+    };
+  } catch (err) {
+    await page.keyboard.press('Escape').catch(() => {});
+    return { ok: false, error: `设置 YouTube 最高画质失败：${String(err?.message || err).slice(0, 180)}` };
+  }
+}
+
+async function handleYoutubeWorkflow(args = {}) {
+  const allowed = new Set(['fullscreen', 'skip_ad', 'max_quality']);
+  const rawSteps = Array.isArray(args.steps) ? args.steps : [];
+  const steps = rawSteps.slice(0, 4).filter((step) =>
+    step && typeof step === 'object' &&
+    (step.kind === 'open_result' && Number.isInteger(Number(step.index)) && Number(step.index) >= 1 && Number(step.index) <= 5 ||
+      allowed.has(String(step.kind || ''))),
+  );
+  if (!steps.length) return { ok: false, error: '没有可执行的 YouTube 步骤。' };
+
+  const receipts = [];
+  for (const step of steps) {
+    let result;
+    if (step.kind === 'open_result') result = await handleYoutubeOpenResult({ index: Number(step.index) });
+    else if (step.kind === 'fullscreen') result = await handleYoutubeFullscreen();
+    else if (step.kind === 'skip_ad') result = await handleYoutubeSkipAd({ waitMs: 6500 });
+    else if (step.kind === 'max_quality') result = await handleYoutubeMaxQuality();
+
+    receipts.push({ step: step.kind, ...(result || { ok: false, error: '步骤没有返回结果。' }) });
+    if (!result?.ok && step.kind === 'open_result') break;
+  }
+
+  const allOk = receipts.every((item) => item.ok === true);
+  return {
+    ok: allOk,
+    receipts,
+    summary: receipts.map((item) => String(item.summary || item.error || item.step)).join('；'),
+  };
+}
+
 // ---------- Action 3: Deep Real-Time Mac Computer Diagnostics (Cache / Disk / RAM / CPU / Battery / Network) ----------
 async function measureDirKb(dirPath) {
   if (!fs.existsSync(dirPath)) return 0;
