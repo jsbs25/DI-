@@ -336,8 +336,8 @@ export class SkillIntelligenceEngine {
     if (skill.status !== 'pending_approval' || !skill.validationReport?.passed) {
       throw new Error('Only validated skills in pending_approval status may be published.');
     }
-    if (!approver.isBoss && approver.tier === 'read') {
-      throw new Error('Approver lacks permission to publish skills.');
+    if (!approver.isBoss) {
+      throw new Error('Boss authorization is required to publish skills.');
     }
 
     this.governance.saveRollbackSnapshot({
@@ -367,6 +367,9 @@ export class SkillIntelligenceEngine {
   public rollbackSkill(skillId: string, actor: SovereignPrincipal, reason = 'Manual rollback'): SovereignSkillRecord {
     const skill = this.getSkillById(skillId);
     if (!skill) throw new Error(`Skill not found: ${skillId}`);
+    if (!actor.isBoss) {
+      throw new Error('Boss authorization is required to roll back skills.');
+    }
     this.db
       .prepare("UPDATE sov_skills SET status = 'rolled_back', updated_at = ? WHERE skill_id = ?")
       .run(Date.now(), skillId);
