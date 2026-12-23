@@ -37,6 +37,7 @@ import {
   getStoredBridgeToken,
   pollJarvisDesktopEvents,
   probeJarvisDesktop,
+  publishJarvisScreenFrame,
   runAutonomousDesktopTask,
   uploadBookPayloadToLibrary,
   type JarvisDesktopStatus,
@@ -254,6 +255,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
   const screenShareVideoRef = useRef<HTMLVideoElement | null>(null);
   const screenShareCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const screenShareTimerRef = useRef<number | null>(null);
+  const screenFrameRelayBusyRef = useRef(false);
   const micStreamRef = useRef<MediaStream | null>(null);
   const captureCtxRef = useRef<AudioContext | null>(null);
   const captureProcRef = useRef<ScriptProcessorNode | null>(null);
@@ -590,12 +592,11 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     const video = screenShareVideoRef.current;
     const ws = wsRef.current;
     if (!stream?.active || !video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
-    if (ws?.readyState !== WebSocket.OPEN || ws.bufferedAmount > 1_500_000) return;
 
     const sourceWidth = video.videoWidth;
     const sourceHeight = video.videoHeight;
     if (!sourceWidth || !sourceHeight) return;
-    const scale = Math.min(1, 1280 / sourceWidth, 720 / sourceHeight);
+    const scale = Math.min(1, 1024 / sourceWidth, 576 / sourceHeight);
     const width = Math.max(1, Math.round(sourceWidth * scale));
     const height = Math.max(1, Math.round(sourceHeight * scale));
     const canvas = screenShareCanvasRef.current || document.createElement('canvas');
@@ -608,9 +609,17 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     if (!context) return;
     try {
       context.drawImage(video, 0, 0, width, height);
-      const data = canvas.toDataURL('image/jpeg', 0.62).split(',')[1];
-      if (data && data.length > 100 && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'vision_frame', data, mimeType: 'image/jpeg' }));
+      const data = canvas.toDataURL('image/jpeg', 0.56).split(',')[1];
+      if (data && data.length > 100) {
+        if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount <= 1_500_000) {
+          ws.send(JSON.stringify({ type: 'vision_frame', data, mimeType: 'image/jpeg' }));
+        }
+        if (!screenFrameRelayBusyRef.current) {
+          screenFrameRelayBusyRef.current = true;
+          void publishJarvisScreenFrame(data).finally(() => {
+            screenFrameRelayBusyRef.current = false;
+          });
+        }
       }
     } catch {
       // A frame can be unavailable while the browser switches captured surfaces.
@@ -624,6 +633,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
     }
     const stream = screenShareStreamRef.current;
     screenShareStreamRef.current = null;
+    void publishJarvisScreenFrame(null);
     if (stream) {
       for (const track of stream.getTracks()) {
         track.onended = null;
@@ -662,7 +672,16 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
       }
       await video.play();
       setScreenVisionOn(true);
-      setStatusLine(isZh ? '屏幕共享已连接 · 贾维斯正在看' : 'Screen sharing connected · J.A.R.V.I.S. is watching');
+      const surface = stream.getVideoTracks()[0]?.getSettings().displaySurface;
+      setStatusLine(
+        isZh
+          ? surface === 'monitor'
+            ? '整个屏幕已共享 · 贾维斯正在看并可操控 Mac'
+            : '窗口已共享 · 若要操控整台 Mac，请选择“整个屏幕”'
+          : surface === 'monitor'
+            ? 'Entire screen shared · J.A.R.V.I.S. can see and control the Mac'
+            : 'Window shared · choose “Entire Screen” to control the whole Mac',
+      );
       sendScreenVisionState(true);
       captureAndSendScreenFrame();
       screenShareTimerRef.current = window.setInterval(captureAndSendScreenFrame, 1100);
@@ -679,6 +698,7 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
 
   useEffect(() => () => {
     if (screenShareTimerRef.current !== null) window.clearInterval(screenShareTimerRef.current);
+    void publishJarvisScreenFrame(null);
     const stream = screenShareStreamRef.current;
     screenShareStreamRef.current = null;
     stream?.getTracks().forEach((track) => {
@@ -1845,8 +1865,8 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
                       ? '电脑屏幕实时共享已开启 · 贾维斯正看见您选择的屏幕（点击停止）'
                       : 'Live screen sharing is on; click to stop'
                     : isZh
-                      ? '开启实时屏幕共享 · 浏览器会询问要共享的屏幕或窗口'
-                      : 'Start live screen sharing; your browser will ask which screen or window to share'
+                      ? '开启实时屏幕共享 · 若要让贾维斯操控整台 Mac，请选择“整个屏幕”'
+                      : 'Start live screen sharing; choose “Entire Screen” to let J.A.R.V.I.S. control the whole Mac'
                 }
                 className={`flex h-6 w-6 items-center justify-center rounded-full transition-colors cursor-pointer ${
                   screenVisionOn ? 'bg-[#2E7D4F]/30 text-[#7EE2A8]' : 'text-[#F4F3EE]/55 hover:bg-white/12 hover:text-white'

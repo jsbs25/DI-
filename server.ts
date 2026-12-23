@@ -103,6 +103,7 @@ import {
   execDesktopRelayAction,
   getDesktopRelayEvents,
   getDesktopRelayStatus,
+  sendDesktopRelayScreenFrame,
 } from './server/ai/jarvisDesktopRelay.ts';
 import { createAiCoreRouter } from './server/ai/coreRouter.ts';
 import { registerUnifiedCoreRoutes } from './server/unifiedCore/routes.ts';
@@ -9417,6 +9418,18 @@ app.get('/api/jarvis/desktop/events', (req, res) => {
   const result = getDesktopRelayEvents(ctx.candidateTokens, afterCursor);
   res.setHeader('Cache-Control', 'no-store');
   return res.json({ success: true, ...result });
+});
+
+app.post('/api/jarvis/desktop/screen-frame', (req, res) => {
+  const ctx = resolveJarvisHttpAuth(req, res);
+  if (!ctx) return;
+  const active = req.body?.active !== false;
+  const data = active && typeof req.body?.data === 'string' ? req.body.data : null;
+  if (active && !data) return res.status(400).json({ ok: false, error: '缺少屏幕画面帧。' });
+  if (data && data.length > 1_500_000) return res.status(413).json({ ok: false, error: '屏幕画面帧过大。' });
+  const sent = sendDesktopRelayScreenFrame(ctx.candidateTokens, data);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ ok: sent, desktopOffline: !sent });
 });
 
 app.post('/api/jarvis/desktop/exec', async (req, res) => {

@@ -45,7 +45,13 @@ import {
   stripNegatedYoutubeInstructions,
 } from './jarvisIncrementalVoice.ts';
 import { closeRuntimeDb } from '../agentRuntime/runtimeDb.ts';
-import { attachJarvisDesktopRelayWs, deriveUserBridgeToken, execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRelay.ts';
+import {
+  attachJarvisDesktopRelayWs,
+  deriveUserBridgeToken,
+  execDesktopRelayAction,
+  getDesktopRelayStatus,
+  sendDesktopRelayScreenFrame,
+} from './jarvisDesktopRelay.ts';
 
 let tmpDir = '';
 
@@ -317,6 +323,34 @@ describe('Jarvis authenticated desktop relay: protocol round-trip', () => {
       assert.equal(status.connected, true);
       assert.equal(status.platform, 'darwin');
       assert.ok(status.capabilities?.includes('computer_use'));
+
+      const frameData = Buffer.alloc(160, 3).toString('base64');
+      const frameReceived = new Promise<Record<string, unknown>>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Screen frame relay timed out.')), 1000);
+        client.on('message', (raw) => {
+          const message = JSON.parse(String(raw));
+          if (message.type === 'screen_frame' && message.active === true) {
+            clearTimeout(timer);
+            resolve(message);
+          }
+        });
+      });
+      assert.equal(sendDesktopRelayScreenFrame([token], frameData), true);
+      const relayedFrame = await frameReceived;
+      assert.equal(relayedFrame.data, frameData);
+
+      const frameCleared = new Promise<boolean>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Screen frame clear relay timed out.')), 1000);
+        client.on('message', (raw) => {
+          const message = JSON.parse(String(raw));
+          if (message.type === 'screen_frame' && message.active === false) {
+            clearTimeout(timer);
+            resolve(true);
+          }
+        });
+      });
+      assert.equal(sendDesktopRelayScreenFrame([token], null), true);
+      assert.equal(await frameCleared, true);
 
       const receipt = await execDesktopRelayAction(
         [token],
@@ -661,6 +695,18 @@ describe('Jarvis native Mac pointer and Apple Screen Sharing regression', () => 
     assert.ok(clickSource.indexOf('ensureMacControlHelper()') < clickSource.indexOf('runOcuInput('));
     assert.ok(clickSource.includes("provider: 'macos-cgevent'"));
     assert.ok(daemon.includes('CGWarpMouseCursorPosition(pt)'));
+    assert.ok(daemon.includes('async function handleMacMove(args = {})'));
+    assert.ok(daemon.includes('if cmd == "move" && args.count >= 4'));
+  });
+
+  it('feeds the explicitly shared live screen frame into the Mac observation loop without persisting it', () => {
+    const relay = fs.readFileSync(new URL('./jarvisDesktopRelay.ts', import.meta.url), 'utf8');
+    const server = fs.readFileSync(new URL('../../server.ts', import.meta.url), 'utf8');
+    assert.ok(bridge.includes('/api/jarvis/desktop/screen-frame'));
+    assert.ok(relay.includes("type: 'screen_frame'"));
+    assert.ok(server.includes("app.post('/api/jarvis/desktop/screen-frame'"));
+    assert.ok(daemon.includes('Date.now() - latestBrowserScreenFrame.receivedAt <= 2600'));
+    assert.ok(daemon.includes("if (msg.type === 'screen_frame')"));
   });
 
   it('makes Apple Screen Sharing discoverable and launchable from the Mac Console', () => {

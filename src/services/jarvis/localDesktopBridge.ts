@@ -48,6 +48,28 @@ function buildRelayHeaders(): Record<string, string> {
   };
 }
 
+/** Forward the current browser-approved screen frame to the paired Mac in memory only. */
+export async function publishJarvisScreenFrame(data: string | null): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 4500);
+  try {
+    const res = await fetch('/api/jarvis/desktop/screen-frame', {
+      method: 'POST',
+      headers: buildRelayHeaders(),
+      credentials: 'include',
+      cache: 'no-store',
+      signal: controller.signal,
+      body: JSON.stringify(data === null ? { active: false } : { active: true, data }),
+    });
+    const result = await res.json().catch(() => null);
+    return Boolean(res.ok && result?.ok);
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 export interface JarvisDesktopStatus {
   connected: boolean;
   version?: string;

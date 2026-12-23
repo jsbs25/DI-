@@ -157,6 +157,26 @@ export function getDesktopRelayStatus(candidateTokens: Array<string | undefined 
   return { connected: false };
 }
 
+/** Forward the newest browser-approved JPEG frame to the paired Mac; the daemon stores it only in memory and expires it. */
+export function sendDesktopRelayScreenFrame(candidateTokens: Array<string | undefined | null>, data: string | null): boolean {
+  let conn: RelayConnection | undefined;
+  for (const id of resolveCandidateChannelIds(candidateTokens)) {
+    const candidate = connections.get(id);
+    if (candidate && candidate.ws.readyState === 1) {
+      conn = candidate;
+      break;
+    }
+  }
+  if (!conn) return false;
+  if (data !== null && (data.length < 100 || data.length > 1_500_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data))) return false;
+  try {
+    conn.ws.send(JSON.stringify(data === null ? { type: 'screen_frame', active: false } : { type: 'screen_frame', active: true, data }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function execDesktopRelayAction(
   candidateTokens: Array<string | undefined | null>,
   action: string,
