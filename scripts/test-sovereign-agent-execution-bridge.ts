@@ -92,7 +92,7 @@ async function main(): Promise<void> {
 
   try {
     await check('Analyst subtask delegates to the existing free AgentExecutor', async () => {
-      let captured: AgentRunInput | null = null;
+      const captured: AgentRunInput[] = [];
       const result = await runSovereignAgentSubtask({
         taskId: 'sov_task_a',
         sessionId: 'session_a',
@@ -101,17 +101,18 @@ async function main(): Promise<void> {
         goal: 'Analyze this request using available evidence.',
       }, {
         runner: async (input) => {
-          captured = input;
-          return makeResult(input.taskId);
+          captured.push(input);
+          return makeResult(input.taskId || 'test-agent-task');
         },
       });
-      assert.ok(captured);
-      assert.equal(captured.userTier, 'free');
-      assert.equal(captured.authUserId, principal.userId);
-      assert.equal(captured.memberNumber, '00001');
-      assert.ok(captured.allowedTools?.includes('lookup_live_knowledge'));
-      assert.ok(!captured.allowedTools?.includes('github_write'));
-      assert.ok(!captured.allowedTools?.includes('vps_run_command'));
+      assert.equal(captured.length, 1);
+      const agentInput = captured[0]!;
+      assert.equal(agentInput.userTier, 'free');
+      assert.equal(agentInput.authUserId, principal.userId);
+      assert.equal(agentInput.memberNumber, '00001');
+      assert.ok(agentInput.allowedTools?.includes('lookup_live_knowledge'));
+      assert.ok(!agentInput.allowedTools?.includes('github_write'));
+      assert.ok(!agentInput.allowedTools?.includes('vps_run_command'));
       assert.equal(result.verified, true);
       assert.equal(result.evidenceType, 'agent_output');
       assert.ok(result.artifacts.some((artifact) => artifact.startsWith('agent-tool:')));
@@ -128,7 +129,7 @@ async function main(): Promise<void> {
         goal: 'Research this topic from current sources.',
         enableLiveWeb: true,
       }, {
-        runner: async (input) => makeResult(input.taskId, {
+        runner: async (input) => makeResult(input.taskId || 'test-agent-task', {
           steps: [{
             step: 1,
             tool: 'web_research',
@@ -154,7 +155,7 @@ async function main(): Promise<void> {
     });
 
     await check('Developer subtask creates only a new owner-scoped workspace artifact', async () => {
-      let captured: AgentRunInput | null = null;
+      const captured: AgentRunInput[] = [];
       const result = await runSovereignAgentSubtask({
         taskId: 'sov_task_dev',
         sessionId: 'session_dev',
@@ -163,8 +164,8 @@ async function main(): Promise<void> {
         goal: 'Create a new starter module as a private workspace artifact.',
       }, {
         runner: async (input) => {
-          captured = input;
-          return makeResult(input.taskId, {
+          captured.push(input);
+          return makeResult(input.taskId || 'test-agent-task', {
             steps: [{
               step: 1,
               tool: 'create_file',
@@ -185,10 +186,12 @@ async function main(): Promise<void> {
         fileExists: () => false,
       });
       assert.ok(captured);
-      assert.ok(captured.allowedTools?.includes('create_file'));
-      assert.ok(!captured.allowedTools?.includes('github_write'));
-      assert.ok(!captured.allowedTools?.includes('workspace_files'));
-      assert.ok(!captured.allowedTools?.includes('device_action'));
+      assert.equal(captured.length, 1);
+      const agentInput = captured[0]!;
+      assert.ok(agentInput.allowedTools?.includes('create_file'));
+      assert.ok(!agentInput.allowedTools?.includes('github_write'));
+      assert.ok(!agentInput.allowedTools?.includes('workspace_files'));
+      assert.ok(!agentInput.allowedTools?.includes('device_action'));
       assert.equal(result.evidenceType, 'tool_output');
       assert.ok(result.artifacts.some((artifact) => artifact.includes('/api/ai/files/')));
     });
@@ -245,7 +248,7 @@ async function main(): Promise<void> {
         }, {
           runner: async (input) => {
             called = true;
-            return makeResult(input.taskId);
+            return makeResult(input.taskId || 'test-agent-task');
           },
         }),
         /paid model endpoints are enabled/i,
@@ -263,7 +266,7 @@ async function main(): Promise<void> {
           step: makeStep('AnalystAgent'),
           goal: 'A task that would require an external action.',
         }, {
-          runner: async (input) => makeResult(input.taskId, {
+          runner: async (input) => makeResult(input.taskId || 'test-agent-task', {
             taskStatus: 'paused',
             stoppedReason: 'confirm_required',
             confirmRequest: {
