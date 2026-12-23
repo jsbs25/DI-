@@ -2463,7 +2463,7 @@ async function handleComputerUse(args = {}) {
     const { stdout } = await execFileAsync(
       executable,
       ['call', toolName, '--args', serializedArgs],
-      { timeout: 30_000, maxBuffer: 12 * 1024 * 1024, encoding: 'utf8' },
+      { timeout: 20_000, maxBuffer: 12 * 1024 * 1024, encoding: 'utf8' },
     );
     let payload;
     try {
