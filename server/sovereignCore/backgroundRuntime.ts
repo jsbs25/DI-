@@ -331,6 +331,9 @@ export function getSovereignBackgroundTask(runtimeTaskId: string, ownerId: strin
 }
 
 export function listSovereignBackgroundTasks(ownerId: string, limit = 30): RuntimeTask[] {
-  return listTasks({ userId: ownerId, limit: Math.max(1, Math.min(100, limit)) }).tasks
-    .filter((task) => task.kind === 'sovereign');
+  return listTasks({
+    userId: ownerId,
+    kind: 'sovereign',
+    limit: Math.max(1, Math.min(100, limit)),
+  }).tasks;
 }
