@@ -112,6 +112,39 @@ describe('Jarvis Security: Host validation & single-use pairing', () => {
     assert.ok(!script.includes('rm -rf "$HOME/.one-jarvis"'));
   });
 
+  it('validates and atomically installs the current Mac daemon before rotating the bridge token', () => {
+    const token = 'b'.repeat(40);
+    const script = buildMacBootstrapScript({
+      origin: 'https://www.xn--dqry4os3s3gb.com',
+      bridgeToken: token,
+    });
+    assert.ok(script.includes('mktemp -d "$INSTALL_DIR/daemon-update.XXXXXX"'));
+    assert.ok(script.includes('DAEMON_TMP="$DAEMON_TMP_DIR/daemon.mjs"'));
+    assert.ok(script.includes('rmdir "$DAEMON_TMP_DIR" 2>/dev/null || true'));
+    assert.ok(script.includes('"$NODE_BIN" --check "$DAEMON_TMP"'));
+    assert.ok(script.includes("version: '5.1.0'"));
+    assert.ok(script.includes('mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"'));
+    const validationAt = script.indexOf('"$NODE_BIN" --check "$DAEMON_TMP"');
+    const installAt = script.indexOf('mv -f "$DAEMON_TMP" "$INSTALL_DIR/daemon.mjs"');
+    const tokenWriteAt = script.indexOf(`printf '%s' "${token}" > "$INSTALL_DIR/bridge-token.txt"`);
+    assert.ok(validationAt >= 0 && installAt > validationAt, 'validate the daemon before replacing the installed file');
+    assert.ok(tokenWriteAt > installAt, 'do not rotate the bridge token until the daemon has been installed');
+  });
+
+  it('shows pairing failures and exposes an explicit Mac engine update retry', () => {
+    const uiSource = fs.readFileSync(
+      new URL('../../src/components/jarvis/MacConsolePage.tsx', import.meta.url),
+      'utf8',
+    );
+    assert.ok(uiSource.includes("const [pairError, setPairError] = useState('')"));
+    assert.ok(uiSource.includes('Pairing could not be started (HTTP'));
+    assert.ok(uiSource.includes('Could not reach the pairing service'));
+    assert.ok(uiSource.includes('Try again'));
+    assert.ok(uiSource.includes('重新尝试'));
+    assert.ok(uiSource.includes('Update Mac'));
+    assert.ok(uiSource.includes('更新 Mac 引擎'));
+  });
+
   it('dispatches the Mac wake protocol during the click gesture before awaiting relay status', () => {
     const uiSource = fs.readFileSync(
       new URL('../../src/components/jarvis/MacConsolePage.tsx', import.meta.url),
