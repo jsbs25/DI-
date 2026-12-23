@@ -11,8 +11,7 @@ import { getRuntimeDb, isRuntimeEnabled, parseJsonSafe } from '../agentRuntime/r
 import { enqueue, getTask, listTasks } from '../agentRuntime/taskQueue.ts';
 import type { ExecutorContext } from '../agentRuntime/worker.ts';
 import { buildPrincipal } from './securityGovernance.ts';
-import { getSharedSovereignKernel } from './kernel.ts';
-import type { OneSovereignKernel } from './kernel.ts';
+import { getSharedSovereignKernel, type OneSovereignKernel } from './kernel.ts';
 import type { SovereignPrincipal, SovereignTaskRecord } from './types.ts';
 
 const SOVEREIGN_RUNTIME_SCHEMA = 'one.sovereign.runtime.v1';
@@ -257,7 +256,6 @@ export async function executeSovereignRuntimeTask(
   const requestedSovereignTaskId =
     typeof payload.sovereignTaskId === 'string' ? payload.sovereignTaskId : '';
 
-  let currentSovereignTaskId = requestedSovereignTaskId || '';
   const unsubscribe = kernel.eventBus.subscribe('*', (event) => {
     if (event.ownerId !== principal.userId) return;
     if (requestedSovereignTaskId) {
@@ -265,7 +263,6 @@ export async function executeSovereignRuntimeTask(
     } else if (event.sessionId !== sessionId) {
       return;
     }
-    currentSovereignTaskId = event.taskId;
     ctx.heartbeat();
     const stepId = typeof event.payload.stepId === 'string' ? event.payload.stepId : undefined;
     const archetype = typeof event.payload.archetype === 'string' ? event.payload.archetype : undefined;
@@ -300,7 +297,6 @@ export async function executeSovereignRuntimeTask(
           signal: ctx.signal,
         });
 
-    currentSovereignTaskId = outcome.task.taskId;
     if (ctx.signal.aborted && ctx.signal.reason === 'worker_shutdown') {
       // Leave the runtime row leased/running. Its lease will expire after process
       // restart and the same runtime task will resume the Sovereign checkpoint.
