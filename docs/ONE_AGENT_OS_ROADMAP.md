@@ -53,6 +53,10 @@ ONE must have one task/control plane while preserving specialized execution adap
 6. **One evidence-based verifier.** Each task contract defines observable postconditions. The verifier inspects real state or deterministic receipts. A model's own statement is not proof.
 7. **One operational benchmark.** Measure long-horizon completion, verified completion, recovery, duplicate side effects, memory retrieval, skill reuse, latency, resource cost, and security violations on fixed and hidden cases.
 
+## Living Agent anatomy
+
+The heart-and-body architecture, organ ownership, status contract, and full lifecycle are specified in [ONE Agent Body Architecture](./ONE_AGENT_BODY_ARCHITECTURE.md). The central Agent Heart is now a first-class runtime component; planned organs must remain visibly `not_integrated` until their real health and execution contracts exist.
+
 ## Upgrade sequence
 
 ### Phase 1 — Unified lifecycle spine (current PR #613)
