@@ -1555,7 +1555,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             return {
               ...s,
               title: nextTitle,
-              updatedAt: new Date().toISOString(),
+              updatedAt: Date.now(),
               messages: [...msgs, { id: newId, role: 'user', content: chunk, timestamp: nowTime }],
             };
           } else {
@@ -1573,7 +1573,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             liveOutputMsgIdRef.current = newId;
             return {
               ...s,
-              updatedAt: new Date().toISOString(),
+              updatedAt: Date.now(),
               messages: [
                 ...msgs,
                 { id: newId, role: 'assistant', content: chunk, model: 'ONE Live', timestamp: nowTime },
