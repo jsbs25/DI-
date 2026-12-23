@@ -1170,8 +1170,8 @@ export function attachAiLiveWs(
           let jarvisInterimOpenTimer: ReturnType<typeof setTimeout> | null = null;
 
           const combineFinalAndInterimTranscript = (finalText: string, interimText: string) => {
-            const finalPart = String(finalText || '').replace(/\\s+/g, ' ').trim();
-            const interimPart = String(interimText || '').replace(/\\s+/g, ' ').trim();
+            const finalPart = String(finalText || '').replace(/\s+/g, ' ').trim();
+            const interimPart = String(interimText || '').replace(/\s+/g, ' ').trim();
             if (!finalPart) return interimPart;
             if (!interimPart) return finalPart;
             if (interimPart.toLocaleLowerCase().startsWith(finalPart.toLocaleLowerCase())) return interimPart;
