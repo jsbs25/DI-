@@ -23,8 +23,22 @@ struct LibBookItem: Identifiable, Codable, Hashable {
     let coverURL: String?
     let pdfURL: String?
     let localPDFPath: String?
+    var source: String = "earthone"
+    var sourceName: String = "ONE 馆藏"
+    var rightsClassification: String = "UNKNOWN"
+    var language: String = ""
+    var year: String = ""
+    var externalURL: String? = nil
+    var textURL: String? = nil
+    var epubURL: String? = nil
     var chapters: [LibChapter]
     var fullContent: String
+}
+
+struct LibConnector: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let enabled: Bool
 }
 
 struct LibAnnotation: Identifiable, Codable, Hashable {
@@ -61,10 +75,47 @@ final class EarthOneLibraryStore: ObservableObject {
         "精选大作", "文学", "历史", "哲学", "传记", "语言学习", "社会", "艺术", "科学"
     ]
 
+    static let allSourceIds: [(String, String)] = [
+        ("openlibrary", "Open Library"),
+        ("archive", "Internet Archive"),
+        ("gutenberg", "Gutenberg"),
+        ("googlebooks", "Google Books"),
+        ("europeana", "Europeana"),
+        ("wikisource", "维基文库"),
+        ("ar_wikisource", "阿语维基文库"),
+        ("openalex", "OpenAlex"),
+        ("crossref", "Crossref"),
+        ("arxiv", "arXiv"),
+        ("europepmc", "Europe PMC"),
+        ("pmc", "PMC"),
+        ("pubmed", "PubMed"),
+        ("shamela", "Shamela 阿语库"),
+    ]
+
+    static let rightsLabels: [(String, String)] = [
+        ("ALL", "全部权利状态"),
+        ("PUBLIC_DOMAIN", "公共领域（来源声明）"),
+        ("OPEN_LICENSE", "开放许可"),
+        ("OPEN_ACCESS", "开放获取"),
+        ("BORROWABLE", "可借阅（来源服务）"),
+        ("PREVIEW_ONLY", "仅预览"),
+        ("METADATA_ONLY", "仅元数据"),
+        ("COPYRIGHT_RESTRICTED", "受版权限制"),
+        ("UNKNOWN", "权利状态未知"),
+    ]
+
+    static func rightsLabel(for code: String) -> String {
+        rightsLabels.first(where: { $0.0 == code })?.1 ?? "权利状态未知"
+    }
+
     @Published var activeSection: String = "主页"
     @Published var activeCategory: String = "精选大作"
     @Published var searchQuery: String = ""
     @Published var isSearching: Bool = false
+    @Published var connectors: [LibConnector] = []
+    @Published var selectedSourceFilter: String = "ALL"
+    @Published var selectedRightsFilter: String = "ALL"
+    @Published var ingestToast: String = ""
     @Published var isLoading: Bool = false
 
     @Published var books: [LibBookItem] = []
@@ -185,6 +236,19 @@ final class EarthOneLibraryStore: ObservableObject {
         isLoading = true
         defer { isLoading = false }
 
+        if let req = makeRequest(path: "/api/library/connectors"),
+           let (data, resp) = try? await URLSession.shared.data(for: req),
+           let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let arr = obj["sources"] as? [[String: Any]] {
+            connectors = arr.compactMap { d in
+                guard let id = (d["id"] as? String) ?? (d["source"] as? String) else { return nil }
+                let name = (d["name"] as? String) ?? (d["label"] as? String) ?? id
+                let en = (d["enabled"] as? Bool) ?? true
+                return LibConnector(id: id, name: name, enabled: en)
+            }
+        }
+
         if let req = makeRequest(path: "/api/library/books"),
            let (data, resp) = try? await URLSession.shared.data(for: req),
            let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
@@ -217,7 +281,8 @@ final class EarthOneLibraryStore: ObservableObject {
         isSearching = true
         defer { isSearching = false }
         let enc = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
-        if let req = makeRequest(path: "/api/library/search?q=\(enc)"),
+        let srcParam = (selectedSourceFilter == "ALL") ? "" : "&sources=\(selectedSourceFilter)"
+        if let req = makeRequest(path: "/api/library/search?q=\(enc)\(srcParam)"),
            let (data, resp) = try? await URLSession.shared.data(for: req),
            let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -389,6 +454,14 @@ final class EarthOneLibraryStore: ObservableObject {
     func updateProgress(bookId: String, page: Int, total: Int) {
         progressMap[bookId] = LibProgress(pageIndex: page, totalPages: max(1, total), chapterIndex: activeChapterIndex, lastReadAt: Date())
         saveLocalState()
+        if !bookId.hasPrefix("builtin-") && !bookId.hasPrefix("local-pdf-") {
+            let pct = Int((Double(page + 1) / Double(max(1, total))) * 100.0)
+            Task {
+                if let req = makeRequest(path: "/api/library/shelf/\(bookId)/progress", method: "POST", jsonBody: ["progress": pct]) {
+                    _ = try? await URLSession.shared.data(for: req)
+                }
+            }
+        }
     }
 
     func progressFraction(for bookId: String) -> Double {
@@ -428,6 +501,53 @@ final class EarthOneLibraryStore: ObservableObject {
                     _ = try? await URLSession.shared.data(for: req)
                 }
             }
+        }
+    }
+
+
+    func ingestBook(_ book: LibBookItem) async {
+        ingestToast = "正在收录《\(book.title)》..."
+        var body: [String: Any] = [
+            "source": book.source,
+            "title": book.title,
+            "author": book.author,
+            "description": book.summary,
+            "externalId": book.id,
+        ]
+        if let cov = book.coverURL { body["coverImage"] = cov }
+        if let tu = book.textURL { body["textUrl"] = tu }
+        if let eu = book.epubURL { body["epubUrl"] = eu }
+        if !book.language.isEmpty { body["language"] = book.language }
+
+        guard let req = makeRequest(path: "/api/library/ingest", method: "POST", jsonBody: body),
+              let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (obj["success"] as? Bool ?? true) else {
+            ingestToast = "收录未成功（请确认已登录云端账号）"
+            return
+        }
+        ingestToast = "✓ 已收录《\(book.title)》到你的云端书库"
+        await refreshLibrary()
+    }
+
+    func saveAsPrivateKnowledgeNote(excerpt: String, note: String) async {
+        guard let book = activeReaderBook, !book.id.hasPrefix("builtin-"), !book.id.hasPrefix("local-pdf-") else {
+            addHighlight(selectedText: excerpt, note: note)
+            return
+        }
+        let chId = book.chapters.indices.contains(activeChapterIndex) ? book.chapters[activeChapterIndex].id : ""
+        let body: [String: Any] = ["chapterId": chId, "selectedText": String(excerpt.prefix(800)), "note": note]
+        if let req = makeRequest(path: "/api/library/books/\(book.id)/knowledge-notes", method: "POST", jsonBody: body) {
+            _ = try? await URLSession.shared.data(for: req)
+        }
+        addHighlight(selectedText: excerpt, note: note)
+    }
+
+    var filteredSearchResults: [LibBookItem] {
+        searchResults.filter { b in
+            let rOK = (selectedRightsFilter == "ALL") || (b.rightsClassification == selectedRightsFilter)
+            return rOK
         }
     }
 
@@ -557,6 +677,14 @@ final class EarthOneLibraryStore: ObservableObject {
                 )
             }
         }
+        let src = (d["source"] as? String) ?? "earthone"
+        let srcName = (d["sourceName"] as? String) ?? (Self.allSourceIds.first(where: { $0.0 == src })?.1 ?? "ONE 馆藏")
+        let rights = (d["rightsClassification"] as? String) ?? "UNKNOWN"
+        let lang = (d["language"] as? String) ?? ""
+        let year = (d["year"] as? String) ?? ""
+        let extURL = (d["externalUrl"] as? String) ?? (d["url"] as? String) ?? (d["readUrl"] as? String)
+        let txtURL = d["textUrl"] as? String
+        let epubURL = d["epubUrl"] as? String
         return LibBookItem(
             id: id,
             title: title,
@@ -567,6 +695,14 @@ final class EarthOneLibraryStore: ObservableObject {
             coverURL: cover,
             pdfURL: pdfURL,
             localPDFPath: nil,
+            source: src,
+            sourceName: srcName,
+            rightsClassification: rights,
+            language: lang,
+            year: year,
+            externalURL: extURL,
+            textURL: txtURL,
+            epubURL: epubURL,
             chapters: chs,
             fullContent: content
         )
@@ -1110,13 +1246,24 @@ struct CompleteLibraryView: View {
 
     private var librarySearchView: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("搜索全球书库")
-                    .font(.system(size: 28, weight: .bold, design: .serif))
-                    .foregroundStyle(palette.primaryText)
+            VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    TextField("输入书名、作者或 DOI...", text: $lib.searchQuery)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("全球 14 大典籍与学术库联合检索")
+                            .font(.system(size: 26, weight: .bold, design: .serif))
+                            .foregroundStyle(palette.primaryText)
+                        Text("Open Library · Archive · Gutenberg · Google Books · Europeana · 维基文库 · 阿语维基文库 · OpenAlex · Crossref · arXiv · Europe PMC · PMC · PubMed · Shamela")
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    Spacer()
+                }
+
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(palette.secondaryText)
+                    TextField("输入书名、作者、主题或 DOI...", text: $lib.searchQuery)
                         .textFieldStyle(.plain)
+                        .font(.system(size: 13.5))
                         .onSubmit { Task { await lib.performSearch() } }
                     Button("搜索") { Task { await lib.performSearch() } }
                         .foregroundStyle(palette.inkButtonText)
@@ -1132,29 +1279,125 @@ struct CompleteLibraryView: View {
                 .overlay(Capsule().stroke(palette.border, lineWidth: 1))
                 .clipShape(Capsule())
 
+                // 14 Source filter chips
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        sourceChip("ALL", label: "全部来源 (14)")
+                        ForEach(EarthOneLibraryStore.allSourceIds, id: \.0) { sid, sname in
+                            sourceChip(sid, label: sname)
+                        }
+                    }
+                }
+
+                // 8 Rights classification filter chips
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(EarthOneLibraryStore.rightsLabels, id: \.0) { code, label in
+                            let on = lib.selectedRightsFilter == code
+                            Button(label) { lib.selectedRightsFilter = code }
+                                .font(.system(size: 11, weight: on ? .semibold : .regular))
+                                .foregroundStyle(on ? palette.inkButtonText : palette.secondaryText)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(on ? palette.inkButton : palette.surface)
+                                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                                .clipShape(Capsule())
+                                .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                if !lib.ingestToast.isEmpty {
+                    Text(lib.ingestToast)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(palette.primaryText)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color(red: 0.96, green: 0.91, blue: 0.74).opacity(0.45))
+                        .clipShape(Capsule())
+                }
+
                 if lib.isSearching { ProgressView() }
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
-                    ForEach(lib.searchResults) { book in
-                        Button { lib.openBook(book) } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(book.format).font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.secondaryText)
-                                Text(book.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(palette.primaryText).lineLimit(2)
-                                Text(book.author).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 14)], spacing: 14) {
+                    ForEach(lib.filteredSearchResults) { book in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(book.sourceName)
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(palette.primaryText)
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(palette.surface).clipShape(Capsule())
+                                Spacer()
+                                Text(EarthOneLibraryStore.rightsLabel(for: book.rightsClassification))
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(palette.secondaryText)
+                            }
+                            Text(book.title).font(.system(size: 14, weight: .semibold, design: .serif)).foregroundStyle(palette.primaryText).lineLimit(2)
+                            HStack(spacing: 6) {
+                                Text(book.author).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText).lineLimit(1)
+                                if !book.year.isEmpty { Text("· \(book.year)").font(.system(size: 11)).foregroundStyle(palette.secondaryText) }
+                                if !book.language.isEmpty { Text("· \(book.language.uppercased())").font(.system(size: 10)).foregroundStyle(palette.secondaryText) }
+                            }
+                            if !book.summary.isEmpty {
                                 Text(book.summary).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText).lineLimit(2)
                             }
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(palette.surfaceElevated)
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border, lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            HStack(spacing: 8) {
+                                Button("收录入库") {
+                                    Task { await lib.ingestBook(book) }
+                                }
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(palette.inkButtonText)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(palette.inkButton)
+                                .clipShape(Capsule())
+                                .buttonStyle(.plain)
+
+                                if let ext = book.externalURL, let url = URL(string: ext) {
+                                    Button("查看来源") { NSWorkspace.shared.open(url) }
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(palette.primaryText)
+                                        .padding(.horizontal, 10).padding(.vertical, 5)
+                                        .background(palette.surface)
+                                        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                                        .clipShape(Capsule())
+                                        .buttonStyle(.plain)
+                                }
+
+                                Button("试读") { lib.openBook(book) }
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(palette.secondaryText)
+                                    .buttonStyle(.plain)
+                            }
                         }
-                        .buttonStyle(.plain)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.surfaceElevated)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
                 }
             }
             .padding(26)
         }
+    }
+
+    private func sourceChip(_ id: String, label: String) -> some View {
+        let on = lib.selectedSourceFilter == id
+        return Button(label) {
+            lib.selectedSourceFilter = id
+            if !lib.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Task { await lib.performSearch() }
+            }
+        }
+        .font(.system(size: 11.5, weight: on ? .semibold : .regular))
+        .foregroundStyle(on ? palette.inkButtonText : palette.primaryText)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(on ? palette.inkButton : palette.surfaceElevated)
+        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+        .clipShape(Capsule())
+        .buttonStyle(.plain)
     }
 
     private func bookDetailSheet(_ book: LibBookItem) -> some View {
