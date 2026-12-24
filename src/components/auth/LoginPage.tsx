@@ -116,15 +116,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [manualBossMode, setManualBossMode] = useState(false);
   const [status, setStatus] = useState<{
     loaded: boolean;
+    bossIdentityConfigured: boolean;
     bossClaimed: boolean;
     bossEnvConfigured: boolean;
     smtpConfigured: boolean;
     bossRecoveryHint: string | null;
     fixedPortalHashes: { c1: string | null; c2: string | null } | null;
     googleConfigured: boolean;
-  }>({ loaded: false, bossClaimed: true, bossEnvConfigured: false, smtpConfigured: false, bossRecoveryHint: null, fixedPortalHashes: null, googleConfigured: false });
+  }>({ loaded: false, bossIdentityConfigured: true, bossClaimed: true, bossEnvConfigured: false, smtpConfigured: false, bossRecoveryHint: null, fixedPortalHashes: null, googleConfigured: false });
 
   // Boss forgot password / re-register state
   const [bossForgotMode, setBossForgotMode] = useState(false);
@@ -297,7 +299,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const bossPwdInputRef = useRef<HTMLInputElement | null>(null);
   const fixedPwdInputRef = useRef<HTMLInputElement | null>(null);
   const lastCoupleTriggerRef = useRef<'00001' | '00002' | null>(null);
-  const isBossMode = isBossTriggerInput(unlockCode);
+  const isBossMode = manualBossMode || isBossTriggerInput(unlockCode);
   const coupleMember = !isBossMode ? detectCoupleMember(unlockCode, status.fixedPortalHashes) : null;
   const isCoupleMode = coupleMember !== null;
   const isWifeCoupleMode = coupleMember === '00002';
@@ -325,6 +327,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         const smtp = Boolean(data?.emailVerification?.smtpConfigured);
         setStatus({
           loaded: true,
+          bossIdentityConfigured: data?.bossIdentityConfigured !== false,
           bossClaimed: Boolean(data?.bossClaimed),
           bossEnvConfigured: Boolean(data?.bossEnvConfigured),
           smtpConfigured: smtp,
@@ -599,6 +602,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const needsBossFirstSetup = status.loaded && !status.bossClaimed && !status.bossEnvConfigured;
 
   const resetToStandardUnlock = () => {
+    setManualBossMode(false);
     setUnlockCode('');
     setFixedPassword('');
     setNeedFixedPassword(false);
@@ -750,8 +754,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
 
-    if (bossPassword.length < 6) {
-      setErrorMsg(L('请输入至少 6 位 Boss 管理密码。', 'Password must be at least 6 characters.'));
+    if (!unlockCode.trim()) {
+      setErrorMsg(L('请输入已配置的 Boss 账号或邮箱。', 'Enter your configured Boss account or email.'));
+      return;
+    }
+
+    if (!bossPassword) {
+      setErrorMsg(L('请输入 Boss 管理密码。', 'Enter your Boss password.'));
+      bossPwdInputRef.current?.focus();
+      return;
+    }
+
+    if (needsBossFirstSetup && bossPassword.length < 6) {
+      setErrorMsg(L('首次设置密码至少需要 6 位字符。', 'Password must be at least 6 characters.'));
       return;
     }
 
@@ -807,12 +822,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
-  const canSubmit =
-    !loading &&
-    !isTransitioning &&
-    (!isBossMode
-      ? (isCoupleMode ? fixedPassword.trim().length > 0 : unlockCode.trim().length >= 8 && (!needFixedPassword || fixedPassword.length > 0))
-      : bossPassword.length >= 6 && (!needsBossFirstSetup || bossPasswordConfirm.length >= 6));
+  const canSubmit = !loading && !isTransitioning;
 
   // =========================================================================
   // TRANSFORMED BOSS MANAGEMENT BACKEND AUTHENTICATION INTERFACE
@@ -1019,6 +1029,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       : L('请输入您的专属密码以解锁总控后台。', 'Enter your master password to open the management console.')}
                 </p>
               </div>
+
+              {status.loaded && !status.bossIdentityConfigured && (
+                <div
+                  role="alert"
+                  className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                    isLight
+                      ? 'border-amber-300 bg-amber-50 text-amber-900'
+                      : 'border-amber-500/45 bg-amber-500/12 text-amber-100'
+                  }`}
+                >
+                  {L(
+                    '服务端尚未配置 Boss 登录账号或邮箱，请先在环境变量中配置 EARTH_ONE_BOSS_ACCOUNT_ID / EARTH_ONE_BOSS_EMAIL。',
+                    'Boss login identifier is not configured on the server yet. Set EARTH_ONE_BOSS_ACCOUNT_ID / EARTH_ONE_BOSS_EMAIL first.'
+                  )}
+                </div>
+              )}
 
               {errorMsg && (
                 <div
@@ -2015,6 +2041,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   <KeyRound className={`w-3.5 h-3.5 ${isLight ? 'text-sky-600' : 'text-sky-300'}`} />
                   <span>{L('钥匙码（解锁码）', 'Access Unlock Key')}</span>
                 </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualBossMode(true);
+                    setErrorMsg(null);
+                    setInfoMsg(null);
+                  }}
+                  className={`text-[11px] font-normal underline underline-offset-2 cursor-pointer ${
+                    isLight ? 'text-slate-500 hover:text-slate-800' : 'text-sky-200/60 hover:text-sky-100'
+                  }`}
+                >
+                  {L('管理员登录', 'Admin Sign-In')}
+                </button>
               </span>
               <input
                 type="text"

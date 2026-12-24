@@ -27,11 +27,13 @@ import {
   type PushPermissionState,
 } from '../../utils/pushNotifications.ts';
 import { useAtelierInkState } from '../atelier/atelierInkBus.ts';
+import { JarvisSwitchButton } from '../jarvis/JarvisSwitchButton.tsx';
 
 interface NavbarProps {
   currentTab: string;
   immersive?: boolean;
   desktopSidebarVisible?: boolean;
+  desktopSidebarExpanded?: boolean;
   onSelectTab: (tab: string) => void;
   lang: Language;
   onSelectLang: (lang: Language) => void;
@@ -69,19 +71,11 @@ const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
   call: { zh: '实时通话', en: 'Calls', ar: 'المكالمات' },
 };
 
-const COMPACT_NAV_TABS: { tab: string; zh: string; en: string; ar: string; authOnly?: boolean }[] = [
-  { tab: 'globe', zh: '首页', en: 'Home', ar: 'الرئيسية' },
-  { tab: 'aihub', zh: 'AI', en: 'AI', ar: 'ذكاء' },
-  { tab: 'interpreter', zh: '翻译', en: 'Translate', ar: 'ترجمة' },
-  { tab: 'arabic-learning', zh: '语言', en: 'Language', ar: 'لغة' },
-  { tab: 'library', zh: '书库', en: 'Library', ar: 'مكتبة' },
-  { tab: 'chat', zh: '通讯', en: 'Chat', ar: 'تواصل', authOnly: true },
-];
-
 export const Navbar: React.FC<NavbarProps> = ({
   currentTab,
   immersive = false,
   desktopSidebarVisible = false,
+  desktopSidebarExpanded = false,
   onSelectTab,
   lang,
   onSelectLang,
@@ -164,8 +158,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     return null;
   }
 
-  const visibleCompactTabs = COMPACT_NAV_TABS.filter((item) => !item.authOnly || Boolean(currentUser));
-
   return (
     <>
       {pushToast && (
@@ -174,109 +166,105 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       )}
       <header
-        className="one-topbar fixed inset-x-0 top-0 z-[55] pointer-events-auto border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.92)] backdrop-blur-md text-[var(--ink-primary)] pt-[var(--one-safe-top)] transition-colors"
+        className={`one-topbar fixed top-0 right-0 z-[55] pointer-events-auto border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.92)] backdrop-blur-md text-[var(--ink-primary)] pt-[var(--one-safe-top)] transition-[left,background-color] duration-200 ease-out ${
+          desktopSidebarVisible
+            ? desktopSidebarExpanded
+              ? 'left-0 lg:left-[224px]'
+              : 'left-0 lg:left-[68px]'
+            : 'left-0'
+        }`}
       >
-        <div className="mx-auto grid h-[54px] w-full max-w-[1440px] grid-cols-[minmax(0,auto)_minmax(0,1fr)_minmax(0,auto)] items-center gap-2 pl-[max(1rem,var(--one-safe-left))] pr-[max(1rem,var(--one-safe-right))] sm:pl-[max(1.5rem,var(--one-safe-left))] sm:pr-[max(1.5rem,var(--one-safe-right))] lg:pl-[max(2rem,var(--one-safe-left))] lg:pr-[max(2rem,var(--one-safe-right))]">
-          {/* Left: Atelier ONE Wordmark + Live Vermilion Dot + Quiet Back Link */}
-          <div className="flex min-w-0 items-center gap-3 justify-self-start">
-            <button
-              type="button"
-              onClick={() => {
-                if (onOpenPrivateSpace) onOpenPrivateSpace();
-                else {
-                  onSelectTab('globe');
-                  window.dispatchEvent(new Event('one-garden-reset-view'));
-                }
-              }}
-              title={lang === 'zh' ? 'ONE 独一 · 私人空间' : 'ONE · Private Space'}
-              className={`flex h-9 items-center gap-2 cursor-pointer shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''}`}
-            >
-              <span className="atelier-serif text-[21px] font-medium tracking-[0.22em] text-[var(--ink-primary)] leading-none">
-                ONE
-              </span>
-              <span className={`atelier-vermilion-dot${inkState.isLive ? ' is-active' : ''}`} />
-            </button>
-
-            {!isGardenHome && (
-              <button
-                type="button"
-                onClick={() => onSelectTab('globe')}
-                className="hidden sm:inline-flex h-8 items-center gap-1.5 text-[12px] tracking-[0.04em] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                aria-label={lang === 'ar' ? 'العودة إلى الرئيسية ONE' : lang === 'en' ? 'Back to Home' : '返回首页'}
-              >
-                <ArrowLeft className="h-3.5 w-3.5 qi-flip-rtl shrink-0 stroke-[1.5]" />
-                <span>{lang === 'ar' ? 'الرئيسية' : lang === 'en' ? 'Home' : '首页'}</span>
-              </button>
-            )}
-          </div>
-
-          {/* Center: Compact Atelier Underline Nav (<lg) or Subpage Editorial Title (lg+) */}
-          <div className="flex min-w-0 items-center justify-center justify-self-center">
-            {/* Compact horizontal single-line tabs on screens without desktop sidebar */}
-            <nav
-              aria-label={lang === 'en' ? 'Primary navigation' : '主导航'}
-              className={`flex items-center gap-4 sm:gap-6 overflow-x-auto no-scrollbar ${desktopSidebarVisible ? 'lg:hidden' : ''}`}
-            >
-              {visibleCompactTabs.map((item) => {
-                const active = currentTab === item.tab;
-                const label = lang === 'ar' ? item.ar : lang === 'en' ? item.en : item.zh;
-                return (
-                  <button
-                    key={item.tab}
-                    type="button"
-                    onClick={() => onSelectTab(item.tab)}
-                    className={`relative py-1.5 text-[12.5px] tracking-[0.04em] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                      active
-                        ? 'text-[var(--ink-primary)] font-medium'
-                        : 'text-[var(--ink-archive)] hover:text-[var(--ink-stone)]'
-                    }`}
-                  >
-                    <span>{label}</span>
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-x-0 -bottom-[1px] h-[1px] bg-[var(--ink-primary)]"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
-            {/* Desktop (>=lg) centered title or home slot */}
-            <div className="hidden lg:flex items-center justify-center">
-              {isGardenHome ? (
-                <div id="navbar-center-slot" className="flex items-center gap-2.5">
-                  <span className="atelier-mono text-[10px] tracking-[0.22em] uppercase text-[var(--ink-archive)]">
-                    ATELIER EDITION · 独一
+        <div className="mx-auto grid h-[54px] w-full max-w-[1440px] grid-cols-[minmax(0,auto)_minmax(0,1fr)_minmax(0,auto)] items-center gap-2 pl-[max(1rem,var(--one-safe-left))] pr-[max(1rem,var(--one-safe-right))] sm:pl-[max(1.5rem,var(--one-safe-left))] sm:pr-[max(1.5rem,var(--one-safe-right))] lg:pl-[max(1.75rem,var(--one-safe-left))] lg:pr-[max(1.75rem,var(--one-safe-right))]">
+          {/* Left: Clean Brand on Home (<lg), Clean Back + Title on Mobile Subpages (<lg), Jarvis Switch */}
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5 justify-self-start">
+            {isGardenHome ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenPrivateSpace) onOpenPrivateSpace();
+                    else {
+                      onSelectTab('globe');
+                      window.dispatchEvent(new Event('one-garden-reset-view'));
+                    }
+                  }}
+                  title={lang === 'zh' ? 'ONE 独一 · 私人空间' : 'ONE · Private Space'}
+                  className={`flex h-9 items-center gap-1.5 cursor-pointer shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''}`}
+                >
+                  <span className="atelier-serif text-[20px] font-medium tracking-[0.2em] text-[var(--ink-primary)] leading-none">
+                    ONE
                   </span>
-                </div>
-              ) : (
-                SUBPAGE_TITLES[currentTab] && (
-                  <h1 className="atelier-serif-zh text-[15px] font-normal tracking-[0.08em] text-[var(--ink-primary)] whitespace-nowrap">
+                  <span className={`atelier-vermilion-dot${inkState.isLive ? ' is-active' : ''}`} />
+                </button>
+                <span
+                  aria-hidden="true"
+                  className={`h-3.5 w-[1px] bg-[var(--hairline-strong)] shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''}`}
+                />
+                <JarvisSwitchButton lang={lang} />
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('globe')}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] px-1.5 text-[12.5px] tracking-[0.03em] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  aria-label={lang === 'ar' ? 'العودة إلى الرئيسية ONE' : lang === 'en' ? 'Back to Home' : '返回首页'}
+                >
+                  <ArrowLeft className="h-4 w-4 qi-flip-rtl shrink-0 stroke-[1.55]" />
+                  <span className="hidden lg:inline">{lang === 'ar' ? 'الرئيسية' : lang === 'en' ? 'Home' : '首页'}</span>
+                </button>
+
+                {SUBPAGE_TITLES[currentTab] && (
+                  <h1 className="lg:hidden atelier-serif-zh text-[15px] font-medium tracking-[0.04em] text-[var(--ink-primary)] whitespace-nowrap truncate">
                     {lang === 'ar'
                       ? SUBPAGE_TITLES[currentTab].ar
                       : lang === 'en'
                         ? SUBPAGE_TITLES[currentTab].en
                         : SUBPAGE_TITLES[currentTab].zh}
                   </h1>
-                )
-              )}
-            </div>
+                )}
+
+                <span
+                  aria-hidden="true"
+                  className="hidden lg:inline-block h-3.5 w-[1px] bg-[var(--hairline-strong)] shrink-0"
+                />
+                <span className="hidden lg:inline-flex">
+                  <JarvisSwitchButton lang={lang} />
+                </span>
+              </>
+            )}
           </div>
 
-          {/* Right: Quiet Editorial Utilities (zero dark-mode toggle) */}
+          {/* Center: Clean Subpage Title on Desktop (lg+); Empty Breathing Space on Home & Mobile Subpages */}
+          <div className="flex min-w-0 items-center justify-center justify-self-center">
+            {!isGardenHome && SUBPAGE_TITLES[currentTab] && (
+              <h1 className="hidden lg:block atelier-serif-zh text-[15px] font-normal tracking-[0.06em] text-[var(--ink-primary)] whitespace-nowrap truncate">
+                {lang === 'ar'
+                  ? SUBPAGE_TITLES[currentTab].ar
+                  : lang === 'en'
+                    ? SUBPAGE_TITLES[currentTab].en
+                    : SUBPAGE_TITLES[currentTab].zh}
+              </h1>
+            )}
+          </div>
+
+          {/* Right: Quiet Editorial Utilities */}
           <div className="flex shrink-0 items-center justify-self-end gap-1 sm:gap-2">
-            {onOpenPersonalOs && (
+            {!isGardenHome && (
+              <span className="inline-flex lg:hidden">
+                <JarvisSwitchButton lang={lang} compact />
+              </span>
+            )}
+            {onOpenPersonalOs && !isGardenHome && (
               <button
                 type="button"
                 onClick={onOpenPersonalOs}
                 title={lang === 'zh' ? '个人日程与待办' : 'Schedule & Tasks'}
                 aria-label={lang === 'zh' ? '个人日程' : 'Schedule & Tasks'}
-                className="flex h-8 items-center gap-1.5 px-2 text-[12px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer shrink-0"
+                className="flex h-8 items-center gap-1.5 rounded-[6px] px-2 text-[12px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer shrink-0"
               >
                 <CalendarCheck2 className="h-3.5 w-3.5 stroke-[1.5] shrink-0" />
-                <span className="hidden md:inline whitespace-nowrap tracking-[0.03em]">
+                <span className="hidden md:inline whitespace-nowrap tracking-[0.02em]">
                   {lang === 'ar' ? 'الجدول' : lang === 'en' ? 'Schedule' : '日程'}
                 </span>
               </button>
@@ -288,10 +276,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onOpenCommand}
                 title={lang === 'zh' ? '全站统一搜索 (⌘K)' : 'Unified Search (⌘K)'}
                 aria-label={lang === 'zh' ? '全站搜索' : 'Unified Search'}
-                className="flex h-8 items-center gap-1.5 px-2 text-[12px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer shrink-0"
+                className="flex h-8 items-center gap-1.5 rounded-[6px] px-2 text-[12px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer shrink-0"
               >
                 <Search className="h-3.5 w-3.5 stroke-[1.5] shrink-0" />
-                <kbd className="hidden lg:inline atelier-mono text-[10px] text-[var(--ink-archive)]">⌘K</kbd>
+                <kbd className="hidden lg:inline atelier-mono text-[10px] tracking-[0.04em] text-[var(--ink-archive)]">⌘K</kbd>
               </button>
             )}
 
@@ -300,7 +288,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={onOpenBossKeys}
                 title={lang === 'zh' ? 'Boss 钥匙码管理' : 'Boss Unlock Key Manager'}
-                className="flex h-8 items-center gap-1 border border-[var(--hairline-strong)] px-2.5 text-[11px] text-[var(--ink-primary)] hover:border-[var(--ink-primary)] transition-colors cursor-pointer shrink-0"
+                className="flex h-8 items-center gap-1 rounded-[6px] border border-[var(--hairline-strong)] px-2.5 text-[12px] text-[var(--ink-primary)] hover:border-[var(--ink-primary)] transition-colors cursor-pointer shrink-0"
               >
                 <KeyRound className="h-3.5 w-3.5 stroke-[1.5] shrink-0" />
                 <span className="whitespace-nowrap">{lang === 'en' ? 'Keys' : '钥匙码'}</span>
@@ -317,7 +305,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     : lang === 'zh' ? '开启后台来电与消息推送通知' : 'Enable background alerts'
                 }
                 aria-label="Enable background notifications"
-                className="hidden sm:flex h-8 w-8 items-center justify-center text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="hidden sm:flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
               >
                 {pushPerm === 'granted' ? (
                   <BellRing className="h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-primary)]" />
@@ -335,13 +323,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                 aria-expanded={langMenuOpen}
                 aria-haspopup="menu"
                 onClick={() => { setLangMenuOpen((v) => !v); setUserDropdownOpen(false); }}
-                className="flex h-8 items-center gap-0.5 px-1.5 atelier-mono text-[10.5px] tracking-[0.06em] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="flex h-8 items-center gap-0.5 rounded-[6px] px-2 atelier-mono text-[11px] tracking-[0.04em] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
               >
                 <span className="uppercase">{lang}</span>
                 <ChevronDown className="h-3 w-3 opacity-60" />
               </button>
               {langMenuOpen && (
-                <div role="menu" className="absolute right-0 z-[60] mt-2 w-36 border border-[var(--hairline-strong)] bg-[var(--bg-paper)] py-1 text-[var(--ink-primary)]">
+                <div role="menu" className="absolute right-0 z-[60] mt-2 w-36 rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--bg-paper)] py-1 text-[var(--ink-primary)] shadow-[0_12px_32px_rgba(20,20,19,0.09)]">
                   {languages.map((l) => (
                     <button
                       key={l.code}
@@ -349,7 +337,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       onClick={() => { onSelectLang(l.code); setLangMenuOpen(false); }}
                       className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs cursor-pointer transition-colors ${
                         lang === l.code
-                          ? 'text-[var(--ink-primary)] font-medium bg-[#141413]/[0.04]'
+                          ? 'text-[var(--ink-primary)] font-medium bg-[#141413]/[0.045]'
                           : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[#141413]/[0.025]'
                       }`}
                     >
@@ -368,7 +356,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   aria-expanded={userDropdownOpen}
                   aria-haspopup="menu"
                   onClick={() => { setUserDropdownOpen((v) => !v); setLangMenuOpen(false); }}
-                  className="flex h-8 items-center gap-2 pl-1.5 pr-1 text-[var(--ink-primary)] hover:opacity-80 transition-opacity cursor-pointer"
+                  className="flex h-8 items-center gap-2 rounded-[6px] pl-1 pr-1.5 text-[var(--ink-primary)] hover:bg-[#141413]/[0.04] transition-colors cursor-pointer"
                   title={currentUser.displayName}
                 >
                   <span className="relative h-6 w-6 shrink-0">
@@ -384,7 +372,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <ChevronDown className={`${isGardenHome ? 'hidden lg:inline' : 'hidden md:inline'} h-3 w-3 opacity-55`} />
                 </button>
                 {userDropdownOpen && (
-                  <div role="menu" className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] border border-[var(--hairline-strong)] bg-[var(--bg-paper)] py-2 text-xs text-[var(--ink-primary)]">
+                  <div role="menu" className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--bg-paper)] py-2 text-xs text-[var(--ink-primary)] shadow-[0_14px_36px_rgba(20,20,19,0.1)]">
                     <div className="mb-1 flex items-center gap-2.5 border-b border-[var(--hairline)] px-3.5 py-2.5">
                       {companionEdition && !customAvatar ? (
                         <CompanionAvatar edition={companionEdition} size={34} phase="idle" />
