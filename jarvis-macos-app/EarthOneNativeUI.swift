@@ -25,6 +25,7 @@ struct OneBrandMark: View {
 struct EarthOneNativeRootView: View {
     @ObservedObject var state: JarvisAppState
     @StateObject private var store = EarthOneAppStore()
+    @StateObject private var libraryStore = EarthOneLibraryStore()
 
     var body: some View {
         let p = store.palette
@@ -47,7 +48,7 @@ struct EarthOneNativeRootView: View {
                         case .macConsole:
                             MacConsoleEditorialView(store: store, state: state)
                         case .library:
-                            LibraryEditorialView(store: store)
+                            CompleteLibraryView(lib: libraryStore, palette: p)
                         case .arabicLearning:
                             LanguageCenterEditorialView(store: store)
                         case .interpreter:
@@ -70,7 +71,9 @@ struct EarthOneNativeRootView: View {
                 }
             }
 
-            if let rTitle = store.readerTitle {
+            if let activeBook = libraryStore.activeReaderBook {
+                CompleteBookReaderOverlay(lib: libraryStore, book: activeBook)
+            } else if let rTitle = store.readerTitle {
                 OpenBookSpreadReader(store: store, title: rTitle)
             }
         }
@@ -1424,7 +1427,7 @@ struct SettingsEditorialView: View {
                 Toggle("深色模式（默认暖米白宣纸与网页一致）", isOn: $store.isDarkMode)
                     .padding(16).background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("EARTH ONE · v9.0.0 纯原生 SwiftUI 客户端").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(p.primaryText)
+                    Text("EARTH ONE · v9.1.0 纯原生 SwiftUI 客户端").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(p.primaryText)
                     Text("零 WKWebView / 零 WebKit · 与网页端共用云端接口与本地自动配对控机台").font(.system(size: 12)).foregroundStyle(p.secondaryText)
                     Text("云端地址：\(store.baseURL)").font(.system(size: 12)).foregroundStyle(p.secondaryText)
                 }

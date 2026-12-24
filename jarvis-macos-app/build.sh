@@ -27,9 +27,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>9.0.0</string>
+  <string>9.1.0</string>
   <key>CFBundleVersion</key>
-  <string>900</string>
+  <string>910</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -51,6 +51,7 @@ PLIST
   -framework SwiftUI \
   -framework AppKit \
   -framework AVFoundation \
+  -framework PDFKit \
   -framework ScreenCaptureKit \
   -framework CoreMedia \
   -framework CoreVideo \
@@ -63,6 +64,7 @@ PLIST
   "$SCRIPT_DIR/MacControl.swift" \
   "$SCRIPT_DIR/ScreenEyes.swift" \
   "$SCRIPT_DIR/EarthOneNativeModels.swift" \
+  "$SCRIPT_DIR/EarthOneLibraryModule.swift" \
   "$SCRIPT_DIR/EarthOneNativeUI.swift" \
   "$SCRIPT_DIR/RelayAndApp.swift" \
   -o "$APP_OUT/Contents/MacOS/Jarvis"
