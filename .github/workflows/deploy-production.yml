@@ -113,10 +113,8 @@ jobs:
           find _deploy_stage -maxdepth 3 \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' -o -name '*.sqlite' -o -name '*.one_ai_master_key*' \) -delete
 
       - name: Prepare production node_modules for SFTP deployment
-        if: steps.mode.outputs.transport == 'sftp' && env.SYNC_NODE_MODULES != 'false'
+        if: steps.mode.outputs.transport == 'sftp' && github.event_name == 'workflow_dispatch' && inputs.force_sync_deps
         shell: bash
-        env:
-          SYNC_NODE_MODULES: ${{ secrets.SYNC_NODE_MODULES }}
         run: |
           cd _deploy_stage
           npm install --omit=dev --no-audit --no-fund
@@ -135,7 +133,7 @@ jobs:
           SFTP_USERNAME: ${{ secrets.SFTP_USERNAME }}
           SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
           SFTP_PRIVATE_KEY: ${{ secrets.SFTP_PRIVATE_KEY }}
-          SYNC_NODE_MODULES: ${{ secrets.SYNC_NODE_MODULES || 'true' }}
+          SYNC_NODE_MODULES: ${{ (github.event_name == 'workflow_dispatch' && inputs.force_sync_deps) && 'true' || 'false' }}
           FORCE_SYNC_DEPS: ${{ inputs.force_sync_deps }}
           SFTP_CLIENT_MODULE: /tmp/deploy-tools/node_modules/ssh2-sftp-client
         run: |
