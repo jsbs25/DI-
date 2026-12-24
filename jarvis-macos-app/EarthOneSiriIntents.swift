@@ -145,6 +145,27 @@ enum EarthOneDeepLinkRouter {
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         NSApp.activate(ignoringOtherApps: true)
+        let goalParam = comps?.queryItems?.first(where: { $0.name == "goal" || $0.name == "q" || $0.name == "query" || $0.name == "text" })?.value?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        if host == "jarvis" || path.contains("jarvis") {
+            EarthOneAppStore.shared.selectedTab = .aihub
+            EarthOneAIHubStore.shared.activeWorkspace = .jarvis
+            if !goalParam.isEmpty {
+                EarthOneAIHubStore.shared.startJarvisGoal(goalParam)
+            }
+            return
+        }
+
+        if host == "ai" || host == "ask" || host == "aihub" || path.contains("/ai") {
+            EarthOneAppStore.shared.selectedTab = .aihub
+            EarthOneAIHubStore.shared.activeWorkspace = .chat
+            if !goalParam.isEmpty {
+                Task { await EarthOneAIHubStore.shared.sendPrompt(goalParam, forceVoiceReply: true) }
+            }
+            return
+        }
+
         EarthOneAppStore.shared.selectedTab = .library
         let lib = EarthOneLibraryStore.shared
 
