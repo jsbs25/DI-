@@ -5,7 +5,7 @@ import AVFoundation
 import Combine
 import UniformTypeIdentifiers
 
-// MARK: - Complete Native Digital Library Models & Cloud/Local Sync Store
+// MARK: - Digital Library Models (Aligned with DI- server.ts & DigitalLibrary.tsx)
 
 struct LibChapter: Identifiable, Codable, Hashable {
     let id: String
@@ -13,24 +13,55 @@ struct LibChapter: Identifiable, Codable, Hashable {
     let content: String
 }
 
-struct LibBookItem: Identifiable, Codable, Hashable {
-    let id: String
+struct LibSourceStatus: Identifiable, Hashable {
+    var id: String { source }
+    let source: String
+    let name: String
+    let status: String // "ok" | "error" | "disabled" | "unsupported"
+    let count: Int
+    let reason: String?
+}
+
+struct LibAICitation: Codable, Hashable {
     let title: String
     let author: String
-    let category: String
-    let format: String // "EPUB" | "PDF" | "TEXT"
-    let summary: String
-    let coverURL: String?
-    let pdfURL: String?
-    let localPDFPath: String?
+    let version: String
+    let location: String
+    let sourceUrl: String?
+}
+
+struct LibBookItem: Identifiable, Codable, Hashable {
+    let id: String
+    var title: String
+    var author: String
+    var category: String
+    var format: String // "EPUB" | "PDF" | "TEXT"
+    var summary: String
+    var coverURL: String?
+    var localCoverPath: String? = nil
+    var pdfURL: String?
+    var localPDFPath: String?
     var source: String = "earthone"
     var sourceName: String = "ONE 馆藏"
     var rightsClassification: String = "UNKNOWN"
+    var rightsNote: String? = nil
+    var licenseURL: String? = nil
+    var availability: String? = nil
     var language: String = ""
     var year: String = ""
+    var publisher: String? = nil
+    var isbn: String? = nil
+    var doi: String? = nil
     var externalURL: String? = nil
+    var providerFullTextURL: String? = nil
     var textURL: String? = nil
     var epubURL: String? = nil
+    var pageTitle: String? = nil
+    var identifier: String? = nil
+    var externalId: String? = nil
+    var downloadLinksCount: Int = 0
+    var canImport: Bool = false
+    var isLocalImport: Bool = false
     var chapters: [LibChapter]
     var fullContent: String
 }
@@ -49,6 +80,7 @@ struct LibAnnotation: Identifiable, Codable, Hashable {
     let selectedText: String
     let note: String
     let aiExplanation: String?
+    let citation: LibAICitation?
     let colorHex: String
     let createdAt: Date
 }
@@ -60,36 +92,53 @@ struct LibProgress: Codable {
     var lastReadAt: Date
 }
 
+// MARK: - Complete Native Library Store (Cloud Sync + Local File Importer + Cover Cache)
+
 @MainActor
 final class EarthOneLibraryStore: ObservableObject {
-    static let sidebarNav: [(String, String)] = [
+    static let discoverNav: [(String, String)] = [
         ("主页", "house"),
         ("全部书籍", "books.vertical"),
-        ("阅读清单", "list.bullet"),
-        ("已读完", "checkmark.circle"),
-        ("PDF", "doc.text"),
-        ("收藏", "bookmark"),
+        ("全球检索", "globe"),
+        ("管理馆藏", "slider.horizontal.3"),
     ]
 
-    static let categories: [String] = [
-        "精选大作", "文学", "历史", "哲学", "传记", "语言学习", "社会", "艺术", "科学"
+    static let shelfNav: [(String, String)] = [
+        ("正在阅读", "book"),
+        ("阅读清单", "list.bullet"),
+        ("已读完", "checkmark.circle"),
+        ("收藏", "bookmark"),
+        ("本地导入", "tray.and.arrow.down"),
+        ("笔记与划线", "highlighter"),
+    ]
+
+    static let categories: [(String, String)] = [
+        ("all", "全部"),
+        ("literature", "文学与艺术"),
+        ("history", "历史与文明"),
+        ("philosophy", "哲学与思想"),
+        ("science", "科学与技术"),
+        ("religion", "宗教与文化"),
+        ("islamic_studies", "阿拉伯语文献"),
+        ("education", "教育与语言"),
+        ("computer_science", "计算与 AI"),
     ]
 
     static let allSourceIds: [(String, String)] = [
         ("openlibrary", "Open Library"),
         ("archive", "Internet Archive"),
-        ("gutenberg", "Gutenberg"),
+        ("gutenberg", "Project Gutenberg"),
         ("googlebooks", "Google Books"),
         ("europeana", "Europeana"),
-        ("wikisource", "维基文库"),
-        ("ar_wikisource", "阿语维基文库"),
+        ("wikisource", "Wikisource"),
+        ("ar_wikisource", "阿拉伯语维基文库"),
         ("openalex", "OpenAlex"),
         ("crossref", "Crossref"),
         ("arxiv", "arXiv"),
         ("europepmc", "Europe PMC"),
-        ("pmc", "PMC"),
+        ("pmc", "PubMed Central"),
         ("pubmed", "PubMed"),
-        ("shamela", "Shamela 阿语库"),
+        ("shamela", "Shamela"),
     ]
 
     static let rightsLabels: [(String, String)] = [
@@ -104,34 +153,92 @@ final class EarthOneLibraryStore: ObservableObject {
         ("UNKNOWN", "权利状态未知"),
     ]
 
+    static let arabicPortals: [(String, String)] = [
+        ("Waqfeya", "https://waqfeya.net/books"),
+        ("Shamela", "https://shamela.ws/search"),
+        ("Qatar Digital Library", "https://www.qdl.qa/en/search/site/"),
+    ]
+
     static func rightsLabel(for code: String) -> String {
         rightsLabels.first(where: { $0.0 == code })?.1 ?? "权利状态未知"
     }
 
+    static func sourceDisplayName(for code: String) -> String {
+        allSourceIds.first(where: { $0.0 == code })?.1 ?? code
+    }
+
+    static func availabilityLabel(for code: String?) -> String {
+        switch code ?? "" {
+        case "official-source-only": return "仅官方来源页面"
+        case "licensed-thumbnail-and-official-source": return "官方页面 · 许可缩略图"
+        case "provider-preview": return "提供方预览"
+        case "provider-full-view": return "提供方页面阅读"
+        case "open-access-link": return "开放获取入口"
+        case "provider-download": return "提供方访问入口"
+        case "metadata-only": return "仅元数据"
+        case "access-unknown": return "访问状态未知"
+        case "verify-official-opds": return "需官方目录核验"
+        default: return "官方来源访问"
+        }
+    }
+
+    static func categoryLabel(for id: String) -> String {
+        categories.first(where: { $0.0 == id })?.1 ?? id
+    }
+
+    // Navigation & Filters
     @Published var activeSection: String = "主页"
-    @Published var activeCategory: String = "精选大作"
+    @Published var activeCategory: String = "all"
     @Published var searchQuery: String = ""
+    @Published var adminSearchQuery: String = ""
     @Published var isSearching: Bool = false
-    @Published var connectors: [LibConnector] = []
+    @Published var isLoading: Bool = false
+    @Published var isDropTargeted: Bool = false
+
+    // Facets matching searchFilters.ts
     @Published var selectedSourceFilter: String = "ALL"
     @Published var selectedRightsFilter: String = "ALL"
-    @Published var ingestToast: String = ""
-    @Published var isLoading: Bool = false
+    @Published var selectedLanguageFilter: String = "ALL"
+    @Published var selectedYearFilter: String = "ALL"
 
+    @Published var connectors: [LibConnector] = []
+    @Published var sourceStatuses: [LibSourceStatus] = []
+    @Published var ingestToast: String = ""
+    @Published var ingestError: String = ""
+    @Published var ingestingBookId: String? = nil
+
+    // Data
     @Published var books: [LibBookItem] = []
     @Published var searchResults: [LibBookItem] = []
-    @Published var localPDFBooks: [LibBookItem] = []
+    @Published var localImportedBooks: [LibBookItem] = []
     @Published var shelfStatus: [String: String] = [:] // bookId -> "正在阅读"|"阅读清单"|"已读完"|"收藏"
     @Published var progressMap: [String: LibProgress] = [:]
     @Published var annotations: [LibAnnotation] = []
 
-    // Reading goal & live timer
+    // Reading Goal & Live Timer
     @Published var todayReadSeconds: Int = 0
     @Published var dailyGoalMinutes: Int = 30
     @Published var sessionReadSeconds: Int = 0
 
-    // Reader state
+    // Detail, Edit & Reader State
     @Published var detailBook: LibBookItem? = nil
+    @Published var editingBook: LibBookItem? = nil
+    @Published var editTitle: String = ""
+    @Published var editAuthor: String = ""
+    @Published var editCategory: String = "literature"
+    @Published var editYear: String = ""
+    @Published var editLanguage: String = ""
+    @Published var editSummary: String = ""
+
+    func beginEditBook(_ book: LibBookItem) {
+        editTitle = book.title
+        editAuthor = book.author
+        editCategory = book.category
+        editYear = book.year
+        editLanguage = book.language
+        editSummary = book.summary
+        editingBook = book
+    }
     @Published var activeReaderBook: LibBookItem? = nil
     @Published var activeChapterIndex: Int = 0
     @Published var activePageIndex: Int = 0
@@ -142,10 +249,12 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var noteDraft: String = ""
     @Published var highlightDraft: String = ""
     @Published var readerAiAnswer: String = ""
+    @Published var readerAiCitation: LibAICitation? = nil
+    @Published var readerAiNotice: String = ""
     @Published var readerAiBusy: Bool = false
     @Published var isSpeaking: Bool = false
 
-    // PDFKit state
+    // PDFKit State
     @Published var pdfDocument: PDFDocument? = nil
     @Published var pdfCurrentPage: Int = 1
     @Published var pdfTotalPages: Int = 1
@@ -154,23 +263,35 @@ final class EarthOneLibraryStore: ObservableObject {
     private let speechSynth = AVSpeechSynthesizer()
     private var readingTimer: AnyCancellable?
     private let baseURL: String
+    private var coverMemoryCache: [String: NSImage] = [:]
+
+    private let importsDir: URL = {
+        let base = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".one-jarvis/library-imports", isDirectory: true)
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base
+    }()
+
+    private let coversDir: URL = {
+        let base = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".one-jarvis/library-covers", isDirectory: true)
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base
+    }()
 
     init() {
         self.baseURL = "https://\(JarvisConfig.loadCloudHost())"
         loadLocalState()
-        if books.isEmpty {
-            books = Self.builtInStarterBooks
-        }
         Task { await refreshLibrary() }
     }
 
+    // MARK: - Networking
+
     private func makeRequest(path: String, method: String = "GET", jsonBody: [String: Any]? = nil) -> URLRequest? {
-        let full = path.hasPrefix("http") ? path : "\(baseURL)\(path)"
-        guard let url = URL(string: full) else { return nil }
+        guard let url = URL(string: baseURL + path) else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.timeoutInterval = 20
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.timeoutInterval = 25
         if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -181,184 +302,642 @@ final class EarthOneLibraryStore: ObservableObject {
         return req
     }
 
-    // MARK: - Persistence
+    // MARK: - Local Persistence
 
     private func loadLocalState() {
-        let ud = UserDefaults.standard
-        if let rawShelf = ud.dictionary(forKey: "lib_shelf_v91") as? [String: String] {
-            shelfStatus = rawShelf
+        let d = UserDefaults.standard
+        if let data = d.data(forKey: "one_lib_local_imports_v2"),
+           let list = try? JSONDecoder().decode([LibBookItem].self, from: data) {
+            localImportedBooks = list
+        } else if let legacy = d.data(forKey: "one_lib_local_pdfs"),
+                  let list = try? JSONDecoder().decode([LibBookItem].self, from: legacy) {
+            localImportedBooks = list.map { var b = $0; b.isLocalImport = true; return b }
         }
-        if let data = ud.data(forKey: "lib_progress_v91"),
-           let decoded = try? JSONDecoder().decode([String: LibProgress].self, from: data) {
-            progressMap = decoded
+        if let data = d.data(forKey: "one_lib_shelf"),
+           let map = try? JSONDecoder().decode([String: String].self, from: data) {
+            shelfStatus = map
         }
-        if let data = ud.data(forKey: "lib_annotations_v91"),
-           let decoded = try? JSONDecoder().decode([LibAnnotation].self, from: data) {
-            annotations = decoded
+        if let data = d.data(forKey: "one_lib_progress"),
+           let map = try? JSONDecoder().decode([String: LibProgress].self, from: data) {
+            progressMap = map
         }
-        if let data = ud.data(forKey: "lib_local_pdfs_v91"),
-           let decoded = try? JSONDecoder().decode([LibBookItem].self, from: data) {
-            localPDFBooks = decoded.filter {
-                guard let path = $0.localPDFPath else { return false }
-                return FileManager.default.fileExists(atPath: path)
-            }
+        if let data = d.data(forKey: "one_lib_annotations"),
+           let list = try? JSONDecoder().decode([LibAnnotation].self, from: data) {
+            annotations = list
         }
-        let todayKey = Self.todayDateKey()
-        if ud.string(forKey: "lib_read_day") == todayKey {
-            todayReadSeconds = ud.integer(forKey: "lib_read_seconds")
-        } else {
-            todayReadSeconds = 0
-            ud.set(todayKey, forKey: "lib_read_day")
-            ud.set(0, forKey: "lib_read_seconds")
-        }
-        let g = ud.integer(forKey: "lib_daily_goal_min")
-        if g > 0 { dailyGoalMinutes = g }
+        todayReadSeconds = d.integer(forKey: "one_lib_today_secs")
+        let goal = d.integer(forKey: "one_lib_goal_mins")
+        if goal >= 5 { dailyGoalMinutes = goal }
     }
 
     private func saveLocalState() {
-        let ud = UserDefaults.standard
-        ud.set(shelfStatus, forKey: "lib_shelf_v91")
-        if let d = try? JSONEncoder().encode(progressMap) { ud.set(d, forKey: "lib_progress_v91") }
-        if let d = try? JSONEncoder().encode(annotations) { ud.set(d, forKey: "lib_annotations_v91") }
-        if let d = try? JSONEncoder().encode(localPDFBooks) { ud.set(d, forKey: "lib_local_pdfs_v91") }
-        ud.set(Self.todayDateKey(), forKey: "lib_read_day")
-        ud.set(todayReadSeconds, forKey: "lib_read_seconds")
-        ud.set(dailyGoalMinutes, forKey: "lib_daily_goal_min")
+        let d = UserDefaults.standard
+        if let data = try? JSONEncoder().encode(localImportedBooks) { d.set(data, forKey: "one_lib_local_imports_v2") }
+        if let data = try? JSONEncoder().encode(shelfStatus) { d.set(data, forKey: "one_lib_shelf") }
+        if let data = try? JSONEncoder().encode(progressMap) { d.set(data, forKey: "one_lib_progress") }
+        if let data = try? JSONEncoder().encode(annotations) { d.set(data, forKey: "one_lib_annotations") }
+        d.set(todayReadSeconds, forKey: "one_lib_today_secs")
+        d.set(dailyGoalMinutes, forKey: "one_lib_goal_mins")
     }
 
-    private static func todayDateKey() -> String {
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: Date())
+    // MARK: - Local Cover Image Loader (Cached)
+
+    func localCoverImage(for book: LibBookItem) -> NSImage? {
+        if let cached = coverMemoryCache[book.id] { return cached }
+        if let p = book.localCoverPath, FileManager.default.fileExists(atPath: p),
+           let img = NSImage(contentsOfFile: p) {
+            coverMemoryCache[book.id] = img
+            return img
+        }
+        let defaultCover = coversDir.appendingPathComponent("\(safeFileId(book.id)).png")
+        if FileManager.default.fileExists(atPath: defaultCover.path),
+           let img = NSImage(contentsOfFile: defaultCover.path) {
+            coverMemoryCache[book.id] = img
+            return img
+        }
+        return nil
     }
 
-    // MARK: - Cloud Sync
+    private func safeFileId(_ raw: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        return raw.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }.map(String.init).joined()
+    }
+
+    private func savePNG(_ image: NSImage, for bookId: String) -> String? {
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return nil }
+        let dst = coversDir.appendingPathComponent("\(safeFileId(bookId)).png")
+        do {
+            try png.write(to: dst, options: .atomic)
+            coverMemoryCache[bookId] = image
+            return dst.path
+        } catch {
+            return nil
+        }
+    }
+
+    // MARK: - Cloud Library Refresh
 
     func refreshLibrary() async {
         isLoading = true
         defer { isLoading = false }
 
-        if let req = makeRequest(path: "/api/library/connectors"),
-           let (data, resp) = try? await URLSession.shared.data(for: req),
-           let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let arr = obj["sources"] as? [[String: Any]] {
-            connectors = arr.compactMap { d in
-                guard let id = (d["id"] as? String) ?? (d["source"] as? String) else { return nil }
-                let name = (d["name"] as? String) ?? (d["label"] as? String) ?? id
-                let en = (d["enabled"] as? Bool) ?? true
-                return LibConnector(id: id, name: name, enabled: en)
+        if let cReq = makeRequest(path: "/api/library/connectors"),
+           let (cData, _) = try? await URLSession.shared.data(for: cReq),
+           let cJson = try? JSONSerialization.jsonObject(with: cData) as? [String: Any],
+           let arr = cJson["connectors"] as? [[String: Any]] {
+            connectors = arr.compactMap { row in
+                guard let id = row["id"] as? String else { return nil }
+                return LibConnector(
+                    id: id,
+                    name: (row["name"] as? String) ?? Self.sourceDisplayName(for: id),
+                    enabled: (row["enabled"] as? Bool) ?? true
+                )
             }
         }
 
         if let req = makeRequest(path: "/api/library/books"),
-           let (data, resp) = try? await URLSession.shared.data(for: req),
-           let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let arr = obj["books"] as? [[String: Any]], !arr.isEmpty {
-            let fetched = arr.map { Self.parseBookDict($0) }
-            books = fetched
+           let (data, _) = try? await URLSession.shared.data(for: req),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let arr = json["books"] as? [[String: Any]] {
+            let parsed = arr.compactMap { Self.parseBook($0) }
+            if !parsed.isEmpty {
+                books = parsed
+            }
         }
 
         if let req = makeRequest(path: "/api/library/shelf"),
-           let (data, resp) = try? await URLSession.shared.data(for: req),
-           let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let items = obj["items"] as? [[String: Any]] {
+           let (data, _) = try? await URLSession.shared.data(for: req),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let items = json["items"] as? [[String: Any]] {
             for item in items {
-                if let bid = item["bookId"] as? String, let st = item["status"] as? String {
-                    shelfStatus[bid] = Self.mapServerShelfStatus(st)
+                guard let bid = item["bookId"] as? String,
+                      let st = item["status"] as? String else { continue }
+                switch st {
+                case "reading": shelfStatus[bid] = "正在阅读"
+                case "finished": shelfStatus[bid] = "已读完"
+                case "want_to_read": shelfStatus[bid] = "阅读清单"
+                case "favorite": shelfStatus[bid] = "收藏"
+                default: break
                 }
             }
             saveLocalState()
         }
     }
 
+    // MARK: - Global 14-Connector Search
+
     func performSearch() async {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else {
             searchResults = []
+            sourceStatuses = []
             return
         }
         isSearching = true
+        ingestError = ""
+        selectedSourceFilter = "ALL"
+        selectedRightsFilter = "ALL"
+        selectedLanguageFilter = "ALL"
+        selectedYearFilter = "ALL"
         defer { isSearching = false }
+
         let enc = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
-        let srcParam = (selectedSourceFilter == "ALL") ? "" : "&sources=\(selectedSourceFilter)"
-        if let req = makeRequest(path: "/api/library/search?q=\(enc)\(srcParam)"),
-           let (data, resp) = try? await URLSession.shared.data(for: req),
-           let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let arr = (obj["results"] as? [[String: Any]]) ?? (obj["books"] as? [[String: Any]]) ?? []
-            searchResults = arr.map { Self.parseBookDict($0) }
+        guard let req = makeRequest(path: "/api/library/search?q=\(enc)") else { return }
+        do {
+            let (data, _) = try await URLSession.shared.data(for: req)
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                ingestError = "检索返回格式异常"
+                return
+            }
+            if let srcArr = json["sources"] as? [[String: Any]] {
+                sourceStatuses = srcArr.compactMap { row in
+                    guard let s = row["source"] as? String else { return nil }
+                    return LibSourceStatus(
+                        source: s,
+                        name: (row["name"] as? String) ?? Self.sourceDisplayName(for: s),
+                        status: (row["status"] as? String) ?? "error",
+                        count: (row["count"] as? Int) ?? 0,
+                        reason: row["reason"] as? String
+                    )
+                }
+            }
+            if let arr = json["results"] as? [[String: Any]] {
+                searchResults = arr.compactMap { Self.parseBook($0) }
+                if searchResults.isEmpty {
+                    ingestError = "未找到匹配的全球馆藏，请尝试其他书名、作者、ISBN 或 DOI。"
+                }
+            } else {
+                ingestError = (json["error"] as? String) ?? "在线检索失败，请稍后重试。"
+            }
+        } catch {
+            ingestError = "检索异常：\(error.localizedDescription)"
         }
     }
 
-    func setStatus(bookId: String, status: String) {
-        if shelfStatus[bookId] == status {
-            shelfStatus.removeValue(forKey: bookId)
-        } else {
-            shelfStatus[bookId] = status
-        }
-        saveLocalState()
+    // MARK: - Facet Options (Aligned with searchFilters.ts)
 
-        let serverStatus: String = {
+    var searchSourceFacets: [(String, String, Int)] {
+        var counts: [String: (String, Int)] = [:]
+        for r in searchResults {
+            let name = r.sourceName.isEmpty ? Self.sourceDisplayName(for: r.source) : r.sourceName
+            let cur = counts[r.source] ?? (name, 0)
+            counts[r.source] = (cur.0, cur.1 + 1)
+        }
+        return counts.map { ($0.key, $0.value.0, $0.value.1) }.sorted { $0.1 < $1.1 }
+    }
+
+    var searchLanguageFacets: [(String, String, Int)] {
+        var counts: [String: Int] = [:]
+        for r in searchResults {
+            let key = normalizedFacet(r.language)
+            counts[key, default: 0] += 1
+        }
+        return counts.map { ($0.key, $0.key == "__unknown__" ? "语言未知" : $0.key.uppercased(), $0.value) }
+            .sorted { a, b in
+                if a.0 == "__unknown__" { return false }
+                if b.0 == "__unknown__" { return true }
+                return a.1 < b.1
+            }
+    }
+
+    var searchYearFacets: [(String, String, Int)] {
+        var counts: [String: Int] = [:]
+        for r in searchResults {
+            let key = normalizedFacet(r.year)
+            counts[key, default: 0] += 1
+        }
+        return counts.map { ($0.key, $0.key == "__unknown__" ? "年份未知" : $0.key, $0.value) }
+            .sorted { a, b in
+                if a.0 == "__unknown__" { return false }
+                if b.0 == "__unknown__" { return true }
+                return a.1 > b.1
+            }
+    }
+
+    var searchRightsFacets: [(String, String, Int)] {
+        var counts: [String: Int] = [:]
+        for r in searchResults {
+            let key = Self.rightsLabels.contains(where: { $0.0 == r.rightsClassification }) ? r.rightsClassification : "UNKNOWN"
+            counts[key, default: 0] += 1
+        }
+        return Self.rightsLabels.filter { $0.0 != "ALL" && counts[$0.0] != nil }
+            .map { ($0.0, $0.1, counts[$0.0] ?? 0) }
+    }
+
+    private func normalizedFacet(_ raw: String) -> String {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if t.isEmpty || t == "und" || t == "unknown" { return "__unknown__" }
+        return t
+    }
+
+    var filteredSearchResults: [LibBookItem] {
+        searchResults.filter { b in
+            let sOK = selectedSourceFilter == "ALL" || b.source == selectedSourceFilter
+            let rOK = selectedRightsFilter == "ALL" || b.rightsClassification == selectedRightsFilter
+            let lOK = selectedLanguageFilter == "ALL" || normalizedFacet(b.language) == selectedLanguageFilter
+            let yOK = selectedYearFilter == "ALL" || normalizedFacet(b.year) == selectedYearFilter
+            return sOK && rOK && lOK && yOK
+        }
+    }
+
+    // MARK: - Shelf & Admin CRUD
+
+    func setStatus(bookId: String, status: String?) {
+        guard let status else {
+            shelfStatus.removeValue(forKey: bookId)
+            saveLocalState()
+            Task {
+                if let req = makeRequest(path: "/api/library/shelf/\(bookId)", method: "DELETE") {
+                    _ = try? await URLSession.shared.data(for: req)
+                }
+            }
+            return
+        }
+        shelfStatus[bookId] = status
+        saveLocalState()
+        let apiStatus: String = {
             switch status {
             case "正在阅读": return "reading"
             case "已读完": return "finished"
-            case "阅读清单": return "want"
-            default: return "saved"
+            case "收藏": return "favorite"
+            default: return "want_to_read"
             }
         }()
         Task {
-            if let req = makeRequest(path: "/api/library/shelf", method: "POST", jsonBody: ["bookId": bookId, "status": serverStatus]) {
+            if let req = makeRequest(path: "/api/library/shelf", method: "POST", jsonBody: ["bookId": bookId, "status": apiStatus]) {
                 _ = try? await URLSession.shared.data(for: req)
             }
         }
     }
 
-    // MARK: - Open Book (fetches full text or local/cloud PDF via PDFKit)
+    func updateBookMetadata(_ updated: LibBookItem) async {
+        if let idx = localImportedBooks.firstIndex(where: { $0.id == updated.id }) {
+            localImportedBooks[idx] = updated
+            saveLocalState()
+            editingBook = nil
+            toast("已更新本地书籍信息")
+            return
+        }
+        var body: [String: Any] = [
+            "title": updated.title,
+            "author": updated.author,
+            "category": updated.category,
+            "language": updated.language,
+            "year": updated.year,
+            "description": updated.summary
+        ]
+        if let p = updated.publisher { body["publisher"] = p }
+        if let isbn = updated.isbn { body["isbn"] = isbn }
+        if let cov = updated.coverURL { body["coverImage"] = cov }
+        if let req = makeRequest(path: "/api/library/books/\(updated.id)", method: "PUT", jsonBody: body),
+           let (data, _) = try? await URLSession.shared.data(for: req),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let bookDict = json["book"] as? [String: Any],
+           let serverBook = Self.parseBook(bookDict) {
+            if let idx = books.firstIndex(where: { $0.id == updated.id }) {
+                books[idx] = serverBook
+            }
+            toast("已保存元数据更改")
+        } else {
+            if let idx = books.firstIndex(where: { $0.id == updated.id }) {
+                books[idx] = updated
+            }
+            toast("已本地更新（云端需管理员权限）")
+        }
+        editingBook = nil
+    }
+
+    func deleteBook(_ book: LibBookItem) async {
+        if book.isLocalImport || localImportedBooks.contains(where: { $0.id == book.id }) {
+            localImportedBooks.removeAll { $0.id == book.id }
+            shelfStatus.removeValue(forKey: book.id)
+            saveLocalState()
+            toast("已移除《\(book.title)》")
+            return
+        }
+        if let req = makeRequest(path: "/api/library/books/\(book.id)", method: "DELETE"),
+           let (data, _) = try? await URLSession.shared.data(for: req),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           (json["success"] as? Bool) == true {
+            books.removeAll { $0.id == book.id }
+            shelfStatus.removeValue(forKey: book.id)
+            saveLocalState()
+            toast("已删除《\(book.title)》")
+        } else {
+            toast("删除失败（需管理员权限）")
+        }
+    }
+
+    func toast(_ message: String) {
+        ingestToast = message
+        Task {
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            if ingestToast == message { ingestToast = "" }
+        }
+    }
+
+    // MARK: - External File Import (PDF / EPUB / TXT / MD + Auto Cover Extraction!)
+
+    func openImportPanel() {
+        let panel = NSOpenPanel()
+        var types: [UTType] = [.pdf, .plainText]
+        if let epub = UTType(filenameExtension: "epub") { types.append(epub) }
+        if let md = UTType(filenameExtension: "md") { types.append(md) }
+        panel.allowedContentTypes = types
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.prompt = "导入到图书馆"
+        panel.message = "支持导入本地 PDF、EPUB、TXT、Markdown 电子书（自动提取封面与章节）"
+        guard panel.runModal() == .OK else { return }
+        importFiles(urls: panel.urls)
+    }
+
+    func importFiles(urls: [URL]) {
+        var importedCount = 0
+        var lastItem: LibBookItem?
+        for url in urls {
+            let ext = url.pathExtension.lowercased()
+            let secured = url.startAccessingSecurityScopedResource()
+            defer { if secured { url.stopAccessingSecurityScopedResource() } }
+
+            switch ext {
+            case "pdf":
+                if let item = importPDFFile(url) {
+                    upsertLocalBook(item)
+                    lastItem = item
+                    importedCount += 1
+                }
+            case "epub":
+                if let item = importEPUBFile(url) {
+                    upsertLocalBook(item)
+                    lastItem = item
+                    importedCount += 1
+                }
+            case "txt", "md", "markdown":
+                if let item = importTextFile(url) {
+                    upsertLocalBook(item)
+                    lastItem = item
+                    importedCount += 1
+                }
+            default:
+                break
+            }
+        }
+        if importedCount > 0 {
+            saveLocalState()
+            activeSection = "本地导入"
+            toast("已导入 \(importedCount) 本书籍")
+            if importedCount == 1, let single = lastItem {
+                openBook(single)
+            }
+        } else {
+            toast("未导入文件：请选择 PDF、EPUB、TXT 或 MD")
+        }
+    }
+
+    private func upsertLocalBook(_ item: LibBookItem) {
+        localImportedBooks.removeAll { $0.id == item.id }
+        localImportedBooks.insert(item, at: 0)
+        if shelfStatus[item.id] == nil {
+            shelfStatus[item.id] = "阅读清单"
+        }
+    }
+
+    private func copyIntoImports(_ url: URL, bookId: String) -> URL {
+        let dst = importsDir.appendingPathComponent("\(safeFileId(bookId)).\(url.pathExtension.lowercased())")
+        try? FileManager.default.removeItem(at: dst)
+        if (try? FileManager.default.copyItem(at: url, to: dst)) != nil {
+            return dst
+        }
+        return url
+    }
+
+    private func importPDFFile(_ url: URL) -> LibBookItem? {
+        let id = "local-pdf-\(abs(url.lastPathComponent.hashValue))"
+        let copied = copyIntoImports(url, bookId: id)
+        let doc = PDFDocument(url: copied)
+        let attrs = doc?.documentAttributes
+        let docTitle = (attrs?[PDFDocumentAttribute.titleAttribute] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let docAuthor = (attrs?[PDFDocumentAttribute.authorAttribute] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = (docTitle?.isEmpty == false ? docTitle! : url.deletingPathExtension().lastPathComponent)
+        let author = (docAuthor?.isEmpty == false ? docAuthor! : "本地导入 PDF")
+        let pagesCount = doc?.pageCount ?? 0
+
+        // Auto-extract real Page 1 cover thumbnail!
+        var coverPath: String? = nil
+        if let firstPage = doc?.page(at: 0) {
+            let thumb = firstPage.thumbnail(of: NSSize(width: 480, height: 720), for: .mediaBox)
+            coverPath = savePNG(thumb, for: id)
+        }
+
+        return LibBookItem(
+            id: id,
+            title: title,
+            author: author,
+            category: "education",
+            format: "PDF",
+            summary: "本地导入 PDF · 共 \(pagesCount) 页",
+            coverURL: nil,
+            localCoverPath: coverPath,
+            pdfURL: nil,
+            localPDFPath: copied.path,
+            source: "local",
+            sourceName: "本地导入",
+            rightsClassification: "UNKNOWN",
+            language: "",
+            year: "",
+            isLocalImport: true,
+            chapters: [],
+            fullContent: ""
+        )
+    }
+
+    private func importTextFile(_ url: URL) -> LibBookItem? {
+        guard let raw = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .utf16)) else {
+            return nil
+        }
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+        let id = "local-txt-\(abs(url.lastPathComponent.hashValue))"
+        let title = url.deletingPathExtension().lastPathComponent
+        let chapters = Self.splitTextIntoChapters(cleaned)
+        return LibBookItem(
+            id: id,
+            title: title,
+            author: "本地导入文本",
+            category: "literature",
+            format: "TEXT",
+            summary: "本地导入 · 共 \(chapters.count) 章 · \(cleaned.count) 字",
+            coverURL: nil,
+            localCoverPath: nil,
+            pdfURL: nil,
+            localPDFPath: nil,
+            source: "local",
+            sourceName: "本地导入",
+            rightsClassification: "UNKNOWN",
+            language: "",
+            year: "",
+            isLocalImport: true,
+            chapters: chapters,
+            fullContent: cleaned
+        )
+    }
+
+    private func importEPUBFile(_ url: URL) -> LibBookItem? {
+        let id = "local-epub-\(abs(url.lastPathComponent.hashValue))"
+        let copied = copyIntoImports(url, bookId: id)
+        let extractDir = importsDir.appendingPathComponent("epub-\(safeFileId(id))", isDirectory: true)
+        try? FileManager.default.removeItem(at: extractDir)
+        try? FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        proc.arguments = ["-qq", "-o", copied.path, "-d", extractDir.path]
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+        } catch {
+            return nil
+        }
+
+        // Locate OPF metadata file from META-INF/container.xml
+        let fm = FileManager.default
+        var opfURL: URL? = nil
+        let containerURL = extractDir.appendingPathComponent("META-INF/container.xml")
+        if let containerXML = try? String(contentsOf: containerURL, encoding: .utf8),
+           let range = containerXML.range(of: #"full-path="([^"]+)""#, options: .regularExpression) {
+            let attr = String(containerXML[range])
+            let rel = attr.replacingOccurrences(of: "full-path=\"", with: "").replacingOccurrences(of: "\"", with: "")
+            let candidate = extractDir.appendingPathComponent(rel)
+            if fm.fileExists(atPath: candidate.path) { opfURL = candidate }
+        }
+        if opfURL == nil, let en = fm.enumerator(at: extractDir, includingPropertiesForKeys: nil) {
+            for case let f as URL in en where f.pathExtension.lowercased() == "opf" {
+                opfURL = f; break
+            }
+        }
+
+        var title = url.deletingPathExtension().lastPathComponent
+        var author = "本地导入 EPUB"
+        var coverPath: String? = nil
+        var chapters: [LibChapter] = []
+
+        if let opf = opfURL, let opfXML = try? String(contentsOf: opf, encoding: .utf8) {
+            let baseDir = opf.deletingLastPathComponent()
+            if let t = Self.firstRegexGroup(#"<dc:title[^>]*>([^<]+)</dc:title>"#, in: opfXML) {
+                title = Self.decodeHTML(t)
+            }
+            if let a = Self.firstRegexGroup(#"<dc:creator[^>]*>([^<]+)</dc:creator>"#, in: opfXML) {
+                author = Self.decodeHTML(a)
+            }
+
+            // Try to locate real cover image inside EPUB
+            let imageFiles: [URL] = {
+                guard let en = fm.enumerator(at: baseDir, includingPropertiesForKeys: nil) else { return [] }
+                var out: [URL] = []
+                for case let f as URL in en {
+                    let ext = f.pathExtension.lowercased()
+                    if ["jpg", "jpeg", "png", "webp"].contains(ext) { out.append(f) }
+                }
+                return out
+            }()
+            if let coverURL = imageFiles.first(where: { $0.lastPathComponent.lowercased().contains("cover") }) ?? imageFiles.first,
+               let img = NSImage(contentsOf: coverURL) {
+                coverPath = savePNG(img, for: id)
+            }
+
+            // Extract readable chapters from XHTML/HTML files
+            var htmlFiles: [URL] = []
+            if let en = fm.enumerator(at: baseDir, includingPropertiesForKeys: nil) {
+                for case let f as URL in en {
+                    let ext = f.pathExtension.lowercased()
+                    if ["xhtml", "html", "htm"].contains(ext) { htmlFiles.append(f) }
+                }
+            }
+            htmlFiles.sort { $0.lastPathComponent < $1.lastPathComponent }
+            for (idx, hf) in htmlFiles.prefix(40).enumerated() {
+                guard let html = try? String(contentsOf: hf, encoding: .utf8) else { continue }
+                let text = Self.stripHTMLToParagraphs(html)
+                if text.count < 80 { continue }
+                let chTitle = Self.firstRegexGroup(#"<h[1-3][^>]*>(.*?)</h[1-3]>"#, in: html)
+                    .map { Self.stripHTMLToParagraphs($0) }
+                    .flatMap { $0.isEmpty ? nil : $0 } ?? "第 \(idx + 1) 节"
+                chapters.append(LibChapter(id: "epub-ch-\(idx + 1)", title: String(chTitle.prefix(48)), content: text))
+            }
+        }
+
+        let full = chapters.map { $0.content }.joined(separator: "\n\n")
+        return LibBookItem(
+            id: id,
+            title: title,
+            author: author,
+            category: "literature",
+            format: "EPUB",
+            summary: chapters.isEmpty ? "本地导入 EPUB（未能解析文本章节）" : "本地导入 EPUB · 共 \(chapters.count) 章",
+            coverURL: nil,
+            localCoverPath: coverPath,
+            pdfURL: nil,
+            localPDFPath: nil,
+            source: "local",
+            sourceName: "本地导入",
+            rightsClassification: "UNKNOWN",
+            language: "",
+            year: "",
+            isLocalImport: true,
+            chapters: chapters,
+            fullContent: full
+        )
+    }
+
+    // MARK: - Reader Open / Close / Timer
 
     func openBook(_ book: LibBookItem, chapterIndex: Int? = nil) {
-        var target = book
-        detailBook = nil
+        stopReadAloud()
         readerAiAnswer = ""
-        activeReaderBook = target
-        sessionReadSeconds = 0
-        startReadingTimer()
+        readerAiCitation = nil
+        readerAiNotice = ""
+        activeReaderBook = book
+        if shelfStatus[book.id] == nil {
+            setStatus(bookId: book.id, status: "正在阅读")
+        }
 
-        if target.format == "PDF" {
-            pdfDocument = nil
-            if let lp = target.localPDFPath, let doc = PDFDocument(url: URL(fileURLWithPath: lp)) {
-                pdfDocument = doc
-                pdfTotalPages = max(1, doc.pageCount)
-                pdfCurrentPage = min(max(1, (progressMap[target.id]?.pageIndex ?? 0) + 1), pdfTotalPages)
-            } else if let raw = target.pdfURL, let url = URL(string: raw.hasPrefix("http") ? raw : "\(baseURL)\(raw)") {
+        if book.format == "PDF" {
+            if let localPath = book.localPDFPath, FileManager.default.fileExists(atPath: localPath) {
+                pdfDocument = PDFDocument(url: URL(fileURLWithPath: localPath))
+                pdfTotalPages = max(1, pdfDocument?.pageCount ?? 1)
+                pdfCurrentPage = max(1, (progressMap[book.id]?.pageIndex ?? 0) + 1)
+            } else if let remote = book.pdfURL, let url = URL(string: remote) {
+                pdfDocument = nil
                 Task {
-                    if let (data, _) = try? await URLSession.shared.data(from: url), let doc = PDFDocument(data: data) {
-                        pdfDocument = doc
-                        pdfTotalPages = max(1, doc.pageCount)
-                        pdfCurrentPage = 1
+                    if let (data, _) = try? await URLSession.shared.data(from: url),
+                       let doc = PDFDocument(data: data) {
+                        self.pdfDocument = doc
+                        self.pdfTotalPages = max(1, doc.pageCount)
+                        self.pdfCurrentPage = 1
                     }
                 }
             }
+            startReadingTimer()
             return
         }
 
-        let saved = progressMap[target.id]
-        activeChapterIndex = chapterIndex ?? saved?.chapterIndex ?? 0
-        activePageIndex = (chapterIndex == nil) ? (saved?.pageIndex ?? 0) : 0
+        pdfDocument = nil
+        let saved = progressMap[book.id]
+        activeChapterIndex = chapterIndex ?? min(max(0, saved?.chapterIndex ?? 0), max(0, book.chapters.count - 1))
+        activePageIndex = max(0, saved?.pageIndex ?? 0)
+        startReadingTimer()
 
-        if target.fullContent.isEmpty && target.chapters.isEmpty && !target.id.hasPrefix("builtin-") {
+        if !book.id.hasPrefix("local-"), book.chapters.isEmpty && book.fullContent.isEmpty {
             Task {
-                guard let req = makeRequest(path: "/api/library/books/\(target.id)"),
-                      let (data, resp) = try? await URLSession.shared.data(for: req),
-                      let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                    return
-                }
-                let bDict = (obj["book"] as? [String: Any]) ?? obj
-                target = Self.parseBookDict(bDict)
-                activeReaderBook = target
-                if let idx = books.firstIndex(where: { $0.id == target.id }) {
-                    books[idx] = target
+                if let req = makeRequest(path: "/api/library/books/\(book.id)"),
+                   let (data, _) = try? await URLSession.shared.data(for: req),
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let bookDict = json["book"] as? [String: Any],
+                   let full = Self.parseBook(bookDict) {
+                    if let idx = books.firstIndex(where: { $0.id == book.id }) { books[idx] = full }
+                    if self.activeReaderBook?.id == book.id { self.activeReaderBook = full }
                 }
             }
         }
@@ -367,40 +946,13 @@ final class EarthOneLibraryStore: ObservableObject {
     func closeReader() {
         stopReadAloud()
         stopReadingTimer()
+        if let book = activeReaderBook, book.format == "PDF" {
+            updateProgress(bookId: book.id, page: max(0, pdfCurrentPage - 1), total: max(1, pdfTotalPages))
+        }
         saveLocalState()
         activeReaderBook = nil
         pdfDocument = nil
     }
-
-    func importLocalPDF() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.pdf]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.message = "选择本地 PDF 书籍直接用原生 PDFKit 打开"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let title = url.deletingPathExtension().lastPathComponent
-        let item = LibBookItem(
-            id: "local-pdf-\(abs(url.path.hashValue))",
-            title: title,
-            author: "本地导入 PDF",
-            category: "PDF",
-            format: "PDF",
-            summary: url.path,
-            coverURL: nil,
-            pdfURL: nil,
-            localPDFPath: url.path,
-            chapters: [],
-            fullContent: ""
-        )
-        localPDFBooks.removeAll { $0.id == item.id }
-        localPDFBooks.insert(item, at: 0)
-        shelfStatus[item.id] = "正在阅读"
-        saveLocalState()
-        openBook(item)
-    }
-
-    // MARK: - Live Reading Timer
 
     private func startReadingTimer() {
         readingTimer?.cancel()
@@ -421,45 +973,47 @@ final class EarthOneLibraryStore: ObservableObject {
         readingTimer = nil
     }
 
-    // MARK: - Pagination (2 pages per spread)
+    // MARK: - Pagination & Progress
 
     func currentChapterText(for book: LibBookItem) -> String {
-        if !book.chapters.isEmpty {
-            let idx = min(max(0, activeChapterIndex), book.chapters.count - 1)
-            return book.chapters[idx].content
+        if !book.chapters.isEmpty, activeChapterIndex < book.chapters.count {
+            return book.chapters[activeChapterIndex].content
         }
         return book.fullContent.isEmpty ? book.summary : book.fullContent
     }
 
     func pages(for text: String, charsPerPage: Int = 520) -> [String] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return ["（暂无正文内容，请登录云端账号或点击右上角同步完整书库）"] }
-        var result: [String] = []
-        var cur = ""
-        let paragraphs = trimmed.components(separatedBy: "\n")
-        for para in paragraphs {
-            if cur.count + para.count > charsPerPage && !cur.isEmpty {
-                result.append(cur.trimmingCharacters(in: .whitespacesAndNewlines))
-                cur = para + "\n"
+        guard !trimmed.isEmpty else { return ["本书暂无可离线预览正文，可点击外部来源查看或导入本地 PDF / EPUB / TXT。"] }
+        let paragraphs = trimmed.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        var out: [String] = []
+        var buf = ""
+        for p in paragraphs {
+            if !buf.isEmpty && buf.count + p.count > charsPerPage {
+                out.append(buf)
+                buf = p
             } else {
-                cur += para + "\n"
+                buf = buf.isEmpty ? p : buf + "\n\n" + p
             }
         }
-        if !cur.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            result.append(cur.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        return result.isEmpty ? [trimmed] : result
+        if !buf.isEmpty { out.append(buf) }
+        return out.isEmpty ? [trimmed] : out
     }
 
     func updateProgress(bookId: String, page: Int, total: Int) {
         progressMap[bookId] = LibProgress(pageIndex: page, totalPages: max(1, total), chapterIndex: activeChapterIndex, lastReadAt: Date())
         saveLocalState()
-        if !bookId.hasPrefix("builtin-") && !bookId.hasPrefix("local-pdf-") {
-            let pct = Int((Double(page + 1) / Double(max(1, total))) * 100.0)
-            Task {
-                if let req = makeRequest(path: "/api/library/shelf/\(bookId)/progress", method: "POST", jsonBody: ["progress": pct]) {
-                    _ = try? await URLSession.shared.data(for: req)
-                }
+        let pct = Int(round((Double(page + 1) / Double(max(1, total))) * 100.0))
+        let chId = activeReaderBook?.chapters.indices.contains(activeChapterIndex) == true
+            ? activeReaderBook?.chapters[activeChapterIndex].id
+            : nil
+        Task {
+            if let chId,
+               let rReq = makeRequest(path: "/api/library/shelf/\(bookId)/reading-state", method: "POST", jsonBody: ["chapterId": chId, "progress": pct]) {
+                _ = try? await URLSession.shared.data(for: rReq)
+            }
+            if let req = makeRequest(path: "/api/library/shelf/\(bookId)/progress", method: "POST", jsonBody: ["progress": pct]) {
+                _ = try? await URLSession.shared.data(for: req)
             }
         }
     }
@@ -469,85 +1023,102 @@ final class EarthOneLibraryStore: ObservableObject {
         return min(1.0, Double(p.pageIndex + 1) / Double(p.totalPages))
     }
 
-    // MARK: - Annotations & Highlights (Synced to /api/library/books/:id/annotations)
-
-    func addHighlight(selectedText: String, note: String) {
-        guard let book = activeReaderBook else { return }
-        let cleaned = selectedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty else { return }
-        let chapterId = book.chapters.indices.contains(activeChapterIndex) ? book.chapters[activeChapterIndex].id : nil
-        let ann = LibAnnotation(
-            id: UUID().uuidString,
-            bookId: book.id,
-            bookTitle: book.title,
-            chapterId: chapterId,
-            selectedText: cleaned,
-            note: note.trimmingCharacters(in: .whitespacesAndNewlines),
-            aiExplanation: readerAiAnswer.isEmpty ? nil : readerAiAnswer,
-            colorHex: "#E8B968",
-            createdAt: Date()
-        )
-        annotations.insert(ann, at: 0)
-        noteDraft = ""
-        highlightDraft = ""
-        saveLocalState()
-
-        if !book.id.hasPrefix("builtin-") && !book.id.hasPrefix("local-pdf-") {
-            var body: [String: Any] = ["selectedText": cleaned, "note": ann.note]
-            if let ch = chapterId { body["chapterId"] = ch }
-            if let ai = ann.aiExplanation { body["aiExplanation"] = ai }
-            Task {
-                if let req = makeRequest(path: "/api/library/books/\(book.id)/annotations", method: "POST", jsonBody: body) {
-                    _ = try? await URLSession.shared.data(for: req)
-                }
-            }
-        }
-    }
-
+    // MARK: - Ingest Cloud Result
 
     func ingestBook(_ book: LibBookItem) async {
+        ingestingBookId = book.id
         ingestToast = "正在收录《\(book.title)》..."
+        defer { ingestingBookId = nil }
+
         var body: [String: Any] = [
             "source": book.source,
             "title": book.title,
             "author": book.author,
             "description": book.summary,
-            "externalId": book.id,
+            "language": book.language,
+            "rightsClassification": book.rightsClassification
         ]
-        if let cov = book.coverURL { body["coverImage"] = cov }
-        if let tu = book.textURL { body["textUrl"] = tu }
+        if let u = book.textURL { body["textUrl"] = u }
+        if let ext = book.externalId { body["externalId"] = ext }
+        if let pt = book.pageTitle { body["pageTitle"] = pt }
+        if let ident = book.identifier { body["identifier"] = ident }
         if let eu = book.epubURL { body["epubUrl"] = eu }
-        if !book.language.isEmpty { body["language"] = book.language }
+        if let su = book.externalURL { body["sourceUrl"] = su }
+        if let cov = book.coverURL { body["coverImage"] = cov }
 
-        guard let req = makeRequest(path: "/api/library/ingest", method: "POST", jsonBody: body),
-              let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              (obj["success"] as? Bool ?? true) else {
-            ingestToast = "收录未成功（请确认已登录云端账号）"
+        guard let req = makeRequest(path: "/api/library/ingest", method: "POST", jsonBody: body) else {
+            toast("收录失败：无效请求")
             return
         }
-        ingestToast = "✓ 已收录《\(book.title)》到你的云端书库"
-        await refreshLibrary()
+        do {
+            let (data, _) = try await URLSession.shared.data(for: req)
+            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let bookDict = json["book"] as? [String: Any],
+               let saved = Self.parseBook(bookDict) {
+                books.removeAll { $0.id == saved.id }
+                books.insert(saved, at: 0)
+                setStatus(bookId: saved.id, status: "阅读清单")
+                detailBook = saved
+                toast("已收录《\(saved.title)》")
+            } else {
+                let err = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+                toast(err ?? "收录失败（需来源允许导入）")
+            }
+        } catch {
+            toast("收录异常：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Highlights, Annotations & AI Reading
+
+    func addHighlight(selectedText: String, note: String) {
+        guard let book = activeReaderBook else { return }
+        let chId = book.chapters.indices.contains(activeChapterIndex) ? book.chapters[activeChapterIndex].id : nil
+        let ann = LibAnnotation(
+            id: UUID().uuidString,
+            bookId: book.id,
+            bookTitle: book.title,
+            chapterId: chId,
+            selectedText: selectedText,
+            note: note,
+            aiExplanation: readerAiAnswer.isEmpty ? nil : readerAiAnswer,
+            citation: readerAiCitation,
+            colorHex: "#F5E8BD",
+            createdAt: Date()
+        )
+        annotations.insert(ann, at: 0)
+        saveLocalState()
+        Task {
+            if let req = makeRequest(
+                path: "/api/library/books/\(book.id)/annotations",
+                method: "POST",
+                jsonBody: [
+                    "chapterId": chId ?? "ch1",
+                    "selectedText": selectedText,
+                    "note": note,
+                    "aiExplanation": readerAiAnswer
+                ]
+            ) {
+                _ = try? await URLSession.shared.data(for: req)
+            }
+        }
     }
 
     func saveAsPrivateKnowledgeNote(excerpt: String, note: String) async {
-        guard let book = activeReaderBook, !book.id.hasPrefix("builtin-"), !book.id.hasPrefix("local-pdf-") else {
-            addHighlight(selectedText: excerpt, note: note)
-            return
-        }
-        let chId = book.chapters.indices.contains(activeChapterIndex) ? book.chapters[activeChapterIndex].id : ""
-        let body: [String: Any] = ["chapterId": chId, "selectedText": String(excerpt.prefix(800)), "note": note]
-        if let req = makeRequest(path: "/api/library/books/\(book.id)/knowledge-notes", method: "POST", jsonBody: body) {
+        guard let book = activeReaderBook else { return }
+        let chId = book.chapters.indices.contains(activeChapterIndex) ? book.chapters[activeChapterIndex].id : "ch1"
+        if let req = makeRequest(
+            path: "/api/library/books/\(book.id)/knowledge-notes",
+            method: "POST",
+            jsonBody: [
+                "chapterId": chId,
+                "selectedText": excerpt,
+                "note": note,
+                "aiExplanation": readerAiAnswer
+            ]
+        ) {
             _ = try? await URLSession.shared.data(for: req)
-        }
-        addHighlight(selectedText: excerpt, note: note)
-    }
-
-    var filteredSearchResults: [LibBookItem] {
-        searchResults.filter { b in
-            let rOK = (selectedRightsFilter == "ALL") || (b.rightsClassification == selectedRightsFilter)
-            return rOK
+            toast("已保存为私有知识笔记")
         }
     }
 
@@ -556,43 +1127,56 @@ final class EarthOneLibraryStore: ObservableObject {
         saveLocalState()
     }
 
-    // MARK: - AI Reading Explanation
-
     func askAIForExcerpt(_ excerpt: String) async {
         guard let book = activeReaderBook else { return }
         readerAiBusy = true
         readerAiAnswer = ""
+        readerAiCitation = nil
+        readerAiNotice = ""
         defer { readerAiBusy = false }
 
-        let sample = String(excerpt.prefix(800))
-        if !book.id.hasPrefix("builtin-") && !book.id.hasPrefix("local-pdf-") {
-            let chId = book.chapters.indices.contains(activeChapterIndex) ? book.chapters[activeChapterIndex].id : ""
-            if let req = makeRequest(
-                path: "/api/library/books/\(book.id)/ai-reading",
-                method: "POST",
-                jsonBody: ["chapterId": chId, "selectedText": sample]
-            ), let (data, resp) = try? await URLSession.shared.data(for: req),
-               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let ans = (obj["explanation"] as? String) ?? (obj["content"] as? String) ?? (obj["answer"] as? String) {
-                readerAiAnswer = ans
+        let chId = book.chapters.indices.contains(activeChapterIndex) ? book.chapters[activeChapterIndex].id : "ch1"
+        if let req = makeRequest(
+            path: "/api/library/books/\(book.id)/ai-reading",
+            method: "POST",
+            jsonBody: ["chapterId": chId, "selectedText": excerpt, "replyLanguage": "zh"]
+        ), let (data, _) = try? await URLSession.shared.data(for: req),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let notice = json["notice"] as? String { readerAiNotice = notice }
+            if let cit = json["citation"] as? [String: Any],
+               let t = cit["title"] as? String,
+               let a = cit["author"] as? String {
+                readerAiCitation = LibAICitation(
+                    title: t,
+                    author: a,
+                    version: (cit["version"] as? String) ?? "",
+                    location: (cit["location"] as? String) ?? "",
+                    sourceUrl: cit["sourceUrl"] as? String
+                )
+            }
+            if let msg = json["message"] as? [String: Any], let c = msg["content"] as? String {
+                readerAiAnswer = c
+                return
+            }
+            if let err = json["error"] as? String {
+                readerAiAnswer = err
                 return
             }
         }
 
-        let prompt = "请用简洁清晰的中文解读《\(book.title)》中这一段的内容与背景：\n\(sample)"
-        if let req = makeRequest(path: "/api/ai/chat", method: "POST", jsonBody: ["prompt": prompt, "modelId": "deepseek-r1-open"]),
-           let (data, resp) = try? await URLSession.shared.data(for: req),
-           let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let ans = (obj["content"] as? String) ?? (obj["reply"] as? String) {
-            readerAiAnswer = ans
+        if let req = makeRequest(
+            path: "/api/ai/chat",
+            method: "POST",
+            jsonBody: ["prompt": "请用简洁中文解释《\(book.title)》（\(book.author)）中的这段话：\n\n\(excerpt)"]
+        ), let (data, _) = try? await URLSession.shared.data(for: req),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            readerAiAnswer = (json["reply"] as? String) ?? (json["content"] as? String) ?? "暂无解读。"
         } else {
-            readerAiAnswer = "暂无法连接云端 AI 解读服务，请检查网络或稍后再试。"
+            readerAiAnswer = "请确认已登录并连接网络。"
         }
     }
 
-    // MARK: - Native TTS Read-Aloud
+    // MARK: - Native AVSpeechSynthesizer TTS
 
     func toggleReadAloud(text: String) {
         if speechSynth.isSpeaking {
@@ -600,11 +1184,9 @@ final class EarthOneLibraryStore: ObservableObject {
             isSpeaking = false
             return
         }
-        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty else { return }
-        let u = AVSpeechUtterance(string: String(cleaned.prefix(1600)))
+        let u = AVSpeechUtterance(string: text)
         u.voice = AVSpeechSynthesisVoice(language: "zh-CN")
-        u.rate = 0.5
+        u.rate = 0.48
         speechSynth.speak(u)
         isSpeaking = true
     }
@@ -614,204 +1196,198 @@ final class EarthOneLibraryStore: ObservableObject {
         isSpeaking = false
     }
 
-    // MARK: - Filtered Collections
+    // MARK: - Computed Collections
 
     var allBooksCombined: [LibBookItem] {
-        localPDFBooks + books
+        var seen = Set<String>()
+        var out: [LibBookItem] = []
+        for b in localImportedBooks + books {
+            if seen.insert(b.id).inserted { out.append(b) }
+        }
+        return out
     }
 
     var filteredBooks: [LibBookItem] {
-        allBooksCombined.filter { b in
-            let secOK: Bool = {
-                switch activeSection {
-                case "主页", "全部书籍": return true
-                case "PDF": return b.format == "PDF" || b.category == "PDF"
-                default: return shelfStatus[b.id] == activeSection
-                }
-            }()
-            let catOK = (activeSection != "主页" && activeSection != "全部书籍") || activeCategory == "精选大作" || b.category.localizedCaseInsensitiveContains(activeCategory)
-            return secOK && catOK
+        let base = allBooksCombined
+        switch activeSection {
+        case "阅读清单":
+            return base.filter { shelfStatus[$0.id] == "阅读清单" }
+        case "正在阅读":
+            return base.filter { shelfStatus[$0.id] == "正在阅读" }
+        case "已读完":
+            return base.filter { shelfStatus[$0.id] == "已读完" }
+        case "收藏":
+            return base.filter { shelfStatus[$0.id] == "收藏" }
+        case "本地导入":
+            return localImportedBooks
+        case "全部书籍":
+            if activeCategory == "all" { return base }
+            return base.filter { $0.category == activeCategory }
+        default:
+            return base
         }
     }
 
-    var featuredReadingBook: LibBookItem {
-        if let readingId = shelfStatus.first(where: { $0.value == "正在阅读" })?.key,
-           let match = allBooksCombined.first(where: { $0.id == readingId }) {
-            return match
+    var adminFilteredBooks: [LibBookItem] {
+        let q = adminSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if q.isEmpty { return allBooksCombined }
+        return allBooksCombined.filter {
+            $0.title.lowercased().contains(q) || $0.author.lowercased().contains(q)
         }
-        return allBooksCombined.first ?? Self.builtInStarterBooks[0]
     }
 
-    var readingCount: Int {
-        max(1, shelfStatus.values.filter { $0 == "正在阅读" }.count)
+    var featuredReadingBook: LibBookItem? {
+        if let active = allBooksCombined.first(where: { shelfStatus[$0.id] == "正在阅读" }) { return active }
+        if let withCover = allBooksCombined.first(where: { ($0.coverURL?.isEmpty == false) || $0.localCoverPath != nil }) { return withCover }
+        return allBooksCombined.first
+    }
+
+    var readingCount: Int { shelfStatus.values.filter { $0 == "正在阅读" }.count }
+    var finishedCount: Int { shelfStatus.values.filter { $0 == "已读完" }.count }
+    var goalProgress: Double {
+        let target = max(1, dailyGoalMinutes * 60)
+        return min(1.0, Double(todayReadSeconds) / Double(target))
     }
 
     // MARK: - Helpers
 
-    private static func mapServerShelfStatus(_ raw: String) -> String {
-        switch raw.lowercased() {
-        case "reading": return "正在阅读"
-        case "finished", "done": return "已读完"
-        case "want", "wishlist": return "阅读清单"
-        default: return "收藏"
-        }
-    }
-
-    private static func parseBookDict(_ d: [String: Any]) -> LibBookItem {
-        let id = (d["id"] as? String) ?? (d["_id"] as? String) ?? UUID().uuidString
-        let title = (d["title"] as? String) ?? (d["name"] as? String) ?? "未命名书籍"
-        let author = (d["author"] as? String) ?? (d["authorName"] as? String) ?? "未知作者"
-        let category = (d["category"] as? String) ?? "文学"
-        let pdfURL = (d["pdfUrl"] as? String) ?? (d["fileUrl"] as? String)
-        let fmtRaw = ((d["format"] as? String) ?? (pdfURL != nil ? "PDF" : "EPUB")).uppercased()
-        let summary = (d["summary"] as? String) ?? (d["description"] as? String) ?? ""
-        let cover = (d["coverUrl"] as? String) ?? (d["cover"] as? String)
-        let content = (d["content"] as? String) ?? (d["body"] as? String) ?? ""
-        var chs: [LibChapter] = []
-        if let rawCh = d["chapters"] as? [[String: Any]] {
-            chs = rawCh.map { c in
+    private static func parseBook(_ dict: [String: Any]) -> LibBookItem? {
+        let id = (dict["id"] as? String) ?? UUID().uuidString
+        guard let title = dict["title"] as? String, !title.isEmpty else { return nil }
+        let author = (dict["author"] as? String) ?? "未知作者"
+        let category = (dict["category"] as? String) ?? "literature"
+        let cover = dict["coverImage"] as? String
+        let pdf = dict["pdfUrl"] as? String
+        let epub = dict["epubUrl"] as? String
+        let textURL = dict["textUrl"] as? String
+        let fmt: String = {
+            if let f = dict["formatType"] as? String, !f.isEmpty { return f.uppercased() }
+            if pdf != nil { return "PDF" }
+            if epub != nil { return "EPUB" }
+            return "TEXT"
+        }()
+        var chapters: [LibChapter] = []
+        if let chArr = dict["chapters"] as? [[String: Any]] {
+            chapters = chArr.enumerated().map { idx, ch in
                 LibChapter(
-                    id: (c["id"] as? String) ?? UUID().uuidString,
-                    title: (c["title"] as? String) ?? "章节",
-                    content: (c["content"] as? String) ?? ""
+                    id: (ch["id"] as? String) ?? "ch-\(idx + 1)",
+                    title: (ch["title"] as? String) ?? "第 \(idx + 1) 章",
+                    content: (ch["content"] as? String) ?? ""
                 )
             }
         }
-        let src = (d["source"] as? String) ?? "earthone"
-        let srcName = (d["sourceName"] as? String) ?? (Self.allSourceIds.first(where: { $0.0 == src })?.1 ?? "ONE 馆藏")
-        let rights = (d["rightsClassification"] as? String) ?? "UNKNOWN"
-        let lang = (d["language"] as? String) ?? ""
-        let year = (d["year"] as? String) ?? ""
-        let extURL = (d["externalUrl"] as? String) ?? (d["url"] as? String) ?? (d["readUrl"] as? String)
-        let txtURL = d["textUrl"] as? String
-        let epubURL = d["epubUrl"] as? String
+        let full = (dict["content"] as? String) ?? chapters.map(\.content).joined(separator: "\n\n")
+        let src = (dict["source"] as? String) ?? "earthone"
+        let srcName = (dict["sourceName"] as? String) ?? sourceDisplayName(for: src)
+        let rights = (dict["rightsClassification"] as? String) ?? "UNKNOWN"
+        let lang = (dict["language"] as? String) ?? ""
+        let year = (dict["year"] as? String) ?? ""
+        let extURL = (dict["sourceUrl"] as? String) ?? (dict["externalReadUrl"] as? String)
+        let dlCount = (dict["downloadLinks"] as? [String])?.count ?? 0
+        let isbnVal: String? = {
+            if let s = dict["isbn"] as? String, !s.isEmpty { return s }
+            if let arr = dict["isbn"] as? [String], let first = arr.first { return first }
+            return nil
+        }()
         return LibBookItem(
             id: id,
             title: title,
             author: author,
             category: category,
-            format: fmtRaw,
-            summary: summary,
-            coverURL: cover,
-            pdfURL: pdfURL,
+            format: fmt,
+            summary: (dict["description"] as? String) ?? "",
+            coverURL: (cover?.isEmpty == false) ? cover : nil,
+            localCoverPath: nil,
+            pdfURL: pdf,
             localPDFPath: nil,
             source: src,
             sourceName: srcName,
             rightsClassification: rights,
+            rightsNote: dict["rightsNote"] as? String,
+            licenseURL: dict["licenseUrl"] as? String,
+            availability: dict["availability"] as? String,
             language: lang,
             year: year,
+            publisher: dict["publisher"] as? String,
+            isbn: isbnVal,
+            doi: dict["doi"] as? String,
             externalURL: extURL,
-            textURL: txtURL,
-            epubURL: epubURL,
-            chapters: chs,
-            fullContent: content
+            providerFullTextURL: dict["providerFullTextUrl"] as? String,
+            textURL: textURL,
+            epubURL: epub,
+            pageTitle: dict["pageTitle"] as? String,
+            identifier: dict["identifier"] as? String,
+            externalId: dict["externalId"] as? String,
+            downloadLinksCount: dlCount,
+            canImport: (dict["canImport"] as? Bool) ?? false,
+            isLocalImport: false,
+            chapters: chapters,
+            fullContent: full
         )
     }
 
-    static let builtInStarterBooks: [LibBookItem] = [
-        LibBookItem(
-            id: "builtin-teahouse",
-            title: "茶馆（叶浅予插图本）",
-            author: "老舍",
-            category: "文学",
-            format: "EPUB",
-            summary: "裕泰茶馆里半个世纪的人间百态与时代变迁。三幕话剧写尽清末、民国、抗战后的市井众生。",
-            coverURL: nil,
-            pdfURL: nil,
-            localPDFPath: nil,
-            chapters: [
-                LibChapter(id: "c1", title: "第一幕", content: """
-                刘麻子：（走到松二爷、常四爷这边来）乡下人真难办事，永远没有个痛痛快快！
+    private static func splitTextIntoChapters(_ text: String) -> [LibChapter] {
+        let lines = text.components(separatedBy: .newlines)
+        var chapters: [LibChapter] = []
+        var currentTitle = "正文"
+        var currentLines: [String] = []
+        let headingRegex = try? NSRegularExpression(pattern: #"^(#{1,3}\s+.+|第[一二三四五六七八九十百千万0-9]+[章节回卷].*|Chapter\s+\d+.*)$"#)
 
-                松二爷：这号生意又不小吧？
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+            let isHeading = !trimmed.isEmpty && trimmed.count <= 48 && headingRegex?.firstMatch(in: trimmed, range: range) != nil
+            if isHeading {
+                let body = currentLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !body.isEmpty {
+                    chapters.append(LibChapter(id: "ch-\(chapters.count + 1)", title: currentTitle, content: body))
+                }
+                currentTitle = trimmed.replacingOccurrences(of: #"^#{1,3}\s+"#, with: "", options: .regularExpression)
+                currentLines = []
+            } else {
+                currentLines.append(line)
+            }
+        }
+        let tail = currentLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tail.isEmpty {
+            chapters.append(LibChapter(id: "ch-\(chapters.count + 1)", title: currentTitle, content: tail))
+        }
+        if chapters.isEmpty {
+            return [LibChapter(id: "ch-1", title: "全文", content: text)]
+        }
+        return chapters
+    }
 
-                刘麻子：您哪儿不到哪儿去，弄好了，赚个元宝！
+    private static func firstRegexGroup(_ pattern: String, in text: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)),
+              m.numberOfRanges > 1,
+              let r = Range(m.range(at: 1), in: text) else { return nil }
+        return String(text[r]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
-                常四爷：我看哪，这年头儿越来越不像话了。咱们喝茶，聊聊家常，外头的事儿管也管不了。
+    private static func stripHTMLToParagraphs(_ html: String) -> String {
+        var s = html
+        s = s.replacingOccurrences(of: #"<script[\s\S]*?</script>"#, with: "", options: [.regularExpression, .caseInsensitive])
+        s = s.replacingOccurrences(of: #"<style[\s\S]*?</style>"#, with: "", options: [.regularExpression, .caseInsensitive])
+        s = s.replacingOccurrences(of: #"</(p|div|h1|h2|h3|h4|li|br)\s*>"#, with: "\n\n", options: [.regularExpression, .caseInsensitive])
+        s = s.replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: [.regularExpression, .caseInsensitive])
+        s = s.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+        s = decodeHTML(s)
+        let paras = s.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return paras.joined(separator: "\n\n")
+    }
 
-                王利发：（笑着走来）二位爷，今儿个茶可是刚沏上的头道毛峰！您慢慢儿用着。这茶馆虽小，可来往的都是体面人，咱们讲个和气生财。
-
-                二德子：您也太不讲理了，两边已经见了面，您出来吧！
-
-                王利发：哎哟喂，二德子爷，别在这儿动手，打坏了桌椅板凳不要紧，吓着了各位主顾可怎么好？
-
-                常四爷：要说这世道，真是让人叹气。大清国要完啊！
-
-                松二爷：四爷，小点声儿，别叫人听见了！
-
-                茶馆里的钟敲了三下，窗外的阳光斜照在方桌上。茶壶里冒出的热气，把每一个人的面孔都映得模糊而真实。
-
-                秦仲义：（大步走进来）利发，房租下个月涨一点吧，我打算把这一带都重新盖成大厂房，实业救国！
-
-                王利发：秦二爷，您是要发大财的人，可怜可怜我们这些开小茶馆的吧。
-                """),
-                LibChapter(id: "c2", title: "第二幕", content: """
-                二十年后，裕泰茶馆重新粉刷了一遍，墙上多了“莫谈国事”的纸条，字比以前更大了。
-
-                王利发：我这一辈子，就是想把这间茶馆守住。改良，改良，越改越凉啊。
-
-                常四爷：利发，我还活着呢，自己挑着筐子卖点菜，总算没低过头。
-
-                松二爷：我这只鸟笼子还在，只是鸟儿换了好几茬了。
-                """),
-                LibChapter(id: "c3", title: "第三幕", content: """
-                又过了几十年，老茶馆的木桌已磨得发亮，三个老人聚在一起，把纸钱撒向空中，替自己也替这个时代送行。
-
-                王利发：我爱咱们的国呀，可是谁爱我呢？
-
-                常四爷：盼哪，盼哪，只盼谁也别再受苦了。
-                """),
-            ],
-            fullContent: ""
-        ),
-        LibBookItem(
-            id: "builtin-little-prince",
-            title: "小王子",
-            author: "[法] 安托万·德·圣-埃克苏佩里",
-            category: "文学",
-            format: "EPUB",
-            summary: "所有大人都曾经是小孩，虽然只有少数人记得。",
-            coverURL: nil,
-            pdfURL: nil,
-            localPDFPath: nil,
-            chapters: [
-                LibChapter(id: "lp1", title: "第一章 吞下大象的蟒蛇", content: """
-                当我还只有六岁的时候，在一本描写原始森林的书里看到了一幅精彩的插画。画的是一条大蟒蛇正在吞食一只猛兽。
-
-                书上说：“蟒蛇把猎物整个吞下去，不加咀嚼，然后就不能动弹了，它们要睡上六个月来消化。”
-
-                我用彩色铅笔画出了我的第一号作品。我把我的杰作拿给大人们看，问他们我的画是不是叫他们害怕。他们回答说：“一顶帽子有什么可怕的？”
-
-                其实我画的不是帽子，而是一条正在消化大象的蟒蛇。
-                """),
-                LibChapter(id: "lp2", title: "第二十一章 驯服", content: """
-                狐狸说：“对我来说，你还只是一个小男孩，就像其他千万个小男孩一样。我不需要你，你也不需要我。可是，如果你驯服了我，我们就彼此需要了。对我来说，你就是世界上独一无二的。”
-
-                “只有用心灵才能看得清事物本质，真正重要的东西是眼睛看不见的。”
-                """),
-            ],
-            fullContent: ""
-        ),
-        LibBookItem(
-            id: "builtin-ihya",
-            title: "إحياء علوم الدين（圣学复苏）",
-            author: "أبو حامد الغزالي",
-            category: "哲学",
-            format: "PDF",
-            summary: "安萨里经典著作，探讨求知、修身与内在智慧。",
-            coverURL: nil,
-            pdfURL: nil,
-            localPDFPath: nil,
-            chapters: [
-                LibChapter(id: "ih1", title: "كتاب العلم（知识篇）", content: """
-                الْعِلْمُ أَفْضَلُ مَا يُتَقَرَّبُ بِهِ، وَأَشْرَفُ مَا يُسْعَى إِلَيْهِ.
-
-                求知是最尊贵的修行。知识不仅是记忆文字，而是让心灵在沉思中变得澄明，照亮日常言行。
-                """)
-            ],
-            fullContent: ""
-        ),
-    ]
+    private static func decodeHTML(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "&nbsp;", with: " ")
+           .replacingOccurrences(of: "&amp;", with: "&")
+           .replacingOccurrences(of: "&lt;", with: "<")
+           .replacingOccurrences(of: "&gt;", with: ">")
+           .replacingOccurrences(of: "&quot;", with: "\"")
+           .replacingOccurrences(of: "&#39;", with: "'")
+    }
 }
 
 // MARK: - Apple Native PDFKit View (Zero WebKit!)
@@ -822,24 +1398,25 @@ struct NativePDFKitView: NSViewRepresentable {
     @Binding var currentPage: Int
 
     func makeNSView(context: Context) -> PDFView {
-        let pv = PDFView()
-        pv.autoScales = true
-        pv.displayDirection = .vertical
-        pv.backgroundColor = NSColor(calibratedRed: 0.96, green: 0.95, blue: 0.92, alpha: 1.0)
+        let view = PDFView()
+        view.autoScales = true
+        view.displayDirection = .horizontal
+        view.displayMode = twoUp ? .twoUp : .singlePageContinuous
+        view.backgroundColor = NSColor(red: 0.96, green: 0.95, blue: 0.92, alpha: 1)
+        view.document = document
         NotificationCenter.default.addObserver(
             context.coordinator,
             selector: #selector(Coordinator.pageChanged(_:)),
             name: .PDFViewPageChanged,
-            object: pv
+            object: view
         )
-        return pv
+        return view
     }
 
     func updateNSView(_ nsView: PDFView, context: Context) {
-        if nsView.document !== document {
-            nsView.document = document
-        }
-        nsView.displayMode = twoUp ? .twoUpContinuous : .singlePageContinuous
+        if nsView.document !== document { nsView.document = document }
+        let target: PDFDisplayMode = twoUp ? .twoUp : .singlePageContinuous
+        if nsView.displayMode != target { nsView.displayMode = target }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -847,368 +1424,896 @@ struct NativePDFKitView: NSViewRepresentable {
     final class Coordinator: NSObject {
         let parent: NativePDFKitView
         init(_ parent: NativePDFKitView) { self.parent = parent }
-
         @objc func pageChanged(_ note: Notification) {
-            guard let pv = note.object as? PDFView,
-                  let doc = pv.document,
-                  let page = pv.currentPage else { return }
+            guard let view = note.object as? PDFView,
+                  let page = view.currentPage,
+                  let doc = view.document else { return }
             let idx = doc.index(for: page)
-            DispatchQueue.main.async {
-                self.parent.currentPage = idx + 1
+            DispatchQueue.main.async { self.parent.currentPage = idx + 1 }
+        }
+    }
+}
+
+// MARK: - Clean Apple Books–Style Portrait Cover (Real Cover Only; Clean Cloth Fallback)
+
+struct LibraryBookCoverView: View {
+    @ObservedObject var lib: EarthOneLibraryStore
+    let book: LibBookItem
+    let palette: EarthOnePalette
+    var cornerRadius: CGFloat = 10
+
+    var body: some View {
+        ZStack {
+            if let localImg = lib.localCoverImage(for: book) {
+                Image(nsImage: localImg)
+                    .resizable()
+                    .scaledToFill()
+            } else if let raw = book.coverURL, let url = URL(string: raw), url.scheme == "https" {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().scaledToFill()
+                    case .empty, .failure:
+                        minimalClothCover
+                    @unknown default:
+                        minimalClothCover
+                    }
+                }
+            } else {
+                minimalClothCover
+            }
+
+            // Subtle Apple Books spine crease highlight on the left edge
+            HStack(spacing: 0) {
+                LinearGradient(
+                    colors: [Color.black.opacity(0.14), Color.white.opacity(0.18), Color.clear],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 8)
+                Spacer()
+            }
+        }
+        .aspectRatio(2.0 / 3.0, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .stroke(Color.black.opacity(palette.isDark ? 0.35 : 0.08), lineWidth: 0.75)
+        )
+        .shadow(color: Color.black.opacity(palette.isDark ? 0.32 : 0.11), radius: 8, x: 0, y: 4)
+    }
+
+    // Minimalist honest placeholder when a book has no cover image ("没有就没有")
+    private var minimalClothCover: some View {
+        let tone: Color = palette.isDark
+            ? Color(red: 0.17, green: 0.17, blue: 0.16)
+            : Color(red: 0.945, green: 0.935, blue: 0.910)
+        return ZStack {
+            tone
+            VStack(spacing: 10) {
+                Spacer()
+                Text(book.title)
+                    .font(.system(size: 13.5, weight: .semibold, design: .serif))
+                    .foregroundStyle(palette.primaryText.opacity(0.88))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .padding(.horizontal, 12)
+                Rectangle()
+                    .fill(palette.primaryText.opacity(0.18))
+                    .frame(width: 24, height: 1)
+                Text(book.author)
+                    .font(.system(size: 10, weight: .regular))
+                    .foregroundStyle(palette.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .padding(.horizontal, 12)
+                Spacer()
             }
         }
     }
 }
 
-// MARK: - Complete Two-Column Digital Library View (Matches video 00:18-00:24)
+// MARK: - Complete Apple Books–Caliber Digital Library View
 
 struct CompleteLibraryView: View {
     @ObservedObject var lib: EarthOneLibraryStore
     let palette: EarthOnePalette
 
     var body: some View {
-        HStack(spacing: 0) {
-            librarySidebar
-            Rectangle().fill(palette.border).frame(width: 1)
+        ZStack {
+            HStack(spacing: 0) {
+                librarySidebar
+                Rectangle().fill(palette.border).frame(width: 1)
 
-            Group {
-                if lib.activeSection == "笔记与划线" {
-                    annotationsView
-                } else if lib.activeSection == "搜索" {
-                    librarySearchView
-                } else {
-                    libraryHomeAndGrid
+                VStack(spacing: 0) {
+                    topToolbar
+                    Rectangle().fill(palette.border.opacity(0.6)).frame(height: 1)
+
+                    Group {
+                        switch lib.activeSection {
+                        case "全球检索":
+                            globalSearchView
+                        case "笔记与划线":
+                            annotationsView
+                        case "管理馆藏":
+                            adminManageView
+                        default:
+                            libraryHomeAndGrid
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if lib.isDropTargeted {
+                RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 2.5, dash: [8]))
+                    .foregroundStyle(palette.primaryText)
+                    .background(palette.canvas.opacity(0.88))
+                    .overlay(
+                        VStack(spacing: 10) {
+                            Image(systemName: "arrow.down.doc")
+                                .font(.system(size: 38, weight: .light))
+                                .foregroundStyle(palette.primaryText)
+                            Text("松开即可导入书籍")
+                                .font(.system(size: 18, weight: .semibold, design: .serif))
+                                .foregroundStyle(palette.primaryText)
+                            Text("支持 PDF · EPUB · TXT · Markdown")
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                    )
+                    .padding(18)
+                    .allowsHitTesting(false)
+            }
+
+            if !lib.ingestToast.isEmpty {
+                VStack {
+                    Spacer()
+                    Text(lib.ingestToast)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(palette.inkButtonText)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(palette.inkButton)
+                        .clipShape(Capsule())
+                        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                        .padding(.bottom, 24)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $lib.isDropTargeted) { providers in
+            var urls: [URL] = []
+            let group = DispatchGroup()
+            for provider in providers {
+                group.enter()
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    defer { group.leave() }
+                    if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
+                        urls.append(url)
+                    } else if let url = item as? URL {
+                        urls.append(url)
+                    }
+                }
+            }
+            group.notify(queue: .main) {
+                if !urls.isEmpty { lib.importFiles(urls: urls) }
+            }
+            return true
         }
         .sheet(item: $lib.detailBook) { book in
             bookDetailSheet(book)
         }
+        .sheet(item: $lib.editingBook) { book in
+            editBookSheet(book)
+        }
     }
 
-    private var librarySidebar: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(EarthOneLibraryStore.sidebarNav, id: \.0) { label, icon in
-                let active = lib.activeSection == label
-                Button { lib.activeSection = label } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: icon)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(active ? palette.primaryText : palette.secondaryText)
-                            .frame(width: 16)
-                        Text(label == "全部书籍" ? "全部书籍 (\(lib.allBooksCombined.count))" : label)
-                            .font(.system(size: 12.5, weight: active ? .semibold : .regular))
-                            .foregroundStyle(active ? palette.primaryText : palette.secondaryText)
-                        Spacer()
+    // MARK: - Top Toolbar (Clean Apple Books Search + Prominent Import Button)
+
+    private var topToolbar: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.secondaryText)
+                TextField("搜索书名、作者、ISBN 或 DOI...", text: $lib.searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.primaryText)
+                    .onSubmit {
+                        lib.activeSection = "全球检索"
+                        Task { await lib.performSearch() }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(active ? Color.black.opacity(palette.isDark ? 0.35 : 0.06) : Color.clear)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                if !lib.searchQuery.isEmpty {
+                    Button { lib.searchQuery = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.secondaryText.opacity(0.7))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-            }
-
-            Divider().padding(.vertical, 10)
-            Text("笔记与划线")
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(palette.secondaryText)
-                .padding(.horizontal, 10)
-
-            sidebarExtraItem("笔记与划线", icon: "highlighter", count: lib.annotations.count)
-            sidebarExtraItem("搜索", icon: "magnifyingglass", count: nil)
-
-            Divider().padding(.vertical, 10)
-            Button { lib.importLocalPDF() } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus.circle").font(.system(size: 12.5))
-                    Text("导入本地 PDF").font(.system(size: 12))
+                if lib.isLoading || lib.isSearching {
+                    ProgressView().controlSize(.small)
                 }
-                .foregroundStyle(palette.primaryText)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.surfaceElevated)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .frame(maxWidth: 460)
+            .background(palette.surfaceElevated)
+            .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+            .clipShape(Capsule())
 
             Spacer()
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("阅读记录")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(palette.secondaryText)
-                Text("今日 \(formatMinutes(lib.todayReadSeconds)) · 目标 \(lib.dailyGoalMinutes) 分钟")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(palette.secondaryText)
-                Text("\(lib.readingCount) 本在读 · \(lib.annotations.count) 条笔记")
-                    .font(.system(size: 10))
-                    .foregroundStyle(palette.secondaryText.opacity(0.8))
+            Button {
+                lib.openImportPanel()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text("导入书籍")
+                        .font(.system(size: 12.5, weight: .medium))
+                }
+                .foregroundStyle(palette.inkButtonText)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(palette.inkButton)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 26)
+        .padding(.vertical, 12)
+        .background(palette.canvas.opacity(0.92))
+    }
+
+    // MARK: - Clean Non-Duplicated Sidebar
+
+    private var librarySidebar: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("图书馆")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(palette.secondaryText)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 4)
+
+            ForEach(EarthOneLibraryStore.discoverNav, id: \.0) { label, icon in
+                let count: Int? = label == "全部书籍" ? lib.allBooksCombined.count : nil
+                sidebarRow(label, icon: icon, count: count)
+            }
+
+            Divider().padding(.vertical, 10)
+
+            Text("我的书架")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(palette.secondaryText)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 4)
+
+            ForEach(EarthOneLibraryStore.shelfNav, id: \.0) { label, icon in
+                sidebarRow(label, icon: icon, count: shelfBadgeCount(for: label))
+            }
+
+            Spacer()
+
+            // Prominent Import Card inside sidebar too (impossible to miss)
+            Button { lib.openImportPanel() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "square.and.arrow.down")
+                        .font(.system(size: 12))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("导入本地书籍")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text("PDF · EPUB · TXT · MD")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    Spacer()
+                }
+                .foregroundStyle(palette.primaryText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
+                .background(palette.surfaceElevated)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.border, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+
+            // Quiet daily goal summary
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle().stroke(palette.border, lineWidth: 2.5)
+                    Circle()
+                        .trim(from: 0, to: lib.goalProgress)
+                        .stroke(palette.primaryText, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: 24, height: 24)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("今日 \(formatMinutes(lib.todayReadSeconds))")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(palette.primaryText)
+                    Text("目标 \(lib.dailyGoalMinutes) 分钟 · \(lib.readingCount) 本在读")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(palette.secondaryText)
+                }
+                Spacer()
             }
             .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.surfaceElevated)
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.border, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 10))
+            .padding(.top, 6)
             .padding(.bottom, 12)
         }
         .padding(.horizontal, 10)
         .padding(.top, 16)
-        .frame(width: 198)
+        .frame(width: 200)
         .background(palette.sidebar.opacity(0.65))
     }
 
-    private func sidebarExtraItem(_ label: String, icon: String, count: Int?) -> some View {
+    private func shelfBadgeCount(for label: String) -> Int? {
+        switch label {
+        case "正在阅读": return lib.allBooksCombined.filter { lib.shelfStatus[$0.id] == "正在阅读" }.count
+        case "阅读清单": return lib.allBooksCombined.filter { lib.shelfStatus[$0.id] == "阅读清单" }.count
+        case "已读完": return lib.allBooksCombined.filter { lib.shelfStatus[$0.id] == "已读完" }.count
+        case "收藏": return lib.allBooksCombined.filter { lib.shelfStatus[$0.id] == "收藏" }.count
+        case "本地导入": return lib.localImportedBooks.count
+        case "笔记与划线": return lib.annotations.count
+        default: return nil
+        }
+    }
+
+    private func sidebarRow(_ label: String, icon: String, count: Int?) -> some View {
         let active = lib.activeSection == label
         return Button { lib.activeSection = label } label: {
             HStack(spacing: 9) {
-                Image(systemName: icon).font(.system(size: 12)).frame(width: 16)
-                Text(label).font(.system(size: 12.5, weight: active ? .semibold : .regular))
+                Image(systemName: icon)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(active ? palette.primaryText : palette.secondaryText)
+                    .frame(width: 16)
+                Text(label)
+                    .font(.system(size: 12.5, weight: active ? .semibold : .regular))
+                    .foregroundStyle(active ? palette.primaryText : palette.secondaryText)
                 Spacer()
                 if let c = count, c > 0 {
-                    Text("\(c)").font(.system(size: 10)).foregroundStyle(palette.secondaryText)
+                    Text("\(c)")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(palette.secondaryText)
                 }
             }
-            .foregroundStyle(active ? palette.primaryText : palette.secondaryText)
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.vertical, 6.5)
             .background(active ? Color.black.opacity(palette.isDark ? 0.35 : 0.06) : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
     }
 
+    // MARK: - Home & Shelf Grid (True Apple Books 2:3 Proportions, Zero Clutter)
+
     private var libraryHomeAndGrid: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                // Centered Search Bar
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 12.5)).foregroundStyle(palette.secondaryText)
-                    TextField("搜索 ONE 书库...", text: $lib.searchQuery)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13))
+            VStack(alignment: .leading, spacing: 28) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(lib.activeSection)
+                        .font(.system(size: 30, weight: .bold, design: .serif))
                         .foregroundStyle(palette.primaryText)
-                        .onSubmit {
-                            lib.activeSection = "搜索"
-                            Task { await lib.performSearch() }
-                        }
-                    if lib.isLoading { ProgressView().controlSize(.small) }
+                    Spacer()
+                    if lib.activeSection == "本地导入" {
+                        Text("也可直接拖拽 PDF / EPUB / TXT / MD 到此窗口")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(palette.secondaryText)
+                    }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .frame(maxWidth: 460)
-                .background(palette.surfaceElevated)
-                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-                .clipShape(Capsule())
-                .frame(maxWidth: .infinity)
-
-                Text(lib.activeSection)
-                    .font(.system(size: 28, weight: .bold, design: .serif))
-                    .foregroundStyle(palette.primaryText)
 
                 if lib.activeSection == "主页" {
-                    // 之前读过 horizontal strip
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("之前读过")
-                            .font(.system(size: 15, weight: .semibold, design: .serif))
-                            .foregroundStyle(palette.primaryText)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 14) {
-                                ForEach(lib.allBooksCombined.prefix(6)) { book in
-                                    Button { lib.openBook(book) } label: {
-                                        HStack(spacing: 12) {
-                                            bookCover(book, width: 52, height: 72)
-                                            VStack(alignment: .leading, spacing: 4) {
-                                                Text(book.title)
-                                                    .font(.system(size: 12.5, weight: .semibold))
-                                                    .foregroundStyle(palette.primaryText)
-                                                    .lineLimit(2)
-                                                Text(book.author)
-                                                    .font(.system(size: 10.5))
-                                                    .foregroundStyle(palette.secondaryText)
-                                                    .lineLimit(1)
-                                                Text("\(book.format) · \(Int(lib.progressFraction(for: book.id) * 100))%")
-                                                    .font(.system(size: 10))
-                                                    .foregroundStyle(palette.secondaryText)
-                                            }
-                                            Spacer(minLength: 0)
-                                        }
-                                        .padding(12)
-                                        .frame(width: 245)
-                                        .background(palette.surfaceElevated)
-                                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border, lineWidth: 1))
-                                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    // Featured Book + Daily Goal Ring
+                    if let feat = lib.featuredReadingBook {
+                        HStack(spacing: 18) {
+                            HStack(spacing: 22) {
+                                LibraryBookCoverView(lib: lib, book: feat, palette: palette, cornerRadius: 12)
+                                    .frame(width: 120)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(lib.shelfStatus[feat.id] == "正在阅读" ? "继续阅读" : "编辑精选")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(palette.secondaryText)
+                                    Text(feat.title)
+                                        .font(.system(size: 24, weight: .bold, design: .serif))
+                                        .foregroundStyle(palette.primaryText)
+                                        .lineLimit(2)
+                                    Text("\(feat.author) · \(feat.sourceName)")
+                                        .font(.system(size: 12.5))
+                                        .foregroundStyle(palette.secondaryText)
+                                    if lib.progressFraction(for: feat.id) > 0 {
+                                        ProgressView(value: lib.progressFraction(for: feat.id))
+                                            .tint(palette.primaryText)
+                                            .frame(maxWidth: 220)
                                     }
+                                    HStack(spacing: 10) {
+                                        Button {
+                                            lib.openBook(feat)
+                                        } label: {
+                                            Text("立即阅读")
+                                                .font(.system(size: 12.5, weight: .medium))
+                                                .foregroundStyle(palette.inkButtonText)
+                                                .padding(.horizontal, 18)
+                                                .padding(.vertical, 8)
+                                                .background(palette.inkButton)
+                                                .clipShape(Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            lib.detailBook = feat
+                                        } label: {
+                                            Text("书籍详情")
+                                                .font(.system(size: 12.5, weight: .medium))
+                                                .foregroundStyle(palette.primaryText)
+                                                .padding(.horizontal, 14)
+                                                .padding(.vertical, 8)
+                                                .background(palette.surface)
+                                                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                                                .clipShape(Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    .padding(.top, 4)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(22)
+                            .background(palette.surfaceElevated)
+                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.border, lineWidth: 1))
+                            .clipShape(RoundedRectangle(cornerRadius: 18))
+
+                            // Clean Reading Goal Ring
+                            VStack(spacing: 10) {
+                                ZStack {
+                                    Circle().stroke(palette.border, lineWidth: 7)
+                                    Circle()
+                                        .trim(from: 0, to: lib.goalProgress)
+                                        .stroke(palette.primaryText, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                                        .rotationEffect(.degrees(-90))
+                                    VStack(spacing: 2) {
+                                        Text(formatMMSS(lib.todayReadSeconds))
+                                            .font(.system(size: 19, weight: .semibold, design: .serif))
+                                            .monospacedDigit()
+                                            .foregroundStyle(palette.primaryText)
+                                        Text("今日已读")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(palette.secondaryText)
+                                    }
+                                }
+                                .frame(width: 112, height: 112)
+                                Text("目标 \(lib.dailyGoalMinutes) 分钟")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(palette.secondaryText)
+                            }
+                            .padding(22)
+                            .frame(width: 196)
+                            .background(palette.surfaceElevated)
+                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.border, lineWidth: 1))
+                            .clipShape(RoundedRectangle(cornerRadius: 18))
+                        }
+                    } else {
+                        emptyLibraryBanner
+                    }
+
+                    // Clean 2:3 Home Bookshelf Section
+                    if !lib.allBooksCombined.isEmpty {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack {
+                                Text("馆藏精选")
+                                    .font(.system(size: 18, weight: .semibold, design: .serif))
+                                    .foregroundStyle(palette.primaryText)
+                                Spacer()
+                                Button("查看全部") { lib.activeSection = "全部书籍" }
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(palette.secondaryText)
                                     .buttonStyle(.plain)
+                            }
+                            cleanBookGrid(Array(lib.allBooksCombined.prefix(12)))
+                        }
+                    }
+
+                    // Arabic Official Portals Strip (from DigitalLibrary.tsx)
+                    arabicPortalsCard
+                } else {
+                    if lib.activeSection == "全部书籍" {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(EarthOneLibraryStore.categories, id: \.0) { cid, label in
+                                    let active = lib.activeCategory == cid
+                                    Button(label) { lib.activeCategory = cid }
+                                        .font(.system(size: 12, weight: active ? .semibold : .regular))
+                                        .foregroundStyle(active ? palette.inkButtonText : palette.secondaryText)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(active ? palette.inkButton : palette.surfaceElevated)
+                                        .overlay(Capsule().stroke(palette.border, lineWidth: active ? 0 : 1))
+                                        .clipShape(Capsule())
+                                        .buttonStyle(.plain)
                                 }
                             }
                         }
                     }
 
-                    // Featured Reading Card + Reading Goal Ring Card
-                    HStack(spacing: 16) {
-                        let feat = lib.featuredReadingBook
-                        HStack(spacing: 20) {
-                            bookCover(feat, width: 112, height: 158)
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("正在阅读")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(palette.secondaryText)
-                                Text(feat.title)
-                                    .font(.system(size: 22, weight: .bold, design: .serif))
-                                    .foregroundStyle(palette.primaryText)
-                                    .lineLimit(2)
-                                Text(feat.author)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(palette.secondaryText)
-                                ProgressView(value: max(0.03, lib.progressFraction(for: feat.id)))
-                                    .tint(palette.inkButton)
-                                    .frame(maxWidth: 260)
-                                HStack(spacing: 10) {
-                                    Button { lib.openBook(feat) } label: {
-                                        Label("继续阅读", systemImage: "book.fill")
-                                            .font(.system(size: 12.5, weight: .medium))
-                                            .foregroundStyle(palette.inkButtonText)
-                                            .padding(.horizontal, 16)
-                                            .padding(.vertical, 8)
-                                            .background(palette.inkButton)
-                                            .clipShape(Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-
-                                    Button("书籍详情") { lib.detailBook = feat }
-                                        .font(.system(size: 12.5))
-                                        .foregroundStyle(palette.primaryText)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .background(palette.surface)
-                                        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-                                        .clipShape(Capsule())
-                                        .buttonStyle(.plain)
-                                }
-                                .padding(.top, 4)
-                            }
-                            Spacer()
-                        }
-                        .padding(22)
-                        .frame(maxWidth: .infinity)
-                        .background(palette.surfaceElevated)
-                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.border, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
-
-                        // Reading Goal Ring Card
-                        let goalFrac = min(1.0, Double(lib.todayReadSeconds) / Double(max(60, lib.dailyGoalMinutes * 60)))
-                        VStack(spacing: 10) {
-                            Text("阅读目标")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(palette.primaryText)
-                            ZStack {
-                                Circle().stroke(palette.border, lineWidth: 7).frame(width: 92, height: 92)
-                                Circle().trim(from: 0, to: goalFrac)
-                                    .stroke(palette.inkButton, style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                                    .rotationEffect(.degrees(-90))
-                                    .frame(width: 92, height: 92)
-                                VStack(spacing: 1) {
-                                    Text(formatMMSS(lib.todayReadSeconds))
-                                        .font(.system(size: 17, weight: .bold, design: .serif))
-                                        .monospacedDigit()
-                                        .foregroundStyle(palette.primaryText)
-                                    Text("今日阅读进度")
-                                        .font(.system(size: 9))
-                                        .foregroundStyle(palette.secondaryText)
-                                }
-                            }
-                            Text("\(lib.readingCount) 本在读")
-                                .font(.system(size: 11))
-                                .foregroundStyle(palette.secondaryText)
-                        }
-                        .padding(20)
-                        .frame(width: 172)
-                        .background(palette.surfaceElevated)
-                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.border, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                    if lib.filteredBooks.isEmpty {
+                        emptySectionView
+                    } else {
+                        cleanBookGrid(lib.filteredBooks)
                     }
                 }
+            }
+            .padding(28)
+        }
+    }
 
-                // Category tabs + All Books Grid
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("全部书籍")
-                        .font(.system(size: 20, weight: .bold, design: .serif))
-                        .foregroundStyle(palette.primaryText)
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(EarthOneLibraryStore.categories, id: \.self) { cat in
-                                let active = lib.activeCategory == cat
-                                Button(cat) { lib.activeCategory = cat }
-                                    .font(.system(size: 12, weight: active ? .semibold : .regular))
-                                    .foregroundStyle(active ? palette.primaryText : palette.secondaryText)
-                                    .padding(.horizontal, 11)
-                                    .padding(.vertical, 5)
-                                    .background(active ? Color.black.opacity(palette.isDark ? 0.35 : 0.06) : Color.clear)
+    // Apple Books–style calm 2:3 portrait cover grid (NO cluttered pill buttons!)
+    private func cleanBookGrid(_ items: [LibBookItem]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 142, maximum: 175), spacing: 22)], alignment: .leading, spacing: 26) {
+            ForEach(items) { book in
+                Button {
+                    lib.detailBook = book
+                } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ZStack(alignment: .topTrailing) {
+                            LibraryBookCoverView(lib: lib, book: book, palette: palette, cornerRadius: 10)
+                            if book.format == "PDF" || book.format == "EPUB" {
+                                Text(book.format)
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.black.opacity(0.62))
                                     .clipShape(Capsule())
-                                    .buttonStyle(.plain)
+                                    .padding(7)
                             }
                         }
-                    }
-
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 14)], spacing: 14) {
-                        ForEach(lib.filteredBooks) { book in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Button { lib.openBook(book) } label: {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        bookCover(book, width: nil, height: 132)
-                                        Text(book.title)
-                                            .font(.system(size: 13.5, weight: .semibold))
-                                            .foregroundStyle(palette.primaryText)
-                                            .lineLimit(1)
-                                        Text(book.author)
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(palette.secondaryText)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .buttonStyle(.plain)
-
-                                HStack(spacing: 5) {
-                                    ForEach(["正在阅读", "阅读清单", "已读完", "收藏"], id: \.self) { st in
-                                        let on = lib.shelfStatus[book.id] == st
-                                        Button(st == "正在阅读" ? "在读" : (st == "阅读清单" ? "清单" : st)) {
-                                            lib.setStatus(bookId: book.id, status: st)
-                                        }
-                                        .font(.system(size: 9.5, weight: on ? .bold : .regular))
-                                        .foregroundStyle(on ? palette.inkButtonText : palette.secondaryText)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 3)
-                                        .background(on ? palette.inkButton : palette.surface)
-                                        .clipShape(Capsule())
-                                        .buttonStyle(.plain)
-                                    }
+                        if lib.progressFraction(for: book.id) > 0 {
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(palette.border)
+                                    Capsule().fill(palette.primaryText)
+                                        .frame(width: geo.size.width * lib.progressFraction(for: book.id))
                                 }
                             }
-                            .padding(12)
-                            .background(palette.surfaceElevated)
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border, lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .frame(height: 3)
+                        }
+                        Text(book.title)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(palette.primaryText)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Text(book.author)
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.secondaryText)
+                            .lineLimit(1)
+                    }
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button("立即阅读") { lib.openBook(book) }
+                    Button("查看详情") { lib.detailBook = book }
+                    Divider()
+                    Button("标为正在阅读") { lib.setStatus(bookId: book.id, status: "正在阅读") }
+                    Button("加入阅读清单") { lib.setStatus(bookId: book.id, status: "阅读清单") }
+                    Button("标为已读完") { lib.setStatus(bookId: book.id, status: "已读完") }
+                    Button("收藏") { lib.setStatus(bookId: book.id, status: "收藏") }
+                    if lib.shelfStatus[book.id] != nil {
+                        Button("移出书架") { lib.setStatus(bookId: book.id, status: nil) }
+                    }
+                    if let raw = book.externalURL, let url = URL(string: raw) {
+                        Divider()
+                        Button("在来源平台查看") { NSWorkspace.shared.open(url) }
+                    }
+                    if book.isLocalImport {
+                        Divider()
+                        Button("删除本地导入", role: .destructive) {
+                            Task { await lib.deleteBook(book) }
                         }
                     }
                 }
             }
-            .padding(26)
         }
     }
+
+    private var emptyLibraryBanner: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "books.vertical")
+                .font(.system(size: 36, weight: .light))
+                .foregroundStyle(palette.secondaryText)
+            Text("书库还是空的")
+                .font(.system(size: 19, weight: .semibold, design: .serif))
+                .foregroundStyle(palette.primaryText)
+            Text("点击右上角「导入书籍」添加本地 PDF / EPUB / TXT，或在上方搜索全球 14 大图书馆馆藏。")
+                .font(.system(size: 12.5))
+                .foregroundStyle(palette.secondaryText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+            HStack(spacing: 10) {
+                Button { lib.openImportPanel() } label: {
+                    Text("导入本地书籍")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(palette.inkButtonText)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 8)
+                        .background(palette.inkButton)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button { lib.activeSection = "全球检索" } label: {
+                    Text("检索全球馆藏")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(palette.primaryText)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(palette.surfaceElevated)
+                        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(44)
+        .frame(maxWidth: .infinity)
+        .background(palette.surfaceElevated)
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var emptySectionView: some View {
+        VStack(spacing: 10) {
+            Image(systemName: lib.activeSection == "本地导入" ? "square.and.arrow.down" : "bookmark")
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(palette.secondaryText)
+            Text("这里还没有书籍")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(palette.primaryText)
+            if lib.activeSection == "本地导入" {
+                Button("选择文件导入 (PDF / EPUB / TXT / MD)") { lib.openImportPanel() }
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.inkButtonText)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(palette.inkButton)
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
+    }
+
+    private var arabicPortalsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("阿拉伯语馆藏官方入口 · 仅跳转，不复制全文")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(palette.secondaryText)
+            HStack(spacing: 8) {
+                ForEach(EarthOneLibraryStore.arabicPortals, id: \.0) { name, raw in
+                    Button {
+                        if let url = URL(string: raw) { NSWorkspace.shared.open(url) }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(name).font(.system(size: 12))
+                            Image(systemName: "arrow.up.right").font(.system(size: 9.5))
+                        }
+                        .foregroundStyle(palette.primaryText)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(palette.surfaceElevated)
+                        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    // MARK: - Global 14-Connector Search (4 Clean Dropdown Filters, Zero Pill Clutter!)
+
+    private var globalSearchView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("全球馆藏检索")
+                        .font(.system(size: 30, weight: .bold, design: .serif))
+                        .foregroundStyle(palette.primaryText)
+                    Text("支持书名、作者、ISBN、DOI 多语言联合检索（OpenAlex 支持 author: / institution:）。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.secondaryText)
+                }
+
+                // Clean 4-Facet Dropdown Bar (Aligned with searchFilters.ts)
+                if !lib.searchResults.isEmpty {
+                    HStack(spacing: 12) {
+                        Picker("来源", selection: $lib.selectedSourceFilter) {
+                            Text("全部来源 (\(lib.searchResults.count))").tag("ALL")
+                            ForEach(lib.searchSourceFacets, id: \.0) { id, name, count in
+                                Text("\(name) (\(count))").tag(id)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .frame(maxWidth: 210)
+
+                        Picker("语言", selection: $lib.selectedLanguageFilter) {
+                            Text("全部语言").tag("ALL")
+                            ForEach(lib.searchLanguageFacets, id: \.0) { id, label, count in
+                                Text("\(label) (\(count))").tag(id)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .frame(maxWidth: 150)
+
+                        Picker("年份", selection: $lib.selectedYearFilter) {
+                            Text("全部年份").tag("ALL")
+                            ForEach(lib.searchYearFacets, id: \.0) { id, label, count in
+                                Text("\(label) (\(count))").tag(id)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .frame(maxWidth: 150)
+
+                        Picker("权利", selection: $lib.selectedRightsFilter) {
+                            Text("全部权利状态").tag("ALL")
+                            ForEach(lib.searchRightsFacets, id: \.0) { code, label, count in
+                                Text("\(label) (\(count))").tag(code)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .frame(maxWidth: 220)
+
+                        Spacer()
+                        Text("\(lib.filteredSearchResults.count) / \(lib.searchResults.count) 条")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    .padding(12)
+                    .background(palette.surfaceElevated)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.border, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
+                // Provider statuses (compact single-line summary)
+                if !lib.sourceStatuses.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(lib.sourceStatuses) { st in
+                                let label: String = {
+                                    switch st.status {
+                                    case "ok": return "\(st.name) \(st.count)"
+                                    case "disabled": return "\(st.name) 未启用"
+                                    case "unsupported": return "\(st.name) 不适用"
+                                    default: return "\(st.name) 失败"
+                                    }
+                                }()
+                                Text(label)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(st.status == "ok" ? palette.primaryText : palette.secondaryText)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(palette.surfaceElevated)
+                                    .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                                    .clipShape(Capsule())
+                            }
+                        }
+                    }
+                }
+
+                if !lib.ingestError.isEmpty {
+                    Text(lib.ingestError)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color.red.opacity(0.85))
+                }
+
+                if lib.isSearching {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("正在检索全球 14 个图书馆与学术数据源...")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    .padding(.vertical, 20)
+                }
+
+                if !lib.filteredSearchResults.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 14)], spacing: 14) {
+                        ForEach(lib.filteredSearchResults) { book in
+                            searchResultCard(book)
+                        }
+                    }
+                } else if !lib.isSearching && lib.searchQuery.isEmpty {
+                    arabicPortalsCard
+                }
+            }
+            .padding(28)
+        }
+    }
+
+    private func searchResultCard(_ book: LibBookItem) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            LibraryBookCoverView(lib: lib, book: book, palette: palette, cornerRadius: 8)
+                .frame(width: 72)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(book.title)
+                    .font(.system(size: 13.5, weight: .semibold, design: .serif))
+                    .foregroundStyle(palette.primaryText)
+                    .lineLimit(2)
+                Text("\(book.author)\(book.year.isEmpty ? "" : " · \(book.year)")")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+                Text("\(book.sourceName) · \(EarthOneLibraryStore.rightsLabel(for: book.rightsClassification))")
+                    .font(.system(size: 10))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+
+                if !book.summary.isEmpty {
+                    Text(book.summary)
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.secondaryText.opacity(0.9))
+                        .lineLimit(2)
+                }
+
+                HStack(spacing: 6) {
+                    if book.canImport {
+                        Button {
+                            Task { await lib.ingestBook(book) }
+                        } label: {
+                            Text(lib.ingestingBookId == book.id ? "收录中..." : "收录入库")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(palette.inkButtonText)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(palette.inkButton)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(lib.ingestingBookId == book.id)
+                    }
+                    if let raw = book.externalURL, let url = URL(string: raw) {
+                        Button("来源页面") { NSWorkspace.shared.open(url) }
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.primaryText)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(palette.surface)
+                            .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                            .clipShape(Capsule())
+                            .buttonStyle(.plain)
+                    }
+                    Button("详情") { lib.detailBook = book }
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.secondaryText)
+                        .buttonStyle(.plain)
+                }
+                .padding(.top, 2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(palette.surfaceElevated)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    // MARK: - Annotations View
 
     private var annotationsView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("笔记与划线")
-                    .font(.system(size: 28, weight: .bold, design: .serif))
+                    .font(.system(size: 30, weight: .bold, design: .serif))
                     .foregroundStyle(palette.primaryText)
                 if lib.annotations.isEmpty {
-                    Text("在阅读器内点击底部「划线 / 笔记」即可保存，所有笔记会自动同步并汇总在此。")
+                    Text("在阅读器内点击底部「划线 / 笔记」即可保存，所有笔记会自动汇总在此。")
                         .font(.system(size: 13))
                         .foregroundStyle(palette.secondaryText)
                 } else {
@@ -1232,6 +2337,11 @@ struct CompleteLibraryView: View {
                             if let ai = ann.aiExplanation, !ai.isEmpty {
                                 Text("AI 解答：\(ai)").font(.system(size: 12)).foregroundStyle(palette.secondaryText)
                             }
+                            if let cit = ann.citation {
+                                Text("来源：《\(cit.title)》· \(cit.author) · \(cit.location)")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(palette.secondaryText)
+                            }
                         }
                         .padding(16)
                         .background(palette.surfaceElevated)
@@ -1240,177 +2350,135 @@ struct CompleteLibraryView: View {
                     }
                 }
             }
-            .padding(26)
+            .padding(28)
         }
     }
 
-    private var librarySearchView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("全球 14 大典籍与学术库联合检索")
-                            .font(.system(size: 26, weight: .bold, design: .serif))
-                            .foregroundStyle(palette.primaryText)
-                        Text("Open Library · Archive · Gutenberg · Google Books · Europeana · 维基文库 · 阿语维基文库 · OpenAlex · Crossref · arXiv · Europe PMC · PMC · PubMed · Shamela")
-                            .font(.system(size: 11))
-                            .foregroundStyle(palette.secondaryText)
-                    }
-                    Spacer()
-                }
+    // MARK: - Admin Management View (Aligned with AdminLibrary.tsx)
 
+    private var adminManageView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(palette.secondaryText)
-                    TextField("输入书名、作者、主题或 DOI...", text: $lib.searchQuery)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13.5))
-                        .onSubmit { Task { await lib.performSearch() } }
-                    Button("搜索") { Task { await lib.performSearch() } }
+                    Text("管理馆藏")
+                        .font(.system(size: 30, weight: .bold, design: .serif))
+                        .foregroundStyle(palette.primaryText)
+                    Spacer()
+                    Button("导入本地书籍") { lib.openImportPanel() }
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(palette.inkButtonText)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 7)
                         .background(palette.inkButton)
                         .clipShape(Capsule())
                         .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(palette.surfaceElevated)
-                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-                .clipShape(Capsule())
 
-                // 14 Source filter chips
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        sourceChip("ALL", label: "全部来源 (14)")
-                        ForEach(EarthOneLibraryStore.allSourceIds, id: \.0) { sid, sname in
-                            sourceChip(sid, label: sname)
+                TextField("筛选书名或作者...", text: $lib.adminSearchQuery)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 320)
+
+                ForEach(lib.adminFilteredBooks) { book in
+                    HStack(spacing: 12) {
+                        LibraryBookCoverView(lib: lib, book: book, palette: palette, cornerRadius: 6)
+                            .frame(width: 40)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(book.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.primaryText)
+                            Text("\(book.author) · \(book.sourceName) · \(book.format)")
+                                .font(.system(size: 11)).foregroundStyle(palette.secondaryText)
                         }
-                    }
-                }
-
-                // 8 Rights classification filter chips
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(EarthOneLibraryStore.rightsLabels, id: \.0) { code, label in
-                            let on = lib.selectedRightsFilter == code
-                            Button(label) { lib.selectedRightsFilter = code }
-                                .font(.system(size: 11, weight: on ? .semibold : .regular))
-                                .foregroundStyle(on ? palette.inkButtonText : palette.secondaryText)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(on ? palette.inkButton : palette.surface)
-                                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-                                .clipShape(Capsule())
-                                .buttonStyle(.plain)
+                        Spacer()
+                        Button("编辑") { lib.beginEditBook(book) }
+                            .font(.system(size: 11.5)).buttonStyle(.bordered).controlSize(.small)
+                        Button("删除", role: .destructive) {
+                            Task { await lib.deleteBook(book) }
                         }
+                        .font(.system(size: 11.5)).buttonStyle(.bordered).controlSize(.small)
                     }
-                }
-
-                if !lib.ingestToast.isEmpty {
-                    Text(lib.ingestToast)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(palette.primaryText)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Color(red: 0.96, green: 0.91, blue: 0.74).opacity(0.45))
-                        .clipShape(Capsule())
-                }
-
-                if lib.isSearching { ProgressView() }
-
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 14)], spacing: 14) {
-                    ForEach(lib.filteredSearchResults) { book in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(book.sourceName)
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(palette.primaryText)
-                                    .padding(.horizontal, 7).padding(.vertical, 2)
-                                    .background(palette.surface).clipShape(Capsule())
-                                Spacer()
-                                Text(EarthOneLibraryStore.rightsLabel(for: book.rightsClassification))
-                                    .font(.system(size: 9.5))
-                                    .foregroundStyle(palette.secondaryText)
-                            }
-                            Text(book.title).font(.system(size: 14, weight: .semibold, design: .serif)).foregroundStyle(palette.primaryText).lineLimit(2)
-                            HStack(spacing: 6) {
-                                Text(book.author).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText).lineLimit(1)
-                                if !book.year.isEmpty { Text("· \(book.year)").font(.system(size: 11)).foregroundStyle(palette.secondaryText) }
-                                if !book.language.isEmpty { Text("· \(book.language.uppercased())").font(.system(size: 10)).foregroundStyle(palette.secondaryText) }
-                            }
-                            if !book.summary.isEmpty {
-                                Text(book.summary).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText).lineLimit(2)
-                            }
-                            HStack(spacing: 8) {
-                                Button("收录入库") {
-                                    Task { await lib.ingestBook(book) }
-                                }
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(palette.inkButtonText)
-                                .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(palette.inkButton)
-                                .clipShape(Capsule())
-                                .buttonStyle(.plain)
-
-                                if let ext = book.externalURL, let url = URL(string: ext) {
-                                    Button("查看来源") { NSWorkspace.shared.open(url) }
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(palette.primaryText)
-                                        .padding(.horizontal, 10).padding(.vertical, 5)
-                                        .background(palette.surface)
-                                        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-                                        .clipShape(Capsule())
-                                        .buttonStyle(.plain)
-                                }
-
-                                Button("试读") { lib.openBook(book) }
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(palette.secondaryText)
-                                    .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(palette.surfaceElevated)
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                    }
+                    .padding(12)
+                    .background(palette.surfaceElevated)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.border, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
             }
-            .padding(26)
+            .padding(28)
         }
     }
 
-    private func sourceChip(_ id: String, label: String) -> some View {
-        let on = lib.selectedSourceFilter == id
-        return Button(label) {
-            lib.selectedSourceFilter = id
-            if !lib.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Task { await lib.performSearch() }
-            }
-        }
-        .font(.system(size: 11.5, weight: on ? .semibold : .regular))
-        .foregroundStyle(on ? palette.inkButtonText : palette.primaryText)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(on ? palette.inkButton : palette.surfaceElevated)
-        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-        .clipShape(Capsule())
-        .buttonStyle(.plain)
-    }
+    // MARK: - Complete Book Detail Sheet (Aligned with DigitalLibrary.tsx Detail View)
 
     private func bookDetailSheet(_ book: LibBookItem) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 18) {
-                bookCover(book, width: 100, height: 140)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(book.title).font(.system(size: 20, weight: .bold, design: .serif))
-                    Text(book.author).font(.system(size: 13)).foregroundStyle(.secondary)
-                    Text("\(book.category) · \(book.format)").font(.system(size: 11)).foregroundStyle(.secondary)
-                    Spacer()
-                    Button { lib.openBook(book) } label: {
-                        Text("开始 / 继续阅读")
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top, spacing: 22) {
+                LibraryBookCoverView(lib: lib, book: book, palette: palette, cornerRadius: 12)
+                    .frame(width: 150)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(book.sourceName)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(palette.secondaryText)
+                    Text(book.title)
+                        .font(.system(size: 24, weight: .bold, design: .serif))
+                        .foregroundStyle(palette.primaryText)
+                    Text(book.author)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(palette.secondaryText)
+
+                    // Real metadata only
+                    HStack(spacing: 8) {
+                        metaBadge(EarthOneLibraryStore.rightsLabel(for: book.rightsClassification))
+                        if !book.language.isEmpty { metaBadge(book.language.uppercased()) }
+                        if !book.year.isEmpty { metaBadge(book.year) }
+                        metaBadge(book.format)
+                    }
+                    .padding(.top, 2)
+
+                    if let note = book.rightsNote, !note.isEmpty {
+                        Text(note)
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.secondaryText)
+                            .lineLimit(2)
+                    }
+
+                    Text(book.summary.isEmpty ? "暂无简介" : book.summary)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(palette.primaryText.opacity(0.85))
+                        .lineLimit(5)
+                        .padding(.top, 4)
+
+                    if !book.chapters.isEmpty {
+                        Text("目录 · 共 \(book.chapters.count) 章")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(palette.secondaryText)
+                            .padding(.top, 4)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            Divider()
+
+            HStack(spacing: 10) {
+                if book.canImport && !book.isLocalImport && book.chapters.isEmpty && book.localPDFPath == nil {
+                    Button {
+                        Task { await lib.ingestBook(book) }
+                    } label: {
+                        Text("收录并阅读")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(palette.inkButtonText)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 8)
+                            .background(palette.inkButton)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        lib.detailBook = nil
+                        lib.openBook(book)
+                    } label: {
+                        Text("立即阅读")
+                            .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(palette.inkButtonText)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 8)
@@ -1419,66 +2487,114 @@ struct CompleteLibraryView: View {
                     }
                     .buttonStyle(.plain)
                 }
-            }
-            Divider()
-            Text(book.summary.isEmpty ? "暂无简介" : book.summary)
-                .font(.system(size: 13.5))
-                .lineSpacing(5)
-            if !book.chapters.isEmpty {
-                Text("目录（点击直达）").font(.system(size: 13, weight: .semibold))
-                ForEach(Array(book.chapters.enumerated()), id: \.element.id) { idx, ch in
-                    Button(ch.title) { lib.openBook(book, chapterIndex: idx) }
-                        .buttonStyle(.plain)
-                        .padding(.vertical, 4)
+
+                Menu(lib.shelfStatus[book.id] ?? "加入书架") {
+                    Button("正在阅读") { lib.setStatus(bookId: book.id, status: "正在阅读") }
+                    Button("阅读清单") { lib.setStatus(bookId: book.id, status: "阅读清单") }
+                    Button("已读完") { lib.setStatus(bookId: book.id, status: "已读完") }
+                    Button("收藏") { lib.setStatus(bookId: book.id, status: "收藏") }
+                    if lib.shelfStatus[book.id] != nil {
+                        Divider()
+                        Button("移出书架") { lib.setStatus(bookId: book.id, status: nil) }
+                    }
                 }
+                .menuStyle(.borderedButton)
+                .fixedSize()
+
+                if let raw = book.externalURL, let url = URL(string: raw) {
+                    Button("官方来源") { NSWorkspace.shared.open(url) }
+                        .buttonStyle(.bordered)
+                }
+                if let raw = book.providerFullTextURL, let url = URL(string: raw), raw != book.externalURL {
+                    Button("官方全文") { NSWorkspace.shared.open(url) }
+                        .buttonStyle(.bordered)
+                }
+                if let raw = book.licenseURL, let url = URL(string: raw) {
+                    Button("许可证") { NSWorkspace.shared.open(url) }
+                        .buttonStyle(.bordered)
+                }
+
+                Spacer()
+                Button("关闭") { lib.detailBook = nil }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(palette.secondaryText)
             }
-            Spacer()
-            HStack { Spacer(); Button("关闭") { lib.detailBook = nil } }
         }
-        .padding(24)
-        .frame(width: 520, height: 420)
+        .padding(26)
+        .frame(width: 640)
     }
 
-    @ViewBuilder
-    private func bookCover(_ book: LibBookItem, width: CGFloat?, height: CGFloat) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color(red: 0.90, green: 0.86, blue: 0.78))
-            if let raw = book.coverURL, let url = URL(string: raw) {
-                AsyncImage(url: url) { img in
-                    img.resizable().aspectRatio(contentMode: .fill)
-                } placeholder: {
-                    coverTitleFallback(book)
-                }
-            } else {
-                coverTitleFallback(book)
-            }
-        }
-        .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .shadow(color: Color.black.opacity(0.08), radius: 5, y: 2)
+    private func metaBadge(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10.5))
+            .foregroundStyle(palette.primaryText)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(palette.surface)
+            .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+            .clipShape(Capsule())
     }
 
-    private func coverTitleFallback(_ book: LibBookItem) -> some View {
-        VStack(spacing: 5) {
-            Text(book.title.prefix(8))
-                .font(.system(size: 12, weight: .bold, design: .serif))
-                .foregroundStyle(Color(red: 0.22, green: 0.17, blue: 0.12))
-                .multilineTextAlignment(.center)
-            Text(book.author.prefix(10))
-                .font(.system(size: 9.5))
-                .foregroundStyle(Color(red: 0.44, green: 0.36, blue: 0.26))
-        }
-        .padding(8)
+    // MARK: - Edit Metadata Sheet
+
+    private func editBookSheet(_ initial: LibBookItem) -> some View {
+        EditBookSheetView(book: initial, lib: lib)
     }
 
     private func formatMinutes(_ secs: Int) -> String {
-        let m = secs / 60
-        return "\(m) 分钟"
+        let mins = secs / 60
+        if mins < 1 { return "\(secs) 秒" }
+        return "\(mins) 分钟"
     }
 
     private func formatMMSS(_ secs: Int) -> String {
-        String(format: "%d:%02d", secs / 60, secs % 60)
+        String(format: "%02d:%02d", secs / 60, secs % 60)
+    }
+}
+
+struct EditBookSheetView: View {
+    @ObservedObject var lib: EarthOneLibraryStore
+    private let original: LibBookItem
+
+    init(book: LibBookItem, lib: EarthOneLibraryStore) {
+        self.lib = lib
+        self.original = book
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("编辑书籍信息")
+                .font(.system(size: 18, weight: .bold, design: .serif))
+            Form {
+                TextField("书名", text: $lib.editTitle)
+                TextField("作者", text: $lib.editAuthor)
+                Picker("分类", selection: $lib.editCategory) {
+                    ForEach(EarthOneLibraryStore.categories.filter { $0.0 != "all" }, id: \.0) { id, label in
+                        Text(label).tag(id)
+                    }
+                }
+                TextField("出版年份", text: $lib.editYear)
+                TextField("语言", text: $lib.editLanguage)
+                TextField("简介", text: $lib.editSummary, axis: .vertical).lineLimit(3...6)
+            }
+            HStack {
+                Spacer()
+                Button("取消") { lib.editingBook = nil }
+                Button("保存") {
+                    var updated = original
+                    updated.title = lib.editTitle
+                    updated.author = lib.editAuthor
+                    updated.category = lib.editCategory
+                    updated.year = lib.editYear
+                    updated.language = lib.editLanguage
+                    updated.summary = lib.editSummary
+                    Task { await lib.updateBookMetadata(updated) }
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(22)
+        .frame(width: 460)
     }
 }
 
@@ -1491,9 +2607,9 @@ struct CompleteBookReaderOverlay: View {
     var body: some View {
         let bg: Color = {
             switch lib.readerSurface {
-            case 1: return Color(red: 0.955, green: 0.922, blue: 0.855) // 暖羊皮
-            case 2: return Color(red: 0.090, green: 0.090, blue: 0.088) // 夜间
-            default: return Color(red: 0.988, green: 0.982, blue: 0.965) // 宣纸
+            case 1: return Color(red: 0.955, green: 0.922, blue: 0.855)
+            case 2: return Color(red: 0.090, green: 0.090, blue: 0.088)
+            default: return Color(red: 0.988, green: 0.982, blue: 0.965)
             }
         }()
         let ink = lib.readerSurface == 2 ? Color.white.opacity(0.92) : Color(red: 0.16, green: 0.13, blue: 0.10)
@@ -1503,7 +2619,6 @@ struct CompleteBookReaderOverlay: View {
             bg.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // Header
                 HStack(spacing: 12) {
                     Button { lib.closeReader() } label: {
                         Image(systemName: "chevron.left").font(.system(size: 14, weight: .medium)).foregroundStyle(ink)
@@ -1524,6 +2639,9 @@ struct CompleteBookReaderOverlay: View {
                     Spacer()
 
                     if book.format == "PDF" {
+                        Text("\(lib.pdfCurrentPage) / \(lib.pdfTotalPages)")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(muted)
                         Button(lib.pdfTwoUp ? "单页" : "双页") { lib.pdfTwoUp.toggle() }.controlSize(.small)
                     } else {
                         Button("A-") { lib.readerFontSize = max(13, lib.readerFontSize - 1) }.controlSize(.small)
@@ -1539,7 +2657,6 @@ struct CompleteBookReaderOverlay: View {
 
                 Rectangle().fill(ink.opacity(0.08)).frame(height: 1)
 
-                // Body: Either Native PDFKit or Two-Page Open Spread
                 if book.format == "PDF" {
                     if let doc = lib.pdfDocument {
                         NativePDFKitView(document: doc, twoUp: lib.pdfTwoUp, currentPage: $lib.pdfCurrentPage)
@@ -1547,7 +2664,7 @@ struct CompleteBookReaderOverlay: View {
                         VStack(spacing: 10) {
                             Spacer()
                             Image(systemName: "doc.richtext").font(.system(size: 36)).foregroundStyle(muted)
-                            Text("正在加载 PDF 文档（或点击书库左侧「导入本地 PDF」直接阅读）")
+                            Text("正在加载 PDF 文档…")
                                 .font(.system(size: 13)).foregroundStyle(muted)
                             Spacer()
                         }
@@ -1555,128 +2672,146 @@ struct CompleteBookReaderOverlay: View {
                 } else {
                     HStack(spacing: 0) {
                         if lib.showTOC {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("目录").font(.system(size: 13, weight: .bold, design: .serif)).foregroundStyle(ink)
-                                ForEach(Array(book.chapters.enumerated()), id: \.element.id) { idx, ch in
-                                    Button(ch.title) {
-                                        lib.activeChapterIndex = idx
-                                        lib.activePageIndex = 0
-                                        lib.showTOC = false
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("目录").font(.system(size: 13, weight: .bold, design: .serif)).foregroundStyle(ink).padding(.bottom, 4)
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        ForEach(Array(book.chapters.enumerated()), id: \.element.id) { idx, ch in
+                                            Button {
+                                                lib.activeChapterIndex = idx
+                                                lib.activePageIndex = 0
+                                            } label: {
+                                                Text(ch.title)
+                                                    .font(.system(size: 12, weight: lib.activeChapterIndex == idx ? .semibold : .regular))
+                                                    .foregroundStyle(lib.activeChapterIndex == idx ? ink : muted)
+                                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                                    .padding(.vertical, 4)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
                                     }
-                                    .font(.system(size: 12.5, weight: idx == lib.activeChapterIndex ? .semibold : .regular))
-                                    .foregroundStyle(idx == lib.activeChapterIndex ? ink : muted)
-                                    .buttonStyle(.plain)
                                 }
-                                Spacer()
                             }
-                            .padding(20)
-                            .frame(width: 210)
+                            .padding(18)
+                            .frame(width: 220)
                             .background(ink.opacity(0.03))
                             Rectangle().fill(ink.opacity(0.08)).frame(width: 1)
                         }
 
-                        let chapText = lib.currentChapterText(for: book)
-                        let allPages = lib.pages(for: chapText)
-                        let safeLeftIdx = min(max(0, lib.activePageIndex), allPages.count - 1)
-                        let leftPageText = allPages[safeLeftIdx]
-                        let rightPageText = (safeLeftIdx + 1 < allPages.count) ? allPages[safeLeftIdx + 1] : ""
+                        let allPages = lib.pages(for: lib.currentChapterText(for: book))
+                        let leftIdx = min(max(0, lib.activePageIndex), max(0, allPages.count - 1))
+                        let rightIdx = leftIdx + 1
+                        let leftText = allPages[leftIdx]
+                        let rightText = rightIdx < allPages.count ? allPages[rightIdx] : ""
 
                         VStack(spacing: 0) {
-                            HStack(alignment: .top, spacing: 0) {
-                                ScrollView {
-                                    Text(leftPageText)
+                            Spacer()
+                            HStack(alignment: .top, spacing: 44) {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    if !book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count && leftIdx == 0 {
+                                        Text(book.chapters[lib.activeChapterIndex].title)
+                                            .font(.system(size: 19, weight: .bold, design: .serif))
+                                            .foregroundStyle(ink)
+                                    }
+                                    Text(leftText)
                                         .font(.system(size: lib.readerFontSize, design: .serif))
-                                        .lineSpacing(10)
+                                        .lineSpacing(8)
                                         .foregroundStyle(ink)
                                         .textSelection(.enabled)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(44)
                                 }
-                                Rectangle().fill(ink.opacity(0.08)).frame(width: 1)
-                                ScrollView {
-                                    VStack(alignment: .leading, spacing: 18) {
-                                        if !rightPageText.isEmpty {
-                                            Text(rightPageText)
-                                                .font(.system(size: lib.readerFontSize, design: .serif))
-                                                .lineSpacing(10)
-                                                .foregroundStyle(ink)
-                                                .textSelection(.enabled)
-                                                .frame(maxWidth: .infinity, alignment: .leading)
-                                        }
-                                        if lib.readerAiBusy {
-                                            HStack { ProgressView().controlSize(.small); Text("AI 正在解读当前页...").font(.system(size: 12)).foregroundStyle(muted) }
-                                        } else if !lib.readerAiAnswer.isEmpty {
-                                            VStack(alignment: .leading, spacing: 6) {
-                                                Text("AI 解答").font(.system(size: 12, weight: .bold)).foregroundStyle(ink)
-                                                Text(lib.readerAiAnswer).font(.system(size: 13)).lineSpacing(5).foregroundStyle(ink.opacity(0.9))
-                                            }
-                                            .padding(14)
-                                            .background(ink.opacity(0.05))
-                                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .frame(maxWidth: 420, alignment: .leading)
+
+                                Rectangle().fill(ink.opacity(0.09)).frame(width: 1, height: 430)
+
+                                VStack(alignment: .leading, spacing: 12) {
+                                    if !rightText.isEmpty {
+                                        Text(rightText)
+                                            .font(.system(size: lib.readerFontSize, design: .serif))
+                                            .lineSpacing(8)
+                                            .foregroundStyle(ink)
+                                            .textSelection(.enabled)
+                                    }
+                                }
+                                .frame(maxWidth: 420, alignment: .leading)
+                            }
+                            .padding(.horizontal, 48)
+                            Spacer()
+
+                            if !lib.readerAiAnswer.isEmpty || lib.readerAiBusy {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Image(systemName: "sparkles").foregroundStyle(ink)
+                                        Text("AI 解答").font(.system(size: 11.5, weight: .bold)).foregroundStyle(ink)
+                                        Spacer()
+                                        Button("收起") { lib.readerAiAnswer = ""; lib.readerAiCitation = nil }.font(.system(size: 11)).buttonStyle(.plain)
+                                    }
+                                    if lib.readerAiBusy {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        Text(lib.readerAiAnswer).font(.system(size: 12.5)).foregroundStyle(ink)
+                                        if let cit = lib.readerAiCitation {
+                                            Text("来源：《\(cit.title)》· \(cit.author) · \(cit.location)")
+                                                .font(.system(size: 10.5)).foregroundStyle(muted)
                                         }
                                     }
-                                    .padding(44)
                                 }
+                                .padding(14)
+                                .frame(maxWidth: 680, alignment: .leading)
+                                .background(bg.opacity(0.95))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(ink.opacity(0.14), lineWidth: 1))
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .padding(.bottom, 10)
                             }
 
-                            // Floating dark selection toolbar (matches video 00:29!)
-                            HStack(spacing: 16) {
-                                Button {
-                                    Task { await lib.askAIForExcerpt(leftPageText) }
-                                } label: {
-                                    Label(lib.readerAiBusy ? "思考中..." : "AI 解答", systemImage: "sparkles")
+                            // Floating Dark Pill Toolbar
+                            HStack(spacing: 14) {
+                                floatingTool("sparkles", "AI 解答") {
+                                    Task { await lib.askAIForExcerpt(leftText) }
                                 }
-                                .buttonStyle(.plain)
-
-                                Button {
-                                    lib.highlightDraft = String(leftPageText.prefix(120))
+                                floatingTool("highlighter", "划线") {
+                                    lib.highlightDraft = String(leftText.prefix(120))
+                                    lib.noteDraft = ""
                                     lib.showNoteSheet = true
-                                } label: {
-                                    Label("划线 / 笔记", systemImage: "highlighter")
                                 }
-                                .buttonStyle(.plain)
-
-                                Button {
-                                    lib.toggleReadAloud(text: leftPageText + " " + rightPageText)
-                                } label: {
-                                    Label(lib.isSpeaking ? "停止" : "朗读", systemImage: "speaker.wave.2")
+                                floatingTool("note.text", "笔记") {
+                                    lib.highlightDraft = String(leftText.prefix(120))
+                                    lib.noteDraft = ""
+                                    lib.showNoteSheet = true
                                 }
-                                .buttonStyle(.plain)
-
-                                Button {
+                                floatingTool(lib.isSpeaking ? "stop.fill" : "speaker.wave.2", lib.isSpeaking ? "停止" : "朗读") {
+                                    lib.toggleReadAloud(text: leftText)
+                                }
+                                floatingTool("doc.on.doc", "复制") {
                                     NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(leftPageText, forType: .string)
-                                } label: {
-                                    Label("复制", systemImage: "doc.on.doc")
+                                    NSPasteboard.general.setString(leftText, forType: .string)
                                 }
-                                .buttonStyle(.plain)
                             }
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 10)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 9)
                             .background(Color(red: 0.11, green: 0.11, blue: 0.10))
                             .clipShape(Capsule())
-                            .shadow(color: Color.black.opacity(0.18), radius: 14, y: 5)
-                            .padding(.bottom, 10)
+                            .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
+                            .padding(.bottom, 16)
 
-                            // Page turn footer
-                            HStack(spacing: 18) {
-                                Button("‹ 上一页") {
-                                    lib.activePageIndex = max(0, lib.activePageIndex - 2)
+                            // Bottom Page Navigation
+                            HStack {
+                                Button("← 上一跨页") {
+                                    lib.activePageIndex = max(0, leftIdx - 2)
                                     lib.updateProgress(bookId: book.id, page: lib.activePageIndex, total: allPages.count)
                                 }
-                                .disabled(safeLeftIdx == 0)
                                 .buttonStyle(.plain)
+                                .foregroundStyle(muted)
+                                .disabled(leftIdx == 0)
 
-                                Text("第 \(safeLeftIdx + 1)–\(min(safeLeftIdx + 2, allPages.count)) / \(allPages.count) 页 · 已读 \(lib.sessionReadSeconds / 60):\(String(format: "%02d", lib.sessionReadSeconds % 60))")
+                                Spacer()
+                                Text("第 \(leftIdx + 1)\(rightText.isEmpty ? "" : "–\(rightIdx + 1)") 页 · 共 \(allPages.count) 页")
                                     .font(.system(size: 11))
-                                    .monospacedDigit()
                                     .foregroundStyle(muted)
+                                Spacer()
 
-                                Button("下一页 ›") {
-                                    if safeLeftIdx + 2 < allPages.count {
-                                        lib.activePageIndex = safeLeftIdx + 2
+                                Button("下一跨页 →") {
+                                    if leftIdx + 2 < allPages.count {
+                                        lib.activePageIndex = leftIdx + 2
                                     } else if lib.activeChapterIndex + 1 < book.chapters.count {
                                         lib.activeChapterIndex += 1
                                         lib.activePageIndex = 0
@@ -1684,9 +2819,10 @@ struct CompleteBookReaderOverlay: View {
                                     lib.updateProgress(bookId: book.id, page: lib.activePageIndex, total: allPages.count)
                                 }
                                 .buttonStyle(.plain)
+                                .foregroundStyle(muted)
                             }
-                            .foregroundStyle(ink)
-                            .padding(.bottom, 12)
+                            .padding(.horizontal, 36)
+                            .padding(.bottom, 18)
                         }
                     }
                 }
@@ -1694,23 +2830,39 @@ struct CompleteBookReaderOverlay: View {
         }
         .sheet(isPresented: $lib.showNoteSheet) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("保存划线与笔记").font(.system(size: 16, weight: .bold, design: .serif))
-                Text("摘录").font(.system(size: 11.5)).foregroundStyle(.secondary)
-                TextEditor(text: $lib.highlightDraft).frame(height: 80).border(Color.black.opacity(0.1))
-                Text("我的笔记").font(.system(size: 11.5)).foregroundStyle(.secondary)
-                TextEditor(text: $lib.noteDraft).frame(height: 80).border(Color.black.opacity(0.1))
+                Text("添加划线与笔记").font(.system(size: 16, weight: .bold, design: .serif))
+                Text(lib.highlightDraft)
+                    .font(.system(size: 12.5, design: .serif))
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(red: 0.96, green: 0.91, blue: 0.74).opacity(0.45))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                TextEditor(text: $lib.noteDraft)
+                    .frame(height: 90)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.3)))
                 HStack {
                     Spacer()
                     Button("取消") { lib.showNoteSheet = false }
-                    Button("保存") {
+                    Button("保存笔记") {
                         lib.addHighlight(selectedText: lib.highlightDraft, note: lib.noteDraft)
                         lib.showNoteSheet = false
                     }
-                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
                 }
             }
             .padding(20)
-            .frame(width: 460, height: 320)
+            .frame(width: 440)
         }
+    }
+
+    private func floatingTool(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11))
+                Text(label).font(.system(size: 11.5, weight: .medium))
+            }
+            .foregroundStyle(.white.opacity(0.92))
+        }
+        .buttonStyle(.plain)
     }
 }
