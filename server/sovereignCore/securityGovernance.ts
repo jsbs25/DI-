@@ -393,6 +393,45 @@ export class SecurityGovernanceEngine {
     };
   }
 
+  public listApprovals(
+    principal: SovereignPrincipal,
+    opts?: { status?: ApprovalRecord['status']; limit?: number },
+  ): ApprovalRecord[] {
+    const safeLimit = Math.max(1, Math.min(100, opts?.limit ?? 40));
+    let rows: Array<Record<string, any>>;
+    if (principal.isBoss) {
+      rows = opts?.status
+        ? (this.db
+            .prepare('SELECT * FROM sov_approvals WHERE status = ? ORDER BY created_at DESC LIMIT ?')
+            .all(opts.status, safeLimit) as Array<Record<string, any>>)
+        : (this.db
+            .prepare('SELECT * FROM sov_approvals ORDER BY created_at DESC LIMIT ?')
+            .all(safeLimit) as Array<Record<string, any>>);
+    } else {
+      rows = opts?.status
+        ? (this.db
+            .prepare('SELECT * FROM sov_approvals WHERE owner_id = ? AND status = ? ORDER BY created_at DESC LIMIT ?')
+            .all(principal.userId, opts.status, safeLimit) as Array<Record<string, any>>)
+        : (this.db
+            .prepare('SELECT * FROM sov_approvals WHERE owner_id = ? ORDER BY created_at DESC LIMIT ?')
+            .all(principal.userId, safeLimit) as Array<Record<string, any>>);
+    }
+    return rows.map((row) => ({
+      approvalId: String(row.approval_id),
+      taskId: row.task_id ? String(row.task_id) : null,
+      ownerId: String(row.owner_id),
+      action: String(row.action),
+      target: String(row.target),
+      highRiskCategory: String(row.high_risk_category),
+      status: String(row.status) as ApprovalRecord['status'],
+      requestedBy: String(row.requested_by),
+      decidedBy: row.decided_by ? String(row.decided_by) : null,
+      reason: String(row.reason || ''),
+      createdAt: Number(row.created_at || 0),
+      decidedAt: row.decided_at ? Number(row.decided_at) : null,
+    }));
+  }
+
   public saveRollbackSnapshot(input: {
     entityType: string;
     entityId: string;
@@ -423,6 +462,31 @@ export class SecurityGovernanceEngine {
       version: Number(row.version),
       state: JSON.parse(String(row.state_json || '{}')),
     };
+  }
+
+  public listRollbackSnapshots(limit = 30): Array<{
+    snapshotId: string;
+    entityType: string;
+    entityId: string;
+    version: number;
+    createdBy: string;
+    createdAt: number;
+  }> {
+    const safeLimit = Math.max(1, Math.min(80, limit));
+    const rows = this.db
+      .prepare(
+        `SELECT snapshot_id, entity_type, entity_id, version, created_by, created_at
+         FROM sov_rollback_snapshots ORDER BY created_at DESC LIMIT ?`,
+      )
+      .all(safeLimit) as Array<Record<string, any>>;
+    return rows.map((row) => ({
+      snapshotId: String(row.snapshot_id),
+      entityType: String(row.entity_type),
+      entityId: String(row.entity_id),
+      version: Number(row.version || 1),
+      createdBy: String(row.created_by || 'system'),
+      createdAt: Number(row.created_at || 0),
+    }));
   }
 
   public recordAudit(input: {

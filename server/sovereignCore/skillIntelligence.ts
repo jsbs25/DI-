@@ -153,6 +153,27 @@ export class SkillIntelligenceEngine {
     );
   }
 
+  public listAllSkills(opts?: { status?: SkillStatus; query?: string; limit?: number }): SovereignSkillRecord[] {
+    const safeLimit = Math.max(1, Math.min(100, opts?.limit ?? 60));
+    const rows = opts?.status
+      ? (this.db
+          .prepare('SELECT * FROM sov_skills WHERE status = ? ORDER BY updated_at DESC LIMIT ?')
+          .all(opts.status, safeLimit) as Array<Record<string, any>>)
+      : (this.db
+          .prepare('SELECT * FROM sov_skills ORDER BY updated_at DESC LIMIT ?')
+          .all(safeLimit) as Array<Record<string, any>>);
+    const all = rows.map(hydrateSkill);
+    const q = String(opts?.query || '').trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(
+      (s) =>
+        s.slug.toLowerCase().includes(q) ||
+        s.name.toLowerCase().includes(q) ||
+        s.description.toLowerCase().includes(q) ||
+        s.source.toLowerCase().includes(q),
+    );
+  }
+
   public proposeCandidateSkill(input: {
     slug: string;
     name: string;

@@ -1,13 +1,17 @@
 /**
- * ONE AI · Unified Master Control Plane (P0–P2)
+ * ONE AI · Unified Master Control Plane (P0–P6 Full Lifecycle)
  *
  * Unifies all existing execution & cognitive subsystems under one authoritative control plane:
  *  - Master Brain & Sovereign Kernel (`server/sovereignCore/`)
  *  - Dynamic Agent Factory & Hierarchical Swarm (`server/controlPlane/agentFactory.ts`)
  *  - 8-Layer Long-Term Memory + Dynamic Knowledge Graph (`server/controlPlane/knowledgeGraphEngine.ts`)
  *  - Durable Background Runtime & Autonomous Scheduler (`server/agentRuntime/`)
- *  - Digital Twin & Pre-Execution World Model Simulator
+ *  - Digital Twin & Pre-Execution World Model Simulator + Closed-Loop Calibration
  *  - Live 12-Metric Evaluation Factory & Human-Gated Evolution Lab
+ *  - P3: Governed Skill Intelligence Foundry (4-Gate Sandbox Validation, Publish & Rollback)
+ *  - P4: Adaptive Model Intelligence Router & Cost/Health Observatory
+ *  - P5: Autonomous Research Engine & Cross-Device Computer Control Broker
+ *  - P6: Human Approval Center, Policy Simulator, Rollback Snapshots & KG Conflict Resolution
  *  - Unified Communication Bus (SQLite persisted + SSE live stream)
  *  - Global Emergency Stop & Immutable Governance Audit
  */
@@ -20,10 +24,27 @@ import {
   ALL_MEMORY_PLANES,
   type CognitiveMemoryPlane,
   type EpistemicKind,
+  type HighRiskActionCategory,
   type SovereignPrincipal,
 } from '../sovereignCore/types.ts';
-import type { WorldActionType, WorldSimulationResult } from '../sovereignCore/worldModel.ts';
+import type { WorldActionType, WorldReconciliationResult, WorldSimulationResult } from '../sovereignCore/worldModel.ts';
 import type { BenchmarkCaseSpec, BenchmarkRunReport } from '../sovereignCore/evaluationAndEvolution.ts';
+import type {
+  SkillStatus,
+  SkillTestCase,
+  SkillValidationReport,
+  SovereignSkillRecord,
+} from '../sovereignCore/skillIntelligence.ts';
+import type {
+  ModelRoutingDecision,
+  ModelRoutingRequest,
+  SovereignModelProfile,
+} from '../sovereignCore/modelRouter.ts';
+import type { AutonomousResearchReport, ResearchExperimentSpec } from '../sovereignCore/researchEngine.ts';
+import type { ComputerActionOutcome, ComputerActionRequest } from '../sovereignCore/computerIntelligence.ts';
+import type { PermissionTier } from '../agentSecurity/permissions.ts';
+import type { ToolSideEffect } from '../ai/toolRegistry.ts';
+import { listMcpTools } from '../mcp/index.ts';
 import {
   cancel as cancelRuntimeTask,
   createSchedule,
@@ -200,6 +221,12 @@ export class MasterControlPlane {
     const pendingProposals = proposals.filter((p) => p.status === 'pending_approval').length;
     const worldCalibration = this.kernel.worldModel.getCalibrationSummary();
     const auditLogs = this.kernel.governance.listAuditLogs(20);
+    const allSkills = this.kernel.skills.listAllSkills({ limit: 80 });
+    const allModels = this.kernel.modelRouter.listModels();
+    const researchRuns = this.kernel.research.listResearchRuns(principal.userId, 25);
+    const pendingApprovals = this.kernel.governance.listApprovals(principal, { status: 'pending', limit: 40 });
+    const totalApprovals = this.kernel.governance.listApprovals(principal, { limit: 60 });
+    const rollbackSnapshots = this.kernel.governance.listRollbackSnapshots(20);
 
     const activeCustomAgents = customAgents.filter((a) => a.status === 'active').length;
     const quarantinedAgents = customAgents.filter((a) => a.status === 'quarantined').length;
@@ -254,6 +281,27 @@ export class MasterControlPlane {
         totalProposals: proposals.length,
       },
       worldModel: worldCalibration,
+      skills: {
+        total: allSkills.length,
+        published: allSkills.filter((s) => s.status === 'published').length,
+        pendingApproval: allSkills.filter((s) => s.status === 'pending_approval').length,
+        candidates: allSkills.filter((s) => s.status === 'candidate').length,
+      },
+      models: {
+        total: allModels.length,
+        healthy: allModels.filter((m) => m.availability === 'healthy').length,
+        cooldown: allModels.filter((m) => m.availability === 'cooldown').length,
+        freeCount: allModels.filter((m) => m.costPer1mTokensUsd <= 0).length,
+      },
+      research: {
+        totalRuns: researchRuns.length,
+        completedRuns: researchRuns.filter((r) => r.status === 'completed').length,
+      },
+      governance: {
+        pendingApprovals: pendingApprovals.length,
+        totalApprovals: totalApprovals.length,
+        rollbackSnapshots: rollbackSnapshots.length,
+      },
       recentAuditCount: auditLogs.length,
       recentEvents: this.commBus.listEvents(principal.userId, 24),
     };
@@ -1133,6 +1181,474 @@ export class MasterControlPlane {
       },
       this.emitFor(principal.userId),
     );
+  }
+
+  // ==================== P3: SKILL INTELLIGENCE FOUNDRY ====================
+
+  public listSkills(opts?: { status?: SkillStatus; query?: string; limit?: number }): SovereignSkillRecord[] {
+    return this.kernel.skills.listAllSkills(opts);
+  }
+
+  public proposeSkillAndNotify(
+    principal: SovereignPrincipal,
+    input: {
+      slug: string;
+      name: string;
+      description: string;
+      codeBody: string;
+      tests: SkillTestCase[];
+      requiredTier?: PermissionTier;
+      riskLevel?: 'low' | 'medium' | 'high';
+    },
+  ): SovereignSkillRecord {
+    const skill = this.kernel.skills.proposeCandidateSkill({
+      slug: input.slug,
+      name: input.name,
+      description: input.description,
+      source: `control_plane:${principal.userId}`,
+      permissions: {
+        requiredTier: input.requiredTier || 'read',
+        allowNetwork: false,
+        allowFilesystem: false,
+      },
+      inputSchema: { type: 'object' },
+      outputSchema: { type: 'object' },
+      codeBody: input.codeBody,
+      tests: input.tests,
+      riskLevel: input.riskLevel || 'low',
+    });
+    this.commBus.emit(principal.userId, {
+      channel: 'skill_foundry',
+      fromAgent: 'SkillFoundry',
+      toAgent: 'SandboxValidator',
+      eventType: 'SkillProposed',
+      summary: `已创建候选技能「${skill.name}」(${skill.slug}@v${skill.version})，等待 4 关沙箱验证`,
+      payload: { skillId: skill.skillId, slug: skill.slug, version: skill.version },
+    });
+    return skill;
+  }
+
+  public validateSkillAndNotify(
+    principal: SovereignPrincipal,
+    skillId: string,
+  ): { skill: SovereignSkillRecord; report: SkillValidationReport } {
+    const outcome = this.kernel.skills.validateCandidateSkill(skillId);
+    this.commBus.emit(principal.userId, {
+      channel: 'skill_foundry',
+      fromAgent: 'SandboxValidator',
+      toAgent: 'HumanReviewer',
+      eventType: outcome.report.passed ? 'SkillValidated' : 'SkillValidationRejected',
+      summary: `技能「${outcome.skill.name}」4 关沙箱验证${outcome.report.passed ? '全部通过，已进入人工审批' : '未通过'}（单测 ${outcome.report.passedTests}/${outcome.report.totalTests}，均值 ${outcome.report.avgLatencyMs}ms）`,
+      payload: { skillId, passed: outcome.report.passed, avgLatencyMs: outcome.report.avgLatencyMs },
+    });
+    return outcome;
+  }
+
+  public approveSkillAndNotify(principal: SovereignPrincipal, skillId: string): SovereignSkillRecord {
+    const skill = this.kernel.skills.approveAndPublishSkill(skillId, principal);
+    this.commBus.emit(principal.userId, {
+      channel: 'skill_foundry',
+      fromAgent: 'HumanReviewer',
+      toAgent: 'SkillFoundry',
+      eventType: 'SkillPublished',
+      summary: `已人工批准并上线技能「${skill.name}」(${skill.slug}@v${skill.version})，已保存回滚快照`,
+      payload: { skillId: skill.skillId, slug: skill.slug, version: skill.version },
+    });
+    return skill;
+  }
+
+  public rollbackSkillAndNotify(principal: SovereignPrincipal, skillId: string, reason?: string): SovereignSkillRecord {
+    const skill = this.kernel.skills.rollbackSkill(skillId, principal, reason || '总控中心手动回滚技能版本');
+    this.commBus.emit(principal.userId, {
+      channel: 'skill_foundry',
+      fromAgent: 'HumanReviewer',
+      toAgent: 'SkillFoundry',
+      eventType: 'SkillRolledBack',
+      summary: `已回滚下线技能「${skill.name}」(${skill.slug}@v${skill.version})`,
+      payload: { skillId: skill.skillId },
+    });
+    return skill;
+  }
+
+  public executeSkillAndNotify(
+    principal: SovereignPrincipal,
+    skillId: string,
+    input: Record<string, unknown>,
+  ): { ok: boolean; output?: unknown; latencyMs: number; error?: string } {
+    if (this.kernel.governance.isHalted()) {
+      throw new Error('全局急停已开启，已禁止执行线上技能。');
+    }
+    const res = this.kernel.skills.executePublishedSkill(skillId, input);
+    this.commBus.emit(principal.userId, {
+      channel: 'skill_foundry',
+      fromAgent: 'SkillRuntime',
+      toAgent: 'MasterBrain',
+      eventType: res.ok ? 'SkillExecuted' : 'SkillExecutionFailed',
+      summary: `零特权沙箱执行技能 ${skillId}：${res.ok ? `成功 (${res.latencyMs}ms)` : `失败：${res.error || '未知错误'}`}`,
+      payload: { skillId, ok: res.ok, latencyMs: res.latencyMs },
+    });
+    return res;
+  }
+
+  // ==================== P4: ADAPTIVE MODEL ROUTER ====================
+
+  public listModelsSnapshot(): {
+    models: SovereignModelProfile[];
+    stats: { total: number; healthy: number; cooldown: number; offline: number; freeCount: number; localCount: number };
+  } {
+    const models = this.kernel.modelRouter.listModels();
+    return {
+      models,
+      stats: {
+        total: models.length,
+        healthy: models.filter((m) => m.availability === 'healthy').length,
+        cooldown: models.filter((m) => m.availability === 'cooldown').length,
+        offline: models.filter((m) => m.availability === 'offline').length,
+        freeCount: models.filter((m) => m.costPer1mTokensUsd <= 0).length,
+        localCount: models.filter((m) => m.localCapable).length,
+      },
+    };
+  }
+
+  public syncModelsAndNotify(principal: SovereignPrincipal): SovereignModelProfile[] {
+    this.kernel.modelRouter.syncFromOneAiDb();
+    const models = this.kernel.modelRouter.listModels();
+    this.commBus.emit(principal.userId, {
+      channel: 'model_router',
+      fromAgent: 'ModelRouter',
+      toAgent: 'MasterBrain',
+      eventType: 'ModelRegistrySynced',
+      summary: `已同步多模型注册表，当前共 ${models.length} 个可用模型档案`,
+      payload: { total: models.length },
+    });
+    return models;
+  }
+
+  public registerModelAndNotify(
+    principal: SovereignPrincipal,
+    profile: SovereignModelProfile,
+  ): SovereignModelProfile {
+    this.kernel.modelRouter.registerModel(profile);
+    this.commBus.emit(principal.userId, {
+      channel: 'model_router',
+      fromAgent: 'ModelRouter',
+      toAgent: 'MasterBrain',
+      eventType: 'ModelRegistered',
+      summary: `已注册模型档案「${profile.modelId}」(${profile.provider} · ${profile.tier} · $${profile.costPer1mTokensUsd}/1M)`,
+      payload: { modelId: profile.modelId, provider: profile.provider, tier: profile.tier },
+    });
+    return profile;
+  }
+
+  public routeModelAndNotify(
+    principal: SovereignPrincipal,
+    req: ModelRoutingRequest,
+  ): ModelRoutingDecision {
+    const decision = this.kernel.modelRouter.route(req);
+    this.commBus.emit(principal.userId, {
+      channel: 'model_router',
+      fromAgent: 'ModelRouter',
+      toAgent: 'MasterBrain',
+      eventType: 'ModelRouted',
+      summary: `复杂度 ${req.complexity} 路由决策：主模型 ${decision.primary.modelId}，独立验证者 ${decision.independentVerifier?.modelId || '无'}`,
+      payload: {
+        primary: decision.primary.modelId,
+        verifier: decision.independentVerifier?.modelId || null,
+        complexity: req.complexity,
+      },
+    });
+    return decision;
+  }
+
+  public updateModelHealthAndNotify(
+    principal: SovereignPrincipal,
+    modelId: string,
+    action: 'cooldown' | 'recover',
+    cooldownMs = 60_000,
+    latencyMs?: number,
+  ): SovereignModelProfile | null {
+    if (action === 'cooldown') {
+      this.kernel.modelRouter.markFailure(modelId, cooldownMs);
+    } else {
+      this.kernel.modelRouter.markSuccess(modelId, latencyMs);
+    }
+    const updated = this.kernel.modelRouter.listModels().find((m) => m.modelId === modelId) || null;
+    this.commBus.emit(principal.userId, {
+      channel: 'model_router',
+      fromAgent: 'ModelHealthMonitor',
+      toAgent: 'ModelRouter',
+      eventType: action === 'cooldown' ? 'ModelCircuitOpened' : 'ModelRecovered',
+      summary:
+        action === 'cooldown'
+          ? `模型 ${modelId} 已触发熔断冷却 (${Math.round(cooldownMs / 1000)}s)，流量将自动切换降级链`
+          : `模型 ${modelId} 已手动恢复健康并重新加入路由池`,
+      payload: { modelId, action },
+    });
+    return updated;
+  }
+
+  // ==================== P5: AUTONOMOUS RESEARCH & COMPUTER CONTROL ====================
+
+  public listResearchRuns(principal: SovereignPrincipal, limit = 20): AutonomousResearchReport[] {
+    return this.kernel.research.listResearchRuns(principal.userId, limit);
+  }
+
+  public async runResearchCycleAndNotify(
+    principal: SovereignPrincipal,
+    input: {
+      question: string;
+      enableLiveWeb?: boolean;
+      experiments?: ResearchExperimentSpec[];
+      autoIngest?: boolean;
+    },
+  ): Promise<{ report: AutonomousResearchReport; ingested: boolean }> {
+    if (this.kernel.governance.isHalted()) {
+      throw new Error('全局急停已开启，请先恢复系统后再运行自主研究。');
+    }
+    const report = await this.kernel.research.runResearchCycle({
+      ownerId: principal.userId,
+      question: input.question,
+      enableLiveWeb: input.enableLiveWeb ?? true,
+      experiments: input.experiments,
+    });
+    let ingested = false;
+    if (input.autoIngest) {
+      this.ingestResearchToMemoryAndKg(principal, report.researchId);
+      ingested = true;
+    }
+    this.commBus.emit(principal.userId, {
+      channel: 'research',
+      fromAgent: 'AutonomousResearchEngine',
+      toAgent: 'KnowledgeGraph',
+      eventType: 'ResearchCycleCompleted',
+      summary: `完成自主研究「${report.question.slice(0, 42)}」：采集 ${report.sources.length} 条来源、执行 ${report.experiments.length} 项沙箱实验`,
+      payload: { researchId: report.researchId, sources: report.sources.length, experiments: report.experiments.length },
+    });
+    return { report, ingested };
+  }
+
+  public ingestResearchToMemoryAndKg(
+    principal: SovereignPrincipal,
+    researchId: string,
+  ): { memoryId: string; extractedEntities: number; extractedRelations: number } {
+    const run = this.kernel.research.getResearchRun(principal.userId, researchId);
+    if (!run) throw new Error('未找到对应的研究报告记录。');
+
+    const summaryText = [
+      `研究主题：${run.question}`,
+      run.sources.length > 0 ? `核实来源(${run.sources.length})：${run.sources.slice(0, 3).map((s) => s.title).join('；')}` : '无外部联网来源',
+      run.experiments.length > 0
+        ? `沙箱实验：${run.experiments.map((e) => `${e.name}=${e.passed ? '通过' : '未通过'}`).join('；')}`
+        : '',
+      run.verifiableProposals.length > 0 ? `改进提案：${run.verifiableProposals[0]}` : '',
+    ]
+      .filter(Boolean)
+      .join(' | ');
+
+    const mem = this.kernel.memory.store({
+      principal,
+      plane: 'semantic',
+      epistemicKind: run.sources.length > 0 || run.experiments.some((e) => e.passed) ? 'fact' : 'inference',
+      content: summaryText,
+      provenance: `research:${run.researchId}`,
+      importance: 8,
+    });
+
+    const kgRes = this.knowledgeGraph.extractAndStoreFromText(principal.userId, {
+      topic: run.question.slice(0, 60),
+      text: `${run.question} ${run.sources.map((s) => `「${s.title}」`).join(' ')} ${run.verifiableProposals.join(' ')}`,
+      provenance: `research:${run.researchId}`,
+    });
+
+    this.commBus.emit(principal.userId, {
+      channel: 'research',
+      fromAgent: 'AutonomousResearchEngine',
+      toAgent: 'MemoryFactory',
+      eventType: 'ResearchIngested',
+      summary: `已将研究「${run.question.slice(0, 36)}」沉淀至语义知识记忆并新增 ${kgRes.entitiesAdded} 个图谱实体`,
+      payload: { researchId: run.researchId, memoryId: mem.memory.id },
+    });
+
+    return {
+      memoryId: mem.memory.id,
+      extractedEntities: kgRes.entitiesAdded,
+      extractedRelations: kgRes.relationsAdded,
+    };
+  }
+
+  public getComputerControlSnapshot(principal: SovereignPrincipal) {
+    const node = desktopBridgeHub.getNodeStatus(principal.userId);
+    const pinned = pinnedSessionStore.listPinnedSessions(principal.userId);
+    const mcpTools = listMcpTools({ onlyAvailable: false, includeBossOnly: principal.isBoss });
+    return {
+      desktopNode: {
+        online: Boolean(node?.online),
+        deviceName: node?.deviceName || null,
+        frontmostApp: node?.frontmostApp || null,
+        lastSeenAt: (node as any)?.lastSeenAt || null,
+      },
+      pinnedSessions: pinned.slice(0, 12),
+      mcpToolCount: mcpTools.length,
+      mcpToolSamples: mcpTools.slice(0, 16).map((t) => ({
+        name: t.name,
+        description: String((t as any).description || '').slice(0, 120),
+      })),
+      supportedActions: [
+        { action: 'calculate_precision', label: '精密数学计算', risk: 'low', placeholder: '(128 * 3.14159) / 4' },
+        { action: 'world_clock', label: '世界时钟查询', risk: 'low', placeholder: 'Asia/Shanghai' },
+        { action: 'repo_analyze', label: '工作区目录巡检', risk: 'low', placeholder: 'server/controlPlane' },
+        { action: 'file_read', label: '受控文件预览', risk: 'low', placeholder: 'metadata.json' },
+        { action: 'mcp_catalog', label: 'MCP 工具目录巡检', risk: 'low', placeholder: 'all' },
+        { action: 'external_publish', label: '外部发布（需审批门控）', risk: 'high', placeholder: 'release-notes-draft' },
+        { action: 'file_delete', label: '文件删除演练（需审批门控）', risk: 'high', placeholder: 'tmp/stale-cache.tmp' },
+        { action: 'prod_deploy', label: '生产部署演练（需 Boss 审批）', risk: 'high', placeholder: 'earth-one-production' },
+      ],
+    };
+  }
+
+  public async executeComputerActionAndNotify(
+    principal: SovereignPrincipal,
+    input: {
+      action: ComputerActionRequest['action'];
+      target: string;
+      args?: Record<string, unknown>;
+      approvalId?: string;
+    },
+  ): Promise<ComputerActionOutcome> {
+    const taskId = `cp_comp_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
+    const outcome = await this.kernel.computer.execute({
+      taskId,
+      sessionId: `control_plane_${principal.userId}`,
+      principal,
+      action: input.action,
+      target: input.target,
+      args: input.args,
+      approvalId: input.approvalId,
+    });
+    this.commBus.emit(principal.userId, {
+      channel: 'computer_control',
+      fromAgent: 'ComputerIntelligence',
+      toAgent: outcome.requiresApproval ? 'ApprovalGate' : 'MasterBrain',
+      eventType: outcome.ok ? 'ComputerActionExecuted' : outcome.requiresApproval ? 'ApprovalRequested' : 'ComputerActionBlocked',
+      summary: outcome.ok
+        ? `计算机控制执行「${input.action}」(${input.target.slice(0, 40)}) 成功 (${outcome.durationMs}ms)`
+        : outcome.requiresApproval
+          ? `高风险动作「${input.action}」已拦截并生成人工审批单 ${outcome.approvalId || ''}`
+          : `动作「${input.action}」未放行：${outcome.error || '策略拒绝'}`,
+      payload: {
+        action: input.action,
+        ok: outcome.ok,
+        requiresApproval: Boolean(outcome.requiresApproval),
+        approvalId: outcome.approvalId || null,
+        predictionId: outcome.predictionId,
+      },
+    });
+    return outcome;
+  }
+
+  // ==================== P6: GOVERNANCE APPROVALS, POLICY & CALIBRATION ====================
+
+  public listGovernanceState(principal: SovereignPrincipal) {
+    return {
+      approvals: this.kernel.governance.listApprovals(principal, { limit: 50 }),
+      snapshots: this.kernel.governance.listRollbackSnapshots(30),
+      auditLogs: this.kernel.governance.listAuditLogs(40),
+      emergencyStopped: this.kernel.governance.isHalted(),
+      principal: {
+        userId: principal.userId,
+        isBoss: principal.isBoss,
+        tier: principal.tier,
+        isolationNamespace: principal.isolationNamespace,
+      },
+    };
+  }
+
+  public resolveApprovalAndNotify(
+    principal: SovereignPrincipal,
+    approvalId: string,
+    decision: 'approved' | 'rejected',
+    note?: string,
+  ) {
+    const record = this.kernel.governance.resolveApproval(approvalId, principal, decision, note);
+    this.commBus.emit(principal.userId, {
+      channel: 'governance',
+      fromAgent: 'HumanReviewer',
+      toAgent: 'SecurityGovernance',
+      eventType: decision === 'approved' ? 'ApprovalGranted' : 'ApprovalRejected',
+      summary: `审批单 ${record.approvalId}（${record.action} → ${record.target.slice(0, 32)}）已${decision === 'approved' ? '批准放行' : '驳回'}`,
+      payload: { approvalId: record.approvalId, decision, action: record.action },
+    });
+    return record;
+  }
+
+  public testGovernancePolicyAndNotify(
+    principal: SovereignPrincipal,
+    input: {
+      action: string;
+      target: string;
+      requiredTier: PermissionTier;
+      sideEffect: ToolSideEffect;
+      highRiskCategory?: HighRiskActionCategory;
+      approvalId?: string;
+    },
+  ) {
+    const decision = this.kernel.governance.evaluatePolicy({
+      principal,
+      action: input.action,
+      target: input.target,
+      requiredTier: input.requiredTier,
+      sideEffect: input.sideEffect,
+      highRiskCategory: input.highRiskCategory,
+      approvalId: input.approvalId,
+    });
+    this.commBus.emit(principal.userId, {
+      channel: 'governance',
+      fromAgent: 'PolicySimulator',
+      toAgent: 'SecurityGovernance',
+      eventType: 'PolicyEvaluated',
+      summary: `策略校验「${input.action}」→ ${decision.allowed ? '放行' : decision.requiresApproval ? '需人工审批' : '拦截'}（${decision.code}）`,
+      payload: { action: input.action, code: decision.code, allowed: decision.allowed, approvalId: decision.approvalId || null },
+    });
+    return decision;
+  }
+
+  public reconcileWorldSimulationAndNotify(
+    principal: SovereignPrincipal,
+    input: {
+      predictionId: string;
+      actualSucceeded: boolean;
+      observedEffects: string[];
+      unexpectedSideEffects?: string[];
+    },
+  ): { result: WorldReconciliationResult; calibration: ReturnType<OneSovereignKernel['worldModel']['getCalibrationSummary']> } {
+    const result = this.kernel.worldModel.reconcileActualOutcome(input);
+    const calibration = this.kernel.worldModel.getCalibrationSummary();
+    this.commBus.emit(principal.userId, {
+      channel: 'world_model',
+      fromAgent: 'WorldModelCalibrator',
+      toAgent: 'MasterBrain',
+      eventType: 'WorldPredictionReconciled',
+      summary: `世界模型预测 ${result.predictionId} 已回填实测结果（${result.actualSucceeded ? '成功' : '失败'}），校准误差 ${result.calibrationError}`,
+      payload: { predictionId: result.predictionId, calibrationError: result.calibrationError },
+    });
+    return { result, calibration };
+  }
+
+  public resolveKgConflictAndNotify(
+    principal: SovereignPrincipal,
+    relationId: string,
+    resolution: 'keep' | 'remove',
+  ) {
+    const out = this.knowledgeGraph.resolveRelationConflict(principal.userId, relationId, resolution);
+    this.commBus.emit(principal.userId, {
+      channel: 'knowledge_graph',
+      fromAgent: 'HumanReviewer',
+      toAgent: 'KnowledgeGraph',
+      eventType: 'KgConflictResolved',
+      summary: `已消解知识图谱冲突关系 ${relationId}（方式：${resolution === 'remove' ? '移除冲突边' : '确认保留并清除标记'}）`,
+      payload: { relationId, resolution },
+    });
+    return out;
   }
 }
 
