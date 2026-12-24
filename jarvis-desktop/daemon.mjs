@@ -33,6 +33,7 @@ const CHROME_PROFILE_DIR = path.join(HOME_DIR, '.one-jarvis', 'chrome-profile');
 const BRIDGE_TOKEN_PATH = path.join(HOME_DIR, '.one-jarvis', 'bridge-token.txt');
 const MAC_MOUSE_BIN = path.join(HOME_DIR, '.one-jarvis', 'mac-mouse');
 const MAC_CONTROL_BIN = path.join(HOME_DIR, '.one-jarvis', 'mac-control-v4');
+const LIVE_SCREEN_BIN = path.join(HOME_DIR, '.one-jarvis', 'jarvis-live-screen');
 const UI_HTML_PATH = path.join(__dirname, 'ui.html');
 
 fs.mkdirSync(BOOKS_DOWNLOAD_DIR, { recursive: true });
@@ -509,10 +510,18 @@ return appName & "|||" & winTitle & "|||" & chromeUrl & "|||" & chromeTitle`;
 let nodeScreencaptureDenied = false;
 let nodeAxDenied = false;
 let latestBrowserScreenFrame = null;
+let latestLiveScreenFrame = null;
+let liveScreenProc = null;
 
 async function captureCompressedScreenJpeg(maxWidth = 800) {
   if (process.platform !== 'darwin') return null;
   const targetWidth = Math.min(960, Math.max(480, Number(maxWidth) || 800));
+  if (latestLiveScreenFrame && Date.now() - latestLiveScreenFrame.receivedAt <= 2600) {
+    const frame = Buffer.from(latestLiveScreenFrame.data, 'base64');
+    if (frame.length > 1000) {
+      return { mimeType: latestLiveScreenFrame.mimeType || 'image/jpeg', sizeBytes: frame.length, imageBase64: latestLiveScreenFrame.data, source: 'apple-screencapturekit' };
+    }
+  }
   if (latestBrowserScreenFrame && Date.now() - latestBrowserScreenFrame.receivedAt <= 2600) {
     const frame = Buffer.from(latestBrowserScreenFrame.data, 'base64');
     if (frame.length > 1000) {
@@ -779,7 +788,7 @@ async function handleObserveComputer(args = {}) {
     earlyOcuObs?.ok && typeof earlyOcuObs.accessibilityText === 'string' ? earlyOcuObs.accessibilityText.slice(0, 6000) : '';
 
   if (includeAx && !nodeAxDenied && (!Array.isArray(axElements) || axElements.length === 0) && hasOcu) {
-    nodeAxDenied = true;
+    // Do NOT permanently set nodeAxDenied=true on a single empty result (e.g. app switching or Electron windows).
     // Only do a quick bounded fallback AX fetch if we did NOT already get a screenshot, or cap it strictly to 1.8s
     if (!accessibilityText && macCtx.frontmostApp && !screen) {
       try {
@@ -2710,7 +2719,17 @@ async function checkHumanCursorTakeover() {
   return false;
 }
 
+function stopLiveScreenProcess() {
+  if (liveScreenProc) {
+    const proc = liveScreenProc;
+    liveScreenProc = null;
+    try { proc.kill('SIGTERM'); } catch {}
+  }
+  latestLiveScreenFrame = null;
+}
+
 function stopBackgroundFrameStream() {
+  stopLiveScreenProcess();
   if (frameStreamTimer) {
     clearInterval(frameStreamTimer);
     frameStreamTimer = null;
@@ -2719,12 +2738,80 @@ function stopBackgroundFrameStream() {
   lastStreamFrameHash = '';
 }
 
+function startNativeAppleScreenStream(intervalMs, maxWidth, isPassiveEyes) {
+  if (process.platform !== 'darwin' || !fs.existsSync(LIVE_SCREEN_BIN)) return false;
+  try {
+    const proc = spawn(LIVE_SCREEN_BIN, [String(intervalMs), String(maxWidth)], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    liveScreenProc = proc;
+    let buf = '';
+    proc.stdout.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      let nl;
+      while ((nl = buf.indexOf('\n')) !== -1) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg.type === 'ready') {
+            console.log(`[J.A.R.V.I.S. LiveEyes] Apple ScreenCaptureKit SCStream active (${msg.width}x${msg.height})`);
+          } else if (msg.type === 'frame' && typeof msg.data === 'string' && msg.data.length > 200) {
+            const hash = crypto.createHash('sha1').update(msg.data.slice(0, 8192)).digest('hex').slice(0, 16);
+            latestLiveScreenFrame = {
+              data: msg.data,
+              mimeType: msg.mimeType || 'image/jpeg',
+              hash,
+              receivedAt: Date.now(),
+            };
+            if (desktopRelaySocket && desktopRelaySocket.readyState === 1 && hash !== lastStreamFrameHash) {
+              lastStreamFrameHash = hash;
+              desktopRelaySocket.send(
+                JSON.stringify({
+                  type: 'screen_frame_update',
+                  data: msg.data,
+                  mimeType: msg.mimeType || 'image/jpeg',
+                  hash,
+                  source: 'apple-screencapturekit',
+                  ts: Date.now(),
+                }),
+              );
+            }
+          }
+        } catch {}
+      }
+    });
+    proc.stderr.on('data', (chunk) => {
+      const txt = chunk.toString('utf8').trim();
+      if (txt) console.warn('[J.A.R.V.I.S. LiveEyes] SCStream:', txt.slice(0, 200));
+    });
+    proc.on('exit', () => {
+      if (liveScreenProc === proc) liveScreenProc = null;
+    });
+    if (!isPassiveEyes) {
+      frameStreamTimer = setInterval(async () => {
+        try { await checkHumanCursorTakeover(); } catch {}
+      }, Math.max(400, intervalMs));
+      frameStreamTimer.unref?.();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function startBackgroundFrameStream(opts = {}) {
   stopBackgroundFrameStream();
   const isPassiveEyes = opts.passive === true || !opts.taskId;
   if (!isPassiveEyes) humanTakeoverAborted = false;
   const intervalMs = Math.max(400, Math.min(2500, Number(opts.intervalMs) || 850));
-  const maxWidth = Math.max(480, Math.min(1080, Number(opts.maxWidth) || 720));
+  const maxWidth = Math.max(480, Math.min(1080, Number(opts.maxWidth) || 960));
+
+  // Prefer Apple native ScreenCaptureKit (SCStream) real-time GPU screen sharing over polling screencapture CLI!
+  if (startNativeAppleScreenStream(intervalMs, maxWidth, isPassiveEyes)) {
+    return;
+  }
 
   frameStreamTimer = setInterval(async () => {
     if (frameStreamBusy || !desktopRelaySocket || desktopRelaySocket.readyState !== 1) return;
