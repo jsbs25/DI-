@@ -44,7 +44,7 @@ struct EarthOneNativeRootView: View {
                         case .globe:
                             OneHomeEditorialView(store: store, state: state)
                         case .aihub:
-                            AiHubEditorialView(store: store, state: state)
+                            CompleteAIHubView(hub: EarthOneAIHubStore.shared, palette: p)
                         case .macConsole:
                             MacConsoleEditorialView(store: store, state: state)
                         case .library:
