@@ -927,7 +927,7 @@ async function runDurableLoop(opts: {
             ? [plan.nextAction]
             : [];
 
-      if (plan.status === 'done' || plan.status === 'need_user_action' || batch.length === 0) {
+      if (plan.status === 'need_user_action' || batch.length === 0) {
         updateDurableTaskCheckpoint({
           taskId: task.id,
           checkpoint: { nextStep: step, history, lastFrontmostApp },
@@ -941,6 +941,18 @@ async function runDurableLoop(opts: {
 
       const outcome = await executeBatch(step, batch, false);
       if (outcome !== 'continue') return;
+
+      if (plan.status === 'done') {
+        updateDurableTaskCheckpoint({
+          taskId: task.id,
+          checkpoint: { nextStep: step + 1, history, lastFrontmostApp },
+          taint,
+          stepsExecuted: history.length,
+          summary: plan.finalReport || plan.speakProgress,
+        });
+        finishWithVerdict('done', false, plan.finalReport);
+        return;
+      }
     }
 
     // Reached contract.maxSteps WITHOUT verified completion -> NEVER fake ok:true!
