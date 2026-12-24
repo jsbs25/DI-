@@ -39,6 +39,7 @@ import {
   probeJarvisDesktop,
   publishJarvisScreenFrame,
   runAutonomousDesktopTask,
+  subscribeToAutonomousTask,
   uploadBookPayloadToLibrary,
   type JarvisDesktopStatus,
 } from '../../services/jarvis/localDesktopBridge.ts';
@@ -413,23 +414,25 @@ export const OneJarvisHud: React.FC<OneJarvisHudProps> = ({ lang, activeTab, use
 
         if (act?.type === 'autonomous_desktop_task' && typeof act.goal === 'string' && act.goal.trim()) {
           const goal = act.goal.trim();
+          const existingTaskId = typeof act.taskId === 'string' && act.taskId.trim() ? act.taskId.trim() : '';
           setPhase('executing');
           setStatusLine(isZh ? `贾维斯正在全自动多步执行：${goal.slice(0, 26)}…` : `Running autonomous task…`);
-          void runAutonomousDesktopTask(
-            goal,
-            (progressMsg) => {
-              setStatusLine(progressMsg);
-              setAssistantLine(progressMsg);
-              setShowInlineCard(true);
-            },
-            (b64Jpeg) => {
-              if (wsRef.current?.readyState === WebSocket.OPEN) {
-                try {
-                  wsRef.current.send(JSON.stringify({ type: 'vision_frame', data: b64Jpeg, mimeType: 'image/jpeg' }));
-                } catch {}
-              }
-            },
-          ).then((res) => {
+          const onProg = (progressMsg: string) => {
+            setStatusLine(progressMsg);
+            setAssistantLine(progressMsg);
+            setShowInlineCard(true);
+          };
+          const onVis = (b64Jpeg: string) => {
+            if (wsRef.current?.readyState === WebSocket.OPEN) {
+              try {
+                wsRef.current.send(JSON.stringify({ type: 'vision_frame', data: b64Jpeg, mimeType: 'image/jpeg' }));
+              } catch {}
+            }
+          };
+          const taskPromise = existingTaskId
+            ? subscribeToAutonomousTask(existingTaskId, onProg, onVis)
+            : runAutonomousDesktopTask(goal, onProg, onVis);
+          void taskPromise.then((res) => {
             setStatusLine(res.summary);
             setAssistantLine(res.summary);
             setShowInlineCard(true);

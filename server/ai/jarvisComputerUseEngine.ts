@@ -817,6 +817,14 @@ async function runDurableLoop(opts: {
         );
         return;
       }
+      if (obs.needsScreenRecordingPermission && !obs.screenshotBase64) {
+        finishWithVerdict(
+          'need_user_action',
+          false,
+          'macOS「屏幕录制」权限未开启，贾维斯目前看不到微信和窗口画面！请打开「系统设置 → 隐私与安全性 → 屏幕录制」，把 node（/opt/homebrew/bin/node）勾选开启后再试。',
+        );
+        return;
+      }
 
       if (typeof obs.frontmostApp === 'string' && obs.frontmostApp) {
         lastFrontmostApp = obs.frontmostApp;

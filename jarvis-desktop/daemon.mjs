@@ -524,6 +524,10 @@ async function captureCompressedScreenJpeg(maxWidth = 800) {
   try {
     let captured = false;
     let usedOcu = false;
+    const screenPerm = await checkMacScreenRecordingGranted();
+    if (screenPerm === false) {
+      nodeScreencaptureDenied = true;
+    }
     if (!nodeScreencaptureDenied) {
       try {
         await execFileAsync('screencapture', ['-x', '-t', 'jpg', outPath], { timeout: 2200 });
@@ -780,6 +784,7 @@ async function handleObserveComputer(args = {}) {
     screenshotBase64: screen?.imageBase64 || null,
     screenshotMimeType: screen?.mimeType || 'image/jpeg',
     screenshotSizeBytes: screen?.sizeBytes || 0,
+    ...( !screen && nodeScreencaptureDenied ? { needsScreenRecordingPermission: true } : {} ),
     displaySize: { width: disp.width, height: disp.height },
     ocuReady: Boolean(resolveOcuBin()),
       peekabooCliReady: Boolean(resolvePeekabooBin()),
@@ -1787,7 +1792,7 @@ async function ensureMacControlHelper() {
   if (fs.existsSync(MAC_CONTROL_BIN)) {
     try {
       const { stdout } = await execFileAsync(MAC_CONTROL_BIN, ['version'], { timeout: 700 });
-      if (stdout.trim() === 'mac-control-v7') {
+      if (stdout.trim() === 'mac-control-v8') {
         macControlReady = true;
         return true;
       }
@@ -2000,8 +2005,11 @@ if cmd == "move" && args.count >= 4 {
 } else if cmd == "ax_status" {
   let trusted = AXIsProcessTrusted()
   print(trusted ? "trusted" : "untrusted")
+} else if cmd == "screen_status" {
+  let granted = CGPreflightScreenCaptureAccess()
+  print(granted ? "granted" : "denied")
 } else if cmd == "version" {
-  print("mac-control-v7")
+  print("mac-control-v8")
 } else {
   exit(1)
 }
@@ -2098,10 +2106,13 @@ async function handleMacClick(args) {
         error: 'macOS「辅助功能」权限未授权给贾维斯后台进程，系统拦截了鼠标点击！请打开「系统设置 → 隐私与安全性 → 辅助功能」，把 node（/opt/homebrew/bin/node）勾选开启后再试。',
       };
     }
+    markProgrammaticMouseStart();
     try {
       await execFileAsync(MAC_CONTROL_BIN, ['click', mode, String(pt.xPct), String(pt.yPct)], { timeout: 3500 });
       return { ok: true, provider: 'macos-cgevent', pointerMode: 'system', xPct: pt.xPct, yPct: pt.yPct, px: pt.px, py: pt.py, mode, summary: `已平滑移动鼠标并点击 (${pt.xPct}%, ${pt.yPct}%)` };
-    } catch {}
+    } catch {} finally {
+      markProgrammaticMouseEnd(pt.px, pt.py);
+    }
   }
 
   if (getComputerUseProvider() === 'peekaboo') {
@@ -2183,6 +2194,16 @@ async function checkMacAccessibilityTrusted() {
   }
 }
 
+async function checkMacScreenRecordingGranted() {
+  try {
+    if (!(await ensureMacControlHelper())) return null;
+    const { stdout } = await execFileAsync(MAC_CONTROL_BIN, ['screen_status'], { timeout: 1500 });
+    return stdout.trim() === 'granted';
+  } catch {
+    return null;
+  }
+}
+
 async function handleMacDrag(args = {}) {
   const disp = await getOcuDisplaySize();
   const p1 = resolveMacScreenCoords({ xPx: args.fromXPx, yPx: args.fromYPx, xPct: args.fromXPct, yPct: args.fromYPct }, disp);
@@ -2197,11 +2218,14 @@ async function handleMacDrag(args = {}) {
       error: 'macOS「辅助功能」权限未授权给后台进程，无法拖拽鼠标。请在「系统设置 → 隐私与安全性 → 辅助功能」中打开 node / 终端开关。',
     };
   }
+  markProgrammaticMouseStart();
   try {
     await execFileAsync(MAC_CONTROL_BIN, ['drag', String(p1.xPct), String(p1.yPct), String(p2.xPct), String(p2.yPct)], { timeout: 4000 });
     return { ok: true, provider: 'macos-cgevent', summary: `已从 (${p1.xPct}%, ${p1.yPct}%) 拖拽至 (${p2.xPct}%, ${p2.yPct}%)` };
   } catch (err) {
     return { ok: false, error: `Mac 鼠标拖拽失败：${String(err?.message || err).slice(0, 140)}` };
+  } finally {
+    markProgrammaticMouseEnd(p2.px, p2.py);
   }
 }
 
@@ -2210,6 +2234,7 @@ async function handleMacMove(args = {}) {
   const pt = resolveMacScreenCoords(args, disp);
   if (!pt) return { ok: false, error: '无效的屏幕坐标' };
   if (!(await ensureMacControlHelper())) return { ok: false, error: '本机原生鼠标引擎初始化失败' };
+  markProgrammaticMouseStart();
   try {
     const { stdout } = await execFileAsync(MAC_CONTROL_BIN, ['move', String(pt.xPct), String(pt.yPct)], { timeout: 2000 });
     const verified = JSON.parse(stdout.trim());
@@ -2225,6 +2250,8 @@ async function handleMacMove(args = {}) {
     };
   } catch (err) {
     return { ok: false, error: `Mac 鼠标移动失败：${String(err?.message || err).slice(0, 140)}` };
+  } finally {
+    markProgrammaticMouseEnd(pt.px, pt.py);
   }
 }
 
@@ -2245,10 +2272,13 @@ async function handleMacScroll(args) {
 
   const nativeReady = await ensureMacControlHelper();
   if (nativeReady) {
+    markProgrammaticMouseStart();
     try {
       await execFileAsync(MAC_CONTROL_BIN, ['scroll', String(pt.xPct), String(pt.yPct), String(dy)], { timeout: 3000 });
       return { ok: true, provider: 'macos-cgevent', pointerMode: 'system', summary: `已通过 Mac 原生滚轮向${dir === 'up' ? '上' : '下'}滚动` };
-    } catch {}
+    } catch {} finally {
+      markProgrammaticMouseEnd(pt.px, pt.py);
+    }
   }
 
   const scrollDir = dir === 'up' || dir === 'left' || dir === 'right' ? dir : 'down';
@@ -2537,6 +2567,21 @@ async function handleMacHotkey(args) {
 // ---------- Skydive-Class Human Takeover & Ephemeral Frame Stream State ----------
 let humanTakeoverAborted = false;
 let lastExpectedCursor = null; // { x, y, ts }
+let programmaticMouseInFlight = 0;
+let programmaticMouseGraceUntil = 0;
+
+function markProgrammaticMouseStart() {
+  programmaticMouseInFlight += 1;
+  programmaticMouseGraceUntil = Date.now() + 2200;
+}
+
+function markProgrammaticMouseEnd(px, py) {
+  programmaticMouseInFlight = Math.max(0, programmaticMouseInFlight - 1);
+  programmaticMouseGraceUntil = Date.now() + 1600;
+  if (Number.isFinite(px) && Number.isFinite(py)) {
+    lastExpectedCursor = { x: px, y: py, ts: Date.now() };
+  }
+}
 let frameStreamTimer = null;
 let frameStreamBusy = false;
 let lastStreamFrameHash = '';
@@ -2569,6 +2614,7 @@ function notifyHumanTakeover(reason) {
 
 async function checkHumanCursorTakeover() {
   if (humanTakeoverAborted) return true;
+  if (programmaticMouseInFlight > 0 || Date.now() < programmaticMouseGraceUntil) return false;
   if (!lastExpectedCursor || Date.now() - lastExpectedCursor.ts > 6000) return false;
   const cur = await sampleCursorPositionFast();
   if (!cur) return false;
@@ -4434,12 +4480,16 @@ async function startOutboundRelay() {
             persistReceiptJournal();
           }
 
+          const execActionName = String(msg.action || '');
+          const execActionArgs = msg.args && typeof msg.args === 'object' ? msg.args : {};
+          console.log(`[J.A.R.V.I.S. Exec] -> ${execActionName}`);
           let result;
           try {
-            result = await executeLocalAction(String(msg.action || ''), msg.args && typeof msg.args === 'object' ? msg.args : {});
+            result = await executeLocalAction(execActionName, execActionArgs);
           } catch (err) {
             result = { ok: false, error: String(err?.message || err) };
           }
+          console.log(`[J.A.R.V.I.S. Exec] <- ${execActionName} ok=${Boolean(result?.ok)}${result?.error ? ` err=${String(result.error).slice(0, 100)}` : ''}`);
 
           let acked = false;
           try {
@@ -4492,8 +4542,9 @@ server.listen(PORT, '127.0.0.1', () => {
   const maskedToken = `${BRIDGE_TOKEN.slice(0, 4)}...${BRIDGE_TOKEN.slice(-4)}`;
   console.log(`[J.A.R.V.I.S. Desktop v5.5.0] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
   console.log(`[J.A.R.V.I.S. Desktop v5.5.0] Local token loaded (${maskedToken}, stored at ~/.one-jarvis/bridge-token.txt)`);
-void checkMacAccessibilityTrusted().then((trusted) => {
+void Promise.all([checkMacAccessibilityTrusted(), checkMacScreenRecordingGranted()]).then(([trusted, screenOk]) => {
   console.log(`[J.A.R.V.I.S. Desktop v5.5.0] macOS Accessibility (辅助功能) trusted: ${trusted === null ? 'unknown' : trusted}`);
+  console.log(`[J.A.R.V.I.S. Desktop v5.5.0] macOS Screen Recording (屏幕录制) granted: ${screenOk === null ? 'unknown' : screenOk}`);
 });
   void ensureMacControlHelper();
   void startOutboundRelay();

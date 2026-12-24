@@ -278,7 +278,7 @@ Decide the single best next action right now (or mark done / need_user_action). 
     });
   }
 
-  const candidateModels = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
   let lastErr: any = null;
 
   for (const modelName of candidateModels) {
