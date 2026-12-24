@@ -800,7 +800,7 @@ async function runDurableLoop(opts: {
         opts.candidateTokens,
         'observe_computer',
         { includeScreenshot: !freshFrame, includeAx: true, maxWidth: frameMaxWidth },
-        12_000,
+        20_000,
         { taskId: task.id },
       );
       if (obs && obs.ok && !obs.screenshotBase64 && freshFrame) {

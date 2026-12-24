@@ -723,23 +723,48 @@ async function handleCheckAppInstalled(args) {
   };
 }
 
+function withHardTimeout(promise, ms, fallbackValue) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise).catch(() => fallbackValue),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(fallbackValue), ms);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 async function handleObserveComputer(args = {}) {
   const includeScreenshot = args.includeScreenshot !== false;
   const includeAx = args.includeAx !== false;
   const hasOcu = getComputerUseProvider() === 'peekaboo' ? Boolean(resolvePeekabooBin()) : Boolean(resolveOcuBin());
 
-  // Start screenshot + displaySize + Playwright + frontmost context ALL IN PARALLEL!
-  const screenPromise = includeScreenshot ? captureCompressedScreenJpeg(Number(args.maxWidth) || 800) : Promise.resolve(null);
-  const dispPromise = getOcuDisplaySize();
+  // Start screenshot + displaySize + Playwright + frontmost context ALL IN PARALLEL with strict hard timeouts
+  // so no single slow macOS API or Peekaboo MCP cold start can EVER stall observe_computer past the relay timeout!
+  const screenPromise = includeScreenshot
+    ? withHardTimeout(captureCompressedScreenJpeg(Number(args.maxWidth) || 800), 4800, null)
+    : Promise.resolve(null);
+  const dispPromise = withHardTimeout(getOcuDisplaySize(), 1200, cachedOcuDisplay);
   const pagePromise =
-    activePlaywrightPage && !activePlaywrightPage.isClosed() ? collectPageSnapshot(activePlaywrightPage) : Promise.resolve(null);
-  const swiftAxPromise = includeAx && !nodeAxDenied ? getMacAxTree() : Promise.resolve([]);
+    activePlaywrightPage && !activePlaywrightPage.isClosed()
+      ? withHardTimeout(collectPageSnapshot(activePlaywrightPage), 1500, null)
+      : Promise.resolve(null);
+  const swiftAxPromise = includeAx && !nodeAxDenied ? withHardTimeout(getMacAxTree(), 1600, []) : Promise.resolve([]);
 
-  // As soon as frontmostApp is known (~120ms), immediately launch warm `ocu mcp get_app_state` IN PARALLEL with screenshot!
-  const macCtx = await getMacFrontmostContext();
+  // As soon as frontmostApp is known (~120ms), optionally launch warm `ocu mcp get_app_state` IN PARALLEL with hard 2.2s cap
+  const macCtx = await withHardTimeout(getMacFrontmostContext(), 2200, {
+    frontmostApp: '',
+    frontmostWindowTitle: '',
+    chromeActiveTab: null,
+  });
   const ocuAxPromise =
     includeAx && hasOcu && macCtx.frontmostApp && nodeAxDenied
-      ? handleComputerUse({ toolName: 'get_app_state', toolArgs: { app: macCtx.frontmostApp }, timeoutMs: 2800 }).catch(() => null)
+      ? withHardTimeout(
+          handleComputerUse({ toolName: 'get_app_state', toolArgs: { app: macCtx.frontmostApp }, timeoutMs: 2200 }),
+          2200,
+          null,
+        )
       : Promise.resolve(null);
 
   const [axElements, pageSnap, screen, disp, earlyOcuObs] = await Promise.all([
@@ -755,13 +780,18 @@ async function handleObserveComputer(args = {}) {
 
   if (includeAx && !nodeAxDenied && (!Array.isArray(axElements) || axElements.length === 0) && hasOcu) {
     nodeAxDenied = true;
-    if (!accessibilityText && macCtx.frontmostApp) {
+    // Only do a quick bounded fallback AX fetch if we did NOT already get a screenshot, or cap it strictly to 1.8s
+    if (!accessibilityText && macCtx.frontmostApp && !screen) {
       try {
-        const ocuObs = await handleComputerUse({
-          toolName: 'get_app_state',
-          toolArgs: { app: macCtx.frontmostApp },
-          timeoutMs: 2800,
-        });
+        const ocuObs = await withHardTimeout(
+          handleComputerUse({
+            toolName: 'get_app_state',
+            toolArgs: { app: macCtx.frontmostApp },
+            timeoutMs: 1800,
+          }),
+          1800,
+          null,
+        );
         if (ocuObs?.ok && typeof ocuObs.accessibilityText === 'string' && ocuObs.accessibilityText.trim()) {
           accessibilityText = ocuObs.accessibilityText.slice(0, 6000);
         }
