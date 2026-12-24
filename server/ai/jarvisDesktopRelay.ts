@@ -79,6 +79,29 @@ export function onDesktopHumanTakeover(listener: HumanTakeoverListener): () => v
   };
 }
 
+export type DesktopScreenFrameListener = (frame: EphemeralDesktopFrame, channelId: string) => void;
+const desktopScreenFrameListeners = new Set<{ channelIds: Set<string>; listener: DesktopScreenFrameListener }>();
+
+export function onDesktopScreenFrame(
+  candidateTokens: Array<string | undefined | null>,
+  listener: DesktopScreenFrameListener,
+): () => void {
+  const channelIds = new Set(resolveCandidateChannelIds(candidateTokens));
+  if (channelIds.size === 0) return () => {};
+  const sub = { channelIds, listener };
+  desktopScreenFrameListeners.add(sub);
+  return () => {
+    desktopScreenFrameListeners.delete(sub);
+  };
+}
+
+function hasActiveScreenFrameSubscribers(channelId: string): boolean {
+  for (const sub of desktopScreenFrameListeners) {
+    if (sub.channelIds.has(channelId)) return true;
+  }
+  return false;
+}
+
 export function registerIssuedBridgeToken(rawToken: string, ownerUserId?: string): void {
   const clean = String(rawToken || '').trim();
   if (clean.length < 16) return;
@@ -132,18 +155,31 @@ export function clearEphemeralDesktopFrame(candidateTokens: Array<string | undef
 export function setDesktopFrameStreaming(
   candidateTokens: Array<string | undefined | null>,
   enabled: boolean,
-  opts?: { intervalMs?: number; maxWidth?: number; taskId?: string },
+  opts?: { intervalMs?: number; maxWidth?: number; taskId?: string; passive?: boolean },
 ): boolean {
   for (const id of resolveCandidateChannelIds(candidateTokens)) {
     const c = connections.get(id);
     if (c && c.ws.readyState === 1) {
       try {
+        if (!enabled && hasActiveScreenFrameSubscribers(id)) {
+          // A voice live-eyes session is still watching this Mac screen: downgrade to passive ~1 FPS instead of stopping.
+          c.ws.send(
+            JSON.stringify({
+              type: 'start_frame_stream',
+              intervalMs: 1100,
+              maxWidth: 720,
+              passive: true,
+            }),
+          );
+          return true;
+        }
         c.ws.send(
           JSON.stringify({
             type: enabled ? 'start_frame_stream' : 'stop_frame_stream',
             intervalMs: opts?.intervalMs ?? 850,
             maxWidth: opts?.maxWidth ?? 720,
             ...(opts?.taskId ? { taskId: opts.taskId } : {}),
+            ...(typeof opts?.passive === 'boolean' ? { passive: opts.passive } : {}),
           }),
         );
         if (!enabled) latestDesktopFrames.delete(id);
@@ -426,7 +462,7 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
       if (msgType === 'screen_frame_update') {
         const data = typeof msg.data === 'string' ? msg.data : '';
         if (data.length >= 100 && data.length <= 1_800_000) {
-          latestDesktopFrames.set(channelId, {
+          const frame: EphemeralDesktopFrame = {
             data,
             mimeType: typeof msg.mimeType === 'string' ? msg.mimeType : 'image/jpeg',
             hash: typeof msg.hash === 'string' ? msg.hash : crypto.createHash('sha1').update(data.slice(0, 4096)).digest('hex').slice(0, 16),
@@ -434,7 +470,15 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
             frontmostWindowTitle: typeof msg.frontmostWindowTitle === 'string' ? boundedText(msg.frontmostWindowTitle, 160) : undefined,
             activeUrl: typeof msg.activeUrl === 'string' ? boundedText(msg.activeUrl, 500) : undefined,
             receivedAt: Date.now(),
-          });
+          };
+          latestDesktopFrames.set(channelId, frame);
+          for (const sub of desktopScreenFrameListeners) {
+            if (sub.channelIds.has(channelId)) {
+              try {
+                sub.listener(frame, channelId);
+              } catch {}
+            }
+          }
         }
         return;
       }

@@ -83,7 +83,7 @@ import {
   getJarvisToolDeclarations,
 } from './ai/jarvisTools.ts';
 import { runJarvisSuperBrain } from './ai/jarvisSuperBrain.ts';
-import { deriveUserBridgeToken, execDesktopRelayAction, getFreshDesktopFrame } from './ai/jarvisDesktopRelay.ts';
+import { deriveUserBridgeToken, execDesktopRelayAction, getFreshDesktopFrame, onDesktopScreenFrame, setDesktopFrameStreaming } from './ai/jarvisDesktopRelay.ts';
 import { authorizeJarvisAction } from './ai/jarvisSecurity.ts';
 import {
   parseYoutubeProgressiveIntent,
@@ -245,6 +245,57 @@ export function attachAiLiveWs(
     let latestOwnerVerified = false;
     let latestOwnerName = '';
     let latestVisionActive = false;
+    let stopDesktopLiveEyes: (() => void) | null = null;
+    const teardownDesktopLiveEyes = () => {
+      if (stopDesktopLiveEyes) {
+        const fn = stopDesktopLiveEyes;
+        stopDesktopLiveEyes = null;
+        try { fn(); } catch {}
+      }
+    };
+    const startDesktopLiveEyesIfReady = (liveSession: any) => {
+      if (isClosing || !liveSession || latestSessionMode !== 'jarvis') return;
+      const liveTokens = [
+        latestBridgeToken || null,
+        authUser?.id ? deriveUserBridgeToken(authUser.id) : null,
+      ].filter((t): t is string => Boolean(t));
+      if (liveTokens.length === 0) return;
+      teardownDesktopLiveEyes();
+      let lastSentHash = '';
+      let lastSentAt = 0;
+      const pushFrame = (frame: { data: string; mimeType?: string; hash?: string }) => {
+        if (isClosing || geminiSession !== liveSession) return;
+        const now = Date.now();
+        if (now - lastSentAt < 900) return;
+        if (frame.hash && frame.hash === lastSentHash && now - lastSentAt < 3500) return;
+        lastSentHash = frame.hash || '';
+        lastSentAt = now;
+        try {
+          liveSession.sendRealtimeInput({
+            media: { data: frame.data, mimeType: frame.mimeType || 'image/jpeg' },
+          });
+        } catch {}
+      };
+      const unsub = onDesktopScreenFrame(liveTokens, (frame) => {
+        pushFrame(frame);
+      });
+      const started = setDesktopFrameStreaming(liveTokens, true, {
+        intervalMs: 1100,
+        maxWidth: 720,
+        passive: true,
+      });
+      if (!started) {
+        unsub();
+        return;
+      }
+      const cached = getFreshDesktopFrame(liveTokens, 5000);
+      if (cached) pushFrame(cached);
+      console.log('[AI-Live] Mac live-eyes continuous screen stream started for JARVIS');
+      stopDesktopLiveEyes = () => {
+        unsub();
+        setDesktopFrameStreaming(liveTokens, false);
+      };
+    };
     let latestBridgeToken = '';
     let latestInitialCommand = '';
     let latestTutorLang = 'ar';
@@ -2098,6 +2149,7 @@ export function attachAiLiveWs(
               }
             },
             onclose: () => {
+              teardownDesktopLiveEyes();
               geminiSession = null;
               cancelPiperPipeline();
               if (!isClosing) {
@@ -2115,6 +2167,9 @@ export function attachAiLiveWs(
                 callbacks: buildCallbacks(candidateModel),
               });
               geminiSession = liveSession;
+              if (isJarvisMode) {
+                startDesktopLiveEyesIfReady(liveSession);
+              }
               // 主动开口：用户点开头像接通后，伙伴先打招呼（像接电话），不等用户先说。
               // 只在 init 触发的连接上发（greetOnOpen）；用户若已在说话则不打断；
               // 语言中心陪练不走这里（保持原有教学流程）。
@@ -2175,6 +2230,7 @@ export function attachAiLiveWs(
 
     clientWs.on('close', () => {
       isClosing = true;
+      teardownDesktopLiveEyes();
       voiceReportSinks.delete(voiceReportSink);
       predictiveTutor.cancel();
       cancelPiperPipeline();
@@ -2185,6 +2241,7 @@ export function attachAiLiveWs(
 
     clientWs.on('error', () => {
       isClosing = true;
+      teardownDesktopLiveEyes();
       voiceReportSinks.delete(voiceReportSink);
       predictiveTutor.cancel();
       cancelPiperPipeline();
@@ -2446,6 +2503,9 @@ export function attachAiLiveWs(
       if (msg.type === 'context') {
         if (typeof msg.bridgeToken === 'string' && msg.bridgeToken.trim().length >= 16) {
           latestBridgeToken = msg.bridgeToken.trim().slice(0, 128);
+          if (latestSessionMode === 'jarvis' && geminiSession && !stopDesktopLiveEyes) {
+            startDesktopLiveEyesIfReady(geminiSession);
+          }
         }
         if (typeof msg.visionActive === 'boolean' && msg.visionActive !== latestVisionActive) {
           latestVisionActive = msg.visionActive;
