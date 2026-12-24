@@ -29,6 +29,9 @@ export function isBossIdentifierValue(raw: string | undefined | null): boolean {
   if (currentAccountId && clean === currentAccountId.toLowerCase()) return true;
   if (currentEmail && clean === currentEmail) return true;
   if (currentAccountId && clean === `${currentAccountId.toLowerCase()}qq.com`) return true;
+  // 公开编号也可作登录账号（密码仍必填，编号本身不是秘密）：
+  // 用户习惯填 001/00001，之前会被直接拒绝、登不进后台。
+  if (clean === '001' || clean === '00001' || clean === 'boss') return true;
   return false;
 }
 

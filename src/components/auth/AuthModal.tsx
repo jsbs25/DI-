@@ -257,7 +257,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
 
     if (!unlockCode.trim()) {
-      setErrorMsg(isZh ? '请输入已配置的 Boss 账号或邮箱。' : 'Enter your configured Boss account or email.');
+      setErrorMsg(isZh ? '请输入填 00001 或 Boss 邮箱。' : 'Enter your configured Boss account or email.');
       return;
     }
     if (!bossPassword) {
@@ -605,7 +605,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 spellCheck={false}
                 value={unlockCode}
                 onChange={(e) => setUnlockCode(e.target.value)}
-                placeholder={isBossMode ? (isZh ? '已配置的 Boss 账号或邮箱' : 'Configured Boss account or email') : 'ONE-XXXX-XXXX-XXXX-XXXX'}
+                placeholder={isBossMode ? (isZh ? '填 00001 或 Boss 邮箱' : '00001 or Boss email') : 'ONE-XXXX-XXXX-XXXX-XXXX'}
                 className={`w-full h-11 rounded-lg border px-3 text-sm font-mono outline-none transition ${inputBase}`}
               />
             </label>

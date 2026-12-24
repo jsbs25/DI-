@@ -755,7 +755,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
 
     if (!unlockCode.trim()) {
-      setErrorMsg(L('请输入已配置的 Boss 账号或邮箱。', 'Enter your configured Boss account or email.'));
+      setErrorMsg(L('请输入填 00001 或 Boss 邮箱。', 'Enter your configured Boss account or email.'));
       return;
     }
 
