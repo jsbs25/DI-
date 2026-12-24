@@ -62,6 +62,7 @@ export interface EphemeralDesktopFrame {
   hash: string;
   frontmostApp?: string;
   frontmostWindowTitle?: string;
+  activeUrl?: string;
   receivedAt: number;
 }
 
@@ -431,6 +432,7 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
             hash: typeof msg.hash === 'string' ? msg.hash : crypto.createHash('sha1').update(data.slice(0, 4096)).digest('hex').slice(0, 16),
             frontmostApp: typeof msg.frontmostApp === 'string' ? boundedText(msg.frontmostApp, 80) : undefined,
             frontmostWindowTitle: typeof msg.frontmostWindowTitle === 'string' ? boundedText(msg.frontmostWindowTitle, 160) : undefined,
+            activeUrl: typeof msg.activeUrl === 'string' ? boundedText(msg.activeUrl, 500) : undefined,
             receivedAt: Date.now(),
           });
         }
