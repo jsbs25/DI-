@@ -239,6 +239,18 @@ export function matchDeterministicJarvisTool(
     }
   }
 
+  // 00z. Universal Skydive-Class Mouse / Screen / Any-App Control
+  if (
+    /(?:把鼠标|移动鼠标|鼠标移|帮我点一下|点一下屏幕|点一下那个|点一下右上角|点一下左上角|点一下左下角|点一下右下角|点一下中间|点击屏幕|双击|右键|往下滑|往上滑|往下滚|往上滚|帮我滚|拖到|拖拽|操作我的电脑|控制我的鼠标|控制鼠标)/i.test(
+      cmd,
+    )
+  ) {
+    return {
+      toolName: 'autonomous_desktop_task',
+      args: { goal: cmd },
+    };
+  }
+
   // 0a. Real Chrome Browser Book Search + Download + Import to Website Library
   if (/(?:导入刚下载|导入下载|导入本地|下载目录).*(?:书|pdf|epub|文件)/i.test(cmd)) {
     const q = cmd.replace(/.*(?:导入|上传)(?:刚下载的?|本地的?|下载目录的?)?/, '').replace(/(?:到?网站|图书馆|书架|的?书)/g, '').trim();
@@ -678,7 +690,7 @@ Rules:
 
         response = await Promise.race([
           reqPromise,
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2800)),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 5500)),
         ]);
         if (response) break;
       } catch {

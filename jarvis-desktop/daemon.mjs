@@ -82,6 +82,7 @@ const CAPABILITIES = [
   'browser_press_key',
   'browser_scroll',
   'mac_move',
+  'mac_drag',
   'mac_click',
   'mac_scroll',
   'mac_type',
@@ -1786,7 +1787,7 @@ async function ensureMacControlHelper() {
   if (fs.existsSync(MAC_CONTROL_BIN)) {
     try {
       const { stdout } = await execFileAsync(MAC_CONTROL_BIN, ['version'], { timeout: 700 });
-      if (stdout.trim() === 'mac-control-v6') {
+      if (stdout.trim() === 'mac-control-v7') {
         macControlReady = true;
         return true;
       }
@@ -1804,10 +1805,32 @@ guard args.count >= 2 else { exit(1) }
 let cmd = args[1]
 let bounds = CGDisplayBounds(CGMainDisplayID())
 
+func currentCgMousePoint() -> CGPoint {
+  let cocoa = NSEvent.mouseLocation
+  return CGPoint(x: bounds.origin.x + cocoa.x, y: bounds.origin.y + bounds.size.height - cocoa.y)
+}
+
+func smoothGlide(to pt: CGPoint, steps: Int = 8) {
+  let start = currentCgMousePoint()
+  let dist = hypot(pt.x - start.x, pt.y - start.y)
+  let n = dist < 12 ? 1 : max(2, steps)
+  for i in 1...n {
+    let t = Double(i) / Double(n)
+    let cur = CGPoint(x: start.x + (pt.x - start.x) * t, y: start.y + (pt.y - start.y) * t)
+    if let mv = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: cur, mouseButton: .left) {
+      mv.post(tap: .cghidEventTap)
+    } else {
+      CGWarpMouseCursorPosition(cur)
+    }
+    usleep(12000)
+  }
+  CGWarpMouseCursorPosition(pt)
+}
+
 func postClick(mode: String, xPct: Double, yPct: Double) {
   let pt = CGPoint(x: bounds.origin.x + bounds.size.width * (xPct / 100.0), y: bounds.origin.y + bounds.size.height * (yPct / 100.0))
-  CGWarpMouseCursorPosition(pt)
-  usleep(22000)
+  smoothGlide(to: pt, steps: 8)
+  usleep(20000)
   let isRight = (mode == "right")
   let btn: CGMouseButton = isRight ? .right : .left
   let downType: CGEventType = isRight ? .rightMouseDown : .leftMouseDown
@@ -1823,6 +1846,28 @@ func postClick(mode: String, xPct: Double, yPct: Double) {
       u.post(tap: .cghidEventTap)
       if i < clicks { usleep(35000) }
     }
+  }
+}
+
+func postDrag(x1Pct: Double, y1Pct: Double, x2Pct: Double, y2Pct: Double) {
+  let p1 = CGPoint(x: bounds.origin.x + bounds.size.width * (x1Pct / 100.0), y: bounds.origin.y + bounds.size.height * (y1Pct / 100.0))
+  let p2 = CGPoint(x: bounds.origin.x + bounds.size.width * (x2Pct / 100.0), y: bounds.origin.y + bounds.size.height * (y2Pct / 100.0))
+  smoothGlide(to: p1, steps: 6)
+  usleep(20000)
+  if let d = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: p1, mouseButton: .left) {
+    d.post(tap: .cghidEventTap)
+  }
+  usleep(25000)
+  for i in 1...10 {
+    let t = Double(i) / 10.0
+    let cur = CGPoint(x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t)
+    if let dr = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: cur, mouseButton: .left) {
+      dr.post(tap: .cghidEventTap)
+    }
+    usleep(16000)
+  }
+  if let u = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: p2, mouseButton: .left) {
+    u.post(tap: .cghidEventTap)
   }
 }
 
@@ -1932,31 +1977,31 @@ func dumpAxTree() {
 if cmd == "move" && args.count >= 4 {
   let xPct = Double(args[2]) ?? 50
   let yPct = Double(args[3]) ?? 50
-  let result = CGWarpMouseCursorPosition(CGPoint(x: bounds.origin.x + bounds.size.width * (xPct / 100.0), y: bounds.origin.y + bounds.size.height * (yPct / 100.0)))
-  if result != .success {
-    fputs("CGWarpMouseCursorPosition failed: \(result.rawValue)\n", stderr)
-    exit(2)
-  }
-  usleep(35000)
-  let cocoaPoint = NSEvent.mouseLocation
-  let observed = CGPoint(x: bounds.origin.x + cocoaPoint.x, y: bounds.origin.y + bounds.size.height - cocoaPoint.y)
   let requested = CGPoint(x: bounds.origin.x + bounds.size.width * (xPct / 100.0), y: bounds.origin.y + bounds.size.height * (yPct / 100.0))
+  smoothGlide(to: requested, steps: 8)
+  usleep(30000)
+  let observed = currentCgMousePoint()
   let distance = hypot(observed.x - requested.x, observed.y - requested.y)
-  if distance > 8 {
+  if distance > 12 {
     fputs("System pointer did not reach the requested position (distance \(distance)).\n", stderr)
     exit(3)
   }
   print("{\"ok\":true,\"pointerMode\":\"system\",\"x\":\(observed.x),\"y\":\(observed.y),\"xPct\":\(xPct),\"yPct\":\(yPct)}")
 } else if cmd == "click" && args.count >= 5 {
   postClick(mode: args[2], xPct: Double(args[3]) ?? 50, yPct: Double(args[4]) ?? 50)
+} else if cmd == "drag" && args.count >= 6 {
+  postDrag(x1Pct: Double(args[2]) ?? 50, y1Pct: Double(args[3]) ?? 50, x2Pct: Double(args[4]) ?? 50, y2Pct: Double(args[5]) ?? 50)
 } else if cmd == "scroll" && args.count >= 5 {
   postScroll(xPct: Double(args[2]) ?? 50, yPct: Double(args[3]) ?? 50, dy: Int32(args[4]) ?? -360)
 } else if cmd == "hotkey" && args.count >= 4 {
   postHotkey(code: CGKeyCode(Int(args[2]) ?? 36), mask: Int(args[3]) ?? 0)
 } else if cmd == "ax_tree" {
   dumpAxTree()
+} else if cmd == "ax_status" {
+  let trusted = AXIsProcessTrusted()
+  print(trusted ? "trusted" : "untrusted")
 } else if cmd == "version" {
-  print("mac-control-v6")
+  print("mac-control-v7")
 } else {
   exit(1)
 }
@@ -2044,9 +2089,18 @@ async function handleMacClick(args) {
   // Use macOS CGEvent first so pointer and click target the real desktop directly.
   const nativeReady = await ensureMacControlHelper();
   if (nativeReady) {
+    const trusted = await checkMacAccessibilityTrusted();
+    if (trusted === false) {
+      console.log('[J.A.R.V.I.S. Mouse] Accessibility permission NOT granted — CGEvent clicks are blocked by macOS!');
+      return {
+        ok: false,
+        needsAccessibilityPermission: true,
+        error: 'macOS「辅助功能」权限未授权给贾维斯后台进程，系统拦截了鼠标点击！请打开「系统设置 → 隐私与安全性 → 辅助功能」，把 node（/opt/homebrew/bin/node）勾选开启后再试。',
+      };
+    }
     try {
-      await execFileAsync(MAC_CONTROL_BIN, ['click', mode, String(pt.xPct), String(pt.yPct)], { timeout: 3000 });
-      return { ok: true, provider: 'macos-cgevent', pointerMode: 'system', xPct: pt.xPct, yPct: pt.yPct, px: pt.px, py: pt.py, mode, summary: `已在 Mac 原生桌面点击 (${pt.xPct}%, ${pt.yPct}%)` };
+      await execFileAsync(MAC_CONTROL_BIN, ['click', mode, String(pt.xPct), String(pt.yPct)], { timeout: 3500 });
+      return { ok: true, provider: 'macos-cgevent', pointerMode: 'system', xPct: pt.xPct, yPct: pt.yPct, px: pt.px, py: pt.py, mode, summary: `已平滑移动鼠标并点击 (${pt.xPct}%, ${pt.yPct}%)` };
     } catch {}
   }
 
@@ -2116,6 +2170,38 @@ async function handleMacClick(args) {
       ok: false,
       error: `点击失败（请确认 macOS 辅助功能已开启）：${String(err?.message || err).slice(0, 120)}`,
     };
+  }
+}
+
+async function checkMacAccessibilityTrusted() {
+  try {
+    if (!(await ensureMacControlHelper())) return null;
+    const { stdout } = await execFileAsync(MAC_CONTROL_BIN, ['ax_status'], { timeout: 1500 });
+    return stdout.trim() === 'trusted';
+  } catch {
+    return null;
+  }
+}
+
+async function handleMacDrag(args = {}) {
+  const disp = await getOcuDisplaySize();
+  const p1 = resolveMacScreenCoords({ xPx: args.fromXPx, yPx: args.fromYPx, xPct: args.fromXPct, yPct: args.fromYPct }, disp);
+  const p2 = resolveMacScreenCoords({ xPx: args.toXPx, yPx: args.toYPx, xPct: args.toXPct, yPct: args.toYPct }, disp);
+  if (!p1 || !p2) return { ok: false, error: '无效的拖拽起止坐标' };
+  if (!(await ensureMacControlHelper())) return { ok: false, error: '本机原生鼠标引擎初始化失败' };
+  const trusted = await checkMacAccessibilityTrusted();
+  if (trusted === false) {
+    return {
+      ok: false,
+      needsAccessibilityPermission: true,
+      error: 'macOS「辅助功能」权限未授权给后台进程，无法拖拽鼠标。请在「系统设置 → 隐私与安全性 → 辅助功能」中打开 node / 终端开关。',
+    };
+  }
+  try {
+    await execFileAsync(MAC_CONTROL_BIN, ['drag', String(p1.xPct), String(p1.yPct), String(p2.xPct), String(p2.yPct)], { timeout: 4000 });
+    return { ok: true, provider: 'macos-cgevent', summary: `已从 (${p1.xPct}%, ${p1.yPct}%) 拖拽至 (${p2.xPct}%, ${p2.yPct}%)` };
+  } catch (err) {
+    return { ok: false, error: `Mac 鼠标拖拽失败：${String(err?.message || err).slice(0, 140)}` };
   }
 }
 
@@ -4113,6 +4199,8 @@ async function executeLocalAction(action, args = {}) {
       return handleMacClick(args);
     case 'mac_move':
       return handleMacMove(args);
+    case 'mac_drag':
+      return handleMacDrag(args);
     case 'mac_scroll':
       return handleMacScroll(args);
     case 'mac_type':
@@ -4404,6 +4492,9 @@ server.listen(PORT, '127.0.0.1', () => {
   const maskedToken = `${BRIDGE_TOKEN.slice(0, 4)}...${BRIDGE_TOKEN.slice(-4)}`;
   console.log(`[J.A.R.V.I.S. Desktop v5.5.0] Sovereign Computer-Use Engine online at http://127.0.0.1:${PORT}`);
   console.log(`[J.A.R.V.I.S. Desktop v5.5.0] Local token loaded (${maskedToken}, stored at ~/.one-jarvis/bridge-token.txt)`);
+void checkMacAccessibilityTrusted().then((trusted) => {
+  console.log(`[J.A.R.V.I.S. Desktop v5.5.0] macOS Accessibility (辅助功能) trusted: ${trusted === null ? 'unknown' : trusted}`);
+});
   void ensureMacControlHelper();
   void startOutboundRelay();
 });
