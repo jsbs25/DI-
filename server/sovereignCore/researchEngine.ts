@@ -247,48 +247,4 @@ export class AutonomousResearchEngine {
       createdAt: now,
     };
   }
-
-  private hydrateRow(row: Record<string, any>): AutonomousResearchReport {
-    const parse = <T,>(raw: unknown, fallback: T): T => {
-      try {
-        return raw ? (JSON.parse(String(raw)) as T) : fallback;
-      } catch {
-        return fallback;
-      }
-    };
-    const question = String(row.question || '');
-    return {
-      researchId: String(row.research_id),
-      taskId: row.task_id ? String(row.task_id) : null,
-      question,
-      unknowns: [
-        `Primary authoritative benchmarks and real-world trade-offs for: ${question}`,
-        'Edge cases, failure modes, and rollback constraints under production load',
-        'License compatibility and zero-cost/local execution feasibility',
-      ],
-      sources: parse<ResearchEvidenceSource[]>(row.sources_json, []),
-      hypotheses: parse<string[]>(row.hypotheses_json, []),
-      experiments: parse<ResearchExperimentOutcome[]>(row.experiments_json, []),
-      failureAnalysis: parse<string[]>(row.failures_json, []),
-      verifiableProposals: parse<string[]>(row.proposals_json, []),
-      reportMarkdown: String(row.report_markdown || ''),
-      status: (row.status === 'completed' ? 'completed' : 'partial_no_live_sources') as AutonomousResearchReport['status'],
-      createdAt: Number(row.created_at || 0),
-    };
-  }
-
-  public listResearchRuns(ownerId: string, limit = 25): AutonomousResearchReport[] {
-    const safeLimit = Math.max(1, Math.min(60, limit));
-    const rows = this.db
-      .prepare('SELECT * FROM sov_research_runs WHERE owner_id = ? ORDER BY created_at DESC LIMIT ?')
-      .all(ownerId, safeLimit) as Array<Record<string, any>>;
-    return rows.map((r) => this.hydrateRow(r));
-  }
-
-  public getResearchRun(ownerId: string, researchId: string): AutonomousResearchReport | null {
-    const row = this.db
-      .prepare('SELECT * FROM sov_research_runs WHERE owner_id = ? AND research_id = ? LIMIT 1')
-      .get(ownerId, researchId) as Record<string, any> | undefined;
-    return row ? this.hydrateRow(row) : null;
-  }
 }

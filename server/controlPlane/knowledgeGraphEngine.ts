@@ -416,31 +416,4 @@ export class DynamicKnowledgeGraphEngine {
       conflictCount: Number(confRow?.cnt || 0),
     };
   }
-
-  public resolveRelationConflict(
-    ownerId: string,
-    relationId: string,
-    resolution: 'keep' | 'remove',
-  ): { resolved: boolean; action: 'keep' | 'remove'; stats: ReturnType<DynamicKnowledgeGraphEngine['getStats']> } {
-    const existing = this.db
-      .prepare('SELECT relation_id FROM one_kg_relations WHERE owner_id = ? AND relation_id = ? LIMIT 1')
-      .get(ownerId, relationId) as { relation_id?: string } | undefined;
-    if (!existing) {
-      throw new Error('未找到对应的知识图谱关系或无权操作。');
-    }
-    if (resolution === 'remove') {
-      this.db
-        .prepare('DELETE FROM one_kg_relations WHERE owner_id = ? AND relation_id = ?')
-        .run(ownerId, relationId);
-    } else {
-      this.db
-        .prepare('UPDATE one_kg_relations SET conflict_flag = 0 WHERE owner_id = ? AND relation_id = ?')
-        .run(ownerId, relationId);
-    }
-    return {
-      resolved: true,
-      action: resolution,
-      stats: this.getStats(ownerId),
-    };
-  }
 }

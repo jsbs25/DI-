@@ -110,9 +110,9 @@ jobs:
           SYNC_NODE_MODULES: ${{ secrets.SYNC_NODE_MODULES }}
         run: |
           cd _deploy_stage
-          npm install --omit=dev --legacy-peer-deps --no-audit --no-fund
+          npm install --omit=dev --no-audit --no-fund
           if [ ! -x node_modules/.bin/tsx ]; then
-            npm install --no-save --legacy-peer-deps tsx --no-audit --no-fund
+            npm install --no-save tsx --no-audit --no-fund
           fi
 
       - name: Deploy via SFTP (protected user data preserved)

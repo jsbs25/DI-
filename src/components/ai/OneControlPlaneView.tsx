@@ -8,40 +8,22 @@ import {
   Clock,
   Cpu,
   Database,
-  FlaskConical,
   GitBranch,
   Layers,
   Play,
   Plus,
   RefreshCw,
   RotateCcw,
-  Route,
-  Scale,
   Search,
   Shield,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Users,
-  Wrench,
   XCircle,
 } from 'lucide-react';
-import { SkillFoundryPanel } from './controlPlane/SkillFoundryPanel';
-import { ModelRouterPanel } from './controlPlane/ModelRouterPanel';
-import { ResearchComputerPanel } from './controlPlane/ResearchComputerPanel';
-import { GovernanceCenterPanel } from './controlPlane/GovernanceCenterPanel';
 
-type TabKey =
-  | 'overview'
-  | 'factory'
-  | 'tasks'
-  | 'memory'
-  | 'world'
-  | 'evaluation'
-  | 'skills'
-  | 'models'
-  | 'research'
-  | 'governance';
+type TabKey = 'overview' | 'factory' | 'tasks' | 'memory' | 'world' | 'evaluation';
 
 interface CommEvent {
   eventId: string;
@@ -108,27 +90,6 @@ interface OverviewData {
     totalPredictions: number;
     reconciledCount: number;
     avgCalibrationError: number;
-  };
-  skills?: {
-    total: number;
-    published: number;
-    pendingApproval: number;
-    candidates: number;
-  };
-  models?: {
-    total: number;
-    healthy: number;
-    cooldown: number;
-    freeCount: number;
-  };
-  research?: {
-    totalRuns: number;
-    completedRuns: number;
-  };
-  governance?: {
-    pendingApprovals: number;
-    totalApprovals: number;
-    rollbackSnapshots: number;
   };
   recentAuditCount: number;
   recentEvents: CommEvent[];
@@ -234,7 +195,6 @@ interface WorldSimulation {
   predictedStateAfter?: { expectedOutcome?: string };
   predictedAfter?: { expectedOutcome?: string };
   calibrationError?: number | null;
-  reconciledAt?: number | null;
   createdAt: number;
 }
 
@@ -834,42 +794,6 @@ export const OneControlPlaneView: React.FC<OneControlPlaneViewProps> = ({
     }
   };
 
-  const handleResolveKgConflict = async (relationId: string, resolution: 'keep' | 'remove') => {
-    setBusyAction(`kg_res_${relationId}`);
-    try {
-      await apiFetch(`/api/control-plane/knowledge-graph/relations/${encodeURIComponent(relationId)}/resolve`, {
-        method: 'POST',
-        body: JSON.stringify({ resolution }),
-      });
-      flash('ok', resolution === 'remove' ? '已移除冲突的知识图谱关系' : '已确认保留关系并清除冲突标记');
-      await Promise.all([loadTabData('memory'), loadOverview()]);
-    } catch (err: any) {
-      flash('err', err?.message || '消解知识图谱冲突失败');
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleReconcileSimulation = async (predictionId: string, actualSucceeded: boolean) => {
-    setBusyAction(`sim_cal_${predictionId}`);
-    try {
-      const res = await apiFetch(`/api/control-plane/simulations/${encodeURIComponent(predictionId)}/reconcile`, {
-        method: 'POST',
-        body: JSON.stringify({
-          actualSucceeded,
-          observedEffects: [actualSucceeded ? '真实执行按预期完成' : '真实执行发生偏差或失败'],
-          unexpectedSideEffects: actualSucceeded ? [] : ['存在未预期副作用'],
-        }),
-      });
-      flash('ok', `已回填实测结果，本次校准误差 ${res.result.calibrationError}`);
-      await Promise.all([loadTabData('world'), loadOverview()]);
-    } catch (err: any) {
-      flash('err', err?.message || '回填世界模型校准失败');
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
   const latestBenchmark = useMemo(() => benchmarks[0] || null, [benchmarks]);
 
   const tabs: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
@@ -879,17 +803,6 @@ export const OneControlPlaneView: React.FC<OneControlPlaneViewProps> = ({
     { key: 'memory', label: '8层记忆与图谱', icon: <Database className="w-3.5 h-3.5" /> },
     { key: 'world', label: '世界模型模拟', icon: <Cpu className="w-3.5 h-3.5" /> },
     { key: 'evaluation', label: '评估与自进化', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
-    { key: 'skills', label: '技能工厂', icon: <Wrench className="w-3.5 h-3.5" /> },
-    { key: 'models', label: '模型路由', icon: <Route className="w-3.5 h-3.5" /> },
-    { key: 'research', label: '研究与控端', icon: <FlaskConical className="w-3.5 h-3.5" /> },
-    {
-      key: 'governance',
-      label:
-        overview?.governance && overview.governance.pendingApprovals > 0
-          ? `审批与治理 (${overview.governance.pendingApprovals})`
-          : '审批与治理',
-      icon: <Scale className="w-3.5 h-3.5" />,
-    },
   ];
 
   return (
@@ -1066,70 +979,6 @@ export const OneControlPlaneView: React.FC<OneControlPlaneViewProps> = ({
                         </span>
                       </div>
                     </div>
-                  </div>
-
-                  {/* P3–P6 Live Subsystem Strip */}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('skills')}
-                      className="text-left bg-white dark:bg-[#111622] border border-slate-200 dark:border-white/10 hover:border-slate-400 dark:hover:border-white/25 rounded-lg p-4 transition"
-                    >
-                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">P3 · 技能工厂</div>
-                      <div className="mt-1.5 flex items-baseline gap-2">
-                        <span className="text-2xl font-semibold tabular-nums">{overview.skills?.published ?? 0}</span>
-                        <span className="text-xs text-slate-500 tabular-nums">
-                          已上线 · {overview.skills?.pendingApproval ?? 0} 待审
-                        </span>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('models')}
-                      className="text-left bg-white dark:bg-[#111622] border border-slate-200 dark:border-white/10 hover:border-slate-400 dark:hover:border-white/25 rounded-lg p-4 transition"
-                    >
-                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">P4 · 多模型路由</div>
-                      <div className="mt-1.5 flex items-baseline gap-2">
-                        <span className="text-2xl font-semibold tabular-nums">{overview.models?.healthy ?? 0}</span>
-                        <span className="text-xs text-slate-500 tabular-nums">
-                          / {overview.models?.total ?? 0} 健康 · {overview.models?.freeCount ?? 0} 免费层
-                        </span>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('research')}
-                      className="text-left bg-white dark:bg-[#111622] border border-slate-200 dark:border-white/10 hover:border-slate-400 dark:hover:border-white/25 rounded-lg p-4 transition"
-                    >
-                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">P5 · 研究与控端</div>
-                      <div className="mt-1.5 flex items-baseline gap-2">
-                        <span className="text-2xl font-semibold tabular-nums">{overview.research?.totalRuns ?? 0}</span>
-                        <span className="text-xs text-slate-500 tabular-nums">
-                          次研究 · Mac {overview.desktop.macConnected ? '在线' : '离线'}
-                        </span>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('governance')}
-                      className="text-left bg-white dark:bg-[#111622] border border-slate-200 dark:border-white/10 hover:border-slate-400 dark:hover:border-white/25 rounded-lg p-4 transition"
-                    >
-                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">P6 · 审批与治理</div>
-                      <div className="mt-1.5 flex items-baseline gap-2">
-                        <span
-                          className={`text-2xl font-semibold tabular-nums ${
-                            (overview.governance?.pendingApprovals ?? 0) > 0
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : ''
-                          }`}
-                        >
-                          {overview.governance?.pendingApprovals ?? 0}
-                        </span>
-                        <span className="text-xs text-slate-500 tabular-nums">
-                          待审批 · {overview.governance?.rollbackSnapshots ?? 0} 快照
-                        </span>
-                      </div>
-                    </button>
                   </div>
 
                   {/* Master Brain Unified Mission Dispatcher */}
@@ -1867,25 +1716,7 @@ export const OneControlPlaneView: React.FC<OneControlPlaneViewProps> = ({
                               <strong className="font-medium">{rel.targetName}</strong>
                             </span>
                             {rel.conflictFlag && (
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="text-[11px] text-red-600 dark:text-red-400 font-medium">冲突</span>
-                                <button
-                                  type="button"
-                                  disabled={busyAction === `kg_res_${rel.relationId}`}
-                                  onClick={() => void handleResolveKgConflict(rel.relationId, 'keep')}
-                                  className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-white/15 text-[10px] hover:bg-slate-50 dark:hover:bg-white/5"
-                                >
-                                  确认保留
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busyAction === `kg_res_${rel.relationId}`}
-                                  onClick={() => void handleResolveKgConflict(rel.relationId, 'remove')}
-                                  className="px-1.5 py-0.5 rounded border border-red-200 dark:border-red-900/50 text-[10px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
-                                >
-                                  移除
-                                </button>
-                              </div>
+                              <span className="text-[11px] text-red-600 dark:text-red-400 font-medium shrink-0">冲突</span>
                             )}
                           </div>
                         ))
@@ -2023,14 +1854,13 @@ export const OneControlPlaneView: React.FC<OneControlPlaneViewProps> = ({
                             <th className="px-4 py-2 font-medium">推演目标</th>
                             <th className="px-4 py-2 font-medium">预测风险</th>
                             <th className="px-4 py-2 font-medium">可逆性</th>
-                            <th className="px-4 py-2 font-medium">校准状态 / 闭环回填</th>
                             <th className="px-4 py-2 font-medium">时间</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-white/5">
                           {simulations.length === 0 ? (
                             <tr>
-                              <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                              <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
                                 暂无模拟记录。
                               </td>
                             </tr>
@@ -2044,32 +1874,6 @@ export const OneControlPlaneView: React.FC<OneControlPlaneViewProps> = ({
                                 <td className="px-4 py-2 tabular-nums font-medium">{Math.round(s.riskScore * 100)}%</td>
                                 <td className="px-4 py-2 whitespace-nowrap">
                                   {s.reversible ? '可回滚' : '不可逆'}
-                                </td>
-                                <td className="px-4 py-2 whitespace-nowrap">
-                                  {s.calibrationError !== null && s.calibrationError !== undefined ? (
-                                    <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                                      已校准 · 误差 {s.calibrationError}
-                                    </span>
-                                  ) : (
-                                    <div className="inline-flex items-center gap-1.5">
-                                      <button
-                                        type="button"
-                                        disabled={busyAction === `sim_cal_${s.predictionId}`}
-                                        onClick={() => void handleReconcileSimulation(s.predictionId, true)}
-                                        className="px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-                                      >
-                                        实测成功
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={busyAction === `sim_cal_${s.predictionId}`}
-                                        onClick={() => void handleReconcileSimulation(s.predictionId, false)}
-                                        className="px-2 py-0.5 rounded border border-red-300 dark:border-red-900/60 text-red-700 dark:text-red-300 text-[11px] hover:bg-red-50 dark:hover:bg-red-950/30"
-                                      >
-                                        实测失败
-                                      </button>
-                                    </div>
-                                  )}
                                 </td>
                                 <td className="px-4 py-2 whitespace-nowrap tabular-nums text-slate-500">
                                   {fmtTime(s.createdAt)}
@@ -2286,43 +2090,6 @@ export const OneControlPlaneView: React.FC<OneControlPlaneViewProps> = ({
                     </div>
                   </div>
                 </div>
-              )}
-
-              {/* TAB 7 (P3): SKILL INTELLIGENCE FOUNDRY */}
-              {activeTab === 'skills' && (
-                <SkillFoundryPanel
-                  apiFetch={apiFetch}
-                  flash={flash}
-                  onRefreshOverview={() => void loadOverview()}
-                />
-              )}
-
-              {/* TAB 8 (P4): ADAPTIVE MODEL INTELLIGENCE ROUTER */}
-              {activeTab === 'models' && (
-                <ModelRouterPanel
-                  apiFetch={apiFetch}
-                  flash={flash}
-                  onRefreshOverview={() => void loadOverview()}
-                />
-              )}
-
-              {/* TAB 9 (P5): AUTONOMOUS RESEARCH & COMPUTER CONTROL */}
-              {activeTab === 'research' && (
-                <ResearchComputerPanel
-                  apiFetch={apiFetch}
-                  flash={flash}
-                  onRefreshOverview={() => void loadOverview()}
-                  onOpenGovernance={() => setActiveTab('governance')}
-                />
-              )}
-
-              {/* TAB 10 (P6): HUMAN APPROVAL GATE & GOVERNANCE CENTER */}
-              {activeTab === 'governance' && (
-                <GovernanceCenterPanel
-                  apiFetch={apiFetch}
-                  flash={flash}
-                  onRefreshOverview={() => void loadOverview()}
-                />
               )}
             </>
           )}
