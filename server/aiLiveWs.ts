@@ -83,7 +83,7 @@ import {
   getJarvisToolDeclarations,
 } from './ai/jarvisTools.ts';
 import { runJarvisSuperBrain } from './ai/jarvisSuperBrain.ts';
-import { deriveUserBridgeToken, execDesktopRelayAction } from './ai/jarvisDesktopRelay.ts';
+import { deriveUserBridgeToken, execDesktopRelayAction, getFreshDesktopFrame } from './ai/jarvisDesktopRelay.ts';
 import { authorizeJarvisAction } from './ai/jarvisSecurity.ts';
 import {
   parseYoutubeProgressiveIntent,
@@ -1366,10 +1366,19 @@ export function attachAiLiveWs(
 
           const maybeQueueYoutubeProgressiveActions = (partialUtterance: string) => {
             if (!isJarvisMode || !partialUtterance.trim()) return;
-            const contextActive = Date.now() < youtubeContextExpiresAt;
+            const liveTokens = [latestBridgeToken || null, authUser?.id ? deriveUserBridgeToken(authUser.id) : null].filter(Boolean);
+            const liveFrame = liveTokens.length ? getFreshDesktopFrame(liveTokens, 60_000) : null;
+            const liveFrameOnYoutube = Boolean(
+              liveFrame &&
+                (/(^|\.)youtube\.com$|youtu\.be$/i.test(String(liveFrame.activeUrl || '')) ||
+                  /youtube/i.test(String(liveFrame.activeUrl || '')) ||
+                  /youtube/i.test(String(liveFrame.frontmostWindowTitle || '')) ||
+                  /youtube/i.test(String(liveFrame.frontmostApp || ''))),
+            );
+            const contextActive = Date.now() < youtubeContextExpiresAt || liveFrameOnYoutube;
             const plan = parseYoutubeProgressiveIntent(partialUtterance, contextActive);
-            if (plan.openYoutube || plan.mentionedYoutube) {
-              youtubeContextExpiresAt = Date.now() + 5 * 60_000;
+            if (plan.openYoutube || plan.mentionedYoutube || liveFrameOnYoutube) {
+              youtubeContextExpiresAt = Date.now() + 15 * 60_000;
             }
 
             if (!plan.suppressFullBrain) return;
@@ -2072,6 +2081,7 @@ export function attachAiLiveWs(
                   }
                   youtubeProgressiveHandledThisTurn = false;
                   youtubeReceiptDirectiveSentThisTurn = false;
+                  youtubeStepStates.clear();
                 }
                 safeSend(clientWs, { type: 'turn_complete' });
                 // 主动续说：说完后用户没开口时，有限次自然接着说/找话聊（伙伴模式专属；

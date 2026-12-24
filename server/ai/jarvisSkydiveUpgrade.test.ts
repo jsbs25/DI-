@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import { parseYoutubeProgressiveIntent } from './jarvisIncrementalVoice.ts';
 import { compileTaskContract, isNonWeChatMessageTarget } from './jarvisTaskContract.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -112,4 +114,33 @@ test('Universal web/AI messaging is never misclassified as WeChat', () => {
   const c5 = compileTaskContract('给老婆发消息说我到了');
   assert.equal(c5.intentCategory, 'wechat_message');
   assert.equal(c5.expectsMessageSend, true);
+});
+
+test('YouTube progressive & screen-aware follow-up commands (open -> search 8K -> 3rd video -> skip ad)', () => {
+  // 1. Open YouTube
+  const p1 = parseYoutubeProgressiveIntent('帮我打开 YouTube', false);
+  assert.equal(p1.openYoutube, true);
+
+  // 2. Search 8K video while YouTube context is active (no duplicate tab/Google search!)
+  const p2 = parseYoutubeProgressiveIntent('帮我搜一搜一下 8K 视频', true);
+  assert.equal(p2.searchQuery, '8K 视频');
+
+  const p2b = parseYoutubeProgressiveIntent('帮我搜一下 8K 视频', true);
+  assert.equal(p2b.searchQuery, '8K 视频');
+
+  // 3. "我要看这个第三个视频" -> open_result index 3
+  const p3 = parseYoutubeProgressiveIntent('我要看这个第三个视频', true);
+  assert.deepEqual(p3.followupSteps, [{ kind: 'open_result', index: 3 }]);
+
+  // 4. "跳过广告" works even if recent YouTube context expired!
+  const p4 = parseYoutubeProgressiveIntent('跳过广告', false);
+  assert.deepEqual(p4.followupSteps, [{ kind: 'skip_ad' }]);
+
+  // 5. Negative guard still works
+  const pNeg = parseYoutubeProgressiveIntent('不要跳过广告', true);
+  assert.deepEqual(pNeg.followupSteps, []);
+
+  // 6. Verify daemon.mjs no longer has the broken double-escaped youtube.com regex
+  const daemonSrc = fs.readFileSync('jarvis-desktop/daemon.mjs', 'utf8');
+  assert.equal(daemonSrc.includes('(^|\\\\.)youtube\\\\.com'), false);
 });

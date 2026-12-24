@@ -28,6 +28,7 @@ import {
 } from './jarvisTools.ts';
 import { sanitizeUntrustedContent } from './jarvisSecurity.ts';
 import { isNonWeChatMessageTarget } from './jarvisTaskContract.ts';
+import { deriveUserBridgeToken, getFreshDesktopFrame } from './jarvisDesktopRelay.ts';
 import { recallRelevantEpisodes } from './jarvisDurableStore.ts';
 import { aiMemoryStore } from './memoryStore.ts';
 import { submitToNexus } from '../nexus/nexusTerminal.ts';
@@ -79,7 +80,16 @@ interface DeterministicToolCall {
  * Stage 1 (0ms): High-precision deterministic command parser covering ALL core site actions
  * with flexible natural Chinese & English phrasing (never brittle exact-match anchors).
  */
-export function matchDeterministicJarvisTool(rawUtterance: string): DeterministicToolCall | null {
+export interface JarvisDesktopScreenContext {
+  frontmostApp?: string;
+  frontmostWindowTitle?: string;
+  activeUrl?: string;
+}
+
+export function matchDeterministicJarvisTool(
+  rawUtterance: string,
+  desktopCtx?: JarvisDesktopScreenContext | null,
+): DeterministicToolCall | null {
   const cmd = stripCommandNoise(rawUtterance);
   if (cmd.length < 2 || SMALL_TALK_ONLY_RE.test(cmd)) return null;
 
@@ -186,6 +196,45 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
       toolName: 'autonomous_desktop_task',
       args: { goal: cmd },
     };
+  }
+
+  // 00y. Screen-Aware YouTube & Video Controls (skip ad, open Nth video, in-YouTube search without reopening!)
+  const isCurrentlyOnYoutube = Boolean(
+    desktopCtx &&
+      (/youtube/i.test(String(desktopCtx.activeUrl || '')) ||
+        /youtube/i.test(String(desktopCtx.frontmostWindowTitle || '')) ||
+        /youtube/i.test(String(desktopCtx.frontmostApp || ''))),
+  );
+  if (!/(?:不要|别|不想|不用)/i.test(cmd) && /(?:跳过|略过|点掉)(?:一下)?(?:当前|这个|视频中的?)?广告|skip\s+ads?/i.test(cmd)) {
+    return {
+      toolName: 'desktop_control',
+      args: { action: 'youtube_workflow', steps: [{ kind: 'skip_ad' }] },
+    };
+  }
+  const nthVideoMatch = !/(?:不要|别|不想|不用)/i.test(cmd)
+    ? cmd.match(/(?:打开|点开|点击|点|播放|选择|看|放|播)(?:一下)?\s*(?:搜索结果中的?|当前(?:页面|界面)?(?:里|中)?的?|上面(?:的)?|这个|那个)?\s*(?:第)\s*(一|二|三|四|五|1|2|3|4|5)\s*(?:个|条)?(?:个)?(?:视频|结果)/i)
+    : null;
+  if (nthVideoMatch && (isCurrentlyOnYoutube || /youtube|油管|视频/i.test(cmd))) {
+    const numMap: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5 };
+    const idx = numMap[nthVideoMatch[1]] || Number(nthVideoMatch[1]);
+    if (Number.isInteger(idx) && idx >= 1 && idx <= 5) {
+      return {
+        toolName: 'desktop_control',
+        args: { action: 'youtube_workflow', steps: [{ kind: 'open_result', index: idx }] },
+      };
+    }
+  }
+  if (isCurrentlyOnYoutube && !/(?:谷歌|google|百度|必应|b站|bilibili|小红书|知乎)/i.test(cmd)) {
+    const inYtSearch = cmd.match(/(?:帮我|给我|请)?(?:再)?(?:搜索(?:一下)?|搜一搜(?:一下)?|搜一下|搜|找一下)(?:一下)?\s*(.+)$/i);
+    if (inYtSearch && inYtSearch[1]?.trim()) {
+      const q = inYtSearch[1].replace(/^(?:一搜|一下)\s*/i, '').replace(/[。！？\s]+$/g, '').trim();
+      if (q.length >= 2) {
+        return {
+          toolName: 'desktop_control',
+          args: { action: 'real_browser_search', query: q, engine: 'youtube' },
+        };
+      }
+    }
   }
 
   // 0a. Real Chrome Browser Book Search + Download + Import to Website Library
@@ -527,7 +576,16 @@ export async function runJarvisSuperBrain(
   }
 
   // Stage 1: 0ms Deterministic Omnipotent Execution
-  const fastTool = matchDeterministicJarvisTool(clean);
+  const relayTokens = [ctx.bridgeToken || null, ctx.authUserId ? deriveUserBridgeToken(ctx.authUserId) : null].filter(Boolean);
+  const liveDesktopFrame = relayTokens.length ? getFreshDesktopFrame(relayTokens, 60_000) : null;
+  const desktopCtx: JarvisDesktopScreenContext | null = liveDesktopFrame
+    ? {
+        frontmostApp: liveDesktopFrame.frontmostApp,
+        frontmostWindowTitle: liveDesktopFrame.frontmostWindowTitle,
+        activeUrl: liveDesktopFrame.activeUrl,
+      }
+    : null;
+  const fastTool = matchDeterministicJarvisTool(clean, desktopCtx);
   if (fastTool) {
     const res = await executeJarvisTool(fastTool.toolName, fastTool.args, {
       ...ctx,
@@ -576,8 +634,12 @@ export async function runJarvisSuperBrain(
     // non-fatal
   }
 
-  const safePageCtx = ctx.pageContextText
-    ? sanitizeUntrustedContent(ctx.pageContextText, { source: 'screen_context', maxChars: 600, wrap: true }).text
+  const liveDesktopSummary = desktopCtx
+    ? `Active Mac App: ${desktopCtx.frontmostApp || 'unknown'} | Window: ${desktopCtx.frontmostWindowTitle || ''} | Active Browser URL: ${desktopCtx.activeUrl || ''}`
+    : '';
+  const combinedPageCtx = [ctx.pageContextText || '', liveDesktopSummary].filter(Boolean).join('\n');
+  const safePageCtx = combinedPageCtx
+    ? sanitizeUntrustedContent(combinedPageCtx, { source: 'screen_context', maxChars: 750, wrap: true }).text
     : '';
 
   try {

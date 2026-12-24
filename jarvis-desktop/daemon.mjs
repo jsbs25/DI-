@@ -1038,10 +1038,17 @@ async function handleOpenApp(args) {
         if (!page) {
           return { ok: false, error: 'YouTube 自动化浏览器未就绪，未打开不可继续控制的独立窗口。' };
         }
-        await page.goto(WEB_SERVICE_FALLBACK_URLS.youtube, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+        const existingUrl = page.url();
+        let alreadyOnYoutube = false;
+        try {
+          alreadyOnYoutube = /(^|\.)youtube\.com$/i.test(new URL(existingUrl).hostname);
+        } catch {}
+        if (!alreadyOnYoutube) {
+          await page.goto(WEB_SERVICE_FALLBACK_URLS.youtube, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+        }
         await page.bringToFront().catch(() => {});
         const currentUrl = page.url();
-        if (!/(^|\\.)youtube\\.com$/i.test(new URL(currentUrl).hostname)) {
+        if (!/(^|\.)youtube\.com$/i.test(new URL(currentUrl).hostname)) {
           return { ok: false, error: 'YouTube 页面没有成功打开；当前控制页面仍未进入 YouTube。' };
         }
         return {
@@ -1181,7 +1188,7 @@ async function handleRealBrowserSearch(args) {
       const parsedCurrentUrl = new URL(currentUrl);
       const actualQuery = parsedCurrentUrl.searchParams.get('search_query') || '';
       if (
-        !/(^|\\.)youtube\\.com$/i.test(parsedCurrentUrl.hostname) ||
+        !/(^|\.)youtube\.com$/i.test(parsedCurrentUrl.hostname) ||
         !/\/results$/i.test(parsedCurrentUrl.pathname) ||
         actualQuery.trim().toLocaleLowerCase() !== query.trim().toLocaleLowerCase()
       ) {
@@ -1300,15 +1307,16 @@ async function handleYoutubeOpenResult(args = {}) {
   const { page, error } = await getActiveYoutubePage();
   if (!page) return { ok: false, error };
 
-  if (!/\/results(?:\?|$)/i.test(page.url())) {
-    return { ok: false, error: '当前 YouTube 页面不是搜索结果页，未点击任何视频。' };
-  }
+  const isResultsPage = /\/results(?:\?|$)/i.test(page.url());
+  const cardSelector = isResultsPage
+    ? 'ytd-video-renderer a#video-title'
+    : 'ytd-video-renderer a#video-title, ytd-rich-item-renderer a#video-title-link, ytd-compact-video-renderer a#video-title';
 
   try {
-    await page.waitForSelector('ytd-video-renderer a#video-title', { timeout: 9000 });
-    const results = await page.locator('ytd-video-renderer a#video-title').evaluateAll((anchors) => {
+    await page.waitForSelector(cardSelector, { timeout: 9000 });
+    const results = await page.locator(cardSelector).evaluateAll((anchors) => {
       return anchors.map((anchor) => {
-        const card = anchor.closest('ytd-video-renderer');
+        const card = anchor.closest('ytd-video-renderer, ytd-rich-item-renderer, ytd-compact-video-renderer');
         const rect = anchor.getBoundingClientRect();
         const text = String(anchor.innerText || anchor.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
         const href = String(anchor.href || anchor.getAttribute('href') || '');
@@ -1379,9 +1387,11 @@ async function handleYoutubeSkipAd(args = {}) {
   const waitMs = Math.max(0, Math.min(12_000, Number(args.waitMs ?? 6500)));
   const deadline = Date.now() + waitMs;
   const selectors = [
-    'button.ytp-ad-skip-button',
-    'button.ytp-ad-skip-button-modern',
     'button.ytp-skip-ad-button',
+    '.ytp-skip-ad-button',
+    'button.ytp-ad-skip-button-modern',
+    'button.ytp-ad-skip-button',
+    'button[class*="skip-ad-button"]',
   ];
 
   while (Date.now() <= deadline) {
@@ -1396,7 +1406,7 @@ async function handleYoutubeSkipAd(args = {}) {
           [el.innerText, el.getAttribute('aria-label'), el.getAttribute('title')]
             .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim(),
         ).catch(() => '');
-        if (!/(?:skip\s+ads?|跳过广告|略过广告)/i.test(label)) continue;
+        if (label && !/(?:skip(?:\s+ads?)?|跳过(?:广告)?|略过(?:广告)?)/i.test(label)) continue;
         try {
           await button.click({ timeout: 3000 });
           await page.waitForTimeout(400);

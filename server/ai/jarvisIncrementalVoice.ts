@@ -35,14 +35,14 @@ function cleanTranscript(raw: string): string {
 
 function extractYoutubeSearchQuery(text: string, hasYoutubeContext: boolean): string | null {
   if (!hasYoutubeContext) return null;
-  const match = text.match(/(?:在)?(?:youtube|油管)?(?:里面|里|上)?\s*(?:然后是|然后|再)?\s*(?:搜索|搜一下|搜|找一下|search(?:\s+for)?)\s*[:：]?\s*(.+)$/i);
+  const match = text.match(/(?:在)?(?:youtube|油管)?(?:里面|里|上)?\s*(?:然后是|然后|再)?\s*(?:搜索(?:一下)?|搜一搜(?:一下)?|搜一下|搜|找一下|查一下|search(?:\s+for)?)\s*[:：]?\s*(.+)$/i);
   if (!match || typeof match.index !== 'number') return null;
 
   let query = String(match[1] || '');
-  query = query.split(/(?:然后|再帮我|接下来|接着|并且|随后)(?=\s*(?:打开|点开|播放|全屏|弄成|跳过|略过|把画质|画质|清晰度))/i)[0];
+  query = query.split(/(?:然后|再帮我|接下来|接着|并且|随后)(?=\s*(?:打开|点开|点击|点|看|播放|全屏|弄成|跳过|略过|把画质|画质|清晰度))/i)[0];
   query = query
     .replace(/[，,。！？!?；;：:\s]+$/g, '')
-    .replace(/^(?:一下|一条|一个|视频|内容)\s*/i, '')
+    .replace(/^(?:一搜|一下|一条|一个|视频|内容)\s*/i, '')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -105,10 +105,11 @@ export function parseYoutubeProgressiveIntent(
     : explicitSearchQuery || watchQuery;
   const followupSteps: YoutubeProgressiveStep[] = [];
 
-  const negatedOpenResult = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:打开|点开|播放|选择)/i.test(text);
+  const negatedOpenResult = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:打开|点开|点击|点|播放|选择|看)/i.test(text);
   const resultMatch = negatedOpen || negatedOpenResult
     ? null
-    : text.match(/(?:打开|点开|播放|选择)(?:一下)?\s*(?:搜索结果中的?)?(?:第)?(一|二|三|四|五|1|2|3|4|5)(?:个|条)?(?:个)?(?:视频|结果)/i);
+    : text.match(/(?:打开|点开|点击|点|播放|选择|看|放|播)(?:一下)?\s*(?:搜索结果中的?|当前(?:页面|界面)?(?:里|中)?的?|上面(?:的)?|这个|那个)?\s*(?:第)\s*(一|二|三|四|五|1|2|3|4|5)\s*(?:个|条)?(?:个)?(?:视频|结果|项)?/i) ||
+      text.match(/(?:打开|点开|播放|选择)(?:一下)?\s*(?:搜索结果中的?)?(?:第)?(一|二|三|四|五|1|2|3|4|5)(?:个|条)?(?:个)?(?:视频|结果)/i);
   if (hasYoutubeContext && resultMatch) {
     const numeral = String(resultMatch[1] || '');
     const indexMap: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5 };
@@ -129,8 +130,8 @@ export function parseYoutubeProgressiveIntent(
   if (hasYoutubeContext && !negatedOpen && !negatedFullscreen && /(?:全屏|fullscreen)/i.test(text)) {
     followupSteps.push({ kind: 'fullscreen' });
   }
-  const negatedSkipAd = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:跳过|略过).*广告/i.test(text);
-  if (hasYoutubeContext && !negatedOpen && !negatedSkipAd && /(?:跳过|略过)(?:当前|这个|视频中的?)?广告|skip\s+ads?/i.test(text)) {
+  const negatedSkipAd = /(?:不要|别|不想|不用|无需|取消|停止|do not|don't|never)\s*(?:再)?(?:跳过|略过|点掉|关掉).*广告/i.test(text);
+  if (!negatedOpen && !negatedSkipAd && /(?:跳过|略过|点掉)(?:一下)?(?:当前|这个|视频中的?)?广告|skip\s+ads?/i.test(text)) {
     followupSteps.push({ kind: 'skip_ad' });
   }
   const negatedQuality = /(?:不要|别|不想|不用|无需|取消|停止).{0,8}(?:最高|最好|最高清|超清|2160p|4k|8k)/i.test(text);
