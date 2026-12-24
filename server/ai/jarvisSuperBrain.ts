@@ -172,9 +172,12 @@ export function matchDeterministicJarvisTool(
       .replace(/^(?:一下|吧|啊)[。！？\s]*$/, '')
       .trim();
     if (contact && (/(?:微信|wechat)/i.test(cmd) || !isNonWeChatMessageTarget(contact, cmd))) {
+      // Skydive-class visual execution: ALWAYS use autonomous_desktop_task so JARVIS visibly
+      // opens WeChat, sees the screen, glides the real mouse to click the contact & input box,
+      // types the message, and visually verifies delivery (never blind AppleScript!).
       return {
-        toolName: 'desktop_control',
-        args: { action: 'send_wechat_message', contact, message, autoSend: Boolean(message) },
+        toolName: 'autonomous_desktop_task',
+        args: { goal: cmd },
       };
     }
   }

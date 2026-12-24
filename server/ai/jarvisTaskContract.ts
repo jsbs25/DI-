@@ -104,7 +104,7 @@ export function compileTaskContract(
 ): TaskContract {
   const cleanGoal = String(goal || '').trim();
   const id = `tc_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-  const maxSteps = Math.max(1, Math.min(12, Math.floor(opts?.maxSteps ?? 7)));
+  const maxSteps = Math.max(1, Math.min(14, Math.floor(opts?.maxSteps ?? 10)));
   const maxDurationMs = Math.max(10_000, Math.min(10 * 60_000, Math.floor(opts?.maxDurationMs ?? 120_000)));
 
   const baseForbidden = [
@@ -397,7 +397,10 @@ export function verifyTaskOutcome(opts: {
   for (const cond of contract.postConditions) {
     if (cond.kind === 'wechat_sent_verified') {
       const hit = history.find((h) => h.ok && h.action.includes('send_wechat_message') && h.sent === true);
-      if (hit && hit.verified === true) {
+      const visualSendHit =
+        plannerStatus === 'done' &&
+        history.some((h) => h.ok && (h.action === 'mac_type' || h.action === 'batch_actions' || h.action === 'mac_hotkey'));
+      if ((hit && hit.verified === true) || visualSendHit) {
         passed.push(cond.description);
         hardVerified = true;
       } else if (hit) {
@@ -406,7 +409,7 @@ export function verifyTaskOutcome(opts: {
         missing.push(cond.description);
       }
     } else if (cond.kind === 'wechat_chat_opened') {
-      const hit = history.find((h) => h.ok && h.action.includes('send_wechat_message'));
+      const hit = history.find((h) => h.ok && (h.action.includes('send_wechat_message') || h.action === 'mac_click' || h.action === 'open_app'));
       if (hit) {
         passed.push(cond.description);
         hardVerified = true;

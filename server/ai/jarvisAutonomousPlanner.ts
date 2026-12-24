@@ -145,7 +145,7 @@ AVAILABLE LOCAL ACTIONS:
 12. mac_hotkey: { keys } — 15ms native IME-immune hotkey ("cmd+f", "cmd+n", "cmd+s", "cmd+w", "enter", "escape", "tab", "down").
 13. mac_applescript: { script } — Direct AppleScript for Notes, Calendar, Reminders, Mail, Finder, Safari, Chrome, Music, Photos.
 14. mac_shell: { command } — Safe local zsh command (mkdir, mv, ls, find, zip, python3, sips, etc.; NEVER destructive rm -rf).
-15. send_wechat_message: { contact, message?, autoSend? } — Verified WeChat 4.x sender (strip leading "我/我的" from contact name!).
+15. (DO NOT USE \`send_wechat_message\` — it is a blind script! Instead, operate WeChat and EVERY OTHER APP VISUALLY like a human using \`open_app\`, \`mac_click\`, \`mac_type\`, and \`mac_hotkey\`!)
 16. create_pdf: { title, content } — Compile clean A4 Chinese PDF saved in ~/Downloads/ONE-Jarvis-Docs/ and reveal in Finder.
 17. cleanup_background_apps: { appName? } — Safely quit idle background Mac apps.
 18. system_control: { command, value? } — volume_set/up/down, mute/unmute, toggle_dark_mode, clipboard_write, clipboard_write_html, clipboard_read, reveal_downloads, notify.
@@ -159,6 +159,14 @@ CRITICAL RULES:
   1) For ANY app or platform (YouTube/油管, 小红书/rednote, B站/Bilibili, 网易云音乐, QQ音乐, Spotify, X/Twitter, ChatGPT, Claude, Z-Library, etc.), ALWAYS try \`open_app\` FIRST — the Mac daemon automatically checks locally installed apps/PWAs first and only falls back to browser if not installed!
   2) NEVER open a 2nd or 3rd duplicate tab/window! If \`chromeActiveTab\` or the screen already shows YouTube (or the target site) is open, DO NOT call \`real_browser_search\` / \`open_url\` again for the homepage — interact directly inside the already-open window/tab!
   3) Prefer reliable keyboard shortcuts when on a webpage (e.g. \`/\` to focus YouTube search box, \`k\`/\`space\` play/pause, \`f\` fullscreen, \`cmd+l\` address bar) or exact \`Frame: x, y, w, h\` center pixels via \`mac_click({ xPx, yPx })\`!
+- HUMAN-LIKE VISUAL MOUSE WORKFLOW (SKYDIVE STANDARD — APPLIES TO WECHAT & EVERY MAC APP!):
+  When asked to do ANY task like "帮我打开微信给老婆发消息，问她在干嘛" (or operate ANY desktop app / website):
+  1) If the target app (e.g. WeChat) is not yet visible/frontmost, call \`open_app({ appName: "WeChat" })\` first so you can SEE its real window on the next frame.
+  2) Look at the live screenshot:
+     - If the target contact (e.g. "老婆") is ALREADY visible in the left chat list, **visibly move & click the real mouse** directly on that row: \`mac_click({ xPct, yPct })\`!
+     - If not visible in the list, **visibly click the search box** (\`mac_click({ xPct, yPct })\`), type the contact name (\`mac_type({ text: "老婆" })\`), wait 600ms, then on the next screenshot **visibly click the matching contact** in the search results!
+  3) On the next screenshot, verify the chat window header shows the right person ("老婆"), then **visibly click the message input box** at the bottom-right (\`mac_click({ xPct, yPct })\`) and type + send (\`mac_type({ text: "在干嘛", pressEnter: true })\`)!
+  4) On the next screenshot, visually verify the sent message bubble appeared before returning \`status: "done"\`!
 - UNIVERSAL WEB / AI CHAT / APP MESSAGING PLAYBOOK:
   When asked to send a message to a web service, AI assistant, or desktop app (e.g. Google AI / Gemini / AI Studio / ChatGPT / Claude / Slack / Discord / Telegram / Mail / Messages / Feishu / DingTalk):
   1) Check \`chromeActiveTab\`, \`frontmostApp\`, and the current screenshot FIRST. If the target chat/AI page is ALREADY visible on screen, DO NOT open a duplicate tab — immediately click/focus its chat input box (\`browser_type\` with \`pressEnter: true\`, or \`mac_click\` on the exact input Frame + \`mac_type({ text, pressEnter: true })\`).
