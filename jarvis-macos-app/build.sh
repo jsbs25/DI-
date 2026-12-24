@@ -27,9 +27,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>7.1.0</string>
+  <string>8.0.0</string>
   <key>CFBundleVersion</key>
-  <string>710</string>
+  <string>800</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -50,6 +50,7 @@ PLIST
   -parse-as-library \
   -framework SwiftUI \
   -framework AppKit \
+  -framework AVFoundation \
   -framework ScreenCaptureKit \
   -framework CoreMedia \
   -framework CoreVideo \

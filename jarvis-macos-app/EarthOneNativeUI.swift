@@ -86,40 +86,68 @@ struct EarthOneNativeRootView: View {
                     .onTapGesture { store.readerTitle = nil }
 
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack {
+                    HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(rTitle)
                                 .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(p.primaryText)
+                                .foregroundStyle(store.readerWarmPaper ? Color(red: 0.16, green: 0.12, blue: 0.08) : p.primaryText)
                             if !store.readerAuthor.isEmpty {
                                 Text(store.readerAuthor)
                                     .font(.system(size: 12))
-                                    .foregroundStyle(p.secondaryText)
+                                    .foregroundStyle(store.readerWarmPaper ? Color(red: 0.42, green: 0.34, blue: 0.24) : p.secondaryText)
                             }
                         }
                         Spacer()
+                        Button("A-") { store.readerFontSize = max(12, store.readerFontSize - 1) }.controlSize(.small)
+                        Button("A+") { store.readerFontSize = min(24, store.readerFontSize + 1) }.controlSize(.small)
+                        Button(store.readerWarmPaper ? "深色" : "护眼纸") { store.readerWarmPaper.toggle() }.controlSize(.small)
+                        Button(store.isSpeaking ? "停止朗读" : "语音诵读") {
+                            store.toggleReadAloud(text: store.readerContent.isEmpty ? rTitle : store.readerContent)
+                        }
+                        .controlSize(.small)
+                        Button("AI 解读") {
+                            Task { await store.explainReaderWithAI() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.85, green: 0.52, blue: 0.06))
+                        .controlSize(.small)
                         Button {
+                            store.stopReadAloud()
+                            store.readerAiInsight = ""
                             store.readerTitle = nil
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 20))
-                                .foregroundStyle(p.secondaryText)
+                                .foregroundStyle(store.readerWarmPaper ? Color(red: 0.4, green: 0.3, blue: 0.2) : p.secondaryText)
                         }
                         .buttonStyle(.plain)
                     }
-                    Rectangle().fill(p.border).frame(height: 1)
+                    Rectangle().fill(store.readerWarmPaper ? Color.black.opacity(0.1) : p.border).frame(height: 1)
                     ScrollView {
-                        Text(store.readerContent.isEmpty ? "（正文为空或需登录查看完整章节）" : store.readerContent)
-                            .font(.system(size: 15))
-                            .lineSpacing(6)
-                            .foregroundStyle(p.primaryText)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 14) {
+                            if store.readerAiBusy {
+                                HStack { ProgressView().controlSize(.small); Text("正在生成 AI 解读...").font(.system(size: 12)) }
+                            } else if !store.readerAiInsight.isEmpty {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("AI 解读").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(red: 0.78, green: 0.46, blue: 0.04))
+                                    Text(store.readerAiInsight).font(.system(size: 13)).lineSpacing(4)
+                                }
+                                .padding(12)
+                                .background(Color(red: 0.96, green: 0.62, blue: 0.04).opacity(0.12))
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                            }
+                            Text(store.readerContent.isEmpty ? "（正文为空或需登录查看完整章节）" : store.readerContent)
+                                .font(.system(size: store.readerFontSize))
+                                .lineSpacing(7)
+                                .foregroundStyle(store.readerWarmPaper ? Color(red: 0.16, green: 0.12, blue: 0.08) : p.primaryText)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                 }
                 .padding(24)
-                .frame(maxWidth: 720, maxHeight: 560)
-                .background(p.surfaceElevated)
+                .frame(maxWidth: 780, maxHeight: 600)
+                .background(store.readerWarmPaper ? Color(red: 0.965, green: 0.941, blue: 0.890) : p.surfaceElevated)
                 .overlay(RoundedRectangle(cornerRadius: 20).stroke(p.border, lineWidth: 1))
                 .clipShape(RoundedRectangle(cornerRadius: 20))
                 .shadow(radius: 24)
@@ -288,7 +316,7 @@ struct EarthOneTopNavbar: View {
                 Text(store.isZH ? store.selectedTab.titleZH : store.selectedTab.titleEN)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(p.primaryText)
-                Text(store.lastSyncText + " · v7.1.0 纯原生 SwiftUI")
+                Text(store.lastSyncText + " · v8.0.0 纯原生 SwiftUI")
                     .font(.system(size: 10.5))
                     .foregroundStyle(p.secondaryText)
             }
@@ -591,7 +619,35 @@ struct AiHubNativeView: View {
             Rectangle().fill(p.border).frame(height: 1)
 
             ScrollView {
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
+                    if store.aiMessages.count <= 1 {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
+                            ForEach([
+                                ("跨学科深度探究", "宇宙演化、地球科学、文明史与宏观哲学", "sparkles"),
+                                ("全栈软件工程", "架构设计、代码编写与调试", "chevron.left.forwardslash.chevron.right"),
+                                ("高保真多语种翻译", "跨越八十亿人类的文化语境与思想沟通", "globe"),
+                                ("深度内容创作", "学术长文、演讲稿、现代散文与诗歌", "doc.text.fill")
+                            ], id: \.0) { item in
+                                Button {
+                                    store.sendAIMessage("请帮我开始【\(item.0)】：\(item.1)", jarvisState: state)
+                                } label: {
+                                    HStack(alignment: .top, spacing: 10) {
+                                        Image(systemName: item.2).font(.system(size: 14)).foregroundStyle(p.accent)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(item.0).font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
+                                            Text(item.1).font(.system(size: 11)).foregroundStyle(p.secondaryText).lineLimit(2)
+                                        }
+                                        Spacer()
+                                    }
+                                    .padding(12)
+                                    .background(p.surface)
+                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.accent.opacity(0.28), lineWidth: 1))
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
                     ForEach(store.aiMessages) { msg in
                         HStack(alignment: .bottom, spacing: 8) {
                             if msg.isUser { Spacer(minLength: 80) }
@@ -813,66 +869,132 @@ struct MacConsoleNativeView: View {
     }
 }
 
-// MARK: - Library Native View (Search + Books + Articles + Native Reader)
+// MARK: - Library Native View (Authentic DigitalLibrary.tsx Amber/Gold UI)
 
 struct LibraryNativeView: View {
     @ObservedObject var store: EarthOneAppStore
+    private let amber = Color(red: 0.96, green: 0.62, blue: 0.04)
 
     var body: some View {
         let p = store.palette
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
                     HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(p.secondaryText)
-                        TextField("搜索云端书库 / 文章...", text: $store.libraryQuery)
+                        Image(systemName: "magnifyingglass").foregroundStyle(amber)
+                        TextField("搜索书名、作者或 DOI...", text: $store.libraryQuery)
                             .textFieldStyle(.plain)
                             .foregroundStyle(p.primaryText)
                             .onSubmit { Task { await store.searchLibrary() } }
                     }
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 9)
                     .background(p.surfaceElevated)
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.border, lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(amber.opacity(0.35), lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
 
-                    Button("搜索") { Task { await store.searchLibrary() } }
+                    Button("搜索全球馆藏") { Task { await store.searchLibrary() } }
                         .buttonStyle(.borderedProminent)
-                        .tint(p.accent)
+                        .tint(amber)
                 }
 
-                if !store.books.isEmpty {
-                    Text("馆藏书籍（点击阅读）")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(p.primaryText)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
-                        ForEach(store.books) { book in
-                            Button {
-                                store.readerTitle = book.title
-                                store.readerAuthor = book.author
-                                store.readerContent = book.content.isEmpty ? book.summary : book.content
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(book.category).font(.system(size: 10, weight: .semibold)).foregroundStyle(p.accent)
-                                    Text(book.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(p.primaryText).lineLimit(2)
-                                    Text(book.author).font(.system(size: 11)).foregroundStyle(p.secondaryText)
-                                    if !book.summary.isEmpty {
-                                        Text(book.summary).font(.system(size: 11.5)).foregroundStyle(p.secondaryText).lineLimit(2)
-                                    }
-                                }
-                                .padding(14)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(p.surface)
-                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1))
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                // 5 exact shelf status tabs
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(EarthOneAppStore.libraryShelfTabs, id: \.self) { tab in
+                            let active = store.libraryShelfFilter == tab
+                            Button { store.libraryShelfFilter = tab } label: {
+                                Text(tab)
+                                    .font(.system(size: 12, weight: active ? .semibold : .regular))
+                                    .foregroundStyle(active ? .black : p.primaryText)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(active ? amber : p.surface)
+                                    .overlay(Capsule().stroke(active ? amber : p.border, lineWidth: 1))
+                                    .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
                         }
                     }
                 }
 
+                // 8 exact subject category chips
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(EarthOneAppStore.libraryCategories, id: \.self) { cat in
+                            let active = store.libraryCategory == cat
+                            Button { store.libraryCategory = cat } label: {
+                                Text(cat)
+                                    .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+                                    .foregroundStyle(active ? amber : p.secondaryText)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 5)
+                                    .background(active ? amber.opacity(0.16) : p.surface)
+                                    .overlay(Capsule().stroke(active ? amber.opacity(0.55) : p.border, lineWidth: 1))
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                if !store.filteredBooks.isEmpty {
+                    Text("馆藏书籍（\(store.filteredBooks.count) 本 · 点击封面阅读）")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(p.primaryText)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 225), spacing: 12)], spacing: 12) {
+                        ForEach(store.filteredBooks) { book in
+                            let curStatus = store.bookShelfStatus[book.id]
+                            VStack(alignment: .leading, spacing: 8) {
+                                Button {
+                                    store.readerTitle = book.title
+                                    store.readerAuthor = book.author
+                                    store.readerContent = book.content.isEmpty ? book.summary : book.content
+                                    store.readerAiInsight = ""
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack {
+                                            Text(book.category).font(.system(size: 10, weight: .semibold)).foregroundStyle(amber)
+                                            Spacer()
+                                            if let st = curStatus {
+                                                Text(st).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.black).padding(.horizontal, 6).padding(.vertical, 2).background(amber).clipShape(Capsule())
+                                            }
+                                        }
+                                        Text(book.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(p.primaryText).lineLimit(2)
+                                        Text(book.author).font(.system(size: 11)).foregroundStyle(p.secondaryText)
+                                        if !book.summary.isEmpty {
+                                            Text(book.summary).font(.system(size: 11.5)).foregroundStyle(p.secondaryText).lineLimit(2)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+
+                                HStack(spacing: 6) {
+                                    ForEach(["正在阅读", "想读", "已读完", "收藏"], id: \.self) { st in
+                                        let on = curStatus == st
+                                        Button(st) { store.setShelfStatus(bookId: book.id, status: st) }
+                                            .font(.system(size: 9.5, weight: on ? .bold : .regular))
+                                            .foregroundStyle(on ? amber : p.secondaryText)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 3)
+                                            .background(on ? amber.opacity(0.16) : Color.clear)
+                                            .overlay(Capsule().stroke(on ? amber.opacity(0.5) : p.border, lineWidth: 1))
+                                            .clipShape(Capsule())
+                                            .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                            .padding(14)
+                            .background(p.surface)
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(amber.opacity(0.22), lineWidth: 1))
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+                }
+
                 if !store.articles.isEmpty {
-                    Text("精选文章（点击阅读）")
+                    Text("精选文章")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(p.primaryText)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 12)], spacing: 12) {
@@ -881,9 +1003,10 @@ struct LibraryNativeView: View {
                                 store.readerTitle = art.title
                                 store.readerAuthor = art.authorName
                                 store.readerContent = art.content.isEmpty ? art.summary : art.content
+                                store.readerAiInsight = ""
                             } label: {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text(art.category).font(.system(size: 10, weight: .semibold)).foregroundStyle(p.accent)
+                                    Text(art.category).font(.system(size: 10, weight: .semibold)).foregroundStyle(amber)
                                     Text(art.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(p.primaryText).lineLimit(2)
                                     Text(art.summary).font(.system(size: 12)).foregroundStyle(p.secondaryText).lineLimit(2)
                                 }
@@ -898,8 +1021,8 @@ struct LibraryNativeView: View {
                     }
                 }
 
-                if store.books.isEmpty && store.articles.isEmpty {
-                    emptyCloudCard(p: p, icon: "books.vertical", title: "暂无匹配书籍或文章", subtitle: "点击右上角刷新同步，或换个关键词搜索。")
+                if store.filteredBooks.isEmpty && store.articles.isEmpty {
+                    emptyCloudCard(p: p, icon: "books.vertical", title: "未找到匹配的全球馆藏", subtitle: "请尝试其他书名、作者、DOI，或切换上方分类与书架状态。")
                 }
             }
             .padding(22)
@@ -1200,23 +1323,45 @@ struct MessagesNativeView: View {
     }
 }
 
-// MARK: - Knowledge Star Map
+// MARK: - Knowledge Star Map (Authentic KnowledgeUniverse.tsx Amber UI)
 
 struct KnowledgeNativeView: View {
     @ObservedObject var store: EarthOneAppStore
+    private let amber = Color(red: 0.96, green: 0.62, blue: 0.04)
 
     var body: some View {
         let p = store.palette
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                if !store.knowledgeNodes.isEmpty {
-                    Text("知识星图节点")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(p.primaryText)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
-                        ForEach(store.knowledgeNodes) { node in
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("探索人类知识的网络").font(.system(size: 17, weight: .bold)).foregroundStyle(p.primaryText)
+                    Text("沿着文明、语言与思想之间的真实联系").font(.system(size: 12)).foregroundStyle(p.secondaryText)
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(EarthOneAppStore.knowledgeTypes, id: \.self) { t in
+                            let active = store.knowledgeTypeFilter == t
+                            Button { store.knowledgeTypeFilter = t } label: {
+                                Text(t)
+                                    .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+                                    .foregroundStyle(active ? .black : p.primaryText)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 5)
+                                    .background(active ? amber : p.surface)
+                                    .overlay(Capsule().stroke(active ? amber : p.border, lineWidth: 1))
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                if !store.filteredKnowledgeNodes.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 225), spacing: 12)], spacing: 12) {
+                        ForEach(store.filteredKnowledgeNodes) { node in
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(node.category).font(.system(size: 10, weight: .semibold)).foregroundStyle(p.accent)
+                                Text(node.category).font(.system(size: 10, weight: .semibold)).foregroundStyle(amber)
                                 Text(node.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(p.primaryText)
                                 if !node.summary.isEmpty {
                                     Text(node.summary).font(.system(size: 12)).foregroundStyle(p.secondaryText).lineLimit(3)
@@ -1225,7 +1370,7 @@ struct KnowledgeNativeView: View {
                             .padding(14)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(p.surface)
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(amber.opacity(0.28), lineWidth: 1))
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
                     }
@@ -1241,7 +1386,7 @@ struct KnowledgeNativeView: View {
                         ForEach(store.countryStats) { stat in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(stat.name ?? "节点").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
-                                Text("\(stat.count ?? 0) 条记录").font(.system(size: 11)).foregroundStyle(p.accent)
+                                Text("\(stat.count ?? 0) 条记录").font(.system(size: 11)).foregroundStyle(amber)
                             }
                             .padding(14)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1257,7 +1402,7 @@ struct KnowledgeNativeView: View {
     }
 }
 
-// MARK: - Global Search (Real /api/search/global)
+// MARK: - Global Search (Authentic MercurySearch.tsx UI)
 
 struct SearchNativeView: View {
     @ObservedObject var store: EarthOneAppStore
@@ -1266,11 +1411,16 @@ struct SearchNativeView: View {
     var body: some View {
         let p = store.palette
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("水星生态空间 · 全球搜索").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(p.accent)
+                    Text("搜索整个 EARTH ONE 中有权限访问的内容").font(.system(size: 13)).foregroundStyle(p.secondaryText)
+                }
+
                 HStack(spacing: 10) {
                     HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(p.secondaryText)
-                        TextField("全站检索用户、动态、书籍、知识...", text: $store.searchQuery)
+                        Image(systemName: "magnifyingglass").foregroundStyle(p.accent)
+                        TextField("输入关键词搜索整个数字宇宙...", text: $store.searchQuery)
                             .textFieldStyle(.plain)
                             .font(.system(size: 14))
                             .foregroundStyle(p.primaryText)
@@ -1278,7 +1428,7 @@ struct SearchNativeView: View {
                     }
                     .padding(12)
                     .background(p.surfaceElevated)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.border, lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.accent.opacity(0.35), lineWidth: 1))
                     .clipShape(RoundedRectangle(cornerRadius: 12))
 
                     Button("搜索") { Task { await store.runGlobalSearch() } }
@@ -1286,9 +1436,56 @@ struct SearchNativeView: View {
                         .tint(p.accent)
                 }
 
+                // 8 exact MercurySearch tabs
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(EarthOneAppStore.searchTabs, id: \.self) { t in
+                            let active = store.searchTab == t
+                            Button { store.searchTab = t } label: {
+                                Text(t)
+                                    .font(.system(size: 12, weight: active ? .semibold : .regular))
+                                    .foregroundStyle(active ? .black : p.primaryText)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(active ? p.accent : p.surface)
+                                    .overlay(Capsule().stroke(active ? p.accent : p.border, lineWidth: 1))
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                // Persistent search history
+                if !store.searchHistory.isEmpty {
+                    HStack {
+                        Text("搜索历史").font(.system(size: 12, weight: .semibold)).foregroundStyle(p.secondaryText)
+                        Spacer()
+                        Button("清除") { store.clearSearchHistory() }
+                            .font(.system(size: 11)).foregroundStyle(p.secondaryText).buttonStyle(.plain)
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(store.searchHistory, id: \.self) { h in
+                                Button {
+                                    store.searchQuery = h
+                                    Task { await store.runGlobalSearch() }
+                                } label: {
+                                    Text(h).font(.system(size: 11.5)).foregroundStyle(p.primaryText)
+                                        .padding(.horizontal, 10).padding(.vertical, 5)
+                                        .background(p.surface)
+                                        .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
                 if store.searchBusy { ProgressView() }
 
-                if !store.searchUserHits.isEmpty {
+                if !store.searchUserHits.isEmpty && (store.searchTab == "全部" || store.searchTab == "用户") {
                     Text("用户").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
                     HStack {
                         ForEach(store.searchUserHits, id: \.self) { name in
@@ -1297,13 +1494,14 @@ struct SearchNativeView: View {
                     }
                 }
 
-                if !store.searchBookHits.isEmpty {
+                if !store.searchBookHits.isEmpty && (store.searchTab == "全部" || store.searchTab == "书籍" || store.searchTab == "文章") {
                     Text("书籍 / 文章").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
                     ForEach(store.searchBookHits) { book in
                         Button {
                             store.readerTitle = book.title
                             store.readerAuthor = book.author
                             store.readerContent = book.content.isEmpty ? book.summary : book.content
+                            store.readerAiInsight = ""
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(book.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(p.primaryText)
@@ -1318,7 +1516,7 @@ struct SearchNativeView: View {
                     }
                 }
 
-                if !store.searchPostHits.isEmpty {
+                if !store.searchPostHits.isEmpty && (store.searchTab == "全部" || store.searchTab == "动态") {
                     Text("动态").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
                     ForEach(store.searchPostHits) { post in
                         VStack(alignment: .leading, spacing: 4) {
@@ -1399,7 +1597,7 @@ struct SettingsNativeView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("客户端架构与连接").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
-                    Text("EARTH ONE v7.1.0 · 100% 纯原生 SwiftUI（零 WKWebView / 零 WebKit）").font(.system(size: 12)).foregroundStyle(p.secondaryText)
+                    Text("EARTH ONE v8.0.0 · 100% 纯原生 SwiftUI（零 WKWebView / 零 WebKit）").font(.system(size: 12)).foregroundStyle(p.secondaryText)
                     Text("云端后端：\(store.baseURL)").font(.system(size: 12)).foregroundStyle(p.secondaryText)
                     Text("本机控机令牌：已自动配对（~/.one-jarvis/bridge-token.txt）").font(.system(size: 12)).foregroundStyle(p.secondaryText)
                 }

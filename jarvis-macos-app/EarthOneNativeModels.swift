@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import SwiftUI
 import AppKit
+import AVFoundation
 
 enum EarthOneTab: String, CaseIterable, Identifiable {
     case globe
@@ -280,6 +281,28 @@ final class EarthOneAppStore: ObservableObject {
     @Published var searchBookHits: [EarthOneBook] = []
 
     private var clockCancellable: AnyCancellable?
+
+    // Library v8.0 authentic filters & shelf state
+    @Published var libraryCategory: String = "全部"
+    @Published var libraryShelfFilter: String = "全部"
+    @Published var bookShelfStatus: [String: String] = (UserDefaults.standard.dictionary(forKey: "one_book_shelf") as? [String: String]) ?? [:]
+    @Published var readerFontSize: CGFloat = 15
+    @Published var readerWarmPaper: Bool = true
+    @Published var readerAiInsight: String = ""
+    @Published var readerAiBusy: Bool = false
+    @Published var isSpeaking: Bool = false
+    private let speechSynth = AVSpeechSynthesizer()
+
+    // Knowledge v8.0 authentic type filter
+    @Published var knowledgeTypeFilter: String = "全部"
+
+    // Search v8.0 authentic category tabs & persistent history
+    @Published var searchTab: String = "全部"
+    @Published var searchHistory: [String] = UserDefaults.standard.stringArray(forKey: "one_search_history") ?? []
+    @Published var searchKnowledgeHits: [EarthOneKnowledgeNode] = []
+
+    // Messages v8.0 auto-translate toggle
+    @Published var chatAutoTranslate: Bool = false
     let baseURL: String
 
     init() {
@@ -603,6 +626,7 @@ final class EarthOneAppStore: ObservableObject {
     func runGlobalSearch() async {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
+        recordSearchHistory(q)
         searchBusy = true
         defer { searchBusy = false }
         let enc = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
@@ -625,6 +649,99 @@ final class EarthOneAppStore: ObservableObject {
         } else {
             searchBookHits = []
         }
+    }
+
+
+    // MARK: - v8.0 Library Shelf, Reader TTS & AI 解读
+
+    static let libraryCategories = [
+        "全部", "文学与艺术", "历史与文明", "哲学与思想", "科学与技术",
+        "宗教与文化", "阿拉伯语文献", "教育与语言", "计算与 AI"
+    ]
+    static let libraryShelfTabs = ["全部", "正在阅读", "已读完", "想读", "收藏"]
+    static let knowledgeTypes = [
+        "全部", "文明", "人物", "地点", "语言", "科学概念",
+        "思想", "文献", "历史时期", "艺术作品", "历史事件"
+    ]
+    static let searchTabs = ["全部", "书籍", "知识", "用户", "社区", "动态", "文章", "视频"]
+
+    func setShelfStatus(bookId: String, status: String) {
+        if bookShelfStatus[bookId] == status {
+            bookShelfStatus.removeValue(forKey: bookId)
+        } else {
+            bookShelfStatus[bookId] = status
+        }
+        UserDefaults.standard.set(bookShelfStatus, forKey: "one_book_shelf")
+    }
+
+    func toggleReadAloud(text: String) {
+        if speechSynth.isSpeaking {
+            speechSynth.stopSpeaking(at: .immediate)
+            isSpeaking = false
+            return
+        }
+        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        let u = AVSpeechUtterance(string: String(cleaned.prefix(1600)))
+        u.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+        u.rate = 0.5
+        speechSynth.speak(u)
+        isSpeaking = true
+    }
+
+    func stopReadAloud() {
+        if speechSynth.isSpeaking { speechSynth.stopSpeaking(at: .immediate) }
+        isSpeaking = false
+    }
+
+    func explainReaderWithAI() async {
+        guard let title = readerTitle else { return }
+        readerAiBusy = true
+        readerAiInsight = ""
+        defer { readerAiBusy = false }
+        let excerpt = String((readerContent.isEmpty ? title : readerContent).prefix(1000))
+        let prompt = "请用简洁清晰的中文解读以下书目/文章的核心思想、结构与值得注意的知识点：\n标题：\(title)\n内容：\(excerpt)"
+        if let (code, data) = await requestJSON(
+            path: "/api/ai/chat",
+            method: "POST",
+            jsonBody: ["prompt": prompt, "modelId": selectedModelId]
+        ), (200..<300).contains(code),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let reply = (obj["content"] as? String) ?? (obj["reply"] as? String) {
+            readerAiInsight = reply
+        } else {
+            readerAiInsight = "暂无法获取 AI 解读，请检查云端连接。"
+        }
+    }
+
+    func recordSearchHistory(_ q: String) {
+        let trimmed = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        searchHistory.removeAll { $0 == trimmed }
+        searchHistory.insert(trimmed, at: 0)
+        if searchHistory.count > 10 { searchHistory = Array(searchHistory.prefix(10)) }
+        UserDefaults.standard.set(searchHistory, forKey: "one_search_history")
+    }
+
+    func clearSearchHistory() {
+        searchHistory = []
+        UserDefaults.standard.removeObject(forKey: "one_search_history")
+    }
+
+    var filteredBooks: [EarthOneBook] {
+        books.filter { b in
+            let catOK = (libraryCategory == "全部") || b.category.localizedCaseInsensitiveContains(libraryCategory)
+            let shelfOK: Bool = {
+                if libraryShelfFilter == "全部" { return true }
+                return bookShelfStatus[b.id] == libraryShelfFilter
+            }()
+            return catOK && shelfOK
+        }
+    }
+
+    var filteredKnowledgeNodes: [EarthOneKnowledgeNode] {
+        if knowledgeTypeFilter == "全部" { return knowledgeNodes }
+        return knowledgeNodes.filter { $0.category.localizedCaseInsensitiveContains(knowledgeTypeFilter) }
     }
 
     // MARK: - Language Center Helpers
