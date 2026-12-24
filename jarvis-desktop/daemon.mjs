@@ -1103,12 +1103,30 @@ async function handleOpenApp(args) {
     if (localApp) {
       try {
         await execFileAsync('open', [localApp.appPath], { timeout: 6000 });
+        // Force-reopen closed/minimized main windows (critical for WeChat & background apps!) and pull to frontmost
+        const safeApp = localApp.appName.replace(/["\\]/g, '');
+        await execFileAsync(
+          'osascript',
+          [
+            '-e', `try
+tell application "${safeApp}" to reopen
+end try`,
+            '-e', `try
+tell application "${safeApp}" to activate
+end try`,
+            '-e', `try
+tell application "System Events" to set frontmost of process "${safeApp}" to true
+end try`,
+          ],
+          { timeout: 3000 },
+        ).catch(() => {});
+        await new Promise((r) => setTimeout(r, 350));
         return {
           ok: true,
           source: 'local_app',
           appName: localApp.appName,
           appPath: localApp.appPath,
-          summary: `已打开您电脑本地安装的「${localApp.appName}」（不会重复多开）`,
+          summary: `已打开并置顶您电脑本地安装的「${localApp.appName}」`,
         };
       } catch {}
     }
