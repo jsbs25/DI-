@@ -6,6 +6,8 @@ APP_OUT="${1:-$HOME/.one-jarvis/Jarvis.app}"
 
 rm -rf "$APP_OUT"
 mkdir -p "$APP_OUT/Contents/MacOS" "$APP_OUT/Contents/Resources"
+if [ -f "$SCRIPT_DIR/Resources/AppIcon.icns" ]; then cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$APP_OUT/Contents/Resources/AppIcon.icns"; fi
+if [ -f "$SCRIPT_DIR/Resources/logo.svg" ]; then cp "$SCRIPT_DIR/Resources/logo.svg" "$APP_OUT/Contents/Resources/logo.svg"; fi
 
 cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
@@ -19,7 +21,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundleName</key>
   <string>EARTH ONE</string>
   <key>CFBundleDisplayName</key>
-  <string>EARTH ONE · J.A.R.V.I.S.</string>
+  <string>EARTH ONE</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
