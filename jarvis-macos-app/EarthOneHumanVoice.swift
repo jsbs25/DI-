@@ -6,17 +6,17 @@ import Carbon
 // MARK: - Installed Voice Descriptor
 
 struct InstalledHumanVoice: Identifiable, Hashable {
-    let id: String // AVSpeechSynthesisVoice.identifier
+    let id: String // Voice name used by macOS speech engine (e.g. "Tingting", "Meijia", "Samantha")
     let name: String
     let language: String
     let qualityLabel: String
     let qualityRank: Int
 }
 
-// MARK: - Flagship Human-Like Voice Engine (Backend Neural TTS + Apple Premium/Siri Prosody Engine)
+// MARK: - Flagship Human-Like Voice Engine (Backend Gemini Neural TTS + Guaranteed-Audio macOS Native Speech)
 
 @MainActor
-final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
+final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerDelegate {
     static let shared = EarthOneHumanVoiceEngine()
 
     @Published var isSpeaking: Bool = false
@@ -27,22 +27,25 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
     @Published var installedVoices: [InstalledHumanVoice] = []
     @Published var hasPremiumOrEnhancedZhVoice: Bool = false
     @Published var activeVoiceDisplayName: String = "自动择优人声"
+    @Published var voiceStatusText: String = ""
 
     private var audioPlayer: AVAudioPlayer?
-    private let synth = AVSpeechSynthesizer()
+    private var sayProcess: Process?
     private var playbackTask: Task<Void, Never>?
     private var chunkContinuation: CheckedContinuation<Void, Never>?
 
     override init() {
         super.init()
-        synth.delegate = self
         refreshInstalledVoices()
     }
 
     func refreshInstalledVoices() {
         let all = AVSpeechSynthesisVoice.speechVoices()
+        var seenNames = Set<String>()
         var list: [InstalledHumanVoice] = []
         var foundHighQualityZh = false
+
+        let noveltyNames = Set(["albert", "bad news", "bahh", "bells", "boing", "bubbles", "cellos", "wobble", "good news", "jester", "organ", "superstar", "trinoids", "whisper", "zarvox", "fred", "junior", "kathy", "ralph"])
 
         for v in all {
             let lang = v.language
@@ -50,31 +53,33 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
             guard lower.hasPrefix("zh") || lower.hasPrefix("en") || lower.hasPrefix("ar") || lower.hasPrefix("ja") || lower.hasPrefix("fr") || lower.hasPrefix("de") || lower.hasPrefix("es") || lower.hasPrefix("ru") else {
                 continue
             }
-            let idLow = v.identifier.lowercased()
-            // Skip novelty/robotic joke voices on macOS
-            let noveltyNames = ["albert", "bad news", "bahh", "bells", "boing", "bubbles", "cellos", "wobble", "good news", "jester", "organ", "superstar", "trinoids", "whisper", "zarvox", "fred", "junior", "kathy", "ralph"]
             if noveltyNames.contains(v.name.lowercased()) { continue }
 
+            let idLow = v.identifier.lowercased()
             let rank: Int
             let qLabel: String
             if v.quality == .premium || idLow.contains("premium") {
                 rank = 100
                 qLabel = "神经网络高清"
             } else if idLow.contains("siri") {
-                rank = 90
+                rank = 92
                 qLabel = "Siri 真人"
             } else if v.quality == .enhanced || idLow.contains("enhanced") {
                 rank = 75
                 qLabel = "增强拟真"
             } else {
-                rank = 20
-                qLabel = "标准"
+                rank = 25
+                qLabel = "标准人声"
             }
 
             if lower.hasPrefix("zh") && rank >= 75 {
                 foundHighQualityZh = true
             }
-            list.append(InstalledHumanVoice(id: v.identifier, name: v.name, language: lang, qualityLabel: qLabel, qualityRank: rank))
+
+            let dedupKey = "\(v.name)|\(lang)"
+            if seenNames.insert(dedupKey).inserted {
+                list.append(InstalledHumanVoice(id: v.name, name: v.name, language: lang, qualityLabel: qLabel, qualityRank: rank))
+            }
         }
 
         list.sort { a, b in
@@ -87,9 +92,8 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
 
         self.installedVoices = list
         self.hasPremiumOrEnhancedZhVoice = foundHighQualityZh
-        if let best = pickBestVoice(for: "zh-CN") {
-            let q = (best.quality == .premium || best.identifier.lowercased().contains("siri")) ? "高清拟真" : (best.quality == .enhanced ? "增强人声" : "基础语音")
-            self.activeVoiceDisplayName = "\(best.name) (\(q))"
+        if let best = bestVoiceForLanguage("zh") {
+            self.activeVoiceDisplayName = "\(best.name) · \(best.qualityLabel)"
         }
     }
 
@@ -98,15 +102,24 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
         playbackTask = nil
         audioPlayer?.stop()
         audioPlayer = nil
+        if let proc = sayProcess, proc.isRunning {
+            proc.terminate()
+        }
+        sayProcess = nil
         if let cont = chunkContinuation {
             chunkContinuation = nil
             cont.resume()
         }
-        if synth.isSpeaking {
-            synth.stopSpeaking(at: .immediate)
-        }
         isSpeaking = false
         isLoadingAudio = false
+        voiceStatusText = ""
+    }
+
+    func testVoice(languageCode: String = "zh", rate: Float = 0.48, apiOrigin: String = "", authToken: String = "") {
+        let sample = languageCode.lowercased().hasPrefix("en")
+            ? "Hello! EARTH ONE flagship human voice reading engine is ready."
+            : "你好，我是 EARTH ONE 图书馆朗读助手，声音已经为你配置好了，祝你阅读愉快。"
+        speak(text: sample, languageCode: languageCode, rate: rate, apiOrigin: apiOrigin, authToken: authToken)
     }
 
     func toggleSpeak(text: String, languageCode: String = "zh", rate: Float = 0.48, apiOrigin: String = "", authToken: String = "") {
@@ -122,35 +135,107 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
         let cleaned = sanitizeForSpeech(text)
         guard !cleaned.isEmpty else { return }
 
-        // If user's own EARTH ONE server provides /api/ai/tts, try it first; otherwise play immediately with Apple Natural Prosody Engine
-        if !apiOrigin.isEmpty && !authToken.isEmpty {
-            isSpeaking = true
-            isLoadingAudio = true
-            playbackTask = Task { [weak self] in
-                guard let self else { return }
-                if let audioData = await self.fetchBackendNeuralTTS(text: String(cleaned.prefix(1200)), languageCode: languageCode, apiOrigin: apiOrigin, authToken: authToken),
+        let sentences = splitIntoNaturalSentences(cleaned)
+        guard !sentences.isEmpty else { return }
+
+        isSpeaking = true
+        isLoadingAudio = true
+        voiceStatusText = "准备朗读…"
+
+        playbackTask = Task { [weak self] in
+            guard let self else { return }
+
+            // Tier 1: Try user's own EARTH ONE server Gemini Studio Neural TTS (/api/ai/tts)
+            if !apiOrigin.isEmpty {
+                let firstBatch = String(cleaned.prefix(900))
+                if let audioData = await self.fetchBackendNeuralTTS(text: firstBatch, languageCode: languageCode, apiOrigin: apiOrigin, authToken: authToken),
                    !audioData.isEmpty, !Task.isCancelled {
                     self.isLoadingAudio = false
+                    self.activeVoiceDisplayName = "EARTH ONE 云端真人神经语音"
+                    self.voiceStatusText = "正在用云端真人语音朗读…"
                     await self.playAudioDataAndWait(audioData)
-                    if !Task.isCancelled { self.isSpeaking = false }
+                    if !Task.isCancelled {
+                        self.isSpeaking = false
+                        self.voiceStatusText = ""
+                    }
                     return
                 }
-                if Task.isCancelled { return }
-                self.isLoadingAudio = false
-                self.speakWithHumanProsody(cleaned, languageCode: languageCode, rate: rate)
             }
-        } else {
-            speakWithHumanProsody(cleaned, languageCode: languageCode, rate: rate)
+
+            if Task.isCancelled { return }
+
+            // Tier 2: 100% Guaranteed-Audio macOS Native Speech via /usr/bin/say (zero silent AVSpeechSynthesizer bug!)
+            self.isLoadingAudio = false
+            let chosen = self.bestVoiceForLanguage(languageCode)
+            let voiceName = chosen?.name ?? (languageCode.lowercased().hasPrefix("en") ? "Samantha" : "Tingting")
+            self.activeVoiceDisplayName = chosen != nil ? "\(chosen!.name) · \(chosen!.qualityLabel)" : voiceName
+
+            // Map rate (0.38...0.60, default 0.48) to natural WPM (155...235, default ~188 WPM)
+            let wpm = max(140, min(250, Int(round(188.0 * (Double(rate) / 0.48)))))
+
+            for (idx, sentence) in sentences.enumerated() {
+                if Task.isCancelled { break }
+                self.voiceStatusText = "正在朗读 (\(idx + 1)/\(sentences.count))"
+                await self.speakSentenceViaMacSay(sentence: sentence, voiceName: voiceName, wpm: wpm)
+                if Task.isCancelled { break }
+                // Gentle human breathing pause between sentences
+                try? await Task.sleep(nanoseconds: 140_000_000)
+            }
+
+            if !Task.isCancelled {
+                self.isSpeaking = false
+                self.voiceStatusText = ""
+            }
         }
+    }
+
+    private func speakSentenceViaMacSay(sentence: String, voiceName: String, wpm: Int) async {
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+            proc.arguments = ["-v", voiceName, "-r", "\(wpm)", sentence]
+            proc.standardOutput = Pipe()
+            proc.standardError = Pipe()
+            proc.terminationHandler = { _ in
+                Task { @MainActor in
+                    if self.sayProcess === proc {
+                        self.sayProcess = nil
+                    }
+                    cont.resume()
+                }
+            }
+            self.sayProcess = proc
+            do {
+                try proc.run()
+            } catch {
+                self.sayProcess = nil
+                cont.resume()
+            }
+        }
+    }
+
+    private func bestVoiceForLanguage(_ languageCode: String) -> InstalledHumanVoice? {
+        if selectedVoiceIdentifier != "auto",
+           let match = installedVoices.first(where: { $0.id == selectedVoiceIdentifier || $0.name == selectedVoiceIdentifier }) {
+            return match
+        }
+        let prefix = String(languageCode.prefix(2)).lowercased()
+        let matches = installedVoices.filter { $0.language.lowercased().hasPrefix(prefix) }
+        if let best = matches.first {
+            return best
+        }
+        return installedVoices.first
     }
 
     private func fetchBackendNeuralTTS(text: String, languageCode: String, apiOrigin: String, authToken: String) async -> Data? {
         guard let url = URL(string: "\(apiOrigin)/api/ai/tts") else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.timeoutInterval = 4
+        req.timeoutInterval = 8
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        if !authToken.isEmpty {
+            req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        }
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["text": text, "language": languageCode])
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse,
@@ -185,77 +270,6 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
             if let cont = self.chunkContinuation {
                 self.chunkContinuation = nil
                 cont.resume()
-            }
-        }
-    }
-
-    // MARK: - Apple Natural Human Prosody Engine (Sentence Breathing + Best Premium/Siri Voice)
-
-    private func speakWithHumanProsody(_ text: String, languageCode: String, rate: Float) {
-        let locale = EarthOneLibraryStore.speechLocale(for: languageCode)
-        let voice = pickBestVoice(for: locale)
-        if let v = voice {
-            let q = (v.quality == .premium || v.identifier.lowercased().contains("siri")) ? "高清拟真" : (v.quality == .enhanced ? "增强人声" : "标准")
-            activeVoiceDisplayName = "\(v.name) (\(q))"
-        }
-
-        let sentences = splitIntoNaturalSentences(text)
-        guard !sentences.isEmpty else { return }
-        isSpeaking = true
-
-        // Natural human cadence: slight breathing pause between sentences, gentle pitch contour for questions
-        let clampedRate = min(0.58, max(0.40, rate))
-        for (idx, sentence) in sentences.enumerated() {
-            let u = AVSpeechUtterance(string: sentence)
-            u.voice = voice
-            u.rate = clampedRate
-            if sentence.hasSuffix("？") || sentence.hasSuffix("?") {
-                u.pitchMultiplier = 1.03
-            } else if sentence.hasSuffix("！") || sentence.hasSuffix("!") {
-                u.pitchMultiplier = 1.02
-            } else {
-                u.pitchMultiplier = 0.99
-            }
-            u.preUtteranceDelay = idx == 0 ? 0.0 : 0.06
-            u.postUtteranceDelay = (sentence.hasSuffix("\n") || sentence.count > 45) ? 0.22 : 0.12
-            synth.speak(u)
-        }
-    }
-
-    private func pickBestVoice(for locale: String) -> AVSpeechSynthesisVoice? {
-        if selectedVoiceIdentifier != "auto",
-           let explicit = AVSpeechSynthesisVoice(identifier: selectedVoiceIdentifier) {
-            return explicit
-        }
-        let prefix = String(locale.prefix(2)).lowercased()
-        let noveltyNames = ["albert", "bad news", "bahh", "bells", "boing", "bubbles", "cellos", "wobble", "good news", "jester", "organ", "superstar", "trinoids", "whisper", "zarvox", "fred", "junior", "kathy", "ralph"]
-        let candidates = AVSpeechSynthesisVoice.speechVoices().filter {
-            $0.language.lowercased().hasPrefix(prefix) && !noveltyNames.contains($0.name.lowercased())
-        }
-        let sorted = candidates.sorted { a, b in
-            voiceScore(a, targetLocale: locale) > voiceScore(b, targetLocale: locale)
-        }
-        return sorted.first ?? AVSpeechSynthesisVoice(language: locale) ?? AVSpeechSynthesisVoice(language: "zh-CN")
-    }
-
-    private func voiceScore(_ v: AVSpeechSynthesisVoice, targetLocale: String) -> Int {
-        var score = 0
-        if v.language.lowercased() == targetLocale.lowercased() { score += 30 }
-        let idLow = v.identifier.lowercased()
-        if v.quality == .premium || idLow.contains("premium") { score += 120 }
-        else if idLow.contains("siri") { score += 105 }
-        else if v.quality == .enhanced || idLow.contains("enhanced") { score += 80 }
-        // Prefer warm female/male standard Mandarin voices over legacy robotic ones
-        if v.name.lowercased().contains("lili") || v.name.lowercased().contains("yating") || v.name.lowercased().contains("meijia") || v.name.lowercased().contains("zoe") || v.name.lowercased().contains("ava") {
-            score += 15
-        }
-        return score
-    }
-
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in
-            if !synthesizer.isSpeaking {
-                self.isSpeaking = false
             }
         }
     }

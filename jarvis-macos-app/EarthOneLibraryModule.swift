@@ -361,7 +361,7 @@ final class EarthOneLibraryStore: ObservableObject {
 
     private let speechSynth = AVSpeechSynthesizer()
     private var readingTimer: AnyCancellable?
-    private let baseURL: String
+    let baseURL: String
     private var coverMemoryCache: [String: NSImage] = [:]
 
     private let importsDir: URL = {
@@ -3390,6 +3390,33 @@ struct CompleteBookReaderOverlay: View {
                 .pickerStyle(.menu)
                 .controlSize(.small)
 
+                HStack(spacing: 6) {
+                    Button {
+                        EarthOneHumanVoiceEngine.shared.testVoice(
+                            languageCode: lib.replyLanguage,
+                            rate: lib.ttsRate,
+                            apiOrigin: lib.baseURL,
+                            authToken: UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+                        )
+                    } label: {
+                        Label("试听声音", systemImage: "speaker.wave.2.fill")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button {
+                        EarthOneHumanVoiceEngine.shared.stop()
+                        lib.isSpeaking = false
+                    } label: {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 10))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
                 if !EarthOneHumanVoiceEngine.shared.hasPremiumOrEnhancedZhVoice {
                     Button {
                         EarthOneHumanVoiceEngine.shared.openAppleVoiceDownloadSettings()
@@ -3491,30 +3518,70 @@ struct CompleteBookReaderOverlay: View {
                     }
 
                     if lib.readerTwoPage {
-                        HStack(alignment: .top, spacing: 44) {
-                            pageColumn(
-                                text: leftText,
-                                chapterTitle: (!book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count && leftIdx == 0) ? book.chapters[lib.activeChapterIndex].title : nil
-                            )
-                            .frame(maxWidth: 420, alignment: .leading)
+                        ZStack {
+                            // Physical Book-Spread Elevation & Warm Page Surface
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(themeBG)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .stroke(themeInk.opacity(lib.readerSurface == 2 ? 0.12 : 0.07), lineWidth: 1)
+                                )
+                                .shadow(color: .black.opacity(lib.readerSurface == 2 ? 0.45 : 0.08), radius: 24, y: 10)
 
-                            Rectangle().fill(themeInk.opacity(0.09)).frame(width: 1).padding(.vertical, 8)
+                            // Realistic Center Book-Gutter Spine Shadow
+                            HStack(spacing: 0) {
+                                LinearGradient(
+                                    colors: [.clear, Color.black.opacity(lib.readerSurface == 2 ? 0.25 : 0.055)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: 22)
+                                Rectangle().fill(themeInk.opacity(0.10)).frame(width: 1)
+                                LinearGradient(
+                                    colors: [Color.black.opacity(lib.readerSurface == 2 ? 0.22 : 0.045), .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: 22)
+                            }
+                            .allowsHitTesting(false)
 
-                            pageColumn(text: rightText, chapterTitle: nil)
-                                .frame(maxWidth: 420, alignment: .leading)
+                            HStack(alignment: .top, spacing: 56) {
+                                pageColumn(
+                                    text: leftText,
+                                    chapterTitle: (!book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count && leftIdx == 0) ? book.chapters[lib.activeChapterIndex].title : nil
+                                )
+                                .frame(maxWidth: 430, alignment: .leading)
+
+                                pageColumn(text: rightText, chapterTitle: nil)
+                                    .frame(maxWidth: 430, alignment: .leading)
+                            }
+                            .padding(.horizontal, 48)
+                            .padding(.vertical, 36)
                         }
-                        .padding(.horizontal, 40)
+                        .padding(.horizontal, 28)
                     } else {
                         pageColumn(
                             text: leftText,
                             chapterTitle: (!book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count && leftIdx == 0) ? book.chapters[lib.activeChapterIndex].title : nil
                         )
-                        .frame(maxWidth: 640, alignment: .leading)
-                        .padding(.horizontal, 40)
+                        .frame(maxWidth: 660, alignment: .leading)
+                        .padding(.horizontal, 48)
+                        .padding(.vertical, 32)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(themeBG)
+                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(themeInk.opacity(0.06), lineWidth: 1))
+                                .shadow(color: .black.opacity(lib.readerSurface == 2 ? 0.40 : 0.06), radius: 20, y: 8)
+                        )
+                        .padding(.horizontal, 28)
                     }
                 }
                 .padding(.vertical, 24)
             }
+
+            // Live Human Voice Audio Player Bar (visible whenever speaking)
+            LiveReaderAudioPill(lib: lib)
 
             // Floating Dark Action Bar
             if !isFocusMode {
@@ -3523,10 +3590,13 @@ struct CompleteBookReaderOverlay: View {
                     floatingTool("sparkles", "AI 点读") {
                         lib.pointToReadParagraph(targetText, autoExplain: true)
                     }
+                    floatingTool("headphones", "播客讲书") {
+                        Task { _ = await lib.runDeepReadingAction(.podcast) }
+                    }
                     floatingTool("character.book.closed", "翻译") {
                         Task { await lib.translateExcerpt(targetText) }
                     }
-                    floatingTool(lib.isSpeaking ? "stop.fill" : "speaker.wave.2", lib.isSpeaking ? "停止" : "朗读") {
+                    floatingTool(EarthOneHumanVoiceEngine.shared.isSpeaking ? "stop.fill" : "speaker.wave.2", EarthOneHumanVoiceEngine.shared.isSpeaking ? "停止" : "朗读") {
                         lib.toggleReadAloud(text: targetText)
                     }
                     floatingTool("highlighter", "划线") {
@@ -4281,5 +4351,52 @@ struct LibrarySiriIntegrationSheet: View {
         .padding(20)
         .frame(width: 600, height: 470)
         .background(palette.canvas)
+    }
+}
+
+
+// MARK: - Floating Live Audio Player Pill (Real-Time Voice Status & Instant Stop)
+
+struct LiveReaderAudioPill: View {
+    @ObservedObject var lib: EarthOneLibraryStore
+    @ObservedObject private var voice = EarthOneHumanVoiceEngine.shared
+
+    var body: some View {
+        if voice.isSpeaking || voice.isLoadingAudio {
+            HStack(spacing: 10) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.85, green: 0.72, blue: 0.45))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(voice.activeVoiceDisplayName)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                    if !voice.voiceStatusText.isEmpty {
+                        Text(voice.voiceStatusText)
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.white.opacity(0.72))
+                    }
+                }
+                Spacer().frame(width: 8)
+                Button {
+                    lib.stopReadAloud()
+                } label: {
+                    Label("停止", systemImage: "stop.fill")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.white)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(Color(red: 0.12, green: 0.12, blue: 0.11).opacity(0.95))
+            .clipShape(Capsule())
+            .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+            .padding(.bottom, 6)
+        }
     }
 }
