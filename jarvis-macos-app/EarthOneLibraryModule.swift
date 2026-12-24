@@ -242,16 +242,29 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var activeReaderBook: LibBookItem? = nil
     @Published var activeChapterIndex: Int = 0
     @Published var activePageIndex: Int = 0
-    @Published var readerFontSize: CGFloat = 16
-    @Published var readerSurface: Int = 0 // 0=宣纸, 1=羊皮, 2=夜间
+    @Published var readerFontSize: CGFloat = 16.5
+    @Published var readerLineSpacing: CGFloat = 9
+    @Published var readerFontDesign: Int = 0 // 0=serif, 1=sans, 2=mono
+    @Published var readerSurface: Int = 0 // 0=宣纸, 1=羊皮, 2=夜间, 3=专注
+    @Published var readerTwoPage: Bool = true
     @Published var showTOC: Bool = false
+    @Published var showAIPanel: Bool = false
+    @Published var showTypographyPopover: Bool = false
     @Published var showNoteSheet: Bool = false
     @Published var noteDraft: String = ""
     @Published var highlightDraft: String = ""
+    @Published var selectedPassage: String = ""
+    @Published var replyLanguage: String = "zh"
+    @Published var ttsRate: Float = 0.48
     @Published var readerAiAnswer: String = ""
     @Published var readerAiCitation: LibAICitation? = nil
     @Published var readerAiNotice: String = ""
+    @Published var readerAiCoverage: String = ""
     @Published var readerAiBusy: Bool = false
+    @Published var readerAiNoteSaved: Bool = false
+    @Published var readerTranslateResult: String = ""
+    @Published var readerTranslateBusy: Bool = false
+    @Published var readerSideTab: Int = 0 // 0=AI 点读, 1=批注
     @Published var isSpeaking: Bool = false
 
     // PDFKit State
@@ -259,6 +272,39 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var pdfCurrentPage: Int = 1
     @Published var pdfTotalPages: Int = 1
     @Published var pdfTwoUp: Bool = true
+    @Published var pdfZoomFactor: CGFloat = 1.0
+    @Published var pdfSelectedText: String = ""
+    @Published var pdfSearchQuery: String = ""
+    @Published var pdfSearchMatches: [PDFSelection] = []
+    @Published var pdfSearchMatchIndex: Int = 0
+
+    static let replyLanguageOptions: [(String, String)] = [
+        ("zh", "中文"),
+        ("en", "English"),
+        ("ar", "العربية"),
+        ("es", "Español"),
+        ("fr", "Français"),
+        ("ru", "Русский"),
+        ("de", "Deutsch"),
+        ("it", "Italiano"),
+        ("pt", "Português"),
+        ("ja", "日本語"),
+    ]
+
+    static func speechLocale(for code: String) -> String {
+        switch code.lowercased() {
+        case "zh", "zh-cn", "zh-hans": return "zh-CN"
+        case "ar", "ar-sa": return "ar-SA"
+        case "es", "es-es": return "es-ES"
+        case "fr", "fr-fr": return "fr-FR"
+        case "ru", "ru-ru": return "ru-RU"
+        case "de", "de-de": return "de-DE"
+        case "it", "it-it": return "it-IT"
+        case "pt", "pt-pt": return "pt-PT"
+        case "ja", "ja-jp": return "ja-JP"
+        default: return "en-US"
+        }
+    }
 
     private let speechSynth = AVSpeechSynthesizer()
     private var readingTimer: AnyCancellable?
@@ -929,15 +975,57 @@ final class EarthOneLibraryStore: ObservableObject {
         activePageIndex = max(0, saved?.pageIndex ?? 0)
         startReadingTimer()
 
-        if !book.id.hasPrefix("local-"), book.chapters.isEmpty && book.fullContent.isEmpty {
+        selectedPassage = ""
+        readerTranslateResult = ""
+        readerAiNoteSaved = false
+        readerAiCoverage = ""
+        pdfSelectedText = ""
+        pdfSearchQuery = ""
+        pdfSearchMatches = []
+        showAIPanel = false
+
+        if !book.id.hasPrefix("local-") {
             Task {
                 if let req = makeRequest(path: "/api/library/books/\(book.id)"),
                    let (data, _) = try? await URLSession.shared.data(for: req),
-                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let bookDict = json["book"] as? [String: Any],
-                   let full = Self.parseBook(bookDict) {
-                    if let idx = books.firstIndex(where: { $0.id == book.id }) { books[idx] = full }
-                    if self.activeReaderBook?.id == book.id { self.activeReaderBook = full }
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    if let bookDict = json["book"] as? [String: Any],
+                       let full = Self.parseBook(bookDict) {
+                        if let idx = books.firstIndex(where: { $0.id == book.id }) { books[idx] = full }
+                        if self.activeReaderBook?.id == book.id { self.activeReaderBook = full }
+                    }
+                    if let annArr = json["annotations"] as? [[String: Any]] {
+                        let existingIds = Set(self.annotations.map(\.id))
+                        for a in annArr {
+                            guard let aid = a["id"] as? String,
+                                  !existingIds.contains(aid),
+                                  let sel = a["selectedText"] as? String else { continue }
+                            var cit: LibAICitation? = nil
+                            if let c = a["citation"] as? [String: Any],
+                               let ct = c["title"] as? String,
+                               let ca = c["author"] as? String {
+                                cit = LibAICitation(
+                                    title: ct,
+                                    author: ca,
+                                    version: (c["version"] as? String) ?? "",
+                                    location: (c["location"] as? String) ?? "",
+                                    sourceUrl: c["sourceUrl"] as? String
+                                )
+                            }
+                            self.annotations.insert(LibAnnotation(
+                                id: aid,
+                                bookId: book.id,
+                                bookTitle: book.title,
+                                chapterId: a["chapterId"] as? String,
+                                selectedText: sel,
+                                note: (a["note"] as? String) ?? "",
+                                aiExplanation: a["aiExplanation"] as? String,
+                                citation: cit,
+                                colorHex: "#F5E8BD",
+                                createdAt: Date()
+                            ), at: 0)
+                        }
+                    }
                 }
             }
         }
@@ -1127,22 +1215,48 @@ final class EarthOneLibraryStore: ObservableObject {
         saveLocalState()
     }
 
+    func pointToReadParagraph(_ paragraph: String, autoExplain: Bool = false) {
+        let trimmed = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        selectedPassage = trimmed
+        highlightDraft = trimmed
+        readerAiAnswer = ""
+        readerAiCitation = nil
+        readerAiNotice = ""
+        readerAiCoverage = ""
+        readerAiNoteSaved = false
+        readerTranslateResult = ""
+        readerSideTab = 0
+        showAIPanel = true
+        if autoExplain {
+            Task { await askAIForExcerpt(trimmed) }
+        }
+    }
+
     func askAIForExcerpt(_ excerpt: String) async {
-        guard let book = activeReaderBook else { return }
+        let target = excerpt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let book = activeReaderBook, !target.isEmpty else { return }
+        selectedPassage = target
+        showAIPanel = true
+        readerSideTab = 0
         readerAiBusy = true
         readerAiAnswer = ""
         readerAiCitation = nil
         readerAiNotice = ""
+        readerAiCoverage = ""
+        readerAiNoteSaved = false
         defer { readerAiBusy = false }
 
         let chId = book.chapters.indices.contains(activeChapterIndex) ? book.chapters[activeChapterIndex].id : "ch1"
-        if let req = makeRequest(
+        if !book.isLocalImport,
+           let req = makeRequest(
             path: "/api/library/books/\(book.id)/ai-reading",
             method: "POST",
-            jsonBody: ["chapterId": chId, "selectedText": excerpt, "replyLanguage": "zh"]
+            jsonBody: ["chapterId": chId, "selectedText": target, "replyLanguage": replyLanguage]
         ), let (data, _) = try? await URLSession.shared.data(for: req),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if let notice = json["notice"] as? String { readerAiNotice = notice }
+            if let cov = json["coverage"] as? String { readerAiCoverage = cov }
             if let cit = json["citation"] as? [String: Any],
                let t = cit["title"] as? String,
                let a = cit["author"] as? String {
@@ -1154,39 +1268,91 @@ final class EarthOneLibraryStore: ObservableObject {
                     sourceUrl: cit["sourceUrl"] as? String
                 )
             }
-            if let msg = json["message"] as? [String: Any], let c = msg["content"] as? String {
+            if (json["success"] as? Bool) == true,
+               let msg = json["message"] as? [String: Any],
+               let c = msg["content"] as? String {
                 readerAiAnswer = c
                 return
             }
             if let err = json["error"] as? String {
-                readerAiAnswer = err
-                return
+                readerAiNotice = err
             }
         }
 
-        if let req = makeRequest(
-            path: "/api/ai/chat",
-            method: "POST",
-            jsonBody: ["prompt": "请用简洁中文解释《\(book.title)》（\(book.author)）中的这段话：\n\n\(excerpt)"]
-        ), let (data, _) = try? await URLSession.shared.data(for: req),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            readerAiAnswer = (json["reply"] as? String) ?? (json["content"] as? String) ?? "暂无解读。"
+        // Fallback to general AI Gateway (also supports local imported PDF/EPUB/TXT!)
+        let langName = Self.replyLanguageOptions.first(where: { $0.0 == replyLanguage })?.1 ?? "中文"
+        let prompt = "请用\(langName)对《\(book.title)》（\(book.author)）中的以下段落做精准点读解析（包含关键词释义、句法/表达要点、核心含义）：\n\n\(target)"
+        if let req = makeRequest(path: "/api/ai/chat", method: "POST", jsonBody: ["prompt": prompt]),
+           let (data, _) = try? await URLSession.shared.data(for: req),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let reply = (json["reply"] as? String) ?? (json["content"] as? String), !reply.isEmpty {
+            readerAiAnswer = reply
+            if readerAiNotice.isEmpty && book.isLocalImport {
+                readerAiNotice = "本地导入书籍：依据当前选段由 AI 实时解析。"
+            }
         } else {
-            readerAiAnswer = "请确认已登录并连接网络。"
+            readerAiAnswer = "未能连接 AI 点读服务，请确认已登录账号并连接网络。"
         }
     }
 
-    // MARK: - Native AVSpeechSynthesizer TTS
+    func translateExcerpt(_ excerpt: String) async {
+        let target = excerpt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return }
+        selectedPassage = target
+        showAIPanel = true
+        readerSideTab = 0
+        readerTranslateBusy = true
+        readerTranslateResult = ""
+        defer { readerTranslateBusy = false }
 
-    func toggleReadAloud(text: String) {
+        let targetLangName = Self.replyLanguageOptions.first(where: { $0.0 == replyLanguage })?.1 ?? "中文"
+        if let req = makeRequest(
+            path: "/api/ai/translate",
+            method: "POST",
+            jsonBody: ["text": target, "targetLang": targetLangName]
+        ), let (data, _) = try? await URLSession.shared.data(for: req),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let out = (json["translation"] as? String) ?? (json["translatedText"] as? String) ?? (json["result"] as? String) {
+            readerTranslateResult = out
+        } else {
+            readerTranslateResult = "翻译服务暂不可用，请检查登录状态与网络。"
+        }
+    }
+
+    func searchInsidePDF() {
+        let q = pdfSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let doc = pdfDocument, !q.isEmpty else {
+            pdfSearchMatches = []
+            pdfSearchMatchIndex = 0
+            return
+        }
+        let matches = doc.findString(q, withOptions: [.caseInsensitive])
+        pdfSearchMatches = matches
+        pdfSearchMatchIndex = 0
+        if let first = matches.first, let page = first.pages.first {
+            pdfCurrentPage = doc.index(for: page) + 1
+        }
+    }
+
+    func currentBookAnnotations() -> [LibAnnotation] {
+        guard let bid = activeReaderBook?.id else { return [] }
+        return annotations.filter { $0.bookId == bid }
+    }
+
+    // MARK: - Native AVSpeechSynthesizer TTS (10-Language Auto Locale)
+
+    func toggleReadAloud(text: String, languageCode: String? = nil) {
         if speechSynth.isSpeaking {
             speechSynth.stopSpeaking(at: .immediate)
             isSpeaking = false
             return
         }
-        let u = AVSpeechUtterance(string: text)
-        u.voice = AVSpeechSynthesisVoice(language: "zh-CN")
-        u.rate = 0.48
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let u = AVSpeechUtterance(string: trimmed)
+        let code = languageCode ?? activeReaderBook?.language ?? "zh"
+        u.voice = AVSpeechSynthesisVoice(language: Self.speechLocale(for: code)) ?? AVSpeechSynthesisVoice(language: "zh-CN")
+        u.rate = ttsRate
         speechSynth.speak(u)
         isSpeaking = true
     }
@@ -1395,7 +1561,9 @@ final class EarthOneLibraryStore: ObservableObject {
 struct NativePDFKitView: NSViewRepresentable {
     let document: PDFDocument
     let twoUp: Bool
+    let zoomFactor: CGFloat
     @Binding var currentPage: Int
+    @Binding var selectedText: String
 
     func makeNSView(context: Context) -> PDFView {
         let view = PDFView()
@@ -1410,6 +1578,12 @@ struct NativePDFKitView: NSViewRepresentable {
             name: .PDFViewPageChanged,
             object: view
         )
+        NotificationCenter.default.addObserver(
+            context.coordinator,
+            selector: #selector(Coordinator.selectionChanged(_:)),
+            name: .PDFViewSelectionChanged,
+            object: view
+        )
         return view
     }
 
@@ -1417,6 +1591,12 @@ struct NativePDFKitView: NSViewRepresentable {
         if nsView.document !== document { nsView.document = document }
         let target: PDFDisplayMode = twoUp ? .twoUp : .singlePageContinuous
         if nsView.displayMode != target { nsView.displayMode = target }
+        if zoomFactor != 1.0 {
+            let targetScale = nsView.scaleFactorForSizeToFit * zoomFactor
+            if abs(nsView.scaleFactor - targetScale) > 0.04 {
+                nsView.scaleFactor = targetScale
+            }
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -1430,6 +1610,13 @@ struct NativePDFKitView: NSViewRepresentable {
                   let doc = view.document else { return }
             let idx = doc.index(for: page)
             DispatchQueue.main.async { self.parent.currentPage = idx + 1 }
+        }
+        @objc func selectionChanged(_ note: Notification) {
+            guard let view = note.object as? PDFView else { return }
+            let sel = view.currentSelection?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !sel.isEmpty {
+                DispatchQueue.main.async { self.parent.selectedText = sel }
+            }
         }
     }
 }
@@ -2598,239 +2785,73 @@ struct EditBookSheetView: View {
     }
 }
 
-// MARK: - Complete Two-Page Open Book Spread + Native PDFKit Reader Overlay
+// MARK: - Flagship Reading Engine + AI 点读 (Two-Page / Single-Page / Focus / PDFKit / 10-Lang TTS)
 
 struct CompleteBookReaderOverlay: View {
     @ObservedObject var lib: EarthOneLibraryStore
     let book: LibBookItem
 
-    var body: some View {
-        let bg: Color = {
-            switch lib.readerSurface {
-            case 1: return Color(red: 0.955, green: 0.922, blue: 0.855)
-            case 2: return Color(red: 0.090, green: 0.090, blue: 0.088)
-            default: return Color(red: 0.988, green: 0.982, blue: 0.965)
-            }
-        }()
-        let ink = lib.readerSurface == 2 ? Color.white.opacity(0.92) : Color(red: 0.16, green: 0.13, blue: 0.10)
-        let muted = lib.readerSurface == 2 ? Color.white.opacity(0.55) : Color(red: 0.48, green: 0.43, blue: 0.36)
+    private var readerFont: Font {
+        switch lib.readerFontDesign {
+        case 1: return .system(size: lib.readerFontSize, design: .default)
+        case 2: return .system(size: lib.readerFontSize, design: .monospaced)
+        default: return .system(size: lib.readerFontSize, design: .serif)
+        }
+    }
 
+    private var themeBG: Color {
+        switch lib.readerSurface {
+        case 1: return Color(red: 0.955, green: 0.922, blue: 0.855) // 羊皮
+        case 2: return Color(red: 0.085, green: 0.085, blue: 0.082) // 夜间
+        case 3: return Color(red: 0.984, green: 0.980, blue: 0.968) // 专注
+        default: return Color(red: 0.988, green: 0.982, blue: 0.965) // 宣纸
+        }
+    }
+
+    private var themeInk: Color {
+        lib.readerSurface == 2 ? Color.white.opacity(0.92) : Color(red: 0.14, green: 0.12, blue: 0.10)
+    }
+
+    private var themeMuted: Color {
+        lib.readerSurface == 2 ? Color.white.opacity(0.55) : Color(red: 0.46, green: 0.42, blue: 0.36)
+    }
+
+    private var isFocusMode: Bool { lib.readerSurface == 3 }
+
+    var body: some View {
         ZStack {
-            bg.ignoresSafeArea()
+            themeBG.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Button { lib.closeReader() } label: {
-                        Image(systemName: "chevron.left").font(.system(size: 14, weight: .medium)).foregroundStyle(ink)
-                    }
-                    .buttonStyle(.plain)
+                readerTopBar
+                Rectangle().fill(themeInk.opacity(0.08)).frame(height: 1)
 
-                    if !book.chapters.isEmpty {
-                        Button { lib.showTOC.toggle() } label: {
-                            Image(systemName: "list.bullet").font(.system(size: 13)).foregroundStyle(ink)
-                        }
-                        .buttonStyle(.plain)
+                HStack(spacing: 0) {
+                    // Left TOC Drawer (hidden in Focus mode)
+                    if lib.showTOC && !isFocusMode && book.format != "PDF" && !book.chapters.isEmpty {
+                        tocSidebar
+                        Rectangle().fill(themeInk.opacity(0.08)).frame(width: 1)
                     }
 
-                    Spacer()
-                    Text(book.title)
-                        .font(.system(size: 13.5, weight: .medium, design: .serif))
-                        .foregroundStyle(muted)
-                    Spacer()
-
+                    // Center Canvas: Native PDFKit OR Flagship Text/EPUB Reader
                     if book.format == "PDF" {
-                        Text("\(lib.pdfCurrentPage) / \(lib.pdfTotalPages)")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(muted)
-                        Button(lib.pdfTwoUp ? "单页" : "双页") { lib.pdfTwoUp.toggle() }.controlSize(.small)
+                        pdfReaderCanvas
                     } else {
-                        Button("A-") { lib.readerFontSize = max(13, lib.readerFontSize - 1) }.controlSize(.small)
-                        Button("A+") { lib.readerFontSize = min(24, lib.readerFontSize + 1) }.controlSize(.small)
-                        Button(["宣纸", "羊皮", "夜间"][lib.readerSurface]) {
-                            lib.readerSurface = (lib.readerSurface + 1) % 3
-                        }
-                        .controlSize(.small)
+                        textReaderCanvas
                     }
-                }
-                .padding(.horizontal, 26)
-                .padding(.vertical, 14)
 
-                Rectangle().fill(ink.opacity(0.08)).frame(height: 1)
-
-                if book.format == "PDF" {
-                    if let doc = lib.pdfDocument {
-                        NativePDFKitView(document: doc, twoUp: lib.pdfTwoUp, currentPage: $lib.pdfCurrentPage)
-                    } else {
-                        VStack(spacing: 10) {
-                            Spacer()
-                            Image(systemName: "doc.richtext").font(.system(size: 36)).foregroundStyle(muted)
-                            Text("正在加载 PDF 文档…")
-                                .font(.system(size: 13)).foregroundStyle(muted)
-                            Spacer()
-                        }
-                    }
-                } else {
-                    HStack(spacing: 0) {
-                        if lib.showTOC {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("目录").font(.system(size: 13, weight: .bold, design: .serif)).foregroundStyle(ink).padding(.bottom, 4)
-                                ScrollView {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        ForEach(Array(book.chapters.enumerated()), id: \.element.id) { idx, ch in
-                                            Button {
-                                                lib.activeChapterIndex = idx
-                                                lib.activePageIndex = 0
-                                            } label: {
-                                                Text(ch.title)
-                                                    .font(.system(size: 12, weight: lib.activeChapterIndex == idx ? .semibold : .regular))
-                                                    .foregroundStyle(lib.activeChapterIndex == idx ? ink : muted)
-                                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                                    .padding(.vertical, 4)
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                }
-                            }
-                            .padding(18)
-                            .frame(width: 220)
-                            .background(ink.opacity(0.03))
-                            Rectangle().fill(ink.opacity(0.08)).frame(width: 1)
-                        }
-
-                        let allPages = lib.pages(for: lib.currentChapterText(for: book))
-                        let leftIdx = min(max(0, lib.activePageIndex), max(0, allPages.count - 1))
-                        let rightIdx = leftIdx + 1
-                        let leftText = allPages[leftIdx]
-                        let rightText = rightIdx < allPages.count ? allPages[rightIdx] : ""
-
-                        VStack(spacing: 0) {
-                            Spacer()
-                            HStack(alignment: .top, spacing: 44) {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    if !book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count && leftIdx == 0 {
-                                        Text(book.chapters[lib.activeChapterIndex].title)
-                                            .font(.system(size: 19, weight: .bold, design: .serif))
-                                            .foregroundStyle(ink)
-                                    }
-                                    Text(leftText)
-                                        .font(.system(size: lib.readerFontSize, design: .serif))
-                                        .lineSpacing(8)
-                                        .foregroundStyle(ink)
-                                        .textSelection(.enabled)
-                                }
-                                .frame(maxWidth: 420, alignment: .leading)
-
-                                Rectangle().fill(ink.opacity(0.09)).frame(width: 1, height: 430)
-
-                                VStack(alignment: .leading, spacing: 12) {
-                                    if !rightText.isEmpty {
-                                        Text(rightText)
-                                            .font(.system(size: lib.readerFontSize, design: .serif))
-                                            .lineSpacing(8)
-                                            .foregroundStyle(ink)
-                                            .textSelection(.enabled)
-                                    }
-                                }
-                                .frame(maxWidth: 420, alignment: .leading)
-                            }
-                            .padding(.horizontal, 48)
-                            Spacer()
-
-                            if !lib.readerAiAnswer.isEmpty || lib.readerAiBusy {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack {
-                                        Image(systemName: "sparkles").foregroundStyle(ink)
-                                        Text("AI 解答").font(.system(size: 11.5, weight: .bold)).foregroundStyle(ink)
-                                        Spacer()
-                                        Button("收起") { lib.readerAiAnswer = ""; lib.readerAiCitation = nil }.font(.system(size: 11)).buttonStyle(.plain)
-                                    }
-                                    if lib.readerAiBusy {
-                                        ProgressView().controlSize(.small)
-                                    } else {
-                                        Text(lib.readerAiAnswer).font(.system(size: 12.5)).foregroundStyle(ink)
-                                        if let cit = lib.readerAiCitation {
-                                            Text("来源：《\(cit.title)》· \(cit.author) · \(cit.location)")
-                                                .font(.system(size: 10.5)).foregroundStyle(muted)
-                                        }
-                                    }
-                                }
-                                .padding(14)
-                                .frame(maxWidth: 680, alignment: .leading)
-                                .background(bg.opacity(0.95))
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(ink.opacity(0.14), lineWidth: 1))
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                                .padding(.bottom, 10)
-                            }
-
-                            // Floating Dark Pill Toolbar
-                            HStack(spacing: 14) {
-                                floatingTool("sparkles", "AI 解答") {
-                                    Task { await lib.askAIForExcerpt(leftText) }
-                                }
-                                floatingTool("highlighter", "划线") {
-                                    lib.highlightDraft = String(leftText.prefix(120))
-                                    lib.noteDraft = ""
-                                    lib.showNoteSheet = true
-                                }
-                                floatingTool("note.text", "笔记") {
-                                    lib.highlightDraft = String(leftText.prefix(120))
-                                    lib.noteDraft = ""
-                                    lib.showNoteSheet = true
-                                }
-                                floatingTool(lib.isSpeaking ? "stop.fill" : "speaker.wave.2", lib.isSpeaking ? "停止" : "朗读") {
-                                    lib.toggleReadAloud(text: leftText)
-                                }
-                                floatingTool("doc.on.doc", "复制") {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(leftText, forType: .string)
-                                }
-                            }
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 9)
-                            .background(Color(red: 0.11, green: 0.11, blue: 0.10))
-                            .clipShape(Capsule())
-                            .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
-                            .padding(.bottom, 16)
-
-                            // Bottom Page Navigation
-                            HStack {
-                                Button("← 上一跨页") {
-                                    lib.activePageIndex = max(0, leftIdx - 2)
-                                    lib.updateProgress(bookId: book.id, page: lib.activePageIndex, total: allPages.count)
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(muted)
-                                .disabled(leftIdx == 0)
-
-                                Spacer()
-                                Text("第 \(leftIdx + 1)\(rightText.isEmpty ? "" : "–\(rightIdx + 1)") 页 · 共 \(allPages.count) 页")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(muted)
-                                Spacer()
-
-                                Button("下一跨页 →") {
-                                    if leftIdx + 2 < allPages.count {
-                                        lib.activePageIndex = leftIdx + 2
-                                    } else if lib.activeChapterIndex + 1 < book.chapters.count {
-                                        lib.activeChapterIndex += 1
-                                        lib.activePageIndex = 0
-                                    }
-                                    lib.updateProgress(bookId: book.id, page: lib.activePageIndex, total: allPages.count)
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(muted)
-                            }
-                            .padding(.horizontal, 36)
-                            .padding(.bottom, 18)
-                        }
+                    // Right AI 点读 & Annotations Side Panel
+                    if lib.showAIPanel && !isFocusMode {
+                        Rectangle().fill(themeInk.opacity(0.08)).frame(width: 1)
+                        aiPointToReadSidebar
                     }
                 }
             }
         }
         .sheet(isPresented: $lib.showNoteSheet) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("添加划线与笔记").font(.system(size: 16, weight: .bold, design: .serif))
+                Text("添加划线与笔记")
+                    .font(.system(size: 16, weight: .bold, design: .serif))
                 Text(lib.highlightDraft)
                     .font(.system(size: 12.5, design: .serif))
                     .padding(10)
@@ -2838,21 +2859,601 @@ struct CompleteBookReaderOverlay: View {
                     .background(Color(red: 0.96, green: 0.91, blue: 0.74).opacity(0.45))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                 TextEditor(text: $lib.noteDraft)
-                    .frame(height: 90)
+                    .frame(height: 92)
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.3)))
                 HStack {
                     Spacer()
                     Button("取消") { lib.showNoteSheet = false }
-                    Button("保存笔记") {
+                    Button("保存批注") {
                         lib.addHighlight(selectedText: lib.highlightDraft, note: lib.noteDraft)
                         lib.showNoteSheet = false
                     }
                     .keyboardShortcut(.defaultAction)
                 }
             }
-            .padding(20)
-            .frame(width: 440)
+            .padding(22)
+            .frame(width: 460)
         }
+    }
+
+    // MARK: - Reader Header Bar
+
+    private var readerTopBar: some View {
+        HStack(spacing: 10) {
+            Button { lib.closeReader() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold))
+                    Text("返回").font(.system(size: 12))
+                }
+                .foregroundStyle(themeInk)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+
+            if !isFocusMode && !book.chapters.isEmpty && book.format != "PDF" {
+                Button { lib.showTOC.toggle() } label: {
+                    Image(systemName: "list.bullet").font(.system(size: 13)).foregroundStyle(lib.showTOC ? themeInk : themeMuted)
+                }
+                .buttonStyle(.plain)
+                .help("目录")
+            }
+
+            Spacer()
+
+            VStack(spacing: 1) {
+                Text(book.title)
+                    .font(.system(size: 13, weight: .semibold, design: .serif))
+                    .foregroundStyle(themeInk)
+                    .lineLimit(1)
+                Text(book.author)
+                    .font(.system(size: 10))
+                    .foregroundStyle(themeMuted)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            if book.format == "PDF" {
+                HStack(spacing: 6) {
+                    TextField("搜索 PDF…", text: $lib.pdfSearchQuery)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 120)
+                        .controlSize(.small)
+                        .onSubmit { lib.searchInsidePDF() }
+                    if !lib.pdfSearchMatches.isEmpty {
+                        Text("\(lib.pdfSearchMatches.count)处")
+                            .font(.system(size: 10))
+                            .foregroundStyle(themeMuted)
+                    }
+                    Text("\(lib.pdfCurrentPage)/\(lib.pdfTotalPages)")
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(themeMuted)
+                    Button("-") { lib.pdfZoomFactor = max(0.7, lib.pdfZoomFactor - 0.15) }.controlSize(.small)
+                    Button("+") { lib.pdfZoomFactor = min(2.2, lib.pdfZoomFactor + 0.15) }.controlSize(.small)
+                    Button(lib.pdfTwoUp ? "单页" : "双页") { lib.pdfTwoUp.toggle() }.controlSize(.small)
+                    if !lib.pdfSelectedText.isEmpty {
+                        Button("AI 点读选文") {
+                            lib.pointToReadParagraph(lib.pdfSelectedText, autoExplain: true)
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Button { lib.readerTwoPage.toggle() } label: {
+                        Image(systemName: lib.readerTwoPage ? "book" : "doc.text")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(themeInk)
+                    }
+                    .buttonStyle(.plain)
+                    .help(lib.readerTwoPage ? "切换为单页阅读" : "切换为双页展开")
+
+                    Button { lib.showTypographyPopover.toggle() } label: {
+                        Text("Aa").font(.system(size: 13, weight: .semibold, design: .serif)).foregroundStyle(themeInk)
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $lib.showTypographyPopover) {
+                        typographyPopover
+                    }
+
+                    Button(["宣纸", "羊皮", "夜间", "专注"][lib.readerSurface]) {
+                        lib.readerSurface = (lib.readerSurface + 1) % 4
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            if !isFocusMode {
+                Button {
+                    lib.showAIPanel.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "sparkles").font(.system(size: 11))
+                        Text("AI 点读").font(.system(size: 11.5, weight: .medium))
+                    }
+                    .foregroundStyle(lib.showAIPanel ? Color.white : themeInk)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(lib.showAIPanel ? Color(red: 0.12, green: 0.12, blue: 0.11) : themeInk.opacity(0.08))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 12)
+    }
+
+    // MARK: - Typography Popover (Aa)
+
+    private var typographyPopover: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("排版与诵读").font(.system(size: 13, weight: .bold))
+
+            HStack {
+                Text("字号").font(.system(size: 11.5)).frame(width: 44, alignment: .leading)
+                Slider(value: $lib.readerFontSize, in: 13...28, step: 0.5)
+                Text("\(Int(lib.readerFontSize))").font(.system(size: 11)).monospacedDigit().frame(width: 24)
+            }
+
+            HStack {
+                Text("行距").font(.system(size: 11.5)).frame(width: 44, alignment: .leading)
+                Slider(value: $lib.readerLineSpacing, in: 4...18, step: 1)
+                Text("\(Int(lib.readerLineSpacing))").font(.system(size: 11)).monospacedDigit().frame(width: 24)
+            }
+
+            Picker("字体", selection: $lib.readerFontDesign) {
+                Text("衬线").tag(0)
+                Text("无衬线").tag(1)
+                Text("等宽").tag(2)
+            }
+            .pickerStyle(.segmented)
+
+            Divider()
+
+            HStack {
+                Text("语速").font(.system(size: 11.5)).frame(width: 44, alignment: .leading)
+                Slider(value: $lib.ttsRate, in: 0.35...0.65, step: 0.03)
+                Text(String(format: "%.1fx", lib.ttsRate / 0.48)).font(.system(size: 11)).monospacedDigit().frame(width: 34)
+            }
+
+            Picker("解析语言", selection: $lib.replyLanguage) {
+                ForEach(EarthOneLibraryStore.replyLanguageOptions, id: \.0) { code, label in
+                    Text(label).tag(code)
+                }
+            }
+            .pickerStyle(.menu)
+        }
+        .padding(16)
+        .frame(width: 280)
+    }
+
+    // MARK: - TOC Sidebar
+
+    private var tocSidebar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("目录").font(.system(size: 12.5, weight: .bold, design: .serif)).foregroundStyle(themeInk).padding(.bottom, 4)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(book.chapters.enumerated()), id: \.element.id) { idx, ch in
+                        Button {
+                            lib.activeChapterIndex = idx
+                            lib.activePageIndex = 0
+                            lib.selectedPassage = ""
+                        } label: {
+                            Text(ch.title)
+                                .font(.system(size: 12, weight: lib.activeChapterIndex == idx ? .semibold : .regular))
+                                .foregroundStyle(lib.activeChapterIndex == idx ? themeInk : themeMuted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(lib.activeChapterIndex == idx ? themeInk.opacity(0.07) : Color.clear)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 215)
+        .background(themeInk.opacity(0.025))
+    }
+
+    // MARK: - Native PDFKit Canvas
+
+    private var pdfReaderCanvas: some View {
+        Group {
+            if let doc = lib.pdfDocument {
+                NativePDFKitView(
+                    document: doc,
+                    twoUp: lib.pdfTwoUp,
+                    zoomFactor: lib.pdfZoomFactor,
+                    currentPage: $lib.pdfCurrentPage,
+                    selectedText: $lib.pdfSelectedText
+                )
+            } else {
+                VStack(spacing: 10) {
+                    Spacer()
+                    Image(systemName: "doc.richtext").font(.system(size: 36)).foregroundStyle(themeMuted)
+                    Text("正在加载 PDF 文档…").font(.system(size: 13)).foregroundStyle(themeMuted)
+                    Spacer()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Flagship Text/EPUB Canvas (Click Any Paragraph to AI 点读!)
+
+    private var textReaderCanvas: some View {
+        let allPages = lib.pages(for: lib.currentChapterText(for: book))
+        let leftIdx = min(max(0, lib.activePageIndex), max(0, allPages.count - 1))
+        let rightIdx = leftIdx + 1
+        let leftText = allPages[leftIdx]
+        let rightText = (lib.readerTwoPage && rightIdx < allPages.count) ? allPages[rightIdx] : ""
+        let step = lib.readerTwoPage ? 2 : 1
+
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 18) {
+                    if !isFocusMode {
+                        Text("点击任意段落即可触发 AI 点读 · 翻译 · 朗读 · 划线")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(themeMuted.opacity(0.8))
+                            .padding(.top, 10)
+                    }
+
+                    if lib.readerTwoPage {
+                        HStack(alignment: .top, spacing: 44) {
+                            pageColumn(
+                                text: leftText,
+                                chapterTitle: (!book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count && leftIdx == 0) ? book.chapters[lib.activeChapterIndex].title : nil
+                            )
+                            .frame(maxWidth: 420, alignment: .leading)
+
+                            Rectangle().fill(themeInk.opacity(0.09)).frame(width: 1).padding(.vertical, 8)
+
+                            pageColumn(text: rightText, chapterTitle: nil)
+                                .frame(maxWidth: 420, alignment: .leading)
+                        }
+                        .padding(.horizontal, 40)
+                    } else {
+                        pageColumn(
+                            text: leftText,
+                            chapterTitle: (!book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count && leftIdx == 0) ? book.chapters[lib.activeChapterIndex].title : nil
+                        )
+                        .frame(maxWidth: 640, alignment: .leading)
+                        .padding(.horizontal, 40)
+                    }
+                }
+                .padding(.vertical, 24)
+            }
+
+            // Floating Dark Action Bar
+            if !isFocusMode {
+                let targetText = lib.selectedPassage.isEmpty ? leftText : lib.selectedPassage
+                HStack(spacing: 14) {
+                    floatingTool("sparkles", "AI 点读") {
+                        lib.pointToReadParagraph(targetText, autoExplain: true)
+                    }
+                    floatingTool("character.book.closed", "翻译") {
+                        Task { await lib.translateExcerpt(targetText) }
+                    }
+                    floatingTool(lib.isSpeaking ? "stop.fill" : "speaker.wave.2", lib.isSpeaking ? "停止" : "朗读") {
+                        lib.toggleReadAloud(text: targetText)
+                    }
+                    floatingTool("highlighter", "划线") {
+                        lib.highlightDraft = String(targetText.prefix(240))
+                        lib.noteDraft = ""
+                        lib.showNoteSheet = true
+                    }
+                    floatingTool("doc.on.doc", "复制") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(targetText, forType: .string)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 9)
+                .background(Color(red: 0.11, green: 0.11, blue: 0.10))
+                .clipShape(Capsule())
+                .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
+                .padding(.bottom, 10)
+            }
+
+            // Bottom Progress Scrubber & Page Turn
+            HStack(spacing: 14) {
+                Button("← 上一页") {
+                    lib.activePageIndex = max(0, leftIdx - step)
+                    lib.updateProgress(bookId: book.id, page: lib.activePageIndex, total: allPages.count)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(themeMuted)
+                .disabled(leftIdx == 0)
+                .keyboardShortcut(.leftArrow, modifiers: [])
+
+                if allPages.count > 1 {
+                    Slider(
+                        value: Binding(
+                            get: { Double(leftIdx) },
+                            set: { newVal in
+                                let idx = max(0, min(allPages.count - 1, Int(newVal)))
+                                lib.activePageIndex = idx
+                                lib.updateProgress(bookId: book.id, page: idx, total: allPages.count)
+                            }
+                        ),
+                        in: 0...Double(max(1, allPages.count - 1)),
+                        step: 1
+                    )
+                    .frame(maxWidth: 320)
+                }
+
+                Text("第 \(leftIdx + 1)\(rightText.isEmpty ? "" : "–\(rightIdx + 1)") 页 / \(allPages.count) 页")
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(themeMuted)
+
+                Button("下一页 →") {
+                    if leftIdx + step < allPages.count {
+                        lib.activePageIndex = leftIdx + step
+                    } else if lib.activeChapterIndex + 1 < book.chapters.count {
+                        lib.activeChapterIndex += 1
+                        lib.activePageIndex = 0
+                    }
+                    lib.updateProgress(bookId: book.id, page: lib.activePageIndex, total: allPages.count)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(themeMuted)
+                .keyboardShortcut(.rightArrow, modifiers: [])
+            }
+            .padding(.horizontal, 32)
+            .padding(.bottom, 16)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func pageColumn(text: String, chapterTitle: String?) -> some View {
+        let paragraphs = text.components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        return VStack(alignment: .leading, spacing: 14) {
+            if let chapterTitle {
+                Text(chapterTitle)
+                    .font(.system(size: lib.readerFontSize + 4, weight: .bold, design: .serif))
+                    .foregroundStyle(themeInk)
+                    .padding(.bottom, 4)
+            }
+            ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, para in
+                let isSelected = lib.selectedPassage == para
+                Text(para)
+                    .font(readerFont)
+                    .lineSpacing(lib.readerLineSpacing)
+                    .foregroundStyle(themeInk)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(isSelected ? Color(red: 0.96, green: 0.90, blue: 0.70).opacity(lib.readerSurface == 2 ? 0.22 : 0.65) : Color.clear)
+                    )
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        lib.pointToReadParagraph(para, autoExplain: false)
+                    }
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    // MARK: - AI 点读 & Annotations Side Panel (100% Parity with DigitalLibrary.tsx)
+
+    private var aiPointToReadSidebar: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Picker("", selection: $lib.readerSideTab) {
+                    Text("AI 点读").tag(0)
+                    Text("批注 (\(lib.currentBookAnnotations().count))").tag(1)
+                }
+                .pickerStyle(.segmented)
+                Button { lib.showAIPanel = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 11.5)).foregroundStyle(themeMuted)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if lib.readerSideTab == 0 {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if lib.selectedPassage.isEmpty {
+                            Text("点击正文任意段落（或在 PDF 中划选文字），即可进行 AI 点读、10 语种翻译、原声朗读，并保存为带来源引用的知识笔记。")
+                                .font(.system(size: 12))
+                                .foregroundStyle(themeMuted)
+                                .padding(.top, 12)
+                        } else {
+                            Text(lib.selectedPassage)
+                                .font(.system(size: 12.5, design: .serif))
+                                .foregroundStyle(themeInk)
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(red: 0.96, green: 0.91, blue: 0.74).opacity(lib.readerSurface == 2 ? 0.16 : 0.45))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                            // Action buttons row
+                            HStack(spacing: 6) {
+                                Button {
+                                    Task { await lib.askAIForExcerpt(lib.selectedPassage) }
+                                } label: {
+                                    Label(lib.readerAiBusy ? "解读中…" : "AI 点读", systemImage: "sparkles")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                                .disabled(lib.readerAiBusy)
+
+                                Button {
+                                    Task { await lib.translateExcerpt(lib.selectedPassage) }
+                                } label: {
+                                    Label(lib.readerTranslateBusy ? "翻译中…" : "翻译", systemImage: "globe")
+                                        .font(.system(size: 11))
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(lib.readerTranslateBusy)
+
+                                Button {
+                                    lib.toggleReadAloud(text: lib.selectedPassage)
+                                } label: {
+                                    Image(systemName: lib.isSpeaking ? "stop.fill" : "speaker.wave.2")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+
+                            Picker("输出语言", selection: $lib.replyLanguage) {
+                                ForEach(EarthOneLibraryStore.replyLanguageOptions, id: \.0) { code, label in
+                                    Text(label).tag(code)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .controlSize(.small)
+
+                            if !lib.readerTranslateResult.isEmpty {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("译文").font(.system(size: 10.5, weight: .bold)).foregroundStyle(themeMuted)
+                                    Text(lib.readerTranslateResult)
+                                        .font(.system(size: 12.5))
+                                        .foregroundStyle(themeInk)
+                                        .textSelection(.enabled)
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(themeInk.opacity(0.05))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+
+                            if lib.readerAiBusy {
+                                HStack(spacing: 6) {
+                                    ProgressView().controlSize(.small)
+                                    Text("正在核验原文并生成点读解析…").font(.system(size: 11)).foregroundStyle(themeMuted)
+                                }
+                            }
+
+                            if !lib.readerAiAnswer.isEmpty {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("AI 点读解析").font(.system(size: 10.5, weight: .bold)).foregroundStyle(themeMuted)
+                                    Text(lib.readerAiAnswer)
+                                        .font(.system(size: 12.5))
+                                        .lineSpacing(4)
+                                        .foregroundStyle(themeInk)
+                                        .textSelection(.enabled)
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(themeInk.opacity(0.05))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+
+                            // Verifiable Citation Card (mirrors libraryReadingAi.ts)
+                            if let cit = lib.readerAiCitation {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("可核查引用").font(.system(size: 10.5, weight: .bold)).foregroundStyle(themeInk)
+                                    Text("《\(cit.title)》— \(cit.author)").font(.system(size: 11)).foregroundStyle(themeInk)
+                                    if !cit.version.isEmpty {
+                                        Text("版本：\(cit.version)").font(.system(size: 10.5)).foregroundStyle(themeMuted)
+                                    }
+                                    Text("定位：\(cit.location)").font(.system(size: 10.5)).foregroundStyle(themeMuted)
+                                    if let raw = cit.sourceUrl, let url = URL(string: raw) {
+                                        Button("核查原始来源 ↗") { NSWorkspace.shared.open(url) }
+                                            .font(.system(size: 10.5, weight: .medium))
+                                            .buttonStyle(.plain)
+                                            .foregroundStyle(Color.accentColor)
+                                            .padding(.top, 2)
+                                    }
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(themeInk.opacity(0.16), lineWidth: 1))
+                            }
+
+                            if !lib.readerAiNotice.isEmpty {
+                                Text(lib.readerAiNotice)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(themeMuted)
+                            }
+
+                            Divider()
+
+                            Text("记录笔记").font(.system(size: 10.5, weight: .bold)).foregroundStyle(themeMuted)
+                            TextEditor(text: $lib.noteDraft)
+                                .font(.system(size: 12))
+                                .frame(height: 68)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(themeInk.opacity(0.16)))
+
+                            HStack(spacing: 6) {
+                                Button("保存批注") {
+                                    lib.addHighlight(selectedText: lib.selectedPassage, note: lib.noteDraft)
+                                    lib.noteDraft = ""
+                                    lib.toast("已保存批注")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+
+                                if !lib.readerAiAnswer.isEmpty && lib.readerAiCitation != nil {
+                                    Button(lib.readerAiNoteSaved ? "已存为私有笔记" : "存为私有知识笔记") {
+                                        Task {
+                                            await lib.saveAsPrivateKnowledgeNote(excerpt: lib.selectedPassage, note: lib.noteDraft)
+                                            lib.readerAiNoteSaved = true
+                                        }
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.small)
+                                    .disabled(lib.readerAiNoteSaved)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        let list = lib.currentBookAnnotations()
+                        if list.isEmpty {
+                            Text("本书暂无批注，点击任意段落即可划线或 AI 点读。").font(.system(size: 12)).foregroundStyle(themeMuted).padding(.top, 12)
+                        } else {
+                            ForEach(list) { ann in
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack {
+                                        Text(ann.selectedText).font(.system(size: 11.5, design: .serif)).lineLimit(3).foregroundStyle(themeInk)
+                                        Spacer()
+                                        Button { lib.deleteAnnotation(ann.id) } label: {
+                                            Image(systemName: "trash").font(.system(size: 10)).foregroundStyle(.red.opacity(0.8))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    if !ann.note.isEmpty {
+                                        Text("笔记：\(ann.note)").font(.system(size: 11)).foregroundStyle(themeInk.opacity(0.9))
+                                    }
+                                    if let ai = ann.aiExplanation, !ai.isEmpty {
+                                        Text(ai).font(.system(size: 10.5)).foregroundStyle(themeMuted).lineLimit(3)
+                                    }
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(themeInk.opacity(0.04))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 315)
+        .background(themeInk.opacity(0.025))
     }
 
     private func floatingTool(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
