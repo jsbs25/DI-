@@ -307,6 +307,28 @@ final class JarvisRelayEngine: @unchecked Sendable {
             }
             return lastRes
 
+        case "send_wechat_message":
+            let contact = (args["contact"] as? String) ?? (args["recipient"] as? String) ?? (args["name"] as? String) ?? ""
+            let msg = (args["message"] as? String) ?? (args["text"] as? String) ?? (args["content"] as? String) ?? ""
+            let autoSend = (args["autoSend"] as? Bool) ?? !msg.isEmpty
+            return ctrl.sendWeChatMessage(contact: contact, message: msg, autoSend: autoSend)
+
+        case "mac_applescript":
+            let script = (args["script"] as? String) ?? (args["code"] as? String) ?? ""
+            return ctrl.runAppleScript(script)
+
+        case "system_control":
+            let sub = (args["subAction"] as? String) ?? (args["command"] as? String) ?? (args["type"] as? String) ?? ""
+            let val = (args["value"] as? String) ?? (args["text"] as? String)
+            return ctrl.systemControl(action: sub, value: val)
+
+        case "browser_click":
+            if let pt = ctrl.resolvePoint(args: args) {
+                ctrl.click(at: pt)
+                return ["ok": true, "actualX": pt.x, "actualY": pt.y, "summary": "已点击网页元素"]
+            }
+            return ["ok": false, "error": "缺少点击坐标"]
+
         default:
             return ["ok": false, "error": "原生客户端暂未实现该动作：\(action)"]
         }

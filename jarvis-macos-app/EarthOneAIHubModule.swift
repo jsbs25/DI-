@@ -47,19 +47,23 @@ enum HubImageAspectRatio: String, CaseIterable, Identifiable {
 }
 
 enum HubImageStylePreset: String, CaseIterable, Identifiable {
+    case photoreal = "photoreal"
+    case cinema = "cinema"
+    case photography = "photography"
+    case editorial = "editorial"
     case natural = "natural"
     case sumi = "sumi"
-    case editorial = "editorial"
-    case photography = "photography"
     case architecture = "architecture"
     case poster = "poster"
     var id: String { rawValue }
     var label: String {
         switch self {
+        case .photoreal: return "超写实真人"
+        case .cinema: return "电影剧照"
+        case .photography: return "摄影"
+        case .editorial: return "杂志"
         case .natural: return "自然"
         case .sumi: return "水墨"
-        case .editorial: return "杂志"
-        case .photography: return "摄影"
         case .architecture: return "建筑"
         case .poster: return "海报"
         }
@@ -253,9 +257,12 @@ final class EarthOneAIHubStore: ObservableObject {
         AIHubFreeModelInfo(id: "zhipu/glm-4-flash", name: "智谱 GLM-4 Flash", provider: "Zhipu 免费池", isFree: true),
         AIHubFreeModelInfo(id: "nvidia/nemotron-free", name: "NVIDIA NIM 免费档", provider: "NVIDIA", isFree: true)
     ]
-    @Published var imageAspectRatio: HubImageAspectRatio = .square
-    @Published var imageStyle: HubImageStylePreset = .natural
+    @Published var imageAspectRatio: HubImageAspectRatio = .portrait
+    @Published var imageStyle: HubImageStylePreset = .photoreal
+    @Published var imageLighting: HubImageLightingPreset = .windowDaylight
+    @Published var imageLens: HubImageLensPreset = .portrait85
     @Published var imageSaveBanner: String = ""
+    var pendingUltraDetailPass: Bool = false
     @Published var webSearchPref: String = "auto" // "auto" | "always" | "off"
     @Published var useCustomEndpoint: Bool = UserDefaults.standard.bool(forKey: "one_ai_use_custom_endpoint") {
         didSet { UserDefaults.standard.set(useCustomEndpoint, forKey: "one_ai_use_custom_endpoint") }
@@ -379,8 +386,9 @@ final class EarthOneAIHubStore: ObservableObject {
     ]
 
     static let jarvisStarterGoals: [String] = [
-        "打开浏览器搜索今天最重要的科技新闻并总结三条要点",
+        "打开微信给我老婆发个你好",
         "查看当前 Mac 屏幕并告诉我正在打开的内容",
+        "打开浏览器搜索今天最重要的科技新闻并总结三条要点",
         "整理桌面最近的文档并给出归类建议"
     ]
 
@@ -606,19 +614,35 @@ final class EarthOneAIHubStore: ObservableObject {
         }
 
         let wantsDrawing = (effectiveMode == .draw) || JarvisWakeMatcher.isDrawingIntent(effectivePrompt)
+        var outboundPrompt = effectivePrompt
+        var outboundStyleKey = imageStyle.rawValue
         if wantsDrawing {
             effectiveMode = .draw
-            updateAssistant(id: assistantId) { m in m.statusNote = "ONE 视觉画室正在绘制高清画面…" }
+            let ultraPass = pendingUltraDetailPass
+            pendingUltraDetailPass = false
+            let directed = EarthOnePhotorealisticDirector.composePrompt(
+                rawPrompt: effectivePrompt,
+                style: imageStyle,
+                lighting: imageLighting,
+                lens: imageLens,
+                ultraDetailPass: ultraPass
+            )
+            outboundPrompt = directed.prompt
+            outboundStyleKey = directed.serverStyleKey
+            let studioNote = (imageStyle == .photoreal || imageStyle == .cinema)
+                ? "ONE 超写实光学画室正在拍摄（\(imageLens.label) · \(imageLighting.label)）…"
+                : "ONE 视觉画室正在绘制高清画面…"
+            updateAssistant(id: assistantId) { m in m.statusNote = studioNote }
         }
 
         // Exact HubStreamRequest contract from server/ai/hubOrchestrator.ts (including imageAspectRatio & imageStyle)
         var streamBody: [String: Any] = [
-            "prompt": effectivePrompt,
+            "prompt": outboundPrompt,
             "history": history,
             "modelId": useCustomEndpoint ? "custom" : selectedFreeModelId,
             "mode": effectiveMode.rawValue,
             "imageAspectRatio": imageAspectRatio.rawValue,
-            "imageStyle": imageStyle.rawValue,
+            "imageStyle": outboundStyleKey,
             "webSearch": webSearchPref,
             "lang": "zh",
             "voiceMode": voiceOutput || forceVoiceReply
@@ -1058,6 +1082,42 @@ final class EarthOneAIHubStore: ObservableObject {
             JarvisStreamEventItem(id: UUID().uuidString, type: "task_started", title: "启动贾维斯", detail: goal, timestamp: currentTimeString())
         ]
         jarvisStatusLine = "贾维斯正在规划并接管执行..."
+
+        if let wechatIntent = JarvisWakeMatcher.matchWeChatSendIntent(goal) {
+            jarvisStatusLine = "贾维斯正在接管鼠标打开微信，准备给「\(wechatIntent.contact)」发消息…"
+            jarvisEvents.append(JarvisStreamEventItem(
+                id: UUID().uuidString,
+                type: "step",
+                title: "全机接管 · 微信直达",
+                detail: "联系人：\(wechatIntent.contact) ｜ 消息：\(wechatIntent.message)",
+                timestamp: currentTimeString()
+            ))
+            jarvisStreamTask = Task { [weak self] in
+                guard let self else { return }
+                let res: [String: Any] = await Task.detached(priority: .userInitiated) {
+                    MacNativeController.shared.sendWeChatMessage(
+                        contact: wechatIntent.contact,
+                        message: wechatIntent.message,
+                        autoSend: true
+                    )
+                }.value
+                let ok = (res["ok"] as? Bool) ?? false
+                let summary = (res["summary"] as? String)
+                    ?? (res["error"] as? String)
+                    ?? (ok ? "已通过微信发送给「\(wechatIntent.contact)」" : "微信操作未完成，请确认已开启辅助功能权限")
+                self.jarvisIsRunning = false
+                self.jarvisStatusLine = summary
+                self.jarvisEvents.append(JarvisStreamEventItem(
+                    id: UUID().uuidString,
+                    type: ok ? "done" : "error",
+                    title: ok ? "已操控微信发送完成" : "微信操控需确认权限",
+                    detail: summary,
+                    timestamp: self.currentTimeString()
+                ))
+                EarthOneHumanVoiceEngine.shared.speak(text: summary)
+            }
+            return
+        }
 
         jarvisStreamTask = Task { [weak self] in
             guard let self else { return }
@@ -1878,6 +1938,15 @@ struct CompleteAIHubView: View {
                                     .buttonStyle(.plain).foregroundStyle(palette.secondaryText)
                                     Button {
                                         hub.taskMode = .draw
+                                        hub.imageStyle = .photoreal
+                                        hub.pendingUltraDetailPass = true
+                                        hub.triggerSendPrompt(img.prompt)
+                                    } label: {
+                                        Label("真人精修重画", systemImage: "camera.aperture").font(.system(size: 11, weight: .medium))
+                                    }
+                                    .buttonStyle(.plain).foregroundStyle(palette.primaryText)
+                                    Button {
+                                        hub.taskMode = .draw
                                         hub.triggerSendPrompt(img.prompt)
                                     } label: {
                                         Label("重画", systemImage: "arrow.clockwise").font(.system(size: 11))
@@ -2001,29 +2070,54 @@ struct CompleteAIHubView: View {
             }
 
             if hub.taskMode == .draw {
-                HStack(spacing: 10) {
-                    Image(systemName: "paintbrush.pointed.fill").font(.system(size: 11)).foregroundStyle(palette.secondaryText)
-                    HStack(spacing: 4) {
-                        ForEach(HubImageStylePreset.allCases) { st in
-                            Button {
-                                hub.imageStyle = st
-                            } label: {
-                                Text(st.label)
-                                    .font(.system(size: 11, weight: hub.imageStyle == st ? .semibold : .regular))
-                                    .padding(.horizontal, 8).padding(.vertical, 3)
-                                    .background(hub.imageStyle == st ? palette.inkButton : palette.surfaceElevated, in: Capsule())
-                                    .foregroundStyle(hub.imageStyle == st ? palette.inkButtonText : palette.secondaryText)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "camera.aperture").font(.system(size: 11)).foregroundStyle(palette.secondaryText)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 4) {
+                                ForEach(HubImageStylePreset.allCases) { st in
+                                    Button {
+                                        hub.imageStyle = st
+                                    } label: {
+                                        Text(st.label)
+                                            .font(.system(size: 11, weight: hub.imageStyle == st ? .semibold : .regular))
+                                            .padding(.horizontal, 8).padding(.vertical, 3)
+                                            .background(hub.imageStyle == st ? palette.inkButton : palette.surfaceElevated, in: Capsule())
+                                            .foregroundStyle(hub.imageStyle == st ? palette.inkButtonText : palette.secondaryText)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
-                            .buttonStyle(.plain)
+                        }
+                        Spacer(minLength: 4)
+                        Picker("比例", selection: $hub.imageAspectRatio) {
+                            ForEach(HubImageAspectRatio.allCases) { r in Text(r.rawValue).tag(r) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 68)
+                        .controlSize(.small)
+                    }
+                    if hub.imageStyle == .photoreal || hub.imageStyle == .cinema || hub.imageStyle == .photography {
+                        HStack(spacing: 8) {
+                            Text("光学导演").font(.system(size: 10.5, weight: .medium)).foregroundStyle(palette.secondaryText)
+                            Picker("镜头", selection: $hub.imageLens) {
+                                ForEach(HubImageLensPreset.allCases) { l in Text(l.label).tag(l) }
+                            }
+                            .labelsHidden()
+                            .frame(width: 96)
+                            .controlSize(.small)
+                            Picker("光线", selection: $hub.imageLighting) {
+                                ForEach(HubImageLightingPreset.allCases) { lt in Text(lt.label).tag(lt) }
+                            }
+                            .labelsHidden()
+                            .frame(width: 96)
+                            .controlSize(.small)
+                            Spacer()
+                            Text("Hasselblad / Leica 真人质感已开启")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(palette.secondaryText.opacity(0.85))
                         }
                     }
-                    Spacer()
-                    Picker("比例", selection: $hub.imageAspectRatio) {
-                        ForEach(HubImageAspectRatio.allCases) { r in Text(r.rawValue).tag(r) }
-                    }
-                    .labelsHidden()
-                    .frame(width: 72)
-                    .controlSize(.small)
                 }
                 .padding(.horizontal, 6)
             }

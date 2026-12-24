@@ -301,4 +301,166 @@ final class MacNativeController {
         }
         return ["ok": false, "error": "未在本机找到应用：\(rawName)"]
     }
+
+    // MARK: - Full-Computer Window Bounds, Visible Mouse-Glide WeChat Automation, AppleScript & System Control
+
+    func windowBounds(forAppNames names: [String]) -> CGRect? {
+        let lowerNames = names.map { $0.lowercased() }
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        var best: CGRect? = nil
+        var bestArea: CGFloat = 0
+        for info in list {
+            let owner = ((info[kCGWindowOwnerName as String] as? String) ?? "").lowercased()
+            let layer = (info[kCGWindowLayer as String] as? Int) ?? 0
+            guard layer == 0 else { continue }
+            guard lowerNames.contains(where: { owner.contains($0) }) else { continue }
+            guard let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
+                  let x = (boundsDict["X"] as? NSNumber)?.doubleValue,
+                  let y = (boundsDict["Y"] as? NSNumber)?.doubleValue,
+                  let w = (boundsDict["Width"] as? NSNumber)?.doubleValue,
+                  let h = (boundsDict["Height"] as? NSNumber)?.doubleValue,
+                  w >= 360, h >= 280 else { continue }
+            let area = CGFloat(w * h)
+            if area > bestArea {
+                bestArea = area
+                best = CGRect(x: x, y: y, width: w, height: h)
+            }
+        }
+        return best
+    }
+
+    /// True visible mouse-glide + Unicode-safe clipboard paste WeChat messaging (parity with jarvis-desktop/daemon.mjs).
+    func sendWeChatMessage(contact rawContact: String, message rawMessage: String, autoSend: Bool = true) -> [String: Any] {
+        let contact = rawContact.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = rawMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !contact.isEmpty else {
+            return ["ok": false, "error": "缺少微信联系人名称"]
+        }
+
+        if !isAccessibilityTrusted(prompt: true) {
+            return ["ok": false, "needsAccessibility": true, "error": "请先在「系统设置 → 隐私与安全性 → 辅助功能」勾选允许 EARTH ONE，这样贾维斯才能帮你操控鼠标和键盘"]
+        }
+
+        // 1. Launch, unminimize & bring WeChat to the very front
+        let openRes = openApp(named: "WeChat")
+        guard (openRes["ok"] as? Bool) == true else {
+            return ["ok": false, "error": "未在本机找到微信（WeChat）"]
+        }
+        usleep(650_000)
+
+        // 2. Locate WeChat's real on-screen window bounds
+        let disp = displaySize()
+        let win = windowBounds(forAppNames: ["wechat", "微信"]) ?? CGRect(
+            x: disp.width * 0.14,
+            y: disp.height * 0.12,
+            width: min(980, disp.width * 0.72),
+            height: min(680, disp.height * 0.74)
+        )
+
+        // 3. Visibly glide real mouse cursor to WeChat top-left search box & focus via Cmd+F
+        let searchPt = CGPoint(x: win.minX + 152, y: win.minY + 46)
+        smoothMove(to: searchPt, steps: 14)
+        click(at: searchPt)
+        usleep(180_000)
+        pressHotkey("cmd+f")
+        usleep(220_000)
+        pressHotkey("cmd+a")
+        usleep(80_000)
+        pressHotkey("delete")
+        usleep(120_000)
+
+        // 4. Paste contact name (100% immune to Chinese Pinyin IME!) and select first contact match
+        typeText(contact, pressEnter: false)
+        usleep(780_000)
+
+        // Glide to the top contact result row & click + press Return to guarantee chat opens
+        let firstMatchPt = CGPoint(x: win.minX + 152, y: win.minY + 126)
+        smoothMove(to: firstMatchPt, steps: 10)
+        click(at: firstMatchPt)
+        usleep(240_000)
+        pressHotkey("return")
+        usleep(480_000)
+
+        // 5. Visibly glide real mouse cursor to WeChat's bottom-right message input area & click
+        let inputPt = CGPoint(x: win.minX + win.width * 0.62, y: win.maxY - 82)
+        smoothMove(to: inputPt, steps: 14)
+        click(at: inputPt)
+        usleep(220_000)
+
+        // 6. Paste message and optionally press Return to send
+        if !message.isEmpty {
+            typeText(message, pressEnter: autoSend)
+            usleep(250_000)
+            let summary = autoSend
+                ? "已操控鼠标打开微信并给「\(contact)」发送了「\(message)」"
+                : "已在微信打开与「\(contact)」的对话并填好「\(message)」，等你确认发送"
+            return [
+                "ok": true,
+                "contact": contact,
+                "message": message,
+                "sent": autoSend,
+                "summary": summary
+            ]
+        }
+
+        return [
+            "ok": true,
+            "contact": contact,
+            "sent": false,
+            "summary": "已操控鼠标在微信为你打开与「\(contact)」的对话窗口"
+        ]
+    }
+
+    func runAppleScript(_ script: String) -> [String: Any] {
+        let clean = script.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return ["ok": false, "error": "AppleScript 为空"] }
+        let proc = Process()
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", clean]
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            let out = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if proc.terminationStatus == 0 {
+                return ["ok": true, "output": out, "summary": out.isEmpty ? "已执行 AppleScript" : out]
+            }
+            return ["ok": false, "error": err.isEmpty ? "AppleScript 执行失败" : err]
+        } catch {
+            return ["ok": false, "error": error.localizedDescription]
+        }
+    }
+
+    func systemControl(action rawAction: String, value: String? = nil) -> [String: Any] {
+        let act = rawAction.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch act {
+        case "volume_up":
+            return runAppleScript("set volume output volume (output volume of (get volume settings) + 15)")
+        case "volume_down":
+            return runAppleScript("set volume output volume (output volume of (get volume settings) - 15)")
+        case "volume_mute":
+            return runAppleScript("set volume with output muted")
+        case "volume_unmute":
+            return runAppleScript("set volume without output muted")
+        case "clipboard_write":
+            let text = value ?? ""
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            return ["ok": true, "summary": "已写入剪贴板"]
+        case "clipboard_read":
+            let text = NSPasteboard.general.string(forType: .string) ?? ""
+            return ["ok": true, "text": text, "summary": "已读取剪贴板"]
+        case "spotlight":
+            pressHotkey("cmd+space")
+            return ["ok": true, "summary": "已打开聚焦搜索"]
+        default:
+            return ["ok": false, "error": "未知系统控制动作：\(act)"]
+        }
+    }
 }
