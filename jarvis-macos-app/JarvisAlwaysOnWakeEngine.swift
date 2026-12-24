@@ -63,6 +63,12 @@ enum JarvisWakeMatcher {
         return clean.range(of: pat, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
+    static func isScreenVisionIntent(_ raw: String) -> Bool {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pat = "(看.*屏幕|屏幕.*(?:是什么|在干嘛|什么页面|内容)|我现在在哪个页面|当前在哪个应用|你看到我屏幕|分析.*屏幕|帮我看看这个页面)"
+        return clean.range(of: pat, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     static func isComputerUseIntent(_ raw: String) -> Bool {
         let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let pat = "(帮我在电脑|操作电脑|操控电脑|帮我发微信|给.*发微信|给.*发消息|打开网页并|自动操作|点击屏幕|帮我填表|帮我下单|帮我查机票|截屏并|看下屏幕|看看我屏幕)"
@@ -402,6 +408,21 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             mainWin.makeKeyAndOrderFront(nil)
         }
 
+        // 1.5 Live Screen Vision Intent ("贾维斯，看看我屏幕" / "我现在在哪个页面")
+        if JarvisWakeMatcher.isScreenVisionIntent(cmd) {
+            lastActionBadge = "正在查看你的 Mac 屏幕…"
+            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "aihub"])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                EarthOneAIHubStore.shared.activeWorkspace = .chat
+                EarthOneAIHubStore.shared.attachLiveScreenCapture()
+                EarthOneAIHubStore.shared.triggerSendPrompt(cmd, forceVoiceReply: true)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                self.dismissHUDAndResumeStandby()
+            }
+            return
+        }
+
         // 2. AI Image Generation Intent ("画一只..." / "生成海报...")
         if JarvisWakeMatcher.isDrawingIntent(cmd) {
             lastActionBadge = "正在为你绘制画面…"
@@ -428,11 +449,21 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             return
         }
 
-        // 4. Default: ONE AI Center with Automatic Human Voice Reply
+        // 4. Default: ONE AI Center with Smart Mode Auto-Selection & Human Voice Reply
         lastActionBadge = "ONE AI 正在回应…"
         NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "aihub"])
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            EarthOneAIHubStore.shared.activeWorkspace = .chat; EarthOneAIHubStore.shared.triggerSendPrompt(cmd, forceVoiceReply: true)
+            EarthOneAIHubStore.shared.activeWorkspace = .chat
+            if cmd.contains("圆桌") || cmd.contains("辩论") {
+                EarthOneAIHubStore.shared.taskMode = .council
+            } else if cmd.contains("未来") || cmd.contains("推演") || cmd.contains("沙盘") {
+                EarthOneAIHubStore.shared.taskMode = .futures
+            } else if cmd.contains("深研") || cmd.contains("深度研究") {
+                EarthOneAIHubStore.shared.taskMode = .research
+            } else if cmd.contains("深度思考") {
+                EarthOneAIHubStore.shared.taskMode = .think
+            }
+            EarthOneAIHubStore.shared.triggerSendPrompt(cmd, forceVoiceReply: true)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
             self.dismissHUDAndResumeStandby()

@@ -85,6 +85,7 @@ struct AIHubFreeModelInfo: Identifiable, Hashable {
 enum AIHubStudioPanelTab: String, CaseIterable, Identifiable {
     case siri = "siri"
     case memory = "memory"
+    case skillsMcp = "skillsMcp"
     case files = "files"
     case tools = "tools"
     case advanced = "advanced"
@@ -94,6 +95,7 @@ enum AIHubStudioPanelTab: String, CaseIterable, Identifiable {
         switch self {
         case .siri: return "Siri 与声音"
         case .memory: return "记忆"
+        case .skillsMcp: return "技能 & MCP"
         case .files: return "文件"
         case .tools: return "工具"
         case .advanced: return "高级"
@@ -320,6 +322,45 @@ final class EarthOneAIHubStore: ObservableObject {
     // Siri Helper State
     @Published var siriStatusNote: String = ""
 
+    // Sovereign Artifact Workbench, Artwork Lightbox & Personal Skills / MCP
+    @Published var artifacts: [AIHubArtifactItem] = []
+    @Published var selectedArtifactId: String? = nil
+    @Published var showWorkbenchDrawer: Bool = false
+    @Published var workbenchBanner: String = ""
+    @Published var lightboxImage: AIHubGeneratedImage? = nil
+    @Published var sovereignSkills: [SovereignSkillItem] = []
+    @Published var sovereignMcpServers: [SovereignMcpServerItem] = []
+    @Published var newSkillName: String = ""
+    @Published var newSkillDirective: String = ""
+
+    var slashSuggestions: [AIHubSlashSuggestion] {
+        let trimmed = promptInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("/") else { return [] }
+        let query = String(trimmed.dropFirst()).lowercased()
+        var builtins: [AIHubSlashSuggestion] = [
+            AIHubSlashSuggestion(id: "draw", command: "/draw ", title: "视觉绘画", subtitle: "ONE 视觉画室高清文生图 / 图生图", icon: "paintbrush.pointed.fill"),
+            AIHubSlashSuggestion(id: "screen", command: "/screen ", title: "看我屏幕", subtitle: "立即捕捉当前 Mac 屏幕并深度分析", icon: "eye.fill"),
+            AIHubSlashSuggestion(id: "think", command: "/think ", title: "深度推演", subtitle: "第一性原理与复杂逻辑推理", icon: "brain.head.profile"),
+            AIHubSlashSuggestion(id: "research", command: "/research ", title: "全网深研", subtitle: "多源检索与带引用的深度报告", icon: "globe.asia.australia.fill"),
+            AIHubSlashSuggestion(id: "council", command: "/council ", title: "圆桌辩论", subtitle: "多智核专家同台交锋给决策建议", icon: "person.3.fill"),
+            AIHubSlashSuggestion(id: "futures", command: "/futures ", title: "平行未来", subtitle: "多分支未来情景推演与风险评估", icon: "arrow.triangle.branch"),
+            AIHubSlashSuggestion(id: "jarvis", command: "/jarvis ", title: "贾维斯接管", subtitle: "Level-4 自主操控浏览器与本机 Mac", icon: "cpu")
+        ]
+        for sk in sovereignSkills where sk.enabled {
+            builtins.append(AIHubSlashSuggestion(
+                id: "sk_\(sk.id)",
+                command: "/\(sk.slug) ",
+                title: sk.name,
+                subtitle: sk.description.isEmpty ? "个人技能" : sk.description,
+                icon: "wand.and.stars"
+            ))
+        }
+        if query.isEmpty { return Array(builtins.prefix(8)) }
+        return builtins.filter {
+            $0.command.lowercased().contains(query) || $0.title.lowercased().contains(query)
+        }.prefix(6).map { $0 }
+    }
+
     static let memoryCategories: [(id: String, label: String)] = [
         ("preference", "偏好"),
         ("goal", "目标"),
@@ -495,7 +536,7 @@ final class EarthOneAIHubStore: ObservableObject {
         guard (!textToSend.isEmpty || !pendingAttachments.isEmpty), !isLoading else { return }
 
         activeWorkspace = .chat
-        let attachmentsSnapshot = pendingAttachments
+        var attachmentsSnapshot = pendingAttachments
         let displayPrompt = textToSend.isEmpty ? "请仔细查看我上传的内容，并给出清晰有条理的分析与解答。" : textToSend
         messages.append(AIHubChatMessage(
             id: UUID().uuidString,
@@ -531,6 +572,17 @@ final class EarthOneAIHubStore: ObservableObject {
         // Support instant slash commands (/draw, /think, /research, /council, /futures, /jarvis)
         var effectiveMode = taskMode
         var effectivePrompt = displayPrompt
+        if effectivePrompt.lowercased().hasPrefix("/screen") || effectivePrompt.hasPrefix("/看屏") {
+            let cleaned = effectivePrompt.replacingOccurrences(of: "^/(screen|看屏)\\s*", with: "", options: [.regularExpression, .caseInsensitive])
+            effectivePrompt = cleaned.isEmpty ? "请帮我看看当前 Mac 屏幕上的内容，总结重点并告诉我下一步可以做什么。" : cleaned
+            if attachmentsSnapshot.isEmpty {
+                attachLiveScreenCapture()
+                if let latest = pendingAttachments.last {
+                    attachmentsSnapshot.append(latest)
+                    pendingAttachments = []
+                }
+            }
+        }
         if effectivePrompt.lowercased().hasPrefix("/draw ") || effectivePrompt.hasPrefix("/画图 ") {
             effectiveMode = .draw
             effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/(draw|画图)\\s+", with: "", options: [.regularExpression, .caseInsensitive])
@@ -772,10 +824,15 @@ final class EarthOneAIHubStore: ObservableObject {
             }
         }
 
-        if let finalMsg = messages.first(where: { $0.id == assistantId }),
-           !finalMsg.content.isEmpty,
-           (voiceOutput || forceVoiceReply) {
-            speakMessage(finalMsg)
+        if let finalMsg = messages.first(where: { $0.id == assistantId }), !finalMsg.content.isEmpty {
+            let extracted = AIHubArtifactExtractor.extract(from: finalMsg.content, existingCount: artifacts.count)
+            if !extracted.isEmpty {
+                artifacts.append(contentsOf: extracted)
+                selectedArtifactId = extracted.last?.id
+            }
+            if voiceOutput || forceVoiceReply {
+                speakMessage(finalMsg)
+            }
         }
         Task { await fetchQuota(); await fetchSessions() }
     }
@@ -837,6 +894,132 @@ final class EarthOneAIHubStore: ObservableObject {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { self.imageSaveBanner = "" }
             }
         }
+    }
+
+    /// Captures the live Mac screen in <30ms via NativeScreenEyes (or CGDisplayCreateImage fallback) and attaches it!
+    func attachLiveScreenCapture() {
+        if let snap = NativeScreenEyes.shared.latestFrame {
+            let att = AIHubChatAttachment(
+                id: UUID().uuidString,
+                kind: "image",
+                filename: "Mac实时屏幕.jpg",
+                mimeType: snap.mimeType,
+                rawBase64: snap.base64,
+                dataURL: "data:\(snap.mimeType);base64,\(snap.base64)",
+                thumbnail: snap.previewImage
+            )
+            pendingAttachments.append(att)
+            return
+        }
+        // Native macOS ScreenCaptureKit fallback via /usr/sbin/screencapture when live stream hasn't warmed up yet
+        let tmpPath = (NSTemporaryDirectory() as NSString).appendingPathComponent("earth_one_live_eye.jpg")
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        proc.arguments = ["-x", "-t", "jpg", tmpPath]
+        try? proc.run()
+        proc.waitUntilExit()
+        if let jpg = try? Data(contentsOf: URL(fileURLWithPath: tmpPath)),
+           let nsImg = NSImage(data: jpg) {
+            let b64 = jpg.base64EncodedString()
+            let att = AIHubChatAttachment(
+                id: UUID().uuidString,
+                kind: "image",
+                filename: "Mac实时屏幕.jpg",
+                mimeType: "image/jpeg",
+                rawBase64: b64,
+                dataURL: "data:image/jpeg;base64,\(b64)",
+                thumbnail: nsImg
+            )
+            pendingAttachments.append(att)
+            try? FileManager.default.removeItem(atPath: tmpPath)
+        }
+    }
+
+    func copyArtifact(_ art: AIHubArtifactItem) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(art.content, forType: .string)
+        workbenchBanner = "已复制 v\(art.version) 代码到剪贴板"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { self.workbenchBanner = "" }
+    }
+
+    func exportArtifactToDesktop(_ art: AIHubArtifactItem) {
+        guard let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first else { return }
+        let filename = "EARTH_ONE_v\(art.version).\(art.fileExtension)"
+        let dst = desktop.appendingPathComponent(filename)
+        do {
+            try art.content.write(to: dst, atomically: true, encoding: .utf8)
+            workbenchBanner = "已导出到桌面：\(filename)"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { self.workbenchBanner = "" }
+        } catch {
+            workbenchBanner = "导出失败：\(error.localizedDescription)"
+        }
+    }
+
+    func previewArtifactInSafari(_ art: AIHubArtifactItem) {
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("earth_one_preview_v\(art.version).\(art.fileExtension)")
+        do {
+            try art.content.write(to: tmp, atomically: true, encoding: .utf8)
+            NSWorkspace.shared.open(tmp)
+            workbenchBanner = "已在默认浏览器打开实时预览"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { self.workbenchBanner = "" }
+        } catch {
+            workbenchBanner = "预览打开失败"
+        }
+    }
+
+    func fetchSovereignSkillsAndMcp() async {
+        guard let url = URL(string: "\(baseURL)/api/sovereign-ai/bootstrap") else { return }
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: authorizedRequest(url: url))
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            if let rawSkills = json["skills"] as? [[String: Any]] {
+                sovereignSkills = rawSkills.compactMap { s in
+                    guard let id = s["id"] as? String else { return nil }
+                    return SovereignSkillItem(
+                        id: id,
+                        slug: (s["slug"] as? String) ?? id,
+                        name: (s["name"] as? String) ?? "技能",
+                        description: (s["description"] as? String) ?? "",
+                        systemDirective: (s["systemDirective"] as? String) ?? "",
+                        enabled: ((s["status"] as? String) ?? "active") == "active",
+                        isBuiltin: (s["isBuiltin"] as? Bool) ?? false
+                    )
+                }
+            }
+            if let rawMcp = json["mcpServers"] as? [[String: Any]] {
+                sovereignMcpServers = rawMcp.compactMap { m in
+                    guard let id = m["id"] as? String else { return nil }
+                    let tools = (m["tools"] as? [[String: Any]]) ?? []
+                    return SovereignMcpServerItem(
+                        id: id,
+                        name: (m["name"] as? String) ?? "MCP",
+                        url: (m["url"] as? String) ?? "",
+                        enabled: (m["enabled"] as? Bool) ?? true,
+                        toolCount: tools.count
+                    )
+                }
+            }
+        } catch {}
+    }
+
+    func createSovereignSkill() async {
+        let name = newSkillName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dir = newSkillDirective.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !dir.isEmpty, let url = URL(string: "\(baseURL)/api/sovereign-ai/skills") else { return }
+        var req = authorizedRequest(url: url, method: "POST")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let slug = name.lowercased().replacingOccurrences(of: " ", with: "-")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "slug": slug,
+            "name": name,
+            "description": String(dir.prefix(48)),
+            "systemDirective": dir
+        ])
+        _ = try? await URLSession.shared.data(for: req)
+        newSkillName = ""
+        newSkillDirective = ""
+        await fetchSovereignSkillsAndMcp()
     }
 
     // MARK: - Jarvis Level-4 Autonomous Computer-Use Engine (Exact jarvisComputerUseEngine.ts SSE Contract)
@@ -1281,10 +1464,19 @@ struct CompleteAIHubView: View {
                     jarvisStage
                 }
             }
+
+            if hub.showWorkbenchDrawer {
+                Divider().overlay(palette.border.opacity(0.7))
+                EarthOneArtifactWorkbenchDrawer(hub: hub, palette: palette)
+                    .frame(width: 390)
+            }
         }
         .background(palette.canvas)
         .sheet(isPresented: $hub.showStudioSheet) {
             studioSheet
+        }
+        .sheet(item: $hub.lightboxImage) { img in
+            EarthOneImageLightboxSheet(imageItem: img, hub: hub)
         }
         .onReceive(NotificationCenter.default.publisher(for: .earthOneAIHubDraw)) { note in
             if let p = note.userInfo?["prompt"] as? String, !p.isEmpty {
@@ -1372,6 +1564,22 @@ struct CompleteAIHubView: View {
 
             Spacer()
 
+            if !hub.artifacts.isEmpty || hub.showWorkbenchDrawer {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { hub.showWorkbenchDrawer.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "rectangle.stack").font(.system(size: 12))
+                        Text("工作台(\(hub.artifacts.count))").font(.system(size: 11, weight: .medium))
+                    }
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(hub.showWorkbenchDrawer ? palette.inkButton : palette.surfaceElevated, in: Capsule())
+                    .foregroundStyle(hub.showWorkbenchDrawer ? palette.inkButtonText : palette.primaryText)
+                }
+                .buttonStyle(.plain)
+                .help("打开/收起作品工作台")
+            }
+
             Button {
                 hub.voiceOutput.toggle()
                 if !hub.voiceOutput { voiceEngine.stop() }
@@ -1391,6 +1599,7 @@ struct CompleteAIHubView: View {
                     await hub.fetchWorkspaceFiles()
                     await hub.fetchToolsAndHealth()
                     await hub.fetchFreeModels()
+                    await hub.fetchSovereignSkillsAndMcp()
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -1640,6 +1849,8 @@ struct CompleteAIHubView: View {
                                             .frame(maxWidth: 460, maxHeight: 420)
                                             .clipShape(RoundedRectangle(cornerRadius: 14))
                                             .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border.opacity(0.8), lineWidth: 0.8))
+                                            .onTapGesture { hub.lightboxImage = img }
+                                            .help("点击全屏高清查看")
                                     case .failure:
                                         VStack(spacing: 6) {
                                             Image(systemName: "photo.badge.exclamationmark").font(.system(size: 22)).foregroundStyle(palette.secondaryText)
@@ -1749,6 +1960,46 @@ struct CompleteAIHubView: View {
 
     private var minimalChatComposer: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if !hub.slashSuggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(hub.slashSuggestions) { item in
+                        Button {
+                            hub.promptInput = item.command
+                            if item.id == "draw" { hub.taskMode = .draw }
+                            else if item.id == "think" { hub.taskMode = .think }
+                            else if item.id == "research" { hub.taskMode = .research }
+                            else if item.id == "council" { hub.taskMode = .council }
+                            else if item.id == "futures" { hub.taskMode = .futures }
+                            else if item.id == "screen" { hub.attachLiveScreenCapture() }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: item.icon)
+                                    .font(.system(size: 12))
+                                    .frame(width: 22)
+                                    .foregroundStyle(palette.primaryText)
+                                Text(item.command.trimmingCharacters(in: .whitespaces))
+                                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(palette.primaryText)
+                                Text(item.title)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(palette.primaryText)
+                                Text(item.subtitle)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(palette.secondaryText)
+                                    .lineLimit(1)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(6)
+                .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border, lineWidth: 0.9))
+            }
+
             if hub.taskMode == .draw {
                 HStack(spacing: 10) {
                     Image(systemName: "paintbrush.pointed.fill").font(.system(size: 11)).foregroundStyle(palette.secondaryText)
@@ -1802,6 +2053,15 @@ struct CompleteAIHubView: View {
             }
 
             HStack(spacing: 8) {
+                Button { hub.attachLiveScreenCapture() } label: {
+                    Image(systemName: "eye")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(palette.secondaryText)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+                .help("一键看当前 Mac 屏幕（支持视觉分析）")
+
                 Button { hub.pickAttachments() } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 15, weight: .medium))
@@ -2053,6 +2313,7 @@ struct CompleteAIHubView: View {
                     switch hub.studioTab {
                     case .siri: siriAndVoiceTab
                     case .memory: memoryTab
+                    case .skillsMcp: skillsMcpTab
                     case .files: filesTab
                     case .tools: toolsTab
                     case .advanced: advancedTab
@@ -2160,6 +2421,53 @@ struct CompleteAIHubView: View {
                     Button { Task { await hub.deleteMemory(mem.id) } } label: { Image(systemName: "trash").font(.system(size: 11)) }.buttonStyle(.plain)
                 }
                 .padding(8).background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+    }
+
+    private var skillsMcpTab: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("个人专属技能（对话中输入 / 即可呼出）").font(.system(size: 13.5, weight: .semibold))
+                HStack(spacing: 8) {
+                    TextField("技能名（如 周报整理）", text: $hub.newSkillName).textFieldStyle(.roundedBorder).frame(width: 150)
+                    TextField("专属指令...", text: $hub.newSkillDirective).textFieldStyle(.roundedBorder)
+                    Button("新增") { Task { await hub.createSovereignSkill() } }.buttonStyle(.borderedProminent)
+                }
+                if hub.sovereignSkills.isEmpty {
+                    Text("已内置 /draw、/screen、/think、/research、/council、/futures、/jarvis 七大斜杠指令；登录后可同步云端个人技能。").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                } else {
+                    ForEach(hub.sovereignSkills) { sk in
+                        HStack {
+                            Text("/\(sk.slug)").font(.system(size: 11, weight: .bold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.secondary.opacity(0.14), in: Capsule())
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(sk.name).font(.system(size: 12.5, weight: .medium))
+                                if !sk.description.isEmpty { Text(sk.description).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
+                            }
+                            Spacer()
+                        }
+                        .padding(8).background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("MCP 外部工具扩展节点").font(.system(size: 13.5, weight: .semibold))
+                if hub.sovereignMcpServers.isEmpty {
+                    Text("暂未挂载外部 MCP 节点（云端配置后将自动同步到这里）。").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                } else {
+                    ForEach(hub.sovereignMcpServers) { mcp in
+                        HStack {
+                            Circle().fill(mcp.enabled ? Color.green : Color.gray).frame(width: 7, height: 7)
+                            Text(mcp.name).font(.system(size: 12.5, weight: .medium))
+                            Spacer()
+                            Text("\(mcp.toolCount) 个工具").font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
+                        .padding(8).background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
             }
         }
     }
