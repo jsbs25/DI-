@@ -1130,21 +1130,33 @@ async function handleOpenApp(args) {
           '    end if',
           '  end tell',
           'end try',
+          'set hasVisibleWin to false',
           'try',
           '  tell application "System Events"',
-          '    tell process "Dock"',
-          '      repeat with uiElem in (UI elements of list 1)',
-          '        try',
-          '          set nm to name of uiElem',
-          `          if nm is "${safeApp}" or nm is "${safeRaw}" then`,
-          '            click uiElem',
-          '            exit repeat',
-          '          end if',
-          '        end try',
-          '      end repeat',
-          '    end tell',
+          `    if exists process "${safeApp}" then`,
+          `      tell process "${safeApp}"`,
+          '        if (count of windows) > 0 then set hasVisibleWin to true',
+          '      end tell',
+          '    end if',
           '  end tell',
           'end try',
+          'if not hasVisibleWin then',
+          '  try',
+          '    tell application "System Events"',
+          '      tell process "Dock"',
+          '        repeat with uiElem in (UI elements of list 1)',
+          '          try',
+          '            set nm to name of uiElem',
+          `            if nm is "${safeApp}" or nm is "${safeRaw}" then`,
+          '              click uiElem',
+          '              exit repeat',
+          '            end if',
+          '          end try',
+          '        end repeat',
+          '      end tell',
+          '    end tell',
+          '  end try',
+          'end if',
           'try',
           `  tell application "${safeApp}" to activate`,
           'end try',
@@ -2720,7 +2732,8 @@ function stopBackgroundFrameStream() {
 
 function startBackgroundFrameStream(opts = {}) {
   stopBackgroundFrameStream();
-  humanTakeoverAborted = false;
+  const isPassiveEyes = opts.passive === true || !opts.taskId;
+  if (!isPassiveEyes) humanTakeoverAborted = false;
   const intervalMs = Math.max(400, Math.min(2500, Number(opts.intervalMs) || 850));
   const maxWidth = Math.max(480, Math.min(1080, Number(opts.maxWidth) || 720));
 
@@ -2728,7 +2741,7 @@ function startBackgroundFrameStream(opts = {}) {
     if (frameStreamBusy || !desktopRelaySocket || desktopRelaySocket.readyState !== 1) return;
     frameStreamBusy = true;
     try {
-      if (await checkHumanCursorTakeover()) return;
+      if (!isPassiveEyes && (await checkHumanCursorTakeover())) return;
       const snap = await captureScreenSnapshot(maxWidth);
       if (!snap || !snap.base64) return;
       const hash = crypto.createHash('sha1').update(snap.base64.slice(0, 8192)).digest('hex').slice(0, 16);
