@@ -119,11 +119,11 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   };
 
   const fieldCls =
-    'w-full px-3.5 py-2.5 bg-[#F8F7F3] border border-[var(--hairline-strong)] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none focus:border-[var(--ink-primary)] transition-colors';
+    'w-full px-3.5 py-2.5 rounded-xl bg-white/65 dark:bg-slate-900/60  border border-sky-900/15 dark:border-sky-300/18 text-slate-900 dark:text-sky-50 focus:outline-none focus:border-sky-500 dark:focus:border-sky-400 transition-colors';
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#141413]/30 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
-      <div className="w-full max-w-xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain bg-[var(--bg-paper)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] space-y-5 sm:space-y-6 p-5 sm:p-8 shadow-[0_24px_64px_rgba(20,20,19,0.12)]">
+    <div className="fixed inset-0 z-50 bg-[#030916]/72 flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
+      <div className="w-full max-w-xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain bg-[#f4f9ff]/84 dark:bg-[#081326]/82 border border-sky-900/15 dark:border-sky-300/22 rounded-xl space-y-5 sm:space-y-6 p-5 sm:p-8 animate-in fade-in duration-300">
         {/* Top Progress Indicator */}
         <div className="space-y-3">
           <div className="flex items-center justify-between text-xs text-sky-600 dark:text-sky-300">

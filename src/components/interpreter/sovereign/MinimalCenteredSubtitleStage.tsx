@@ -15,9 +15,6 @@ interface MinimalCenteredSubtitleStageProps {
   sourceLangLabel: string;
   targetLangLabel: string;
   isRecording: boolean;
-  bidirectionalEnabled?: boolean;
-  earbudMode?: boolean;
-  offlineMode?: boolean;
   showSource?: boolean;
   latestParaRef?: React.RefObject<HTMLElement | null>;
   statusMessage?: string;
@@ -47,9 +44,6 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
   sourceLangLabel,
   targetLangLabel,
   isRecording,
-  bidirectionalEnabled = false,
-  earbudMode = false,
-  offlineMode = false,
   showSource = true,
   latestParaRef,
   statusMessage,
@@ -61,51 +55,20 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
 }) => {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const contentWrapperRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const nearBottomRef = useRef<boolean>(true);
-  const prevCountRef = useRef<number>(paragraphs.length);
-
-  const scrollToLatest = (smooth = false) => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    if (smooth) {
-      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-    } else {
-      el.scrollTop = el.scrollHeight;
-    }
-  };
 
   useEffect(() => {
-    // Always re-pin cleanly whenever a brand-new utterance arrives
-    if (paragraphs.length > prevCountRef.current) {
-      nearBottomRef.current = true;
-    }
-    prevCountRef.current = paragraphs.length;
     if (!nearBottomRef.current) return;
-    const raf = window.requestAnimationFrame(() => scrollToLatest(false));
+    const raf = window.requestAnimationFrame(() => {
+      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    });
     return () => window.cancelAnimationFrame(raf);
   }, [
     paragraphs.length,
     paragraphs[paragraphs.length - 1]?.translatedText,
     paragraphs[paragraphs.length - 1]?.sourceText,
-    paragraphs[paragraphs.length - 1]?.draftTranslatedStable,
-    paragraphs[paragraphs.length - 1]?.draftTranslatedTail,
-    paragraphs[paragraphs.length - 1]?.draftSourceTail,
   ]);
-
-  useEffect(() => {
-    const wrapper = contentWrapperRef.current;
-    if (!wrapper || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => {
-      if (nearBottomRef.current) {
-        scrollToLatest(false);
-      }
-    });
-    ro.observe(wrapper);
-    return () => ro.disconnect();
-  }, [paragraphs.length > 0]);
 
   const handleCopy = async (para: StitchedParagraph) => {
     const text = [para.sourceText, para.translatedText].filter(Boolean).join('\n');
@@ -118,47 +81,28 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
 
   return (
     <div
-      ref={scrollContainerRef}
-      className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-transparent px-5 sm:px-10 pt-6"
+      className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-transparent px-5 sm:px-10 pt-6 pb-[34vh]"
       onClick={() => {
         if (activeId) setActiveId(null);
       }}
       onScroll={(e) => {
         const el = e.currentTarget;
-        nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 320;
+        nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 180;
       }}
     >
       {paragraphs.length === 0 ? (
         <div className="flex h-full min-h-[260px] flex-col items-center justify-center px-6 text-center select-text">
-          <h1 className="atelier-serif-zh text-[26px] sm:text-[32px] font-normal tracking-[0.03em] leading-[1.35] text-[var(--ink-primary)]">
+          <h1 className="atelier-serif-zh text-[28px] sm:text-[34px] font-medium leading-[1.35] text-[#111110]">
             {isRecording ? '正在聆听…' : '实时翻译'}
           </h1>
-          <p className="mt-2.5 max-w-md text-[13.5px] leading-relaxed text-[var(--ink-stone)]">
+          <p className="mt-3 max-w-md text-[14.5px] leading-relaxed text-[#4A4842]">
             {isRecording
-              ? statusMessage ||
-                `${sourceLangLabel} ${bidirectionalEnabled ? '↔' : '→'} ${targetLangLabel} · 实时生成双语字幕`
-              : `${sourceLangLabel} ${bidirectionalEnabled ? '↔' : '→'} ${targetLangLabel} · 轻触下方游鱼开始同传或输入文字`}
+              ? statusMessage || `${sourceLangLabel} → ${targetLangLabel} · 识别后自动显示双语字幕`
+              : `${sourceLangLabel} → ${targetLangLabel} · 点击下方开始翻译，或点键盘输入文字`}
           </p>
-          {(earbudMode || offlineMode) && (
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[11.5px] text-[var(--ink-archive)]">
-              {earbudMode && <span>耳机全双工</span>}
-              {offlineMode && (
-                <>
-                  {earbudMode && <span aria-hidden="true">·</span>}
-                  <span className="text-[var(--accent-vermilion)]">离线本地引擎就绪</span>
-                </>
-              )}
-            </div>
-          )}
         </div>
       ) : (
-        <div ref={contentWrapperRef} className="mx-auto flex w-full max-w-[920px] flex-col items-center text-center select-text">
-          {statusMessage && (
-            <div className="mb-3 inline-flex items-center gap-2 border-b border-[var(--hairline-strong)] px-3 py-1.5 text-[12px] text-[var(--ink-stone)]">
-              <span className={`atelier-vermilion-dot${isRecording ? ' is-active' : ''}`} />
-              <span>{statusMessage}</span>
-            </div>
-          )}
+        <div className="mx-auto flex w-full max-w-[920px] flex-col items-center text-center select-text">
           {paragraphs.map((para, idx) => {
             const isLatest = idx === paragraphs.length - 1;
             const isActive = activeId === para.id;
@@ -188,24 +132,8 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                 } ${!para.isLiveStreaming ? 'cursor-pointer' : ''}`}
               >
                 {/* Quiet centered metadata line (unboxed) */}
-                <div className="mb-3 flex flex-wrap items-center justify-center gap-2 text-[11.5px] text-[#6B6860] atelier-mono tabular-nums">
+                <div className="mb-3 flex items-center justify-center gap-2 text-[11.5px] text-[#6B6860] atelier-mono tabular-nums">
                   <span>{timeLabel}</span>
-                  {(bidirectionalEnabled || para.direction === 'B') && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className={para.direction === 'B' ? 'text-[var(--accent-vermilion)] font-medium' : 'text-[#4A4842]'}>
-                        {para.direction === 'B' ? '我方 → 对方' : '对方 → 我方'}
-                      </span>
-                    </>
-                  )}
-                  {para.sourceLanguage && para.targetLanguage && para.sourceLanguage !== 'auto' && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="uppercase tracking-wider">
-                        {para.sourceLanguage}→{para.targetLanguage}
-                      </span>
-                    </>
-                  )}
                   {para.isLiveStreaming && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -229,8 +157,8 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                   )}
                 </div>
 
-                {/* Source Text (High Legibility Contrast — renders BOTH finalized & live streaming draftSourceTail immediately!) */}
-                {showSource && (para.sourceText || para.draftSourceTail) && (
+                {/* Source Text (High Legibility Contrast) */}
+                {showSource && para.sourceText && (
                   <p
                     dir={srcRtl ? 'rtl' : 'ltr'}
                     className={`mx-auto max-w-[780px] whitespace-pre-wrap break-words text-[#44423C] ${
@@ -243,13 +171,8 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                           : 'mb-2.5 text-[15px] sm:text-[16.5px] leading-[1.6]'
                     }`}
                   >
-                    {para.sourceText && <span>{para.sourceText}</span>}
-                    {para.draftSourceTail && (
-                      <span className={para.sourceText ? 'opacity-65' : 'opacity-85'}>
-                        {para.sourceText ? ' ' : ''}
-                        {para.draftSourceTail}
-                      </span>
-                    )}
+                    <span>{para.sourceText}</span>
+                    {para.draftSourceTail && <span className="opacity-55">{para.draftSourceTail}</span>}
                   </p>
                 )}
 
@@ -293,14 +216,14 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                   </div>
                 )}
 
-                {/* Per-Turn Action Controls (touch-accessible on mobile, refined hover reveal on desktop) */}
+                {/* Per-Turn Action Controls (always visible on active/latest turn, hover/tap on history) */}
                 {!para.isLiveStreaming && (
                   <div
                     onClick={(e) => e.stopPropagation()}
                     className={`mt-4 flex flex-wrap items-center justify-center gap-4 text-[12px] text-[#5E5C56] transition-opacity duration-150 ${
                       isLatest || isActive
                         ? 'opacity-100'
-                        : 'opacity-70 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
+                        : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
                     }`}
                   >
                     <button
@@ -369,7 +292,6 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
             </div>
           )}
 
-          <div className="h-[240px] sm:h-[260px] shrink-0" aria-hidden="true" />
           <div ref={endRef} />
         </div>
       )}

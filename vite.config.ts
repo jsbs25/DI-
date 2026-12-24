@@ -133,6 +133,7 @@ export default defineConfig(() => {
                   'assets/index-*.css',
                   'assets/vendor-icons-*.js',
                   'assets/rolldown-runtime-*.js',
+                  'assets/*.woff2',
                   '*.png',
                   '*.ico',
                   '*.svg',

@@ -44,6 +44,8 @@ const PLANE_HALF_LIFE_DAYS: Record<CognitiveMemoryPlane, number> = {
   procedural: 365,
   project: 120,
   user_preference: 365,
+  organizational: 365,
+  reflection: 180,
 };
 
 function hydrateMemory(row: Record<string, any>): UnifiedMemoryRecord {
@@ -338,6 +340,65 @@ export class UnifiedMemoryService {
     }
 
     return { promoted, archived };
+  }
+
+  /**
+   * Lists active memories strictly scoped by owner and isolation namespace, optionally filtered by plane.
+   */
+  public listByPlane(
+    principal: SovereignPrincipal,
+    plane?: CognitiveMemoryPlane,
+    limit = 40,
+  ): UnifiedMemoryRecord[] {
+    const safeLimit = Math.max(1, Math.min(100, limit));
+    if (plane) {
+      const rows = this.db
+        .prepare(
+          `SELECT * FROM sov_memories
+           WHERE owner_id = ? AND isolation_namespace = ? AND plane = ? AND status = 'active'
+           ORDER BY updated_at DESC LIMIT ?`,
+        )
+        .all(principal.userId, principal.isolationNamespace, plane, safeLimit) as Array<Record<string, any>>;
+      return rows.map(hydrateMemory);
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM sov_memories
+         WHERE owner_id = ? AND isolation_namespace = ? AND status = 'active'
+         ORDER BY updated_at DESC LIMIT ?`,
+      )
+      .all(principal.userId, principal.isolationNamespace, safeLimit) as Array<Record<string, any>>;
+    return rows.map(hydrateMemory);
+  }
+
+  /**
+   * Returns active memory counts across all 8 cognitive planes for the authenticated principal.
+   */
+  public getPlaneCounts(principal: SovereignPrincipal): Record<CognitiveMemoryPlane, number> {
+    const counts: Record<CognitiveMemoryPlane, number> = {
+      working: 0,
+      episodic: 0,
+      semantic: 0,
+      procedural: 0,
+      project: 0,
+      user_preference: 0,
+      organizational: 0,
+      reflection: 0,
+    };
+    const rows = this.db
+      .prepare(
+        `SELECT plane, COUNT(*) as cnt FROM sov_memories
+         WHERE owner_id = ? AND isolation_namespace = ? AND status = 'active'
+         GROUP BY plane`,
+      )
+      .all(principal.userId, principal.isolationNamespace) as Array<{ plane?: string; cnt?: number }>;
+    for (const row of rows) {
+      const key = String(row.plane || '') as CognitiveMemoryPlane;
+      if (key in counts) {
+        counts[key] = Number(row.cnt || 0);
+      }
+    }
+    return counts;
   }
 
   /**

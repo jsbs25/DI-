@@ -57,10 +57,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [unlockCode, setUnlockCode] = useState('');
   const [bossPassword, setBossPassword] = useState('');
   const [bossPasswordConfirm, setBossPasswordConfirm] = useState('');
-  const [bossIdentityConfigured, setBossIdentityConfigured] = useState(true);
   const [bossClaimed, setBossClaimed] = useState(true);
   const [bossEnvConfigured, setBossEnvConfigured] = useState(false);
-  const [manualBossMode, setManualBossMode] = useState(false);
   const [smtpConfigured, setSmtpConfigured] = useState(false);
   const [bossRecoveryHint, setBossRecoveryHint] = useState<string | null>(null);
   const [bossForgotMode, setBossForgotMode] = useState(false);
@@ -82,7 +80,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const pwdRef = useRef<HTMLInputElement | null>(null);
   const fixedPwdRef = useRef<HTMLInputElement | null>(null);
 
-  const isBossMode = manualBossMode || isBossTriggerInput(unlockCode);
+  const isBossMode = isBossTriggerInput(unlockCode);
   const coupleMember = (() => {
     if (isBossMode || !fixedPortalHashes) return null;
     const clean = unlockCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -102,7 +100,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       .then((data) => {
         if (!active || !data?.success) return;
         const smtp = Boolean(data?.emailVerification?.smtpConfigured);
-        setBossIdentityConfigured(data?.bossIdentityConfigured !== false);
         setBossClaimed(Boolean(data?.bossClaimed));
         setBossEnvConfigured(Boolean(data?.bossEnvConfigured));
         setSmtpConfigured(smtp);
@@ -256,17 +253,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    if (!unlockCode.trim()) {
-      setErrorMsg(isZh ? '请输入已配置的 Boss 账号或邮箱。' : 'Enter your configured Boss account or email.');
-      return;
-    }
-    if (!bossPassword) {
-      setErrorMsg(isZh ? '请输入 Boss 管理密码。' : 'Enter your Boss password.');
-      pwdRef.current?.focus();
-      return;
-    }
-    if (needsBossSetup && bossPassword.length < 6) {
-      setErrorMsg(isZh ? '首次设置密码至少需要 6 位字符。' : 'Password must be at least 6 characters.');
+    if (bossPassword.length < 6) {
+      setErrorMsg(isZh ? '请输入至少 6 位 Boss 管理密码。' : 'Password must be at least 6 characters.');
       return;
     }
     if (needsBossSetup && bossPassword !== bossPasswordConfirm) {
@@ -303,26 +291,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const cardSurface = isBossMode
     ? isLight
-      ? 'border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)]'
-      : 'border-amber-500/40 bg-[#090C12] text-slate-100'
+      ? 'border-amber-300 bg-white text-slate-900 '
+      : 'border-amber-500/40 bg-[#090C12] text-slate-100 '
     : isCoupleMode
       ? isLight
-        ? 'border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)]'
-        : 'border-slate-300/32 bg-[#2c0c1d] text-slate-50'
+        ? 'border-slate-200 bg-[#fff5f8] text-[#4a102a] '
+        : 'border-slate-300/32 bg-[#2c0c1d] text-slate-50 '
       : isLight
-        ? 'border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)]'
-        : 'border-sky-300/24 bg-[#071224] text-white';
+        ? 'border-sky-200 bg-white text-slate-900 '
+        : 'border-sky-300/24 bg-[#071224] text-white ';
 
   const inputBase = isBossMode
     ? isLight
-      ? 'border-[var(--hairline-strong)] bg-[#F8F7F3] text-[var(--ink-primary)] focus:border-[var(--ink-primary)]'
+      ? 'border-amber-300 bg-amber-50/40 text-amber-900 focus:border-amber-500'
       : 'border-amber-500/45 bg-[#06080D] text-amber-200 focus:border-amber-400'
     : isCoupleMode
       ? isLight
-        ? 'border-[var(--hairline-strong)] bg-[#F8F7F3] text-[var(--ink-primary)] focus:border-[var(--ink-primary)]'
+        ? 'border-slate-200 bg-white text-[#4a102a] focus:border-slate-400'
         : 'border-slate-300/30 bg-[#200814] text-slate-50 focus:border-slate-400'
       : isLight
-        ? 'border-[var(--hairline-strong)] bg-[#F8F7F3] text-[var(--ink-primary)] focus:border-[var(--ink-primary)]'
+        ? 'border-sky-200 bg-slate-50 text-slate-900 focus:border-sky-500'
         : 'border-sky-300/24 bg-slate-950/70 text-white focus:border-sky-400';
 
   return (
@@ -567,11 +555,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 }`}
               >
                 <span>{isBossMode ? (isZh ? '管理员账号' : 'Admin Account') : (isZh ? '钥匙码' : 'Unlock Key')}</span>
-                {isBossMode ? (
+                {isBossMode && (
                   <button
                     type="button"
                     onClick={() => {
-                      setManualBossMode(false);
                       setUnlockCode('');
                       setBossPassword('');
                       setBossPasswordConfirm('');
@@ -583,20 +570,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   >
                     {isZh ? '清空切回钥匙码' : 'Clear'}
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManualBossMode(true);
-                      setErrorMsg(null);
-                      setInfoMsg(null);
-                    }}
-                    className={`text-[11px] underline underline-offset-2 cursor-pointer ${
-                      isLight ? 'text-slate-500 hover:text-slate-900' : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {isZh ? '管理员登录' : 'Admin Sign-In'}
-                  </button>
                 )}
               </span>
               <input
@@ -605,25 +578,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 spellCheck={false}
                 value={unlockCode}
                 onChange={(e) => setUnlockCode(e.target.value)}
-                placeholder={isBossMode ? (isZh ? '已配置的 Boss 账号或邮箱' : 'Configured Boss account or email') : 'ONE-XXXX-XXXX-XXXX-XXXX'}
+                placeholder="ONE-XXXX-XXXX-XXXX-XXXX"
                 className={`w-full h-11 rounded-lg border px-3 text-sm font-mono outline-none transition ${inputBase}`}
               />
             </label>
-
-            {isBossMode && !bossIdentityConfigured && (
-              <div
-                role="alert"
-                className={`rounded-xl border px-3 py-2 text-xs leading-relaxed ${
-                  isLight
-                    ? 'border-amber-300 bg-amber-50 text-amber-900'
-                    : 'border-amber-500/45 bg-amber-500/12 text-amber-100'
-                }`}
-              >
-                {isZh
-                  ? '服务端尚未配置 Boss 登录账号或邮箱，请先在环境变量中配置 EARTH_ONE_BOSS_ACCOUNT_ID / EARTH_ONE_BOSS_EMAIL。'
-                  : 'Boss login identifier is not configured yet. Set EARTH_ONE_BOSS_ACCOUNT_ID / EARTH_ONE_BOSS_EMAIL.'}
-              </div>
-            )}
 
             {isBossMode && (
               <>
@@ -721,7 +679,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || (!isBossMode ? (isCoupleMode ? !fixedPassword.trim() : unlockCode.trim().length < 8) : bossPassword.length < 6)}
               className={`w-full h-11 rounded-lg text-sm font-semibold transition inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                 isBossMode
                   ? isLight

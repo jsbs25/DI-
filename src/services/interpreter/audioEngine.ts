@@ -41,7 +41,6 @@ import {
   markClientSpeechStart,
 } from './liveTranslationLatency.ts';
 import { buildInterpreterMicrophoneConstraints, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
-import { pickBestBrowserVoice, resolveBcp47VoiceLang } from './realtimeTtsQueue.ts';
 import { normalizeChineseText } from '../../utils/simplifiedChinese.ts';
 import { apiUrl, wsUrl } from '../../apiBase.ts';
 
@@ -363,12 +362,6 @@ export interface InterpreterEngineCallbacks {
   onError: (message: string) => void;
   onTranslatedSpeechActive?: (active: boolean) => void;
   onOutputModeChange?: (mode: 'speaker' | 'headphones') => void;
-  /** Fired whenever live streaming neural audio arrives for a channel/segment (prevents duplicate fallback TTS). */
-  onStreamAudioReceived?: (info: { channel: 'A' | 'B'; segmentId?: string }) => void;
-  /** Fired when browser connectivity transitions offline/online during an active session. */
-  onOfflineChange?: (offline: boolean) => void;
-  /** Fired whenever WebSocket ping/pong round-trip latency is measured. */
-  onRttMeasured?: (rttMs: number) => void;
   onSegmentCancelled?: (segmentId: string) => void;
   onAudioStateChange?: (state: AudioGateState) => void;
   /** 声纹识别切换说话人时触发（2026-12-12 追加） */
@@ -438,17 +431,12 @@ export class InterpreterAudioEngine {
   private lastPlayedUntil = 0;
   private noiseFloorRms = 0.006;
   private noiseGate = new AdaptiveNoiseGate();
-  private hardwareOutputMode: 'speaker' | 'headphones' = 'speaker';
   private audioOutputMode: 'speaker' | 'headphones' = 'speaker';
   private audioGateState: AudioGateState = 'LISTENING';
   /** Browser-monotonic speech-onset → first translated-text receive measurements. */
   private clientLiveLatency = createClientLiveLatencyTracker();
   private deviceChangeHandler: (() => void) | null = null;
   private visibilityChangeHandler: (() => void) | null = null;
-  private onlineHandler: (() => void) | null = null;
-  private offlineHandler: (() => void) | null = null;
-  private pingSentAtMs = 0;
-  private pongWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Smart Silence Keepalive state: prevents silence hallucinations & freezes while keeping 0ms wake + 280ms pre-roll
   private lastSpeechEnergyAt = 0;
@@ -495,8 +483,6 @@ export class InterpreterAudioEngine {
   // Hybrid speculative subtitle accelerator (~140-220ms streaming captions while Gemini Live synthesizes voice)
   private speechRec: any = null;
   private speechRecLang = '';
-  private speechRecResultOffset = 0;
-  private speechRecLatestResultCount = 0;
   private speculativeTimer: ReturnType<typeof setTimeout> | null = null;
   private lastSpeculativeText = '';
   private lastSpeculativeSentText = '';
@@ -550,14 +536,9 @@ export class InterpreterAudioEngine {
     this.audioControls = { ...next };
     this.noiseGate.configure({
       noisyRoomMode: Boolean(next.noisyRoomMode),
-      bargeInEnabled: next.earbudMode ? true : next.bargeInEnabled !== false,
+      bargeInEnabled: next.bargeInEnabled !== false,
     });
     this.quietSpeechController.setNoisyRoomMode(Boolean(next.noisyRoomMode));
-    const effectiveMode: 'speaker' | 'headphones' = next.earbudMode ? 'headphones' : this.hardwareOutputMode;
-    if (effectiveMode !== this.audioOutputMode) {
-      this.audioOutputMode = effectiveMode;
-      this.callbacks.onOutputModeChange?.(effectiveMode);
-    }
     void this.refreshAudioOutputMode();
     const effectiveVol = next.muted || !next.autoPlay ? 0 : next.translatedVolume;
     if (this.gainNode && this.playbackCtx) {
@@ -659,39 +640,7 @@ export class InterpreterAudioEngine {
   }
 
   public getAudioOutputMode(): 'speaker' | 'headphones' {
-    return this.audioControls.earbudMode ? 'headphones' : this.audioOutputMode;
-  }
-
-  public getHardwareOutputMode(): 'speaker' | 'headphones' {
-    return this.hardwareOutputMode;
-  }
-
-  public static async listAudioDevices(): Promise<{
-    inputs: Array<{ deviceId: string; label: string }>;
-    outputs: Array<{ deviceId: string; label: string; isHeadphones: boolean }>;
-  }> {
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
-      return { inputs: [], outputs: [] };
-    }
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const inputs = devices
-        .filter((d) => d.kind === 'audioinput')
-        .map((d, idx) => ({
-          deviceId: d.deviceId,
-          label: d.label || `麦克风 ${idx + 1}`,
-        }));
-      const outputs = devices
-        .filter((d) => d.kind === 'audiooutput')
-        .map((d, idx) => ({
-          deviceId: d.deviceId,
-          label: d.label || (d.deviceId === 'default' ? '系统默认输出' : `音频输出 ${idx + 1}`),
-          isHeadphones: HEADPHONE_DEVICE_RE.test(d.label || ''),
-        }));
-      return { inputs, outputs };
-    } catch {
-      return { inputs: [], outputs: [] };
-    }
+    return this.audioOutputMode;
   }
 
   /**
@@ -721,13 +670,11 @@ export class InterpreterAudioEngine {
         }
       }
     } catch {}
-    this.hardwareOutputMode = detected;
-    const effectiveMode: 'speaker' | 'headphones' = this.audioControls.earbudMode ? 'headphones' : detected;
-    if (effectiveMode !== this.audioOutputMode) {
-      this.audioOutputMode = effectiveMode;
-      this.callbacks.onOutputModeChange?.(effectiveMode);
+    if (detected !== this.audioOutputMode) {
+      this.audioOutputMode = detected;
+      this.callbacks.onOutputModeChange?.(detected);
     }
-    return effectiveMode;
+    return detected;
   }
 
   private bindDeviceChangeWatcher() {
@@ -751,28 +698,6 @@ export class InterpreterAudioEngine {
       };
       document.addEventListener('visibilitychange', this.visibilityChangeHandler);
     }
-    if (!this.onlineHandler && typeof window !== 'undefined') {
-      this.onlineHandler = () => {
-        this.callbacks.onOfflineChange?.(false);
-        if (!this.intentionalStop && (!this.ws || this.ws.readyState !== WebSocket.OPEN)) {
-          this.reconnectAttempt = 0;
-          if (this.reconnectTimer) {
-            clearTimeout(this.reconnectTimer);
-            this.reconnectTimer = null;
-          }
-          this.scheduleReconnect(this.isBidirectional);
-        }
-      };
-      this.offlineHandler = () => {
-        if (this.reconnectTimer) {
-          clearTimeout(this.reconnectTimer);
-          this.reconnectTimer = null;
-        }
-        this.callbacks.onOfflineChange?.(true);
-      };
-      window.addEventListener('online', this.onlineHandler);
-      window.addEventListener('offline', this.offlineHandler);
-    }
   }
 
   private unbindDeviceChangeWatcher() {
@@ -784,14 +709,6 @@ export class InterpreterAudioEngine {
       document.removeEventListener('visibilitychange', this.visibilityChangeHandler);
     }
     this.visibilityChangeHandler = null;
-    if (this.onlineHandler && typeof window !== 'undefined') {
-      window.removeEventListener('online', this.onlineHandler);
-    }
-    if (this.offlineHandler && typeof window !== 'undefined') {
-      window.removeEventListener('offline', this.offlineHandler);
-    }
-    this.onlineHandler = null;
-    this.offlineHandler = null;
   }
 
   private ensureCaptureContext(): AudioContext {
@@ -879,34 +796,17 @@ export class InterpreterAudioEngine {
     const src = this.playbackCtx.createBufferSource();
     src.buffer = buffer;
     src.playbackRate.value = effectiveRate;
-
-    // Headphone Stereo Split: pan Channel A (Partner->Me) to Left ear (-0.82), Channel B (Me->Partner) to Right ear (+0.82)
-    const shouldSplitStereo =
-      Boolean(this.audioControls.earbudStereoSplit) &&
-      this.getAudioOutputMode() === 'headphones' &&
-      this.isBidirectional &&
-      typeof this.playbackCtx.createStereoPanner === 'function';
-    if (shouldSplitStereo) {
-      const panner = this.playbackCtx.createStereoPanner();
-      panner.pan.value = channel === 'B' ? 0.82 : -0.82;
-      src.connect(panner);
-      panner.connect(this.gainNode);
-    } else {
-      src.connect(this.gainNode);
-    }
+    src.connect(this.gainNode);
 
     const startAt = this.nextStartTime;
     this.nextStartTime = startAt + buffer.duration / effectiveRate;
 
-    // Record echo-guard window for speaker mode; in headphone full-duplex mode, zero post-tail mute delay!
-    const tailMs = this.getAudioOutputMode() === 'headphones' ? 0 : SPEAKER_POST_PLAYBACK_TAIL_MS;
-    const playEndMs = Date.now() + Math.max(0, (this.nextStartTime - now) * 1000) + tailMs;
+    // Record echo-guard window for the speaking channel so opposite channel ignores speaker bleed
+    const playEndMs = Date.now() + Math.max(0, (this.nextStartTime - now) * 1000) + SPEAKER_POST_PLAYBACK_TAIL_MS;
     this.lastPlayedChannel = channel;
     if (playEndMs > this.lastPlayedUntil) {
       this.lastPlayedUntil = playEndMs;
     }
-
-    this.callbacks.onStreamAudioReceived?.({ channel });
 
     this.activePlaybackSources.add(src);
     if (!this.isPlayingTranslated) {
@@ -942,7 +842,8 @@ export class InterpreterAudioEngine {
     } catch {}
   }
 
-  /** A4：system-tts 指令播放（浏览器 speechSynthesis，仅在离线/无云端神经音轨降级路径启用），播完/出错回传。 */
+  /** A4：system-tts 指令播放（浏览器 speechSynthesis），播完/出错回传。 */
+  /** Voice-Lock Policy: never interrupt consistent neural voice with robotic browser speechSynthesis during live sessions. */
   public playSystemTts(msg: {
     segmentId?: string;
     channel?: 'A' | 'B';
@@ -953,41 +854,7 @@ export class InterpreterAudioEngine {
   }) {
     const segmentId = msg.segmentId;
     const channel = msg.channel === 'B' ? 'B' : 'A';
-    const text = String(msg.text || '').trim();
-    if (
-      !text ||
-      this.audioControls.muted ||
-      !this.audioControls.autoPlay ||
-      typeof window === 'undefined' ||
-      !('speechSynthesis' in window)
-    ) {
-      this.sendPlaybackEvent('playback.ended', segmentId, channel);
-      return;
-    }
-    try {
-      const utt = new SpeechSynthesisUtterance(text);
-      const lang = msg.language || this.channelTargets[channel]?.targetLanguage || 'zh';
-      utt.lang = resolveBcp47VoiceLang(lang);
-      const bestVoice = pickBestBrowserVoice(lang);
-      if (bestVoice) utt.voice = bestVoice;
-      utt.rate = Math.min(1.4, Math.max(0.75, msg.rate || this.audioControls.playbackRate || 1));
-      utt.volume = Math.min(1, Math.max(0, msg.volume ?? this.audioControls.translatedVolume ?? 1));
-      this.sendPlaybackEvent('playback.started', segmentId, channel);
-      this.callbacks.onTranslatedSpeechActive?.(true);
-      utt.onend = () => {
-        const tailMs = this.getAudioOutputMode() === 'headphones' ? 0 : SPEAKER_POST_PLAYBACK_TAIL_MS;
-        this.lastPlayedUntil = Math.max(this.lastPlayedUntil, Date.now() + tailMs);
-        this.callbacks.onTranslatedSpeechActive?.(false);
-        this.sendPlaybackEvent('playback.ended', segmentId, channel);
-      };
-      utt.onerror = () => {
-        this.callbacks.onTranslatedSpeechActive?.(false);
-        this.sendPlaybackEvent('playback.error', segmentId, channel, 'system_tts_error');
-      };
-      window.speechSynthesis.speak(utt);
-    } catch {
-      this.sendPlaybackEvent('playback.ended', segmentId, channel);
-    }
+    this.sendPlaybackEvent('playback.ended', segmentId, channel);
   }
 
   public async playEncodedAudioBase64(
@@ -1035,59 +902,6 @@ export class InterpreterAudioEngine {
     const bin = atob(item.b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const channel: 'A' | 'B' = item.channel === 'B' ? 'B' : 'A';
-    this.callbacks.onStreamAudioReceived?.({ channel, segmentId: item.segmentId });
-
-    // Always prefer the pre-unlocked Web Audio API AudioContext first so iOS Safari / Mobile browsers
-    // NEVER silently block translated speech playback via HTMLAudioElement autoplay restrictions!
-    const shouldSplitStereo =
-      Boolean(this.audioControls.earbudStereoSplit) &&
-      this.getAudioOutputMode() === 'headphones' &&
-      this.isBidirectional;
-    try {
-      this.ensurePlaybackContext();
-      if (this.playbackCtx && this.gainNode) {
-        if (this.playbackCtx.state === 'suspended') {
-          await this.playbackCtx.resume().catch(() => {});
-        }
-        const decoded = await this.playbackCtx.decodeAudioData(bytes.buffer.slice(0));
-        await new Promise<void>((resolve) => {
-          if (!this.playbackCtx || !this.gainNode) {
-            resolve();
-            return;
-          }
-          const src = this.playbackCtx.createBufferSource();
-          src.buffer = decoded;
-          const baseRate = Math.min(1.3, Math.max(0.75, this.audioControls.playbackRate || 1));
-          const qDepth = this.encodedAudioQueue.length;
-          const catchup = qDepth >= 3 ? 1.14 : qDepth === 2 ? 1.08 : qDepth === 1 ? 1.04 : 1.0;
-          src.playbackRate.value = Math.min(1.28, baseRate * catchup);
-          if (shouldSplitStereo && typeof this.playbackCtx.createStereoPanner === 'function') {
-            const panner = this.playbackCtx.createStereoPanner();
-            panner.pan.value = channel === 'B' ? 0.82 : -0.82;
-            src.connect(panner);
-            panner.connect(this.gainNode);
-          } else {
-            src.connect(this.gainNode);
-          }
-          this.activePlaybackSources.add(src);
-          this.callbacks.onTranslatedSpeechActive?.(true);
-          this.sendPlaybackEvent('playback.started', item.segmentId, channel);
-          src.onended = () => {
-            this.activePlaybackSources.delete(src);
-            const tailMs = this.getAudioOutputMode() === 'headphones' ? 0 : SPEAKER_POST_PLAYBACK_TAIL_MS;
-            this.lastPlayedUntil = Math.max(this.lastPlayedUntil, Date.now() + tailMs);
-            this.sendPlaybackEvent('playback.ended', item.segmentId, channel);
-            resolve();
-          };
-          src.start(0);
-        });
-        return;
-      }
-    } catch {
-      // Fall through cleanly to HTMLAudioElement playback
-    }
-
     const blob = new Blob([bytes], { type: item.mimeType });
     const url = URL.createObjectURL(blob);
     await new Promise<void>((resolve) => {
@@ -1112,15 +926,14 @@ export class InterpreterAudioEngine {
           void (audio as any).setSinkId(this.audioControls.outputDeviceId).catch(() => {});
         }
         this.callbacks.onTranslatedSpeechActive?.(true);
-        this.sendPlaybackEvent('playback.started', item.segmentId, channel);
+        this.sendPlaybackEvent('playback.started', item.segmentId, item.channel);
         audio.onended = () => {
-          const tailMs = this.getAudioOutputMode() === 'headphones' ? 0 : SPEAKER_POST_PLAYBACK_TAIL_MS;
-          this.lastPlayedUntil = Math.max(this.lastPlayedUntil, Date.now() + tailMs);
-          this.sendPlaybackEvent('playback.ended', item.segmentId, channel);
+          this.lastPlayedUntil = Math.max(this.lastPlayedUntil, Date.now() + SPEAKER_POST_PLAYBACK_TAIL_MS);
+          this.sendPlaybackEvent('playback.ended', item.segmentId, item.channel);
           cleanup();
         };
         audio.onerror = () => {
-          this.sendPlaybackEvent('playback.error', item.segmentId, channel, 'audio playback error');
+          this.sendPlaybackEvent('playback.error', item.segmentId, item.channel, 'audio playback error');
           cleanup();
         };
         void audio.play().catch(() => cleanup());
@@ -1475,11 +1288,6 @@ export class InterpreterAudioEngine {
       clearInterval(this.keepaliveTimer);
       this.keepaliveTimer = null;
     }
-    if (this.pongWatchdogTimer) {
-      clearTimeout(this.pongWatchdogTimer);
-      this.pongWatchdogTimer = null;
-    }
-    this.pingSentAtMs = 0;
   }
 
   private async connectWebSocket(bidirectional: boolean): Promise<void> {
@@ -1587,28 +1395,15 @@ export class InterpreterAudioEngine {
           this.uplinkDroppedTotal += 1;
         }
 
-        // 15s keepalive heartbeat + RTT telemetry + 8.5s zombie-socket watchdog
+        // 20s keepalive heartbeat so reverse proxies / Cloudflare / mobile NAT never idle-drop the stream
         this.clearKeepalive();
-        const sendHeartbeatPing = () => {
+        this.keepaliveTimer = setInterval(() => {
           if (this.ws === ws && ws.readyState === WebSocket.OPEN) {
             try {
-              this.pingSentAtMs = Date.now();
               ws.send(JSON.stringify({ type: 'ping' }));
-              if (this.pongWatchdogTimer) clearTimeout(this.pongWatchdogTimer);
-              this.pongWatchdogTimer = setTimeout(() => {
-                if (this.ws === ws && !this.intentionalStop && this.pingSentAtMs > 0) {
-                  // Zombie connection detected: force clean close to trigger instant hot-reconnect
-                  try {
-                    ws.close(4008, 'heartbeat_timeout');
-                  } catch {}
-                }
-              }, 8500);
             } catch {}
           }
-        };
-        // Probe RTT immediately after handshake so reliability telemetry is live from second 0
-        setTimeout(sendHeartbeatPing, 1200);
-        this.keepaliveTimer = setInterval(sendHeartbeatPing, 15_000);
+        }, 20_000);
 
         this.callbacks.onStatusChange('live', 'Connected to real-time interpreter stream');
         resolve();
@@ -1640,19 +1435,7 @@ export class InterpreterAudioEngine {
         } catch {
           return;
         }
-        if (msg.type === 'pong') {
-          if (this.pongWatchdogTimer) {
-            clearTimeout(this.pongWatchdogTimer);
-            this.pongWatchdogTimer = null;
-          }
-          if (this.pingSentAtMs > 0) {
-            const rttMs = Math.max(1, Date.now() - this.pingSentAtMs);
-            this.pingSentAtMs = 0;
-            this.callbacks.onRttMeasured?.(rttMs);
-            this.callbacks.onLatencyMetric('ws_rtt_ms', rttMs);
-          }
-          return;
-        }
+        if (msg.type === 'pong') return;
 
         if (msg.type === 'session.created') {
           // The server fallback already has interim ASR; avoid running a second
@@ -1807,15 +1590,11 @@ export class InterpreterAudioEngine {
           this.reportClientFirstVisibleTranslation(finalizedDir, normalizedSegment.id, normalizedSegment.translatedText);
           this.clearClientSpeechStartForTurn(finalizedDir);
           const speculativeDir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
-          if (finalizedDir === speculativeDir || this.activeChannel === 'AUTO') {
-            // Turn is finalized: immediately re-enable simultaneous preview for the NEXT sentence with zero 850ms blackout!
-            this.lastAuthoritativeDeltaAt = 0;
+          if (finalizedDir === speculativeDir) {
+            this.lastAuthoritativeDeltaAt = Date.now();
             this.lastSpeculativeText = '';
             this.lastSpeculativeSentText = '';
             this.lastSpeculativeSentAt = 0;
-            // Advance SpeechRecognition result cursor past already-finalized utterances so the next
-            // live sentence starts completely fresh with zero carry-over from previous sentences!
-            this.speechRecResultOffset = this.speechRecLatestResultCount;
             if (this.speculativeTimer) clearTimeout(this.speculativeTimer);
             this.speculativeTimer = null;
           }
@@ -1926,20 +1705,12 @@ export class InterpreterAudioEngine {
 
   private scheduleReconnect(bidirectional: boolean) {
     if (this.intentionalStop || this.reconnectTimer) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      this.callbacks.onOfflineChange?.(true);
-      return;
-    }
     const delay = Math.min(8000, 700 * Math.pow(1.65, this.reconnectAttempt));
     this.reconnectAttempt++;
-    this.callbacks.onStatusChange('reconnecting', `正在自动重连同传通道（第 ${this.reconnectAttempt} 次）…`);
+    this.callbacks.onStatusChange('reconnecting', `Reconnecting stream (attempt ${this.reconnectAttempt})...`);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (this.intentionalStop) return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        this.callbacks.onOfflineChange?.(true);
-        return;
-      }
       void this.connectWebSocket(bidirectional).catch(() => {
         this.scheduleReconnect(bidirectional);
       });
@@ -2082,8 +1853,7 @@ export class InterpreterAudioEngine {
       this.audioControls.autoPlay && now < this.lastPlayedUntil;
     const isPlayingOrCooldown = isActivelyPlayingAudio || isInCooldown;
 
-    const effectiveOutputMode = this.getAudioOutputMode();
-    if (effectiveOutputMode === 'headphones') this.setAudioGateState('FULL_DUPLEX');
+    if (this.audioOutputMode === 'headphones') this.setAudioGateState('FULL_DUPLEX');
     else if (isActivelyPlayingAudio) this.setAudioGateState('SPEAKING_TTS');
     else if (isInCooldown) this.setAudioGateState('COOLDOWN');
     else this.setAudioGateState('LISTENING');
@@ -2104,12 +1874,12 @@ export class InterpreterAudioEngine {
 
     const channelByte = this.isBidirectional && this.activeChannel === 'AUTO' ? BIN_UP_AUTO :
       this.activeChannel === 'B' ? BIN_UP_B : BIN_UP_A;
-    // Only an explicit user opt-out of barge-in (or speaker anti-echo mode) may mute capture during speaker playback.
-    // In headphone full-duplex mode, capture ALWAYS stays open for simultaneous interpretation!
+    // Only an explicit user opt-out of barge-in may mute capture during speaker playback.
+    // Otherwise browser echo cancellation and server echo guards handle leakage.
     const userRequestedHalfDuplex = shouldMuteMicrophoneDuringPlayback(
-      effectiveOutputMode,
+      this.audioOutputMode,
       isPlayingOrCooldown,
-      effectiveOutputMode === 'headphones' ? true : this.audioControls.bargeInEnabled !== false,
+      this.audioControls.bargeInEnabled !== false,
     );
     if (userRequestedHalfDuplex) {
       if (now - this.lastAudioLevelReportAt >= 80) {
@@ -2354,7 +2124,7 @@ export class InterpreterAudioEngine {
         this.intentionalStop ||
         clean.length < 2 ||
         clean === this.lastSpeculativeSentText ||
-        Date.now() - this.lastAuthoritativeDeltaAt < 850
+        Date.now() - this.lastAuthoritativeDeltaAt < 1200
       ) return;
 
       const ws = this.ws;
@@ -2368,22 +2138,20 @@ export class InterpreterAudioEngine {
         this.lastSpeculativeSentText = clean;
         this.lastSpeculativeSentAt = Date.now();
       } catch {}
-      // If newer words already arrived while sending, ensure a trailing pass is armed
-      if (this.lastSpeculativeText.trim() && this.lastSpeculativeText.trim() !== this.lastSpeculativeSentText) {
-        this.scheduleSpeculativeTranslationPreview();
-      }
     }, delayMs);
   }
 
   /**
-   * Browser-native interim ASR accelerator for true simultaneous translate-while-speaking:
-   * Captures spoken words immediately as they leave the user's mouth and streams `interim.preview`
-   * to the server, which translates token-by-token (~140ms) bound to the channel's real `activeSegmentId`.
-   * Authoritative Gemini Live deltas seamlessly supersede and finalize the exact same row in place.
+   * Browser-native interim ASR is an accelerator, never the source of truth.
+   * It gives the UI an immediate source preview and asks the existing streaming
+   * translator for provisional target text. Gemini Live deltas supersede it.
    */
   private startSpeculativeSpeechHint() {
+    // Disabled by architecture decision: rely exclusively on the single authoritative backend stream
+    // so browser SpeechRecognition never races, duplicates finalized sentences, or leaves stale cursors.
+    return;
     try {
-      if (this.speechRec || this.intentionalStop || this.capturePaused || this.textOnlyChannels.size > 0) return;
+      if (this.textOnlyChannels.size > 0) return;
       const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       if (!SR) return;
       const rec = new SR();
@@ -2392,26 +2160,20 @@ export class InterpreterAudioEngine {
       rec.maxAlternatives = 1;
       const locale = this.resolveSpeechRecLocale();
       this.speechRecLang = locale;
-      this.speechRecResultOffset = 0;
-      this.speechRecLatestResultCount = 0;
       rec.lang = locale;
 
       rec.onresult = (event: any) => {
-        if (this.intentionalStop || this.capturePaused) return;
-        const total = event.results?.length || 0;
-        this.speechRecLatestResultCount = total;
-        if (this.speechRecResultOffset > total) {
-          this.speechRecResultOffset = 0;
-        }
-        // Never interfere when authoritative Gemini Live Translate is actively streaming this utterance.
-        if (Date.now() - this.lastAuthoritativeDeltaAt < 850) return;
+        if (this.intentionalStop) return;
+        // Never interfere when authoritative Gemini Live Translate is streaming this utterance.
+        if (Date.now() - this.lastAuthoritativeDeltaAt < 1200) return;
 
-        // Read ONLY results from the current active turn (`speechRecResultOffset..total`)
-        let liveText = '';
-        for (let i = this.speechRecResultOffset; i < total; i++) {
-          liveText += event.results[i]?.[0]?.transcript || '';
+        // SpeechRecognition.results contains the full current recognition session.
+        // Starting at resultIndex would drop already-finalized words from the preview.
+        let interim = '';
+        for (let i = 0; i < event.results.length; i++) {
+          interim += event.results[i]?.[0]?.transcript || '';
         }
-        const clean = liveText.trim();
+        const clean = interim.trim();
         if (clean.length < 2 || clean === this.lastSpeculativeText) return;
         this.lastSpeculativeText = clean;
 
@@ -2432,27 +2194,19 @@ export class InterpreterAudioEngine {
       };
 
       rec.onend = () => {
-        if (!this.intentionalStop && !this.capturePaused && this.speechRec === rec) {
-          this.speechRecResultOffset = 0;
-          this.speechRecLatestResultCount = 0;
+        if (!this.intentionalStop && this.speechRec === rec) {
           setTimeout(() => {
-            if (!this.intentionalStop && !this.capturePaused && this.speechRec === rec) {
+            if (!this.intentionalStop && this.speechRec === rec) {
               try {
                 rec.start();
               } catch {}
             }
-          }, 220);
+          }, 250);
         }
       };
 
-      rec.onerror = (evt: any) => {
-        const errCode = String(evt?.error || '');
-        // Stop futile restart loops on hard permission/capture conflicts (server parallel streaming ASR remains active!)
-        if (errCode === 'not-allowed' || errCode === 'service-not-allowed' || errCode === 'audio-capture') {
-          if (this.speechRec === rec) {
-            this.stopSpeculativeSpeechHint();
-          }
-        }
+      rec.onerror = () => {
+        // Browser ASR is optional; the authoritative continuous audio stream remains active.
       };
 
       this.speechRec = rec;
@@ -2469,8 +2223,6 @@ export class InterpreterAudioEngine {
       const rec = this.speechRec;
       this.speechRec = null;
       this.speechRecLang = '';
-      this.speechRecResultOffset = 0;
-      this.speechRecLatestResultCount = 0;
       try {
         rec.onend = null;
         rec.onresult = null;

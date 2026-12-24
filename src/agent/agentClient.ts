@@ -19,38 +19,17 @@ import { startCoupleVoiceCall } from '../components/ai/coupleVoiceCall.ts';
 export interface LearningAgentAction {
   seq: number;
   language?: 'ar' | 'en';
-  tab?:
-    | 'alphabet'
-    | 'practice'
-    | 'flashcards'
-    | 'dictionary'
-    | 'exam'
-    | 'roots_plan'
-    | 'english'
-    | 'islamic_library'
-    | 'duolingo_platform';
-}
-
-export interface InterpreterAgentAction {
-  mode?: 'realtime' | 'classroom';
-  sourceLang?: string;
-  targetLang?: string;
-  bidirectional?: boolean;
-  earbudMode?: boolean;
-  earbudStereoSplit?: boolean;
-  offlineMode?: boolean;
-  autoStart?: boolean;
+  tab?: 'alphabet' | 'practice' | 'english' | 'islamic_library' | 'duolingo_platform';
 }
 
 export interface AgentClientHandlers {
   onNavigateTab?: (tab: string) => void;
-  onOpenInterpreter?: (action: InterpreterAgentAction) => void;
   onOpenBookById?: (bookId: string, opts?: { autoRead?: boolean }) => void;
   onOpenBookAction?: (opts: { query: string }) => void;
   onOpenLanguageLesson?: (action: LearningAgentAction) => void;
   onBrowserSearchAction?: (query: string) => void;
   onGlobalSearchAction?: (query: string) => void;
-  onPlayMusicAction?: (opts: { query?: string; crawl?: boolean; control?: string; tracks?: any[] }) => void;
+  onPlayMusicAction?: (opts: { query?: string; crawl?: boolean; control?: string }) => void;
   onWatchDocumentaryAction?: (opts: { query: string; platform?: 'all' | 'bilibili' | 'youtube'; randomPick?: boolean }) => void;
   onSetTheme?: (theme: 'dark' | 'light') => void;
   onSetLang?: (lang: Language) => void;
@@ -61,7 +40,6 @@ export interface AgentClientHandlers {
   onOpenCommandPalette?: () => void;
   onReplayIntro?: () => void;
   onOpenSelfDev?: (goal?: string) => void;
-  onDispatchToAiCenter?: (opts: { prompt: string; taskType?: string }) => void;
 }
 
 let registeredHandlers: AgentClientHandlers = {};
@@ -79,18 +57,6 @@ export function dispatchAgentClientActions(actions: Array<Record<string, unknown
     switch (type) {
       case 'navigate_tab':
         if (typeof act.tab === 'string') registeredHandlers.onNavigateTab?.(act.tab);
-        break;
-      case 'open_interpreter':
-        registeredHandlers.onOpenInterpreter?.({
-          mode: act.mode === 'classroom' ? 'classroom' : 'realtime',
-          sourceLang: typeof act.sourceLang === 'string' ? act.sourceLang : undefined,
-          targetLang: typeof act.targetLang === 'string' ? act.targetLang : undefined,
-          bidirectional: typeof act.bidirectional === 'boolean' ? act.bidirectional : undefined,
-          earbudMode: typeof act.earbudMode === 'boolean' ? act.earbudMode : undefined,
-          earbudStereoSplit: typeof act.earbudStereoSplit === 'boolean' ? act.earbudStereoSplit : undefined,
-          offlineMode: typeof act.offlineMode === 'boolean' ? act.offlineMode : undefined,
-          autoStart: typeof act.autoStart === 'boolean' ? act.autoStart : undefined,
-        });
         break;
       case 'open_book_by_id':
         if (typeof act.bookId === 'string') {
@@ -117,7 +83,6 @@ export function dispatchAgentClientActions(actions: Array<Record<string, unknown
           query: typeof act.query === 'string' ? act.query : undefined,
           crawl: Boolean(act.crawl),
           control: typeof act.control === 'string' ? act.control : undefined,
-          tracks: Array.isArray(act.tracks) ? act.tracks : undefined,
         });
         break;
       case 'watch_documentary':
@@ -206,17 +171,6 @@ export function dispatchAgentClientActions(actions: Array<Record<string, unknown
         break;
       case 'open_self_dev':
         registeredHandlers.onOpenSelfDev?.(typeof act.goal === 'string' ? act.goal : undefined);
-        break;
-      case 'dispatch_to_ai_center':
-        if (typeof act.prompt === 'string' && act.prompt.trim()) {
-          registeredHandlers.onDispatchToAiCenter?.({
-            prompt: act.prompt.trim(),
-            taskType: typeof act.taskType === 'string' ? act.taskType : undefined,
-          });
-        }
-        break;
-      case 'open_command_palette':
-        registeredHandlers.onOpenCommandPalette?.();
         break;
       default:
         break;

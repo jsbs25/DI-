@@ -3132,10 +3132,6 @@ class DataStore {
   }
 
   // ---- Boss Exclusive Account & Timed Access Keys ----
-  isBossIdentityConfigured(): boolean {
-    return Boolean(bossAccountId() || bossEmail());
-  }
-
   isBossPasswordClaimed(): boolean {
     const acc =
       this.accounts.get(BOSS_USER_ID) ||
@@ -3379,7 +3375,7 @@ class DataStore {
     }
     boss.isOnline = true;
     boss.lastActiveAt = new Date().toISOString();
-    this.persistNow();
+    this.persist();
     return { user: boss, token };
   }
 
@@ -3427,32 +3423,15 @@ class DataStore {
     user.isOnline = true;
     user.lastActiveAt = new Date().toISOString();
     this.clearBossLoginFailures();
-    this.persistNow();
+    this.persist();
     return { user, token };
   }
 
   loginBossWithPassword(password: string, envOverridePassword?: string): { user: User; token: string } {
     const acc =
       this.accounts.get(BOSS_USER_ID) ||
-      (bossEmail() ? this.accounts.get(bossEmail()) : undefined) ||
-      (bossAccountId() ? this.accounts.get(bossAccountId()) : undefined);
-
-    const cleanEnvPwd = String(envOverridePassword || '').trim();
-    if (cleanEnvPwd) {
-      const providedDigest = crypto.createHash('sha256').update(String(password || '')).digest();
-      const expectedDigest = crypto.createHash('sha256').update(cleanEnvPwd).digest();
-      if (!crypto.timingSafeEqual(providedDigest, expectedDigest)) {
-        throw new Error('Boss 密码不正确，请重试。');
-      }
-      const boss = this.ensureBossUserRecord();
-      const token = crypto.randomBytes(32).toString('hex');
-      if (acc) acc.token = token;
-      this.sessions.set(token, boss.id);
-      boss.isOnline = true;
-      boss.lastActiveAt = new Date().toISOString();
-      this.persistNow();
-      return { user: boss, token };
-    }
+      this.accounts.get(bossEmail()) ||
+      this.accounts.get(bossAccountId());
 
     if (acc && acc.passwordHash) {
       if (!this.verifyPassword(password, acc)) {
@@ -3467,7 +3446,23 @@ class DataStore {
       this.sessions.set(token, boss.id);
       boss.isOnline = true;
       boss.lastActiveAt = new Date().toISOString();
-      this.persistNow();
+      this.persist();
+      return { user: boss, token };
+    }
+
+    const cleanEnvPwd = String(envOverridePassword || '').trim();
+    if (cleanEnvPwd) {
+      const providedDigest = crypto.createHash('sha256').update(String(password || '')).digest();
+      const expectedDigest = crypto.createHash('sha256').update(cleanEnvPwd).digest();
+      if (!crypto.timingSafeEqual(providedDigest, expectedDigest)) {
+        throw new Error('Boss 密码不正确，请重试。');
+      }
+      const boss = this.ensureBossUserRecord();
+      const token = crypto.randomBytes(32).toString('hex');
+      this.sessions.set(token, boss.id);
+      boss.isOnline = true;
+      boss.lastActiveAt = new Date().toISOString();
+      this.persist();
       return { user: boss, token };
     }
 

@@ -1,16 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
 import {
   BookMarked,
   BookOpen,
-  ChevronDown,
   ClipboardCheck,
   FolderKanban,
   Globe2,
   GraduationCap,
   Layers,
   Mic,
-  X,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import {
@@ -83,37 +81,6 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, onOp
   const [mainTab, setMainTab] = useState<MainTab>('arabic_live');
   const [intelEnabled, setIntelEnabled] = useState(false);
   const [intelView, setIntelView] = useState<IntelView>('home');
-  const [switcherOpen, setSwitcherOpen] = useState(false);
-  const switcherRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const onOutside = (e: MouseEvent) => {
-      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
-        setSwitcherOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSwitcherOpen(false);
-    };
-    document.addEventListener('mousedown', onOutside);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onOutside);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, []);
-
-  // Listen for natural-language module switching from voice/text input & Jarvis
-  useEffect(() => {
-    const onLangIntent = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ tab?: MainTab }>)?.detail;
-      if (!detail?.tab) return;
-      setMainTab(detail.tab);
-      setSwitcherOpen(false);
-    };
-    window.addEventListener('one:language-intent', onLangIntent);
-    return () => window.removeEventListener('one:language-intent', onLangIntent);
-  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -160,18 +127,6 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, onOp
     }
     if (quickAction.tab === 'duolingo_platform') {
       setMainTab('duolingo_platform');
-      return;
-    }
-    if (quickAction.tab === 'flashcards') {
-      setMainTab('flashcards');
-      return;
-    }
-    if (quickAction.tab === 'exam') {
-      setMainTab('exam');
-      return;
-    }
-    if (quickAction.tab === 'roots_plan') {
-      setMainTab('roots_plan');
       return;
     }
     if (quickAction.tab === 'practice' || quickAction.tab === 'alphabet') {
@@ -224,175 +179,202 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, onOp
   return (
     <section
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="min-h-[calc(100dvh-54px)] w-full text-[color:var(--ink-primary)]"
+      className="min-h-[calc(100vh-4rem)] w-full text-[color:var(--color-one-text)]"
       style={{ background: 'transparent' }}
     >
-      <div className="mx-auto flex w-full max-w-[980px] flex-col px-4 sm:px-6 lg:px-8 pt-4 pb-10">
-        {/* Quiet Single-Line Workspace Strip (zero double sidebar, zero stacked headers) */}
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div ref={switcherRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setSwitcherOpen((v) => !v)}
-              aria-expanded={switcherOpen}
-              aria-haspopup="menu"
-              className="inline-flex h-9 items-center gap-2 rounded-[8px] border border-[var(--hairline-strong)] bg-[#FAF9F5]/95 px-3 text-[13px] font-medium text-[var(--ink-primary)] hover:border-[var(--ink-primary)] transition-colors cursor-pointer"
-            >
-              <activeNavItem.icon className="h-3.5 w-3.5 stroke-[1.55] text-[var(--ink-stone)]" />
-              <span>{activeNavItem.label}</span>
-              <ChevronDown className={`h-3.5 w-3.5 text-[var(--ink-archive)] transition-transform ${switcherOpen ? 'rotate-180' : ''}`} />
-            </button>
-
-            {switcherOpen && (
-              <div
-                role="menu"
-                className="absolute left-0 top-[44px] z-40 w-[268px] rounded-[12px] border border-[var(--hairline-strong)] bg-[#FAF9F5] p-2 shadow-[0_16px_40px_rgba(20,20,19,0.1)]"
-              >
-                <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] text-[var(--ink-archive)]">
-                  <span>{isZh ? '核心训练' : 'Practice'}</span>
-                  <button
-                    type="button"
-                    onClick={() => setSwitcherOpen(false)}
-                    className="p-0.5 hover:text-[var(--ink-primary)] cursor-pointer"
-                    aria-label={isZh ? '关闭菜单' : 'Close menu'}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <div className="space-y-0.5">
-                  {coreNav.map((item) => {
-                    const Icon = item.icon;
-                    const active = mainTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setMainTab(item.id);
-                          setSwitcherOpen(false);
-                        }}
-                        className={`flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-2 text-[13px] transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[#141413]/[0.06] font-medium text-[var(--ink-primary)]'
-                            : 'text-[var(--ink-stone)] hover:bg-[#141413]/[0.035] hover:text-[var(--ink-primary)]'
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0 stroke-[1.55]" />
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="my-2 border-t border-[var(--hairline)]" />
-
-                <div className="px-2.5 py-1 text-[11px] text-[var(--ink-archive)]">
-                  {isZh ? '词典、卡片与拓展' : 'Tools & Resources'}
-                </div>
-                <div className="space-y-0.5">
-                  {resourceNav.map((item) => {
-                    const Icon = item.icon;
-                    const active = mainTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setMainTab(item.id);
-                          setSwitcherOpen(false);
-                        }}
-                        className={`flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-2 text-[13px] transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[#141413]/[0.06] font-medium text-[var(--ink-primary)]'
-                            : 'text-[var(--ink-stone)] hover:bg-[#141413]/[0.035] hover:text-[var(--ink-primary)]'
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0 stroke-[1.55]" />
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="mt-2 border-t border-[var(--hairline)] px-2.5 pt-2 pb-1 flex items-center justify-between text-[11px] text-[var(--ink-archive)] tabular-nums">
-                  <span>{isZh ? `今日 ${srsStats.reviewedToday + practicedToday}` : `Today ${srsStats.reviewedToday + practicedToday}`}</span>
-                  <span>{isZh ? `已掌握 ${srsStats.masteredCount + masteredCount}` : `Mastered ${srsStats.masteredCount + masteredCount}`}</span>
-                </div>
-              </div>
-            )}
+      <div className="mx-auto flex w-full max-w-[1320px] flex-col">
+        {/* Atelier Hairline Masthead */}
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hairline)] px-4 py-3.5 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-3 min-w-0">
+            <h1 className="atelier-serif-zh text-[18px] font-normal tracking-[0.06em] text-[var(--ink-primary)]">
+              {titleText}
+            </h1>
+            <span className="hidden sm:inline-block h-3.5 w-px bg-[var(--hairline-strong)]" aria-hidden="true" />
+            <span className="hidden sm:inline text-xs text-[var(--ink-stone)]">
+              {activeNavItem.label}
+            </span>
           </div>
 
-          {srsStats.dueCount > 0 && mainTab !== 'flashcards' && (
+          <div className="flex items-center gap-3 sm:gap-4">
+            <div className="hidden sm:flex items-center gap-3.5 text-xs text-[var(--ink-stone)]">
+              <span className="inline-flex items-center gap-1.5">
+                <span>{isZh ? '待复习' : 'Due'}</span>
+                <strong className="atelier-mono font-medium tabular-nums text-[var(--accent-vermilion)]">
+                  {srsStats.dueCount}
+                </strong>
+              </span>
+              <span className="text-[var(--hairline-strong)]">·</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span>{isZh ? '今日' : 'Today'}</span>
+                <strong className="atelier-mono font-medium tabular-nums text-[var(--ink-primary)]">
+                  {srsStats.reviewedToday + practicedToday}
+                </strong>
+              </span>
+              <span className="text-[var(--hairline-strong)]">·</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span>{isZh ? '已掌握' : 'Mastered'}</span>
+                <strong className="atelier-mono font-medium tabular-nums text-[var(--ink-primary)]">
+                  {srsStats.masteredCount + masteredCount}
+                </strong>
+              </span>
+            </div>
+
             <button
               type="button"
               onClick={() => setMainTab('flashcards')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--hairline-strong)] bg-[#FAF9F5]/90 px-3 text-[12px] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex h-8 items-center gap-1.5 bg-[var(--ink-primary)] px-3.5 text-xs tracking-[0.04em] text-[var(--bg-paper)] transition hover:opacity-85 cursor-pointer whitespace-nowrap"
             >
-              <span>{isZh ? '待复习' : 'Due'}</span>
-              <span className="atelier-mono font-medium tabular-nums text-[var(--accent-vermilion)]">
-                {srsStats.dueCount}
-              </span>
+              <Layers className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span>{isZh ? '开始复习' : 'Review'}</span>
             </button>
-          )}
+          </div>
+        </header>
+
+        {/* Mobile Atelier Single-Line Hairline Underline Switcher */}
+        <div className="flex lg:hidden items-center gap-4 border-b border-[var(--hairline)] px-4 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {allNav.map((item) => {
+            const Icon = item.icon;
+            const active = mainTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setMainTab(item.id)}
+                className={`relative inline-flex h-10 shrink-0 items-center gap-1.5 text-xs transition cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'font-medium text-[var(--ink-primary)]'
+                    : 'font-normal text-[var(--ink-archive)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 stroke-[1.5]" />
+                <span>{item.label}</span>
+                {active && (
+                  <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[1px] bg-[var(--ink-primary)]" />
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Clean Single-Column Centered Workspace Canvas */}
-        <div className="min-w-0 flex-1">
-          {mainTab === 'arabic_live' && <RealtimeArabicVoiceTutor lang={lang} memberNumber={memberNumber} />}
-          {mainTab === 'roots_plan' && (
-            <UnifiedLanguageBridgePanel
-              lang={lang}
-              dueCount={srsStats.dueCount}
-              reviewedToday={srsStats.reviewedToday + practicedToday}
-              masteredCount={srsStats.masteredCount + masteredCount}
-              onStartReview={() => setMainTab('flashcards')}
-              onStartSpeaking={() => setMainTab('arabic_live')}
-              onOpenLibrary={onOpenLibrary}
-            />
-          )}
-          {mainTab === 'basics' && <LanguageBasics lang={lang} />}
-          {mainTab === 'exam' && <LanguageExamCenter lang={lang} memberNumber={memberNumber} />}
-
-          {mainTab === 'intel' && intelEnabled && (
-            <div className="space-y-4">
-              {intelView !== 'home' && (
-                <button
-                  type="button"
-                  onClick={() => setIntelView('home')}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] px-3 text-xs font-medium text-[color:var(--color-one-text)] transition hover:bg-[var(--color-one-surface)] cursor-pointer"
-                >
-                  ← {isZh ? '返回学习首页' : 'Back to Study Home'}
-                </button>
-              )}
-              {intelView === 'home' && (
-                <LanguageIntelHome lang={lang} onNavigate={(v) => setIntelView(v)} />
-              )}
-              {intelView === 'placement' && (
-                <PlacementTest lang={lang} onDone={() => setIntelView('home')} />
-              )}
-              {intelView === 'path' && <LearningPathView lang={lang} />}
-              {intelView === 'listening' && <ListeningCenter lang={lang} />}
-              {intelView === 'writing' && <WritingTutor lang={lang} />}
-              {intelView === 'grammar' && <GrammarStudio lang={lang} />}
-              {intelView === 'vocabulary' && <VocabularyStudio lang={lang} />}
-              {intelView === 'pronunciation' && <PronunciationLab lang={lang} />}
-              {intelView === 'reading' && <ReadingTrainer lang={lang} />}
-              {intelView === 'review' && (
-                <TodayReviewQueue lang={lang} onOpenFlashcards={() => setMainTab('flashcards')} />
-              )}
-              {intelView === 'archive' && <LearningArchive lang={lang} />}
+        {/* Desktop 2-Column Editorial Workspace: Left Hairline Rail + Main Content Canvas */}
+        <div className="flex min-h-[calc(100vh-8rem)] flex-1">
+          <aside
+            aria-label={titleText}
+            className="hidden lg:flex w-[216px] shrink-0 flex-col gap-6 border-r border-[var(--hairline)] px-3 py-5"
+          >
+            <div>
+              <div className="px-2.5 pb-2 atelier-mono text-[10px] tracking-[0.16em] uppercase text-[var(--ink-archive)]">
+                {isZh ? '核心训练' : 'Practice'}
+              </div>
+              <nav className="space-y-0.5">
+                {coreNav.map((item) => {
+                  const Icon = item.icon;
+                  const active = mainTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setMainTab(item.id)}
+                      className={`relative flex w-full items-center gap-2.5 px-2.5 py-2 text-[13px] transition cursor-pointer ${
+                        active
+                          ? 'bg-[#141413]/[0.045] font-medium text-[var(--ink-primary)] border-l-[1.5px] border-[var(--ink-primary)]'
+                          : 'font-normal text-[var(--ink-stone)] hover:bg-[#141413]/[0.025] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
             </div>
-          )}
 
-          {mainTab === 'dictionary' && <AuthoritativeDictionaryStudio lang={lang} />}
-          {mainTab === 'flashcards' && <SmartSrsFlashcards lang={lang} />}
-          {mainTab === 'english_engine' && <EnglishLearningSection lang={lang} />}
-          {mainTab === 'duolingo_platform' && (
-            <DuolingoImmersionPlatform
-              lang={lang}
-              onOpenEnglishEngine={() => setMainTab('english_engine')}
-            />
-          )}
+            <div>
+              <div className="px-2.5 pb-2 atelier-mono text-[10px] tracking-[0.16em] uppercase text-[var(--ink-archive)]">
+                {isZh ? '工具与积累' : 'Resources'}
+              </div>
+              <nav className="space-y-0.5">
+                {resourceNav.map((item) => {
+                  const Icon = item.icon;
+                  const active = mainTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setMainTab(item.id)}
+                      className={`relative flex w-full items-center gap-2.5 px-2.5 py-2 text-[13px] transition cursor-pointer ${
+                        active
+                          ? 'bg-[#141413]/[0.045] font-medium text-[var(--ink-primary)] border-l-[1.5px] border-[var(--ink-primary)]'
+                          : 'font-normal text-[var(--ink-stone)] hover:bg-[#141413]/[0.025] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </aside>
+
+          {/* Main Workspace Area */}
+          <main className="min-w-0 flex-1 px-4 py-5 pb-[22vh] sm:px-6 lg:px-8">
+            {mainTab === 'arabic_live' && <RealtimeArabicVoiceTutor lang={lang} memberNumber={memberNumber} />}
+            {mainTab === 'roots_plan' && (
+              <UnifiedLanguageBridgePanel
+                lang={lang}
+                dueCount={srsStats.dueCount}
+                reviewedToday={srsStats.reviewedToday + practicedToday}
+                masteredCount={srsStats.masteredCount + masteredCount}
+                onStartReview={() => setMainTab('flashcards')}
+                onStartSpeaking={() => setMainTab('arabic_live')}
+                onOpenLibrary={onOpenLibrary}
+              />
+            )}
+            {mainTab === 'basics' && <LanguageBasics lang={lang} />}
+            {mainTab === 'exam' && <LanguageExamCenter lang={lang} memberNumber={memberNumber} />}
+
+            {mainTab === 'intel' && intelEnabled && (
+              <div className="space-y-4">
+                {intelView !== 'home' && (
+                  <button
+                    type="button"
+                    onClick={() => setIntelView('home')}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] px-3 text-xs font-medium text-[color:var(--color-one-text)] transition hover:bg-[var(--color-one-surface)] cursor-pointer"
+                  >
+                    ← {isZh ? '返回学习首页' : 'Back to Study Home'}
+                  </button>
+                )}
+                {intelView === 'home' && (
+                  <LanguageIntelHome lang={lang} onNavigate={(v) => setIntelView(v)} />
+                )}
+                {intelView === 'placement' && (
+                  <PlacementTest lang={lang} onDone={() => setIntelView('home')} />
+                )}
+                {intelView === 'path' && <LearningPathView lang={lang} />}
+                {intelView === 'listening' && <ListeningCenter lang={lang} />}
+                {intelView === 'writing' && <WritingTutor lang={lang} />}
+                {intelView === 'grammar' && <GrammarStudio lang={lang} />}
+                {intelView === 'vocabulary' && <VocabularyStudio lang={lang} />}
+                {intelView === 'pronunciation' && <PronunciationLab lang={lang} />}
+                {intelView === 'reading' && <ReadingTrainer lang={lang} />}
+                {intelView === 'review' && (
+                  <TodayReviewQueue lang={lang} onOpenFlashcards={() => setMainTab('flashcards')} />
+                )}
+                {intelView === 'archive' && <LearningArchive lang={lang} />}
+              </div>
+            )}
+
+            {mainTab === 'dictionary' && <AuthoritativeDictionaryStudio lang={lang} />}
+            {mainTab === 'flashcards' && <SmartSrsFlashcards lang={lang} />}
+            {mainTab === 'english_engine' && <EnglishLearningSection lang={lang} />}
+            {mainTab === 'duolingo_platform' && (
+              <DuolingoImmersionPlatform
+                lang={lang}
+                onOpenEnglishEngine={() => setMainTab('english_engine')}
+              />
+            )}
+          </main>
         </div>
       </div>
     </section>

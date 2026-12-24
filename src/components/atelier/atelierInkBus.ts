@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-export type AtelierDockMode = 'ambient' | 'home' | 'ai' | 'translate';
+export type AtelierDockMode = 'ambient' | 'ai' | 'translate';
 
 export interface AtelierDockHandlers {
   /** Start capturing AI voice input (both hold-to-speak and click-to-record) */
@@ -16,10 +16,6 @@ export interface AtelierDockHandlers {
   onTrToggleStream?: () => void;
   onTrToggleMic?: () => void;
   onTrTextSubmit?: (text: string) => void;
-  /** Home quick-action callbacks when the ink fish morphs into Home controls */
-  onHomeQuickAsk?: (text: string) => void;
-  onHomeOpenAi?: () => void;
-  onHomeOpenTranslate?: () => void;
 }
 
 export interface AtelierInkSnapshot {
@@ -39,7 +35,6 @@ export interface AtelierInkSnapshot {
   whisperText: string;
   pillLabelOverride: string;
   sidebarOffsetPx: number;
-  bottomClearancePx: number;
   hasWokenOnce: boolean;
 }
 
@@ -71,7 +66,6 @@ class AtelierInkBus {
     whisperText: '',
     pillLabelOverride: '',
     sidebarOffsetPx: 0,
-    bottomClearancePx: 0,
     hasWokenOnce: false,
   };
 
@@ -179,7 +173,7 @@ class AtelierInkBus {
         return;
       }
       this.sleepControls();
-    }, 4800);
+    }, 4500);
   }
 
   sleepControls() {

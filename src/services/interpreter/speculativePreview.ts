@@ -1,13 +1,12 @@
 /**
  * Bounded cadence for speculative translation previews.
  *
- * Browser SpeechRecognition may emit many interim updates per second. A snappy 60ms
- * leading debounce gets the very first words on screen immediately, while a 280ms
- * minimum interval keeps true simultaneous translate-while-speaking fluid without
- * flooding the socket on every phoneme.
+ * Browser SpeechRecognition may emit many interim updates per second. The preview
+ * translator works on cumulative text, so one trailing sample per second keeps the
+ * UI responsive without opening a model request for every phoneme-level update.
  */
-export const SPECULATIVE_PREVIEW_DEBOUNCE_MS = 60;
-export const SPECULATIVE_PREVIEW_MIN_INTERVAL_MS = 280;
+export const SPECULATIVE_PREVIEW_DEBOUNCE_MS = 120;
+export const SPECULATIVE_PREVIEW_MIN_INTERVAL_MS = 700;
 
 export function resolveSpeculativePreviewDelay(
   lastSentAt: number,

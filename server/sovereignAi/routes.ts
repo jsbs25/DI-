@@ -151,11 +151,7 @@ export function registerSovereignAiRoutes(app: Express, deps: SovereignRoutesDep
 
     initSse(res);
     const abortController = new AbortController();
-    const onDisconnect = () => {
-      if (!res.writableEnded) abortController.abort();
-    };
-    req.on('aborted', onDisconnect);
-    res.on('close', onDisconnect);
+    req.on('close', () => abortController.abort());
 
     try {
       if (collaborativePlan) {
@@ -234,11 +230,7 @@ export function registerSovereignAiRoutes(app: Express, deps: SovereignRoutesDep
 
     initSse(res);
     const abortController = new AbortController();
-    const onDisconnect = () => {
-      if (!res.writableEnded) abortController.abort();
-    };
-    req.on('aborted', onDisconnect);
-    res.on('close', onDisconnect);
+    req.on('close', () => abortController.abort());
 
     const compiledPrompt = [
       `请严格按照已批准的深度研究规划执行全网检索与交叉核验：`,
@@ -293,11 +285,7 @@ export function registerSovereignAiRoutes(app: Express, deps: SovereignRoutesDep
 
     initSse(res);
     const abortController = new AbortController();
-    const onDisconnect = () => {
-      if (!res.writableEnded) abortController.abort();
-    };
-    req.on('aborted', onDisconnect);
-    res.on('close', onDisconnect);
+    req.on('close', () => abortController.abort());
 
     try {
       const session = sovereignDb.getSession(ownerId, existing.sessionId);

@@ -1444,50 +1444,53 @@ export const DuolingoImmersionPlatform: React.FC<{
 
   return (
     <div className="space-y-5">
-      {/* Platform Overview Strip: Atelier Editorial Multi-Language Studio */}
+      {/* Platform Overview Strip: Deployed 100% natively in Learning Center (Zero external redirects) */}
       <div className="i2-card flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <div className="flex flex-wrap items-center gap-2 atelier-mono text-[10.5px] tracking-[0.14em] uppercase text-[var(--ink-archive)]">
-            <span>{isZh ? '多语精研 · 沉浸课程' : 'Multi-Language Studio'}</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+            <span>{isZh ? '多邻国 · 多语言沉浸学习系统' : 'Multi-Language Immersion Studio'}</span>
             <span aria-hidden="true">·</span>
-            <span>{isZh ? '站内实训' : 'In-App Practice'}</span>
+            <span>{isZh ? '站内直连实训' : 'Native In-App Learning'}</span>
           </div>
-          <h2 className="atelier-serif-zh mt-1 text-xl font-medium tracking-tight text-[var(--ink-primary)]">
+          <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
             {isZh
-              ? `${course.zhName} · ${course.nativeName}`
-              : `${course.enName} · ${course.nativeName}`}
+              ? `当前语种：${course.zhName} (${course.nativeName})`
+              : `Active Course: ${course.enName} (${course.nativeName})`}
           </h2>
-          <p className="mt-1 text-xs text-[var(--ink-stone)]">
+          <p className="mt-1 text-xs text-[color:var(--color-one-text-muted)]">
             {isZh
-              ? '7 大语种交互课程路径、慢速原声精听、口语评测与一对一沉浸口语导师。'
-              : 'Interactive multi-language skill paths, native audio, speech checks & live tutor.'}
+              ? '内置 7 大语种交互课程路径、慢速原声精听、口语语音评测与 ONE AI 一对一沉浸口语导师。'
+              : 'Interactive multi-language skill trees, slow/normal native audio, speech checks & ONE AI live tutor.'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-3.5 text-xs text-[var(--ink-stone)] tabular-nums">
-            <span className="inline-flex items-center gap-1.5" title={isZh ? '连续学习' : 'Study days'}>
-              <span>{isZh ? '连续' : 'Days'}</span>
-              <strong className="atelier-mono font-medium text-[var(--ink-primary)]">{progress.streak}</strong>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-4 text-sm font-semibold tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-[var(--i2-warning)]" title={isZh ? '连胜天数' : 'Streak'}>
+              <Flame className="h-4 w-4" />
+              {progress.streak}d
             </span>
-            <span className="text-[var(--hairline-strong)]">·</span>
-            <span className="inline-flex items-center gap-1.5" title={isZh ? '累计积分' : 'Progress'}>
-              <span>{isZh ? '积点' : 'Pts'}</span>
-              <strong className="atelier-mono font-medium text-[var(--accent-vermilion)]">{progress.xp}</strong>
+            <span className="inline-flex items-center gap-1.5 text-[var(--i2-brand)]" title={isZh ? '经验值' : 'XP'}>
+              <Gem className="h-4 w-4" />
+              {progress.xp} XP
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[var(--i2-danger)]" title={isZh ? '生命值' : 'Hearts'}>
+              <Heart className="h-4 w-4 fill-current" />
+              {progress.hearts}
             </span>
           </div>
 
-          <div className="inline-flex items-center border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-0.5">
+          <div className="inline-flex items-center rounded-xl bg-[color:var(--color-one-surface-soft)] p-1 border" style={{ borderColor: 'var(--color-one-border)' }}>
             <button
               type="button"
               onClick={() => setPlatformMode('path')}
-              className={`min-h-[34px] px-3 text-xs font-medium transition whitespace-nowrap cursor-pointer ${
+              className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold transition whitespace-nowrap ${
                 platformMode === 'path'
-                  ? 'bg-[var(--ink-primary)] text-[var(--bg-paper)]'
-                  : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
+                  ? 'bg-[color:var(--color-one-surface)] text-[color:var(--color-one-text)] '
+                  : 'text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
               }`}
             >
-              {isZh ? '课程路径' : 'Skill Path'}
+              {isZh ? '课程闯关' : 'Skill Path'}
             </button>
             <button
               type="button"

@@ -78,7 +78,6 @@ export function stitchSegmentsIntoParagraphs(
       shouldBreak = true;
     } else {
       const speakerChanged =
-        (prev.direction || 'A') !== (seg.direction || 'A') ||
         prev.speakerId !== seg.speakerId ||
         prev.speakerLabel !== seg.speakerLabel ||
         prev.speakerRole !== seg.speakerRole;
@@ -104,7 +103,6 @@ export function stitchSegmentsIntoParagraphs(
       paragraphs.push({
         id: `para_${seg.id}`,
         segmentIds: [seg.id],
-        direction: seg.direction,
         speakerId: seg.speakerId,
         speakerLabel: seg.speakerLabel,
         speakerRole: seg.speakerRole,
@@ -160,7 +158,6 @@ export function stitchSegmentsIntoParagraphs(
 
     const canStitchIntoPrev =
       Boolean(prev) &&
-      (prev.direction || 'A') === (livePartial.direction || 'A') &&
       prev.speakerId === livePartial.speakerId &&
       prev.speakerLabel === livePartial.speakerLabel &&
       prev.translatedText.length < 340 &&
@@ -177,7 +174,6 @@ export function stitchSegmentsIntoParagraphs(
       paragraphs.push({
         id: `para_live_${livePartial.id}`,
         segmentIds: [],
-        direction: livePartial.direction,
         speakerId: livePartial.speakerId,
         speakerLabel: livePartial.speakerLabel,
         speakerRole: livePartial.speakerRole,

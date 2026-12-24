@@ -289,14 +289,6 @@ function inferArtifactTitle(kind: HubArtifactItem['kind'], lang: string, content
     if (titleTag?.[1]) return titleTag[1].trim();
     return isZh ? `矢量图形预览 #${idx}` : `Vector Graphic #${idx}`;
   }
-  if (kind === 'react') {
-    const compMatch = content.match(/(?:export\s+default\s+)?(?:function|const)\s+([A-Z][A-Za-z0-9_]{1,32})/);
-    if (compMatch?.[1]) return `${compMatch[1]} · React`;
-    return isZh ? `React 实时组件 #${idx}` : `Live React Component #${idx}`;
-  }
-  if (kind === 'mermaid') {
-    return isZh ? `Mermaid 实时图表 #${idx}` : `Mermaid Diagram #${idx}`;
-  }
   if (kind === 'code') {
     // Check leading filename comment e.g. // server/foo.ts or # app.py
     const firstLine = content.split('\n')[0]?.trim() || '';
@@ -324,39 +316,18 @@ export function extractSmartArtifacts(text: string, isZh: boolean): HubArtifactI
     const lang = (match[1] || 'text').toLowerCase();
     const content = (match[2] || '').trim();
     if (!content) continue;
-    const isMermaid =
-      lang === 'mermaid' ||
-      /^(flowchart|graph\s+(?:TD|TB|BT|RL|LR)|sequenceDiagram|classDiagram|stateDiagram|erDiagram|gantt|pie|mindmap|timeline)\b/m.test(
-        content,
-      );
-    const isReact =
-      lang === 'jsx' ||
-      lang === 'tsx' ||
-      lang === 'react' ||
-      ((lang === 'js' || lang === 'ts' || lang === 'javascript' || lang === 'typescript') &&
-        /(?:import\s+React|export\s+default\s+function|useState|useEffect)/.test(content) &&
-        /<[A-Za-z][^>]*>/.test(content));
-    const isSvg = !isReact && (lang === 'svg' || (/^\s*<svg[\s>]/i.test(content) && content.includes('</svg>')));
-    const isHtml =
-      !isReact &&
-      !isSvg &&
-      !isMermaid &&
-      (lang === 'html' || lang === 'htm' || /<(!DOCTYPE|html|head|body|style|canvas|script)/i.test(content));
-    const isRunnableScript = lang === 'js' || lang === 'javascript' || lang === 'ts' || lang === 'typescript' || lang === 'css';
-    const isLongCode = content.split('\n').length >= 6 || content.length >= 180;
-    if (!isHtml && !isSvg && !isReact && !isMermaid && !isRunnableScript && !isLongCode) continue;
+    const isHtml = lang === 'html' || /<(!DOCTYPE|html|body|div|script|style)/i.test(content);
+    const isSvg = lang === 'svg' || (/^\s*<svg[\s>]/i.test(content) && content.includes('</svg>'));
+    const isLongCode = content.split('\n').length >= 8 || content.length >= 240;
+    if (!isHtml && !isSvg && !isLongCode) continue;
 
-    const kind: HubArtifactItem['kind'] = isMermaid
-      ? 'mermaid'
-      : isReact
-        ? 'react'
-        : isHtml
-          ? 'html'
-          : isSvg
-            ? 'svg'
-            : lang === 'md' || lang === 'markdown'
-              ? 'markdown'
-              : 'code';
+    const kind: HubArtifactItem['kind'] = isHtml
+      ? 'html'
+      : isSvg
+        ? 'svg'
+        : lang === 'md' || lang === 'markdown'
+          ? 'markdown'
+          : 'code';
 
     artifacts.push({
       id: `art_${idx}_${Date.now().toString(36)}`,

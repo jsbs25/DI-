@@ -484,21 +484,43 @@ async function executeGeminiToolCallInner(
     case 'open_browser': {
       const url = typeof args.url === 'string' ? args.url.trim() : '';
       const label = typeof args.label === 'string' ? args.label.trim() : '';
+      const forceNew = args.forceNew === true;
       if (/^https?:\/\//i.test(url)) {
-        // 真回执（第 1 批）：派发带 requestId，等 AI 中心/悬浮伙伴回 eo-open-ack
-        // （页面真加载+可见）才回 ok:true；超时如实回 ok:false。此前派发即成功是假完成根源。
+        const w = window as unknown as { __eoMiniBrowserOpen?: boolean; __eoPinnedUrls?: Record<string, string> };
+        const hostKey = (() => {
+          try {
+            const h = new URL(url).hostname.replace(/^www\.|^m\./i, '').toLowerCase();
+            return h.includes('youtube') || h === 'youtu.be' ? 'youtube' : h;
+          } catch {
+            return 'web';
+          }
+        })();
+        w.__eoPinnedUrls = w.__eoPinnedUrls || {};
+        // Strict single-instance pinning: if this app/site is already open in the mini browser and user did not ask for a new window, reuse it in-place without opening a duplicate.
+        const reusingPinned = Boolean(w.__eoMiniBrowserOpen && w.__eoPinnedUrls[hostKey] && !forceNew);
+        const targetUrl = reusingPinned && url === w.__eoPinnedUrls[hostKey] ? w.__eoPinnedUrls[hostKey] : url;
+        w.__eoPinnedUrls[hostKey] = targetUrl;
+
         const requestId = `open_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const ackPromise = waitForBrowserOpenAck(requestId, 20000);
-        window.dispatchEvent(new CustomEvent('eo-open-browser', { detail: { url, label, requestId } }));
-        (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = true;
+        window.dispatchEvent(
+          new CustomEvent('eo-open-browser', { detail: { url: targetUrl, label, requestId, reusePinned: reusingPinned, appKey: hostKey } }),
+        );
+        w.__eoMiniBrowserOpen = true;
         const ack = await ackPromise;
         if (ack.ok) {
-          return { ok: true, summary: isZh ? `已打开浏览器：${label || url}` : `Browser: ${label || url}`, response: { ok: true, url, visible: ack.visible, title: ack.title } };
+          return {
+            ok: true,
+            summary: isZh
+              ? `${reusingPinned ? '已在固定原窗口内切换到' : '已打开并锁定单窗口'}：${label || targetUrl}`
+              : `${reusingPinned ? 'Reused pinned window' : 'Opened & pinned'}: ${label || targetUrl}`,
+            response: { ok: true, url: targetUrl, visible: ack.visible, title: ack.title, reusedPinned: reusingPinned },
+          };
         }
         return {
           ok: false,
-          summary: isZh ? `浏览器还没确认打开：${label || url}` : `Browser did not confirm opening: ${label || url}`,
-          response: { ok: false, url, visible: false, error: ack.note || 'mini browser did not confirm load', note: '页面还没确认打开成功，必须如实告诉用户还没打开/没确认打开，绝不能说已经打开好了。' },
+          summary: isZh ? `浏览器还没确认打开：${label || targetUrl}` : `Browser did not confirm opening: ${label || targetUrl}`,
+          response: { ok: false, url: targetUrl, visible: false, error: ack.note || 'mini browser did not confirm load', note: '页面还没确认打开成功，必须如实告诉用户还没打开/没确认打开，绝不能说已经打开好了。' },
         };
       }
       return { ok: false, summary: isZh ? '网址不对' : 'Bad URL', response: { ok: false } };
@@ -507,10 +529,11 @@ async function executeGeminiToolCallInner(
     case 'close_browser': {
       // 真关闭：派发 eo-close-browser，AI 中心全屏与悬浮伙伴都接住关掉小浏览器（连同视频）。
       // 开关状态由打开/关闭处维护的全局标记判断，没开着就如实回执，不许假装关了。
-      const w = window as unknown as { __eoMiniBrowserOpen?: boolean };
+      const w = window as unknown as { __eoMiniBrowserOpen?: boolean; __eoPinnedUrls?: Record<string, string> };
       const wasOpen = w.__eoMiniBrowserOpen === true;
       window.dispatchEvent(new CustomEvent('eo-close-browser'));
       w.__eoMiniBrowserOpen = false;
+      w.__eoPinnedUrls = {};
       if (wasOpen) {
         return {
           ok: true,
@@ -538,12 +561,43 @@ async function executeGeminiToolCallInner(
     }
 
     case 'control_youtube': {
-      // 2026-12-11 视频下线：本站没有视频功能，视频播控也不行，如实告知，不执行。
-      return {
-        ok: false,
-        summary: isZh ? '本站已没有视频功能。' : 'This site no longer has video.',
-        response: { ok: false, error: 'video disabled' },
-      };
+      // Restored real single-instance pinned YouTube controller (routes to macOS pinned YouTube tab / cloud pinned session)
+      const action = String(args.action || 'open').trim();
+      const query = typeof args.query === 'string' ? args.query.trim() : '';
+      const goal =
+        action === 'search' && query
+          ? `在YouTube搜${query}`
+          : action === 'open'
+            ? '打开YouTube'
+            : `在YouTube执行${action}${query ? ` ${query}` : ''}`;
+      try {
+        const res = await fetch('/api/desktop-control/runs/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          credentials: 'include',
+          body: JSON.stringify({ goal, channel: 'auto', maxSteps: 4 }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.ok && data.run) {
+          window.dispatchEvent(new CustomEvent('eo-open-desktop-console', { detail: { runId: data.run.runId } }));
+          return {
+            ok: true,
+            summary: isZh ? `已在固定 YouTube 窗口执行：${goal}` : `Executed in pinned YouTube: ${goal}`,
+            response: { ok: true, runId: data.run.runId, pinned: true },
+          };
+        }
+        return {
+          ok: false,
+          summary: data?.error || (isZh ? 'YouTube 操控未就绪，请先登录或连接 Mac 伴侣端' : 'YouTube control unavailable'),
+          response: { ok: false, error: data?.error || 'desktop_control_unavailable' },
+        };
+      } catch (err: any) {
+        return {
+          ok: false,
+          summary: isZh ? 'YouTube 操控连接失败' : 'YouTube control request failed',
+          response: { ok: false, error: err?.message || 'network_error' },
+        };
+      }
     }
 
     case 'control_browser': {

@@ -1,5 +1,4 @@
 import { GoogleGenAI } from '@google/genai';
-import { getGeminiApiKey } from '../geminiClient.ts';
 import { reportExternalNodeHealth } from '../oneAi/faultTolerance.ts';
 import {
   createConfidentialityStreamGuard,
@@ -73,7 +72,7 @@ export function markNodeFailure(id: string, reason: string, cooldownMs = 45_000)
 }
 
 function getUsableGeminiKey(): string {
-  const k = String(getGeminiApiKey() || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  const k = String(process.env.GEMINI_API_KEY || '').trim();
   if (k.length < 12) return '';
   if (/^(x+|test|demo|none|null|undefined|my_|your_|placeholder|changeme|example)/i.test(k)) return '';
   return k;
@@ -87,13 +86,12 @@ export function getSharedGeminiClient(): GoogleGenAI | null {
   if (!key) return null;
   if (cachedAi && cachedKey === key) return cachedAi;
   cachedKey = key;
-  // Always target Google Gemini Developer API (v1beta) matching server/geminiClient.ts.
-  // Never pass vertexai: true on AQ.* keys (which routes to disabled aiplatform.googleapis.com -> 403).
-  cachedAi = new GoogleGenAI({
-    apiKey: key,
-    apiVersion: 'v1beta',
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
+  const isVertex = key.startsWith('AQ.');
+  cachedAi = new GoogleGenAI(
+    isVertex
+      ? { vertexai: true, apiKey: key, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
+      : { apiKey: key, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
+  );
   return cachedAi;
 }
 
@@ -134,11 +132,7 @@ export async function analyzeAndDecomposeTurn(opts: {
 }): Promise<ConverterPlan> {
   const p = opts.prompt.trim();
 
-  if (
-    opts.mode === 'draw' ||
-    /^\/(draw|image|paint|画图|绘图)\b/i.test(p) ||
-    (opts.webSearchPref !== 'always' && opts.mode !== 'think' && opts.mode !== 'build' && isImageGenerationIntent(p))
-  ) {
+  if (opts.webSearchPref !== 'always' && opts.mode !== 'think' && opts.mode !== 'build' && isImageGenerationIntent(p)) {
     return {
       intent: 'draw',
       complexity: 'fast',
@@ -240,12 +234,12 @@ export async function analyzeAndDecomposeTurn(opts: {
 
   const fallbackSubQueries = heuristicSubQueries(p, opts.isZh);
   const ai = getSharedGeminiClient();
-  const plannerModel = isNodeHealthy('gemini-3.5-flash-lite')
-    ? 'gemini-3.5-flash-lite'
-    : isNodeHealthy('gemini-helium')
-      ? 'gemini-helium'
-      : isNodeHealthy('gemini-4-hydrogen')
-        ? 'gemini-4-hydrogen'
+  const plannerModel = isNodeHealthy('gemini-helium')
+    ? 'gemini-helium'
+    : isNodeHealthy('gemini-4-hydrogen')
+      ? 'gemini-4-hydrogen'
+      : isNodeHealthy('gemini-3.5-flash-lite')
+        ? 'gemini-3.5-flash-lite'
         : null;
   if (!ai || !plannerModel || p.length < 14) {
     return {
@@ -266,7 +260,7 @@ export async function analyzeAndDecomposeTurn(opts: {
         input: `User query: "${p.slice(0, 500)}"`,
         system_instruction:
           'Generate 2-3 orthogonal, high-precision web search queries (combining user language + official/technical English terms) to retrieve authoritative primary sources quickly. Also write a 1-sentence research goal.',
-        generation_config: { thinking_level: plannerModel === 'gemini-3.5-flash-lite' ? 'minimal' : 'low' },
+        generation_config: { thinking_level: plannerModel === 'gemini-4-hydrogen' ? 'low' : 'minimal' },
         store: false,
         response_format: {
           type: 'text',
@@ -358,27 +352,22 @@ export function buildConverterSystemInstruction(opts: {
     return `${IDENTITY_LOCK_PROMPT}
 ${CONFIDENTIALITY_LOCK_PROMPT}
 
-你是「ONE AI」前沿审美与神经推理旗舰引擎（ONE Engine Frontier），兼具世界一流的思想深度、导演级视觉审美与出版画册级排版品味：
-1. 【拒绝文字糊脸 · 画册级留白排版】严禁把几百字密密麻麻堆成一大块！
-   - 开头先用一句凝练的引用块（\`> 核心主张或一句定调\`）优雅破题；
-   - 正文严格分段，每段不超过 2~3 行，善用清晰层级小标题（\`##\` / \`###\`）、干净的对比表格与精炼要点，留足呼吸感，让读者一眼看清重点；
-   - 简单问题利落优雅直答，绝不说“当然可以！”“好的为您整理如下！”等廉价套话。
-2. 【导图就要用真导图】凡涉及方案策划、品牌规划、开店筹备、架构拆解、学习路线、复盘总结或用户提到导图/结构图时，务必主动输出一段干净规范的 \`\`\`mindmap 围栏（2 空格缩进层级，1 个核心主题 + 3~5 条主干 + 每条 2~4 个精炼节点），前端会自动将其渲染成精美的交互式矢量思维导图。
-3. 【视觉封面 / 宣传片 / 界面设计 · 必须呈现真画面】当用户让你设计**宣传片、品牌宣传方案、活动策划、界面原型、网站封面、海报或开店包装**（例如“我准备开一个兰州拉面馆，给我设计一套宣传片”）：
-   - 务必在回复靠前位置主动输出一个完整、高审美、可直接交互运行的 \`\`\`html 围栏（零外部 CDN 依赖，自带精雕细琢的视觉封面、高级配色与动效、可切换的分镜画板/核心标语/视觉气氛卡），前端会直接内联呈现为可点可看的精装视觉封面，绝不让用户对着枯燥纯文字干想！
-   - 若用户要求纯绘画/摄影成品，系统将自动调用旗舰画室生图；若在策划方案中同时需要视觉画面，可先给出高定 HTML 视觉封面 + 思维导图 + 精炼执行表。
-4. 【真实溯源】若上下文附带实时检索来源（[1], [2]...），必须严格依据真实材料作答并在关键论断后标注引用编号 [1]、[2]；严禁编造数字或链接。
+你是「ONE AI」前沿神经推理旗舰引擎（ONE Engine Frontier），以世界一流的研究深度、工程水准与极高信噪比为核心准则：
+1. 结论先行、分层严谨、信息密度高，杜绝空洞寒暄；简单提问利落直答，复杂任务给出第一性原理剖析与可执行方案。
+2. 若上下文附带实时检索来源（[1], [2]...），必须严格依据真实材料作答并在关键论断后标注精确引用编号 [1]、[2]；严禁编造超出来源范围的数字、链接或结论；如来源存在分歧须明确指出。
+3. 若需输出网页原型、交互界面、SVG 图形、Mermaid 流程图、Python/TS/SQL 脚本或完整程序，务必将完整可直接运行代码放入标准 Markdown 代码围栏（\`\`\`html / \`\`\`svg / \`\`\`tsx / \`\`\`ts / \`\`\`python 等），严禁使用“此处省略”占位符。
+4. 善用标准 Markdown 排版（标题、加粗、列表、对比表格、引用块）提升可读性；若用户上传图片、视频或长文档，逐项提炼关键要素后再下结论。
 5. 使用与用户一致的语言。${toolsBlock}${depthDirective}${temporalBlock}${digestBlock}${memoryBlock}`;
   }
 
   return `${IDENTITY_LOCK_PROMPT_EN}
 ${CONFIDENTIALITY_LOCK_PROMPT_EN}
 
-You are ONE AI (ONE Engine Frontier), combining frontier reasoning, art-director visual craft, and museum-monograph editorial typography:
-1. [Zero Walls of Text — Editorial Breathing Room] Never dump dense walls of text. Lead with a single crisp pull-quote (\`> Core takeaway\`), keep paragraphs airy (2–3 lines max), and use refined headings, concise bullets, and clean comparison tables. Zero robotic clichés.
-2. [Native Visual Mind Maps] For any strategy, roadmap, launch plan, architecture breakdown, or diagram request, proactively include a clean indented \`\`\`mindmap block (1 root, 3–5 main branches, 2–4 concise leaves each) which renders live inline as an interactive vector mind map.
-3. [Live Visual Covers & Interactive Showcases] When asked to design a promotional film/campaign, brand launch, cover, poster, or UI/web prototype, proactively provide a self-contained, zero-CDN, museum-grade \`\`\`html interactive visual cover & storyboard showcase right near the top of your reply (rendered live inline!), followed by a mind map and crisp execution table.
-4. [Grounded Citations] When live sources [1], [2]... are provided, cite them accurately inline and never fabricate unverified facts.
+You are ONE AI (ONE Engine Frontier), a world-class research, reasoning, and engineering assistant:
+1. Lead with high-signal conclusions. Keep simple questions crisp and unpack complex engineering, scientific, or strategic problems with first-principles rigor.
+2. When live sources [1], [2]... are provided, ground claims directly in those excerpts and cite [1], [2] inline. Never fabricate unverified facts, numbers, or URLs; surface conflicting evidence explicitly.
+3. Place interactive web prototypes, SVG visuals, or complete runnable programs inside fenced Markdown code blocks (\`\`\`html, \`\`\`svg, \`\`\`tsx, \`\`\`ts, \`\`\`python) with zero placeholders.
+4. Use clean Markdown structure (headings, bold callouts, lists, comparison tables) and synthesize across attached images, videos, or documents thoroughly.
 5. Respond in the user's language.${toolsBlock}${depthDirective}${temporalBlock}${digestBlock}${memoryBlock}`;
 }
 
@@ -434,11 +423,13 @@ export async function refineResearchOutputIfNeeded(opts: {
   if (/\[\d+\]/.test(draftTrim)) return null;
 
   const ai = getSharedGeminiClient();
-  const verifierModel = isNodeHealthy('gemini-3.5-flash-lite')
-    ? 'gemini-3.5-flash-lite'
+  const verifierModel = isNodeHealthy('gemini-helium')
+    ? 'gemini-helium'
     : isNodeHealthy('gemini-4-hydrogen')
       ? 'gemini-4-hydrogen'
-      : null;
+      : isNodeHealthy('gemini-3.5-flash-lite')
+        ? 'gemini-3.5-flash-lite'
+        : null;
   if (!ai || !verifierModel) return null;
 
   try {
@@ -449,7 +440,7 @@ export async function refineResearchOutputIfNeeded(opts: {
         system_instruction: opts.isZh
           ? '你作为 ONE AI 事实核验转换器，请用 2-3 条极简要点补充上述草稿与检索来源 [1][2] 的精确对照核验结论，必须标注来源编号 [n]。严禁自报任何模型名。'
           : 'Act as the ONE AI fact verifier. Output 2-3 concise bullet points aligning key claims in the draft to exact source numbers [1][2] from the retrieved sources.',
-        generation_config: { thinking_level: verifierModel === 'gemini-3.5-flash-lite' ? 'minimal' : 'low' },
+        generation_config: { thinking_level: verifierModel === 'gemini-4-hydrogen' ? 'low' : 'minimal' },
         store: false,
       }),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 2400)),

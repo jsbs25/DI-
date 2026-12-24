@@ -160,8 +160,8 @@ async function main() {
     // Upload files with bounded concurrency
     // Keep the SSH/SFTP request budget bounded while allowing enough independent file transfers
     // to avoid serializing tens of thousands of small production dependency files.
-    const concurrency = 8;
-    const fastPutOptions = { concurrency: 4, chunkSize: 64 * 1024 };
+    const concurrency = 24;
+    const fastPutOptions = { concurrency: 16, chunkSize: 64 * 1024 };
     let uploaded = 0;
     let cursor = 0;
 

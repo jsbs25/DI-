@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
-  ArrowUpRight,
   BookOpen,
   CalendarCheck2,
   Check,
@@ -18,14 +17,10 @@ import {
   Loader2,
   MapPin,
   MessageCircle,
-  Monitor,
   RefreshCw,
-  Search,
-  Square,
   Sun,
   Volume2,
   Wind,
-  X,
 } from 'lucide-react';
 import type {
   Conversation,
@@ -38,8 +33,6 @@ import type {
 } from '../../types/index.ts';
 import type { UnifiedSearchResultItem } from '../../core/unifiedCore.ts';
 import { apiUrl } from '../../apiBase.ts';
-import { atelierInkBus } from '../atelier/atelierInkBus.ts';
-import { isComputerControlCommand, runAutonomousDesktopTask } from '../../services/jarvis/localDesktopBridge.ts';
 
 const HOME_PROVERBS: { ar: string; zh: string; en: string }[] = [
   { ar: 'الْحِكْمَةُ تَنْبُعُ مِنْ تَأَمُّلِ الْكَلِمَاتِ', zh: '智慧源于对文字的深思。', en: 'Wisdom flows from the contemplation of words.' },
@@ -148,6 +141,7 @@ function pickWeatherIcon(conditionZh: string, conditionEn: string): React.Compon
 
 type IndexApp = {
   id: string;
+  num: string;
   label: string;
   subtitle: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -175,25 +169,6 @@ export const OneHome: React.FC<Props> = ({
   const [commandFocused, setCommandFocused] = useState(false);
   const [searchResults, setSearchResults] = useState<UnifiedSearchResultItem[]>([]);
   const [searching, setSearching] = useState(false);
-  const [computerRun, setComputerRun] = useState<{
-    running: boolean;
-    ok?: boolean;
-    goal: string;
-    status: string;
-  } | null>(null);
-  const computerAbortRef = useRef<AbortController | null>(null);
-  const [isMobileWidth, setIsMobileWidth] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
-  );
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(max-width: 639px)');
-    const sync = () => setIsMobileWidth(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
 
   const audioSpeechRef = useRef<SpeechSynthesisUtterance | null>(null);
   const commandBoxRef = useRef<HTMLDivElement | null>(null);
@@ -377,106 +352,6 @@ export const OneHome: React.FC<Props> = ({
         onSelectTab('aihub');
         return;
       }
-
-      // Site-wide natural-language intent dispatch: speak or type what you want, hidden tools execute directly
-      if (trimmed.length <= 32) {
-        if (/^(帮我|我要|打开|进入|去)?(实时翻译|同声传译|双语翻译|中阿互译|阿中互译|中英互译|英中互译)/.test(trimmed)) {
-          setCommandInput('');
-          setCommandFocused(false);
-          onSelectTab('interpreter');
-          if (/中阿/.test(trimmed)) {
-            window.setTimeout(() => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: { sourceLang: 'zh', targetLang: 'ar' } })), 180);
-          } else if (/阿中/.test(trimmed)) {
-            window.setTimeout(() => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: { sourceLang: 'ar', targetLang: 'zh' } })), 180);
-          } else if (/中英/.test(trimmed)) {
-            window.setTimeout(() => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: { sourceLang: 'zh', targetLang: 'en' } })), 180);
-          } else if (/英中/.test(trimmed)) {
-            window.setTimeout(() => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: { sourceLang: 'en', targetLang: 'zh' } })), 180);
-          }
-          return;
-        }
-        if (/^(帮我|我要|打开|进入|去)?(复习单词|记忆卡片|背单词|权威词典|查词典|模拟考试|词根变位|语言基础|学英语|多语课程|语言中心|学阿语)/.test(trimmed)) {
-          setCommandInput('');
-          setCommandFocused(false);
-          onSelectTab('arabic-learning');
-          const tab =
-            /复习|记忆卡|背单词/.test(trimmed)
-              ? 'flashcards'
-              : /词典/.test(trimmed)
-                ? 'dictionary'
-                : /考试/.test(trimmed)
-                  ? 'exam'
-                  : /词根/.test(trimmed)
-                    ? 'roots_plan'
-                    : /基础/.test(trimmed)
-                      ? 'basics'
-                      : /英语/.test(trimmed)
-                        ? 'english_engine'
-                        : /多语|课程/.test(trimmed)
-                          ? 'duolingo_platform'
-                          : 'arabic_live';
-          window.setTimeout(() => window.dispatchEvent(new CustomEvent('one:language-intent', { detail: { tab } })), 200);
-          return;
-        }
-        if (/^(帮我|我要|打开|进入|去)?(图书馆|数字图书馆|书架|看书)$/.test(trimmed)) {
-          setCommandInput('');
-          setCommandFocused(false);
-          onSelectTab('library');
-          return;
-        }
-        if (/^(帮我|我要|打开|进入|去)?(控机台|控制台|连接我的mac|连接mac)$/i.test(trimmed)) {
-          setCommandInput('');
-          setCommandFocused(false);
-          onSelectTab('console');
-          return;
-        }
-        if (/^(帮我|我要|打开|看看|查看)?(日程|个人日程|待办|任务)$/.test(trimmed)) {
-          setCommandInput('');
-          setCommandFocused(false);
-          window.dispatchEvent(new Event('one:open-personal-os'));
-          return;
-        }
-        if (currentUser && /^(帮我|我要|打开|进入|去)?(通讯|通讯中心|聊天|消息)$/.test(trimmed)) {
-          setCommandInput('');
-          setCommandFocused(false);
-          onSelectTab('chat');
-          return;
-        }
-      }
-
-      // Operator-Class One-Sentence Direct Computer Control right from the Homepage Bar!
-      if (isComputerControlCommand(trimmed)) {
-        computerAbortRef.current?.abort();
-        const ac = new AbortController();
-        computerAbortRef.current = ac;
-        setCommandInput('');
-        setCommandFocused(false);
-        setComputerRun({
-          running: true,
-          goal: trimmed,
-          status: isEn ? 'Connecting to Mac engine…' : '正在本机极速执行…',
-        });
-        void runAutonomousDesktopTask(
-          trimmed,
-          (progressText) => {
-            setComputerRun((prev) => (prev ? { ...prev, status: progressText } : prev));
-          },
-          undefined,
-          ac.signal,
-        ).then((res) => {
-          setComputerRun({
-            running: false,
-            ok: res.ok,
-            goal: trimmed,
-            status: res.summary,
-          });
-          if (res.importedBookId && onOpenBook) {
-            onOpenBook(res.importedBookId);
-          }
-        });
-        return;
-      }
-
       try {
         window.sessionStorage.setItem('one_ai_pending_prompt', trimmed);
       } catch {}
@@ -485,17 +360,8 @@ export const OneHome: React.FC<Props> = ({
       setCommandFocused(false);
       onSelectTab('aihub');
     },
-    [currentUser, isEn, onOpenBook, onSelectTab],
+    [onSelectTab],
   );
-
-  // Wire Home swimming Sumi-e ink fish morphed dock callbacks
-  useEffect(() => {
-    return atelierInkBus.registerCallbacks({
-      onHomeQuickAsk: (text) => dispatchPromptToAi(text),
-      onHomeOpenAi: () => onSelectTab('aihub'),
-      onHomeOpenTranslate: () => onSelectTab('interpreter'),
-    });
-  }, [dispatchPromptToAi, onSelectTab]);
 
   const handleCommandSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -526,20 +392,23 @@ export const OneHome: React.FC<Props> = ({
     const items: IndexApp[] = [
       {
         id: 'aihub',
+        num: '01',
         label: isAr ? 'الذكاء' : isEn ? 'AI Center' : 'AI 中心',
-        subtitle: isEn ? 'Reasoning, code & drawing' : '对话、代码与绘图',
+        subtitle: isEn ? 'Chat, voice & tools' : '智能问答与语音对话',
         icon: Cpu,
         onClick: () => onSelectTab('aihub'),
       },
       {
         id: 'interpreter',
+        num: '02',
         label: isAr ? 'الترجمة الفورية' : isEn ? 'Live Translate' : '实时翻译',
-        subtitle: isEn ? 'Real-time bilingual speech' : '双语同声传译',
+        subtitle: isEn ? 'Real-time bilingual subtitles' : '实时双语同声传译',
         icon: Languages,
         onClick: () => onSelectTab('interpreter'),
       },
       {
         id: 'language',
+        num: '03',
         label: isAr ? 'مركز اللغات' : isEn ? 'Language Center' : '语言中心',
         subtitle: isEn ? 'Arabic study & review' : '阿语学习与词库复习',
         icon: GraduationCap,
@@ -548,25 +417,20 @@ export const OneHome: React.FC<Props> = ({
       },
       {
         id: 'library',
+        num: '04',
         label: isAr ? 'المكتبة' : isEn ? 'Library' : '数字图书馆',
         subtitle: isEn ? 'Bookshelf & reader' : '书架与阅读器',
         icon: BookOpen,
         onClick: () => onSelectTab('library'),
-      },
-      {
-        id: 'console',
-        label: isAr ? 'لوحة التحكم' : isEn ? 'Mac Console' : '控机台',
-        subtitle: isEn ? 'Connect Mac · 1-line control' : '连接我的 Mac · 一句话控机',
-        icon: Monitor,
-        onClick: () => onSelectTab('console'),
       },
     ];
 
     if (currentUser) {
       items.push({
         id: 'chat',
+        num: '05',
         label: isAr ? 'التواصل' : isEn ? 'Messages' : '通讯中心',
-        subtitle: isEn ? 'Messages & calls' : '消息与音视频通话',
+        subtitle: isEn ? 'Messages & calls' : '即时消息与音视频通话',
         icon: MessageCircle,
         badge: unreadCommCount > 0 ? unreadCommCount : undefined,
         onClick: () => onSelectTab('chat'),
@@ -575,6 +439,7 @@ export const OneHome: React.FC<Props> = ({
 
     items.push({
       id: 'schedule',
+      num: currentUser ? '06' : '05',
       label: isAr ? 'الجدول' : isEn ? 'Schedule' : '个人日程',
       subtitle: isEn ? 'Tasks & calendar' : '待办与日程',
       icon: CalendarCheck2,
@@ -584,8 +449,9 @@ export const OneHome: React.FC<Props> = ({
     if (canUseBrowser) {
       items.push({
         id: 'browser',
+        num: currentUser ? '07' : '06',
         label: isAr ? 'المتصفح' : isEn ? 'Browser' : '浏览器',
-        subtitle: isEn ? 'Focused web reading' : '纯净站内浏览',
+        subtitle: isEn ? 'Focused web reading' : '独立净览 · 站内小窗',
         icon: Globe2,
         onClick: () => onSelectTab('one-web'),
       });
@@ -594,70 +460,49 @@ export const OneHome: React.FC<Props> = ({
     return items;
   }, [canUseBrowser, currentUser, dueVocabCount, isAr, isEn, onSelectTab, unreadCommCount]);
 
-  const gridColsClass =
-    indexApps.length === 7
-      ? 'grid grid-cols-2 sm:grid-cols-12 gap-px bg-[var(--hairline)] border border-[var(--hairline)] rounded-[12px] overflow-hidden'
-      : 'grid grid-cols-2 sm:grid-cols-6 gap-px bg-[var(--hairline)] border border-[var(--hairline)] rounded-[12px] overflow-hidden';
-
-  const getCellSpanClass = (idx: number, total: number): string => {
-    const mobileSpan = total % 2 === 1 && idx === 0 ? 'col-span-2' : 'col-span-1';
-    if (total === 5) return `${mobileSpan} ${idx < 2 ? 'sm:col-span-3' : 'sm:col-span-2'}`;
-    if (total === 6) return `${mobileSpan} sm:col-span-2`;
-    if (total === 7) return `${mobileSpan} ${idx < 3 ? 'sm:col-span-4' : 'sm:col-span-3'}`;
-    return `${mobileSpan} sm:col-span-2`;
-  };
-
-  const promptPlaceholder = isAr
-    ? isMobileWidth
-      ? 'اسأل ONE أو ابحث…'
-      : 'اسأل ONE أو ابحث في الكتب والمفردات…'
-    : isEn
-      ? isMobileWidth
-        ? 'Ask ONE or search…'
-        : 'Ask ONE, or search books, vocabulary & tasks…'
-      : isMobileWidth
-        ? '向 ONE 提问或搜索…'
-        : '向 ONE 提问，或检索书库、词卡与日程…';
-
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="relative flex min-h-[100dvh] w-full flex-col justify-between bg-transparent text-[var(--ink-primary)] pt-[calc(var(--one-topbar-h,54px)+var(--one-safe-top,0px))] pb-[104px] sm:pb-[110px] [@media(max-height:790px)]:pb-[92px]"
+      className="relative flex min-h-[100dvh] w-full flex-col justify-between bg-transparent text-[var(--ink-primary)] pt-[calc(var(--one-topbar-h,54px)+var(--one-safe-top,0px))] pb-[20vh] sm:pb-[22vh]"
     >
-      {/* Main Centered Editorial Workspace */}
-      <div className="mx-auto flex w-full max-w-[740px] flex-1 flex-col items-center justify-center px-4 sm:px-8 pt-4 sm:pt-6 pb-3 [@media(max-height:790px)]:pt-2 [@media(max-height:790px)]:pb-2">
-        {/* 1. Optical Clock, Date & Live Weather Masthead */}
+      {/* Main Centered Atelier Frontispiece */}
+      <div className="mx-auto flex w-full max-w-[760px] flex-1 flex-col items-center justify-center px-5 sm:px-8 pt-8 sm:pt-12 pb-6">
+        {/* 1. Archival Masthead Clock & Weather */}
         <section
           aria-label={isEn ? 'Current Time and Weather' : '当前时间与天气'}
           className="flex flex-col items-center text-center select-none"
         >
-          <div className="flex items-baseline justify-center gap-1.5 sm:gap-2">
+          <div className="atelier-mono text-[10px] tracking-[0.24em] uppercase text-[var(--ink-archive)] mb-3">
+            ONE · ATELIER DESK
+          </div>
+
+          <div className="flex items-baseline justify-center gap-2">
             <time
               dateTime={now.toISOString()}
-              className="atelier-serif atelier-clock-numerals text-[clamp(3.35rem,11vw,5.05rem)] [@media(max-height:790px)]:text-[clamp(2.9rem,8.5vw,4.15rem)] font-normal leading-[0.98] tracking-[0.02em] text-[var(--ink-primary)]"
+              className="atelier-serif text-[clamp(4.2rem,13vw,6.4rem)] font-normal leading-[0.95] tracking-[0.02em] text-[var(--ink-primary)] tabular-nums"
             >
               {clock.hhmm}
             </time>
-            <span className="atelier-mono text-[clamp(0.95rem,2vw,1.2rem)] font-normal text-[var(--ink-archive)] tabular-nums">
+            <span className="atelier-mono text-[clamp(1rem,2.4vw,1.35rem)] font-light text-[var(--ink-archive)] tabular-nums">
               :{clock.seconds}
             </span>
           </div>
 
-          <p className="mt-2 [@media(max-height:790px)]:mt-1.5 atelier-serif-zh text-[14px] sm:text-[15px] tracking-[0.05em] text-[var(--ink-stone)]">
+          <p className="mt-3 atelier-serif-zh text-[15px] tracking-[0.06em] text-[var(--ink-stone)]">
             {clock.dateLine}
           </p>
 
-          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[12px] text-[var(--ink-stone)]">
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[12px] text-[var(--ink-stone)]">
             <span className="inline-flex items-center gap-1.5 text-[var(--ink-primary)]">
               <WeatherIcon className="h-3.5 w-3.5 stroke-[1.5] shrink-0 text-[var(--ink-stone)]" />
-              <span className="atelier-mono tabular-nums tracking-[0.02em]">{Math.round(geo.temperatureC)}°C</span>
+              <span className="atelier-mono tabular-nums">{Math.round(geo.temperatureC)}°C</span>
               <span>{isEn ? geo.conditionEn : geo.conditionZh}</span>
             </span>
 
             <span aria-hidden="true" className="text-[var(--hairline-strong)]">·</span>
 
-            <span className="tabular-nums text-[12px] text-[var(--ink-stone)]/85">
-              {isEn ? `Humidity ${Math.round(geo.humidityPct)}%` : `湿度 ${Math.round(geo.humidityPct)}%`}
+            <span className="atelier-mono tabular-nums text-[11px] text-[var(--ink-archive)]">
+              {isEn ? `RH ${Math.round(geo.humidityPct)}%` : `湿度 ${Math.round(geo.humidityPct)}%`}
             </span>
 
             <span aria-hidden="true" className="text-[var(--hairline-strong)]">·</span>
@@ -667,7 +512,7 @@ export const OneHome: React.FC<Props> = ({
               onClick={handleRequestGps}
               disabled={geo.gpsPending}
               title={isEn ? 'Update weather using current GPS location' : '点击校准当前城市与实时天气'}
-              className="inline-flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[12px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer disabled:opacity-55"
+              className="inline-flex items-center gap-1 py-0.5 text-[12px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer disabled:opacity-55"
             >
               {geo.gpsPending ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -679,92 +524,59 @@ export const OneHome: React.FC<Props> = ({
           </div>
         </section>
 
-        {/* 2. Tactile Cotton-Paper Prompt & Unified Search Bar */}
+        {/* 2. Borderless 0.75px Underlined Editorial Prompt & Search Bar */}
         <section
           aria-label={isEn ? 'Ask ONE AI or Search' : 'AI 对话与全站搜索'}
           ref={commandBoxRef}
-          className="relative mt-6 sm:mt-7 [@media(max-height:790px)]:mt-4 w-full max-w-[600px]"
+          className="relative mt-9 sm:mt-11 w-full max-w-[580px]"
         >
           <form
             onSubmit={handleCommandSubmit}
-            className="flex items-center gap-2 sm:gap-2.5 rounded-[10px] border border-[var(--hairline-strong)] bg-[#FAF9F5]/95 pl-3.5 pr-1.5 py-1.5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] focus-within:border-[var(--ink-primary)] focus-within:bg-[#FCFBF8] transition-all"
+            className="flex items-center gap-3 border-b-[0.75px] border-[var(--ink-primary)]/55 focus-within:border-[var(--ink-primary)] pb-2.5 transition-colors"
           >
-            <Search className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--ink-archive)]" aria-hidden="true" />
             <input
               ref={commandInputRef}
               type="text"
               value={commandInput}
               onFocus={() => setCommandFocused(true)}
               onChange={(e) => setCommandInput(e.target.value)}
-              placeholder={promptPlaceholder}
-              className="min-w-0 flex-1 bg-transparent py-1.5 text-[14.5px] sm:text-[15px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
+              placeholder={
+                isAr
+                  ? 'اسأل ONE AI أو ابحث في الكتب والمفردات…'
+                  : isEn
+                    ? 'Ask ONE AI, or search books, vocabulary & tasks…'
+                    : '写下问题交给 ONE AI，或检索书库、词卡与日程…'
+              }
+              className="min-w-0 flex-1 bg-transparent py-1 text-[15px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
             />
             <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('one-open-command-palette'))}
+              className="hidden sm:inline-flex items-center atelier-mono text-[10.5px] tracking-[0.08em] text-[var(--ink-archive)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+              title={isEn ? 'Command Palette (Cmd/Ctrl+K)' : '全站命令面板 (⌘K)'}
+            >
+              ⌘K
+            </button>
+            <button
               type="submit"
-              className="inline-flex h-9 items-center gap-1.5 rounded-[7px] bg-[var(--ink-primary)] px-3.5 sm:px-4 text-[13px] font-normal tracking-[0.03em] text-[var(--bg-paper)] hover:bg-[#2A2926] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex h-9 items-center gap-1.5 bg-[var(--ink-primary)] px-4 text-[12px] tracking-[0.06em] text-[var(--bg-paper)] hover:opacity-85 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <span>{isEn ? 'Ask' : '发问'}</span>
               <ArrowRight className="h-3.5 w-3.5 stroke-[1.6]" />
             </button>
           </form>
 
-          {computerRun && (
-            <div className="mt-2.5 flex items-center justify-between gap-2.5 rounded-[9px] border border-[var(--hairline-strong)] bg-[#FAF9F5]/95 px-3.5 py-2.5 text-[12.5px] shadow-[0_2px_10px_rgba(20,20,19,0.04)]">
-              <div className="flex min-w-0 items-center gap-2">
-                {computerRun.running ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--ink-primary)]" />
-                ) : (
-                  <span
-                    className={`h-2 w-2 shrink-0 rounded-full ${
-                      computerRun.ok ? 'bg-emerald-600' : 'bg-[var(--accent-vermilion)]'
-                    }`}
-                  />
-                )}
-                <span className="truncate text-[var(--ink-primary)]">{computerRun.status}</span>
-              </div>
-              {computerRun.running ? (
-                <button
-                  type="button"
-                  onClick={() => computerAbortRef.current?.abort()}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-[var(--hairline-strong)] px-2 py-0.5 text-[11px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
-                >
-                  <Square className="h-2.5 w-2.5 fill-current" />
-                  <span>{isEn ? 'Stop' : '停止'}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setComputerRun(null)}
-                  aria-label={isEn ? 'Dismiss' : '关闭'}
-                  className="shrink-0 rounded-[5px] p-1 text-[var(--ink-archive)] hover:text-[var(--ink-primary)] cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          )}
-
           {commandFocused && commandInput.trim() && (
-            <div className="absolute inset-x-0 top-[56px] z-40 rounded-[10px] border border-[var(--hairline-strong)] bg-[#FAF9F5] p-1.5 shadow-[0_14px_36px_rgba(20,20,19,0.1)] space-y-1">
+            <div className="absolute inset-x-0 top-[52px] z-40 border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-1.5 space-y-1">
               <button
                 type="button"
                 onClick={() => dispatchPromptToAi(commandInput)}
-                className="flex w-full items-center justify-between gap-2 rounded-[7px] px-3 py-2.5 text-left text-[13px] text-[var(--ink-primary)] bg-[#141413]/[0.045] hover:bg-[#141413]/[0.08] transition cursor-pointer"
+                className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-[13px] text-[var(--ink-primary)] bg-[#141413]/[0.04] hover:bg-[#141413]/[0.07] transition cursor-pointer"
               >
                 <span className="flex items-center gap-2 min-w-0 font-medium">
-                  {isComputerControlCommand(commandInput) ? (
-                    <Monitor className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
-                  ) : (
-                    <Cpu className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
-                  )}
+                  <Cpu className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
                   <span className="truncate">
-                    {isComputerControlCommand(commandInput)
-                      ? isEn
-                        ? `Control Mac directly: "${commandInput.trim()}"`
-                        : `一句话直接操控电脑：「${commandInput.trim()}」`
-                      : isEn
-                        ? `Ask ONE: "${commandInput.trim()}"`
-                        : `发送给 ONE：「${commandInput.trim()}」`}
+                    {isEn ? `Ask ONE AI: "${commandInput.trim()}"` : `发送给 ONE AI：「${commandInput.trim()}」`}
                   </span>
                 </span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
@@ -773,7 +585,7 @@ export const OneHome: React.FC<Props> = ({
               {searching ? (
                 <div className="flex items-center gap-2 px-3 py-2 text-xs text-[var(--ink-archive)]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>{isEn ? 'Searching workspace…' : '正在检索站内内容…'}</span>
+                  <span>{isEn ? 'Searching workspace…' : '正在检索站内典藏…'}</span>
                 </div>
               ) : searchResults.length > 0 ? (
                 <div className="divide-y divide-[var(--hairline)] pt-0.5">
@@ -782,7 +594,7 @@ export const OneHome: React.FC<Props> = ({
                       key={hit.id}
                       type="button"
                       onClick={() => handleSelectSearchHit(hit)}
-                      className="flex w-full items-center justify-between gap-2 rounded-[6px] px-3 py-2 text-left text-[13px] hover:bg-[#141413]/[0.035] transition-colors cursor-pointer"
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[13px] hover:bg-[#141413]/[0.03] transition-colors cursor-pointer"
                     >
                       <div className="min-w-0">
                         <div className="font-medium text-[var(--ink-primary)] truncate">{hit.title}</div>
@@ -792,7 +604,7 @@ export const OneHome: React.FC<Props> = ({
                           </div>
                         )}
                       </div>
-                      <span className="shrink-0 atelier-mono text-[10px] uppercase tracking-[0.04em] text-[var(--ink-archive)]">
+                      <span className="shrink-0 atelier-mono text-[10px] uppercase tracking-[0.06em] text-[var(--ink-archive)]">
                         {hit.type}
                       </span>
                     </button>
@@ -803,144 +615,99 @@ export const OneHome: React.FC<Props> = ({
           )}
         </section>
 
-        {/* 3. Balanced Flush Workspace Grid (zero orphan holes across 5, 6, or 7 modules) */}
+        {/* 3. Architectural Hairline Workspace Index */}
         <nav
-          aria-label={isEn ? 'Workspace Applications' : '功能模块'}
-          className="mt-6 sm:mt-7 [@media(max-height:790px)]:mt-4 w-full max-w-[680px]"
+          aria-label={isEn ? 'Workspace Applications' : '功能模块索引'}
+          className="mt-10 sm:mt-12 w-full max-w-[680px]"
         >
-          <div className={gridColsClass}>
-            {indexApps.map((app, idx) => {
+          <div className="grid grid-cols-2 sm:grid-cols-3 border-t border-l border-[var(--hairline)]">
+            {indexApps.map((app) => {
               const Icon = app.icon;
-              const isMobileLead = indexApps.length % 2 === 1 && idx === 0;
               return (
                 <button
                   key={app.id}
                   type="button"
                   onClick={app.onClick}
-                  className={`${getCellSpanClass(idx, indexApps.length)} group relative flex ${
-                    isMobileLead
-                      ? 'flex-row items-center justify-between gap-3 sm:flex-col sm:items-stretch sm:justify-between'
-                      : 'flex-col justify-between gap-3 [@media(max-height:790px)]:gap-2'
-                  } bg-[#FAF9F5]/95 hover:bg-[#EFECE3]/85 active:bg-[#E9E5DA] px-4 py-3.5 sm:px-5 sm:py-4 [@media(max-height:790px)]:py-3 text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none`}
+                  className="group relative flex flex-col justify-between gap-3 border-r border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.72)] hover:bg-[#141413]/[0.03] px-4 py-4 text-left transition-colors cursor-pointer focus-visible:outline-none"
                 >
-                  {isMobileLead ? (
-                    <>
-                      <div className="flex items-center gap-3 sm:w-full sm:items-center sm:justify-between min-w-0">
-                        <span className="flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--hairline)] bg-[#F4F3EE]/80 text-[var(--ink-stone)] group-hover:border-[var(--hairline-strong)] group-hover:text-[var(--ink-primary)] transition-colors">
-                          <Icon className="h-[17px] w-[17px] stroke-[1.5]" />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="atelier-mono text-[10px] tracking-[0.12em] text-[var(--ink-archive)] group-hover:text-[var(--ink-primary)] transition-colors">
+                      {app.num}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {typeof app.badge === 'number' && app.badge > 0 && (
+                        <span className="atelier-mono text-[10.5px] font-medium text-[var(--accent-vermilion)] tabular-nums">
+                          {app.badge > 99 ? '99+' : app.badge}
                         </span>
-                        <div className="min-w-0 sm:hidden">
-                          <div className="atelier-serif-zh text-[15px] font-medium text-[var(--ink-primary)] tracking-[0.015em]">
-                            {app.label}
-                          </div>
-                          <div className="mt-0.5 text-[11.5px] text-[var(--ink-stone)]/80 line-clamp-1">
-                            {app.subtitle}
-                          </div>
-                        </div>
-                        <div className="hidden sm:flex items-center gap-2">
-                          {typeof app.badge === 'number' && app.badge > 0 && (
-                            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[var(--accent-vermilion)]/10 px-1.5 text-[11px] font-medium text-[var(--accent-vermilion)] tabular-nums">
-                              {app.badge > 99 ? '99+' : app.badge}
-                            </span>
-                          )}
-                          <ArrowUpRight className="h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-archive)] opacity-0 -translate-x-0.5 translate-y-0.5 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-150" />
-                        </div>
-                      </div>
-                      <ArrowUpRight className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--ink-archive)] sm:hidden" />
-                      <div className="hidden sm:block mt-3">
-                        <div className="atelier-serif-zh text-[15.5px] font-medium text-[var(--ink-primary)] tracking-[0.015em]">
-                          {app.label}
-                        </div>
-                        <div className="mt-0.5 text-[12px] text-[var(--ink-stone)]/80 line-clamp-1">
-                          {app.subtitle}
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--hairline)] bg-[#F4F3EE]/80 text-[var(--ink-stone)] group-hover:border-[var(--hairline-strong)] group-hover:text-[var(--ink-primary)] transition-colors">
-                          <Icon className="h-[16px] w-[16px] stroke-[1.5]" />
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {typeof app.badge === 'number' && app.badge > 0 && (
-                            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[var(--accent-vermilion)]/10 px-1.5 text-[11px] font-medium text-[var(--accent-vermilion)] tabular-nums">
-                              {app.badge > 99 ? '99+' : app.badge}
-                            </span>
-                          )}
-                          <ArrowUpRight className="h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-archive)] opacity-0 -translate-x-0.5 translate-y-0.5 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-150 hidden sm:block" />
-                        </div>
-                      </div>
-                      <div className="min-w-0">
-                        <div className="atelier-serif-zh text-[15px] sm:text-[15.5px] font-medium text-[var(--ink-primary)] tracking-[0.015em] truncate">
-                          {app.label}
-                        </div>
-                        <div className="mt-0.5 text-[11.5px] sm:text-[12px] text-[var(--ink-stone)]/80 line-clamp-1">
-                          {app.subtitle}
-                        </div>
-                      </div>
-                    </>
-                  )}
+                      )}
+                      <Icon className="h-4 w-4 stroke-[1.4] text-[var(--ink-stone)] group-hover:text-[var(--ink-primary)] transition-colors" />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="atelier-serif-zh text-[15px] font-normal text-[var(--ink-primary)] tracking-[0.02em]">
+                      {app.label}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--ink-archive)] line-clamp-1">
+                      {app.subtitle}
+                    </div>
+                  </div>
                 </button>
               );
             })}
           </div>
         </nav>
+      </div>
 
-        {/* 4. Quiet Daily Arabic-Chinese Proverb Strip (cleanly positioned above the lower ink pond) */}
-        <section
-          aria-label={isEn ? 'Daily Proverb' : '每日双语箴言'}
-          className="mt-6 sm:mt-7 [@media(max-height:790px)]:mt-4 w-full max-w-[680px] border-t border-[var(--hairline)] pt-3.5 [@media(max-height:790px)]:pt-3 bg-[#F4F3EE]/95 sm:bg-transparent rounded-[8px] sm:rounded-none px-2 pb-2 sm:px-0 sm:pb-0"
-        >
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4 text-center sm:text-left">
-            <div className="flex flex-col sm:flex-row items-center gap-1 sm:gap-3 min-w-0">
-              <span
-                dir="rtl"
-                className="atelier-arabic text-[16.5px] sm:text-[17.5px] leading-snug text-[var(--ink-primary)]"
-              >
-                {activeProverb.ar}
-              </span>
-              <span aria-hidden="true" className="hidden sm:inline text-[var(--hairline-strong)]">·</span>
-              <span className="atelier-serif-zh text-[12.5px] sm:text-[13px] text-[var(--ink-stone)]">
-                {isEn ? activeProverb.en : activeProverb.zh}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-0.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleSpeakProverb}
-                title={isEn ? 'Listen' : '朗读阿语箴言'}
-                aria-label={isEn ? 'Speak proverb' : '朗读'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-              >
-                <Volume2 className="h-3.5 w-3.5 stroke-[1.5]" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setProverbIdx((i) => (i + 1) % HOME_PROVERBS.length)}
-                title={isEn ? 'Next proverb' : '换一句'}
-                aria-label={isEn ? 'Next proverb' : '换一句'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-              >
-                <RefreshCw className="h-3.5 w-3.5 stroke-[1.5]" />
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyProverb}
-                title={isEn ? 'Copy' : '复制'}
-                aria-label={isEn ? 'Copy proverb' : '复制'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-              >
-                {copiedProverb ? (
-                  <Check className="h-3.5 w-3.5 stroke-[1.6] text-[var(--ink-primary)]" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5 stroke-[1.5]" />
-                )}
-              </button>
-            </div>
+      {/* 4. Hairline Daily Arabic-Chinese Proverb Strip */}
+      <div className="mx-auto w-full max-w-[740px] px-5 sm:px-8 pt-2">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 border-t border-[var(--hairline)] pt-4 text-center sm:text-left">
+          <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 min-w-0">
+            <span
+              dir="rtl"
+              className="atelier-arabic text-[17px] text-[var(--ink-primary)] truncate max-w-full"
+            >
+              {activeProverb.ar}
+            </span>
+            <span aria-hidden="true" className="hidden sm:inline text-[var(--hairline-strong)]">·</span>
+            <span className="atelier-serif-zh text-[12.5px] text-[var(--ink-stone)] truncate max-w-full">
+              {isEn ? activeProverb.en : activeProverb.zh}
+            </span>
           </div>
-        </section>
+
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleSpeakProverb}
+              title={isEn ? 'Listen' : '朗读阿语箴言'}
+              aria-label={isEn ? 'Speak proverb' : '朗读'}
+              className="inline-flex h-11 w-11 items-center justify-center text-[var(--ink-archive)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+            >
+              <Volume2 className="h-3.5 w-3.5 stroke-[1.5]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setProverbIdx((i) => (i + 1) % HOME_PROVERBS.length)}
+              title={isEn ? 'Next proverb' : '换一句'}
+              aria-label={isEn ? 'Next proverb' : '换一句'}
+              className="inline-flex h-11 w-11 items-center justify-center text-[var(--ink-archive)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5 stroke-[1.5]" />
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyProverb}
+              title={isEn ? 'Copy' : '复制'}
+              aria-label={isEn ? 'Copy proverb' : '复制'}
+              className="inline-flex h-11 w-11 items-center justify-center text-[var(--ink-archive)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+            >
+              {copiedProverb ? (
+                <Check className="h-3.5 w-3.5 stroke-[1.6] text-[var(--ink-primary)]" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 stroke-[1.5]" />
+              )}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

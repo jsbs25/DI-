@@ -46,11 +46,11 @@ export function isPlannerEnabled(): boolean {
 return isOneAiSwitchOn('ONE_AI_PLANNER');
 }
 
-/** 多步循环步数上限：默认 6，环境变量可调（1..12）。 */
+/** 多步循环步数上限：默认 12，环境变量可调（1..15）。 */
 export function getAgentMaxSteps(): number {
 const raw = Number(process.env.ONE_AI_AGENT_MAX_STEPS || '');
-if (Number.isFinite(raw) && raw >= 1) return Math.min(12, Math.floor(raw));
-return 6;
+if (Number.isFinite(raw) && raw >= 1) return Math.min(15, Math.floor(raw));
+return 12;
 }
 
 /** 单任务总时限：默认 90 秒，环境变量可调（10s..300s）。 */

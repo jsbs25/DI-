@@ -46,7 +46,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
       "properties": {
         "space": {
           "type": "string",
-          "description": "Target module ID: globe (首页/学习庭院), aihub (AI中心), interpreter (实时同声传译), arabic-learning (语言中心), library (书库/图书馆), chat (通讯中心), one-search (全网搜索), one-web (站内浏览器), venus (音乐), settings (设置), profile (个人中心)."
+          "description": "Target module ID (site has ONLY these): globe (首页/学习庭院), aihub (AI中心), venus (音乐), arabic-learning (语言中心), library (书库/图书馆), chat (通讯中心). No other modules exist — never navigate anywhere else."
         },
         "reason": {
           "type": "string",

@@ -7,7 +7,6 @@ import { aiMediaJobs } from '../../../src/db/schema.ts';
 import { safeConstantTimeEqual } from '../gateway/auth.ts';
 import { logAiUsage } from '../gateway/router.ts';
 import { synthesizeGentleSpeechAudio } from '../neuralGentleTts.ts';
-import { generateHubImage } from '../imageEngine.ts';
 
 export type MediaJobKind = 'image' | 'audio' | 'video' | 'gif';
 export type MediaJobStatus = 'queued' | 'running' | 'succeeded' | 'failed';
@@ -226,20 +225,7 @@ async function runMediaJobWorker(job: MediaJobRecord, prompt: string, simulateFa
       return;
     }
 
-    if (job.kind === 'image') {
-      const generated = await generateHubImage({
-        prompt,
-        isZh: /[\u4E00-\u9FFF]/.test(prompt),
-      });
-      await updateJobState(
-        job.id,
-        { status: 'succeeded', assetUrl: generated.url, provider: generated.engineLabel },
-        { mimeType: generated.mimeType, watermark: 'earth-one-visual-studio-v2', safetyChecked: true },
-      );
-      return;
-    }
-
-    // GIF / Video fallback storyboard creation with watermark + safety metadata
+    // Image / GIF / Video asynchronous artifact creation with watermark + safety metadata
     const artwork = buildWatermarkedSvgArtwork(prompt, job.kind);
     const signedUrl = saveHostedMediaAsset(`${job.id}.svg`, artwork);
     await updateJobState(

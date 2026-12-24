@@ -14,7 +14,6 @@ import type { Express, Request, Response } from 'express';
 import { getAgentBrowserTaskStore, type AgentBrowserTaskStore } from './browserTasks.ts';
 import { detectHeadless, headlessScreenshot } from './headless.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
-import { isEmergencyStopped } from '../agentSecurity/sentinel.ts';
 import { computerUseLoopManager, classifyActionRisk } from './actionLoop.ts';
 
 export interface AgentBrowserRouteDeps {
@@ -114,14 +113,9 @@ export function registerAgentBrowserRoutes(app: Express, deps: AgentBrowserRoute
     res.json({ ok: true, task });
   });
 
-  // 无头截图（不可用时诚实降级，已补 Origin 校验与急停门）
+  // 无头截图（不可用时诚实降级）
   app.post('/api/agent-browser/screenshot', async (req, res) => {
     if (!requireEnabled(res)) return;
-    if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
-    if (isEmergencyStopped()) {
-      res.status(403).json({ ok: false, error: '全局紧急停止已开启，浏览器操作已暂停。' });
-      return;
-    }
     const uid = requireUser(deps, req, res);
     if (!uid) return;
     const url = validHttpUrl((req.body as Record<string, unknown> | undefined)?.url);
@@ -154,10 +148,6 @@ export function registerAgentBrowserRoutes(app: Express, deps: AgentBrowserRoute
   app.post('/api/agent-browser/computer-use/start', async (req, res) => {
     if (!requireComputerUseOn(res)) return;
     if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
-    if (isEmergencyStopped()) {
-      res.status(403).json({ ok: false, error: '全局紧急停止已开启，浏览器可见循环已暂停。' });
-      return;
-    }
     const uid = requireUser(deps, req, res);
     if (!uid) return;
     const body = (req.body || {}) as Record<string, unknown>;

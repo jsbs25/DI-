@@ -232,5 +232,88 @@ function initSovereignCoreSchema(db: DatabaseSync): void {
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS one_agent_factory_agents (
+      agent_id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      team_id TEXT,
+      name TEXT NOT NULL,
+      role TEXT NOT NULL,
+      archetype TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      capabilities_json TEXT NOT NULL DEFAULT '[]',
+      allowed_tools_json TEXT NOT NULL DEFAULT '[]',
+      permission_tier TEXT NOT NULL DEFAULT 'read',
+      version INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'testing',
+      sandbox_score REAL NOT NULL DEFAULT 0,
+      sandbox_report_json TEXT NOT NULL DEFAULT '{}',
+      tasks_completed INTEGER NOT NULL DEFAULT 0,
+      tasks_failed INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_one_factory_agents_owner
+      ON one_agent_factory_agents (owner_id, status, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS one_agent_factory_teams (
+      team_id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      mission TEXT NOT NULL,
+      supervisor_agent_id TEXT,
+      member_ids_json TEXT NOT NULL DEFAULT '[]',
+      schedule_id TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
+      runs_count INTEGER NOT NULL DEFAULT 0,
+      last_summary TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_one_factory_teams_owner
+      ON one_agent_factory_teams (owner_id, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS one_kg_entities (
+      entity_id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      entity_type TEXT NOT NULL DEFAULT 'concept',
+      description TEXT NOT NULL DEFAULT '',
+      provenance TEXT NOT NULL DEFAULT 'control_plane',
+      confidence REAL NOT NULL DEFAULT 0.85,
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_one_kg_entities_owner
+      ON one_kg_entities (owner_id, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS one_kg_relations (
+      relation_id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      source_entity_id TEXT NOT NULL,
+      target_entity_id TEXT NOT NULL,
+      relation_type TEXT NOT NULL,
+      evidence TEXT NOT NULL DEFAULT '',
+      confidence REAL NOT NULL DEFAULT 0.85,
+      conflict_flag INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_one_kg_relations_owner
+      ON one_kg_relations (owner_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS one_control_plane_comm_events (
+      event_id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      channel TEXT NOT NULL,
+      from_agent TEXT NOT NULL,
+      to_agent TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_one_comm_events_owner
+      ON one_control_plane_comm_events (owner_id, created_at DESC);
   `);
 }

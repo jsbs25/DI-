@@ -199,7 +199,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--color-one-accent)]">
-              {isZh ? '权威双语词典 · 多语词源检索' : 'Authoritative Bilingual Dictionary'}
+              CAMBRIDGE BILINGUAL · MULTILINGUAL LEXICON API
             </p>
             <h2 className="qh-serif mt-1 font-serif text-xl font-semibold text-[var(--color-one-text)]">
               {isZh ? '权威英汉 / 阿汉双解词典（剑桥标准）' : 'Authoritative Cambridge-Standard Dictionary'}

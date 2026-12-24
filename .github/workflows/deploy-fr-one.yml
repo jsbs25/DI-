@@ -70,9 +70,6 @@ jobs:
           cp -a server .deploy-pkg/server
           cp -a src .deploy-pkg/src
           cp -a public .deploy-pkg/public
-          # The pairing bootstrap downloads this daemon from /api/jarvis-desktop/daemon.mjs.
-          test -s jarvis-desktop/daemon.mjs
-          cp -a jarvis-desktop .deploy-pkg/jarvis-desktop
           for f in server.ts index.js package.json package-lock.json tsconfig.json vite.config.ts; do
             if [ -f "$f" ]; then cp -a "$f" ".deploy-pkg/$f"; else echo "::warning::Missing optional/expected file: $f"; fi
           done
@@ -80,7 +77,6 @@ jobs:
           rm -rf .deploy-pkg/.env .deploy-pkg/.env.* .deploy-pkg/server_data .deploy-pkg/server_data.json \
                  .deploy-pkg/uploads .deploy-pkg/data .deploy-pkg/backups .deploy-pkg/.git \
                  .deploy-pkg/node_modules .deploy-pkg/.electron-runtime
-          test -s .deploy-pkg/jarvis-desktop/daemon.mjs
           echo "Deploy package top-level:"
           find .deploy-pkg -maxdepth 2 | sort
 

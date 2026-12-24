@@ -133,23 +133,23 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#141413]/30 backdrop-blur-[2px] flex items-center justify-center p-4">
-      <div className="w-full max-w-lg bg-[var(--bg-paper)] border border-[var(--hairline-strong)] overflow-hidden relative space-y-4 text-[var(--ink-primary)] shadow-[0_24px_64px_rgba(20,20,19,0.12)]">
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+      <div className="i2-glass-strong i2-scale-in w-full max-w-lg bg-[#141619] border border-white/10 rounded-xl overflow-hidden relative space-y-4">
         {/* Banner */}
-        <div className="h-28 bg-[#EAE8E1] border-b border-[var(--hairline)] relative">
+        <div className="h-32 bg-gradient-to-r from-white/[0.08] via-white/[0.03] to-transparent relative">
           {user.banner && (
             <img
               src={user.banner}
               alt="Profile banner"
               loading="lazy"
               decoding="async"
-              className="w-full h-full object-cover opacity-80"
+              className="w-full h-full object-cover opacity-60"
             />
           )}
           <button
             onClick={onClose}
             aria-label="关闭"
-            className="absolute top-3 right-3 inline-flex h-9 w-9 items-center justify-center border border-[var(--hairline-strong)] bg-[var(--bg-paper)]/90 text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:border-[var(--ink-primary)] cursor-pointer transition-colors"
+            className="absolute top-3 right-3 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-black/30 text-slate-300 hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -161,10 +161,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             <img
               src={avatarPreview || user.avatar}
               alt={user.displayName}
-              className="w-20 h-20 object-cover border-2 border-[var(--bg-paper)] bg-[#EAE8E1]"
+              className="w-20 h-20 rounded-lg object-cover border-2 border-white/15"
             />
             {user.isOnline && (
-              <span className="absolute bottom-1 right-1 w-3 h-3 rounded-full bg-[var(--accent-vermilion)] ring-2 ring-[var(--bg-paper)]" />
+              <span className="absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full bg-emerald-400 ring-2 ring-slate-900" />
             )}
             {isMe && (
               <>
@@ -173,7 +173,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   disabled={avatarBusy}
                   onClick={() => avatarInputRef.current?.click()}
                   title={isZh ? '换头像' : 'Change avatar'}
-                  className="absolute -bottom-1.5 -right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-[var(--ink-primary)] text-[var(--bg-paper)] transition hover:opacity-85 disabled:opacity-60 cursor-pointer"
+                  className="absolute -bottom-1.5 -right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-slate-400 text-slate-950 transition hover:bg-slate-300 disabled:opacity-60 cursor-pointer"
                 >
                   <Camera className="w-3.5 h-3.5" />
                 </button>
@@ -197,7 +197,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               <>
                 <button
                   onClick={() => (isEditing ? handleSave() : setIsEditing(true))}
-                  className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-[var(--ink-primary)] hover:opacity-85 text-[var(--bg-paper)] font-medium text-xs cursor-pointer"
+                  className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-400 hover:bg-slate-300 text-slate-950 font-bold text-xs cursor-pointer"
                 >
                   {isEditing ? <Check className="w-3.5 h-3.5" /> : <Edit3 className="w-3.5 h-3.5" />}
                   <span>{isZh ? (isEditing ? '保存' : '编辑资料') : (isEditing ? 'Save Profile' : 'Edit Profile')}</span>
@@ -205,7 +205,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 {onOpenSettings && (
                   <button
                     onClick={onOpenSettings}
-                    className="flex items-center space-x-1.5 px-3 py-1.5 border border-[var(--hairline-strong)] bg-[var(--bg-paper)] hover:border-[var(--ink-primary)] text-[var(--ink-primary)] font-medium text-xs cursor-pointer"
+                    className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-slate-200 font-medium text-xs cursor-pointer"
                   >
                     <Settings className="w-3.5 h-3.5" />
                     <span>{isZh ? '设置' : 'Settings'}</span>
@@ -219,10 +219,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     setIsFollowing(!isFollowing);
                     onFollow(user.id);
                   }}
-                  className={`px-3.5 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                     isFollowing
-                      ? 'bg-transparent text-[var(--ink-stone)] border border-[var(--hairline-strong)]'
-                      : 'bg-[var(--ink-primary)] hover:opacity-85 text-[var(--bg-paper)]'
+                      ? 'bg-white/[0.04] text-slate-300 border border-white/10'
+                      : 'bg-slate-400 hover:bg-slate-300 text-slate-950 '
                   }`}
                 >
                   {isFollowing ? t.following : t.follow}
@@ -232,7 +232,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     onDirectMessage(user);
                     onClose();
                   }}
-                  className="flex items-center space-x-1 px-3 py-1.5 border border-[var(--hairline-strong)] bg-[var(--bg-paper)] hover:border-[var(--ink-primary)] text-[var(--ink-primary)] text-xs font-medium cursor-pointer"
+                  className="flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-slate-200 text-xs font-medium cursor-pointer"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
                   <span>{t.directMessage}</span>
@@ -247,23 +247,23 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           {isEditing ? (
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-[var(--ink-stone)] mb-1">{isZh ? '网名' : 'Display Name'}</label>
+                <label className="block text-slate-400 mb-1">{isZh ? '网名' : 'Display Name'}</label>
                 <input
                   type="text"
                   value={displayName}
                   onChange={e => setDisplayName(e.target.value)}
                   placeholder={isZh ? '给自己起个网名' : 'Your display name'}
-                  className="w-full px-3 py-1.5 bg-[#F8F7F3] border border-[var(--hairline-strong)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--ink-primary)]"
+                  className="w-full px-3 py-1.5 rounded-xl bg-black/20 border border-white/10 text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-[var(--ink-stone)] mb-1">{isZh ? '头像' : 'Avatar'}</label>
+                <label className="block text-slate-400 mb-1">{isZh ? '头像' : 'Avatar'}</label>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={avatarBusy}
                     onClick={() => avatarInputRef.current?.click()}
-                    className="px-3 py-1.5 bg-[var(--ink-primary)] text-[var(--bg-paper)] font-medium text-xs cursor-pointer disabled:opacity-60"
+                    className="px-3 py-1.5 rounded-xl bg-slate-400 hover:bg-slate-300 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-60"
                   >
                     {avatarBusy ? (isZh ? '上传中…' : 'Uploading…') : (isZh ? '换头像' : 'Change avatar')}
                   </button>
@@ -272,30 +272,30 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       type="button"
                       disabled={avatarBusy}
                       onClick={() => void handleResetAvatar()}
-                      className="px-3 py-1.5 border border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)] font-medium text-xs cursor-pointer disabled:opacity-60"
+                      className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-slate-200 font-medium text-xs cursor-pointer disabled:opacity-60"
                     >
                       {isZh ? '恢复默认头像' : 'Reset avatar'}
                     </button>
                   )}
                 </div>
-                {avatarError && <p className="mt-1 text-[11px] text-[var(--accent-vermilion)]">{avatarError}</p>}
+                {avatarError && <p className="mt-1 text-[11px] text-rose-300">{avatarError}</p>}
               </div>
               <div>
-                <label className="block text-[var(--ink-stone)] mb-1">{isZh ? '城市' : 'City'}</label>
+                <label className="block text-slate-400 mb-1">{isZh ? '城市' : 'City'}</label>
                 <input
                   type="text"
                   value={cityName}
                   onChange={e => setCityName(e.target.value)}
-                  className="w-full px-3 py-1.5 bg-[#F8F7F3] border border-[var(--hairline-strong)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--ink-primary)]"
+                  className="w-full px-3 py-1.5 rounded-xl bg-black/20 border border-white/10 text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-[var(--ink-stone)] mb-1">{isZh ? '简介' : 'Bio / Perspective'}</label>
+                <label className="block text-slate-400 mb-1">{isZh ? '简介' : 'Bio / Perspective'}</label>
                 <textarea
                   rows={2}
                   value={bio}
                   onChange={e => setBio(e.target.value)}
-                  className="w-full px-3 py-1.5 bg-[#F8F7F3] border border-[var(--hairline-strong)] text-[var(--ink-primary)] resize-none focus:outline-none focus:border-[var(--ink-primary)]"
+                  className="w-full px-3 py-1.5 rounded-xl bg-black/20 border border-white/10 text-slate-100 resize-none"
                 />
               </div>
               <div className="flex items-center space-x-2 pt-1">
@@ -304,23 +304,24 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   id="locPublic"
                   checked={isPublicLocation}
                   onChange={e => setIsPublicLocation(e.target.checked)}
-                  className="accent-[var(--ink-primary)]"
+                  className="rounded border-slate-700"
                 />
-                <label htmlFor="locPublic" className="text-[var(--ink-stone)]">
-                  {isZh ? '公开我的城市坐标' : 'Publicly show my city'}
+                <label htmlFor="locPublic" className="text-slate-300">
+                  {isZh ? '在地图上公开我的城市' : 'Publicly pin my city on the 3D Digital Globe'}
                 </label>
               </div>
             </div>
           ) : (
             <div className="space-y-2">
               <div className="flex items-center space-x-2">
-                <h2 className="atelier-serif-zh text-lg font-medium text-[var(--ink-primary)]">{user.displayName}</h2>
-                <span className="atelier-mono text-xs text-[var(--ink-archive)]">@{user.username}</span>
+                <h2 className="text-lg font-bold text-slate-100">{user.displayName}</h2>
+                {user.verified && <Cpu className="w-4 h-4 text-slate-400 fill-slate-400" />}
+                <span className="text-xs font-mono text-slate-400">@{user.username}</span>
               </div>
 
-              <div className="flex items-center space-x-3 text-xs text-[var(--ink-stone)]">
+              <div className="flex items-center space-x-3 text-xs text-slate-400">
                 <span className="flex items-center space-x-1">
-                  <MapPin className="w-3.5 h-3.5 text-[var(--ink-archive)]" />
+                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
                   <span>
                     {user.location.cityName}, {user.location.countryName} ({user.location.countryCode})
                   </span>
@@ -328,15 +329,15 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 <span>·</span>
                 <span className="flex items-center space-x-1">
                   {user.location.isPublic ? (
-                    <Eye className="w-3 h-3 text-[var(--ink-primary)]" />
+                    <Eye className="w-3 h-3 text-emerald-400" />
                   ) : (
-                    <EyeOff className="w-3 h-3 text-[var(--ink-archive)]" />
+                    <EyeOff className="w-3 h-3 text-amber-400" />
                   )}
-                  <span>{user.location.isPublic ? (isZh ? '位置公开' : 'Publicly Mapped') : (isZh ? '坐标私密' : 'Coordinates Private')}</span>
+                  <span>{user.location.isPublic ? 'Publicly Mapped' : 'Coordinates Private'}</span>
                 </span>
               </div>
 
-              <p className="text-xs text-[var(--ink-stone)] leading-relaxed pt-1">
+              <p className="text-xs text-slate-300 leading-relaxed pt-1">
                 {user.bio}
               </p>
             </div>
@@ -348,7 +349,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               {user.interests.map((interest, idx) => (
                 <span
                   key={idx}
-                  className="px-2.5 py-1 bg-[#EAE8E1] text-[11px] font-medium text-[var(--ink-primary)] border border-[var(--hairline)]"
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 text-[11px] font-medium text-slate-300 border border-slate-700/60"
                 >
                   #{interest}
                 </span>
@@ -357,18 +358,18 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           )}
 
           {/* Metrics */}
-          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[var(--hairline)] text-center text-xs">
-            <div className="p-2.5 bg-[#F8F7F3] border border-[var(--hairline)]">
-              <span className="block atelier-mono font-medium text-[var(--ink-primary)]">{user.followersCount}</span>
-              <span className="text-[11px] text-[var(--ink-archive)]">{isZh ? '关注者' : 'Followers'}</span>
+          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-800/80 text-center text-xs">
+            <div className="p-2 rounded-xl bg-white/[0.03] border border-white/10">
+              <span className="block font-mono font-bold text-slate-100">{user.followersCount}</span>
+              <span className="text-[11px] text-slate-500">Followers</span>
             </div>
-            <div className="p-2.5 bg-[#F8F7F3] border border-[var(--hairline)]">
-              <span className="block atelier-mono font-medium text-[var(--ink-primary)]">{user.followingCount}</span>
-              <span className="text-[11px] text-[var(--ink-archive)]">{isZh ? '正在关注' : 'Following'}</span>
+            <div className="p-2 rounded-xl bg-white/[0.03] border border-white/10">
+              <span className="block font-mono font-bold text-slate-100">{user.followingCount}</span>
+              <span className="text-[11px] text-slate-500">Following</span>
             </div>
-            <div className="p-2.5 bg-[#F8F7F3] border border-[var(--hairline)]">
-              <span className="block atelier-mono font-medium text-[var(--accent-vermilion)]">${user.tipsReceived}</span>
-              <span className="text-[11px] text-[var(--ink-archive)]">{isZh ? '赞赏' : 'Tips Recv'}</span>
+            <div className="p-2 rounded-xl bg-white/[0.03] border border-white/10">
+              <span className="block font-mono font-bold text-emerald-400">${user.tipsReceived}</span>
+              <span className="text-[11px] text-slate-500">Tips Recv</span>
             </div>
           </div>
         </div>

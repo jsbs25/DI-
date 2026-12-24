@@ -6,9 +6,11 @@ import {
   MessageSquare,
   BookOpen,
   GraduationCap,
+  Sparkles,
   Cpu,
   Languages,
   Compass,
+  PlayCircle,
   CheckSquare,
   FileText,
   Loader2,
@@ -16,6 +18,13 @@ import {
 import type { Language } from '../../types/index.ts';
 import { apiUrl } from '../../apiBase.ts';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
+import {
+  MediaQuickSuggestItem,
+  MediaQuickSuggestList,
+  MovieQuickActionInput,
+  toMovieQuickActionInput,
+  useMediaQuickSuggest,
+} from '../search/MediaQuickSuggest.tsx';
 
 type Props = {
   open: boolean;
@@ -23,6 +32,7 @@ type Props = {
   onSelectTab: (tab: string) => void;
   onSearch: (q: string) => void;
   onOpenBook?: (bookId: string) => void;
+  onOpenMedia?: (action: MovieQuickActionInput) => void;
   lang: Language;
   wifeNames?: boolean;
   hideCommunication?: boolean;
@@ -51,6 +61,7 @@ export const CommandPalette: React.FC<Props> = ({
   onOpenChange,
   onSelectTab,
   onOpenBook,
+  onOpenMedia,
   lang,
   wifeNames = false,
   hideCommunication = false,
@@ -59,6 +70,7 @@ export const CommandPalette: React.FC<Props> = ({
   const [unifiedHits, setUnifiedHits] = useState<UnifiedSearchHit[]>([]);
   const [unifiedLoading, setUnifiedLoading] = useState(false);
   const [unifiedElapsedMs, setUnifiedElapsedMs] = useState<number | null>(null);
+  const { items: quickItems, loading: quickLoading, active: quickActive } = useMediaQuickSuggest(value, lang, false);
   const visibleItems = hideCommunication ? ITEMS.filter((item) => item.tab !== 'chat') : ITEMS;
 
   useEffect(() => {
@@ -113,6 +125,17 @@ export const CommandPalette: React.FC<Props> = ({
   const filtered = useMemo(() => visibleItems, [visibleItems]);
   if (!open) return null;
 
+  const handleSelectQuickSuggest = (item: MediaQuickSuggestItem) => {
+    const action = toMovieQuickActionInput(item);
+    onOpenChange(false);
+    setValue('');
+    if (action && onOpenMedia) {
+      onOpenMedia(action);
+      return;
+    }
+    onSelectTab('globe');
+  };
+
   const handleSelectUnifiedHit = (hit: UnifiedSearchHit) => {
     onOpenChange(false);
     setValue('');
@@ -152,8 +175,8 @@ export const CommandPalette: React.FC<Props> = ({
 
   return (
     <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="fixed inset-0 z-[80] flex items-start justify-center pt-[10vh] px-4 sm:px-6">
-      <div className="i2-modal-backdrop i2-fade-in absolute inset-0 bg-[#141413]/25 backdrop-blur-[2px]" onClick={() => onOpenChange(false)} />
-      <Command className="atelier-popover relative w-full max-w-[560px] overflow-hidden text-[var(--ink-primary)]" shouldFilter>
+      <div className="i2-modal-backdrop i2-fade-in absolute inset-0 bg-black/35 dark:bg-black/65 backdrop-blur-sm" onClick={() => onOpenChange(false)} />
+      <Command className="qi-card i2-glass-strong i2-scale-in relative w-full max-w-[560px] overflow-hidden rounded-2xl border border-[var(--nh-border-strong)] shadow-2xl text-[var(--i2-text)]" shouldFilter>
         <div className="flex items-center gap-3 border-b border-[var(--i2-separator)] px-4 py-3.5">
           <span className="dark:hidden shrink-0">
             <ParadiseBrandEmblem variant="medallion" size={24} surface="light" />
@@ -218,9 +241,27 @@ export const CommandPalette: React.FC<Props> = ({
           </div>
         )}
 
+        {quickActive && (
+          <div className="border-b border-[var(--i2-separator)] bg-[var(--i2-surface)]">
+            <div className="flex items-center justify-between border-b border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3.5 py-2 text-[11px] font-medium text-[var(--i2-text-secondary)]">
+              <span className="inline-flex items-center gap-1.5">
+                <Cpu className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
+                <span>{lang === 'zh' ? 'TMDB 实时匹配（前 3 条）' : 'TMDB Live Matches (Top 3)'}</span>
+              </span>
+              {quickLoading && <Loader2 className="h-3 w-3 animate-spin text-[var(--i2-brand)]" />}
+            </div>
+            <MediaQuickSuggestList
+              items={quickItems}
+              loading={quickLoading}
+              lang={lang}
+              onSelect={handleSelectQuickSuggest}
+            />
+          </div>
+        )}
+
         <Command.List className="max-h-[44vh] overflow-y-auto overscroll-contain p-2.5">
-          {unifiedHits.length === 0 && (
-            <Command.Empty className="px-3 py-6 text-center text-sm text-[var(--ink-archive)]">
+          {!quickActive && unifiedHits.length === 0 && (
+            <Command.Empty className="px-3 py-6 text-center text-sm text-[var(--i2-text-tertiary)]">
               {lang === 'ar' ? 'لا توجد نتائج مطابقة' : lang === 'zh' ? '无匹配入口' : 'No matching destination'}
             </Command.Empty>
           )}

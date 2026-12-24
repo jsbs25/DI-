@@ -171,7 +171,20 @@ export type CognitiveMemoryPlane =
   | 'semantic'
   | 'procedural'
   | 'project'
-  | 'user_preference';
+  | 'user_preference'
+  | 'organizational'
+  | 'reflection';
+
+export const ALL_MEMORY_PLANES: readonly CognitiveMemoryPlane[] = [
+  'working',
+  'episodic',
+  'semantic',
+  'procedural',
+  'project',
+  'user_preference',
+  'organizational',
+  'reflection',
+] as const;
 
 export type EpistemicKind = 'fact' | 'inference' | 'preference' | 'model_generated';
 

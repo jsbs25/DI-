@@ -237,7 +237,6 @@ function scoreClientMusicSource(src: MusicSource, region: ResolvedRegion): numbe
   // Live probe penalty when client connectivity already observed failure
   if (region === 'cn') {
     if (prov === 'one-native') return 5;
-    if (prov === 'audius' || prov === 'radio-browser' || prov === 'itunes') return 8;
     if (prov === 'bilibili') return connectivity.bilibiliOk === false ? 80 : 10;
     if (prov === 'netease-outchain') return 14;
     if (prov === 'jamendo') return 18;
@@ -248,7 +247,6 @@ function scoreClientMusicSource(src: MusicSource, region: ResolvedRegion): numbe
 
   // Overseas preference
   if (prov === 'one-native') return 5;
-  if (prov === 'audius' || prov === 'radio-browser' || prov === 'itunes') return 8;
   if (src.kind === 'audio') {
     if ((prov === 'internet-archive' || prov === 'fma') && connectivity.archiveOk === false) return 140;
     return 10;

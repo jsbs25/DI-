@@ -471,7 +471,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
               <div className="mb-4 flex items-center justify-between gap-2">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--color-one-accent)' }}>
-                    {isZh ? '词汇与音标精解' : 'Lexicon & Phonetics'}
+                    LEXICON & PHONETICS ENGINE
                   </p>
                   <h2 className="qh-serif mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">
                     {isZh ? '实时英语词典与真人发音引擎' : 'Live English Dictionary & Phonetics'}
@@ -643,7 +643,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--color-one-success)' }}>
-                    {isZh ? '影子跟读训练' : 'Oral Shadowing'}
+                    ORAL SHADOWING ENGINE
                   </p>
                   <h2 className="qh-serif mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">
                     {isZh ? '英语听力跟读与发音匹配评测' : 'English Shadowing & Speech Scoring'}
@@ -720,7 +720,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
               <div className="mb-4 flex items-center justify-between gap-2">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--color-one-gold)' }}>
-                    {isZh ? '英语口语精练导师' : 'English Coach'}
+                    AI ENGLISH COACH ENGINE
                   </p>
                   <h2 className="qh-serif mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">
                     {isZh ? '英语语法精析、地道改写与场景对话引擎' : 'Syntax Analyzer, Rewrite & Dialogue Engine'}

@@ -227,12 +227,6 @@ export interface AudioControlState {
   playbackRate?: number; // 0.75 | 1 | 1.15
   noisyRoomMode?: boolean;
   bargeInEnabled?: boolean;
-  /** Explicit headphone/earbud full-duplex simultaneous interpretation mode override. */
-  earbudMode?: boolean;
-  /** Stereo split in bidirectional headphone mode: Channel A (Partner->Me) Left ear, Channel B (Me->Partner) Right ear. */
-  earbudStereoSplit?: boolean;
-  /** Smoothly lower playback gain on speaker barge-in instead of hard muting. */
-  voiceDucking?: boolean;
 }
 
 export type PipelineVersion = 'legacy' | 'v2' | 'v3';

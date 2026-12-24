@@ -75,40 +75,11 @@ import {
   streamGentleSpeechPcm,
   synthesizeGentleSpeechAudio,
 } from './server/ai/neuralGentleTts.ts';
-import { planNextAutonomousStep } from './server/ai/jarvisAutonomousPlanner.ts';
-import {
-  cancelDurableTask,
-  confirmDurableTaskStep,
-  resumeDurableComputerUseTask,
-  runServerComputerUseStream,
-  subscribeToDurableTask,
-} from './server/ai/jarvisComputerUseEngine.ts';
-import {
-  authorizeJarvisAction,
-  resolveSafePublicOrigin,
-} from './server/ai/jarvisSecurity.ts';
-import {
-  getDurableTask,
-  listDurableTasks,
-  recoverOrphanedJarvisTasksOnBoot,
-} from './server/ai/jarvisDurableStore.ts';
-import {
-  buildMacBootstrapScript,
-  createShortLivedPairSession,
-  verifyShortLivedPairCode,
-} from './server/ai/jarvisConsolePairing.ts';
-import {
-  attachJarvisDesktopRelayWs,
-  deriveUserBridgeToken,
-  execDesktopRelayAction,
-  getDesktopRelayEvents,
-  getDesktopRelayStatus,
-  sendDesktopRelayScreenFrame,
-} from './server/ai/jarvisDesktopRelay.ts';
 import { createAiCoreRouter } from './server/ai/coreRouter.ts';
 import { registerUnifiedCoreRoutes } from './server/unifiedCore/routes.ts';
 import { registerOneCoreRoutes } from './server/oneCore/routes.ts';
-import { registerNexusRoutes } from './server/nexus/routes.ts';
+import { registerControlPlaneRoutes } from './server/controlPlane/routes.ts';
+import { getMasterControlPlane } from './server/controlPlane/masterControlPlane.ts';
 import { registerAiSessionResolver } from './server/ai/gateway/auth.ts';
 import { attachAiCompanionWs } from './server/ai/rtc/wsCompanion.ts';
 import {
@@ -332,6 +303,8 @@ import {
 } from './server/agentWorkspace/remoteContainerRunner.ts';
 import { registerAgentBrowserRoutes } from './server/agentBrowser/index.ts';
 import { registerRemoteBrowserRoutes, stopRemoteBrowserSessionForUser } from './server/remoteBrowser/routes.ts';
+import { registerDesktopControlRoutes } from './server/desktopControl/routes.ts';
+import { desktopBridgeHub } from './server/desktopControl/desktopBridgeHub.ts';
 import { registerAgentSecurityRoutes } from './server/agentSecurity/index.ts';
 import { registerAgentMemoryRoutes } from './server/agentMemory/routes.ts';
 import { registerAgentDeveloperRoutes } from './server/agentDeveloper/routes.ts';
@@ -352,7 +325,7 @@ import { mountInterpreterRoutes } from './server/interpreter/routes.ts';
 // ONE-ULI：下一代自主语言智能引擎（非侵入式并行挂载，保留全部既有主链路）
 import { mountOneUliRoutes } from './server/one-language-intelligence/routes.ts';
 import { handleAIHubStream } from './server/ai/hubOrchestrator.ts';
-import { getGoogleImageEngineHealth, resolveSafeGeneratedImagePath } from './server/ai/imageEngine.ts';
+import { resolveSafeGeneratedImagePath } from './server/ai/imageEngine.ts';
 import { mountTokenRefineryRoutes } from './server/ai/refineryRoutes.ts';
 import { mountSovereignCoreRoutes } from './server/sovereignCore/routes.ts';
 import { attachInterpreterWs } from './server/interpreter/wsBridge.ts';
@@ -494,10 +467,7 @@ app.use((req, res, next) => {
     if (allow === '*' || (reqOrigin && Array.isArray(allow) && allow.includes(reqOrigin))) {
       res.setHeader('Access-Control-Allow-Origin', allow === '*' ? '*' : reqOrigin);
       res.setHeader('Vary', 'Origin');
-      if (allow !== '*') {
-        res.setHeader('Access-Control-Allow-Credentials', 'true');
-      }
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
       if (req.method === 'OPTIONS') return res.sendStatus(204);
     } else if (req.method === 'OPTIONS') {
@@ -505,34 +475,6 @@ app.use((req, res, next) => {
     }
   }
   next();
-});
-
-// Origin verification for cookie-authenticated mutating API requests (CSRF defense)
-app.use('/api', (req, res, next) => {
-  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
-  const hasBearer = Boolean(req.headers.authorization && req.headers.authorization.startsWith('Bearer '));
-  if (hasBearer) return next();
-  const hasSessionCookie = Boolean(req.headers.cookie && req.headers.cookie.includes('earth_one_session='));
-  if (!hasSessionCookie) return next();
-  const reqOrigin = String(req.headers.origin || '').trim();
-  if (!reqOrigin) return next();
-  if (req.headers['x-requested-with']) return next();
-  try {
-    const originHost = new URL(reqOrigin).host.toLowerCase();
-    const expectedHost = String(
-      (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() ||
-      req.get('host') ||
-      ''
-    ).toLowerCase();
-    const allowList = String(process.env.CORS_ORIGIN || '')
-      .split(',')
-      .map(s => s.trim())
-      .filter(s => s && s !== '*');
-    if ((expectedHost && originHost === expectedHost) || allowList.includes(reqOrigin)) {
-      return next();
-    }
-  } catch {}
-  return res.status(403).json({ success: false, error: '请求来源校验未通过，请刷新页面后重试。' });
 });
 
 app.use((req, res, next) => {
@@ -670,8 +612,7 @@ function parseCookies(req: express.Request): Record<string, string> {
 
 function isSecureRequest(req: express.Request): boolean {
   const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
-  const origin = String(req.headers.origin || '').trim().toLowerCase();
-  return Boolean(req.secure || proto === 'https' || origin.startsWith('https://'));
+  return !!(req.secure || proto === 'https');
 }
 
 function setSessionCookie(req: express.Request, res: express.Response, token: string) {
@@ -918,13 +859,6 @@ app.post('/api/auth/boss/claim', async (req, res) => {
     });
   }
   const { account, password, displayName } = req.body || {};
-  if (!store.isBossIdentityConfigured()) {
-    return res.status(503).json({
-      success: false,
-      code: 'BOSS_IDENTITY_UNCONFIGURED',
-      error: '服务端尚未配置 Boss 登录账号或邮箱，请先在环境变量中配置 EARTH_ONE_BOSS_ACCOUNT_ID / EARTH_ONE_BOSS_EMAIL。',
-    });
-  }
   if (!isBossIdentifier(typeof account === 'string' ? account : '')) {
     return res.status(403).json({
       success: false,
@@ -965,13 +899,6 @@ app.post('/api/auth/boss/claim', async (req, res) => {
 app.post('/api/auth/boss/login', async (req, res) => {
   const { account, identifier, password } = req.body || {};
   const rawAccount = typeof account === 'string' ? account : (typeof identifier === 'string' ? identifier : '');
-  if (!store.isBossIdentityConfigured()) {
-    return res.status(503).json({
-      success: false,
-      code: 'BOSS_IDENTITY_UNCONFIGURED',
-      error: '服务端尚未配置 Boss 登录账号或邮箱，请先在环境变量中配置 EARTH_ONE_BOSS_ACCOUNT_ID / EARTH_ONE_BOSS_EMAIL。',
-    });
-  }
   if (!isBossIdentifier(rawAccount)) {
     return res.status(403).json({
       success: false,
@@ -2485,13 +2412,6 @@ app.post('/api/auth/otp/login', async (req, res) => {
 app.post('/api/auth/login', async (req, res) => {
   const { identifier, account, email, password } = req.body || {};
   const rawIdentifier = typeof identifier === 'string' ? identifier : (typeof account === 'string' ? account : (typeof email === 'string' ? email : ''));
-  if (!store.isBossIdentityConfigured()) {
-    return res.status(503).json({
-      success: false,
-      code: 'BOSS_IDENTITY_UNCONFIGURED',
-      error: '服务端尚未配置 Boss 登录账号或邮箱，请先在环境变量中配置 EARTH_ONE_BOSS_ACCOUNT_ID / EARTH_ONE_BOSS_EMAIL。',
-    });
-  }
   if (!isBossIdentifier(rawIdentifier)) {
     return res.status(403).json({
       success: false,
@@ -2559,7 +2479,6 @@ app.get('/api/auth/status', (_req, res) => {
     env: st.env,
     accessMode: 'open',
     bossPublicNumber: '00001',
-    bossIdentityConfigured: store.isBossIdentityConfigured(),
     bossClaimed,
     bossEnvConfigured,
     bossRecoveryConfigured: bossRecovery.configured,
@@ -3167,7 +3086,7 @@ app.post('/api/auth/logout', async (req, res) => {
     try {
       await store.mutate(async () => {
         store.sessions.delete(token);
-        store.persistNow();
+        store.persist();
       });
     } catch {
       // best-effort: token removal should not block client logout
@@ -6170,15 +6089,6 @@ app.post('/api/ai/hub-stream', async (req, res) => {
   return handleAIHubStream(req, res, store, { subjectKey });
 });
 
-app.get('/api/ai/image-health', async (_req, res) => {
-  try {
-    const health = await getGoogleImageEngineHealth();
-    return res.json({ success: true, ...health });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: String(err?.message || 'image_health_error').slice(0, 180) });
-  }
-});
-
 app.get('/api/ai/generated-images/:fileName', (req, res) => {
   const safePath = resolveSafeGeneratedImagePath(req.params.fileName || '');
   if (!safePath || !fs.existsSync(safePath) || !fs.statSync(safePath).isFile()) {
@@ -6188,17 +6098,7 @@ app.get('/api/ai/generated-images/:fileName', (req, res) => {
   return res.sendFile(safePath);
 });
 
-mountTokenRefineryRoutes(app, {
-  verifyMutationOrigin,
-  resolveMemoryOwner: (req) => {
-    const authUser = getAuthUser(req);
-    return resolveAiMemoryOwnerId(
-      authUser?.id,
-      typeof req.query?.profileKey === 'string' ? req.query.profileKey : undefined,
-      extractMemoryToken(req),
-    );
-  },
-});
+mountTokenRefineryRoutes(app, { verifyMutationOrigin });
 mountSovereignCoreRoutes(app, { getAuthUser, verifyMutationOrigin });
 
 app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
@@ -9362,503 +9262,6 @@ app.post('/api/ai/voice-turn', async (req, res) => {
 });
 
 // ONE Reader low-latency TTS: Neural-First direct MP3 / PCM stream for sub-300ms reaction speed.
-// Unified Jarvis HTTP Auth Helper — blocks unauthenticated callers & validates mutation origin
-function resolveJarvisHttpAuth(
-  req: express.Request,
-  res: express.Response,
-  opts?: { mutate?: boolean; requireLogin?: boolean },
-): { authUser: any; userId: string; isBoss: boolean; candidateTokens: string[]; headerToken: string; bodyToken: string; userToken: string } | null {
-  const authUser = getAuthUser(req);
-  const headerToken = typeof req.headers['x-jarvis-bridge-token'] === 'string' ? req.headers['x-jarvis-bridge-token'].trim() : '';
-  const bodyToken = typeof req.body?.bridgeToken === 'string' ? req.body.bridgeToken.trim() : '';
-  const queryToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
-  const userToken = authUser?.id ? deriveUserBridgeToken(authUser.id) : '';
-  const suppliedBridgeToken = headerToken || bodyToken || queryToken;
-  const hasValidBridgeToken =
-    suppliedBridgeToken.length >= 16 && /^[a-zA-Z0-9_-]{16,128}$/.test(suppliedBridgeToken);
-
-  if (opts?.mutate && !verifyMutationOrigin(req, res)) {
-    return null;
-  }
-
-  if (opts?.requireLogin && !authUser?.id) {
-    res.status(401).json({ success: false, ok: false, error: '请先登录账号后再使用贾维斯接口。' });
-    return null;
-  }
-
-  if (!authUser?.id && !hasValidBridgeToken) {
-    res.status(401).json({ success: false, ok: false, error: '未授权访问：请先登录或提供有效的设备配对令牌。' });
-    return null;
-  }
-
-  return {
-    authUser,
-    userId: authUser?.id || 'bridge_paired',
-    isBoss: Boolean(authUser && isBossUser(authUser)),
-    candidateTokens: [headerToken, bodyToken, queryToken, userToken].filter(Boolean),
-    headerToken,
-    bodyToken,
-    userToken,
-  };
-}
-
-// Zero-CORS Outbound Mac Bridge Relay HTTP Endpoints (authenticated + policy-gated!)
-app.get('/api/jarvis/desktop/status', (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res);
-  if (!ctx) return;
-  const status = getDesktopRelayStatus(ctx.candidateTokens);
-  return res.json({ success: true, ...status });
-});
-
-app.get('/api/jarvis/desktop/events', (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res);
-  if (!ctx) return;
-  const rawCursor = Number(req.query.after || 0);
-  const afterCursor = Number.isSafeInteger(rawCursor) && rawCursor > 0 ? rawCursor : 0;
-  const result = getDesktopRelayEvents(ctx.candidateTokens, afterCursor);
-  res.setHeader('Cache-Control', 'no-store');
-  return res.json({ success: true, ...result });
-});
-
-app.post('/api/jarvis/desktop/screen-frame', (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res);
-  if (!ctx) return;
-  const active = req.body?.active !== false;
-  const data = active && typeof req.body?.data === 'string' ? req.body.data : null;
-  if (active && !data) return res.status(400).json({ ok: false, error: '缺少屏幕画面帧。' });
-  if (data && data.length > 1_500_000) return res.status(413).json({ ok: false, error: '屏幕画面帧过大。' });
-  const sent = sendDesktopRelayScreenFrame(ctx.candidateTokens, data);
-  res.setHeader('Cache-Control', 'no-store');
-  return res.json({ ok: sent, desktopOffline: !sent });
-});
-
-app.post('/api/jarvis/desktop/exec', async (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
-  if (!ctx) return;
-  const action = String(req.body?.action || '').trim();
-  const args = req.body?.args && typeof req.body.args === 'object' ? req.body.args : {};
-  if (!action) return res.status(400).json({ ok: false, error: 'action is required' });
-
-  // Enforce Unified Policy Gate across HTTP desktop execution too!
-  const policy = authorizeJarvisAction({
-    entrypoint: 'http_exec',
-    userId: ctx.userId,
-    isBoss: ctx.isBoss,
-    toolName: 'desktop_control',
-    action,
-    args,
-    confirmed: req.body?.confirmed === true,
-  });
-  if (!policy.allowed) {
-    return res.status(policy.requiresConfirm ? 409 : 403).json({
-      ok: false,
-      needsConfirm: policy.requiresConfirm,
-      blockedByPolicy: !policy.requiresConfirm,
-      policyCode: policy.code,
-      riskTier: policy.riskTier,
-      error: policy.reason,
-    });
-  }
-
-  const result = await execDesktopRelayAction(ctx.candidateTokens, action, args, 32_000, {
-    idempotencyKey: typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey.slice(0, 80) : undefined,
-  });
-  if (!result) {
-    return res.json({
-      ok: false,
-      desktopOffline: true,
-      error: '本机电脑控制通道未在线，请先在您的 Mac 上启动后台控制通道。',
-    });
-  }
-  return res.json(result);
-});
-
-// 「控机台」 Short-Lived Encrypted Mac Pairing Endpoints (10-min single-use AES-256-GCM ticket)
-app.post('/api/jarvis/console/pair-session', (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
-  if (!ctx) return;
-  const origin = resolveSafePublicOrigin(req.headers, req.protocol);
-  const session = createShortLivedPairSession({
-    existingBridgeToken: ctx.headerToken || ctx.bodyToken || ctx.userToken || undefined,
-    origin,
-  });
-  return res.json({ success: true, ...session });
-});
-
-app.get('/api/jarvis/console/setup.sh', (req, res) => {
-  const code = typeof req.query.code === 'string' ? req.query.code : '';
-  const verified = verifyShortLivedPairCode(code, { consume: true });
-  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  if (!verified.ok) {
-    return res.status(400).send(`#!/bin/bash\necho "❌ ${verified.error.replace(/"/g, '')}"\nexit 1\n`);
-  }
-  const safeOrigin = resolveSafePublicOrigin(req.headers, req.protocol);
-  return res.send(buildMacBootstrapScript({ origin: safeOrigin, bridgeToken: verified.bridgeToken }));
-});
-
-app.get('/api/jarvis/console/connect-mac.command', (req, res) => {
-  const code = typeof req.query.code === 'string' ? req.query.code : '';
-  const verified = verifyShortLivedPairCode(code, { consume: true });
-  res.setHeader('Content-Type', 'application/octet-stream');
-  res.setHeader('Content-Disposition', 'attachment; filename="Connect-My-Mac.command"; filename*=UTF-8\'\'%E8%BF%9E%E6%8E%A5%E6%88%91%E7%9A%84Mac.command');
-  res.setHeader('Cache-Control', 'no-store');
-  if (!verified.ok) {
-    return res.status(400).send(`#!/bin/bash\necho "❌ ${verified.error.replace(/"/g, '')}"\nread -p "按回车关闭..."\nexit 1\n`);
-  }
-  const safeOrigin = resolveSafePublicOrigin(req.headers, req.protocol);
-  return res.send(buildMacBootstrapScript({ origin: safeOrigin, bridgeToken: verified.bridgeToken }));
-});
-
-// Durable Background Computer-Use Streaming (SSE disconnect ONLY unsubscribes — NEVER kills task!)
-app.post('/api/jarvis/computer-use/stream', async (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
-  if (!ctx) return;
-  const goal = String(req.body?.goal || '').trim().slice(0, 800);
-
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders?.();
-
-  const ac = new AbortController();
-  res.on('close', () => {
-    if (!res.writableEnded) ac.abort(); // Only unsubscribes SSE listener on genuine client disconnect!
-  });
-
-  const sendEv = (ev: Record<string, unknown>) => {
-    if (res.writableEnded) return;
-    try {
-      res.write(`data: ${JSON.stringify(ev)}\n\n`);
-    } catch {}
-  };
-
-  try {
-    await runServerComputerUseStream({
-      goal,
-      userId: ctx.userId,
-      isBoss: ctx.isBoss,
-      candidateTokens: ctx.candidateTokens,
-      onEvent: (ev) => sendEv(ev as unknown as Record<string, unknown>),
-      signal: ac.signal,
-    });
-  } catch (err: any) {
-    sendEv({ type: 'done', ok: false, verified: false, terminalStatus: 'failed', summary: `执行引擎异常：${String(err?.message || err).slice(0, 120)}` });
-  } finally {
-    if (!res.writableEnded) {
-      res.end();
-    }
-  }
-});
-
-// Durable Task Management, Lossless Replay, Resume, Confirm & Cancel APIs
-app.get('/api/jarvis/tasks', (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res);
-  if (!ctx) return;
-  const limit = Math.max(1, Math.min(50, Number(req.query.limit) || 20));
-  return res.json({ success: true, tasks: listDurableTasks(ctx.userId, limit) });
-});
-
-app.get('/api/jarvis/tasks/:taskId', (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res);
-  if (!ctx) return;
-  const task = getDurableTask(String(req.params.taskId || ''));
-  if (!task || (task.userId !== ctx.userId && !ctx.isBoss)) {
-    return res.status(404).json({ success: false, error: '未找到该任务。' });
-  }
-  return res.json({ success: true, task });
-});
-
-app.get('/api/jarvis/tasks/:taskId/stream', (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res);
-  if (!ctx) return;
-  const taskId = String(req.params.taskId || '');
-  const task = getDurableTask(taskId);
-  if (!task || (task.userId !== ctx.userId && !ctx.isBoss)) {
-    return res.status(404).json({ success: false, error: '未找到该任务。' });
-  }
-  const afterSeq = Number(req.query.afterSeq || 0);
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders?.();
-
-  const unsub = subscribeToDurableTask(taskId, afterSeq, (ev) => {
-    if (res.writableEnded) return;
-    try {
-      res.write(`data: ${JSON.stringify(ev)}\n\n`);
-      if (ev.type === 'done' || ev.type === 'confirm_required') {
-        unsub();
-        res.end();
-      }
-    } catch {}
-  });
-  res.on('close', () => {
-    if (!res.writableEnded) unsub();
-  });
-});
-
-app.post('/api/jarvis/tasks/:taskId/resume', (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
-  if (!ctx) return;
-  const taskId = String(req.params.taskId || '');
-  const existing = getDurableTask(taskId);
-  if (!existing || (existing.userId !== ctx.userId && !ctx.isBoss)) {
-    return res.status(404).json({ success: false, error: '未找到该任务。' });
-  }
-  const resumed = resumeDurableComputerUseTask({
-    taskId,
-    candidateTokens: ctx.candidateTokens,
-    isBoss: ctx.isBoss,
-  });
-  return res.json({ success: Boolean(resumed), task: resumed });
-});
-
-app.post('/api/jarvis/tasks/:taskId/confirm', (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
-  if (!ctx) return;
-  const taskId = String(req.params.taskId || '');
-  const existing = getDurableTask(taskId);
-  if (!existing || (existing.userId !== ctx.userId && !ctx.isBoss)) {
-    return res.status(404).json({ success: false, error: '未找到该任务。' });
-  }
-  const approved = req.body?.approved === true;
-  const updated = confirmDurableTaskStep({
-    taskId,
-    approved,
-    candidateTokens: ctx.candidateTokens,
-    isBoss: ctx.isBoss,
-  });
-  if (!updated) return res.status(409).json({ success: false, error: '当前任务没有待确认的高风险动作。' });
-  return res.json({ success: true, task: updated });
-});
-
-app.post('/api/jarvis/tasks/:taskId/cancel', (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
-  if (!ctx) return;
-  const ok = cancelDurableTask(String(req.params.taskId || ''), ctx.isBoss ? undefined : ctx.userId);
-  return res.json({ success: ok });
-});
-
-// Multimodal multi-step autonomous desktop & real-browser step planner (now authenticated!)
-app.post('/api/jarvis/autonomous-step', async (req, res) => {
-  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
-  if (!ctx) return;
-  try {
-    const body = req.body || {};
-    const plan = await planNextAutonomousStep({
-      goal: String(body.goal || '').slice(0, 800),
-      stepIndex: Number(body.stepIndex || 0),
-      history: Array.isArray(body.history) ? body.history.slice(-10) : [],
-      observation: body.observation && typeof body.observation === 'object' ? body.observation : {},
-    });
-    return res.json({ success: true, plan });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: String(err?.message || 'planner_error') });
-  }
-});
-
-// Standalone J.A.R.V.I.S. Desktop Sovereign Daemon distribution endpoints (1-click Mac launcher)
-app.get('/api/jarvis-desktop/daemon.mjs', (_req, res) => {
-  const filePath = path.resolve(process.cwd(), 'jarvis-desktop', 'daemon.mjs');
-  if (!fs.existsSync(filePath)) return res.status(404).send('// jarvis-desktop daemon missing');
-  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache');
-  return res.sendFile(filePath);
-});
-
-app.get('/api/jarvis-desktop/ui.html', (_req, res) => {
-  const filePath = path.resolve(process.cwd(), 'jarvis-desktop', 'ui.html');
-  if (!fs.existsSync(filePath)) return res.status(404).send('<!-- jarvis-desktop ui missing -->');
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache');
-  return res.sendFile(filePath);
-});
-
-// Pure-Node ZIP builder (STORE mode with Unix 0755/0644 permissions preserved for macOS Archive Utility!)
-function buildMacZipBuffer(entries: Array<{ name: string; content: Buffer; executable?: boolean }>): Buffer {
-  const crcTable = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) c = (c & 1) ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    crcTable[i] = c >>> 0;
-  }
-  const crc32 = (buf: Buffer): number => {
-    let c = 0xffffffff;
-    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
-  };
-
-  const localParts: Buffer[] = [];
-  const centralParts: Buffer[] = [];
-  let offset = 0;
-
-  for (const entry of entries) {
-    const nameBuf = Buffer.from(entry.name, 'utf8');
-    const data = entry.content;
-    const crc = crc32(data);
-    const mode = entry.executable ? 0o100755 : 0o100644;
-
-    const local = Buffer.alloc(30 + nameBuf.length);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
-    local.writeUInt16LE(0, 8); // STORE
-    local.writeUInt16LE(0, 10);
-    local.writeUInt16LE(0, 12);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(data.length, 18);
-    local.writeUInt32LE(data.length, 22);
-    local.writeUInt16LE(nameBuf.length, 26);
-    local.writeUInt16LE(0, 28);
-    nameBuf.copy(local, 30);
-
-    const central = Buffer.alloc(46 + nameBuf.length);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE((3 << 8) | 20, 4); // Version made by: Unix (3)
-    central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(0x0800, 8);
-    central.writeUInt16LE(0, 10);
-    central.writeUInt16LE(0, 12);
-    central.writeUInt16LE(0, 14);
-    central.writeUInt32LE(crc, 16);
-    central.writeUInt32LE(data.length, 20);
-    central.writeUInt32LE(data.length, 24);
-    central.writeUInt16LE(nameBuf.length, 28);
-    central.writeUInt16LE(0, 30);
-    central.writeUInt16LE(0, 32);
-    central.writeUInt16LE(0, 34);
-    central.writeUInt16LE(0, 36);
-    central.writeUInt32LE((mode << 16) >>> 0, 38); // Unix permissions (0755 / 0644)
-    central.writeUInt32LE(offset, 42);
-    nameBuf.copy(central, 46);
-
-    localParts.push(local, data);
-    centralParts.push(central);
-    offset += local.length + data.length;
-  }
-
-  const centralBuf = Buffer.concat(centralParts);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(0, 4);
-  eocd.writeUInt16LE(0, 6);
-  eocd.writeUInt16LE(entries.length, 8);
-  eocd.writeUInt16LE(entries.length, 10);
-  eocd.writeUInt32LE(centralBuf.length, 12);
-  eocd.writeUInt32LE(offset, 16);
-  eocd.writeUInt16LE(0, 20);
-
-  return Buffer.concat([...localParts, centralBuf, eocd]);
-}
-
-app.get('/api/jarvis-desktop/launcher', (req, res) => {
-  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'www.xn--dqry4os3s3gb.com').split(',')[0].trim();
-  const origin = `${proto}://${host}`;
-  const dir = path.resolve(process.cwd(), 'jarvis-desktop');
-  const daemonPath = path.join(dir, 'daemon.mjs');
-  const uiPath = path.join(dir, 'ui.html');
-
-  const authUser = getAuthUser(req);
-  const embeddedToken = authUser?.id
-    ? deriveUserBridgeToken(authUser.id)
-    : `${crypto.randomUUID().replace(/-/g, '')}${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
-
-  const installCmd = `#!/bin/bash
-set -e
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin:$PATH"
-SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
-APP_DIR="$HOME/.one-jarvis/app"
-PLIST="$HOME/Library/LaunchAgents/com.earthone.jarvis-bridge.plist"
-TOKEN="${embeddedToken}"
-NODE_BIN="$(command -v node || echo /opt/homebrew/bin/node)"
-
-if [ ! -x "$NODE_BIN" ]; then
-  echo "未检测到 Node.js，请先在 https://nodejs.org 安装 Node.js 后再运行一次。"
-  exit 1
-fi
-
-mkdir -p "$APP_DIR" "$HOME/Library/LaunchAgents"
-cp "$SRC_DIR/daemon.mjs" "$APP_DIR/daemon.mjs"
-[ -f "$SRC_DIR/ui.html" ] && cp "$SRC_DIR/ui.html" "$APP_DIR/ui.html"
-printf "%s" "$TOKEN" > "$HOME/.one-jarvis/bridge-token.txt"
-
-# Stop any previous instance cleanly
-launchctl unload "$PLIST" 2>/dev/null || true
-OLD_PID=$(/usr/sbin/lsof -tiTCP:18791 -sTCP:LISTEN 2>/dev/null || true)
-[ -n "$OLD_PID" ] && kill -9 $OLD_PID 2>/dev/null || true
-
-# Register standard user-authorized macOS LaunchAgent so Jarvis stays connected even after reboot
-cat > "$PLIST" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>com.earthone.jarvis-bridge</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>\${NODE_BIN}</string>
-    <string>\${APP_DIR}/daemon.mjs</string>
-  </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>PATH</key>
-    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-    <key>JARVIS_SITE_ORIGIN</key>
-    <string>${origin}</string>
-    <key>JARVIS_BRIDGE_TOKEN</key>
-    <string>\${TOKEN}</string>
-  </dict>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>KeepAlive</key>
-  <true/>
-  <key>StandardOutPath</key>
-  <string>\${HOME}/.one-jarvis/daemon.log</string>
-  <key>StandardErrorPath</key>
-  <string>\${HOME}/.one-jarvis/daemon.log</string>
-</dict>
-</plist>
-EOF
-
-launchctl load -w "$PLIST"
-sleep 1.2
-echo "贾维斯电脑控制后台已安装并开启开机自启！"
-open "${origin}/?jarvis_pair=\${TOKEN}"
-`;
-
-  const uninstallCmd = `#!/bin/bash
-PLIST="$HOME/Library/LaunchAgents/com.earthone.jarvis-bridge.plist"
-launchctl unload -w "$PLIST" 2>/dev/null || true
-rm -f "$PLIST"
-OLD_PID=$(/usr/sbin/lsof -tiTCP:18791 -sTCP:LISTEN 2>/dev/null || true)
-[ -n "$OLD_PID" ] && kill -9 $OLD_PID 2>/dev/null || true
-echo "已停止并卸载贾维斯本机控制通道。"
-`;
-
-  const entries: Array<{ name: string; content: Buffer; executable?: boolean }> = [
-    { name: 'ONE-Jarvis-Mac/一键安装并开启贾维斯电脑控制.command', content: Buffer.from(installCmd, 'utf8'), executable: true },
-    { name: 'ONE-Jarvis-Mac/停止并卸载贾维斯电脑控制.command', content: Buffer.from(uninstallCmd, 'utf8'), executable: true },
-  ];
-  if (fs.existsSync(daemonPath)) {
-    entries.push({ name: 'ONE-Jarvis-Mac/daemon.mjs', content: fs.readFileSync(daemonPath) });
-  }
-  if (fs.existsSync(uiPath)) {
-    entries.push({ name: 'ONE-Jarvis-Mac/ui.html', content: fs.readFileSync(uiPath) });
-  }
-
-  const zipBuf = buildMacZipBuffer(entries);
-  res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', 'attachment; filename="ONE-Jarvis-Mac-Installer.zip"');
-  res.setHeader('Content-Length', String(zipBuf.length));
-  res.setHeader('Cache-Control', 'no-store');
-  return res.send(zipBuf);
-});
-
 app.post('/api/ai/tts/stream', async (req, res) => {
   const {
     text,
@@ -9936,8 +9339,6 @@ app.post('/api/ai/tts/stream', async (req, res) => {
         locale: safeLocale || undefined,
         voiceGender: normalizedGender,
         voiceName: typeof voiceName === 'string' ? voiceName : undefined,
-        module: normalizedMod,
-        emotion: typeof emotion === 'string' ? emotion : undefined,
         signal: controller.signal,
         onMp3: async (data, mimeType) => {
           chunksSent += 1;
@@ -10032,8 +9433,6 @@ app.post('/api/ai/tts/stream', async (req, res) => {
         locale: safeLocale || undefined,
         voiceGender: normalizedGender,
         voiceName: typeof voiceName === 'string' ? voiceName : undefined,
-        module: normalizedMod,
-        emotion: typeof emotion === 'string' ? emotion : undefined,
         signal: controller.signal,
         onMp3: async (data, mimeType) => {
           chunksSent += 1;
@@ -10141,8 +9540,8 @@ app.post('/api/ai/tts', async (req, res) => {
       // Fish 失败则继续走 Gemini
     }
   }
-  // Library & AI Center human voice fast path: Gemini 2.5 Studio Human Voice -> Flagship Microsoft Neural (~350ms, zero robotic fallback)
-  if ((String(speechModule || '') === 'library' || String(speechModule || '') === 'aihub' || String(speechModule || '') === 'general') && !hasExplicitLanguageVoice) {
+  // Library fast path: Neural-First gentle voices (~260ms cold, <3ms cached)
+  if (String(speechModule || '') === 'library' && !hasExplicitLanguageVoice) {
     const gentleStartedAt = Date.now();
     try {
       const gentle = await synthesizeGentleSpeechAudio({
@@ -10151,8 +9550,6 @@ app.post('/api/ai/tts', async (req, res) => {
         locale: safeLocale || undefined,
         voiceGender: normalizedGender,
         voiceName: typeof voiceName === 'string' ? voiceName : undefined,
-        module: String(speechModule || 'general'),
-        emotion: typeof emotion === 'string' ? emotion : undefined,
       });
       if (gentle) {
         recordBossModuleAiEvent('voice', {
@@ -10315,18 +9712,58 @@ app.post('/api/ai/tts', async (req, res) => {
   for (let i = 0; i < expressiveSpec.ttsModels.length; i++) {
     const ttsModel = expressiveSpec.ttsModels[i];
     try {
-      const response: any = await ai.models.generateContent({
-        model: ttsModel,
-        contents: [{ role: 'user', parts: [{ text: cleanText }] }],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: safeVoice },
+      let response: any;
+      try {
+        // Use v1beta speechMetadata on content part per Gemini 3.8 TTS SDK specification
+        response = await ai.models.generateContent({
+          model: ttsModel,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: cleanText,
+                  speechMetadata: {
+                    style: ttsStyleInstruction,
+                  },
+                } as any,
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: safeVoice },
+              },
+              // 发音变体：让谷歌声音按所选地区（英式/美式等）发音；失败时下面兜底重试不带此项
+              ...(safeLocale ? { languageCode: safeLocale } : {}),
             },
           },
-        } as any,
-      });
+        });
+      } catch (metaErr: any) {
+        // Retry without speechMetadata only for an explicit metadata compatibility
+        // error. Network, timeout, quota, and model failures must not repeat the
+        // same full synthesis call; let the outer loop move to the configured
+        // fallback model instead.
+        const metadataErrorText = String(metaErr?.message || metaErr);
+        const isMetadataCompatibilityError =
+          /speechMetadata/i.test(metadataErrorText) &&
+          /(unknown|unrecognized|unsupported|not supported|cannot find|invalid field|unexpected field|not allowed)/i.test(metadataErrorText);
+        if (!isMetadataCompatibilityError) throw metaErr;
+        response = await ai.models.generateContent({
+          model: ttsModel,
+          contents: [{ role: 'user', parts: [{ text: cleanText }] }],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: safeVoice },
+              },
+            },
+          },
+        });
+      }
       const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
       const data = inlineData?.data;
       if (!data) continue;
@@ -10968,25 +10405,7 @@ app.get('/api/ai/tts', async (req, res) => {
     return res.send(cached);
   }
 
-  // Upgrade GET /api/ai/tts to use flagship Human Neural Voices first (never robotic Google Translate unless offline/degraded)
-  try {
-    const gentle = await synthesizeGentleSpeechAudio({
-      text: cleanText,
-      lang: langParam,
-      voiceGender: typeof req.query.voiceGender === 'string' ? req.query.voiceGender : 'auto',
-      module: 'general',
-    });
-    if (gentle?.audioBase64) {
-      const buf = Buffer.from(gentle.audioBase64, 'base64');
-      res.setHeader('Content-Type', gentle.mimeType || 'audio/mpeg');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      return res.send(buf);
-    }
-  } catch {
-    // Fall through to legacy HTTP fallback below
-  }
-
-  // Emergency HTTP fallback
+  // 用户定版（2026-11-27）：全站声音只用谷歌声音，Fish 克隆音与百度/有道机械音停用
   const providers = [
     `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=${langParam === 'zh' ? 'zh-CN' : 'en'}&client=tw-ob&ttsspeed=1`,
   ];
@@ -13483,6 +12902,12 @@ registerAgentWorkspaceRoutes(app, {
 });
 registerAgentBrowserRoutes(app, { getSessionUser, isBoss: agentIsBoss, verifyMutationOrigin });
 registerRemoteBrowserRoutes(app, { getSessionUser, verifyMutationOrigin });
+registerDesktopControlRoutes(app, { getSessionUser, verifyMutationOrigin });
+registerControlPlaneRoutes(app, {
+  getSessionUser,
+  isBoss: (user: any) => !!user && isBossUser(user),
+  verifyMutationOrigin,
+});
 registerAgentSecurityRoutes(app, { getSessionUser });
 registerAgentMemoryRoutes(app, {
   getSessionUser,
@@ -13529,13 +12954,6 @@ registerUnifiedCoreRoutes(app, {
 });
 registerOneCoreRoutes(app, {
   getSessionUser,
-  verifyMutationOrigin,
-});
-registerNexusRoutes(app, {
-  getAuthUser: (req) => {
-    const u = getAuthUser(req);
-    return u ? { id: u.id, isBoss: isBossUser(u) } : null;
-  },
   verifyMutationOrigin,
 });
 
@@ -15022,16 +14440,8 @@ async function startServer() {
   companionRoomHub.attachCompanionWs(interpreterCompanionWss as any);
   const aiCompanionWss = new WebSocketServer({ noServer: true });
   attachAiCompanionWs(aiCompanionWss as any);
-  const jarvisDesktopWss = new WebSocketServer({ noServer: true, maxPayload: 50 * 1024 * 1024 });
-  attachJarvisDesktopRelayWs(jarvisDesktopWss);
-  try {
-    const recovered = recoverOrphanedJarvisTasksOnBoot();
-    if (recovered > 0) {
-      console.log(`[jarvis-durable] Recovered ${recovered} interrupted task(s) to paused state with checkpoints intact.`);
-    }
-  } catch (err: any) {
-    console.warn('[jarvis-durable] boot recovery warning:', String(err?.message || err));
-  }
+  const desktopBridgeWss = new WebSocketServer({ noServer: true });
+  desktopBridgeHub.attachWs(desktopBridgeWss);
 
   httpServer.on('upgrade', (request, socket, head) => {
     const reqPath = (request.url || '').split('?')[0];
@@ -15042,10 +14452,6 @@ async function startServer() {
     } else if (reqPath === '/ws/ai-live') {
       aiLiveWss.handleUpgrade(request, socket, head, (ws) => {
         aiLiveWss.emit('connection', ws, request);
-      });
-    } else if (reqPath === '/ws/jarvis-desktop') {
-      jarvisDesktopWss.handleUpgrade(request, socket, head, (ws) => {
-        jarvisDesktopWss.emit('connection', ws, request);
       });
     } else if (reqPath === '/ws/interpreter') {
       interpreterWss.handleUpgrade(request, socket, head, (ws) => {
@@ -15058,6 +14464,10 @@ async function startServer() {
     } else if (reqPath === '/ws/ai-companion') {
       aiCompanionWss.handleUpgrade(request, socket, head, (ws) => {
         aiCompanionWss.emit('connection', ws, request);
+      });
+    } else if (reqPath === '/ws/desktop-bridge') {
+      desktopBridgeWss.handleUpgrade(request, socket, head, (ws) => {
+        desktopBridgeWss.emit('connection', ws, request);
       });
     }
   });
@@ -15280,6 +14690,9 @@ export class ErrorOverlay extends BaseHTMLElement {}
         const payload = parseJsonSafe<Record<string, unknown>>(task.payload_json) ?? {};
         if (libraryIntelHandles?.researchExecutor && payload.libraryIntel === 'research') {
           return libraryIntelHandles.researchExecutor(task as any, ctx as any);
+        }
+        if (payload.controlPlane === true || task.kind === 'orchestrated') {
+          return getMasterControlPlane().executeBackgroundRuntimeTask(task, ctx);
         }
         return defaultRuntimeExecutor(task, ctx);
       },

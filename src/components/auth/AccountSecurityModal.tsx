@@ -97,112 +97,114 @@ export const AccountSecurityModal: React.FC<Props> = ({ isOpen, onClose, current
   const startOAuth = (provider: string) => { if (provider === 'google') window.location.href = '/api/auth/google/start'; if (provider === 'wechat') window.location.href = '/api/auth/wechat/start'; };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#141413]/30 backdrop-blur-[2px] flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl bg-[var(--bg-paper)] border border-[var(--hairline-strong)] relative max-h-[92vh] overflow-y-auto overscroll-contain text-[var(--ink-primary)] shadow-[0_24px_64px_rgba(20,20,19,0.12)]">
-        <button onClick={onClose} aria-label="关闭" className="absolute top-4 right-4 p-2 border border-[var(--hairline)] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"><X className="w-4 h-4" /></button>
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+      <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-xl relative max-h-[92vh] overflow-y-auto overscroll-contain">
+        <button onClick={onClose} className="absolute top-4 right-4 p-1.5 rounded-full bg-slate-800 text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
         <div className="p-6 space-y-5">
-          <div className="flex items-center gap-2.5 border-b border-[var(--hairline)] pb-3.5"><Shield className="w-4 h-4 text-[var(--ink-stone)] stroke-[1.5]" /><h2 className="atelier-serif-zh text-lg font-medium text-[var(--ink-primary)]">账户与安全</h2></div>
-          {msg && <div className={`p-3 text-xs border flex gap-2 ${msg.type==='ok'?'bg-[#EAE8E1] border-[var(--hairline-strong)] text-[var(--ink-primary)]':msg.type==='info'?'bg-[#F8F7F3] border-[var(--hairline-strong)] text-[var(--ink-stone)]':'bg-[var(--accent-vermilion-soft)] border-[var(--accent-vermilion)]/30 text-[var(--accent-vermilion)]'}`}>{msg.type==='ok'?<CheckCircle2 className="w-4 h-4 shrink-0"/>:<AlertTriangle className="w-4 h-4 shrink-0"/>}<span>{msg.text}</span></div>}
+          <div className="flex items-center gap-2"><Shield className="w-5 h-5 text-slate-400" /><h2 className="text-lg font-bold text-slate-100">账户与安全 / Account & Security</h2></div>
+          {msg && <div className={`p-3 rounded-xl text-xs border flex gap-2 ${msg.type==='ok'?'bg-emerald-950/40 border-emerald-800 text-emerald-200':msg.type==='info'?'bg-slate-950/40 border-slate-800 text-slate-200':'bg-rose-950/50 border-rose-800 text-rose-200'}`}>{msg.type==='ok'?<CheckCircle2 className="w-4 h-4"/>:<AlertTriangle className="w-4 h-4"/>}<span>{msg.text}</span></div>}
 
-          <section className="border border-[var(--hairline)] bg-[#F8F7F3] p-4 space-y-3">
-            <div className="flex items-center justify-between"><h3 className="text-sm font-medium text-[var(--ink-primary)] flex items-center gap-2"><Link2 className="w-4 h-4 text-[var(--ink-stone)] stroke-[1.5]"/>已绑定登录方式</h3><button onClick={load} className="text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"><RefreshCw className="w-4 h-4"/></button></div>
-            <p className="text-[11px] text-[var(--ink-stone)]">统一身份：Google / 微信 / 手机号 / 邮箱登录同一 ONE 账户。解绑需验证原账户密码，且不能解绑最后一个可用方式。</p>
+          <section className="rounded-lg border border-slate-800 bg-slate-950/50 p-4 space-y-3">
+            <div className="flex items-center justify-between"><h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2"><Link2 className="w-4 h-4 text-slate-400"/>已绑定登录方式</h3><button onClick={load} className="text-slate-400 hover:text-slate-200"><RefreshCw className="w-4 h-4"/></button></div>
+            <p className="text-[11px] text-slate-500">统一身份：Google/微信/手机号/邮箱登录同一 ONE 账户。解绑需验证原账户密码，且不能解绑最后一个可用方式。绑定新身份需通过对应验证；不会因相同邮箱/手机号自动合并不同账户。</p>
             <div className="grid sm:grid-cols-2 gap-2 text-xs">
               {['email','phone','google','wechat'].map(pid => {
                 const li = identities.find(i => i.provider === pid);
                 return (
-                  <div key={pid} className="border border-[var(--hairline)] bg-[var(--bg-paper)] p-3 flex items-center justify-between gap-2">
+                  <div key={pid} className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="atelier-mono font-medium text-[var(--ink-primary)] uppercase text-[11px]">{pid}</p>
-                      <p className="text-[11px] text-[var(--ink-stone)] truncate">{li ? (li.email || li.phone || li.displayName || li.providerUserId || '已绑定') : '未绑定'}</p>
+                      <p className="font-semibold text-slate-200 uppercase">{pid}</p>
+                      <p className="text-[11px] text-slate-400 truncate">{li ? (li.email || li.phone || li.displayName || li.providerUserId || '已绑定') : '未绑定'}</p>
                     </div>
                     <div className="flex items-center gap-1">
-                      {li ? <button onClick={()=>unlink(pid)} className="px-2 py-1 border border-[var(--hairline-strong)] text-[var(--ink-stone)] hover:text-[var(--accent-vermilion)] hover:border-[var(--accent-vermilion)] text-[11px] inline-flex items-center gap-1 cursor-pointer"><Unlink className="w-3 h-3"/>解绑</button>
-                           : (pid==='google'||pid==='wechat') ? <button onClick={()=>startOAuth(pid)} className="px-2.5 py-1 bg-[var(--ink-primary)] text-[var(--bg-paper)] text-[11px] cursor-pointer">绑定</button>
-                           : <span className="text-[11px] text-[var(--ink-archive)]">下方验证绑定</span>}
+                      {li ? <button onClick={()=>unlink(pid)} className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:text-rose-300 text-[11px] inline-flex items-center gap-1"><Unlink className="w-3 h-3"/>解绑</button>
+                           : (pid==='google'||pid==='wechat') ? <button onClick={()=>startOAuth(pid)} className="px-2 py-1 rounded-lg bg-slate-500/20 text-slate-300 border border-slate-500/40 text-[11px]">绑定</button>
+                           : <span className="text-[11px] text-slate-500">下方验证绑定</span>}
                     </div>
                   </div>
                 );
               })}
             </div>
-            <div className="flex items-center gap-2 text-[11px] text-[var(--ink-stone)]"><span>解绑验证（当前密码）:</span><input type="password" value={unlinkPw} onChange={e=>setUnlinkPw(e.target.value)} placeholder="输入当前密码" className="px-2.5 py-1 bg-[var(--bg-paper)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] text-xs focus:outline-none focus:border-[var(--ink-primary)]"/></div>
-            <p className="text-[10.5px] text-[var(--ink-archive)]">可用登录方式数（含密码）：{usableCount}。最后一个方式不可解绑。</p>
+            <div className="flex items-center gap-2 text-[11px] text-slate-400"><span>解绑验证（当前密码）:</span><input type="password" value={unlinkPw} onChange={e=>setUnlinkPw(e.target.value)} placeholder="current password" className="px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200"/></div>
+            <p className="text-[10px] text-amber-300/80">可用登录方式数（含密码）：{usableCount}。最后一个方式不可解绑。</p>
           </section>
 
-          <section className="border border-[var(--hairline)] bg-[#F8F7F3] p-4 space-y-3">
-            <h3 className="text-sm font-medium text-[var(--ink-primary)] flex items-center gap-2"><Mail className="w-4 h-4 text-[var(--ink-stone)] stroke-[1.5]"/>绑定 / 验证邮箱</h3>
-            <p className="text-[11px] text-[var(--ink-stone)]">向邮箱发送验证码以完成安全绑定。</p>
-            <div className="flex flex-wrap gap-2"><input value={emailBind.email} onChange={e=>setEmailBind(s=>({...s,email:e.target.value}))} placeholder="email@example.com" className="flex-1 min-w-[180px] px-3 py-2 bg-[var(--bg-paper)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] text-xs focus:outline-none focus:border-[var(--ink-primary)]"/><button onClick={requestBindEmail} className="px-3.5 py-2 border border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)] hover:border-[var(--ink-primary)] text-xs cursor-pointer">发送验证码</button></div>
-            <div className="flex flex-wrap gap-2"><input value={emailBind.code} onChange={e=>setEmailBind(s=>({...s,code:e.target.value}))} placeholder="输入验证码" className="flex-1 min-w-[180px] px-3 py-2 bg-[var(--bg-paper)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] text-xs focus:outline-none focus:border-[var(--ink-primary)]"/><button disabled={!emailBind.challengeId} onClick={confirmBindEmail} className="px-3.5 py-2 bg-[var(--ink-primary)] text-[var(--bg-paper)] text-xs disabled:opacity-35 cursor-pointer">确认绑定</button></div>
+          <section className="rounded-lg border border-slate-800 bg-slate-950/50 p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2"><Mail className="w-4 h-4 text-slate-400"/>绑定/验证邮箱</h3>
+            <p className="text-[11px] text-slate-500">需邮件服务配置发送验证码；未配置将返回 BLOCKED，不伪造发送。</p>
+            <div className="flex flex-wrap gap-2"><input value={emailBind.email} onChange={e=>setEmailBind(s=>({...s,email:e.target.value}))} placeholder="email@example.com" className="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs"/><button onClick={requestBindEmail} className="px-3 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs">发送验证码</button></div>
+            <div className="flex flex-wrap gap-2"><input value={emailBind.code} onChange={e=>setEmailBind(s=>({...s,code:e.target.value}))} placeholder="verification code" className="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs"/><button disabled={!emailBind.challengeId} onClick={confirmBindEmail} className="px-3 py-2 rounded-xl bg-slate-500/20 text-slate-300 border border-slate-500/40 text-xs disabled:opacity-40">确认绑定</button></div>
           </section>
 
-          <section className="border border-[var(--hairline)] bg-[#F8F7F3] p-4 space-y-3">
-            <h3 className="text-sm font-medium text-[var(--ink-primary)] flex items-center gap-2"><Phone className="w-4 h-4 text-[var(--ink-stone)] stroke-[1.5]"/>绑定手机号</h3>
-            <div className="flex flex-wrap gap-2"><select value={phoneBind.dial} onChange={e=>setPhoneBind(s=>({...s,dial:e.target.value}))} className="px-2 py-2 bg-[var(--bg-paper)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] text-xs"><option value="+86">+86 CN</option><option value="+962">+962 JO</option><option value="+1">+1 US/CA</option><option value="+44">+44 UK</option><option value="+971">+971 AE</option><option value="+966">+966 SA</option><option value="+20">+20 EG</option><option value="+81">+81 JP</option><option value="+82">+82 KR</option><option value="+33">+33 FR</option><option value="+49">+49 DE</option><option value="+7">+7 RU</option><option value="+91">+91 IN</option><option value="+61">+61 AU</option></select><input value={phoneBind.phone} onChange={e=>setPhoneBind(s=>({...s,phone:e.target.value}))} placeholder="手机号" className="flex-1 min-w-[140px] px-3 py-2 bg-[var(--bg-paper)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] text-xs"/><button onClick={requestBindPhone} className="px-3.5 py-2 border border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)] text-xs cursor-pointer">发送短信码</button></div>
-            <div className="flex flex-wrap gap-2"><input value={phoneBind.code} onChange={e=>setPhoneBind(s=>({...s,code:e.target.value}))} placeholder="短信验证码" className="flex-1 min-w-[140px] px-3 py-2 bg-[var(--bg-paper)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] text-xs"/><button disabled={!phoneBind.challengeId} onClick={confirmBindPhone} className="px-3.5 py-2 bg-[var(--ink-primary)] text-[var(--bg-paper)] text-xs disabled:opacity-35 cursor-pointer">确认绑定</button></div>
+          <section className="rounded-lg border border-slate-800 bg-slate-950/50 p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2"><Phone className="w-4 h-4 text-slate-400"/>绑定手机号</h3>
+            <p className="text-[11px] text-slate-500">需短信服务配置；未配置 BLOCKED。</p>
+            <div className="flex flex-wrap gap-2"><select value={phoneBind.dial} onChange={e=>setPhoneBind(s=>({...s,dial:e.target.value}))} className="px-2 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs"><option value="+86">+86 CN</option><option value="+962">+962 JO</option><option value="+1">+1 US/CA</option><option value="+44">+44 UK</option><option value="+971">+971 AE</option><option value="+966">+966 SA</option><option value="+20">+20 EG</option><option value="+81">+81 JP</option><option value="+82">+82 KR</option><option value="+33">+33 FR</option><option value="+49">+49 DE</option><option value="+7">+7 RU</option><option value="+91">+91 IN</option><option value="+61">+61 AU</option></select><input value={phoneBind.phone} onChange={e=>setPhoneBind(s=>({...s,phone:e.target.value}))} placeholder="phone number" className="flex-1 min-w-[140px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs"/><button onClick={requestBindPhone} className="px-3 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs">发送短信码</button></div>
+            <div className="flex flex-wrap gap-2"><input value={phoneBind.code} onChange={e=>setPhoneBind(s=>({...s,code:e.target.value}))} placeholder="SMS code" className="flex-1 min-w-[140px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs"/><button disabled={!phoneBind.challengeId} onClick={confirmBindPhone} className="px-3 py-2 rounded-xl bg-slate-500/20 text-slate-300 border border-slate-500/40 text-xs disabled:opacity-40">确认绑定</button></div>
           </section>
 
-          <section className="border border-[var(--hairline)] bg-[#F8F7F3] p-4 space-y-3">
-            <h3 className="text-sm font-medium text-[var(--ink-primary)] flex items-center gap-2"><Mail className="w-4 h-4 text-[var(--ink-stone)] stroke-[1.5]"/>修改邮箱</h3>
-            <div className="grid sm:grid-cols-2 gap-2"><input value={emailChange.newEmail} onChange={e=>setEmailChange(s=>({...s,newEmail:e.target.value}))} placeholder="新邮箱地址" className="px-3 py-2 bg-[var(--bg-paper)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] text-xs"/><input type="password" value={emailChange.currentPassword} onChange={e=>setEmailChange(s=>({...s,currentPassword:e.target.value}))} placeholder="当前密码" className="px-3 py-2 bg-[var(--bg-paper)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] text-xs"/></div>
-            <div className="flex flex-wrap gap-2"><input value={emailChange.code} onChange={e=>setEmailChange(s=>({...s,code:e.target.value}))} placeholder="验证码" className="flex-1 min-w-[140px] px-3 py-2 bg-[var(--bg-paper)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] text-xs"/><button onClick={requestChangeEmail} className="px-3.5 py-2 border border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)] text-xs cursor-pointer">发送验证码</button><button disabled={!emailChange.challengeId} onClick={confirmChangeEmail} className="px-3.5 py-2 bg-[var(--ink-primary)] text-[var(--bg-paper)] text-xs disabled:opacity-35 cursor-pointer">确认修改</button></div>
+          <section className="rounded-lg border border-slate-800 bg-slate-950/50 p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2"><Mail className="w-4 h-4 text-slate-400"/>修改邮箱 / Change Email</h3>
+            <p className="text-[11px] text-slate-500">需当前密码验证并向新邮箱发送验证码；邮件未配置将 BLOCKED。</p>
+            <div className="grid sm:grid-cols-2 gap-2"><input value={emailChange.newEmail} onChange={e=>setEmailChange(s=>({...s,newEmail:e.target.value}))} placeholder="New email" className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs"/><input type="password" value={emailChange.currentPassword} onChange={e=>setEmailChange(s=>({...s,currentPassword:e.target.value}))} placeholder="Current password" className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs"/></div>
+            <div className="flex flex-wrap gap-2"><input value={emailChange.code} onChange={e=>setEmailChange(s=>({...s,code:e.target.value}))} placeholder="Verification code" className="flex-1 min-w-[140px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs"/><button onClick={requestChangeEmail} className="px-3 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs">发送验证码</button><button disabled={!emailChange.challengeId} onClick={confirmChangeEmail} className="px-3 py-2 rounded-xl bg-slate-500/20 text-slate-300 border border-slate-500/40 text-xs disabled:opacity-40">确认修改</button></div>
           </section>
 
-          <section className="border border-[var(--hairline)] bg-[#F8F7F3] p-4 space-y-3">
-            <h3 className="text-sm font-medium text-[var(--ink-primary)] flex items-center gap-2"><KeyRound className="w-4 h-4 text-[var(--ink-stone)] stroke-[1.5]"/>修改密码</h3>
-            <div className="grid sm:grid-cols-2 gap-2"><input type="password" value={pw.current} onChange={e=>setPw(s=>({...s,current:e.target.value}))} placeholder="当前密码" className="px-3 py-2 bg-[var(--bg-paper)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] text-xs"/><input type="password" value={pw.next} onChange={e=>setPw(s=>({...s,next:e.target.value}))} placeholder="新密码（至少 6 位）" className="px-3 py-2 bg-[var(--bg-paper)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] text-xs"/></div>
-            <button onClick={changePassword} disabled={!pw.current || pw.next.length<6} className="px-4 py-2 bg-[var(--ink-primary)] hover:opacity-85 disabled:opacity-35 text-[var(--bg-paper)] text-xs font-medium cursor-pointer">更新密码</button>
+          <section className="rounded-lg border border-slate-800 bg-slate-950/50 p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2"><KeyRound className="w-4 h-4 text-slate-400"/>修改密码 / Change Password</h3>
+            <div className="grid sm:grid-cols-2 gap-2"><input type="password" value={pw.current} onChange={e=>setPw(s=>({...s,current:e.target.value}))} placeholder="Current password" className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs"/><input type="password" value={pw.next} onChange={e=>setPw(s=>({...s,next:e.target.value}))} placeholder="New password (>=6)" className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs"/></div>
+            <button onClick={changePassword} disabled={!pw.current || pw.next.length<6} className="px-3 py-2 rounded-xl bg-slate-500 hover:bg-slate-400 disabled:opacity-40 text-slate-950 text-xs font-semibold">Update Password</button>
           </section>
 
-          <section className="border border-[var(--hairline)] bg-[#F8F7F3] p-4 space-y-3">
+          <section className="rounded-lg border border-slate-800 bg-slate-950/50 p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-medium text-[var(--ink-primary)] flex items-center gap-2">
-                <Activity className="w-4 h-4 text-[var(--ink-stone)] stroke-[1.5]" />
-                系统健康与性能指标
+              <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
+                <Activity className="w-4 h-4 text-emerald-400" />
+                系统健康与性能指标 / System Health
               </h3>
               <button
                 onClick={load}
                 disabled={loading}
-                className="text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition disabled:opacity-40 cursor-pointer"
+                className="text-slate-400 hover:text-slate-200 transition disabled:opacity-40"
                 title="刷新实时指标"
               >
                 <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               </button>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              <div className="border border-[var(--hairline)] bg-[var(--bg-paper)] p-2.5">
-                <p className="text-[10px] text-[var(--ink-archive)]">LCP / 首屏渲染</p>
-                <p className="atelier-mono font-medium text-[var(--ink-primary)] mt-0.5">{vitals?.lcpMs != null ? `${vitals.lcpMs} ms` : '正常'}</p>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-2.5">
+                <p className="text-[10px] text-slate-400">LCP / 首屏渲染</p>
+                <p className="font-semibold text-slate-100 mt-0.5">{vitals?.lcpMs != null ? `${vitals.lcpMs} ms` : '采集完毕'}</p>
               </div>
-              <div className="border border-[var(--hairline)] bg-[var(--bg-paper)] p-2.5">
-                <p className="text-[10px] text-[var(--ink-archive)]">INP / 交互响应</p>
-                <p className="atelier-mono font-medium text-[var(--ink-primary)] mt-0.5">{vitals?.inpMs != null ? `${vitals.inpMs} ms` : '< 16 ms'}</p>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-2.5">
+                <p className="text-[10px] text-slate-400">INP / 交互响应</p>
+                <p className="font-semibold text-slate-100 mt-0.5">{vitals?.inpMs != null ? `${vitals.inpMs} ms` : '< 16 ms'}</p>
               </div>
-              <div className="border border-[var(--hairline)] bg-[var(--bg-paper)] p-2.5">
-                <p className="text-[10px] text-[var(--ink-archive)]">CLS / 布局偏移</p>
-                <p className="atelier-mono font-medium text-[var(--ink-primary)] mt-0.5">{vitals?.cls != null ? vitals.cls.toFixed(3) : '0.000'}</p>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-2.5">
+                <p className="text-[10px] text-slate-400">CLS / 布局偏移</p>
+                <p className="font-semibold text-slate-100 mt-0.5">{vitals?.cls != null ? vitals.cls.toFixed(3) : '0.000'}</p>
               </div>
-              <div className="border border-[var(--hairline)] bg-[var(--bg-paper)] p-2.5">
-                <p className="text-[10px] text-[var(--ink-archive)]">事件循环延迟</p>
-                <p className="atelier-mono font-medium text-[var(--ink-primary)] mt-0.5">{sysHealth ? `${sysHealth.eventLoop?.lagMs ?? 0} ms` : '—'}</p>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-2.5">
+                <p className="text-[10px] text-slate-400">事件循环延迟</p>
+                <p className="font-semibold text-slate-100 mt-0.5">{sysHealth ? `${sysHealth.eventLoop?.lagMs ?? 0} ms` : '—'}</p>
               </div>
             </div>
             {sysHealth && (
-              <div className="grid sm:grid-cols-3 gap-2 text-[11px] text-[var(--ink-stone)]">
-                <div className="border border-[var(--hairline)] bg-[var(--bg-paper)] px-3 py-2">
-                  服务端内存：<span className="atelier-mono text-[var(--ink-primary)] font-medium">{sysHealth.memory?.heapUsedMb} / {sysHealth.memory?.heapTotalMb} MB</span>
+              <div className="grid sm:grid-cols-3 gap-2 text-[11px] text-slate-300">
+                <div className="rounded-xl border border-slate-800 bg-slate-900/40 px-3 py-2">
+                  服务端内存：<span className="text-slate-100 font-medium">{sysHealth.memory?.heapUsedMb} / {sysHealth.memory?.heapTotalMb} MB</span>
                 </div>
-                <div className="border border-[var(--hairline)] bg-[var(--bg-paper)] px-3 py-2">
-                  实时连接：<span className="atelier-mono text-[var(--ink-primary)] font-medium">{sysHealth.ws?.activeSockets ?? 0} 连接 · {sysHealth.ws?.activeUsers ?? 0} 在线</span>
+                <div className="rounded-xl border border-slate-800 bg-slate-900/40 px-3 py-2">
+                  实时 WebSocket：<span className="text-slate-100 font-medium">{sysHealth.ws?.activeSockets ?? 0} 连接 · {sysHealth.ws?.activeUsers ?? 0} 在线</span>
                 </div>
-                <div className="border border-[var(--hairline)] bg-[var(--bg-paper)] px-3 py-2">
-                  邮箱校验：<span className="text-[var(--ink-primary)] font-medium">MX 实时校验已启用</span>
+                <div className="rounded-xl border border-slate-800 bg-slate-900/40 px-3 py-2">
+                  邮箱安全校验：<span className="text-emerald-300 font-medium">MX 实时校验已启用</span>
                 </div>
               </div>
             )}
           </section>
 
-          <p className="text-[10.5px] text-[var(--ink-archive)]">所有敏感操作均受身份验证保护并记录审计日志。</p>
+          <p className="text-[10px] text-slate-500">敏感操作需身份验证并记录审计；Google/微信 OAuth 与短信/邮件投递依赖外部官方配置，未配置将明确 BLOCKED 且不伪造成功。</p>
         </div>
       </div>
     </div>

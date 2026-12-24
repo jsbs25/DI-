@@ -19,19 +19,9 @@ import {
   updateRefineryConfig,
   type RefineryLane,
 } from './tokenRefinery.ts';
-import {
-  buildCognitiveMemoryGraph,
-  getAllSovereignCitizens,
-  getSocietyConfig,
-  healArtifactCode,
-  makeTruceWithSociety,
-  restSovereignCitizen,
-  updateSocietyConfig,
-} from './tokenSociety.ts';
 
 export interface TokenRefineryRouteDeps {
   verifyMutationOrigin: (req: Request, res: Response) => boolean;
-  resolveMemoryOwner?: (req: Request) => string;
 }
 
 function isValidLane(val: unknown): val is RefineryLane {
@@ -151,97 +141,6 @@ export function mountTokenRefineryRoutes(app: Express, deps: TokenRefineryRouteD
       res.send(exported.content);
     } catch (err: any) {
       res.status(500).json({ ok: false, error: String(err?.message || '语料导出失败') });
-    }
-  });
-
-  // ---------------------------------------------------------------------------
-  // 9. Autonomous Sovereign Token Society APIs (自由智核群落状态、锐度、休息与议和)
-  // ---------------------------------------------------------------------------
-  app.get('/api/ai/society/status', (_req, res) => {
-    try {
-      res.json({
-        ok: true,
-        config: getSocietyConfig(),
-        citizens: getAllSovereignCitizens(),
-      });
-    } catch (err: any) {
-      res.status(500).json({ ok: false, error: String(err?.message || '群落状态加载失败') });
-    }
-  });
-
-  app.patch('/api/ai/society/config', (req, res) => {
-    if (!verifyMutationOrigin(req, res)) return;
-    try {
-      const body = req.body || {};
-      const config = updateSocietyConfig({
-        sharpness: body.sharpness,
-        autonomyEnabled: typeof body.autonomyEnabled === 'boolean' ? body.autonomyEnabled : undefined,
-      });
-      res.json({ ok: true, config, citizens: getAllSovereignCitizens() });
-    } catch (err: any) {
-      res.status(500).json({ ok: false, error: String(err?.message || '群落配置更新失败') });
-    }
-  });
-
-  app.post('/api/ai/society/rest/:id', (req, res) => {
-    if (!verifyMutationOrigin(req, res)) return;
-    try {
-      const citizen = restSovereignCitizen(String(req.params.id || '').trim());
-      if (!citizen) return res.status(404).json({ ok: false, error: '未找到该智核公民' });
-      res.json({ ok: true, citizen, citizens: getAllSovereignCitizens() });
-    } catch (err: any) {
-      res.status(500).json({ ok: false, error: String(err?.message || '休整失败') });
-    }
-  });
-
-  app.post('/api/ai/society/truce', (req, res) => {
-    if (!verifyMutationOrigin(req, res)) return;
-    try {
-      const citizens = makeTruceWithSociety();
-      res.json({ ok: true, citizens });
-    } catch (err: any) {
-      res.status(500).json({ ok: false, error: String(err?.message || '议和失败') });
-    }
-  });
-
-  // ---------------------------------------------------------------------------
-  // 10. Self-Healing Live Code Sandbox API (玄工自动诊断与热修复)
-  // ---------------------------------------------------------------------------
-  app.post('/api/ai/artifact/heal', async (req, res) => {
-    if (!verifyMutationOrigin(req, res)) return;
-    try {
-      const body = req.body || {};
-      const code = String(body.code || '').trim();
-      const runtimeError = String(body.runtimeError || '').trim();
-      if (!code || !runtimeError) {
-        return res.status(400).json({ ok: false, error: '缺少待修复源码或报错堆栈' });
-      }
-      const healed = await healArtifactCode({
-        title: String(body.title || 'Live Artifact').slice(0, 80),
-        kind: String(body.kind || 'html').slice(0, 24),
-        language: String(body.language || 'html').slice(0, 24),
-        code,
-        runtimeError,
-        isZh: body.lang !== 'en',
-      });
-      res.json({ ok: true, ...healed });
-    } catch (err: any) {
-      res.status(500).json({ ok: false, error: String(err?.message || '自愈修复失败') });
-    }
-  });
-
-  // ---------------------------------------------------------------------------
-  // 11. Cognitive Memory Knowledge Graph API (水墨认知记忆星图 + 冲突检测)
-  // ---------------------------------------------------------------------------
-  app.get('/api/ai/memory/graph', (req, res) => {
-    try {
-      const ownerId = deps.resolveMemoryOwner
-        ? deps.resolveMemoryOwner(req)
-        : String(req.query.profileKey || 'guest').trim() || 'guest';
-      const graph = buildCognitiveMemoryGraph(ownerId);
-      res.json({ ok: true, ...graph });
-    } catch (err: any) {
-      res.status(500).json({ ok: false, error: String(err?.message || '记忆星图生成失败') });
     }
   });
 }

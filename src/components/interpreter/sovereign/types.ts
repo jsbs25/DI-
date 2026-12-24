@@ -87,7 +87,6 @@ export interface SovereignCaptionItem {
 export interface StitchedParagraph {
   id: string;
   segmentIds: string[];
-  direction?: 'A' | 'B';
   speakerId: string;
   speakerLabel: string;
   speakerRole: SpeakerRoleKey;

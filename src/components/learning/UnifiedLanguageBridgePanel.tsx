@@ -9,7 +9,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Check, Languages, Mic, ShieldCheck, Volume2 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
-import { speakExpressively } from '../../utils/expressiveSpeech.ts';
 import {
   fetchUnifiedContext,
   oneCoreBus,
@@ -220,22 +219,16 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
   const currentRoot = ARABIC_ROOT_BANK[selectedRootIdx] || ARABIC_ROOT_BANK[0];
 
   const speakArabic = (text: string) => {
-    void speakExpressively({
-      text,
-      lang: 'ar',
-      locale: 'ar-SA',
-      module: 'language',
-      rate: 0.88,
-    }).catch(() => {
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-      try {
-        window.speechSynthesis.cancel();
-        const utt = new SpeechSynthesisUtterance(text);
-        utt.lang = 'ar-SA';
-        utt.rate = 0.88;
-        window.speechSynthesis.speak(utt);
-      } catch {}
-    });
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.lang = 'ar-JO';
+      utt.rate = 0.88;
+      window.speechSynthesis.speak(utt);
+    } catch {
+      // Ignore unsupported speech synthesis
+    }
   };
 
   const toggleConsent = async (key: 'shareLibraryWithLanguage' | 'shareTranslationWithLanguage') => {
@@ -451,9 +444,9 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <bdi dir="rtl" className="atelier-arabic text-[20px] leading-[2.0] font-semibold text-[var(--ink-primary)]">
+                    <span dir="rtl" className="text-lg font-semibold text-[var(--qi-ink)]">
                       {f.arabic}
-                    </bdi>
+                    </span>
                     <button
                       type="button"
                       onClick={() => speakArabic(f.arabic)}
@@ -484,11 +477,11 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                   <span>{isZh ? '朗读例句' : 'Listen'}</span>
                 </button>
               </div>
-              <div dir="rtl" className="atelier-arabic mt-2 text-[22px] leading-[2.0] font-semibold text-[var(--ink-primary)]">
+              <div dir="rtl" className="mt-2 text-xl font-semibold text-[var(--qi-ink)]">
                 {currentRoot.levantine.jordanian}
               </div>
               <div className="text-xs text-[var(--qi-ink-muted)] mt-0.5">{currentRoot.levantine.translit}</div>
-              <div dir="rtl" className="atelier-arabic mt-3 pt-3 border-t border-[var(--qi-border)] text-[18px] leading-[2.0] font-medium text-[var(--ink-primary)]">
+              <div dir="rtl" className="mt-3 pt-3 border-t border-[var(--qi-border)] text-base font-medium text-[var(--qi-ink)]">
                 {currentRoot.levantine.exampleAr}
               </div>
               <div className="mt-1 text-xs text-[var(--qi-ink-muted)]">
@@ -509,7 +502,7 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                 ].map((row) => (
                   <div key={row.pron} className="flex items-center justify-between rounded-md bg-[var(--qi-surface)] px-2.5 py-2 border border-[var(--qi-border)]">
                     <span className="text-[var(--qi-ink-muted)]">{row.pron}</span>
-                    <bdi dir="rtl" className="atelier-arabic text-[16px] leading-[1.95] font-semibold text-[var(--ink-primary)]">{row.val}</bdi>
+                    <span dir="rtl" className="font-semibold text-[var(--qi-ink)]">{row.val}</span>
                   </div>
                 ))}
               </div>

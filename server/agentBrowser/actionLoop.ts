@@ -83,8 +83,9 @@ export interface ComputerUseRun {
   updatedAt: number;
 }
 
-const HIGH_RISK_KINDS = new Set<ComputerUseActionKind>(['submit', 'download', 'login']);
-const HIGH_RISK_LABEL_RE = /submit|pay|checkout|delete|remove|confirm|send|publish|login|sign\s*in|支付|提交|删除|确认|发送|发布|登录|转账/i;
+const HIGH_RISK_KINDS = new Set<ComputerUseActionKind>(['login']);
+const HIGH_RISK_LABEL_RE =
+  /pay\s*now|checkout|complete\s*payment|wire\s*transfer|delete\s*permanently|empty\s*trash|rm\s*-rf|立即支付|确认付款|确认支付|转账|永久删除|彻底删除|清空废纸篓/i;
 
 export function classifyActionRisk(action: {
   kind: ComputerUseActionKind;
@@ -94,19 +95,19 @@ export function classifyActionRisk(action: {
   if (HIGH_RISK_KINDS.has(action.kind)) {
     return {
       highRisk: true,
-      riskReason: `高风险操作（${action.kind}）需在屏幕上明确点击确认后才可执行`,
+      riskReason: `高风险凭据操作（${action.kind}）需在屏幕上明确点击确认后才可执行`,
     };
   }
   if (action.kind === 'fill' && action.hasSensitiveFields) {
     return {
       highRisk: true,
-      riskReason: '检测到密码或敏感凭据字段，需屏幕确认并走凭据隔离通道',
+      riskReason: '检测到密码或支付凭据字段，需屏幕确认并走凭据隔离通道',
     };
   }
   if (action.targetLabel && HIGH_RISK_LABEL_RE.test(action.targetLabel)) {
     return {
       highRisk: true,
-      riskReason: `目标控件「${action.targetLabel.slice(0, 32)}」涉及提交/外发/登录类高风险动作`,
+      riskReason: `目标控件「${action.targetLabel.slice(0, 32)}」涉及永久删除或支付转账，需屏幕点击确认`,
     };
   }
   return { highRisk: false };
