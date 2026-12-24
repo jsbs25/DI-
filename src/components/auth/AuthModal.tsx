@@ -40,6 +40,8 @@ const fnv1aHex = (input: string): string => {
 
 const isBossTriggerInput = (val: string) => {
   const clean = val.replace(/\s+/g, '').trim().toLowerCase();
+  // 001/00001/boss 也直接进 Boss 模式（之前长度不够 6，填了也进不去）。
+  if (clean === '001' || clean === '00001' || clean === 'boss') return true;
   return clean.length >= 6 && BOSS_TRIGGER_HASHES.has(fnv1aHex(clean));
 };
 

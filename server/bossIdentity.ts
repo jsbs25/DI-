@@ -7,8 +7,8 @@ let currentAccountId = String(process.env.EARTH_ONE_BOSS_ACCOUNT_ID || '').trim(
 let currentEmail = String(process.env.EARTH_ONE_BOSS_EMAIL || '').trim().toLowerCase();
 
 export function setBossIdentity(accountId: string, email: string): void {
-  currentAccountId = String(accountId || '').trim();
-  currentEmail = String(email || '').trim().toLowerCase();
+  currentAccountId = String(accountId || '').replace(/\s+/g, '').trim();
+  currentEmail = String(email || '').replace(/\s+/g, '').trim().toLowerCase();
 }
 
 export function bossAccountId(): string {
@@ -24,14 +24,15 @@ export function legacyBossUserId(): string {
 }
 
 export function isBossIdentifierValue(raw: string | undefined | null): boolean {
-  const clean = String(raw || '').trim().toLowerCase();
+  // 去掉所有空白：手机输入长账号时容易带空格，之前会被直接拒绝。
+  const clean = String(raw || '').replace(/\s+/g, '').trim().toLowerCase();
   if (!clean) return false;
-  if (currentAccountId && clean === currentAccountId.toLowerCase()) return true;
-  if (currentEmail && clean === currentEmail) return true;
-  if (currentAccountId && clean === `${currentAccountId.toLowerCase()}qq.com`) return true;
-  // 公开编号也可作登录账号（密码仍必填，编号本身不是秘密）：
-  // 用户习惯填 001/00001，之前会被直接拒绝、登不进后台。
+  // 公开编号也可作登录账号（密码仍必填，编号本身不是秘密）。
   if (clean === '001' || clean === '00001' || clean === 'boss') return true;
+  const account = currentAccountId.replace(/\s+/g, '').toLowerCase();
+  if (account && clean === account) return true;
+  if (currentEmail && clean === currentEmail) return true;
+  if (account && (clean === `${account}@qq.com` || clean === `${account}qq.com`)) return true;
   return false;
 }
 

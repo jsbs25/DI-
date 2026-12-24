@@ -3136,12 +3136,33 @@ class DataStore {
     return Boolean(bossAccountId() || bossEmail());
   }
 
+  // Boss 账号在数据文件里可能有多份记录（不同查找键各存一份，重启后互不引用）。
+  // 校验时必须全查，只查第一份会把正确密码拒掉。
+  private bossAccountCandidates(): AuthAccount[] {
+    const seen = new Set<string>();
+    const out: AuthAccount[] = [];
+    const push = (acc?: AuthAccount) => {
+      if (!acc || !acc.passwordHash) return;
+      const key = `${acc.passwordHash}|${acc.salt || ''}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(acc);
+    };
+    push(this.accounts.get(BOSS_USER_ID));
+    if (bossEmail()) push(this.accounts.get(bossEmail()));
+    if (bossAccountId()) push(this.accounts.get(bossAccountId()));
+    const legacyId = legacyBossUserId();
+    if (legacyId) push(this.accounts.get(legacyId));
+    for (const acc of this.accounts.values()) {
+      if (acc && (acc.userId === BOSS_USER_ID || (bossEmail() && String(acc.email || '').trim().toLowerCase() === bossEmail()))) {
+        push(acc);
+      }
+    }
+    return out;
+  }
+
   isBossPasswordClaimed(): boolean {
-    const acc =
-      this.accounts.get(BOSS_USER_ID) ||
-      this.accounts.get(bossEmail()) ||
-      this.accounts.get(bossAccountId());
-    return Boolean(acc && acc.passwordHash);
+    return this.bossAccountCandidates().length > 0;
   }
 
   private ensureBossUserRecord(displayName?: string): User {
@@ -3255,6 +3276,14 @@ class DataStore {
       (bossAccountId() ? this.accounts.get(bossAccountId()) : undefined);
     const boss = this.ensureBossUserRecord();
     if (existing?.passwordHash) {
+      // 多份记录哈希不一致时不合并、不丢弃任何一份，登录时逐份校验，
+      // 否则被丢弃的那份对应的正确密码会永远登不上。
+      if (this.bossAccountCandidates().length > 1) {
+        if (!this.bossRecovery) {
+          this.rotateBossRecoveryKey();
+        }
+        return false;
+      }
       // 永不覆盖已有密码（防把 Boss 锁在门外）；只补齐查找键与恢复密钥
       existing.userId = boss.id;
       if (bossEmail()) existing.email = bossEmail();
@@ -3432,45 +3461,57 @@ class DataStore {
   }
 
   loginBossWithPassword(password: string, envOverridePassword?: string): { user: User; token: string } {
-    const acc =
-      this.accounts.get(BOSS_USER_ID) ||
-      (bossEmail() ? this.accounts.get(bossEmail()) : undefined) ||
-      (bossAccountId() ? this.accounts.get(bossAccountId()) : undefined);
+    const candidates = this.bossAccountCandidates();
+    // 手机输入容易带首尾空格：原样与去空格两种都试，密码本身不变。
+    const rawPwd = String(password || '');
+    const pwdVariants = rawPwd.trim() !== rawPwd ? [rawPwd, rawPwd.trim()] : [rawPwd];
+
+    const finish = (acc?: AuthAccount, matchedPwd?: string) => {
+      const boss = this.ensureBossUserRecord();
+      const token = crypto.randomBytes(32).toString('hex');
+      if (acc) {
+        if (matchedPwd && !acc.passwordHash.startsWith('scrypt$')) {
+          acc.passwordHash = this.hashPassword(matchedPwd, acc.salt);
+        }
+        acc.userId = boss.id;
+        acc.token = token;
+        // 命中的这份记录绑回全部查找键，后续登录稳定命中。
+        this.accounts.set(boss.id, acc);
+        this.accounts.set(BOSS_USER_ID, acc);
+        if (bossEmail()) this.accounts.set(bossEmail(), acc);
+        if (bossAccountId()) this.accounts.set(bossAccountId(), acc);
+      }
+      this.sessions.set(token, boss.id);
+      boss.isOnline = true;
+      boss.lastActiveAt = new Date().toISOString();
+      this.persistNow();
+      return { user: boss, token };
+    };
+
+    // 存量密码哈希优先全查；环境变量 BOSS_PASSWORD 只作额外一条路，
+    // 不再遮蔽已设置的 Boss 密码（之前 env 一旦有值，存量密码直接失效）。
+    for (const acc of candidates) {
+      for (const pwd of pwdVariants) {
+        if (this.verifyPassword(pwd, acc)) {
+          return finish(acc, pwd);
+        }
+      }
+    }
 
     const cleanEnvPwd = String(envOverridePassword || '').trim();
     if (cleanEnvPwd) {
-      const providedDigest = crypto.createHash('sha256').update(String(password || '')).digest();
       const expectedDigest = crypto.createHash('sha256').update(cleanEnvPwd).digest();
-      if (!crypto.timingSafeEqual(providedDigest, expectedDigest)) {
-        throw new Error('Boss 密码不正确，请重试。');
+      for (const pwd of pwdVariants) {
+        const providedDigest = crypto.createHash('sha256').update(pwd).digest();
+        if (crypto.timingSafeEqual(providedDigest, expectedDigest)) {
+          return finish(candidates[0]);
+        }
       }
-      const boss = this.ensureBossUserRecord();
-      const token = crypto.randomBytes(32).toString('hex');
-      if (acc) acc.token = token;
-      this.sessions.set(token, boss.id);
-      boss.isOnline = true;
-      boss.lastActiveAt = new Date().toISOString();
-      this.persistNow();
-      return { user: boss, token };
     }
 
-    if (acc && acc.passwordHash) {
-      if (!this.verifyPassword(password, acc)) {
-        throw new Error('Boss 密码不正确，请重试。');
-      }
-      if (!acc.passwordHash.startsWith('scrypt$')) {
-        acc.passwordHash = this.hashPassword(password, acc.salt);
-      }
-      const boss = this.ensureBossUserRecord();
-      const token = crypto.randomBytes(32).toString('hex');
-      acc.token = token;
-      this.sessions.set(token, boss.id);
-      boss.isOnline = true;
-      boss.lastActiveAt = new Date().toISOString();
-      this.persistNow();
-      return { user: boss, token };
+    if (candidates.length > 0 || cleanEnvPwd) {
+      throw new Error('Boss 密码不正确，请重试。');
     }
-
     throw new Error('BOSS_NOT_CLAIMED');
   }
 
