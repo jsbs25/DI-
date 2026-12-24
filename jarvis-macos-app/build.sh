@@ -27,9 +27,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>6.2.0</string>
+  <string>7.0.0</string>
   <key>CFBundleVersion</key>
-  <string>620</string>
+  <string>700</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -49,7 +49,6 @@ PLIST
 /usr/bin/swiftc -O \
   -parse-as-library \
   -framework SwiftUI \
-  -framework WebKit \
   -framework AppKit \
   -framework ScreenCaptureKit \
   -framework CoreMedia \
@@ -62,7 +61,8 @@ PLIST
   -framework CryptoKit \
   "$SCRIPT_DIR/MacControl.swift" \
   "$SCRIPT_DIR/ScreenEyes.swift" \
-  "$SCRIPT_DIR/EarthOneWebView.swift" \
+  "$SCRIPT_DIR/EarthOneNativeModels.swift" \
+  "$SCRIPT_DIR/EarthOneNativeUI.swift" \
   "$SCRIPT_DIR/RelayAndApp.swift" \
   -o "$APP_OUT/Contents/MacOS/Jarvis"
 

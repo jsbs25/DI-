@@ -563,70 +563,9 @@ struct JarvisHUDView: View {
 
 struct EarthOneMainWindowView: View {
     @ObservedObject var state: JarvisAppState
-    @StateObject private var webModel = EarthOneWebModel()
-
-    private var cloudHomeURL: String {
-        "https://\(JarvisConfig.loadCloudHost())"
-    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Picker("", selection: $webModel.selectedTab) {
-                    Text("EARTH ONE 主站").tag(0)
-                    Text("J.A.R.V.I.S. 实时眼睛").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 280)
-
-                if webModel.selectedTab == 0 {
-                    Button(action: { webModel.goBack() }) { Image(systemName: "chevron.left") }
-                        .disabled(!webModel.canGoBack)
-                    Button(action: { webModel.goForward() }) { Image(systemName: "chevron.right") }
-                        .disabled(!webModel.canGoForward)
-                    Button(action: { webModel.reload() }) { Image(systemName: "arrow.clockwise") }
-                    Button(action: { webModel.loadHome(host: JarvisConfig.loadCloudHost()) }) { Image(systemName: "house") }
-                    if webModel.isLoading {
-                        ProgressView().controlSize(.small)
-                    }
-                }
-
-                Spacer()
-
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(state.screenActive ? Color.green : Color.orange)
-                        .frame(width: 8, height: 8)
-                    Text(state.screenActive ? "SCKit 实时中" : "待授权")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if webModel.selectedTab == 0 {
-                    Button("浏览器打开") { webModel.openInBrowser() }
-                        .controlSize(.small)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color(nsColor: .windowBackgroundColor))
-
-            Divider()
-
-            ZStack {
-                EarthOneWebView(urlString: cloudHomeURL, model: webModel)
-                    .opacity(webModel.selectedTab == 0 ? 1 : 0)
-                    .allowsHitTesting(webModel.selectedTab == 0)
-
-                if webModel.selectedTab == 1 {
-                    ScrollView {
-                        JarvisHUDView(state: state)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 10)
-                    }
-                }
-            }
-        }
-        .frame(minWidth: 960, minHeight: 680)
+        EarthOneNativeRootView(state: state)
     }
 }
 
