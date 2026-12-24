@@ -9,15 +9,15 @@ import { applyPartialUpdate, createInitialTranscriptStore } from './transcriptSt
 
 test('first speculative translation preview can start immediately after a short debounce', () => {
   assert.equal(resolveSpeculativePreviewDelay(0, 10_000), SPECULATIVE_PREVIEW_DEBOUNCE_MS);
-  assert.equal(resolveSpeculativePreviewDelay(0, 10_000), 120);
+  assert.equal(resolveSpeculativePreviewDelay(0, 10_000), 60);
 });
 
 test('interim updates respect the bounded speculative minimum interval', () => {
-  assert.equal(SPECULATIVE_PREVIEW_MIN_INTERVAL_MS, 700);
-  assert.equal(resolveSpeculativePreviewDelay(10_000, 10_250), 450);
-  assert.equal(resolveSpeculativePreviewDelay(10_000, 10_650), 120);
-  assert.equal(resolveSpeculativePreviewDelay(10_000, 10_900), 120);
-  assert.equal(resolveSpeculativePreviewDelay(10_000, 11_200), 120);
+  assert.equal(SPECULATIVE_PREVIEW_MIN_INTERVAL_MS, 280);
+  assert.equal(resolveSpeculativePreviewDelay(10_000, 10_150), 130);
+  assert.equal(resolveSpeculativePreviewDelay(10_000, 10_250), 60);
+  assert.equal(resolveSpeculativePreviewDelay(10_000, 10_900), 60);
+  assert.equal(resolveSpeculativePreviewDelay(10_000, 11_200), 60);
 });
 
 test('speculative transcript updates replace the same live preview row', () => {
