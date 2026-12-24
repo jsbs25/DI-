@@ -3,17 +3,17 @@ import AppKit
 import AVFoundation
 import Carbon
 
-// MARK: - Installed Voice Descriptor
+// MARK: - Installed Local Voice Descriptor
 
 struct InstalledHumanVoice: Identifiable, Hashable {
-    let id: String // Voice identifier or name
+    let id: String
     let name: String
     let language: String
     let qualityLabel: String
     let qualityRank: Int
 }
 
-// MARK: - Flagship Human-Like Voice Engine (Backend Gemini Neural TTS + Guaranteed-Audio AppKit NSSpeechSynthesizer + say Fallback)
+// MARK: - Flagship Human-Like Voice Engine (LIVE Server POST /api/ai/tts audioBase64 -> AVAudioPlayer + Local Fallback)
 
 @MainActor
 final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerDelegate, NSSpeechSynthesizerDelegate {
@@ -21,12 +21,15 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
 
     @Published var isSpeaking: Bool = false
     @Published var isLoadingAudio: Bool = false
+    @Published var selectedVoiceGender: String = UserDefaults.standard.string(forKey: "one_tts_voice_gender") ?? "female" {
+        didSet { UserDefaults.standard.set(selectedVoiceGender, forKey: "one_tts_voice_gender") }
+    }
     @Published var selectedVoiceIdentifier: String = UserDefaults.standard.string(forKey: "one_selected_apple_voice_id") ?? "auto" {
         didSet { UserDefaults.standard.set(selectedVoiceIdentifier, forKey: "one_selected_apple_voice_id") }
     }
     @Published var installedVoices: [InstalledHumanVoice] = []
     @Published var hasPremiumOrEnhancedZhVoice: Bool = false
-    @Published var activeVoiceDisplayName: String = "自动择优人声"
+    @Published var activeVoiceDisplayName: String = "Gemini 2.5 真人神经语音"
     @Published var voiceStatusText: String = ""
 
     private var audioPlayer: AVAudioPlayer?
@@ -34,7 +37,6 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
     private var sayProcess: Process?
     private var playbackTask: Task<Void, Never>?
     private var chunkContinuation: CheckedContinuation<Void, Never>?
-    private var backendTtsKnownUnavailable: Bool = false
 
     override init() {
         super.init()
@@ -60,19 +62,12 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
             let idLow = v.rawValue.lowercased()
             let rank: Int
             let qLabel: String
-            if idLow.contains("premium") {
-                rank = 100; qLabel = "神经网络高清"
-            } else if idLow.contains("siri") {
-                rank = 92; qLabel = "Siri 真人"
-            } else if idLow.contains("enhanced") {
-                rank = 75; qLabel = "增强拟真"
-            } else {
-                rank = 25; qLabel = "系统人声"
-            }
+            if idLow.contains("premium") { rank = 100; qLabel = "神经网络高清" }
+            else if idLow.contains("siri") { rank = 92; qLabel = "Siri 真人" }
+            else if idLow.contains("enhanced") { rank = 75; qLabel = "增强拟真" }
+            else { rank = 25; qLabel = "系统兜底" }
 
-            if lower.hasPrefix("zh") && rank >= 75 {
-                foundHighQualityZh = true
-            }
+            if lower.hasPrefix("zh") && rank >= 75 { foundHighQualityZh = true }
             list.append(InstalledHumanVoice(id: v.rawValue, name: name, language: lang, qualityLabel: qLabel, qualityRank: rank))
         }
 
@@ -83,12 +78,8 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
             if aZh != bZh { return aZh > bZh }
             return a.name < b.name
         }
-
         self.installedVoices = list
         self.hasPremiumOrEnhancedZhVoice = foundHighQualityZh
-        if let best = bestVoiceForLanguage("zh") {
-            self.activeVoiceDisplayName = "\(best.name) · \(best.qualityLabel)"
-        }
     }
 
     func stop() {
@@ -98,9 +89,7 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
         audioPlayer = nil
         nsSynth?.stopSpeaking()
         nsSynth = nil
-        if let proc = sayProcess, proc.isRunning {
-            proc.terminate()
-        }
+        if let proc = sayProcess, proc.isRunning { proc.terminate() }
         sayProcess = nil
         if let cont = chunkContinuation {
             chunkContinuation = nil
@@ -113,174 +102,160 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
 
     func testVoice(languageCode: String = "zh", rate: Float = 0.48, apiOrigin: String = "", authToken: String = "") {
         let sample = languageCode.lowercased().hasPrefix("en")
-            ? "Hello! EARTH ONE voice reading engine is working clearly."
-            : "你好，我是 EARTH ONE 图书馆朗读助手，现在声音已经正常播放了，祝你阅读愉快。"
-        speak(text: sample, languageCode: languageCode, rate: rate, apiOrigin: apiOrigin, authToken: authToken)
+            ? "Hello! EARTH ONE Gemini studio human voice is now live and crystal clear."
+            : "你好，我是 EARTH ONE 图书馆真人语音引擎，现在已直连你服务器的高清神经网络真人声音，祝你阅读愉快。"
+        speak(text: sample, languageCode: languageCode, rate: rate, apiOrigin: apiOrigin, authToken: authToken, module: "library")
     }
 
-    func toggleSpeak(text: String, languageCode: String = "zh", rate: Float = 0.48, apiOrigin: String = "", authToken: String = "") {
+    func toggleSpeak(text: String, languageCode: String = "zh", rate: Float = 0.48, apiOrigin: String = "", authToken: String = "", module: String = "library") {
         if isSpeaking || isLoadingAudio {
             stop()
             return
         }
-        speak(text: text, languageCode: languageCode, rate: rate, apiOrigin: apiOrigin, authToken: authToken)
+        speak(text: text, languageCode: languageCode, rate: rate, apiOrigin: apiOrigin, authToken: authToken, module: module)
     }
 
-    func speak(text: String, languageCode: String = "zh", rate: Float = 0.48, apiOrigin: String = "", authToken: String = "") {
+    func speak(text: String, languageCode: String = "zh", rate: Float = 0.48, apiOrigin: String = "", authToken: String = "", module: String = "library") {
         stop()
         let cleaned = sanitizeForSpeech(text)
         guard !cleaned.isEmpty else { return }
 
-        let sentences = splitIntoNaturalSentences(cleaned)
-        guard !sentences.isEmpty else { return }
+        // Server POST /api/ai/tts accepts up to 600 chars per call; chunk naturally around 260 chars for fast ~350ms first-byte!
+        let chunks = splitIntoNaturalChunks(cleaned, maxChars: 260)
+        guard !chunks.isEmpty else { return }
+
+        let origin = apiOrigin.isEmpty ? EarthOneLibraryStore.shared.baseURL : apiOrigin
+        let token = authToken.isEmpty ? (UserDefaults.standard.string(forKey: "one_auth_token") ?? "") : authToken
 
         isSpeaking = true
-        isLoadingAudio = !backendTtsKnownUnavailable && !apiOrigin.isEmpty
-        voiceStatusText = isLoadingAudio ? "连接云端真人语音…" : "正在朗读…"
+        isLoadingAudio = true
+        voiceStatusText = "正在合成真人神经语音…"
 
         playbackTask = Task { [weak self] in
             guard let self else { return }
+            var prefetched: (Data, String)? = nil
 
-            // Tier 1: Backend Gemini Studio Neural TTS (/api/ai/tts) — fast 2.5s timeout, cached on 404
-            if !self.backendTtsKnownUnavailable && !apiOrigin.isEmpty {
-                let firstBatch = String(cleaned.prefix(900))
-                if let audioData = await self.fetchBackendNeuralTTS(text: firstBatch, languageCode: languageCode, apiOrigin: apiOrigin, authToken: authToken),
-                   !audioData.isEmpty, !Task.isCancelled {
+            for (idx, chunk) in chunks.enumerated() {
+                if Task.isCancelled { break }
+
+                let fetched: (Data, String)?
+                if let ready = prefetched {
+                    fetched = ready
+                    prefetched = nil
+                } else {
+                    fetched = await self.fetchLiveServerHumanTTS(text: chunk, languageCode: languageCode, apiOrigin: origin, authToken: token, module: module)
+                }
+
+                if Task.isCancelled { break }
+
+                if let (audioData, voiceLabel) = fetched, !audioData.isEmpty {
                     self.isLoadingAudio = false
-                    self.activeVoiceDisplayName = "EARTH ONE 云端真人神经语音"
-                    self.voiceStatusText = "正在用云端真人语音朗读…"
-                    await self.playAudioDataAndWait(audioData)
-                    if !Task.isCancelled {
-                        self.isSpeaking = false
-                        self.voiceStatusText = ""
+                    self.activeVoiceDisplayName = voiceLabel
+                    self.voiceStatusText = "真人语音朗读中 (\(idx + 1)/\(chunks.count))"
+
+                    // Pre-fetch next chunk concurrently while current chunk plays for zero-gap audiobook flow!
+                    var nextTask: Task<(Data, String)?, Never>? = nil
+                    if idx + 1 < chunks.count {
+                        let nextChunk = chunks[idx + 1]
+                        nextTask = Task {
+                            await self.fetchLiveServerHumanTTS(text: nextChunk, languageCode: languageCode, apiOrigin: origin, authToken: token, module: module)
+                        }
                     }
-                    return
+
+                    let playbackSpeed = max(0.75, min(1.5, Float(rate / 0.48)))
+                    await self.playAudioDataAndWait(audioData, playbackRate: playbackSpeed)
+                    if let nt = nextTask { prefetched = await nt.value }
+                } else {
+                    // Offline / degraded fallback: AppKit NSSpeechSynthesizer -> /usr/bin/say
+                    self.isLoadingAudio = false
+                    let chosen = self.bestVoiceForLanguage(languageCode)
+                    let voiceId = chosen?.id ?? NSSpeechSynthesizer.defaultVoice.rawValue
+                    self.activeVoiceDisplayName = chosen != nil ? "\(chosen!.name) · 离线兜底" : "系统离线语音"
+                    self.voiceStatusText = "离线朗读中 (\(idx + 1)/\(chunks.count))"
+                    let wpm = Float(max(145, min(250, Int(round(188.0 * (Double(rate) / 0.48))))))
+                    let ok = await self.speakSentenceViaNSSynth(sentence: chunk, voiceIdentifier: voiceId, wpm: wpm)
+                    if !ok && !Task.isCancelled {
+                        await self.speakSentenceViaMacSay(sentence: chunk, wpm: Int(wpm))
+                    }
                 }
-            }
-
-            if Task.isCancelled { return }
-            self.isLoadingAudio = false
-
-            // Tier 2: Direct AppKit NSSpeechSynthesizer (CoreAudio direct, zero sandbox subprocess failure)
-            let chosen = self.bestVoiceForLanguage(languageCode)
-            let voiceId = chosen?.id ?? NSSpeechSynthesizer.defaultVoice.rawValue
-            let voiceName = chosen?.name ?? "系统默认人声"
-            self.activeVoiceDisplayName = chosen != nil ? "\(chosen!.name) · \(chosen!.qualityLabel)" : voiceName
-            let wpm = Float(max(145, min(250, Int(round(188.0 * (Double(rate) / 0.48))))))
-
-            for (idx, sentence) in sentences.enumerated() {
-                if Task.isCancelled { break }
-                self.voiceStatusText = "正在朗读 (\(idx + 1)/\(sentences.count))"
-                let ok = await self.speakSentenceViaNSSynth(sentence: sentence, voiceIdentifier: voiceId, wpm: wpm)
-                if !ok && !Task.isCancelled {
-                    // Tier 3: /usr/bin/say fallback
-                    await self.speakSentenceViaMacSay(sentence: sentence, voiceName: voiceName, wpm: Int(wpm))
-                }
-                if Task.isCancelled { break }
-                try? await Task.sleep(nanoseconds: 130_000_000)
             }
 
             if !Task.isCancelled {
                 self.isSpeaking = false
+                self.isLoadingAudio = false
                 self.voiceStatusText = ""
             }
         }
     }
 
-    private func speakSentenceViaNSSynth(sentence: String, voiceIdentifier: String, wpm: Float) async -> Bool {
-        let synth = NSSpeechSynthesizer(voice: NSSpeechSynthesizer.VoiceName(rawValue: voiceIdentifier)) ?? NSSpeechSynthesizer()
-        synth.delegate = self
-        synth.rate = wpm
-        synth.volume = 1.0
-        self.nsSynth = synth
+    // MARK: - Live Server POST /api/ai/tts (Decodes JSON audioBase64 + GET /api/ai/tts fallback)
 
-        let startedAt = Date()
-        var started = false
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            self.chunkContinuation = cont
-            started = synth.startSpeaking(sentence)
-            if !started {
-                self.chunkContinuation = nil
-                cont.resume()
+    private func fetchLiveServerHumanTTS(text: String, languageCode: String, apiOrigin: String, authToken: String, module: String) async -> (Data, String)? {
+        let shortLang = String(languageCode.prefix(2)).lowercased()
+        let locale = EarthOneLibraryStore.speechLocale(for: languageCode)
+
+        // 1. Primary: POST /api/ai/tts -> returns JSON { success: true, audioBase64, mimeType, voiceName, model }
+        if let url = URL(string: "\(apiOrigin)/api/ai/tts") {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 18
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if !authToken.isEmpty {
+                req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
             }
-        }
-        let elapsed = Date().timeIntervalSince(startedAt)
-        return started && elapsed > 0.12
-    }
+            let body: [String: Any] = [
+                "text": String(text.prefix(580)),
+                "lang": shortLang,
+                "locale": locale,
+                "module": module,
+                "voiceGender": selectedVoiceGender
+            ]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
-    nonisolated func speechSynthesizer(_ sender: NSSpeechSynthesizer, didFinishSpeaking finishedSpeaking: Bool) {
-        Task { @MainActor in
-            if let cont = self.chunkContinuation {
-                self.chunkContinuation = nil
-                cont.resume()
-            }
-        }
-    }
-
-    private func speakSentenceViaMacSay(sentence: String, voiceName: String, wpm: Int) async {
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-            proc.arguments = ["-r", "\(wpm)", sentence]
-            proc.standardOutput = Pipe()
-            proc.standardError = Pipe()
-            proc.terminationHandler = { _ in
-                Task { @MainActor in
-                    if self.sayProcess === proc { self.sayProcess = nil }
-                    cont.resume()
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse, http.statusCode == 200 {
+                // Case A: JSON response with audioBase64 (exact contract of server.ts line 10094!)
+                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let b64 = json["audioBase64"] as? String,
+                   let audioBytes = Data(base64Encoded: b64), !audioBytes.isEmpty {
+                    let vName = (json["voiceName"] as? String) ?? (json["model"] as? String) ?? "Gemini 2.5 真人语音"
+                    return (audioBytes, "云端真人 · \(vName)")
+                }
+                // Case B: Raw binary audio response
+                if let mime = http.mimeType?.lowercased(), mime.contains("audio"), !data.isEmpty {
+                    return (data, "云端真人神经语音")
                 }
             }
-            self.sayProcess = proc
-            do {
-                try proc.run()
-            } catch {
-                self.sayProcess = nil
-                cont.resume()
+        }
+
+        // 2. Secondary: GET /api/ai/tts?text=...&lang=...&voiceGender=... -> returns raw audio/mpeg bytes!
+        if var comps = URLComponents(string: "\(apiOrigin)/api/ai/tts") {
+            comps.queryItems = [
+                URLQueryItem(name: "text", value: String(text.prefix(210))),
+                URLQueryItem(name: "lang", value: shortLang == "en" ? "en" : "zh"),
+                URLQueryItem(name: "voiceGender", value: selectedVoiceGender)
+            ]
+            if let url = comps.url {
+                var req = URLRequest(url: url)
+                req.timeoutInterval = 12
+                if !authToken.isEmpty { req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization") }
+                if let (data, resp) = try? await URLSession.shared.data(for: req),
+                   let http = resp as? HTTPURLResponse, http.statusCode == 200, data.count > 512 {
+                    return (data, "云端真人神经语音")
+                }
             }
         }
+
+        return nil
     }
 
-    private func bestVoiceForLanguage(_ languageCode: String) -> InstalledHumanVoice? {
-        if selectedVoiceIdentifier != "auto",
-           let match = installedVoices.first(where: { $0.id == selectedVoiceIdentifier || $0.name == selectedVoiceIdentifier }) {
-            return match
-        }
-        let prefix = String(languageCode.prefix(2)).lowercased()
-        let matches = installedVoices.filter { $0.language.lowercased().hasPrefix(prefix) }
-        return matches.first ?? installedVoices.first
-    }
-
-    private func fetchBackendNeuralTTS(text: String, languageCode: String, apiOrigin: String, authToken: String) async -> Data? {
-        guard let url = URL(string: "\(apiOrigin)/api/ai/tts") else { return nil }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 3.0
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if !authToken.isEmpty {
-            req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
-        }
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["text": text, "language": languageCode])
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse else {
-            return nil
-        }
-        if http.statusCode == 404 || http.statusCode == 501 {
-            backendTtsKnownUnavailable = true
-            return nil
-        }
-        guard http.statusCode == 200,
-              let mime = http.mimeType?.lowercased(),
-              (mime.contains("audio") || mime.contains("octet-stream")) else {
-            return nil
-        }
-        return data
-    }
-
-    private func playAudioDataAndWait(_ data: Data) async {
+    private func playAudioDataAndWait(_ data: Data, playbackRate: Float) async {
         do {
             let player = try AVAudioPlayer(data: data)
             player.delegate = self
             player.volume = 1.0
+            player.enableRate = true
+            player.rate = playbackRate
             player.prepareToPlay()
             self.audioPlayer = player
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
@@ -302,6 +277,61 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
         }
     }
 
+    private func speakSentenceViaNSSynth(sentence: String, voiceIdentifier: String, wpm: Float) async -> Bool {
+        let synth = NSSpeechSynthesizer(voice: NSSpeechSynthesizer.VoiceName(rawValue: voiceIdentifier)) ?? NSSpeechSynthesizer()
+        synth.delegate = self
+        synth.rate = wpm
+        synth.volume = 1.0
+        self.nsSynth = synth
+        let startedAt = Date()
+        var started = false
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            self.chunkContinuation = cont
+            started = synth.startSpeaking(sentence)
+            if !started {
+                self.chunkContinuation = nil
+                cont.resume()
+            }
+        }
+        return started && Date().timeIntervalSince(startedAt) > 0.12
+    }
+
+    nonisolated func speechSynthesizer(_ sender: NSSpeechSynthesizer, didFinishSpeaking finishedSpeaking: Bool) {
+        Task { @MainActor in
+            if let cont = self.chunkContinuation {
+                self.chunkContinuation = nil
+                cont.resume()
+            }
+        }
+    }
+
+    private func speakSentenceViaMacSay(sentence: String, wpm: Int) async {
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+            proc.arguments = ["-r", "\(wpm)", sentence]
+            proc.standardOutput = Pipe()
+            proc.standardError = Pipe()
+            proc.terminationHandler = { _ in
+                Task { @MainActor in
+                    if self.sayProcess === proc { self.sayProcess = nil }
+                    cont.resume()
+                }
+            }
+            self.sayProcess = proc
+            do { try proc.run() } catch { self.sayProcess = nil; cont.resume() }
+        }
+    }
+
+    private func bestVoiceForLanguage(_ languageCode: String) -> InstalledHumanVoice? {
+        if selectedVoiceIdentifier != "auto",
+           let match = installedVoices.first(where: { $0.id == selectedVoiceIdentifier || $0.name == selectedVoiceIdentifier }) {
+            return match
+        }
+        let prefix = String(languageCode.prefix(2)).lowercased()
+        return installedVoices.first(where: { $0.language.lowercased().hasPrefix(prefix) }) ?? installedVoices.first
+    }
+
     func openAppleVoiceDownloadSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent") {
             NSWorkspace.shared.open(url)
@@ -310,7 +340,6 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
 
     private func sanitizeForSpeech(_ text: String) -> String {
         var s = text
-        // Strip DeepSeek <think>...</think> blocks before speaking
         if let regex = try? NSRegularExpression(pattern: "<think>[\\s\\S]*?</think>", options: []) {
             s = regex.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
         }
@@ -321,14 +350,14 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func splitIntoNaturalSentences(_ text: String) -> [String] {
+    private func splitIntoNaturalChunks(_ text: String, maxChars: Int) -> [String] {
         let stopChars = CharacterSet(charactersIn: "。！？；!?;.\n")
         var out: [String] = []
         var buf = ""
         for ch in text {
             buf.append(ch)
             let isStop = ch.unicodeScalars.allSatisfy { stopChars.contains($0) }
-            if (isStop && buf.count >= 12) || buf.count >= 140 {
+            if (isStop && buf.count >= maxChars / 2) || buf.count >= maxChars {
                 let t = buf.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !t.isEmpty { out.append(t) }
                 buf = ""

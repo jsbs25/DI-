@@ -3378,6 +3378,17 @@ struct CompleteBookReaderOverlay: View {
                         .lineLimit(1)
                 }
 
+                Picker("云端真人音色", selection: Binding(
+                    get: { EarthOneHumanVoiceEngine.shared.selectedVoiceGender },
+                    set: { EarthOneHumanVoiceEngine.shared.selectedVoiceGender = $0 }
+                )) {
+                    Text("温柔女声").tag("female")
+                    Text("磁性男声").tag("male")
+                    Text("自动").tag("auto")
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+
                 Picker("音色", selection: Binding(
                     get: { EarthOneHumanVoiceEngine.shared.selectedVoiceIdentifier },
                     set: { EarthOneHumanVoiceEngine.shared.selectedVoiceIdentifier = $0 }
