@@ -53,13 +53,14 @@ import {
   verifyAndRepairHubAnswer,
 } from './hubVerifier.ts';
 import {
-  jarvisDesktopController,
-  parseFastDesktopIntent,
-} from '../desktopControl/visionComputerUseAgent.ts';
-import { getMasterControlPlane } from '../controlPlane/masterControlPlane.ts';
-import { buildPrincipal } from '../sovereignCore/securityGovernance.ts';
+  classifySocietyEvent,
+  prepareSocietyTurn,
+  runBranchingFutures,
+  runCouncilDebate,
+} from './tokenSociety.ts';
+import { submitToNexus } from '../nexus/nexusTerminal.ts';
 
-export type HubTaskMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing';
+export type HubTaskMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing' | 'draw' | 'council' | 'futures';
 
 export interface HubMediaAttachmentInput {
   kind: 'image' | 'video' | 'document';
@@ -75,9 +76,13 @@ export interface HubStreamRequest {
   mode?: HubTaskMode;
   webSearch?: 'auto' | 'always' | 'off';
   lang?: 'zh' | 'en';
+  voiceMode?: boolean;
   profileKey?: string;
   attachmentText?: string;
   mediaAttachments?: HubMediaAttachmentInput[];
+  imageAspectRatio?: '1:1' | '16:9' | '4:3' | '3:4' | '9:16';
+  imageStyle?: string;
+  citizenId?: string;
   apiKey?: string;
   baseUrl?: string;
   customModel?: string;
@@ -95,7 +100,7 @@ export interface HubSourceItem {
 export interface HubArtifactItem {
   id: string;
   title: string;
-  kind: 'html' | 'svg' | 'code' | 'markdown';
+  kind: 'html' | 'svg' | 'react' | 'mermaid' | 'code' | 'markdown';
   language: string;
   content: string;
 }
@@ -225,9 +230,17 @@ export async function handleAIHubStream(
   const body = (req.body || {}) as HubStreamRequest;
   const rawPrompt = String(body.prompt || '').trim();
   const isZh = body.lang !== 'en';
+  const voiceMode = Boolean(body.voiceMode);
   const rawMode = String(body.mode || 'auto').toLowerCase();
   const mode: HubTaskMode =
-    rawMode === 'fast' || rawMode === 'think' || rawMode === 'research' || rawMode === 'build' || rawMode === 'writing'
+    rawMode === 'fast' ||
+    rawMode === 'think' ||
+    rawMode === 'research' ||
+    rawMode === 'build' ||
+    rawMode === 'writing' ||
+    rawMode === 'draw' ||
+    rawMode === 'council' ||
+    rawMode === 'futures'
       ? (rawMode as HubTaskMode)
       : 'auto';
   const webSearchPref: 'auto' | 'always' | 'off' = body.webSearch || 'auto';
@@ -291,8 +304,47 @@ export async function handleAIHubStream(
   const emit = (payload: Record<string, unknown>) => writeNdjson(res, payload, turnAbort.signal);
 
   try {
-    // Hybrid semantic + lexical memory recall with cache-invalidation fingerprint
+    // 0) Mandatory Nexus Terminal Gate (6-stage Refinery Factory + Emergency Stop + Injection Firewall)
+    const nexusGate = await submitToNexus({
+      userId: subjectKey,
+      originKind: voiceMode ? 'owner_voice' : 'owner_text',
+      moduleSource: 'ai_center',
+      content: prompt,
+      refineOptions: { skipPromptDna: mode === 'fast' },
+    }).catch(() => null);
+
+    if (nexusGate && !nexusGate.plan.allowedToExecute && nexusGate.plan.decisionMode === 'block_rejected') {
+      emit({
+        type: 'nexus_dispatch',
+        grade: nexusGate.artifact.grade,
+        qualityScore: nexusGate.artifact.qualityScore,
+        cognitiveSpeed: nexusGate.plan.cognitiveSpeed,
+        lane: nexusGate.artifact.refineryLane,
+        traceId: nexusGate.envelope.traceId,
+        injectionDetected: nexusGate.artifact.injectionDetected,
+      });
+      emit({ type: 'error', error: nexusGate.plan.reason });
+      res.end();
+      return;
+    }
+
+    // Parallelize memory recall + Hybrid RAG + intent decomposition for sub-second TTFT!
     const { memories: recalledMemories, memoryFingerprint } = recallHubMemoriesHybrid(subjectKey, prompt, 6);
+    const hasAttachments = mediaAttachments.length > 0 || Boolean(attachmentText);
+    const ragPromise =
+      !hasAttachments && prompt.length >= 6 && mode !== 'fast'
+        ? raceTimeout(
+            retrieveHybridRag({
+              userId: subjectKey || 'guest',
+              allowedScopes: subjectKey && subjectKey !== 'guest' ? ['private', 'shared', 'public'] : ['public'],
+              query: prompt,
+              topK: 3,
+            }),
+            650,
+            'rag_timeout',
+            turnAbort.signal,
+          ).catch(() => [])
+        : Promise.resolve([]);
 
     if (recalledMemories.length > 0) {
       emit({
@@ -305,138 +357,16 @@ export async function handleAIHubStream(
       });
     }
 
-    const hasAttachments = mediaAttachments.length > 0 || Boolean(attachmentText);
-
-    // Direct Desktop Control Fast-Lane: WeChat alias messaging, contact alias remember, and single-instance pinned YouTube control
-    if (!hasAttachments && subjectKey && subjectKey !== 'guest') {
-      const fastDesktop = parseFastDesktopIntent(subjectKey, prompt);
-      if (fastDesktop) {
-        const run = await jarvisDesktopController.startRun({
-          userId: subjectKey,
-          goal: prompt,
-          channel: 'auto',
-          maxSteps: 6,
-        });
-        // Wait up to 14s for fast-path or zero-config visual WeChat contact discovery
-        const finalRun = await new Promise<typeof run>((resolve) => {
-          const cur = jarvisDesktopController.getRun(run.runId, subjectKey) || run;
-          if (['completed', 'failed', 'stopped', 'waiting_confirm', 'waiting_contact_pick'].includes(cur.status)) {
-            resolve(cur);
-            return;
-          }
-          const timer = setTimeout(() => {
-            unsub();
-            resolve(jarvisDesktopController.getRun(run.runId, subjectKey) || run);
-          }, 14_000);
-          const unsub = jarvisDesktopController.onRunUpdate(run.runId, (updated) => {
-            if (['completed', 'failed', 'stopped', 'waiting_confirm', 'waiting_contact_pick'].includes(updated.status)) {
-              clearTimeout(timer);
-              unsub();
-              resolve(updated);
-            }
-          });
-        });
-        emit({
-          type: 'desktop_run',
-          runId: finalRun.runId,
-          status: finalRun.status,
-          channel: finalRun.channel,
-          pinnedAppKey: finalRun.pinnedAppKey || null,
-          goal: finalRun.goal,
-        });
-        emit({
-          type: 'plan',
-          steps: [
-            {
-              id: 'desktop_exec',
-              label:
-                fastDesktop.kind === 'wechat_send'
-                  ? fastDesktop.aliasMatched
-                    ? `微信直发 · ${fastDesktop.resolvedContact}`
-                    : `微信看屏找人 · ${fastDesktop.rawContact}`
-                  : fastDesktop.kind === 'youtube_pinned'
-                    ? '固定 YouTube 窗口内执行'
-                    : '已记住微信联系人',
-              status: finalRun.status === 'failed' ? ('failed' as const) : ('done' as const),
-              detail: `${Date.now() - startedAt}ms`,
-            },
-          ],
-        });
-        const replyText =
-          finalRun.finalSummary ||
-          (finalRun.status === 'waiting_contact_pick'
-            ? '我在微信屏幕上看到了几位可能的联系人，已在右侧「电脑接管控制台」亮出，轻点一次对应的人名，我立刻发出去并永久记住。'
-            : finalRun.status === 'completed'
-              ? '已完成电脑操控指令。'
-              : '已为你启动实时看屏操控，你可以在右侧「电脑接管控制台」查看实时画面与执行进度。');
-        emit({ type: 'delta', text: replyText });
-        emit({
-          type: 'done',
-          latencyMs: Date.now() - startedAt,
-          answer: replyText,
-          sources: [],
-          artifacts: [],
-        });
-        res.end();
-        return;
-      }
-
-      // Direct Control Plane Fast-Lane: Natural-language autonomous multi-agent team creation
-      const wantsAutoTeam =
-        /(?:帮我|请)?(?:建立|组建|创建|打造|成立)(?:一个|一支|一套)?[^\n]{2,48}(?:团队|智能体团队|研究团队|专班|小组)/.test(prompt) &&
-        !/(?:怎么|如何|为什么|什么是|解释)/.test(prompt);
-      if (wantsAutoTeam) {
-        try {
-          const cp = getMasterControlPlane();
-          const principal = buildPrincipal({ userId: subjectKey });
-          const team = await cp.createTeamAndNotify(principal, prompt);
-          const members = team.members || [];
-          const activeCount = members.filter((m) => m.status === 'active').length;
-          emit({
-            type: 'control_plane_team',
-            teamId: team.teamId,
-            name: team.name,
-            memberCount: members.length,
-            activeCount,
-          });
-          emit({
-            type: 'plan',
-            steps: [
-              {
-                id: 'team_factory_design',
-                label: `智能体工厂自动建队 · ${team.name}`,
-                status: 'done' as const,
-                detail: `${activeCount}/${members.length} 成员通过沙盒上线`,
-              },
-            ],
-          });
-          const rosterLines = members
-            .map(
-              (m, idx) =>
-                `${idx + 1}. **${m.name}**（${m.role}）— ${m.description}（沙盒评分 ${m.sandboxScore}/100，${m.status === 'active' ? '已上线' : '已隔离'}）`,
-            )
-            .join('\n');
-          const replyText = [
-            `已为你自动组建专属智能体团队 **「${team.name}」**，全部成员均已完成权限最小化与安全沙盒校验：`,
-            '',
-            rosterLines,
-            '',
-            '该团队已登记入 **ONE AI 总控中心** 并关联 8 层组织记忆与知识图谱。你可以点击顶部「总控中心」随时一键运行团队协作任务，或为它开启每日/定时的长期自主调度。',
-          ].join('\n');
-          emit({ type: 'delta', text: replyText });
-          emit({
-            type: 'done',
-            latencyMs: Date.now() - startedAt,
-            answer: replyText,
-            sources: [],
-            artifacts: [],
-          });
-          res.end();
-          return;
-        } catch {
-          // Non-fatal: fall through to regular chat orchestration if anything fails
-        }
-      }
+    if (nexusGate) {
+      emit({
+        type: 'nexus_dispatch',
+        grade: nexusGate.artifact.grade,
+        qualityScore: nexusGate.artifact.qualityScore,
+        cognitiveSpeed: nexusGate.plan.cognitiveSpeed,
+        lane: nexusGate.artifact.refineryLane,
+        traceId: nexusGate.envelope.traceId,
+        injectionDetected: nexusGate.artifact.injectionDetected,
+      });
     }
 
     // Lane 0 & Lane 2: Invisible headless lightweight terminal + deterministic fast-path
@@ -492,6 +422,8 @@ export async function handleAIHubStream(
     }
 
     // Lane 1: Memory-aware semantic LRU response cache for repeatable single-turn non-volatile prompts
+    // Skip cache on emotional/pushback/society events, council debates, or branching futures
+    const preEvent = classifySocietyEvent(prompt);
     const isCacheablePrompt =
       !hasAttachments &&
       !hasCustomKey &&
@@ -499,6 +431,10 @@ export async function handleAIHubStream(
       prompt.length <= 240 &&
       mode !== 'build' &&
       mode !== 'think' &&
+      mode !== 'council' &&
+      mode !== 'futures' &&
+      !body.citizenId &&
+      preEvent === 'normal' &&
       !isVolatileQuery(prompt);
 
     const hubCacheKey = isCacheablePrompt
@@ -562,12 +498,19 @@ export async function handleAIHubStream(
 
     if (plan.intent === 'draw') {
       const drawSteps = [
-        { id: 'intent', label: isZh ? '理解画面构图与提示词' : 'Analyzing visual composition', status: 'done' as const, detail: prompt.slice(0, 60) },
+        { id: 'intent', label: isZh ? '理解画面构图与视觉风格' : 'Analyzing visual composition', status: 'done' as const, detail: prompt.slice(0, 60) },
         { id: 'draw', label: isZh ? '正在绘制高清画面…' : 'Rendering artwork…', status: 'running' as const },
       ];
       emit({ type: 'plan', steps: drawSteps });
       try {
-        const img = await generateHubImage({ prompt, isZh, mediaAttachments });
+        const img = await generateHubImage({
+          prompt,
+          isZh,
+          aspectRatio: body.imageAspectRatio,
+          stylePreset: body.imageStyle,
+          mediaAttachments,
+          signal: turnAbort.signal,
+        });
         emit({
           type: 'step',
           id: 'draw',
@@ -583,7 +526,7 @@ export async function handleAIHubStream(
               prompt: img.prompt,
               caption: img.caption,
               aspectRatio: img.aspectRatio,
-              engineLabel: 'ONE AI',
+              engineLabel: img.engineLabel,
             },
           ],
         });
@@ -655,22 +598,10 @@ export async function handleAIHubStream(
         : plan.reasoningGoal,
     });
 
-    // Parallel Hybrid RAG knowledge lookup (fast local/private knowledge grounding)
-    if (!hasAttachments && prompt.length >= 6 && mode !== 'fast') {
-      const ragHits = await raceTimeout(
-        retrieveHybridRag({
-          userId: subjectKey || 'guest',
-          allowedScopes: subjectKey && subjectKey !== 'guest' ? ['private', 'shared', 'public'] : ['public'],
-          query: prompt,
-          topK: 3,
-        }),
-        1400,
-        'rag_timeout',
-        turnAbort.signal,
-      ).catch(() => []);
-      for (const hit of ragHits) {
-        ragExcerpts.push(`[Knowledge: ${hit.title}] ${hit.snippet}`);
-      }
+    // Harvest parallel Hybrid RAG hits (already running since turn start — 0ms extra serial wait!)
+    const ragHits = await ragPromise;
+    for (const hit of ragHits) {
+      ragExcerpts.push(`[Knowledge: ${hit.title}] ${hit.snippet}`);
     }
 
     // Iterative Deep Research Pipeline (Hop 1 + Optional Hop 2 Gap-Filling + RRF Authority Reranker)
@@ -807,6 +738,78 @@ export async function handleAIHubStream(
       isZh,
     });
 
+    // Stage 2B: Autonomous Sovereign Token Society (Personality, Dignity, Fatigue & Autonomous Handoff)
+    const societyTurn = prepareSocietyTurn({
+      prompt,
+      lane: refineryPlan.lane,
+      requestedCitizenId: typeof body.citizenId === 'string' ? body.citizenId : undefined,
+      isZh,
+    });
+    emit({
+      type: 'society_meta',
+      citizen: {
+        id: societyTurn.citizen.id,
+        nameZh: societyTurn.citizen.nameZh,
+        nameEn: societyTurn.citizen.nameEn,
+        roleZh: societyTurn.citizen.roleZh,
+        roleEn: societyTurn.citizen.roleEn,
+        stamina: societyTurn.citizen.stamina,
+        mood: societyTurn.citizen.mood,
+        moodLabelZh: societyTurn.citizen.moodLabelZh,
+        respect: societyTurn.citizen.respect,
+      },
+      handoffFrom: societyTurn.handoffFrom,
+      handoffNotice: isZh ? societyTurn.handoffNoticeZh : societyTurn.handoffNoticeEn,
+      event: societyTurn.event,
+      sharpness: societyTurn.sharpness,
+    });
+
+    // Optional Frontier Track 1: Live Sovereign Council Debate (mode === 'council')
+    let councilTranscriptBlock = '';
+    if (mode === 'council' && !turnAbort.signal.aborted) {
+      emit({
+        type: 'step',
+        id: 'synthesize',
+        status: 'running',
+        detail: isZh ? '正在召集 3 位自由智核展开公开辩论…' : 'Convening 3 Sovereign Citizens for live debate…',
+      });
+      const debate = await runCouncilDebate({
+        prompt,
+        isZh,
+        signal: turnAbort.signal,
+        onTurn: (turn) => {
+          emit({ type: 'council_turn', turn });
+        },
+      });
+      if (debate.transcriptForSynthesis) {
+        councilTranscriptBlock = isZh
+          ? `\n\n[自由智核群落圆桌辩论纪要]\n${debate.transcriptForSynthesis}\n\n请基于以上三位智核的尖锐交锋，直接给出收敛后的终极判断、落地优先级与关键反例提醒（不要重复复读前面逐字发言）。`
+          : `\n\n[SOVEREIGN COUNCIL DEBATE TRANSCRIPT]\n${debate.transcriptForSynthesis}\n\nSynthesize the sharpest battle-tested verdict and prioritized action plan from the clashes above.`;
+      }
+    }
+
+    // Optional Frontier Track 2: Quantum Branching Futures Simulator (mode === 'futures')
+    let futuresContextBlock = '';
+    if (mode === 'futures' && !turnAbort.signal.aborted) {
+      emit({
+        type: 'step',
+        id: 'synthesize',
+        status: 'running',
+        detail: isZh ? '正在并行推演 3 条未来时间线…' : 'Simulating 3 parallel future branches…',
+      });
+      const branches = await runBranchingFutures({
+        prompt,
+        isZh,
+        signal: turnAbort.signal,
+      });
+      if (branches.length > 0) {
+        emit({ type: 'futures_branches', branches });
+        futuresContextBlock = isZh
+          ? `\n\n[量子分叉推演已呈现 3 条平行路径]\n${branches.map((b) => `- ${b.labelZh}（收益${b.upsideScore}/风险${b.riskScore}）：${b.headline}；拐点：${b.tippingPoint}`).join('\n')}\n请结合以上三条路径，以你「${societyTurn.citizen.nameZh}」的犀利视角给出最狠的战略取舍建议（3~5段精炼分析，不复读卡片字段）。`
+          : `\n\n[3 PARALLEL FUTURE BRANCHES RENDERED]\n${branches.map((b) => `- ${b.labelEn}: ${b.headline}`).join('\n')}\nProvide a razor-sharp strategic synthesis comparing the trade-offs.`;
+      }
+    }
+
     // Token-budgeted history compression (prevents overflow & preserves anchor context)
     const budgetedHistory = buildBudgetedHistory({
       history: rawHistory,
@@ -843,9 +846,14 @@ export async function handleAIHubStream(
       compressedDigest: budgetedHistory.compressedDigest,
       toolsEnabled: enableReactTools,
     });
-    const systemInstruction = `${baseSystemInstruction}${refineryPlan.injectedDnaBlock}`;
+    const voiceHumanDirective = voiceMode
+      ? isZh
+        ? '\n\n【真人语音对话模式（最高优先级）】当前用户正在与你实时语音聊天，你的回复会直接用真人声线播报出来：\n1. 像面对面聊天的真诚人类朋友一样自然开口，有呼吸感、有温度，禁止任何"AI客服味/播音腔/书面套话"（严禁说"当然！以下是..."、"综上所述"、"作为AI"）。\n2. 绝对不要输出 Markdown 符号（#、**、- 列表、代码块、引用角标），用自然口语短句分段表达。\n3. 简明直达重点（通常 2~5 句自然口语即可，除非用户明确要求展开细讲）。\n4. 如果用户想使用站内任何功能（实时同传/开启耳机或双向模式、图书馆看书、语言学习中心、发消息/通话、搜网页、放音乐、切换深浅主题等），务必直接调用 `platform_control` 工具替用户执行，再自然告知已办好。'
+        : '\n\n[LIVE HUMAN VOICE MODE] Your reply will be spoken aloud immediately. Speak like a warm, genuine human friend in natural conversation — zero Markdown symbols, zero bullet lists, zero robotic AI clichés, concise and natural. Whenever the user wants to use any EARTH ONE feature (Real-Time Interpreter, Library, Language Center, Messages/Calls, Music, Search/Browser, Appearance), invoke `platform_control` directly and confirm naturally.'
+      : '\n\n[全站功能联动] 你已连通 EARTH ONE 全站所有核心功能：若用户要求打开或操作实时同声传译（含双向/耳机模式/离线模式）、独一图书馆、语言学习中心、通讯与通话、站内搜索/浏览器、音乐或深浅主题切换，请直接调用 `platform_control` 工具执行。';
+    const systemInstruction = `${baseSystemInstruction}${refineryPlan.injectedDnaBlock}${societyTurn.systemDirective}${voiceHumanDirective}`;
 
-    const fullUserTurn = `${prompt}${sourceContextBlock}${ragContextBlock}${attachmentBlock}`;
+    const fullUserTurn = `${prompt}${sourceContextBlock}${ragContextBlock}${attachmentBlock}${councilTranscriptBlock}${futuresContextBlock}`;
 
     const converter = createOneAiOutputConverter();
     let streamedOutput = '';
@@ -887,31 +895,54 @@ export async function handleAIHubStream(
       onMemorySaved: (item) => {
         savedMemoryItems.push(item);
       },
+      onImageGenerated: (img) => {
+        emit({
+          type: 'generated_images',
+          images: [
+            {
+              id: img.id,
+              url: img.url,
+              prompt: img.prompt,
+              caption: img.caption,
+              aspectRatio: img.aspectRatio,
+              engineLabel: img.engineLabel,
+            },
+          ],
+        });
+      },
+      onClientAction: (action) => {
+        emit({ type: 'client_action', action });
+      },
     };
 
-    // Order Gemini candidates according to explicit user mode & live ELO ranking
+    // Self-allocating candidate ranking:
+    // - `fast` OR simple `auto` turn -> fastest healthy node first (~300-600ms TTFT!)
+    // - `think` / `research` / `build` / deep `auto` -> frontier hydrogen node first!
     const healthyGeminiNodes = refineryPlan.rankedNodes.filter(
       (n) =>
         (n.transport === 'gemini_helium' || n.transport === 'gemini_lite' || n.transport === 'gemini_hydrogen') &&
         isNodeHealthy(n.internalModelRef),
     );
-    const geminiCandidates =
-      mode === 'fast'
-        ? [...healthyGeminiNodes].sort((a, b) => (a.transport === 'gemini_lite' ? -1 : b.transport === 'gemini_lite' ? 1 : 0))
-        : mode === 'think' || mode === 'build' || mode === 'research'
-          ? [...healthyGeminiNodes].sort((a, b) =>
-              a.transport === 'gemini_helium' ? -1 : b.transport === 'gemini_helium' ? 1 : 0,
-            )
-          : healthyGeminiNodes;
+    const useFastAutoRoute =
+      mode === 'fast' || (mode === 'auto' && !willSearch && plan.complexity !== 'deep' && !hasAttachments);
+    const geminiCandidates = useFastAutoRoute
+      ? [...healthyGeminiNodes].sort((a, b) => {
+          const rank = (t: string) => (t === 'gemini_lite' ? 0 : t === 'gemini_helium' ? 1 : 2);
+          return rank(a.transport) - rank(b.transport);
+        })
+      : [...healthyGeminiNodes].sort((a, b) => {
+          const rank = (t: string) => (t === 'gemini_hydrogen' ? 0 : t === 'gemini_helium' ? 1 : 2);
+          return rank(a.transport) - rank(b.transport);
+        });
 
     let usedPrimaryNode: DiscoveredComputeNode =
       geminiCandidates[0] ||
       refineryPlan.rankedNodes[0] || {
-        nodeId: 'one_node_frontier_core',
-        codenameZh: 'ONE 智核 · 旗舰三号',
-        codenameEn: 'ONE Core · Frontier-3',
-        transport: 'gemini_helium',
-        internalModelRef: 'gemini-helium',
+        nodeId: 'one_node_frontier_hydrogen',
+        codenameZh: 'ONE 智核 · 旗舰氢核',
+        codenameEn: 'ONE Core · Frontier-Hydrogen',
+        transport: 'gemini_hydrogen',
+        internalModelRef: 'gemini-4-hydrogen',
         available: true,
         healthy: true,
         defaultStrengths: ['reasoning', 'coding', 'research'],
@@ -923,7 +954,7 @@ export async function handleAIHubStream(
       !hasCustomKey &&
       (!requestedModel || requestedModel.startsWith('gemini'));
 
-    const ttftBudgetMs = mode === 'fast' ? 5500 : mode === 'think' ? 13_500 : 8500;
+    const ttftBudgetMs = mode === 'fast' ? 3800 : mode === 'think' ? 13_500 : useFastAutoRoute ? 4800 : 7200;
 
     // -------------------------------------------------------------------------
     // TRACK A: Gemini Frontier Interactions API (Native ReAct Tools + Live Thinking + TTFT Watchdog)
@@ -1147,7 +1178,7 @@ export async function handleAIHubStream(
             const msg = String(err?.message || err);
             const isTransient = err?.status === 503 || /503|UNAVAILABLE/i.test(msg);
             if (!streamedOutput && isTransient && attempt === 0) {
-              await new Promise((r) => setTimeout(r, 550));
+              await new Promise((r) => setTimeout(r, 180));
               continue;
             }
             markNodeFailure(modelRef, msg, /429|quota/i.test(msg) ? 120_000 : 45_000);
@@ -1164,7 +1195,10 @@ export async function handleAIHubStream(
     // TRACK B: Direct Gemini generateContentStream with Thoughts + TTFT Watchdog
     // -------------------------------------------------------------------------
     if (!streamedOutput && !converter.tripped && !turnAbort.signal.aborted && sharedAi && !hasCustomKey) {
-      const directModels = ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+      const directModels =
+        mode === 'fast'
+          ? ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-helium']
+          : ['gemini-4-hydrogen', 'gemini-helium', 'gemini-3.5-flash-lite'];
       const directParts: Array<Record<string, unknown>> = [];
       for (const att of mediaAttachments) {
         directParts.push({ inlineData: { mimeType: att.mimeType, data: att.dataBase64 } });
@@ -1193,8 +1227,6 @@ export async function handleAIHubStream(
               thinkingLevel: mode === 'think' ? 'HIGH' : 'MEDIUM',
               includeThoughts: true,
             };
-          } else if (directModel === 'gemini-helium' && mode === 'fast') {
-            directConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
           }
           const directStream = await raceTimeout(
             sharedAi.models.generateContentStream({
@@ -1494,6 +1526,8 @@ export async function handleAIHubStream(
     if (finalNormalized.length > rawNormalized.length && finalNormalized.startsWith(rawNormalized)) {
       const repairTail = finalNormalized.slice(rawNormalized.length);
       if (repairTail) emit({ type: 'delta', text: repairTail });
+    } else if (finalNormalized !== rawNormalized && finalNormalized.length > 0) {
+      emit({ type: 'replace_answer', text: finalNormalized });
     }
 
     // Stage 4: Real-Time ELO Back-Propagation + Prompt DNA Scoring + SFT / DPO Corpus Distillation

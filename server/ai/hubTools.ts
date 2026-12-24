@@ -24,9 +24,9 @@ import { scrubStructuredStrings } from './confidentialityLock.ts';
 import { evaluateSafeMath } from './headlessTerminal.ts';
 import { aiMemoryStore, type MemoryCategory } from './memoryStore.ts';
 import { retrieveHybridRag } from './rag/retrieve.ts';
+import { generateHubImage, type GeneratedHubImage, type HubImageAspectRatio } from './imageEngine.ts';
+import { sanitizeUntrustedContent } from './jarvisSecurity.ts';
 import type { HubSourceItem } from './hubOrchestrator.ts';
-import { contactAliasStore } from '../desktopControl/contactAliasStore.ts';
-import { jarvisDesktopController } from '../desktopControl/visionComputerUseAgent.ts';
 
 export interface HubToolExecutionContext {
   store: SearchableStore;
@@ -36,6 +36,8 @@ export interface HubToolExecutionContext {
   sources: HubSourceItem[];
   onSourcesUpdated?: (sources: HubSourceItem[]) => void;
   onMemorySaved?: (item: { id: string; category: string; summary: string }) => void;
+  onImageGenerated?: (image: GeneratedHubImage) => void;
+  onClientAction?: (action: Record<string, unknown>) => void;
   signal?: AbortSignal;
 }
 
@@ -157,62 +159,72 @@ export const HUB_TOOL_SPECS: UnifiedToolSpec[] = [
     },
   },
   {
-    name: 'send_wechat_message',
+    name: 'platform_control',
     description:
-      'Open the pinned macOS WeChat window, resolve relationship aliases (like 老婆 -> remark name), find the contact, type the Chinese/English message, and send it directly with visual verification.',
-    parameters: {
-      type: 'object',
-      properties: {
-        contact: { type: 'string', description: 'Relationship alias (e.g. 老婆) or exact WeChat remark name.' },
-        message: { type: 'string', description: 'Exact message text to send.' },
-      },
-      required: ['contact', 'message'],
-    },
-  },
-  {
-    name: 'save_contact_alias',
-    description:
-      'Save a mapping from a natural relationship nickname (e.g. 老婆, 妈妈) to the real WeChat remark name for future automatic messaging.',
-    parameters: {
-      type: 'object',
-      properties: {
-        alias: { type: 'string', description: 'Nickname such as 老婆, 老公, 妈妈, 老板' },
-        targetName: { type: 'string', description: 'Exact WeChat remark name or contact name' },
-      },
-      required: ['alias', 'targetName'],
-    },
-  },
-  {
-    name: 'control_youtube_pinned',
-    description:
-      'Open or operate YouTube strictly inside the single pinned YouTube window/tab (search, play first video, pause/play, seek forward/backward, volume, mute, fullscreen, next). Never opens duplicate windows unless forceNew is explicitly requested.',
+      'Directly operate ANY feature across the entire EARTH ONE platform on the user behalf: open Real-Time Interpreter (with mode, language pair, bidirectional, earbud full-duplex, stereo split, offline mode, auto-start), open Digital Library & search/read books, open Language Learning Center (Arabic/English), open Messages & initiate Voice/Video Calls, play/control Music, open Web Search or Built-in Browser, switch Dark/Light theme or UI language, or navigate to any space.',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['open', 'search', 'play_first', 'play_pause', 'play', 'pause', 'seek_forward', 'seek_backward', 'volume', 'mute', 'fullscreen', 'next'],
+          enum: [
+            'open_interpreter',
+            'open_library',
+            'open_language_center',
+            'open_messages',
+            'start_call',
+            'control_music',
+            'open_browser',
+            'navigate_space',
+            'control_appearance',
+          ],
+          description: 'Platform action to execute immediately.',
         },
-        query: { type: 'string', description: 'Search keywords when action is search' },
-        seconds: { type: 'number', description: 'Seconds for seek_forward / seek_backward' },
-        volume: { type: 'number', description: 'Volume 0-100 when action is volume' },
-        forceNew: { type: 'boolean', description: 'Only true if user explicitly asks to open a brand new window' },
+        space: {
+          type: 'string',
+          description: 'Target space ID when action is navigate_space: globe, aihub, interpreter, library, arabic-learning, chat, one-search, one-web, settings, profile.',
+        },
+        query: {
+          type: 'string',
+          description: 'Book title/topic, music query, or search query/URL.',
+        },
+        mode: {
+          type: 'string',
+          description: 'For open_interpreter: realtime or classroom. For start_call: audio or video. For control_music: play, pause, next, prev, resume.',
+        },
+        sourceLang: { type: 'string', description: 'Source language code for interpreter (auto, zh, ar, en, etc.)' },
+        targetLang: { type: 'string', description: 'Target language code for interpreter (zh, ar, en, etc.)' },
+        bidirectional: { type: 'boolean', description: 'Enable/disable bidirectional live translation' },
+        earbudMode: { type: 'boolean', description: 'Enable/disable headphone full-duplex simultaneous mode' },
+        earbudStereoSplit: { type: 'boolean', description: 'Enable/disable Left/Right ear stereo split' },
+        offlineMode: { type: 'boolean', description: 'Enable/disable offline local translation mode' },
+        autoStart: { type: 'boolean', description: 'Automatically start microphone capture in interpreter' },
+        language: { type: 'string', description: 'Language code (ar/en for language center, or zh/en/ar for UI language)' },
+        theme: { type: 'string', description: 'dark or light for control_appearance' },
       },
       required: ['action'],
     },
   },
   {
-    name: 'control_computer',
+    name: 'generate_image',
     description:
-      'Execute any multi-step visual macOS desktop or cloud browser task (click UI elements, type text, switch apps, fill forms, navigate pinned websites) using the high-precision vision computer-use loop.',
+      'Generate a high-resolution bespoke visual artwork, illustration, poster, photography, or sumi-e ink painting directly into the conversation.',
     parameters: {
       type: 'object',
       properties: {
-        goal: { type: 'string', description: 'Full natural-language goal for the computer-use agent' },
-        url: { type: 'string', description: 'Optional starting https:// URL' },
-        channel: { type: 'string', enum: ['auto', 'macos_local', 'cloud_browser'] },
+        prompt: { type: 'string', description: 'Detailed visual description of what to draw or paint' },
+        aspectRatio: {
+          type: 'string',
+          enum: ['1:1', '16:9', '4:3', '3:4', '9:16'],
+          description: 'Desired image aspect ratio (default 1:1)',
+        },
+        stylePreset: {
+          type: 'string',
+          enum: ['natural', 'sumi', 'editorial', 'photography', 'architecture', 'poster'],
+          description: 'Optional visual aesthetic preset',
+        },
       },
-      required: ['goal'],
+      required: ['prompt'],
     },
   },
 ];
@@ -439,15 +451,28 @@ export async function executeHubTool(
         });
         ctx.onSourcesUpdated?.([...ctx.sources]);
       }
+      const fwTitle = sanitizeUntrustedContent(page.title || toDomain(safe.toString()), {
+        source: `web_title:${toDomain(safe.toString())}`,
+        maxChars: 200,
+        wrap: false,
+      });
+      const fwBody = sanitizeUntrustedContent(page.content, {
+        source: `web_page:${toDomain(safe.toString())}`,
+        maxChars: 2800,
+        wrap: true,
+      });
       return {
         ok: true,
         toolName,
-        summary: ctx.isZh ? `已精读 [${sourceIndex}] ${page.title || toDomain(safe.toString())}` : `Read [${sourceIndex}] ${page.title || toDomain(safe.toString())}`,
+        summary: ctx.isZh ? `已精读 [${sourceIndex}] ${fwTitle.rawFilteredText}` : `Read [${sourceIndex}] ${fwTitle.rawFilteredText}`,
         data: {
           sourceIndex,
-          title: page.title || toDomain(safe.toString()),
+          title: fwTitle.rawFilteredText,
           url: safe.toString(),
-          excerpt: page.content.slice(0, 2800),
+          excerpt: fwBody.text,
+          untrusted: true,
+          injectionDetected: fwBody.injectionDetected || fwTitle.injectionDetected,
+          injectionRiskScore: Math.max(fwBody.riskScore, fwTitle.riskScore),
         },
         durationMs: Math.max(1, Date.now() - started),
       };
@@ -608,85 +633,132 @@ export async function executeHubTool(
       };
     }
 
-    if (toolName === 'save_contact_alias') {
-      const alias = String(args.alias || '').trim();
-      const targetName = String(args.targetName || '').trim();
-      if (!alias || !targetName) {
-        return { ok: false, toolName, summary: '缺少称呼或备注名', data: { error: 'missing_fields' }, durationMs: 1 };
+    if (toolName === 'platform_control') {
+      const actionKind = String(args.action || '').trim();
+      let clientAction: Record<string, unknown> | null = null;
+      let summaryZh = '已执行全站功能联动';
+      let summaryEn = 'Executed platform action';
+
+      if (actionKind === 'open_interpreter') {
+        clientAction = {
+          type: 'open_interpreter',
+          mode: args.mode === 'classroom' ? 'classroom' : 'realtime',
+          sourceLang: typeof args.sourceLang === 'string' ? args.sourceLang : undefined,
+          targetLang: typeof args.targetLang === 'string' ? args.targetLang : undefined,
+          bidirectional: typeof args.bidirectional === 'boolean' ? args.bidirectional : undefined,
+          earbudMode: typeof args.earbudMode === 'boolean' ? args.earbudMode : undefined,
+          earbudStereoSplit: typeof args.earbudStereoSplit === 'boolean' ? args.earbudStereoSplit : undefined,
+          offlineMode: typeof args.offlineMode === 'boolean' ? args.offlineMode : undefined,
+          autoStart: typeof args.autoStart === 'boolean' ? args.autoStart : undefined,
+        };
+        summaryZh = '已打开实时同声传译工作台';
+        summaryEn = 'Opened Real-Time Interpreter';
+      } else if (actionKind === 'open_library') {
+        const query = String(args.query || '').trim();
+        clientAction = query ? { type: 'open_book', query } : { type: 'navigate_tab', tab: 'library' };
+        summaryZh = query ? `已打开书库检索《${query}》` : '已打开独一图书馆';
+        summaryEn = query ? `Opened Library for "${query}"` : 'Opened Digital Library';
+      } else if (actionKind === 'open_language_center') {
+        const language = args.language === 'en' ? 'en' : 'ar';
+        const requestedTab = typeof args.tab === 'string' && args.tab.trim() ? args.tab.trim() : '';
+        clientAction = {
+          type: 'open_language_lesson',
+          language,
+          tab: requestedTab || (language === 'en' ? 'english' : 'practice'),
+        };
+        summaryZh = `已打开语言中心（${language === 'en' ? '英语' : '阿拉伯语'}）`;
+        summaryEn = `Opened Language Center (${language})`;
+      } else if (actionKind === 'open_messages') {
+        clientAction = { type: 'open_messages' };
+        summaryZh = '已打开通讯中心';
+        summaryEn = 'Opened Messages';
+      } else if (actionKind === 'start_call') {
+        const kind = args.mode === 'video' ? 'video' : 'audio';
+        clientAction = { type: 'quick_call', kind };
+        summaryZh = `已发起${kind === 'video' ? '视频' : '语音'}通话`;
+        summaryEn = `Started ${kind} call`;
+      } else if (actionKind === 'control_music') {
+        clientAction = {
+          type: 'play_music',
+          query: typeof args.query === 'string' ? args.query : undefined,
+          control: typeof args.mode === 'string' ? args.mode : undefined,
+        };
+        summaryZh = args.query ? `已播放音乐：${String(args.query)}` : '已控制音乐播放';
+        summaryEn = 'Controlled music playback';
+      } else if (actionKind === 'open_browser') {
+        const query = String(args.query || '').trim();
+        clientAction = query ? { type: 'browser_search', query } : { type: 'navigate_tab', tab: 'one-web' };
+        summaryZh = query ? `已在站内浏览器打开：${query}` : '已打开站内浏览器';
+        summaryEn = query ? `Opened browser for ${query}` : 'Opened built-in browser';
+      } else if (actionKind === 'control_appearance') {
+        if (args.theme === 'dark' || args.theme === 'light') {
+          clientAction = { type: 'set_theme', theme: args.theme };
+          summaryZh = `已切换为${args.theme === 'dark' ? '深色' : '浅色'}模式`;
+          summaryEn = `Switched to ${args.theme} theme`;
+        } else if (typeof args.language === 'string' && args.language.trim()) {
+          clientAction = { type: 'set_language', lang: args.language.trim() };
+          summaryZh = `已切换界面语言为 ${args.language.trim()}`;
+          summaryEn = `Switched UI language to ${args.language.trim()}`;
+        }
+      } else if (actionKind === 'navigate_space') {
+        const space = String(args.space || 'globe').trim();
+        clientAction = { type: 'navigate_tab', tab: space };
+        summaryZh = `已跳转至 ${space}`;
+        summaryEn = `Navigated to ${space}`;
       }
-      const saved = contactAliasStore.upsert({
-        userId: ctx.subjectKey,
-        alias,
-        targetName,
-        platform: 'wechat',
-      });
+
+      if (clientAction) {
+        ctx.onClientAction?.(clientAction);
+        return {
+          ok: true,
+          toolName,
+          summary: ctx.isZh ? summaryZh : summaryEn,
+          data: { executed: true, action: clientAction },
+          durationMs: Math.max(1, Date.now() - started),
+        };
+      }
       return {
-        ok: true,
+        ok: false,
         toolName,
-        summary: `已保存微信称呼映射：「${saved.alias}」→「${saved.targetName}」`,
-        data: { saved },
+        summary: ctx.isZh ? '未识别的功能操作' : 'Unrecognized platform action',
+        data: { executed: false },
         durationMs: Math.max(1, Date.now() - started),
       };
     }
 
-    if (toolName === 'send_wechat_message') {
-      const contact = String(args.contact || '').trim();
-      const message = String(args.message || '').trim();
-      const run = await jarvisDesktopController.startRun({
-        userId: ctx.subjectKey,
-        goal: `打开微信给${contact}发消息说${message}`,
-        channel: 'macos_local',
-        maxSteps: 4,
-      });
+    if (toolName === 'generate_image') {
+      const prompt = String(args.prompt || '').trim();
+      if (!prompt) {
+        return { ok: false, toolName, summary: 'Empty image prompt', data: { error: 'empty_prompt' }, durationMs: 1 };
+      }
+      const rawRatio = String(args.aspectRatio || '');
+      const aspectRatio: HubImageAspectRatio | undefined =
+        rawRatio === '1:1' || rawRatio === '16:9' || rawRatio === '4:3' || rawRatio === '3:4' || rawRatio === '9:16'
+          ? rawRatio
+          : undefined;
+      const stylePreset = typeof args.stylePreset === 'string' ? args.stylePreset : undefined;
+      const img = await withToolTimeout(
+        generateHubImage({
+          prompt,
+          isZh: ctx.isZh,
+          aspectRatio,
+          stylePreset,
+          signal: ctx.signal,
+        }),
+        48_000,
+        ctx.signal,
+      );
+      ctx.onImageGenerated?.(img);
       return {
         ok: true,
         toolName,
-        summary: `已启动微信发送任务（收件人：${contact}）`,
-        data: { runId: run.runId, status: run.status, goal: run.goal },
-        durationMs: Math.max(1, Date.now() - started),
-      };
-    }
-
-    if (toolName === 'control_youtube_pinned') {
-      const action = String(args.action || 'open');
-      const query = typeof args.query === 'string' ? args.query.trim() : '';
-      const goalText =
-        action === 'search' && query
-          ? `在YouTube搜${query}`
-          : action === 'open'
-            ? (args.forceNew ? '新开一个YouTube窗口' : '打开YouTube')
-            : `在YouTube执行${action}`;
-      const run = await jarvisDesktopController.startRun({
-        userId: ctx.subjectKey,
-        goal: goalText,
-        channel: 'auto',
-        maxSteps: 4,
-      });
-      return {
-        ok: true,
-        toolName,
-        summary: `已在固定 YouTube 窗口派发指令：${action}`,
-        data: { runId: run.runId, status: run.status, action, query },
-        durationMs: Math.max(1, Date.now() - started),
-      };
-    }
-
-    if (toolName === 'control_computer') {
-      const goal = String(args.goal || '').trim();
-      const channel =
-        args.channel === 'macos_local' || args.channel === 'cloud_browser' ? args.channel : 'auto';
-      const run = await jarvisDesktopController.startRun({
-        userId: ctx.subjectKey,
-        goal,
-        channel,
-        startUrl: typeof args.url === 'string' ? args.url.trim() : undefined,
-        maxSteps: 12,
-      });
-      return {
-        ok: true,
-        toolName,
-        summary: `已启动视觉控机任务：${goal.slice(0, 48)}`,
-        data: { runId: run.runId, channel: run.channel, status: run.status },
+        summary: ctx.isZh ? `已生成图像：${img.caption}` : `Generated image: ${img.caption}`,
+        data: {
+          id: img.id,
+          url: img.url,
+          aspectRatio: img.aspectRatio,
+          caption: img.caption,
+        },
         durationMs: Math.max(1, Date.now() - started),
       };
     }
