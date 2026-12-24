@@ -46,6 +46,16 @@ struct EarthOneWebView: NSViewRepresentable {
         prefs.allowsContentJavaScript = true
         config.defaultWebpagePreferences = prefs
 
+        // Auto-pair the embedded 控机台 (Control Console) with this Mac's live bridge token before page scripts run!
+        let token = JarvisConfig.loadOrCreateBridgeToken()
+        if token.count >= 16,
+           let escaped = try? JSONSerialization.data(withJSONObject: [token]),
+           let arrStr = String(data: escaped, encoding: .utf8) {
+            let js = "try{const t=(\(arrStr))[0];if(t&&window.localStorage){window.localStorage.setItem('one_jarvis_bridge_token',t);}}catch(e){}"
+            let script = WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            config.userContentController.addUserScript(script)
+        }
+
         let wv = WKWebView(frame: .zero, configuration: config)
         wv.navigationDelegate = context.coordinator
         wv.uiDelegate = context.coordinator

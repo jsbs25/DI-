@@ -4,12 +4,22 @@ import AppKit
 
 final class JarvisConfig {
     static func loadBridgeToken() -> String {
-        let path = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis/bridge-token.txt")
+        return loadOrCreateBridgeToken()
+    }
+
+    static func loadOrCreateBridgeToken() -> String {
+        let dir = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis")
+        let path = (dir as NSString).appendingPathComponent("bridge-token.txt")
         if let raw = try? String(contentsOfFile: path, encoding: .utf8) {
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.count >= 16 { return trimmed }
         }
-        return ""
+        let chars = Array("0123456789abcdef")
+        let generated = String((0..<40).map { _ in chars.randomElement()! })
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? generated.write(toFile: path, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        return generated
     }
 
     static func loadCloudHost() -> String {
