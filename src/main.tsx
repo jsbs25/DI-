@@ -13,6 +13,7 @@ import ErrorFallback from './components/ErrorFallback.tsx';
 import './index.css';
 import { getApiBase } from './apiBase.ts';
 import { getOrCreateGuestId } from './utils/guestId.ts';
+import { getInMemoryAuthToken } from './utils/authSession.ts';
 import { initNativeRuntime, isNativeApp } from './utils/nativeRuntime.ts';
 
 if (!isNativeApp() && import.meta.env.VITE_PLATFORM !== 'android') {
@@ -115,11 +116,11 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function' && !(win
           nextInit.headers = guestHeaders;
         } catch {}
         try {
-          const storedToken = window.localStorage.getItem('earth_one_token');
-          if (storedToken) {
+          const activeToken = getInMemoryAuthToken();
+          if (activeToken) {
             const headers = new Headers(nextInit.headers || (input instanceof Request ? input.headers : undefined));
             if (!headers.has('Authorization')) {
-              headers.set('Authorization', `Bearer ${storedToken}`);
+              headers.set('Authorization', `Bearer ${activeToken}`);
             }
             nextInit.headers = headers;
           }

@@ -447,6 +447,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   // 2026-11-30 删繁就简：情境/熟练度/发音/语速/声音收进极简设置，默认不出现；
   // 功能保留后台自动适配（手动改过才锁定，自适应逻辑不变）。
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [suggestionsOpen, setSuggestionsOpen] = useState<boolean>(false);
   // 纠错卡详情（转写/意思/小建议）默认收起，点开才展开，不往对话流里塞讲解
   const [expandedCorrectionIds, setExpandedCorrectionIds] = useState<Set<string>>(new Set());
 
@@ -2167,6 +2168,41 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
       if (!value) return;
       if (!overrideText) setTextInput('');
 
+      // Natural-language intent detection: invisibly jump to hidden Language Center tools when asked
+      if (!overrideText && value.length <= 28) {
+        const dispatchTab = (tab: string) => {
+          window.dispatchEvent(new CustomEvent('one:language-intent', { detail: { tab } }));
+        };
+        if (/^(帮我|我要|打开|进入|去)?(复习单词|背单词|记忆卡片|闪卡|复习)/.test(value)) {
+          dispatchTab('flashcards');
+          return;
+        }
+        if (/^(帮我|我要|打开|进入|去)?(权威词典|查词典|打开词典)/.test(value)) {
+          dispatchTab('dictionary');
+          return;
+        }
+        if (/^(帮我|我要|打开|进入|去)?(模拟考试|考试|做题|测验)/.test(value)) {
+          dispatchTab('exam');
+          return;
+        }
+        if (/^(帮我|我要|打开|进入|去)?(词根变位|学习计划|词根)/.test(value)) {
+          dispatchTab('roots_plan');
+          return;
+        }
+        if (/^(帮我|我要|打开|进入|去)?(语言基础|字母入门|基础字母)/.test(value)) {
+          dispatchTab('basics');
+          return;
+        }
+        if (/^(帮我|我要|打开|进入|去)?(英语精研|学英语|练英语)/.test(value)) {
+          dispatchTab('english_engine');
+          return;
+        }
+        if (/^(帮我|我要|打开|进入|去)?(多语课程|语言课程)/.test(value)) {
+          dispatchTab('duolingo_platform');
+          return;
+        }
+      }
+
       if (
         activeSessionRef.current &&
         liveReadyHandledRef.current &&
@@ -2212,7 +2248,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     if (status === 'listening') return isZh ? '正在听你说' : 'Listening';
     if (status === 'thinking') return isZh ? '回应中…' : 'Replying...';
     if (status === 'fallback_ready') return isZh ? '就绪' : 'Ready';
-    return isZh ? '点头像开始' : 'Tap to start';
+    return '';
   }, [isZh, status]);
 
   // 语言中心实时对话微表情：夸奖/高兴/答对时眉眼带笑、嘴角上扬，纠错时温柔共情，提问时带好奇歪头
@@ -2261,7 +2297,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
 
   const statusDotClass =
     status === 'speaking'
-      ? 'bg-[#2563EB] '
+      ? 'bg-[var(--ink-primary)] '
       : status === 'listening'
         ? 'bg-emerald-500 '
         : status === 'connecting' || status === 'thinking'
@@ -2274,7 +2310,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--color-one-border)] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 py-1">
-            <Globe className="h-3.5 w-3.5 text-[#2563EB] shrink-0" />
+            <Globe className="h-3.5 w-3.5 text-[var(--ink-primary)] shrink-0" />
             <select
               aria-label={isZh ? '选择对话语言' : 'Select conversation language'}
               value={targetLangCode}
@@ -2289,10 +2325,12 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             </select>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-muted)]">
-            <span className={`h-2 w-2 rounded-full ${statusDotClass}`} />
-            <span>{normalizeChineseText(statusLabel)}</span>
-          </div>
+          {statusLabel && (
+            <div className="inline-flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-muted)]">
+              <span className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`} />
+              <span>{normalizeChineseText(statusLabel)}</span>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -2321,7 +2359,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             aria-expanded={settingsOpen}
             className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition cursor-pointer ${
               settingsOpen
-                ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
+                ? 'border-[var(--ink-primary)] bg-[var(--ink-primary)]/10 text-[var(--ink-primary)]'
                 : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
             }`}
           >
@@ -2333,7 +2371,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             <button
               type="button"
               onClick={() => void startLiveSession()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 text-xs font-medium text-white transition hover:bg-[#1D4ED8] cursor-pointer whitespace-nowrap"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 text-xs font-medium text-white transition hover:bg-[var(--ink-primary)] cursor-pointer whitespace-nowrap"
             >
               <PhoneCall className="h-3.5 w-3.5" />
               <span>{isZh ? '开始对话' : 'Start Call'}</span>
@@ -2346,7 +2384,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   onClick={startBrowserSpeechRecognition}
                   disabled={sendingText}
                   className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-white transition cursor-pointer whitespace-nowrap ${
-                    fallbackListening ? 'bg-[#DC2626]' : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
+                    fallbackListening ? 'bg-[var(--accent-vermilion)]' : 'bg-[var(--ink-primary)] hover:bg-[var(--ink-primary)]'
                   }`}
                 >
                   {fallbackListening ? <Send className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
@@ -2368,7 +2406,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
               <button
                 type="button"
                 onClick={stopAll}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#DC2626] px-3 text-xs font-medium text-white transition hover:bg-[#B91C1C] cursor-pointer whitespace-nowrap"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--accent-vermilion)] px-3 text-xs font-medium text-white transition hover:bg-[var(--accent-vermilion)] cursor-pointer whitespace-nowrap"
               >
                 <PhoneOff className="h-3.5 w-3.5" />
                 <span>{isZh ? '结束' : 'End'}</span>
@@ -2416,7 +2454,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   } catch {}
                 }
               }}
-              className="h-8 w-full rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2.5 text-xs text-[color:var(--color-one-text)] focus:border-[#2563EB] focus:outline-none"
+              className="h-8 w-full rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2.5 text-xs text-[color:var(--color-one-text)] focus:border-[var(--ink-primary)] focus:outline-none"
             >
               <option value="Charon">沉稳男声</option>
               <option value="Zephyr">清朗女声</option>
@@ -2432,7 +2470,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             <select
               value={scenarioId}
               onChange={(e) => setScenarioId(e.target.value)}
-              className="h-8 w-full rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2.5 text-xs text-[color:var(--color-one-text)] focus:border-[#2563EB] focus:outline-none"
+              className="h-8 w-full rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2.5 text-xs text-[color:var(--color-one-text)] focus:border-[var(--ink-primary)] focus:outline-none"
             >
               {SCENARIOS.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -2455,7 +2493,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 tutorAccentRef.current = loc;
                 resendTutorInitIfLive(loc, tutorSpeedRef.current);
               }}
-              className="h-8 w-full rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2.5 text-xs text-[color:var(--color-one-text)] focus:border-[#2563EB] focus:outline-none"
+              className="h-8 w-full rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2.5 text-xs text-[color:var(--color-one-text)] focus:border-[var(--ink-primary)] focus:outline-none"
             >
               {accentVariantsFor(targetLangCode).map((v) => (
                 <option key={v.locale} value={v.locale}>
@@ -2478,7 +2516,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   setLevel(nextLv);
                   saveTutorLevel(nextLv);
                 }}
-                className="h-8 flex-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2 text-xs text-[color:var(--color-one-text)] focus:border-[#2563EB] focus:outline-none"
+                className="h-8 flex-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2 text-xs text-[color:var(--color-one-text)] focus:border-[var(--ink-primary)] focus:outline-none"
               >
                 {LEVELS.map((lv) => (
                   <option key={lv.id} value={lv.id}>
@@ -2496,7 +2534,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   tutorSpeedRef.current = sp;
                   resendTutorInitIfLive(tutorAccentRef.current, sp);
                 }}
-                className="h-8 flex-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2 text-xs text-[color:var(--color-one-text)] focus:border-[#2563EB] focus:outline-none"
+                className="h-8 flex-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-2 text-xs text-[color:var(--color-one-text)] focus:border-[var(--ink-primary)] focus:outline-none"
               >
                 {SPEED_OPTIONS.map((sp) => (
                   <option key={sp.id} value={sp.id}>
@@ -2537,7 +2575,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 align="left"
               />
             </div>
-            <div className="hidden sm:flex text-[#2563EB]" aria-hidden="true">
+            <div className="hidden sm:flex text-[var(--ink-primary)]" aria-hidden="true">
               {status === 'listening' || status === 'speaking'
                 ? <WaveBars live bars={5} />
                 : status === 'connecting' || status === 'thinking'
@@ -2552,7 +2590,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
       {isConnected && (
         <div className="h-[2px] w-full bg-[var(--color-one-border)]/50 overflow-hidden">
           <div
-            className="h-full bg-[#2563EB] transition-all duration-150"
+            className="h-full bg-[var(--ink-primary)] transition-all duration-150"
             style={{ width: `${Math.min(100, Math.round(Math.max(4, ...waveBars.map((v) => v * 100))))}%` }}
           />
         </div>
@@ -2569,7 +2607,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             >
               {langPreset.greetingVocalized}
             </div>
-            <div className="mt-1.5 text-xs font-medium text-[#2563EB]">
+            <div className="mt-1.5 text-xs font-medium text-[var(--ink-primary)]">
               {langPreset.greetingRomanization}
             </div>
             <div className="mt-1 text-xs text-[color:var(--color-one-text-muted)]">
@@ -2589,7 +2627,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             <div
               className={`max-w-[90%] sm:max-w-[78%] rounded-xl px-4 py-3 ${
                 turn.role === 'user'
-                  ? 'bg-[#2563EB] text-white'
+                  ? 'bg-[var(--ink-primary)] text-white'
                   : 'border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[color:var(--color-one-text)]'
               }`}
             >
@@ -2619,7 +2657,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
               </div>
 
               {turn.role === 'assistant' && turn.romanization && (
-                <div className="mt-1 text-xs text-[#2563EB]">{turn.romanization}</div>
+                <div className="mt-1 text-xs text-[var(--ink-primary)]">{turn.romanization}</div>
               )}
 
               {turn.role === 'assistant' && turn.coachingLoading && (
@@ -2720,7 +2758,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                     {expandedCorrectionIds.has(turn.id) && (
                       <div className="mt-1.5 space-y-1 border-t border-[var(--color-one-border)] pt-1.5">
                         {turn.correction.romanization && (
-                          <div className="text-[11px] text-[#2563EB]">{turn.correction.romanization}</div>
+                          <div className="text-[11px] text-[var(--ink-primary)]">{turn.correction.romanization}</div>
                         )}
                         {turn.correction.meaningZh && (
                           <div className="text-[color:var(--color-one-text-muted)]">
@@ -2745,7 +2783,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
 
         {liveUserDraft && (
           <div className="flex justify-end">
-            <div className="max-w-[80%] rounded-xl bg-[#2563EB]/80 px-4 py-2.5 text-sm text-white">
+            <div className="max-w-[80%] rounded-xl bg-[var(--ink-primary)]/80 px-4 py-2.5 text-sm text-white">
               <div className="text-[11px] opacity-80">{isZh ? '正在识别…' : 'Listening...'}</div>
               <div dir="auto" className="mt-1">
                 {normalizeChineseText(liveUserDraft)}
@@ -2757,7 +2795,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         {liveTutorDraft && (
           <div className="flex justify-start">
             <div className="max-w-[80%] rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-2.5 text-sm text-[color:var(--color-one-text)]">
-              <div className="text-[11px] text-[#2563EB]">
+              <div className="text-[11px] text-[var(--ink-primary)]">
                 {isZh ? `${langPreset.nameZh}导师回应中…` : 'Replying...'}
               </div>
               <div
@@ -2781,88 +2819,99 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         )}
       </div>
 
-      {/* Compact Next-Reply Prompt Strip */}
-      <div className="border-t border-[var(--color-one-border)] bg-[var(--color-one-surface)]/50 px-4 py-3">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--color-one-text-muted)]">
-            <MessageSquareQuote className="h-3.5 w-3.5 text-[#2563EB]" />
-            <span>{isZh ? '参考回复' : 'Suggested replies'}</span>
-          </div>
+      {/* Quiet Collapsible Suggested Replies Strip (collapsed by default for serene focus) */}
+      <div className="border-t border-[var(--hairline)] bg-[#F8F7F3]/75 px-4 py-2">
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            disabled={suggestionsLoading}
-            onClick={() => void handleRefreshSuggestions()}
-            className="inline-flex items-center gap-1 rounded-md border border-[var(--color-one-border)] px-2 py-0.5 text-[11px] text-[color:var(--color-one-text-muted)] transition hover:text-[color:var(--color-one-text)] disabled:opacity-50 cursor-pointer"
+            onClick={() => setSuggestionsOpen((v) => !v)}
+            aria-expanded={suggestionsOpen}
+            className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
           >
-            <RefreshCw className={`h-3 w-3 ${suggestionsLoading ? 'animate-spin' : ''}`} />
-            <span>{isZh ? '换一批' : 'Refresh'}</span>
+            <MessageSquareQuote className="h-3.5 w-3.5 stroke-[1.5]" />
+            <span>{isZh ? (suggestionsOpen ? '收起参考回复' : '参考回复提示') : suggestionsOpen ? 'Hide suggestions' : 'Suggested replies'}</span>
           </button>
-        </div>
-
-        {suggestionsError && (
-          <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-600 dark:text-amber-400">
-            <span>{normalizeChineseText(suggestionsError)}</span>
+          {suggestionsOpen && (
             <button
               type="button"
+              disabled={suggestionsLoading}
               onClick={() => void handleRefreshSuggestions()}
-              className="shrink-0 font-medium hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--hairline-strong)] px-2 py-0.5 text-[11px] text-[var(--ink-stone)] transition hover:text-[var(--ink-primary)] disabled:opacity-50 cursor-pointer"
             >
-              {isZh ? '重试' : 'Retry'}
+              <RefreshCw className={`h-3 w-3 ${suggestionsLoading ? 'animate-spin' : ''}`} />
+              <span>{isZh ? '换一批' : 'Refresh'}</span>
             </button>
-          </div>
-        )}
+          )}
+        </div>
 
-        {displayedSuggestions.length > 0 ? (
-          <div className={`grid grid-cols-1 gap-2 sm:grid-cols-2 transition-opacity ${suggestionsLoading ? 'opacity-60' : ''}`}>
-            {displayedSuggestions.slice(0, 2).map((sug, idx) => (
-              <div
-                key={`${sug.targetText}_${idx}`}
-                className="flex flex-col justify-between rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] p-2.5 transition hover:border-[#2563EB]/60"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-[#2563EB]">{normalizeChineseText(sug.toneTagZh)}</span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => speakHumanVoice(sug.targetText)}
-                      className="rounded border border-[var(--color-one-border)] px-1.5 py-0.5 text-[11px] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)] cursor-pointer"
-                    >
-                      {isZh ? '听' : 'Hear'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={sendingText}
-                      onMouseEnter={() => schedulePredictiveSpeculation(sug.targetText, 160)}
-                      onFocus={() => schedulePredictiveSpeculation(sug.targetText, 160)}
-                      onClick={() => void handleSendTextMessage(sug.targetText)}
-                      className="rounded bg-[#2563EB] px-2 py-0.5 text-[11px] font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer"
-                    >
-                      {isZh ? '使用' : 'Use'}
-                    </button>
-                  </div>
-                </div>
-                <div
-                  dir="auto"
-                  className="mt-1 text-sm font-medium leading-relaxed text-[color:var(--color-one-text)]"
-                  style={
-                    /[\u0600-\u06FF]/.test(sug.vocalizedText || sug.targetText)
-                      ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
-                      : undefined
-                  }
+        {suggestionsOpen && (
+          <div className="mt-2.5">
+            {suggestionsError && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-600 dark:text-amber-400">
+                <span>{normalizeChineseText(suggestionsError)}</span>
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshSuggestions()}
+                  className="shrink-0 font-medium hover:underline cursor-pointer"
                 >
-                  {sug.vocalizedText || sug.targetText}
-                </div>
-                {sug.translationZh && (
-                  <div className="mt-0.5 text-xs text-[color:var(--color-one-text-muted)]">
-                    {normalizeChineseText(sug.translationZh)}
-                  </div>
-                )}
+                  {isZh ? '重试' : 'Retry'}
+                </button>
               </div>
-            ))}
-          </div>
-        ) : (
-          <div className="text-xs text-[color:var(--color-one-text-dim)]">
-            {isZh ? '发送一句话后，这里会提供地道参考回复。' : 'Send a message to see contextual replies.'}
+            )}
+
+            {displayedSuggestions.length > 0 ? (
+              <div className={`grid grid-cols-1 gap-2 sm:grid-cols-2 transition-opacity ${suggestionsLoading ? 'opacity-60' : ''}`}>
+                {displayedSuggestions.slice(0, 2).map((sug, idx) => (
+                  <div
+                    key={`${sug.targetText}_${idx}`}
+                    className="flex flex-col justify-between rounded-[9px] border border-[var(--hairline)] bg-[#FAF9F5] p-2.5 transition hover:border-[var(--hairline-strong)]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-[var(--ink-primary)]">{normalizeChineseText(sug.toneTagZh)}</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => speakHumanVoice(sug.targetText)}
+                          className="rounded border border-[var(--hairline-strong)] px-1.5 py-0.5 text-[11px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
+                        >
+                          {isZh ? '听' : 'Hear'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sendingText}
+                          onMouseEnter={() => schedulePredictiveSpeculation(sug.targetText, 160)}
+                          onFocus={() => schedulePredictiveSpeculation(sug.targetText, 160)}
+                          onClick={() => void handleSendTextMessage(sug.targetText)}
+                          className="rounded bg-[var(--ink-primary)] px-2 py-0.5 text-[11px] font-medium text-[var(--bg-paper)] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                        >
+                          {isZh ? '使用' : 'Use'}
+                        </button>
+                      </div>
+                    </div>
+                    <div
+                      dir="auto"
+                      className="mt-1 text-sm font-medium leading-relaxed text-[var(--ink-primary)]"
+                      style={
+                        /[\u0600-\u06FF]/.test(sug.vocalizedText || sug.targetText)
+                          ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
+                          : undefined
+                      }
+                    >
+                      {sug.vocalizedText || sug.targetText}
+                    </div>
+                    {sug.translationZh && (
+                      <div className="mt-0.5 text-xs text-[var(--ink-stone)]">
+                        {normalizeChineseText(sug.translationZh)}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-xs text-[var(--ink-archive)]">
+                {isZh ? '发送一句话后，这里会提供地道参考回复。' : 'Send a message to see contextual replies.'}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -2883,8 +2932,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
           title={isZh ? `语音输入${langPreset.nameZh}` : 'Speak'}
           className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition cursor-pointer ${
             fallbackListening
-              ? 'border-[#DC2626] bg-[#DC2626] text-white'
-              : 'border-[var(--color-one-border)] text-[color:var(--color-one-text)] hover:border-[#2563EB]'
+              ? 'border-[var(--accent-vermilion)] bg-[var(--accent-vermilion)] text-white'
+              : 'border-[var(--color-one-border)] text-[color:var(--color-one-text)] hover:border-[var(--ink-primary)]'
           }`}
         >
           <Mic className="h-4 w-4" />
@@ -2901,12 +2950,12 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             }
           }}
           placeholder={isZh ? `用${langPreset.nameZh}或简体中文输入…` : `Reply in ${langPreset.nativeName} or Chinese...`}
-          className="h-9 flex-1 rounded-lg border border-[var(--color-one-border)] bg-transparent px-3 text-sm text-[color:var(--color-one-text)] placeholder:text-[color:var(--color-one-text-dim)] focus:border-[#2563EB] focus:outline-none"
+          className="h-9 flex-1 rounded-lg border border-[var(--color-one-border)] bg-transparent px-3 text-sm text-[color:var(--color-one-text)] placeholder:text-[color:var(--color-one-text-dim)] focus:border-[var(--ink-primary)] focus:outline-none"
         />
         <button
           type="submit"
           disabled={!textInput.trim() || sendingText}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 text-xs font-medium text-white transition hover:bg-[#1D4ED8] disabled:opacity-45 cursor-pointer whitespace-nowrap"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 text-xs font-medium text-white transition hover:bg-[var(--ink-primary)] disabled:opacity-45 cursor-pointer whitespace-nowrap"
         >
           {sendingText ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
           <span>{isZh ? '发送' : 'Send'}</span>

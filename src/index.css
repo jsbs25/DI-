@@ -2616,47 +2616,24 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
   font-style: normal;
   font-display: swap;
 }
-h1, h2, h3, h4, h5, h6,
-button, nav, label, legend, summary, th,
-[role='tab'], [role='button'], [role='menuitem'],
-input::placeholder, textarea::placeholder {
-  font-family: 'ONE UI CJK', 'Ma Shan Zheng', 'Long Cang', 'Noto Serif SC', 'Songti SC', serif;
+/* Atelier Edition: Explicit calligraphy classes only (do NOT force handwritten Ma Shan Zheng onto crisp UI buttons/inputs/headings) */
+.one-calli-ui {
+  font-family: 'ONE UI CJK', 'Noto Serif SC', 'Songti SC', serif;
 }
-[dir='rtl'] h1, [dir='rtl'] h2, [dir='rtl'] h3, [dir='rtl'] h4, [dir='rtl'] h5, [dir='rtl'] h6,
-[dir='rtl'] button, [dir='rtl'] nav, [dir='rtl'] label, [dir='rtl'] legend, [dir='rtl'] summary, [dir='rtl'] th,
-[dir='rtl'] [role='tab'], [dir='rtl'] [role='button'], [dir='rtl'] [role='menuitem'],
-[dir='rtl'] input::placeholder, [dir='rtl'] textarea::placeholder {
-  font-family: 'ONE UI AR', 'Aref Ruqaa', 'Amiri', 'Noto Naskh Arabic', serif;
-}
-/* 内容区排除：阅读器书页等显式用内联 fontFamily 选了自家字体的容器，
-   其内部全部元素尊重容器字体（书正文/章节标题/点词 span 不换 UI 字体）。
-   与上方全局规则同选择器镜像：PdfReader2 文字模式的点词 span 带 role=button，
-   只挡标题会漏网，故 button/nav/label/th/role 等一并排除。 */
-[style*='font-family'] h1, [style*='font-family'] h2, [style*='font-family'] h3,
-[style*='font-family'] h4, [style*='font-family'] h5, [style*='font-family'] h6,
-[style*='font-family'] button, [style*='font-family'] nav, [style*='font-family'] label,
-[style*='font-family'] legend, [style*='font-family'] summary, [style*='font-family'] th,
-[style*='font-family'] [role='tab'], [style*='font-family'] [role='button'],
-[style*='font-family'] [role='menuitem'],
-[style*='font-family'] input::placeholder, [style*='font-family'] textarea::placeholder {
-  font-family: inherit;
+[dir='rtl'] .one-calli-ui {
+  font-family: 'ONE UI AR', 'Amiri', 'Noto Naskh Arabic', serif;
 }
 
-/* ===== 朱砂标志（2026-12-01）：功能名/标题字带朱砂点，全界面统一，与玻璃融合 =====
-   做法：标题字后一颗朱砂圆点（与 logo 环心同源，#B8381F），只点一处不抢主字；
-   导航当前项与选中态的朱砂沿用 F 方案既有规则。阅读器书页区不加（内容不是界面）。 */
-h1::after, h2::after {
+/* Explicit cinnabar seal mark only when .one-seal-dot is applied (no blanket red dot on every h1/h2) */
+.one-seal-dot::after {
   content: '';
   display: inline-block;
-  width: 0.32em;
-  height: 0.32em;
-  margin-inline-start: 0.18em;
+  width: 0.3em;
+  height: 0.3em;
+  margin-inline-start: 0.2em;
   border-radius: 9999px;
-  background: #B8381F;
+  background: var(--accent-vermilion, #B83227);
   vertical-align: super;
-}
-[style*='font-family'] h1::after, [style*='font-family'] h2::after {
-  content: none;
 }
 .one-seal {
   display: inline-flex;
@@ -3411,6 +3388,10 @@ html:not(.one-reader-active) body {
 .atelier-serif {
   font-family: "Cormorant Garamond", "Noto Serif SC", "Songti SC", Georgia, serif;
 }
+.atelier-clock-numerals {
+  font-feature-settings: "lnum" 1, "tnum" 1;
+  font-variant-numeric: lining-nums tabular-nums;
+}
 .atelier-serif-zh {
   font-family: "Noto Serif SC", "Cormorant Garamond", "Songti SC", Georgia, serif;
 }
@@ -3578,13 +3559,16 @@ html.one-library-active:not(.one-reader-active) [class*="bg-[#0071e3]"] {
 
 /* Site-wide secondary subpanel harmonization (never touches active Library book reader) */
 html:not(.one-reader-active) .bg-\[\#0071e3\],
+html:not(.one-reader-active) .bg-\[\#2563EB\],
+html:not(.one-reader-active) .bg-\[\#1D4ED8\],
 html:not(.one-reader-active) .bg-sky-600,
 html:not(.one-reader-active) .bg-blue-600 {
   background-color: #141413 !important;
   color: #F4F3EE !important;
 }
 html:not(.one-reader-active) .text-sky-600,
-html:not(.one-reader-active) .text-blue-600 {
+html:not(.one-reader-active) .text-blue-600,
+html:not(.one-reader-active) .text-\[\#2563EB\] {
   color: #141413 !important;
 }
 html:not(.one-reader-active) .bg-sky-50,
@@ -3595,6 +3579,14 @@ html:not(.one-reader-active) .border-sky-200,
 html:not(.one-reader-active) .border-sky-300,
 html:not(.one-reader-active) .border-blue-200 {
   border-color: rgba(20, 20, 19, 0.16) !important;
+}
+
+/* Crisp focus & subtle archival paper shadow for floating popovers */
+.atelier-popover {
+  background-color: rgba(248, 247, 243, 0.97);
+  border: 0.5px solid var(--hairline-strong);
+  box-shadow: 0 14px 36px rgba(20, 20, 19, 0.08);
+  backdrop-filter: blur(12px);
 }
 
 .one-row {
@@ -3650,12 +3642,34 @@ input, textarea, select { font-size: 16px; }
 [dir="rtl"] { line-height: 1.9; }
 .qh-sealmark { display: none !important; }
 
+/* Home canvas owns its own bottom pond sanctuary; avoid legacy 1.5rem main bottom padding overflow */
+html:not(.pink-theme) main.one-home-main {
+  padding-bottom: 0 !important;
+}
+
 /* Slim archival scrollbars */
 html:not(.one-reader-active) ::-webkit-scrollbar { width: 3px; height: 3px; }
 html:not(.one-reader-active) ::-webkit-scrollbar-track { background: transparent; }
 html:not(.one-reader-active) ::-webkit-scrollbar-thumb { background: rgba(20, 20, 19, 0.18); }
 
+/* Gentle museum-monograph ink reveal animation for AI Center blocks (no harsh wall-of-text slamming) */
+@keyframes atelier-ink-reveal-kf {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.atelier-ink-reveal {
+  animation: atelier-ink-reveal-kf 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .atelier-ink-reveal,
   .nh-signal-line-active,
   .atelier-vermilion-dot.is-active {
     animation: none !important;

@@ -21,7 +21,7 @@ export function SupportButton({ lang = 'zh' }: { lang?: string }) {
         onClick={() => setOpen(true)}
         aria-label="支持：打开赞赏码"
         title="支持"
-        className="flex h-[34px] shrink-0 items-center rounded-full bg-[#e8e8ed] dark:bg-[#1c1c1e] px-4 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] transition active:opacity-60 cursor-pointer"
+        className="inline-flex h-8 shrink-0 items-center justify-center rounded-[6px] border border-[var(--hairline-strong)] bg-transparent px-2.5 text-[12px] font-normal tracking-[0.04em] text-[var(--ink-stone)] transition-colors hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] active:opacity-70 cursor-pointer whitespace-nowrap"
       >
         {label}
       </button>
@@ -32,54 +32,32 @@ export function SupportButton({ lang = 'zh' }: { lang?: string }) {
           aria-modal="true"
           aria-label="燃灯同学的赞赏码"
           onClick={() => setOpen(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 80,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            background: 'rgba(0, 0, 0, 0.62)',
-            padding: '1rem',
-          }}
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-[#141413]/45 backdrop-blur-[2px] p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{
-              position: 'relative',
-              width: 'min(88vw, 420px)',
-              background: '#ffffff',
-              borderRadius: '16px',
-              padding: '1rem 1rem 0.75rem',
-              textAlign: 'center',
-            }}
+            className="relative w-[min(90vw,400px)] rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-5 text-center shadow-[0_20px_60px_rgba(20,20,19,0.18)]"
           >
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              aria-label="关闭赞赏码"
-              style={{
-                position: 'absolute',
-                top: '0.5rem',
-                right: '0.5rem',
-                background: '#f4f3f0',
-                border: '1px solid #d9d7d2',
-                borderRadius: '999px',
-                padding: '0.3rem 0.75rem',
-                fontSize: '0.8125rem',
-                color: '#2b2a28',
-                cursor: 'pointer',
-              }}
-            >
-              关闭
-            </button>
+            <div className="mb-3 flex items-center justify-between">
+              <span className="atelier-serif-zh text-[14px] text-[var(--ink-primary)]">
+                {lang === 'en' ? 'Support ONE' : lang === 'ar' ? 'دعم ONE' : '赞赏支持'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="关闭赞赏码"
+                className="inline-flex h-7 items-center rounded-[6px] border border-[var(--hairline-strong)] bg-transparent px-2.5 text-[12px] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+              >
+                {lang === 'en' ? 'Close' : lang === 'ar' ? 'إغلاق' : '关闭'}
+              </button>
+            </div>
             <img
               src="/donation-qr.jpg"
               alt="燃灯同学的微信赞赏码：维护网站"
-              style={{ width: '100%', height: 'auto', display: 'block', borderRadius: '8px' }}
+              className="block w-full h-auto rounded-[8px] border border-[var(--hairline)]"
             />
-            <p style={{ margin: '0.625rem 0 0.25rem', fontSize: '0.9375rem', color: '#2b2a28' }}>
-              扫码赞赏，支持燃灯同学
+            <p className="mt-3 text-[13px] tracking-[0.02em] text-[var(--ink-stone)]">
+              {lang === 'en' ? 'Scan to support website maintenance' : '扫码赞赏，支持燃灯同学维护网站'}
             </p>
           </div>
         </div>

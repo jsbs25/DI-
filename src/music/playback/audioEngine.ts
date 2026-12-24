@@ -27,6 +27,10 @@ class GlobalAudioEngine {
   private sourceNode: MediaElementAudioSourceNode | null = null;
   private attachedTo: HTMLAudioElement | null = null;
   private currentSrc?: string;
+  private unlocked = false;
+  private unlocking = false;
+  private loading = false;
+  private lastPlayErrorName: string | null = null;
 
   get element(): HTMLAudioElement | null {
     if (typeof document === 'undefined') return null;
@@ -57,12 +61,33 @@ class GlobalAudioEngine {
     this.bound = true;
     el.addEventListener('timeupdate', () => this.emit('time', el.currentTime || 0, Number.isFinite(el.duration) ? el.duration : 0));
     el.addEventListener('durationchange', () => this.emit('duration', Number.isFinite(el.duration) ? el.duration : 0));
-    el.addEventListener('loadedmetadata', () => { this.emit('loaded'); this.emit('duration', Number.isFinite(el.duration) ? el.duration : 0); });
+    el.addEventListener('loadedmetadata', () => {
+      this.loading = false;
+      this.emit('loaded');
+      this.emit('duration', Number.isFinite(el.duration) ? el.duration : 0);
+    });
+    el.addEventListener('canplay', () => {
+      this.loading = false;
+    });
+    el.addEventListener('playing', () => {
+      this.loading = false;
+      this.unlocked = true;
+      this.emit('play');
+    });
     el.addEventListener('ended', () => this.emit('ended'));
-    el.addEventListener('pause', () => this.emit('pause'));
-    el.addEventListener('play', () => this.emit('play'));
+    el.addEventListener('pause', () => {
+      // Ignore synthetic pause events fired while swapping src / el.load() or silent gesture unlock
+      if (this.loading || this.unlocking) return;
+      this.emit('pause');
+    });
+    el.addEventListener('play', () => {
+      if (this.unlocking) return;
+      this.unlocked = true;
+      this.emit('play');
+    });
     el.addEventListener('error', () => {
-      if (!this.currentSrc || !el.getAttribute('src')) return;
+      this.loading = false;
+      if (this.unlocking || !this.currentSrc || !el.getAttribute('src')) return;
       const mediaErr = el.error;
       const codeMap: Record<number, string> = {
         1: '音频加载已中止',
@@ -97,26 +122,45 @@ class GlobalAudioEngine {
     const el = this.element;
     if (!el) return;
     if (!src) {
+      this.loading = true;
       this.currentSrc = undefined;
       el.removeAttribute('src');
       try { el.load(); } catch {}
+      this.loading = false;
       return;
     }
-    if (this.currentSrc === src) return;
+    if (this.currentSrc === src && el.getAttribute('src') === src) return;
+    this.loading = true;
+    this.unlocking = false;
     this.currentSrc = src;
     el.src = src;
     try { el.load(); } catch {}
+    // Keep loading guard briefly across the synchronous pause event dispatched by el.load()
+    setTimeout(() => {
+      if (this.currentSrc === src) this.loading = false;
+    }, 120);
   }
 
   async play() {
     const el = this.element;
     if (!el || !this.currentSrc || !el.getAttribute('src')) return false;
+    this.lastPlayErrorName = null;
     try {
       await el.play();
+      this.unlocked = true;
+      this.loading = false;
       return true;
-    } catch {
+    } catch (err: any) {
+      const name = String(err?.name || '');
+      this.lastPlayErrorName = name || 'PlayError';
+      // AbortError happens when a rapid track switch supersedes this play() promise — not a real failure
+      if (name === 'AbortError') return true;
       return false;
     }
+  }
+
+  getLastPlayErrorName() {
+    return this.lastPlayErrorName;
   }
 
   pause() {
@@ -177,12 +221,17 @@ class GlobalAudioEngine {
       const el = this.element;
       // iOS Safari: an audio element that has never played inside a user
       // gesture rejects later async play() calls (NotAllowedError). Play a
-      // tiny silent clip right now (inside the gesture) to unlock this
-      // element for the rest of the session, then restore it.
-      if (el && !this.currentSrc && !el.getAttribute('src')) {
+      // tiny silent clip ONCE right now (inside a user gesture) to unlock this
+      // element for the rest of the session — NEVER overwrite an active track!
+      if (el && !this.unlocked && !this.unlocking && !this.currentSrc && !el.getAttribute('src')) {
+        this.unlocking = true;
         el.src = SILENT_WAV_DATA_URI;
         const p = el.play();
-        const restore = () => {
+        const restore = (succeeded: boolean) => {
+          this.unlocking = false;
+          if (succeeded) this.unlocked = true;
+          // CRITICAL: If a real track was loaded while silent WAV was unlocking, do NOT pause or wipe el.src!
+          if (this.currentSrc) return;
           try {
             el.pause();
             el.removeAttribute('src');
@@ -190,9 +239,9 @@ class GlobalAudioEngine {
           } catch {}
         };
         if (p && typeof p.then === 'function') {
-          p.then(restore).catch(restore);
+          p.then(() => restore(true)).catch(() => restore(false));
         } else {
-          restore();
+          restore(true);
         }
       }
       // Create the AudioContext inside the gesture too, so resume() later works.

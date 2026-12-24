@@ -110,11 +110,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
       {showGuide && (
         <div
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-[#030916]/72 p-4"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-[#141413]/30 backdrop-blur-[2px] p-4"
           onClick={() => setShowGuide(false)}
         >
           <div
-            className="w-full max-w-md rounded-lg border border-sky-300/22 bg-[#081326]/86 p-5 sm:p-6 text-sky-50"
+            className="w-full max-w-md border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-5 sm:p-6 text-[var(--ink-primary)] shadow-[0_24px_64px_rgba(20,20,19,0.12)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -122,15 +122,15 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 <img
                   src="/apple-touch-icon.png"
                   alt="ONE App Icon"
-                  className="h-12 w-12 rounded-[13px] border border-white/15 shrink-0"
+                  className="h-12 w-12 rounded-[13px] border border-[var(--hairline-strong)] shrink-0"
                 />
                 <div>
-                  <h3 className="text-base font-semibold text-white">
+                  <h3 className="atelier-serif-zh text-base font-medium text-[var(--ink-primary)]">
                     {isIOS || isAndroid || isMobile
                       ? L('添加 ONE 到手机主屏幕', 'Add ONE to Home Screen')
                       : L('安装 ONE 独立应用', 'Install ONE App')}
                   </h3>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[var(--ink-stone)]">
                     {L('独立全屏启动 · 聊天信息直达 · 无浏览器地址栏', 'Standalone launch · Direct chat · Full-screen')}
                   </p>
                 </div>
@@ -138,7 +138,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-white"
+                className="p-1.5 text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>

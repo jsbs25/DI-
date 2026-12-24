@@ -28,6 +28,7 @@ export interface MusicPlayerApi {
   sessionActivated: boolean;
   activateMusicSession: () => void;
   userStopped: boolean;
+  needsUserTap: boolean;
   failedTrackIds: Set<string>;
   isTrackFailed: (trackId: string) => boolean;
   play: () => void;
@@ -63,6 +64,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(playerReducer, undefined, createInitialState);
   const [sessionActivated, setSessionActivated] = React.useState(false);
   const [userStopped, setUserStoppedState] = React.useState(false);
+  const [needsUserTap, setNeedsUserTap] = React.useState(false);
   const [failedTrackIds, setFailedTrackIds] = React.useState<Set<string>>(() => new Set());
   const userStoppedRef = useRef(false);
   const failedTrackIdsRef = useRef<Set<string>>(new Set());
@@ -240,12 +242,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         pruneFailedTrackAndAdvance(getActiveTrack(stateRef.current)?.id, msg);
       }
     });
-    const offPlay = engine.on('play', () => {});
+    const offPlay = engine.on('play', () => {
+      pendingAutoplayResumeRef.current = false;
+      setNeedsUserTap(false);
+    });
     // Keep UI truthful: if the element really pauses (iOS interruption,
     // autoplay block, etc.) while state claims playing, sync state down.
+    // Guard with readyState >= 2 so src swaps / loading never spuriously pause!
     const offPause = engine.on('pause', () => {
       const el = engine.getElement();
-      if (stateRef.current.isPlaying && el && !el.ended && getActiveTrack(stateRef.current)?.playback.kind === 'audio') {
+      if (
+        stateRef.current.isPlaying &&
+        el &&
+        !el.ended &&
+        el.readyState >= 2 &&
+        getActiveTrack(stateRef.current)?.playback.kind === 'audio'
+      ) {
         dispatch({ type: 'PAUSE' });
       }
     });
@@ -382,23 +394,30 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
 
       void engine.play().then((ok) => {
+        if (ok) {
+          pendingAutoplayResumeRef.current = false;
+          setNeedsUserTap(false);
+          return;
+        }
         if (!ok && stateRef.current.isPlaying) {
           const elNow = engine.getElement();
-          if (elNow?.error) {
+          const errName = engine.getLastPlayErrorName();
+          if (elNow?.error || (errName && errName !== 'NotAllowedError')) {
             const switched = attemptFallback('音频无法加载');
             if (!switched) {
               pruneFailedTrackAndAdvance(trackId, '音频无法加载');
             }
           } else {
-            // Browser blocked unprompted autoplay: pause silently and auto-resume on first user gesture
+            // Browser blocked unprompted autoplay: surface Play button pulse on Jarvis Music Island & auto-resume on first gesture
             pendingAutoplayResumeRef.current = true;
+            setNeedsUserTap(true);
             dispatch({ type: 'PAUSE' });
             const resumeOnGesture = () => {
               window.removeEventListener('pointerdown', resumeOnGesture, true);
               window.removeEventListener('keydown', resumeOnGesture, true);
               if (pendingAutoplayResumeRef.current && !userStoppedRef.current && stateRef.current.queue.length > 0) {
                 pendingAutoplayResumeRef.current = false;
-                engine.unlockPlayback();
+                setNeedsUserTap(false);
                 void engine.resumeContext();
                 dispatch({ type: 'PLAY' });
               }
@@ -432,18 +451,32 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const play = useCallback(() => {
     setSessionActivated(true);
     setUserStopped(false);
+    pendingAutoplayResumeRef.current = false;
+    setNeedsUserTap(false);
+    void engine.resumeContext();
+    window.dispatchEvent(new CustomEvent('one-jarvis-embed-gesture', { detail: { action: 'play' } }));
     dispatch({ type: 'PLAY' });
-  }, [setUserStopped]);
+  }, [engine, setUserStopped]);
 
-  const pause = useCallback(() => dispatch({ type: 'PAUSE' }), []);
+  const pause = useCallback(() => {
+    setNeedsUserTap(false);
+    window.dispatchEvent(new CustomEvent('one-jarvis-embed-gesture', { detail: { action: 'pause' } }));
+    dispatch({ type: 'PAUSE' });
+  }, []);
 
   const togglePlay = useCallback(() => {
     if (!stateRef.current.isPlaying) {
       setSessionActivated(true);
       setUserStopped(false);
+      pendingAutoplayResumeRef.current = false;
+      setNeedsUserTap(false);
+      void engine.resumeContext();
+      window.dispatchEvent(new CustomEvent('one-jarvis-embed-gesture', { detail: { action: 'play' } }));
+    } else {
+      window.dispatchEvent(new CustomEvent('one-jarvis-embed-gesture', { detail: { action: 'pause' } }));
     }
     dispatch({ type: 'TOGGLE_PLAY' });
-  }, [setUserStopped]);
+  }, [engine, setUserStopped]);
 
   const stopAndHold = useCallback(() => {
     if (stallTimerRef.current) {
@@ -464,6 +497,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
     setSessionActivated(false);
     setUserStopped(true);
+    setNeedsUserTap(false);
     engine.pause();
     void engine.load(undefined);
     lastTrackIdRef.current = undefined;
@@ -742,6 +776,59 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
   }, [play, pause, playPrevious, playNext, stopPlayback, seek]);
 
+  // Headless J.A.R.V.I.S. background music bridge (ZERO visible music menu — pure voice-controlled playback)
+  useEffect(() => {
+    const onJarvisMusicAction = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ control?: string; query?: string; tracks?: any[] }>).detail || {};
+      const ctrl = String(detail.control || (detail.tracks?.length ? 'play' : 'resume')).toLowerCase();
+      if (ctrl === 'play' && Array.isArray(detail.tracks) && detail.tracks.length > 0) {
+        setUserStopped(false);
+        setNeedsUserTap(false);
+        activateMusicSession();
+        void engine.resumeContext();
+        playTrack(detail.tracks[0], detail.tracks, 0);
+        return;
+      }
+      if (ctrl === 'pause') {
+        pause();
+      } else if (ctrl === 'resume' || ctrl === 'play') {
+        setUserStopped(false);
+        play();
+      } else if (ctrl === 'next') {
+        playNext();
+      } else if (ctrl === 'previous') {
+        playPrevious();
+      } else if (ctrl === 'stop') {
+        stopPlayback();
+      } else if (ctrl === 'volume_up') {
+        setVolume(Math.min(1, (stateRef.current.volume ?? 0.85) + 0.2));
+      } else if (ctrl === 'volume_down') {
+        setVolume(Math.max(0.15, (stateRef.current.volume ?? 0.85) - 0.2));
+      }
+    };
+    const onEmbedStatus = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ status?: string; trackId?: string; reason?: string }>).detail || {};
+      if (detail.status === 'playing') {
+        setNeedsUserTap(false);
+      } else if (detail.status === 'needs_tap') {
+        setNeedsUserTap(true);
+      } else if (detail.status === 'stalled' && detail.trackId) {
+        const cur = getActiveTrack(stateRef.current);
+        if (cur && cur.id === detail.trackId && stateRef.current.isPlaying) {
+          if (!attemptFallback(detail.reason || '嵌入源无响应')) {
+            pruneFailedTrackAndAdvance(cur.id, detail.reason || '嵌入源无响应');
+          }
+        }
+      }
+    };
+    window.addEventListener('one-jarvis-music-action', onJarvisMusicAction);
+    window.addEventListener('one-jarvis-embed-status', onEmbedStatus);
+    return () => {
+      window.removeEventListener('one-jarvis-music-action', onJarvisMusicAction);
+      window.removeEventListener('one-jarvis-embed-status', onEmbedStatus);
+    };
+  }, [activateMusicSession, attemptFallback, engine, pause, play, playNext, playPrevious, playTrack, pruneFailedTrackAndAdvance, setUserStopped, setVolume, stopPlayback]);
+
   const api = useMemo<MusicPlayerApi>(
     () => ({
       state,
@@ -749,6 +836,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       sessionActivated,
       activateMusicSession,
       userStopped,
+      needsUserTap,
       failedTrackIds,
       isTrackFailed,
       play,
@@ -783,6 +871,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       sessionActivated,
       activateMusicSession,
       userStopped,
+      needsUserTap,
       failedTrackIds,
       isTrackFailed,
       play,
