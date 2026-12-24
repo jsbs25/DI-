@@ -6,12 +6,16 @@ const BASE_URL = String(process.env.DEPLOY_HEALTHCHECK_URL || 'https://www.xn--d
 
 const MAX_ATTEMPTS = Number(process.env.HEALTHCHECK_ATTEMPTS || 24);
 const INTERVAL_MS = Number(process.env.HEALTHCHECK_INTERVAL_MS || 4000);
+const FILES_UPLOADED_AT = Number(process.env.DEPLOY_FILES_UPLOADED_AT || 0);
+const PROCESS_BOOT_TOLERANCE_SEC = 5;
 
 async function checkOnce() {
-  const [homeRes, healthRes, authRes] = await Promise.all([
+  const [homeRes, healthRes, authRes, setupRes, commandRes] = await Promise.all([
     fetch(`${BASE_URL}/`, { signal: AbortSignal.timeout(10000) }),
     fetch(`${BASE_URL}/api/system/health`, { signal: AbortSignal.timeout(10000) }),
     fetch(`${BASE_URL}/api/auth/status`, { signal: AbortSignal.timeout(10000) }),
+    fetch(`${BASE_URL}/api/jarvis/console/setup.sh`, { signal: AbortSignal.timeout(10000) }),
+    fetch(`${BASE_URL}/api/jarvis/console/connect-mac.command`, { signal: AbortSignal.timeout(10000) }),
   ]);
 
   if (!homeRes.ok) {
@@ -38,8 +42,34 @@ async function checkOnce() {
     throw new Error(`Unexpected /api/auth/status payload: ${JSON.stringify(authJson).slice(0, 200)}`);
   }
 
+  // Missing code must reach the pairing handlers and return their intentional 400,
+  // not a 404 from a stale server build, wrong route mount, or proxy rewrite.
+  if (setupRes.status !== 400) {
+    throw new Error(`GET /api/jarvis/console/setup.sh expected HTTP 400 without a code, received ${setupRes.status}`);
+  }
+  if (commandRes.status !== 400) {
+    throw new Error(`GET /api/jarvis/console/connect-mac.command expected HTTP 400 without a code, received ${commandRes.status}`);
+  }
+
+  const uptimeSec = Number(healthJson.health.uptimeSec);
+  if (!Number.isFinite(uptimeSec) || uptimeSec < 0) {
+    throw new Error('Production health endpoint returned an invalid Node.js uptime.');
+  }
+
+  // SFTP transfers files but cannot reload the running Node process. Prove that the
+  // process started after this deployment finished syncing, using process.uptime().
+  const processStartedAt = Math.floor(Date.now() / 1000 - uptimeSec);
+  if (FILES_UPLOADED_AT > 0 && processStartedAt < FILES_UPLOADED_AT - PROCESS_BOOT_TOLERANCE_SEC) {
+    const ageBeforeUploadSec = Math.max(0, FILES_UPLOADED_AT - processStartedAt);
+    throw new Error(
+      `Production Node process did not restart after file sync (process started about ${ageBeforeUploadSec}s before sync completed). Restart the Node service, then verify again.`,
+    );
+  }
+
   return {
-    uptimeSec: healthJson.health.uptimeSec,
+    uptimeSec,
+    processStartedAt,
+    filesUploadedAt: FILES_UPLOADED_AT || null,
     nodeVersion: healthJson.health.nodeVersion,
     env: authJson.env,
     bossClaimed: authJson.bossClaimed,
