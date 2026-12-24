@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import SwiftUI
+import AppKit
 
 enum EarthOneTab: String, CaseIterable, Identifiable {
     case globe
@@ -91,19 +92,44 @@ struct EarthOnePost: Codable, Identifiable {
     let createdAt: String?
 }
 
-struct EarthOneArticle: Codable, Identifiable {
+struct EarthOneBook: Codable, Identifiable {
     let id: String
-    let title: String?
-    let summary: String?
-    let category: String?
-    let authorName: String?
+    let title: String
+    let author: String
+    let category: String
+    let summary: String
+    let content: String
 }
 
-struct EarthOneConversation: Codable, Identifiable {
+struct EarthOneArticle: Codable, Identifiable {
     let id: String
-    let name: String?
-    let lastMessage: String?
-    let unreadCount: Int?
+    let title: String
+    let summary: String
+    let content: String
+    let category: String
+    let authorName: String
+}
+
+struct EarthOneConversation: Codable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let lastMessage: String
+    let unreadCount: Int
+}
+
+struct EarthOneChatMsg: Codable, Identifiable {
+    let id: String
+    let senderName: String
+    let content: String
+    let isSelf: Bool
+    let createdAt: String
+}
+
+struct EarthOneKnowledgeNode: Codable, Identifiable {
+    let id: String
+    let title: String
+    let category: String
+    let summary: String
 }
 
 struct EarthOneCountryStat: Codable, Identifiable {
@@ -111,6 +137,11 @@ struct EarthOneCountryStat: Codable, Identifiable {
     let code: String?
     let name: String?
     let count: Int?
+}
+
+struct EarthOneAIModel: Identifiable, Hashable {
+    let id: String
+    let name: String
 }
 
 struct EarthOneQuickCommand: Identifiable {
@@ -131,6 +162,26 @@ struct EarthOneQuickCommand: Identifiable {
     ]
 }
 
+struct DailyVocabCard: Identifiable {
+    let id: String
+    let arabic: String
+    let translit: String
+    let zh: String
+    let en: String
+    let example: String
+
+    static let deck: [DailyVocabCard] = [
+        .init(id: "w1", arabic: "سَلَام", translit: "Salām", zh: "和平 / 你好", en: "Peace / Hello", example: "السَّلَامُ عَلَيْكُمْ — 愿平安与你同在"),
+        .init(id: "w2", arabic: "نُور", translit: "Nūr", zh: "光亮 / 燃灯", en: "Light", example: "نُورٌ عَلَى نُورٍ — 光上加光"),
+        .init(id: "w3", arabic: "كِتَاب", translit: "Kitāb", zh: "书本 / 典籍", en: "Book", example: "هَذَا كِتَابٌ مُفِيدٌ — 这是一本有用的书"),
+        .init(id: "w4", arabic: "رِحْلَة", translit: "Riḥla", zh: "旅程 / 游记", en: "Journey", example: "رِحْلَةٌ طَوِيلَةٌ — 一段漫长的旅程"),
+        .init(id: "w5", arabic: "عِلْم", translit: "ʿIlm", zh: "知识 / 学问", en: "Knowledge", example: "طَلَبُ الْعِلْمِ — 追求知识"),
+        .init(id: "w6", arabic: "حِكْمَة", translit: "Ḥikma", zh: "智慧", en: "Wisdom", example: "الْحِكْمَةُ ضَالَّةُ الْمُؤْمِنِ — 智慧是珍贵的财富"),
+        .init(id: "w7", arabic: "صَدِيق", translit: "Ṣadīq", zh: "朋友 / 挚友", en: "Friend", example: "صَدِيقٌ وَفِيٌّ — 忠诚的朋友"),
+        .init(id: "w8", arabic: "بَيْت", translit: "Bayt", zh: "家 / 屋舍", en: "Home / House", example: "بَيْتٌ هَادِئٌ — 安静的家"),
+    ]
+}
+
 struct NativeChatMessage: Identifiable {
     let id = UUID()
     let isUser: Bool
@@ -141,14 +192,14 @@ struct NativeChatMessage: Identifiable {
 struct EarthOnePalette {
     let isDark: Bool
 
-    var canvas: Color { isDark ? Color(red: 0.078, green: 0.078, blue: 0.075) : Color(red: 0.957, green: 0.953, blue: 0.933) } // #141413 / #F4F3EE
-    var sidebar: Color { isDark ? Color(red: 0.055, green: 0.062, blue: 0.082) : Color(red: 0.922, green: 0.918, blue: 0.894) } // #0E1015
-    var surface: Color { isDark ? Color(red: 0.110, green: 0.114, blue: 0.125) : Color.white.opacity(0.86) }
+    var canvas: Color { isDark ? Color(red: 0.078, green: 0.078, blue: 0.075) : Color(red: 0.957, green: 0.953, blue: 0.933) }
+    var sidebar: Color { isDark ? Color(red: 0.055, green: 0.062, blue: 0.082) : Color(red: 0.922, green: 0.918, blue: 0.894) }
+    var surface: Color { isDark ? Color(red: 0.110, green: 0.114, blue: 0.125) : Color.white.opacity(0.88) }
     var surfaceElevated: Color { isDark ? Color(red: 0.145, green: 0.150, blue: 0.168) : Color.white }
-    var border: Color { isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.08) }
+    var border: Color { isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.09) }
     var primaryText: Color { isDark ? Color.white.opacity(0.94) : Color(red: 0.08, green: 0.08, blue: 0.075) }
     var secondaryText: Color { isDark ? Color.white.opacity(0.58) : Color.black.opacity(0.55) }
-    var accent: Color { Color(red: 0.13, green: 0.83, blue: 0.93) } // cyan brand dot #22D3EE
+    var accent: Color { Color(red: 0.13, green: 0.83, blue: 0.93) }
 }
 
 @MainActor
@@ -157,111 +208,116 @@ final class EarthOneAppStore: ObservableObject {
     @Published var isDarkMode: Bool = true
     @Published var lang: String = "zh"
     @Published var sidebarExpanded: Bool = true
-    @Published var searchQuery: String = ""
-    @Published var spiritPrompt: String = ""
     @Published var now: Date = Date()
-    private var clockCancellable: AnyCancellable?
 
+    // Home
+    @Published var spiritPrompt: String = ""
+
+    // Auth & Profile
     @Published var currentUser: EarthOneUser?
-    @Published var authMessage: String = "未登录（可同步云端账户）"
-    @Published var posts: [EarthOnePost] = []
-    @Published var articles: [EarthOneArticle] = []
-    @Published var conversations: [EarthOneConversation] = []
-    @Published var countryStats: [EarthOneCountryStat] = []
+    @Published var authMessage: String = "未登录（可登录同步云端账号）"
+    @Published var loginIdentifier: String = ""
+    @Published var loginPassword: String = ""
+    @Published var authBusy: Bool = false
+    @Published var authError: String = ""
+
+    // Sync state
     @Published var isSyncing: Bool = false
     @Published var lastSyncText: String = "待同步"
 
+    // AI Center
+    @Published var aiModels: [EarthOneAIModel] = [
+        .init(id: "deepseek-r1-open", name: "DeepSeek R1"),
+        .init(id: "gemini-2.5-flash", name: "Gemini 2.5 Flash"),
+    ]
+    @Published var selectedModelId: String = "deepseek-r1-open"
     @Published var aiInput: String = ""
+    @Published var aiBusy: Bool = false
     @Published var aiMessages: [NativeChatMessage] = [
         NativeChatMessage(
             isUser: false,
-            text: "你好，我是 EARTH ONE · J.A.R.V.I.S. 纯原生 macOS 客户端。界面零网页套壳，数据与浏览器端共用同一个云端后端。"
+            text: "你好，我是 EARTH ONE · J.A.R.V.I.S. 纯原生 macOS 客户端（v7.1.0，零 WKWebView）。\n• 普通问题直接连接你云端 /api/ai/chat 实时回答\n• 说「打开照片 / 检查内存 / 看看屏幕」直接由本机原生控机引擎执行"
         )
     ]
 
-    @Published var selectedConversationId: String?
-    @Published var composerText: String = ""
+    // Library
+    @Published var libraryQuery: String = ""
+    @Published var books: [EarthOneBook] = []
+    @Published var articles: [EarthOneArticle] = []
+    @Published var readerTitle: String? = nil
+    @Published var readerContent: String = ""
+    @Published var readerAuthor: String = ""
 
+    // Language Center
+    @Published var vocabIndex: Int = 0
+    @Published var vocabFlipped: Bool = false
+    @Published var masteredWordIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "one_mastered_words") ?? [])
+
+    // Live Translate
     @Published var translateSource: String = ""
     @Published var translateResult: String = ""
-    @Published var translateDirection: String = "中文 → العربية"
+    @Published var translateTargetLang: String = "Arabic"
+    @Published var translateBusy: Bool = false
 
-    private let baseURL: String
+    // Messages (GlobalMessenger)
+    @Published var conversations: [EarthOneConversation] = []
+    @Published var selectedConversationId: String?
+    @Published var threadMessages: [EarthOneChatMsg] = []
+    @Published var composerText: String = ""
+    @Published var chatBusy: Bool = false
+
+    // Knowledge & Globe
+    @Published var knowledgeQuery: String = ""
+    @Published var knowledgeNodes: [EarthOneKnowledgeNode] = []
+    @Published var countryStats: [EarthOneCountryStat] = []
+    @Published var posts: [EarthOnePost] = []
+
+    // Global Search
+    @Published var searchQuery: String = ""
+    @Published var searchBusy: Bool = false
+    @Published var searchUserHits: [String] = []
+    @Published var searchPostHits: [EarthOnePost] = []
+    @Published var searchBookHits: [EarthOneBook] = []
+
+    private var clockCancellable: AnyCancellable?
+    let baseURL: String
 
     init() {
         let host = JarvisConfig.loadCloudHost()
         self.baseURL = "https://\(host)"
-        clockCancellable = Timer.publish(every: 1, on: .main, in: .common).autoconnect().sink { [weak self] dt in self?.now = dt }
+        clockCancellable = Timer.publish(every: 1, on: .main, in: .common)
+            .autoconnect()
+            .sink { [weak self] dt in self?.now = dt }
         Task { await refreshAllFromCloud() }
     }
 
     var palette: EarthOnePalette { EarthOnePalette(isDark: isDarkMode) }
     var isZH: Bool { lang == "zh" }
 
-    func refreshAllFromCloud() async {
-        isSyncing = true
-        defer { isSyncing = false }
+    // MARK: - HTTP Helpers
 
-        async let userTask = fetchJSON(path: "/api/auth/me")
-        async let postsTask = fetchJSON(path: "/api/posts")
-        async let articlesTask = fetchJSON(path: "/api/articles")
-        async let convsTask = fetchJSON(path: "/api/conversations")
-        async let countriesTask = fetchJSON(path: "/api/globe/countries")
-
-        if let data = await userTask,
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let userObj = (obj["user"] as? [String: Any]) ?? obj
-            if let id = userObj["id"] as? String ?? (userObj["_id"] as? String) {
-                currentUser = EarthOneUser(
-                    id: id,
-                    displayName: (userObj["displayName"] as? String) ?? (userObj["name"] as? String),
-                    username: userObj["username"] as? String,
-                    memberNumber: userObj["memberNumber"] as? String,
-                    avatar: userObj["avatar"] as? String,
-                    isBoss: userObj["isBoss"] as? Bool
-                )
-                authMessage = "已与云端同步"
-            } else {
-                currentUser = nil
-                authMessage = "访客模式（网页与 App 共用云端接口）"
-            }
-        }
-
-        if let data = await postsTask {
-            posts = parsePosts(data)
-        }
-        if let data = await articlesTask {
-            articles = parseArticles(data)
-        }
-        if let data = await convsTask {
-            conversations = parseConversations(data)
-            if selectedConversationId == nil {
-                selectedConversationId = conversations.first?.id
-            }
-        }
-        if let data = await countriesTask {
-            countryStats = parseCountries(data)
-        }
-
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm:ss"
-        lastSyncText = "已同步 \(fmt.string(from: Date()))"
-    }
-
-    private func fetchJSON(path: String) async -> Data? {
+    private func makeRequest(path: String, method: String = "GET", jsonBody: [String: Any]? = nil) -> URLRequest? {
         guard let url = URL(string: "\(baseURL)\(path)") else { return nil }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 8
+        req.httpMethod = method
+        req.timeoutInterval = 20
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        if let body = jsonBody {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        }
+        return req
+    }
+
+    private func requestJSON(path: String, method: String = "GET", jsonBody: [String: Any]? = nil) async -> (Int, Data)? {
+        guard let req = makeRequest(path: path, method: method, jsonBody: jsonBody) else { return nil }
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return nil
-            }
-            return data
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            return (code, data)
         } catch {
             return nil
         }
@@ -278,46 +334,146 @@ final class EarthOneAppStore: ObservableObject {
         return []
     }
 
-    private func parsePosts(_ data: Data) -> [EarthOnePost] {
-        extractArray(data, keys: ["posts", "items", "data"]).prefix(20).compactMap { dict in
-            let id = (dict["id"] as? String) ?? (dict["_id"] as? String) ?? UUID().uuidString
-            let title = (dict["title"] as? String) ?? (dict["heading"] as? String)
-            let content = (dict["content"] as? String) ?? (dict["body"] as? String)
-            let author = (dict["authorName"] as? String) ?? ((dict["author"] as? [String: Any])?["name"] as? String)
-            let created = dict["createdAt"] as? String
-            return EarthOnePost(id: id, title: title, content: content, authorName: author, createdAt: created)
+    // MARK: - Cloud Sync
+
+    func refreshAllFromCloud() async {
+        isSyncing = true
+        defer { isSyncing = false }
+
+        async let userRes = requestJSON(path: "/api/auth/me")
+        async let modelsRes = requestJSON(path: "/api/ai/models")
+        async let booksRes = requestJSON(path: "/api/library/books")
+        async let articlesRes = requestJSON(path: "/api/articles")
+        async let convsRes = requestJSON(path: "/api/conversations")
+        async let knowledgeRes = requestJSON(path: "/api/knowledge/nodes")
+        async let countriesRes = requestJSON(path: "/api/globe/countries")
+        async let postsRes = requestJSON(path: "/api/posts")
+
+        if let (code, data) = await userRes, (200..<300).contains(code),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let userObj = (obj["user"] as? [String: Any]) ?? obj
+            if let id = (userObj["id"] as? String) ?? (userObj["_id"] as? String) {
+                currentUser = EarthOneUser(
+                    id: id,
+                    displayName: (userObj["displayName"] as? String) ?? (userObj["name"] as? String),
+                    username: userObj["username"] as? String,
+                    memberNumber: userObj["memberNumber"] as? String,
+                    avatar: userObj["avatar"] as? String,
+                    isBoss: userObj["isBoss"] as? Bool
+                )
+                authMessage = "已登录并实时同步"
+            } else {
+                currentUser = nil
+                authMessage = "访客模式（登录后同步个人消息与书架）"
+            }
+        }
+
+        if let (code, data) = await modelsRes, (200..<300).contains(code) {
+            let parsed = extractArray(data, keys: ["models", "data"]).compactMap { d -> EarthOneAIModel? in
+                guard let id = d["id"] as? String else { return nil }
+                let name = (d["name"] as? String) ?? (d["label"] as? String) ?? id
+                return EarthOneAIModel(id: id, name: name)
+            }
+            if !parsed.isEmpty {
+                aiModels = parsed
+                if !parsed.contains(where: { $0.id == selectedModelId }) {
+                    selectedModelId = parsed[0].id
+                }
+            }
+        }
+
+        if let (code, data) = await booksRes, (200..<300).contains(code) {
+            books = parseBooks(data)
+        }
+        if let (code, data) = await articlesRes, (200..<300).contains(code) {
+            articles = parseArticles(data)
+        }
+        if let (code, data) = await convsRes, (200..<300).contains(code) {
+            conversations = extractArray(data, keys: ["conversations", "items", "data"]).prefix(40).map { d in
+                let lastRaw = d["lastMessage"]
+                let lastStr = (lastRaw as? String) ?? ((lastRaw as? [String: Any])?["content"] as? String) ?? ""
+                return EarthOneConversation(
+                    id: (d["id"] as? String) ?? (d["_id"] as? String) ?? UUID().uuidString,
+                    name: (d["name"] as? String) ?? (d["title"] as? String) ?? "会话",
+                    lastMessage: lastStr,
+                    unreadCount: (d["unreadCount"] as? Int) ?? 0
+                )
+            }
+            if selectedConversationId == nil, let first = conversations.first?.id {
+                selectedConversationId = first
+                await loadThread(conversationId: first)
+            }
+        }
+        if let (code, data) = await knowledgeRes, (200..<300).contains(code) {
+            knowledgeNodes = extractArray(data, keys: ["nodes", "items", "data"]).prefix(40).map { d in
+                EarthOneKnowledgeNode(
+                    id: (d["id"] as? String) ?? UUID().uuidString,
+                    title: (d["title"] as? String) ?? (d["name"] as? String) ?? "节点",
+                    category: (d["category"] as? String) ?? "知识",
+                    summary: (d["summary"] as? String) ?? (d["description"] as? String) ?? ""
+                )
+            }
+        }
+        if let (code, data) = await countriesRes, (200..<300).contains(code) {
+            countryStats = extractArray(data, keys: ["countries", "stats", "items", "data"]).prefix(24).map { d in
+                EarthOneCountryStat(
+                    code: d["code"] as? String,
+                    name: (d["name"] as? String) ?? (d["country"] as? String) ?? (d["code"] as? String),
+                    count: d["count"] as? Int
+                )
+            }
+        }
+        if let (code, data) = await postsRes, (200..<300).contains(code) {
+            posts = parsePosts(data)
+        }
+
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm:ss"
+        lastSyncText = "已同步 \(fmt.string(from: Date()))"
+    }
+
+    // MARK: - Auth
+
+    func login() async {
+        let id = loginIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pw = loginPassword
+        guard !id.isEmpty, !pw.isEmpty else {
+            authError = "请输入邮箱/用户名和密码"
+            return
+        }
+        authBusy = true
+        authError = ""
+        defer { authBusy = false }
+
+        guard let (code, data) = await requestJSON(
+            path: "/api/auth/login",
+            method: "POST",
+            jsonBody: ["identifier": id, "password": pw]
+        ) else {
+            authError = "网络异常，无法连接云端"
+            return
+        }
+
+        let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        if (200..<300).contains(code), (obj["success"] as? Bool ?? true) {
+            if let token = obj["token"] as? String, !token.isEmpty {
+                UserDefaults.standard.set(token, forKey: "one_auth_token")
+            }
+            loginPassword = ""
+            await refreshAllFromCloud()
+        } else {
+            authError = (obj["error"] as? String) ?? "登录失败（状态码 \(code)）"
         }
     }
 
-    private func parseArticles(_ data: Data) -> [EarthOneArticle] {
-        extractArray(data, keys: ["articles", "books", "items", "data"]).prefix(20).compactMap { dict in
-            let id = (dict["id"] as? String) ?? (dict["_id"] as? String) ?? UUID().uuidString
-            let title = (dict["title"] as? String) ?? (dict["name"] as? String)
-            let summary = (dict["summary"] as? String) ?? (dict["description"] as? String)
-            let category = dict["category"] as? String
-            let author = dict["authorName"] as? String
-            return EarthOneArticle(id: id, title: title, summary: summary, category: category, authorName: author)
-        }
+    func logout() async {
+        _ = await requestJSON(path: "/api/auth/logout", method: "POST")
+        UserDefaults.standard.removeObject(forKey: "one_auth_token")
+        currentUser = nil
+        authMessage = "已退出登录"
     }
 
-    private func parseConversations(_ data: Data) -> [EarthOneConversation] {
-        extractArray(data, keys: ["conversations", "items", "data"]).prefix(25).compactMap { dict in
-            let id = (dict["id"] as? String) ?? (dict["_id"] as? String) ?? UUID().uuidString
-            let name = (dict["name"] as? String) ?? (dict["title"] as? String) ?? "会话"
-            let last = (dict["lastMessage"] as? String) ?? ((dict["lastMessage"] as? [String: Any])?["content"] as? String)
-            let unread = dict["unreadCount"] as? Int
-            return EarthOneConversation(id: id, name: name, lastMessage: last, unreadCount: unread)
-        }
-    }
-
-    private func parseCountries(_ data: Data) -> [EarthOneCountryStat] {
-        extractArray(data, keys: ["countries", "stats", "items", "data"]).prefix(24).compactMap { dict in
-            let code = dict["code"] as? String
-            let name = (dict["name"] as? String) ?? (dict["country"] as? String) ?? code
-            let count = dict["count"] as? Int
-            return EarthOneCountryStat(code: code, name: name, count: count)
-        }
-    }
+    // MARK: - AI Chat (Real Cloud + Native Mac Control Routing)
 
     func sendAIMessage(_ text: String, jarvisState: JarvisAppState) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -325,7 +481,7 @@ final class EarthOneAppStore: ObservableObject {
         aiMessages.append(NativeChatMessage(isUser: true, text: trimmed))
         aiInput = ""
 
-        let looksLikeMacCommand = ["打开", "检查", "清理", "看看", "屏幕", "截屏", "微信", "电池", "内存", "缓存", "YouTube", "Safari", "Chrome"]
+        let looksLikeMacCommand = ["打开照片", "打开微信", "检查电脑", "检查内存", "检查电量", "清理后台", "看看屏幕", "看看我现在", "截屏", "苹果屏幕共享", "YouTube"]
             .contains { trimmed.localizedCaseInsensitiveContains($0) }
 
         if looksLikeMacCommand {
@@ -333,13 +489,192 @@ final class EarthOneAppStore: ObservableObject {
             jarvisState.runCommand()
             aiMessages.append(NativeChatMessage(
                 isUser: false,
-                text: "已直接交给本机原生 J.A.R.V.I.S. 控机引擎执行：「\(trimmed)」。可在左侧「控机台」查看实时画面与执行日志。"
+                text: "已直接交给本机原生 J.A.R.V.I.S. 控机引擎执行：「\(trimmed)」。可在「控机台」查看实时画面与日志。"
             ))
+            return
+        }
+
+        aiBusy = true
+        let historyPayload: [[String: String]] = aiMessages.suffix(12).map {
+            ["role": $0.isUser ? "user" : "assistant", "content": $0.text]
+        }
+        let modelId = selectedModelId
+
+        Task {
+            defer { aiBusy = false }
+            guard let (code, data) = await requestJSON(
+                path: "/api/ai/chat",
+                method: "POST",
+                jsonBody: ["prompt": trimmed, "messages": historyPayload, "modelId": modelId]
+            ) else {
+                aiMessages.append(NativeChatMessage(isUser: false, text: "无法连接云端 /api/ai/chat，请检查网络。"))
+                return
+            }
+            let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            if (200..<300).contains(code),
+               let reply = (obj["content"] as? String) ?? (obj["reply"] as? String) ?? (obj["message"] as? String),
+               !reply.isEmpty {
+                aiMessages.append(NativeChatMessage(isUser: false, text: reply))
+            } else {
+                let err = (obj["error"] as? String) ?? "云端返回异常（\(code)）"
+                aiMessages.append(NativeChatMessage(isUser: false, text: "AI 请求未完成：\(err)"))
+            }
+        }
+    }
+
+    // MARK: - Live Translate
+
+    func runTranslate() async {
+        let src = translateSource.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !src.isEmpty else { return }
+        translateBusy = true
+        defer { translateBusy = false }
+        guard let (code, data) = await requestJSON(
+            path: "/api/ai/translate",
+            method: "POST",
+            jsonBody: ["text": src, "targetLang": translateTargetLang]
+        ) else {
+            translateResult = "网络异常，请重试"
+            return
+        }
+        let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        if (200..<300).contains(code), let tr = obj["translation"] as? String {
+            translateResult = tr
         } else {
-            aiMessages.append(NativeChatMessage(
-                isUser: false,
-                text: "收到：「\(trimmed)」。当前是纯原生 SwiftUI 客户端（零 WKWebView）。如需让我直接操控你的 Mac，可以直接说「打开照片 / 检查内存 / 看看屏幕」。"
-            ))
+            translateResult = (obj["error"] as? String) ?? "翻译失败（\(code)）"
+        }
+    }
+
+    // MARK: - Messages (GlobalMessenger)
+
+    func loadThread(conversationId: String) async {
+        selectedConversationId = conversationId
+        guard let (code, data) = await requestJSON(path: "/api/conversations/\(conversationId)/messages"),
+              (200..<300).contains(code) else {
+            threadMessages = []
+            return
+        }
+        let myId = currentUser?.id ?? ""
+        threadMessages = extractArray(data, keys: ["messages", "items", "data"]).map { d in
+            let senderId = (d["senderId"] as? String) ?? ""
+            let senderName = (d["senderName"] as? String) ?? ((d["sender"] as? [String: Any])?["displayName"] as? String) ?? "成员"
+            return EarthOneChatMsg(
+                id: (d["id"] as? String) ?? UUID().uuidString,
+                senderName: senderName,
+                content: (d["content"] as? String) ?? (d["text"] as? String) ?? "",
+                isSelf: !myId.isEmpty && senderId == myId,
+                createdAt: (d["createdAt"] as? String) ?? ""
+            )
+        }
+    }
+
+    func sendThreadMessage() async {
+        guard let cid = selectedConversationId else { return }
+        let text = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        composerText = ""
+        chatBusy = true
+        defer { chatBusy = false }
+        if let (code, _) = await requestJSON(
+            path: "/api/conversations/\(cid)/messages",
+            method: "POST",
+            jsonBody: ["content": text]
+        ), (200..<300).contains(code) {
+            await loadThread(conversationId: cid)
+        }
+    }
+
+    // MARK: - Library & Knowledge Search
+
+    func searchLibrary() async {
+        let q = libraryQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty {
+            if let (code, data) = await requestJSON(path: "/api/library/books"), (200..<300).contains(code) {
+                books = parseBooks(data)
+            }
+            return
+        }
+        let enc = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
+        if let (code, data) = await requestJSON(path: "/api/library/search?q=\(enc)"), (200..<300).contains(code) {
+            books = parseBooks(data)
+        }
+    }
+
+    func runGlobalSearch() async {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        searchBusy = true
+        defer { searchBusy = false }
+        let enc = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
+        guard let (code, data) = await requestJSON(path: "/api/search/global?q=\(enc)"),
+              (200..<300).contains(code),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return
+        }
+        let uArr = (obj["users"] as? [[String: Any]]) ?? []
+        searchUserHits = uArr.compactMap { ($0["displayName"] as? String) ?? ($0["username"] as? String) }
+        if let pArr = obj["posts"] as? [[String: Any]],
+           let pd = try? JSONSerialization.data(withJSONObject: pArr) {
+            searchPostHits = parsePosts(pd)
+        } else {
+            searchPostHits = []
+        }
+        if let bArr = (obj["books"] as? [[String: Any]]) ?? (obj["articles"] as? [[String: Any]]),
+           let bd = try? JSONSerialization.data(withJSONObject: bArr) {
+            searchBookHits = parseBooks(bd)
+        } else {
+            searchBookHits = []
+        }
+    }
+
+    // MARK: - Language Center Helpers
+
+    func toggleMastered(_ id: String) {
+        if masteredWordIDs.contains(id) {
+            masteredWordIDs.remove(id)
+        } else {
+            masteredWordIDs.insert(id)
+        }
+        UserDefaults.standard.set(Array(masteredWordIDs), forKey: "one_mastered_words")
+    }
+
+    // MARK: - Parsers
+
+    private func parsePosts(_ data: Data) -> [EarthOnePost] {
+        extractArray(data, keys: ["posts", "items", "data"]).prefix(25).map { d in
+            EarthOnePost(
+                id: (d["id"] as? String) ?? (d["_id"] as? String) ?? UUID().uuidString,
+                title: (d["title"] as? String) ?? (d["heading"] as? String),
+                content: (d["content"] as? String) ?? (d["body"] as? String),
+                authorName: (d["authorName"] as? String) ?? ((d["author"] as? [String: Any])?["name"] as? String),
+                createdAt: d["createdAt"] as? String
+            )
+        }
+    }
+
+    private func parseBooks(_ data: Data) -> [EarthOneBook] {
+        extractArray(data, keys: ["books", "items", "data", "articles"]).prefix(40).map { d in
+            EarthOneBook(
+                id: (d["id"] as? String) ?? (d["_id"] as? String) ?? UUID().uuidString,
+                title: (d["title"] as? String) ?? (d["name"] as? String) ?? "未命名书籍",
+                author: (d["author"] as? String) ?? (d["authorName"] as? String) ?? "EARTH ONE 馆藏",
+                category: (d["category"] as? String) ?? "精选",
+                summary: (d["summary"] as? String) ?? (d["description"] as? String) ?? "",
+                content: (d["content"] as? String) ?? (d["body"] as? String) ?? (d["summary"] as? String) ?? ""
+            )
+        }
+    }
+
+    private func parseArticles(_ data: Data) -> [EarthOneArticle] {
+        extractArray(data, keys: ["articles", "items", "data"]).prefix(30).map { d in
+            EarthOneArticle(
+                id: (d["id"] as? String) ?? (d["_id"] as? String) ?? UUID().uuidString,
+                title: (d["title"] as? String) ?? (d["name"] as? String) ?? "未命名文章",
+                summary: (d["summary"] as? String) ?? (d["description"] as? String) ?? "",
+                content: (d["content"] as? String) ?? (d["body"] as? String) ?? (d["summary"] as? String) ?? "",
+                category: (d["category"] as? String) ?? "文章",
+                authorName: (d["authorName"] as? String) ?? "EARTH ONE"
+            )
         }
     }
 
