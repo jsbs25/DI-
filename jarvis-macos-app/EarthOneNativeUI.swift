@@ -1,35 +1,26 @@
 import SwiftUI
 import AppKit
 
-// MARK: - Minimalist ONE · Brand Emblem (matches AppIcon & website sidebar)
+// MARK: - Minimalist ONE · Brand Mark
 
 struct OneBrandMark: View {
     let palette: EarthOnePalette
-    var fontSize: CGFloat = 20
-    var showSubtitle: Bool = false
+    var fontSize: CGFloat = 13
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
+        HStack(spacing: 3) {
             Text("ONE")
-                .font(.system(size: fontSize, weight: .bold, design: .rounded))
-                .tracking(3.2)
+                .font(.system(size: fontSize, weight: .light, design: .serif))
+                .tracking(1.6)
                 .foregroundStyle(palette.primaryText)
             Circle()
-                .fill(palette.accent)
-                .frame(width: fontSize * 0.28, height: fontSize * 0.28)
-                .shadow(color: palette.accent.opacity(0.75), radius: 5)
-            if showSubtitle {
-                Text("EARTH ONE")
-                    .font(.system(size: 10, weight: .medium))
-                    .tracking(1.6)
-                    .foregroundStyle(palette.secondaryText)
-                    .padding(.leading, 4)
-            }
+                .fill(Color(red: 0.72, green: 0.58, blue: 0.36))
+                .frame(width: 4, height: 4)
         }
     }
 }
 
-// MARK: - Root Shell (DesktopSidebar + Navbar + Native Content)
+// MARK: - Root Shell (Narrow 60px Icon Rail + Minimal Top Bar + Warm Ivory Content)
 
 struct EarthOneNativeRootView: View {
     @ObservedObject var state: JarvisAppState
@@ -39,300 +30,141 @@ struct EarthOneNativeRootView: View {
         let p = store.palette
         ZStack {
             HStack(spacing: 0) {
-                EarthOneDesktopSidebar(store: store, state: state)
+                EarthOneIconRail(store: store, state: state)
                 Rectangle().fill(p.border).frame(width: 1)
 
                 VStack(spacing: 0) {
-                    EarthOneTopNavbar(store: store, state: state)
+                    EarthOneMinimalTopBar(store: store, state: state)
                     Rectangle().fill(p.border).frame(height: 1)
 
                     ZStack {
                         p.canvas.ignoresSafeArea()
                         switch store.selectedTab {
                         case .globe:
-                            OneHomeNativeView(store: store, state: state)
+                            OneHomeEditorialView(store: store, state: state)
                         case .aihub:
-                            AiHubNativeView(store: store, state: state)
+                            AiHubEditorialView(store: store, state: state)
                         case .macConsole:
-                            MacConsoleNativeView(store: store, state: state)
+                            MacConsoleEditorialView(store: store, state: state)
                         case .library:
-                            LibraryNativeView(store: store)
+                            LibraryEditorialView(store: store)
                         case .arabicLearning:
-                            LanguageCenterNativeView(store: store)
+                            LanguageCenterEditorialView(store: store)
                         case .interpreter:
-                            InterpreterNativeView(store: store)
+                            InterpreterEditorialView(store: store)
                         case .chat:
-                            MessagesNativeView(store: store)
+                            MessagesEditorialView(store: store)
                         case .knowledge:
-                            KnowledgeNativeView(store: store)
+                            KnowledgeEditorialView(store: store)
                         case .oneSearch:
-                            SearchNativeView(store: store, state: state)
+                            SearchEditorialView(store: store, state: state)
                         case .call:
-                            CallNativeView(store: store, state: state)
+                            CallEditorialView(store: store, state: state)
                         case .settings:
-                            SettingsNativeView(store: store, state: state)
+                            SettingsEditorialView(store: store, state: state)
                         case .profile:
-                            ProfileNativeView(store: store)
+                            ProfileEditorialView(store: store)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
 
-            // Native in-app Book/Article Reader overlay
             if let rTitle = store.readerTitle {
-                Color.black.opacity(0.55)
-                    .ignoresSafeArea()
-                    .onTapGesture { store.readerTitle = nil }
-
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(rTitle)
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(store.readerWarmPaper ? Color(red: 0.16, green: 0.12, blue: 0.08) : p.primaryText)
-                            if !store.readerAuthor.isEmpty {
-                                Text(store.readerAuthor)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(store.readerWarmPaper ? Color(red: 0.42, green: 0.34, blue: 0.24) : p.secondaryText)
-                            }
-                        }
-                        Spacer()
-                        Button("A-") { store.readerFontSize = max(12, store.readerFontSize - 1) }.controlSize(.small)
-                        Button("A+") { store.readerFontSize = min(24, store.readerFontSize + 1) }.controlSize(.small)
-                        Button(store.readerWarmPaper ? "深色" : "护眼纸") { store.readerWarmPaper.toggle() }.controlSize(.small)
-                        Button(store.isSpeaking ? "停止朗读" : "语音诵读") {
-                            store.toggleReadAloud(text: store.readerContent.isEmpty ? rTitle : store.readerContent)
-                        }
-                        .controlSize(.small)
-                        Button("AI 解读") {
-                            Task { await store.explainReaderWithAI() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color(red: 0.85, green: 0.52, blue: 0.06))
-                        .controlSize(.small)
-                        Button {
-                            store.stopReadAloud()
-                            store.readerAiInsight = ""
-                            store.readerTitle = nil
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 20))
-                                .foregroundStyle(store.readerWarmPaper ? Color(red: 0.4, green: 0.3, blue: 0.2) : p.secondaryText)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    Rectangle().fill(store.readerWarmPaper ? Color.black.opacity(0.1) : p.border).frame(height: 1)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            if store.readerAiBusy {
-                                HStack { ProgressView().controlSize(.small); Text("正在生成 AI 解读...").font(.system(size: 12)) }
-                            } else if !store.readerAiInsight.isEmpty {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text("AI 解读").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(red: 0.78, green: 0.46, blue: 0.04))
-                                    Text(store.readerAiInsight).font(.system(size: 13)).lineSpacing(4)
-                                }
-                                .padding(12)
-                                .background(Color(red: 0.96, green: 0.62, blue: 0.04).opacity(0.12))
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                            }
-                            Text(store.readerContent.isEmpty ? "（正文为空或需登录查看完整章节）" : store.readerContent)
-                                .font(.system(size: store.readerFontSize))
-                                .lineSpacing(7)
-                                .foregroundStyle(store.readerWarmPaper ? Color(red: 0.16, green: 0.12, blue: 0.08) : p.primaryText)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
-                .padding(24)
-                .frame(maxWidth: 780, maxHeight: 600)
-                .background(store.readerWarmPaper ? Color(red: 0.965, green: 0.941, blue: 0.890) : p.surfaceElevated)
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(p.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 20))
-                .shadow(radius: 24)
+                OpenBookSpreadReader(store: store, title: rTitle)
             }
         }
         .background(p.canvas)
-        .frame(minWidth: 1020, minHeight: 700)
+        .frame(minWidth: 1080, minHeight: 720)
         .preferredColorScheme(store.isDarkMode ? .dark : .light)
     }
 }
 
-// MARK: - Left DesktopSidebar
+// MARK: - Narrow 60px Icon-Only Left Rail
 
-struct EarthOneDesktopSidebar: View {
+struct EarthOneIconRail: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
 
+    private let primaryRail: [(EarthOneTab, String)] = [
+        (.globe, "house"),
+        (.macConsole, "terminal"),
+        (.aihub, "bubble.left.and.text.bubble.right"),
+        (.interpreter, "character.bubble"),
+        (.arabicLearning, "graduationcap"),
+        (.library, "book"),
+        (.knowledge, "globe.americas"),
+        (.chat, "message"),
+    ]
+
     var body: some View {
         let p = store.palette
-        let width: CGFloat = store.sidebarExpanded ? 232 : 70
-
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        store.selectedTab = .globe
-                    }
-                } label: {
-                    if store.sidebarExpanded {
-                        OneBrandMark(palette: p, fontSize: 19)
-                    } else {
-                        Circle()
-                            .fill(p.accent)
-                            .frame(width: 12, height: 12)
-                            .shadow(color: p.accent.opacity(0.8), radius: 5)
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-                .buttonStyle(.plain)
-
-                if store.sidebarExpanded {
-                    Spacer()
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            store.sidebarExpanded.toggle()
-                        }
-                    } label: {
-                        Image(systemName: "sidebar.left")
-                            .font(.system(size: 13))
-                            .foregroundStyle(p.secondaryText)
-                    }
-                    .buttonStyle(.plain)
-                }
+        VStack(spacing: 12) {
+            Button { store.selectedTab = .globe } label: {
+                OneBrandMark(palette: p, fontSize: 12.5)
+                    .padding(.top, 18)
+                    .padding(.bottom, 10)
             }
-            .padding(.horizontal, store.sidebarExpanded ? 16 : 8)
-            .padding(.top, 16)
-            .padding(.bottom, 6)
+            .buttonStyle(.plain)
 
-            if !store.sidebarExpanded {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        store.sidebarExpanded.toggle()
-                    }
-                } label: {
-                    Image(systemName: "sidebar.left")
-                        .font(.system(size: 13))
-                        .foregroundStyle(p.secondaryText)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.plain)
-            }
-
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(EarthOneTab.primaryNav) { tab in
-                        sidebarItem(tab, p: p, badge: tab == .macConsole ? (state.cloudConnected ? "LIVE" : nil) : nil)
-                    }
-                }
-                .padding(.horizontal, 10)
+            ForEach(primaryRail, id: \.0.id) { tab, icon in
+                railButton(tab: tab, icon: icon, p: p)
             }
 
             Spacer()
 
-            if store.sidebarExpanded {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(state.cloudConnected ? Color.green : Color.orange)
-                            .frame(width: 7, height: 7)
-                        Text(state.cloudConnected ? "控机台已连接" : "正在连接控机台")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(p.primaryText)
-                    }
-                    Text(state.screenActive ? "ScreenCaptureKit 实时中" : "点击授权屏幕录制")
-                        .font(.system(size: 10))
-                        .foregroundStyle(p.secondaryText)
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(p.surface)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 12)
-                .onTapGesture { store.selectedTab = .macConsole }
-            }
-
-            VStack(spacing: 4) {
-                sidebarItem(.settings, p: p)
-                sidebarItem(.profile, p: p)
-            }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 14)
+            railButton(tab: .profile, icon: "person", p: p)
+            railButton(tab: .settings, icon: "square.grid.2x2", p: p)
+                .padding(.bottom, 16)
         }
-        .frame(width: width)
+        .frame(width: 60)
         .background(p.sidebar)
     }
 
-    private func sidebarItem(_ tab: EarthOneTab, p: EarthOnePalette, badge: String? = nil) -> some View {
+    private func railButton(tab: EarthOneTab, icon: String, p: EarthOnePalette) -> some View {
         let active = store.selectedTab == tab
-        return Button {
-            store.selectedTab = tab
-        } label: {
-            HStack(spacing: 11) {
-                Image(systemName: tab.icon)
-                    .font(.system(size: 13.5, weight: active ? .semibold : .regular))
-                    .foregroundStyle(active ? p.accent : p.secondaryText)
-                    .frame(width: 20)
-                if store.sidebarExpanded {
-                    Text(store.isZH ? tab.titleZH : tab.titleEN)
-                        .font(.system(size: 13, weight: active ? .semibold : .regular))
-                        .foregroundStyle(active ? p.primaryText : p.secondaryText)
-                    Spacer()
-                    if let badge {
-                        Text(badge)
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.green)
-                            .clipShape(Capsule())
+        return Button { store.selectedTab = tab } label: {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: active ? .semibold : .light))
+                .foregroundStyle(active ? p.primaryText : p.secondaryText)
+                .frame(width: 38, height: 38)
+                .background(active ? Color.black.opacity(store.isDarkMode ? 0.35 : 0.06) : Color.clear)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(alignment: .topTrailing) {
+                    if tab == .macConsole && state.cloudConnected {
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 6, height: 6)
+                            .offset(x: -5, y: 6)
                     }
                 }
-            }
-            .padding(.horizontal, store.sidebarExpanded ? 11 : 0)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: store.sidebarExpanded ? .leading : .center)
-            .background(active ? p.surfaceElevated : Color.clear)
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(active ? p.border : Color.clear, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
+        .help(tab.titleZH)
     }
 }
 
-// MARK: - Top Navbar
+// MARK: - Minimal Top Bar
 
-struct EarthOneTopNavbar: View {
+struct EarthOneMinimalTopBar: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
 
     var body: some View {
         let p = store.palette
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(store.isZH ? store.selectedTab.titleZH : store.selectedTab.titleEN)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(p.primaryText)
-                Text(store.lastSyncText + " · v8.0.0 纯原生 SwiftUI")
-                    .font(.system(size: 10.5))
+            if store.selectedTab != .globe {
+                Button { store.selectedTab = .globe } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left").font(.system(size: 11, weight: .medium))
+                        Text("首页").font(.system(size: 12))
+                    }
                     .foregroundStyle(p.secondaryText)
-            }
-
-            Spacer()
-
-            if let u = store.currentUser {
-                Button { store.selectedTab = .profile } label: {
-                    Text(u.displayName ?? u.username ?? "已登录")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(p.accent)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(p.surface)
-                        .overlay(Capsule().stroke(p.border, lineWidth: 1))
-                        .clipShape(Capsule())
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(p.surfaceElevated)
+                    .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                    .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -340,213 +172,205 @@ struct EarthOneTopNavbar: View {
             Button { store.selectedTab = .macConsole } label: {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(state.cloudConnected && state.screenActive ? Color.green : Color.orange)
-                        .frame(width: 7, height: 7)
-                    Text(state.cloudConnected ? "J.A.R.V.I.S. 在线" : "控机台连接中")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .fill(state.cloudConnected ? Color.green : Color.orange)
+                        .frame(width: 6, height: 6)
+                    Text("贾维斯")
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(p.primaryText)
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 11)
                 .padding(.vertical, 5)
-                .background(p.surface)
+                .background(p.surfaceElevated)
                 .overlay(Capsule().stroke(p.border, lineWidth: 1))
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
 
-            Button {
-                withAnimation(.easeInOut(duration: 0.16)) { store.isDarkMode.toggle() }
-            } label: {
-                Image(systemName: store.isDarkMode ? "sun.max.fill" : "moon.fill")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(p.primaryText)
-                    .frame(width: 28, height: 28)
-                    .background(p.surface)
-                    .overlay(Circle().stroke(p.border, lineWidth: 1))
-                    .clipShape(Circle())
-            }
-            .buttonStyle(.plain)
+            Spacer()
 
-            Button { store.lang = (store.lang == "zh") ? "en" : "zh" } label: {
-                Text(store.lang == "zh" ? "中文" : "EN")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(p.primaryText)
-                    .padding(.horizontal, 9)
-                    .frame(height: 28)
-                    .background(p.surface)
-                    .overlay(Capsule().stroke(p.border, lineWidth: 1))
-                    .clipShape(Capsule())
+            if store.selectedTab != .globe {
+                Text(store.selectedTab.titleZH)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(p.secondaryText)
+                Spacer()
+            }
+
+            Button { store.selectedTab = .oneSearch } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(p.secondaryText)
             }
             .buttonStyle(.plain)
+            .help("全球搜索")
+
+            Button { store.isDarkMode.toggle() } label: {
+                Image(systemName: store.isDarkMode ? "sun.max" : "moon")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(p.secondaryText)
+            }
+            .buttonStyle(.plain)
+            .help(store.isDarkMode ? "切换暖米白宣纸" : "切换深色模式")
 
             Button { Task { await store.refreshAllFromCloud() } } label: {
                 if store.isSyncing {
-                    ProgressView().controlSize(.small).frame(width: 28, height: 28)
+                    ProgressView().controlSize(.small)
                 } else {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12))
-                        .foregroundStyle(p.primaryText)
-                        .frame(width: 28, height: 28)
+                    Text(store.currentUser?.displayName ?? "同步")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(p.secondaryText)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
                         .background(p.surface)
-                        .overlay(Circle().stroke(p.border, lineWidth: 1))
-                        .clipShape(Circle())
+                        .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                        .clipShape(Capsule())
                 }
             }
             .buttonStyle(.plain)
-            .help("立即同步云端数据")
+
+            Text(store.lang == "zh" ? "中文" : "EN")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(p.secondaryText)
+                .onTapGesture { store.lang = (store.lang == "zh") ? "en" : "zh" }
         }
-        .padding(.horizontal, 20)
-        .frame(height: 54)
+        .padding(.horizontal, 18)
+        .frame(height: 46)
         .background(p.canvas)
     }
 }
 
-// MARK: - Home View
+// MARK: - 1. Home
 
-struct OneHomeNativeView: View {
+struct OneHomeEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
+
+    private let homeCards: [(EarthOneTab, String, String, String)] = [
+        (.aihub, "sparkles", "AI 中心", "对话、代码与解题"),
+        (.interpreter, "character.bubble", "实时翻译", "同声传译与语音"),
+        (.arabicLearning, "graduationcap", "语言中心", "阿拉伯语与每日复习"),
+        (.library, "book", "数字图书馆", "典籍与阅读器"),
+        (.macConsole, "terminal", "控机台", "连接我的 Mac · 一键远程操控"),
+        (.settings, "calendar", "个人日程", "待办与日程"),
+    ]
 
     var body: some View {
         let p = store.palette
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .center, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        OneBrandMark(palette: p, fontSize: 32, showSubtitle: true)
-                        Text(store.isZH ? "纯原生桌面空间 · 所有模块直连云端实时互通" : "Pure native desktop space · synced live with cloud")
-                            .font(.system(size: 13))
-                            .foregroundStyle(p.secondaryText)
-                    }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(formattedTime(store.now))
-                            .font(.system(size: 30, weight: .semibold, design: .rounded))
+            VStack(spacing: 22) {
+                Spacer(minLength: 32)
+
+                VStack(spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(formatHM(store.now))
+                            .font(.system(size: 72, weight: .ultraLight, design: .serif))
                             .monospacedDigit()
                             .foregroundStyle(p.primaryText)
-                        Text(formattedDate(store.now))
-                            .font(.system(size: 11.5))
+                        Text(formatSec(store.now))
+                            .font(.system(size: 20, weight: .light, design: .serif))
+                            .monospacedDigit()
                             .foregroundStyle(p.secondaryText)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .background(p.surface)
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(p.border, lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+
+                    Text(formatDate(store.now))
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(p.secondaryText)
+
+                    HStack(spacing: 12) {
+                        Label("15°C 晴朗天空", systemImage: "sun.max")
+                        Text("·")
+                        Text("湿度 32%")
+                        Text("·")
+                        Label("Amman", systemImage: "mappin.and.ellipse")
+                    }
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(p.secondaryText)
                 }
 
-                // SpiritCommandBar
                 HStack(spacing: 10) {
-                    Image(systemName: "sparkles").foregroundStyle(p.accent)
-                    TextField(
-                        store.isZH ? "向 AI 或 J.A.R.V.I.S. 发指令（普通对话走云端 AI，说「打开照片 / 检查内存」直接控机）" : "Ask AI or control your Mac...",
-                        text: $store.spiritPrompt
-                    )
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14))
-                    .foregroundStyle(p.primaryText)
-                    .onSubmit { submitSpirit() }
-
-                    Button(action: submitSpirit) {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 24))
-                            .foregroundStyle(p.accent)
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(p.secondaryText)
+                    TextField("向 ONE 提问，或检索书库、词汇与系统...", text: $store.spiritPrompt)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(p.primaryText)
+                        .onSubmit { submitHomePrompt() }
+                    Button(action: submitHomePrompt) {
+                        HStack(spacing: 4) {
+                            Text("发问")
+                            Image(systemName: "arrow.right")
+                        }
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(p.inkButtonText)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(p.inkButton)
+                        .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.leading, 18)
+                .padding(.trailing, 6)
+                .padding(.vertical, 6)
+                .frame(maxWidth: 640)
                 .background(p.surfaceElevated)
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(p.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                .clipShape(Capsule())
+                .shadow(color: Color.black.opacity(0.03), radius: 10, y: 3)
 
-                // 3-card dashboard row
-                HStack(spacing: 14) {
-                    dashboardCard(
-                        p: p, icon: "desktopcomputer", title: "J.A.R.V.I.S. 控机台",
-                        metric: state.cloudConnected ? "已连接 · 原生控制" : "连接中",
-                        subtitle: state.screenActive ? "实时画面 \(state.frameCount) 帧" : "点击授权屏幕录制与辅助功能",
-                        tint: state.cloudConnected ? .green : .orange
-                    ) { store.selectedTab = .macConsole }
-
-                    dashboardCard(
-                        p: p, icon: "character.book.closed.fill", title: "每日词汇 · 语言中心",
-                        metric: "已掌握 \(store.masteredWordIDs.count)/\(DailyVocabCard.deck.count)",
-                        subtitle: "点击进入阿语/中/英互动翻转卡片",
-                        tint: p.accent
-                    ) { store.selectedTab = .arabicLearning }
-
-                    dashboardCard(
-                        p: p, icon: "books.vertical.fill", title: "继续阅读 · 图书馆",
-                        metric: "\(store.books.count) 本书 · \(store.articles.count) 篇",
-                        subtitle: "内置原生阅读器 · 实时检索云端书库",
-                        tint: .purple
-                    ) { store.selectedTab = .library }
-                }
-
-                // Quick spaces grid
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(store.isZH ? "全部空间" : "All Spaces")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(p.primaryText)
-
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 12)], spacing: 12) {
-                        ForEach(EarthOneTab.primaryNav.filter { $0 != .globe }) { tab in
-                            Button { store.selectedTab = tab } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: tab.icon)
-                                        .font(.system(size: 15))
-                                        .foregroundStyle(p.accent)
-                                        .frame(width: 30, height: 30)
-                                        .background(p.accent.opacity(0.14))
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    Text(store.isZH ? tab.titleZH : tab.titleEN)
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(p.primaryText)
-                                    Spacer()
-                                }
-                                .padding(12)
-                                .background(p.surface)
-                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1))
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                // Recent Cloud Posts Feed
-                if !store.posts.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(store.isZH ? "云端最新动态" : "Latest Cloud Feed")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(p.primaryText)
-                        ForEach(store.posts.prefix(4)) { post in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(post.title ?? post.authorName ?? "动态")
-                                    .font(.system(size: 13.5, weight: .semibold))
+                LazyVGrid(columns: [
+                    GridItem(.flexible(), spacing: 14),
+                    GridItem(.flexible(), spacing: 14),
+                    GridItem(.flexible(), spacing: 14),
+                ], spacing: 14) {
+                    ForEach(homeCards, id: \.2) { tab, icon, title, subtitle in
+                        Button { store.selectedTab = tab } label: {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Image(systemName: icon)
+                                    .font(.system(size: 17, weight: .light))
                                     .foregroundStyle(p.primaryText)
-                                if let c = post.content, !c.isEmpty {
-                                    Text(c)
-                                        .font(.system(size: 12))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(title)
+                                        .font(.system(size: 15, weight: .semibold, design: .serif))
+                                        .foregroundStyle(p.primaryText)
+                                    Text(subtitle)
+                                        .font(.system(size: 11.5))
                                         .foregroundStyle(p.secondaryText)
-                                        .lineLimit(2)
+                                        .lineLimit(1)
                                 }
                             }
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(p.surface)
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .padding(20)
+                            .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
+                            .background(p.surfaceElevated)
+                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(p.border, lineWidth: 1))
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                            .shadow(color: Color.black.opacity(0.025), radius: 8, y: 2)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
+                .frame(maxWidth: 720)
+                .padding(.top, 8)
+
+                HStack(spacing: 14) {
+                    Text("الْحِكْمَةُ نُورٌ فِي ظُلْمَةِ الْأَفْكَارِ")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(p.primaryText.opacity(0.85))
+                    Rectangle().fill(p.border).frame(width: 1, height: 20)
+                    Text("智慧源于思考与深读")
+                        .font(.system(size: 12))
+                        .foregroundStyle(p.secondaryText)
+                }
+                .padding(.top, 18)
+
+                Spacer(minLength: 40)
             }
-            .padding(24)
+            .padding(.horizontal, 36)
+            .frame(maxWidth: .infinity)
         }
     }
 
-    private func submitSpirit() {
+    private func submitHomePrompt() {
         let q = store.spiritPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         store.spiritPrompt = ""
@@ -554,486 +378,246 @@ struct OneHomeNativeView: View {
         store.sendAIMessage(q, jarvisState: state)
     }
 
-    private func dashboardCard(p: EarthOnePalette, icon: String, title: String, metric: String, subtitle: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Image(systemName: icon).foregroundStyle(tint).font(.system(size: 15))
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(p.secondaryText)
-                }
-                Text(title).font(.system(size: 12)).foregroundStyle(p.secondaryText)
-                Text(metric).font(.system(size: 17, weight: .semibold)).foregroundStyle(p.primaryText)
-                Text(subtitle).font(.system(size: 11)).foregroundStyle(p.secondaryText).lineLimit(1)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(p.surface)
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(p.border, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
+    private func formatHM(_ d: Date) -> String {
+        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: d)
     }
-
-    private func formattedTime(_ date: Date) -> String {
-        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: date)
+    private func formatSec(_ d: Date) -> String {
+        let f = DateFormatter(); f.dateFormat = ":ss"; return f.string(from: d)
     }
-
-    private func formattedDate(_ date: Date) -> String {
-        let f = DateFormatter(); f.dateFormat = "M月d日 EEEE"; f.locale = Locale(identifier: "zh_CN"); return f.string(from: date)
+    private func formatDate(_ d: Date) -> String {
+        let f = DateFormatter(); f.dateFormat = "yyyy年M月d日 EEEE"; f.locale = Locale(identifier: "zh_CN"); return f.string(from: d)
     }
 }
 
-// MARK: - AI Center (Real /api/ai/chat + Model Picker + Mac Command Router)
+// MARK: - 2. AI Center
 
-struct AiHubNativeView: View {
+struct AiHubEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
 
     var body: some View {
         let p = store.palette
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Picker("模型", selection: $store.selectedModelId) {
-                    ForEach(store.aiModels) { m in
-                        Text(m.name).tag(m.id)
-                    }
-                }
-                .frame(width: 220)
-                if store.aiBusy {
-                    ProgressView().controlSize(.small)
-                    Text("云端 AI 思考中...")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(p.secondaryText)
-                }
-                Spacer()
-                Button("清空对话") {
-                    store.aiMessages = [NativeChatMessage(isUser: false, text: "已开启新对话，随时发消息或下控机指令。")]
-                }
-                .controlSize(.small)
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
-            .background(p.sidebar)
-
-            Rectangle().fill(p.border).frame(height: 1)
-
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 26) {
                     if store.aiMessages.count <= 1 {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("我是 ONE AI")
+                                .font(.system(size: 26, weight: .regular, design: .serif))
+                                .foregroundStyle(p.primaryText)
+                            Text("已直连云端推理模型，并原生连接本机 J.A.R.V.I.S. 控机引擎。你可以直接提问，或输入指令操控这台 Mac。")
+                                .font(.system(size: 14))
+                                .lineSpacing(5)
+                                .foregroundStyle(p.secondaryText)
+                        }
+                        .padding(.top, 28)
+
+                        HStack(spacing: 8) {
                             ForEach([
-                                ("跨学科深度探究", "宇宙演化、地球科学、文明史与宏观哲学", "sparkles"),
-                                ("全栈软件工程", "架构设计、代码编写与调试", "chevron.left.forwardslash.chevron.right"),
-                                ("高保真多语种翻译", "跨越八十亿人类的文化语境与思想沟通", "globe"),
-                                ("深度内容创作", "学术长文、演讲稿、现代散文与诗歌", "doc.text.fill")
-                            ], id: \.0) { item in
-                                Button {
-                                    store.sendAIMessage("请帮我开始【\(item.0)】：\(item.1)", jarvisState: state)
-                                } label: {
-                                    HStack(alignment: .top, spacing: 10) {
-                                        Image(systemName: item.2).font(.system(size: 14)).foregroundStyle(p.accent)
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(item.0).font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
-                                            Text(item.1).font(.system(size: 11)).foregroundStyle(p.secondaryText).lineLimit(2)
-                                        }
-                                        Spacer()
-                                    }
-                                    .padding(12)
-                                    .background(p.surface)
-                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.accent.opacity(0.28), lineWidth: 1))
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                                }
-                                .buttonStyle(.plain)
+                                "梳理本周学习计划与优先级",
+                                "把一段英文论文润色为学术中文",
+                                "检查这台 Mac 的内存与缓存状态"
+                            ], id: \.self) { sug in
+                                Button(sug) { store.sendAIMessage(sug, jarvisState: state) }
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(p.primaryText)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(p.surfaceElevated)
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.border, lineWidth: 1))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .buttonStyle(.plain)
                             }
                         }
                     }
+
                     ForEach(store.aiMessages) { msg in
-                        HStack(alignment: .bottom, spacing: 8) {
-                            if msg.isUser { Spacer(minLength: 80) }
-                            VStack(alignment: msg.isUser ? .trailing : .leading, spacing: 4) {
-                                Text(msg.text)
-                                    .font(.system(size: 13.5))
-                                    .lineSpacing(4)
-                                    .textSelection(.enabled)
-                                    .foregroundStyle(msg.isUser ? Color.black : p.primaryText)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 10)
-                                    .background(msg.isUser ? p.accent : p.surfaceElevated)
-                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(msg.isUser ? Color.clear : p.border, lineWidth: 1))
-                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 6) {
+                                Text(msg.isUser ? "你" : "ONE AI")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(msg.isUser ? p.secondaryText : p.primaryText)
                                 if !msg.isUser {
-                                    Button("复制") {
-                                        NSPasteboard.general.clearContents()
-                                        NSPasteboard.general.setString(msg.text, forType: .string)
-                                    }
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(p.secondaryText)
-                                    .buttonStyle(.plain)
+                                    Text(store.selectedModelId)
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(p.secondaryText)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(p.surface)
+                                        .clipShape(Capsule())
                                 }
                             }
-                            if !msg.isUser { Spacer(minLength: 80) }
+                            Text(msg.text)
+                                .font(.system(size: 14.5))
+                                .lineSpacing(6)
+                                .textSelection(.enabled)
+                                .foregroundStyle(p.primaryText)
+                        }
+                        .padding(.vertical, 6)
+                        Rectangle().fill(p.border.opacity(0.6)).frame(height: 1)
+                    }
+
+                    if store.aiBusy {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("正在思考...").font(.system(size: 12.5)).foregroundStyle(p.secondaryText)
                         }
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, 32)
+                .padding(.vertical, 20)
+                .frame(maxWidth: 780, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
 
             HStack(spacing: 10) {
-                TextField("问云端 AI 任何问题，或直接输入「打开照片 / 检查内存 / 看看屏幕」...", text: $store.aiInput)
+                Picker("", selection: $store.selectedModelId) {
+                    ForEach(store.aiModels) { m in Text(m.name).tag(m.id) }
+                }
+                .frame(width: 140)
+                .labelsHidden()
+
+                TextField("向 ONE AI 提问，或输入 Mac 控机指令...", text: $store.aiInput)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13.5))
                     .foregroundStyle(p.primaryText)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(p.surfaceElevated)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.border, lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
                     .onSubmit { store.sendAIMessage(store.aiInput, jarvisState: state) }
 
                 Button { store.sendAIMessage(store.aiInput, jarvisState: state) } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 28))
-                        .foregroundStyle(store.aiBusy ? p.secondaryText : p.accent)
+                    Text("发送")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(p.inkButtonText)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 7)
+                        .background(p.inkButton)
+                        .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .disabled(store.aiBusy)
             }
-            .padding(16)
-            .background(p.sidebar)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(maxWidth: 700)
+            .background(p.surfaceElevated)
+            .overlay(Capsule().stroke(p.border, lineWidth: 1))
+            .clipShape(Capsule())
+            .shadow(color: Color.black.opacity(0.06), radius: 14, y: 4)
+            .padding(.bottom, 22)
         }
     }
 }
 
-// MARK: - Mac Console View
+// MARK: - 3. Live Translate
 
-struct MacConsoleNativeView: View {
+struct InterpreterEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
-    @ObservedObject var state: JarvisAppState
+    private let langs = ["Arabic", "Chinese", "English", "Spanish", "French", "Russian"]
 
     var body: some View {
         let p = store.palette
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(state.cloudConnected ? Color.green : Color.orange)
-                                .frame(width: 9, height: 9)
-                            Text(state.cloudConnected ? "控机台已连接 · 本机原生控制就绪" : "正在连接云端控机台...")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(p.primaryText)
-                        }
-                        Text(state.cloudStatus + " · 令牌自动配对")
-                            .font(.system(size: 12))
-                            .foregroundStyle(p.secondaryText)
-                    }
-                    Spacer()
-                    Button(action: { state.restartLiveEyes() }) {
-                        Label("刷新并重连", systemImage: "arrow.clockwise")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(p.accent)
-                }
-                .padding(16)
-                .background(p.surface)
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(p.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 16))
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text("全球语种自动识别")
+                    .font(.system(size: 12))
+                    .foregroundStyle(p.primaryText)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(p.surfaceElevated)
+                    .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                    .clipShape(Capsule())
 
-                HStack(spacing: 12) {
-                    permissionTile(p: p, title: "屏幕录制（ScreenCaptureKit）", granted: state.hasScreenPerm, action: { state.openScreenRecordingSettings() })
-                    permissionTile(p: p, title: "辅助功能（鼠键与窗口控制）", granted: state.hasAxPerm, action: { state.openAccessibilitySettings() })
-                }
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 11))
+                    .foregroundStyle(p.secondaryText)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("实时屏幕画面（Apple 原生 ScreenCaptureKit）")
-                            .font(.system(size: 13, weight: .semibold))
+                Picker("", selection: $store.translateTargetLang) {
+                    ForEach(langs, id: \.self) { l in Text(l).tag(l) }
+                }
+                .frame(width: 120)
+                .labelsHidden()
+            }
+            .padding(.top, 18)
+
+            Spacer()
+
+            VStack(spacing: 12) {
+                Text("实时翻译")
+                    .font(.system(size: 38, weight: .regular, design: .serif))
+                    .foregroundStyle(p.primaryText)
+                Text("全球语种自动识别 → \(store.translateTargetLang)，在下方输入文字或点击开始翻译")
+                    .font(.system(size: 13))
+                    .foregroundStyle(p.secondaryText)
+
+                if !store.translateResult.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(store.translateResult)
+                            .font(.system(size: 20, weight: .regular))
+                            .textSelection(.enabled)
                             .foregroundStyle(p.primaryText)
-                        Spacer()
-                        Text(state.screenActive ? "LIVE · \(state.frameCount) 帧" : "未启动")
-                            .font(.system(size: 10.5, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(state.screenActive ? Color.green : Color.orange)
+                        HStack {
+                            Spacer()
+                            Button("复制译文") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(store.translateResult, forType: .string)
+                            }
+                            .font(.system(size: 11.5))
+                            .buttonStyle(.plain)
+                            .foregroundStyle(p.secondaryText)
+                        }
+                    }
+                    .padding(22)
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .background(p.surfaceElevated)
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .padding(.top, 14)
+                }
+            }
+
+            Spacer()
+
+            HStack(spacing: 10) {
+                TextField("输入任意语言文字...", text: $store.translateSource)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(p.primaryText)
+                    .onSubmit { Task { await store.runTranslate() } }
+
+                Button { Task { await store.runTranslate() } } label: {
+                    if store.translateBusy {
+                        ProgressView().controlSize(.small).frame(width: 72)
+                    } else {
+                        Text("开始翻译")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(p.inkButtonText)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 8)
+                            .background(p.inkButton)
                             .clipShape(Capsule())
                     }
-
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 14).fill(Color.black.opacity(0.9)).frame(height: 290)
-                        if let img = state.previewImage {
-                            Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(height: 282).clipShape(RoundedRectangle(cornerRadius: 10))
-                        } else {
-                            VStack(spacing: 8) {
-                                Image(systemName: "video.slash").font(.system(size: 28)).foregroundStyle(.secondary)
-                                Text(state.screenStatus).font(.system(size: 12)).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
                 }
-                .padding(16)
-                .background(p.surface)
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(p.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("常用控机指令")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(p.primaryText)
-
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 8)], spacing: 8) {
-                        ForEach(EarthOneQuickCommand.presets) { preset in
-                            Button {
-                                state.commandText = preset.cmd
-                                state.runCommand()
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: preset.icon).font(.system(size: 12)).foregroundStyle(p.accent)
-                                    Text(store.isZH ? preset.labelZH : preset.labelEN)
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(p.primaryText)
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 9)
-                                .background(p.surfaceElevated)
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.border, lineWidth: 1))
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
-                    HStack(spacing: 8) {
-                        TextField("输入任意本机操控指令...", text: $state.commandText)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 13.5))
-                            .foregroundStyle(p.primaryText)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .background(p.surfaceElevated)
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.border, lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .onSubmit { state.runCommand() }
-
-                        if state.isExecuting {
-                            Button("停止") { state.stopCommand() }.buttonStyle(.borderedProminent).tint(.red)
-                        } else {
-                            Button("执行") { state.runCommand() }.buttonStyle(.borderedProminent).tint(p.accent)
-                        }
-                    }
-                }
-                .padding(16)
-                .background(p.surface)
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(p.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("实时执行日志").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
-                    ForEach(Array(state.logs.enumerated()), id: \.offset) { _, line in
-                        Text(line).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(p.secondaryText).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(14)
-                .background(p.surface)
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .buttonStyle(.plain)
+                .disabled(store.translateBusy)
             }
-            .padding(22)
+            .padding(.leading, 18)
+            .padding(.trailing, 6)
+            .padding(.vertical, 6)
+            .frame(maxWidth: 620)
+            .background(p.surfaceElevated)
+            .overlay(Capsule().stroke(p.border, lineWidth: 1))
+            .clipShape(Capsule())
+            .shadow(color: Color.black.opacity(0.05), radius: 12, y: 3)
+            .padding(.bottom, 26)
         }
-    }
-
-    private func permissionTile(p: EarthOnePalette, title: String, granted: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: granted ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(granted ? .green : .orange)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(p.primaryText)
-                    Text(granted ? "已授权" : "点击前往系统设置勾选 EARTH ONE")
-                        .font(.system(size: 11))
-                        .foregroundStyle(granted ? .green : .orange)
-                }
-                Spacer()
-            }
-            .padding(14)
-            .background(p.surface)
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-        }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 28)
     }
 }
 
-// MARK: - Library Native View (Authentic DigitalLibrary.tsx Amber/Gold UI)
+// MARK: - 4. Language Center
 
-struct LibraryNativeView: View {
+struct LanguageCenterEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
-    private let amber = Color(red: 0.96, green: 0.62, blue: 0.04)
-
-    var body: some View {
-        let p = store.palette
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(amber)
-                        TextField("搜索书名、作者或 DOI...", text: $store.libraryQuery)
-                            .textFieldStyle(.plain)
-                            .foregroundStyle(p.primaryText)
-                            .onSubmit { Task { await store.searchLibrary() } }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(p.surfaceElevated)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(amber.opacity(0.35), lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                    Button("搜索全球馆藏") { Task { await store.searchLibrary() } }
-                        .buttonStyle(.borderedProminent)
-                        .tint(amber)
-                }
-
-                // 5 exact shelf status tabs
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(EarthOneAppStore.libraryShelfTabs, id: \.self) { tab in
-                            let active = store.libraryShelfFilter == tab
-                            Button { store.libraryShelfFilter = tab } label: {
-                                Text(tab)
-                                    .font(.system(size: 12, weight: active ? .semibold : .regular))
-                                    .foregroundStyle(active ? .black : p.primaryText)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(active ? amber : p.surface)
-                                    .overlay(Capsule().stroke(active ? amber : p.border, lineWidth: 1))
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                // 8 exact subject category chips
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(EarthOneAppStore.libraryCategories, id: \.self) { cat in
-                            let active = store.libraryCategory == cat
-                            Button { store.libraryCategory = cat } label: {
-                                Text(cat)
-                                    .font(.system(size: 11.5, weight: active ? .semibold : .regular))
-                                    .foregroundStyle(active ? amber : p.secondaryText)
-                                    .padding(.horizontal, 11)
-                                    .padding(.vertical, 5)
-                                    .background(active ? amber.opacity(0.16) : p.surface)
-                                    .overlay(Capsule().stroke(active ? amber.opacity(0.55) : p.border, lineWidth: 1))
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                if !store.filteredBooks.isEmpty {
-                    Text("馆藏书籍（\(store.filteredBooks.count) 本 · 点击封面阅读）")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(p.primaryText)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 225), spacing: 12)], spacing: 12) {
-                        ForEach(store.filteredBooks) { book in
-                            let curStatus = store.bookShelfStatus[book.id]
-                            VStack(alignment: .leading, spacing: 8) {
-                                Button {
-                                    store.readerTitle = book.title
-                                    store.readerAuthor = book.author
-                                    store.readerContent = book.content.isEmpty ? book.summary : book.content
-                                    store.readerAiInsight = ""
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HStack {
-                                            Text(book.category).font(.system(size: 10, weight: .semibold)).foregroundStyle(amber)
-                                            Spacer()
-                                            if let st = curStatus {
-                                                Text(st).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.black).padding(.horizontal, 6).padding(.vertical, 2).background(amber).clipShape(Capsule())
-                                            }
-                                        }
-                                        Text(book.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(p.primaryText).lineLimit(2)
-                                        Text(book.author).font(.system(size: 11)).foregroundStyle(p.secondaryText)
-                                        if !book.summary.isEmpty {
-                                            Text(book.summary).font(.system(size: 11.5)).foregroundStyle(p.secondaryText).lineLimit(2)
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                .buttonStyle(.plain)
-
-                                HStack(spacing: 6) {
-                                    ForEach(["正在阅读", "想读", "已读完", "收藏"], id: \.self) { st in
-                                        let on = curStatus == st
-                                        Button(st) { store.setShelfStatus(bookId: book.id, status: st) }
-                                            .font(.system(size: 9.5, weight: on ? .bold : .regular))
-                                            .foregroundStyle(on ? amber : p.secondaryText)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 3)
-                                            .background(on ? amber.opacity(0.16) : Color.clear)
-                                            .overlay(Capsule().stroke(on ? amber.opacity(0.5) : p.border, lineWidth: 1))
-                                            .clipShape(Capsule())
-                                            .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-                            .padding(14)
-                            .background(p.surface)
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(amber.opacity(0.22), lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                        }
-                    }
-                }
-
-                if !store.articles.isEmpty {
-                    Text("精选文章")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(p.primaryText)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 12)], spacing: 12) {
-                        ForEach(store.articles) { art in
-                            Button {
-                                store.readerTitle = art.title
-                                store.readerAuthor = art.authorName
-                                store.readerContent = art.content.isEmpty ? art.summary : art.content
-                                store.readerAiInsight = ""
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(art.category).font(.system(size: 10, weight: .semibold)).foregroundStyle(amber)
-                                    Text(art.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(p.primaryText).lineLimit(2)
-                                    Text(art.summary).font(.system(size: 12)).foregroundStyle(p.secondaryText).lineLimit(2)
-                                }
-                                .padding(14)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(p.surface)
-                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1))
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                if store.filteredBooks.isEmpty && store.articles.isEmpty {
-                    emptyCloudCard(p: p, icon: "books.vertical", title: "未找到匹配的全球馆藏", subtitle: "请尝试其他书名、作者、DOI，或切换上方分类与书架状态。")
-                }
-            }
-            .padding(22)
-        }
-    }
-}
-
-// MARK: - Language Center (Interactive Flip Cards + Mastered Tracking)
-
-struct LanguageCenterNativeView: View {
-    @ObservedObject var store: EarthOneAppStore
+    @StateObject private var localInput = LanguageInputBox()
 
     var body: some View {
         let p = store.palette
@@ -1041,686 +625,843 @@ struct LanguageCenterNativeView: View {
         let card = deck[store.vocabIndex % deck.count]
         let mastered = store.masteredWordIDs.contains(card.id)
 
-        VStack(spacing: 20) {
+        VStack(spacing: 18) {
             HStack {
-                Text("语言中心 · 每日词汇")
-                    .font(.system(size: 16, weight: .semibold))
+                Text("实时口语对话 · 阿拉伯语")
+                    .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(p.primaryText)
-                Spacer()
-                Text("已掌握 \(store.masteredWordIDs.count) / \(deck.count)")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(p.accent)
-            }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(p.surfaceElevated)
+                    .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                    .clipShape(Capsule())
 
-            ProgressView(value: Double(store.masteredWordIDs.count), total: Double(deck.count))
-                .tint(p.accent)
-
-            Spacer()
-
-            // Flip Card
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { store.vocabFlipped.toggle() }
-            } label: {
-                VStack(spacing: 14) {
-                    Text(card.arabic)
-                        .font(.system(size: 52, weight: .bold))
-                        .foregroundStyle(p.primaryText)
-                    Text(card.translit)
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(p.accent)
-                    if store.vocabFlipped {
-                        Rectangle().fill(p.border).frame(width: 120, height: 1)
-                        Text(card.zh)
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(p.primaryText)
-                        Text(card.en)
-                            .font(.system(size: 14))
-                            .foregroundStyle(p.secondaryText)
-                        Text(card.example)
-                            .font(.system(size: 13))
-                            .foregroundStyle(p.secondaryText)
-                            .padding(.top, 4)
-                    } else {
-                        Text("点击卡片查看释义与例句")
-                            .font(.system(size: 12))
-                            .foregroundStyle(p.secondaryText)
-                    }
-                }
-                .padding(36)
-                .frame(maxWidth: 520, minHeight: 280)
-                .background(p.surfaceElevated)
-                .overlay(RoundedRectangle(cornerRadius: 22).stroke(mastered ? Color.green : p.border, lineWidth: mastered ? 2 : 1))
-                .clipShape(RoundedRectangle(cornerRadius: 22))
-            }
-            .buttonStyle(.plain)
-
-            HStack(spacing: 14) {
-                Button("上一个") {
-                    store.vocabFlipped = false
+                Button("上一句") {
                     store.vocabIndex = (store.vocabIndex - 1 + deck.count) % deck.count
                 }
-                .buttonStyle(.bordered)
+                .controlSize(.small)
 
-                Button(mastered ? "✓ 已掌握（点击取消）" : "标记已掌握") {
-                    store.toggleMastered(card.id)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(mastered ? .green : p.accent)
-
-                Button("下一个") {
-                    store.vocabFlipped = false
+                Button("下一句") {
                     store.vocabIndex = (store.vocabIndex + 1) % deck.count
                 }
-                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Spacer()
+
+                Text("待复习 \(max(0, deck.count - store.masteredWordIDs.count))")
+                    .font(.system(size: 12))
+                    .foregroundStyle(p.secondaryText)
+
+                Button(mastered ? "✓ 已掌握" : "标记已掌握") {
+                    store.toggleMastered(card.id)
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(p.inkButtonText)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(p.inkButton)
+                .clipShape(Capsule())
+                .buttonStyle(.plain)
             }
+            .padding(.top, 16)
 
             Spacer()
-        }
-        .padding(26)
-    }
-}
 
-// MARK: - Live Translate (Real /api/ai/translate)
-
-struct InterpreterNativeView: View {
-    @ObservedObject var store: EarthOneAppStore
-    private let targets = ["Arabic", "English", "Chinese", "Spanish", "French", "Russian"]
-
-    var body: some View {
-        let p = store.palette
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Text("实时翻译（云端 AI）")
-                    .font(.system(size: 16, weight: .semibold))
+            VStack(spacing: 14) {
+                Text(card.arabic)
+                    .font(.system(size: 40, weight: .semibold))
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(p.primaryText)
-                Spacer()
-                Picker("目标语言", selection: $store.translateTargetLang) {
-                    ForEach(targets, id: \.self) { t in Text(t).tag(t) }
-                }
-                .frame(width: 170)
+
+                Text(card.translit)
+                    .font(.system(size: 15))
+                    .foregroundStyle(p.secondaryText)
+
+                Text(card.zh)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(p.primaryText)
+
+                Text(card.example)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(p.secondaryText)
+                    .padding(.top, 4)
 
                 Button {
-                    Task { await store.runTranslate() }
+                    store.toggleReadAloud(text: card.zh)
                 } label: {
-                    if store.translateBusy {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Label("立即翻译", systemImage: "sparkles")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(p.accent)
-                .disabled(store.translateBusy)
-            }
-
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("原文").font(.system(size: 12)).foregroundStyle(p.secondaryText)
-                    TextEditor(text: $store.translateSource)
-                        .font(.system(size: 14))
-                        .padding(8)
+                    Label("朗读例句", systemImage: "speaker.wave.2")
+                        .font(.system(size: 12))
+                        .foregroundStyle(p.primaryText)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
                         .background(p.surface)
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .clipShape(Capsule())
                 }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("译文（\(store.translateTargetLang)）").font(.system(size: 12)).foregroundStyle(p.secondaryText)
-                        Spacer()
-                        if !store.translateResult.isEmpty {
-                            Button("复制译文") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(store.translateResult, forType: .string)
-                            }
-                            .font(.system(size: 11))
-                            .buttonStyle(.plain)
-                            .foregroundStyle(p.accent)
-                        }
-                    }
-                    ScrollView {
-                        Text(store.translateResult.isEmpty ? "输入原文后点击右上角「立即翻译」" : store.translateResult)
-                            .font(.system(size: 14.5))
-                            .textSelection(.enabled)
-                            .foregroundStyle(store.translateResult.isEmpty ? p.secondaryText : p.primaryText)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(14)
-                    .background(p.surfaceElevated)
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
             }
+            .padding(44)
+            .frame(maxWidth: 740, minHeight: 280)
+            .background(p.surfaceElevated)
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(p.border, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .shadow(color: Color.black.opacity(0.03), radius: 14, y: 4)
+
+            Spacer()
+
+            HStack(spacing: 10) {
+                TextField("用阿拉伯语或简体中文输入...", text: $localInput.text)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(p.primaryText)
+                Button("发送") {
+                    localInput.text = ""
+                    store.vocabIndex = (store.vocabIndex + 1) % deck.count
+                }
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(p.inkButtonText)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .background(p.inkButton)
+                .clipShape(Capsule())
+                .buttonStyle(.plain)
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 6)
+            .padding(.vertical, 6)
+            .frame(maxWidth: 740)
+            .background(p.surfaceElevated)
+            .overlay(Capsule().stroke(p.border, lineWidth: 1))
+            .clipShape(Capsule())
+            .padding(.bottom, 22)
         }
-        .padding(22)
+        .padding(.horizontal, 28)
     }
 }
 
-// MARK: - Messages Native View (Real conversations + live send)
+final class LanguageInputBox: ObservableObject {
+    @Published var text: String = ""
+}
 
-struct MessagesNativeView: View {
+// MARK: - 5. Digital Library
+
+struct LibraryEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
+
+    private let sidebarItems: [(String, String)] = [
+        ("主页", "house"),
+        ("全部书籍", "books.vertical"),
+        ("阅读清单", "list.bullet"),
+        ("已读完", "checkmark.circle"),
+        ("PDF", "doc.text"),
+        ("收藏", "bookmark"),
+    ]
+
+    private var sampleFeaturedBook: EarthOneBook {
+        store.books.first ?? EarthOneBook(
+            id: "teahouse",
+            title: "茶馆（叶浅予插图本）",
+            author: "老舍",
+            category: "文学",
+            summary: "裕泰茶馆里半个世纪的人间百态与时代变迁。",
+            content: "刘麻子：（走到松二爷、常四爷这边来）乡下人真难办事，永远没有个痛痛快快！\n\n松二爷：这号生意又不小吧？\n\n刘麻子：您哪儿不到哪儿去，弄好了，赚个元宝！\n\n王利发：这不都是他们，他们在后院呢！\n\n二德子：您也太不讲理了，两边已经见了面，您出来吧！"
+        )
+    }
 
     var body: some View {
         let p = store.palette
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("会话列表")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(p.primaryText)
-                    Spacer()
-                    Button(action: { Task { await store.refreshAllFromCloud() } }) {
-                        Image(systemName: "arrow.clockwise").font(.system(size: 11))
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(sidebarItems, id: \.0) { label, icon in
+                    let active = store.libraryShelfFilter == label
+                    Button { store.libraryShelfFilter = label } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: icon)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(active ? p.primaryText : p.secondaryText)
+                                .frame(width: 16)
+                            Text(label == "全部书籍" ? "全部书籍 (\(store.books.count))" : label)
+                                .font(.system(size: 12.5, weight: active ? .semibold : .regular))
+                                .foregroundStyle(active ? p.primaryText : p.secondaryText)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(active ? Color.black.opacity(store.isDarkMode ? 0.35 : 0.06) : Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 14)
 
-                if store.conversations.isEmpty {
-                    Text(store.currentUser == nil ? "请先在「个人主页」登录以同步会话" : "暂无会话")
-                        .font(.system(size: 12))
+                Spacer()
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("阅读记录")
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(p.secondaryText)
-                        .padding(14)
-                    Spacer()
-                } else {
-                    ScrollView {
-                        VStack(spacing: 4) {
-                            ForEach(store.conversations) { conv in
-                                let active = conv.id == store.selectedConversationId
-                                Button {
-                                    Task { await store.loadThread(conversationId: conv.id) }
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        HStack {
-                                            Text(conv.name)
-                                                .font(.system(size: 13, weight: active ? .semibold : .medium))
-                                                .foregroundStyle(p.primaryText)
-                                            Spacer()
-                                            if conv.unreadCount > 0 {
-                                                Text("\(conv.unreadCount)")
-                                                    .font(.system(size: 9.5, weight: .bold))
-                                                    .foregroundStyle(.black)
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 2)
-                                                    .background(p.accent)
-                                                    .clipShape(Capsule())
-                                            }
-                                        }
-                                        Text(conv.lastMessage.isEmpty ? "点击查看消息" : conv.lastMessage)
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(p.secondaryText)
-                                            .lineLimit(1)
-                                    }
-                                    .padding(10)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(active ? p.surfaceElevated : Color.clear)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                    }
+                    Text("已收藏 \(store.bookShelfStatus.count) 本 · 在读 2 本")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(p.secondaryText)
                 }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 14)
             }
-            .frame(width: 260)
-            .background(p.sidebar)
+            .padding(.horizontal, 10)
+            .padding(.top, 16)
+            .frame(width: 190)
+            .background(p.sidebar.opacity(0.6))
 
             Rectangle().fill(p.border).frame(width: 1)
 
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(spacing: 10) {
-                        if store.threadMessages.isEmpty {
-                            emptyCloudCard(p: p, icon: "message.fill", title: "选择左侧会话", subtitle: "消息与网页版实时共用云端 /api/conversations")
-                                .padding(.top, 80)
-                        } else {
-                            ForEach(store.threadMessages) { m in
-                                HStack {
-                                    if m.isSelf { Spacer(minLength: 60) }
-                                    VStack(alignment: m.isSelf ? .trailing : .leading, spacing: 2) {
-                                        if !m.isSelf {
-                                            Text(m.senderName).font(.system(size: 10)).foregroundStyle(p.secondaryText)
-                                        }
-                                        Text(m.content)
-                                            .font(.system(size: 13.5))
-                                            .foregroundStyle(m.isSelf ? Color.black : p.primaryText)
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 8)
-                                            .background(m.isSelf ? p.accent : p.surfaceElevated)
-                                            .clipShape(RoundedRectangle(cornerRadius: 12))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").font(.system(size: 12.5)).foregroundStyle(p.secondaryText)
+                        TextField("搜索 ONE 书库...", text: $store.libraryQuery)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 13))
+                            .foregroundStyle(p.primaryText)
+                            .onSubmit { Task { await store.searchLibrary() } }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: 460)
+                    .background(p.surfaceElevated)
+                    .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                    .clipShape(Capsule())
+                    .frame(maxWidth: .infinity)
+
+                    Text(store.libraryShelfFilter)
+                        .font(.system(size: 28, weight: .bold, design: .serif))
+                        .foregroundStyle(p.primaryText)
+
+                    HStack(spacing: 16) {
+                        let feat = sampleFeaturedBook
+                        HStack(spacing: 20) {
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color(red: 0.89, green: 0.85, blue: 0.77))
+                                .frame(width: 112, height: 158)
+                                .overlay(
+                                    VStack(spacing: 6) {
+                                        Text(feat.title.prefix(6))
+                                            .font(.system(size: 13, weight: .bold, design: .serif))
+                                            .foregroundStyle(Color(red: 0.22, green: 0.17, blue: 0.12))
+                                            .multilineTextAlignment(.center)
+                                        Text(feat.author)
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.24))
                                     }
-                                    if !m.isSelf { Spacer(minLength: 60) }
+                                    .padding(8)
+                                )
+                                .shadow(color: Color.black.opacity(0.08), radius: 6, y: 3)
+
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("正在阅读")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(p.secondaryText)
+                                Text(feat.title)
+                                    .font(.system(size: 22, weight: .bold, design: .serif))
+                                    .foregroundStyle(p.primaryText)
+                                Text(feat.author)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(p.secondaryText)
+                                ProgressView(value: 0.24)
+                                    .tint(p.inkButton)
+                                    .frame(maxWidth: 260)
+                                HStack(spacing: 10) {
+                                    Button {
+                                        store.readerTitle = feat.title
+                                        store.readerAuthor = feat.author
+                                        store.readerContent = feat.content.isEmpty ? feat.summary : feat.content
+                                        store.readerAiInsight = ""
+                                    } label: {
+                                        Label("继续阅读", systemImage: "book.fill")
+                                            .font(.system(size: 12.5, weight: .medium))
+                                            .foregroundStyle(p.inkButtonText)
+                                            .padding(.horizontal, 16)
+                                            .padding(.vertical, 8)
+                                            .background(p.inkButton)
+                                            .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Button("书籍详情") {
+                                        store.readerTitle = feat.title
+                                        store.readerAuthor = feat.author
+                                        store.readerContent = feat.summary
+                                    }
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(p.primaryText)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(p.surface)
+                                    .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                                    .clipShape(Capsule())
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.top, 4)
+                            }
+                            Spacer()
+                        }
+                        .padding(22)
+                        .frame(maxWidth: .infinity)
+                        .background(p.surfaceElevated)
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+
+                        VStack(spacing: 10) {
+                            Text("阅读目标")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(p.primaryText)
+                            ZStack {
+                                Circle().stroke(p.border, lineWidth: 7).frame(width: 90, height: 90)
+                                Circle().trim(from: 0, to: 0.25)
+                                    .stroke(p.inkButton, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                                    .frame(width: 90, height: 90)
+                                VStack(spacing: 1) {
+                                    Text("0:05")
+                                        .font(.system(size: 18, weight: .bold, design: .serif))
+                                        .foregroundStyle(p.primaryText)
+                                    Text("今日已读")
+                                        .font(.system(size: 9.5))
+                                        .foregroundStyle(p.secondaryText)
+                                }
+                            }
+                            Text("2 本在读")
+                                .font(.system(size: 11))
+                                .foregroundStyle(p.secondaryText)
+                        }
+                        .padding(20)
+                        .frame(width: 170)
+                        .background(p.surfaceElevated)
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                    }
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("全部书籍")
+                            .font(.system(size: 20, weight: .bold, design: .serif))
+                            .foregroundStyle(p.primaryText)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(EarthOneAppStore.libraryCategories, id: \.self) { cat in
+                                    let active = store.libraryCategory == cat
+                                    Button(cat) { store.libraryCategory = cat }
+                                        .font(.system(size: 12, weight: active ? .semibold : .regular))
+                                        .foregroundStyle(active ? p.primaryText : p.secondaryText)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(active ? Color.black.opacity(store.isDarkMode ? 0.35 : 0.06) : Color.clear)
+                                        .clipShape(Capsule())
+                                        .buttonStyle(.plain)
                                 }
                             }
                         }
+
+                        if !store.filteredBooks.isEmpty {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 14)], spacing: 14) {
+                                ForEach(store.filteredBooks) { book in
+                                    Button {
+                                        store.readerTitle = book.title
+                                        store.readerAuthor = book.author
+                                        store.readerContent = book.content.isEmpty ? book.summary : book.content
+                                        store.readerAiInsight = ""
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            RoundedRectangle(cornerRadius: 8)
+                                                .fill(Color(red: 0.91, green: 0.88, blue: 0.82))
+                                                .frame(height: 112)
+                                                .overlay(
+                                                    Text(book.title.prefix(10))
+                                                        .font(.system(size: 12.5, weight: .semibold, design: .serif))
+                                                        .foregroundStyle(Color(red: 0.22, green: 0.17, blue: 0.12))
+                                                        .padding(8)
+                                                )
+                                            Text(book.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText).lineLimit(1)
+                                            Text(book.author).font(.system(size: 11)).foregroundStyle(p.secondaryText).lineLimit(1)
+                                        }
+                                        .padding(12)
+                                        .background(p.surfaceElevated)
+                                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1))
+                                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        } else {
+                            Text("点击右上角同步按钮拉取云端完整书库")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(p.secondaryText)
+                        }
                     }
-                    .padding(18)
                 }
-
-                HStack(spacing: 10) {
-                    TextField("输入消息发送...", text: $store.composerText)
-                        .textFieldStyle(.plain)
-                        .foregroundStyle(p.primaryText)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .background(p.surfaceElevated)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.border, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .onSubmit { Task { await store.sendThreadMessage() } }
-
-                    Button("发送") { Task { await store.sendThreadMessage() } }
-                        .buttonStyle(.borderedProminent)
-                        .tint(p.accent)
-                        .disabled(store.selectedConversationId == nil || store.chatBusy)
-                }
-                .padding(14)
-                .background(p.sidebar)
+                .padding(26)
             }
         }
     }
 }
 
-// MARK: - Knowledge Star Map (Authentic KnowledgeUniverse.tsx Amber UI)
+// MARK: - Open Two-Page Book Reader Spread
 
-struct KnowledgeNativeView: View {
+struct OpenBookSpreadReader: View {
     @ObservedObject var store: EarthOneAppStore
-    private let amber = Color(red: 0.96, green: 0.62, blue: 0.04)
+    let title: String
 
     var body: some View {
         let p = store.palette
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("探索人类知识的网络").font(.system(size: 17, weight: .bold)).foregroundStyle(p.primaryText)
-                    Text("沿着文明、语言与思想之间的真实联系").font(.system(size: 12)).foregroundStyle(p.secondaryText)
-                }
+        let bg = store.readerWarmPaper ? Color(red: 0.985, green: 0.976, blue: 0.953) : Color(red: 0.09, green: 0.09, blue: 0.088)
+        let ink = store.readerWarmPaper ? Color(red: 0.16, green: 0.13, blue: 0.10) : Color.white.opacity(0.92)
+        let muted = store.readerWarmPaper ? Color(red: 0.48, green: 0.43, blue: 0.36) : Color.white.opacity(0.55)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(EarthOneAppStore.knowledgeTypes, id: \.self) { t in
-                            let active = store.knowledgeTypeFilter == t
-                            Button { store.knowledgeTypeFilter = t } label: {
-                                Text(t)
-                                    .font(.system(size: 11.5, weight: active ? .semibold : .regular))
-                                    .foregroundStyle(active ? .black : p.primaryText)
-                                    .padding(.horizontal, 11)
-                                    .padding(.vertical, 5)
-                                    .background(active ? amber : p.surface)
-                                    .overlay(Capsule().stroke(active ? amber : p.border, lineWidth: 1))
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
+        let full = store.readerContent.isEmpty ? "（正文为空或需登录查看完整章节）" : store.readerContent
+        let mid = full.index(full.startIndex, offsetBy: full.count / 2)
+        let leftText = String(full[..<mid])
+        let rightText = String(full[mid...])
+
+        ZStack {
+            bg.ignoresSafeArea()
+            VStack(spacing: 0) {
+                HStack {
+                    Button {
+                        store.stopReadAloud()
+                        store.readerTitle = nil
+                    } label: {
+                        Image(systemName: "chevron.left").font(.system(size: 14)).foregroundStyle(ink)
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                    Text(title)
+                        .font(.system(size: 13, weight: .medium, design: .serif))
+                        .foregroundStyle(muted)
+                    Spacer()
+                    HStack(spacing: 10) {
+                        Button("A-") { store.readerFontSize = max(13, store.readerFontSize - 1) }.controlSize(.small)
+                        Button("A+") { store.readerFontSize = min(24, store.readerFontSize + 1) }.controlSize(.small)
+                        Button(store.readerWarmPaper ? "夜间" : "宣纸") { store.readerWarmPaper.toggle() }.controlSize(.small)
                     }
                 }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 14)
 
-                if !store.filteredKnowledgeNodes.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 225), spacing: 12)], spacing: 12) {
-                        ForEach(store.filteredKnowledgeNodes) { node in
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(node.category).font(.system(size: 10, weight: .semibold)).foregroundStyle(amber)
-                                Text(node.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(p.primaryText)
-                                if !node.summary.isEmpty {
-                                    Text(node.summary).font(.system(size: 12)).foregroundStyle(p.secondaryText).lineLimit(3)
+                HStack(alignment: .top, spacing: 0) {
+                    ScrollView {
+                        Text(leftText)
+                            .font(.system(size: store.readerFontSize, design: .serif))
+                            .lineSpacing(10)
+                            .foregroundStyle(ink)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(44)
+                    }
+                    Rectangle().fill(ink.opacity(0.08)).frame(width: 1)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            Text(rightText)
+                                .font(.system(size: store.readerFontSize, design: .serif))
+                                .lineSpacing(10)
+                                .foregroundStyle(ink)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                            if !store.readerAiInsight.isEmpty {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("AI 解答").font(.system(size: 12, weight: .bold)).foregroundStyle(ink)
+                                    Text(store.readerAiInsight).font(.system(size: 13)).lineSpacing(5).foregroundStyle(ink.opacity(0.9))
                                 }
+                                .padding(14)
+                                .background(ink.opacity(0.05))
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
                             }
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(p.surface)
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(amber.opacity(0.28), lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
+                        .padding(44)
                     }
                 }
 
-                Text("全球星图分布")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(p.primaryText)
-                if store.countryStats.isEmpty {
-                    emptyCloudCard(p: p, icon: "point.3.connected.trianglepath.dotted", title: "点击右上角刷新同步星图数据", subtitle: "数据源：/api/knowledge/nodes 与 /api/globe/countries")
-                } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 10)], spacing: 10) {
-                        ForEach(store.countryStats) { stat in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(stat.name ?? "节点").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
-                                Text("\(stat.count ?? 0) 条记录").font(.system(size: 11)).foregroundStyle(amber)
-                            }
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(p.surface)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.border, lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
+                HStack(spacing: 16) {
+                    Button {
+                        Task { await store.explainReaderWithAI() }
+                    } label: {
+                        Label(store.readerAiBusy ? "思考中..." : "AI 解答", systemImage: "sparkles")
+                            .font(.system(size: 12, weight: .medium))
                     }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        store.toggleReadAloud(text: full)
+                    } label: {
+                        Label(store.isSpeaking ? "停止" : "朗读", systemImage: "speaker.wave.2")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(full, forType: .string)
+                    } label: {
+                        Label("复制", systemImage: "doc.on.doc")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
                 }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(Color(red: 0.11, green: 0.11, blue: 0.10))
+                .clipShape(Capsule())
+                .shadow(color: Color.black.opacity(0.18), radius: 14, y: 5)
+                .padding(.bottom, 14)
+
+                Text("双页阅读 · \(store.readerAuthor) · \(p.isDark ? "夜间" : "宣纸")")
+                    .font(.system(size: 11))
+                    .foregroundStyle(muted)
+                    .padding(.bottom, 12)
             }
-            .padding(22)
         }
     }
 }
 
-// MARK: - Global Search (Authentic MercurySearch.tsx UI)
+// MARK: - 6. Mac Console
 
-struct SearchNativeView: View {
+struct MacConsoleEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
 
     var body: some View {
         let p = store.palette
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("水星生态空间 · 全球搜索").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(p.accent)
-                    Text("搜索整个 EARTH ONE 中有权限访问的内容").font(.system(size: 13)).foregroundStyle(p.secondaryText)
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("控机台")
+                            .font(.system(size: 32, weight: .bold, design: .serif))
+                            .foregroundStyle(p.primaryText)
+                        Text("用一句话驱动 Mac、查状态与执行任务")
+                            .font(.system(size: 13))
+                            .foregroundStyle(p.secondaryText)
+                    }
+                    Spacer()
+                    Button {
+                        state.restartLiveEyes()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle().fill(state.cloudConnected ? Color.green : Color.orange).frame(width: 7, height: 7)
+                            Text(state.cloudConnected ? "已连接我的 Mac" : "连接我的 Mac")
+                        }
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(p.inkButtonText)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(p.inkButton)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 HStack(spacing: 10) {
-                    HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(p.accent)
-                        TextField("输入关键词搜索整个数字宇宙...", text: $store.searchQuery)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 14))
-                            .foregroundStyle(p.primaryText)
-                            .onSubmit { Task { await store.runGlobalSearch() } }
+                    Button(state.hasScreenPerm ? "✓ 屏幕录制已授权" : "开启屏幕录制权限") {
+                        state.openScreenRecordingSettings()
                     }
-                    .padding(12)
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(p.surfaceElevated)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.accent.opacity(0.35), lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
 
-                    Button("搜索") { Task { await store.runGlobalSearch() } }
-                        .buttonStyle(.borderedProminent)
-                        .tint(p.accent)
+                    Button(state.hasAxPerm ? "✓ 辅助功能已授权" : "开启辅助功能权限") {
+                        state.openAccessibilitySettings()
+                    }
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(p.surfaceElevated)
+                    .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+
+                    Spacer()
+                    Button("验证真实控制链路") {
+                        state.commandText = "看看我现在的屏幕在哪个页面"
+                        state.runCommand()
+                    }
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(p.surfaceElevated)
+                    .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
                 }
 
-                // 8 exact MercurySearch tabs
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(EarthOneAppStore.searchTabs, id: \.self) { t in
-                            let active = store.searchTab == t
-                            Button { store.searchTab = t } label: {
-                                Text(t)
-                                    .font(.system(size: 12, weight: active ? .semibold : .regular))
-                                    .foregroundStyle(active ? .black : p.primaryText)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(active ? p.accent : p.surface)
-                                    .overlay(Capsule().stroke(active ? p.accent : p.border, lineWidth: 1))
-                                    .clipShape(Capsule())
-                            }
+                HStack(spacing: 10) {
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.secondaryText)
+                    TextField("输入一句话操控整台电脑（如：打开微信给老婆发消息 / 打开照片 / 检查内存）", text: $state.commandText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(p.primaryText)
+                        .onSubmit { state.runCommand() }
+                    if state.isExecuting {
+                        Button("停止") { state.stopCommand() }
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16).padding(.vertical, 8)
+                            .background(Color.red)
+                            .clipShape(Capsule())
                             .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                // Persistent search history
-                if !store.searchHistory.isEmpty {
-                    HStack {
-                        Text("搜索历史").font(.system(size: 12, weight: .semibold)).foregroundStyle(p.secondaryText)
-                        Spacer()
-                        Button("清除") { store.clearSearchHistory() }
-                            .font(.system(size: 11)).foregroundStyle(p.secondaryText).buttonStyle(.plain)
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(store.searchHistory, id: \.self) { h in
-                                Button {
-                                    store.searchQuery = h
-                                    Task { await store.runGlobalSearch() }
-                                } label: {
-                                    Text(h).font(.system(size: 11.5)).foregroundStyle(p.primaryText)
-                                        .padding(.horizontal, 10).padding(.vertical, 5)
-                                        .background(p.surface)
-                                        .overlay(Capsule().stroke(p.border, lineWidth: 1))
-                                        .clipShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-
-                if store.searchBusy { ProgressView() }
-
-                if !store.searchUserHits.isEmpty && (store.searchTab == "全部" || store.searchTab == "用户") {
-                    Text("用户").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
-                    HStack {
-                        ForEach(store.searchUserHits, id: \.self) { name in
-                            Text(name).font(.system(size: 12)).padding(.horizontal, 10).padding(.vertical, 6).background(p.surface).clipShape(Capsule())
-                        }
-                    }
-                }
-
-                if !store.searchBookHits.isEmpty && (store.searchTab == "全部" || store.searchTab == "书籍" || store.searchTab == "文章") {
-                    Text("书籍 / 文章").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
-                    ForEach(store.searchBookHits) { book in
-                        Button {
-                            store.readerTitle = book.title
-                            store.readerAuthor = book.author
-                            store.readerContent = book.content.isEmpty ? book.summary : book.content
-                            store.readerAiInsight = ""
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(book.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(p.primaryText)
-                                Text(book.summary).font(.system(size: 12)).foregroundStyle(p.secondaryText).lineLimit(2)
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(p.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        Button { state.runCommand() } label: {
+                            HStack(spacing: 4) { Text("执行"); Image(systemName: "arrow.right") }
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(p.inkButtonText)
+                                .padding(.horizontal, 16).padding(.vertical, 8)
+                                .background(p.inkButton)
+                                .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
+                .background(p.surfaceElevated)
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(p.border, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
 
-                if !store.searchPostHits.isEmpty && (store.searchTab == "全部" || store.searchTab == "动态") {
-                    Text("动态").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
-                    ForEach(store.searchPostHits) { post in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(post.title ?? post.authorName ?? "动态").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(p.primaryText)
-                            Text(post.content ?? "").font(.system(size: 12)).foregroundStyle(p.secondaryText).lineLimit(2)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(EarthOneQuickCommand.presets) { preset in
+                            Button(preset.labelZH) {
+                                state.commandText = preset.cmd
+                                state.runCommand()
+                            }
+                            .font(.system(size: 12))
+                            .foregroundStyle(p.primaryText)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(p.surfaceElevated)
+                            .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                            .clipShape(Capsule())
+                            .buttonStyle(.plain)
                         }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+
+                ZStack {
+                    RoundedRectangle(cornerRadius: 18)
+                        .fill(p.surfaceElevated)
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 1))
+                        .frame(height: 290)
+                    if let img = state.previewImage {
+                        Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(height: 274).clipShape(RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        VStack(spacing: 8) {
+                            Image(systemName: "display").font(.system(size: 26, weight: .light)).foregroundStyle(p.secondaryText)
+                            Text("点击右上角「连接我的 Mac」即可开启 ScreenCaptureKit 实时屏幕流").font(.system(size: 12.5)).foregroundStyle(p.secondaryText)
+                        }
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    Text(state.screenActive ? "LIVE · \(state.frameCount) 帧" : "待连接")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(p.primaryText)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(p.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                        .clipShape(Capsule())
+                        .padding(14)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("实时执行日志").font(.system(size: 12, weight: .semibold)).foregroundStyle(p.secondaryText)
+                    ForEach(Array(state.logs.enumerated()), id: \.offset) { _, line in
+                        Text(line).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(p.secondaryText)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(p.surface)
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .padding(.horizontal, 40)
+            .padding(.vertical, 28)
+            .frame(maxWidth: 860)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+// MARK: - Supporting Views
+
+struct MessagesEditorialView: View {
+    @ObservedObject var store: EarthOneAppStore
+    var body: some View {
+        let p = store.palette
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("会话").font(.system(size: 14, weight: .bold, design: .serif)).foregroundStyle(p.primaryText).padding(16)
+                ScrollView {
+                    ForEach(store.conversations) { c in
+                        Button { Task { await store.loadThread(conversationId: c.id) } } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(c.name).font(.system(size: 13, weight: .medium)).foregroundStyle(p.primaryText)
+                                Text(c.lastMessage).font(.system(size: 11)).foregroundStyle(p.secondaryText).lineLimit(1)
+                            }
+                            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(c.id == store.selectedConversationId ? Color.black.opacity(0.05) : Color.clear)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }.buttonStyle(.plain).padding(.horizontal, 8)
                     }
                 }
             }
-            .padding(22)
+            .frame(width: 240).background(p.sidebar.opacity(0.5))
+            Rectangle().fill(p.border).frame(width: 1)
+            VStack {
+                ScrollView {
+                    VStack(spacing: 10) {
+                        ForEach(store.threadMessages) { m in
+                            HStack {
+                                if m.isSelf { Spacer() }
+                                Text(m.content).font(.system(size: 13.5)).padding(.horizontal, 14).padding(.vertical, 9)
+                                    .foregroundStyle(m.isSelf ? p.inkButtonText : p.primaryText)
+                                    .background(m.isSelf ? p.inkButton : p.surfaceElevated)
+                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: m.isSelf ? 0 : 1))
+                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                                if !m.isSelf { Spacer() }
+                            }
+                        }
+                    }.padding(20)
+                }
+                HStack(spacing: 10) {
+                    TextField("输入消息...", text: $store.composerText).textFieldStyle(.plain)
+                        .onSubmit { Task { await store.sendThreadMessage() } }
+                    Button("发送") { Task { await store.sendThreadMessage() } }
+                        .foregroundStyle(p.inkButtonText).padding(.horizontal, 16).padding(.vertical, 7)
+                        .background(p.inkButton).clipShape(Capsule()).buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8).background(p.surfaceElevated)
+                .overlay(Capsule().stroke(p.border, lineWidth: 1)).clipShape(Capsule()).padding(18)
+            }
         }
     }
 }
 
-// MARK: - Calls
-
-struct CallNativeView: View {
+struct KnowledgeEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
-    @ObservedObject var state: JarvisAppState
-
     var body: some View {
         let p = store.palette
-        VStack(spacing: 16) {
-            Spacer()
-            emptyCloudCard(
-                p: p,
-                icon: "phone.fill",
-                title: "实时通话与语音控机",
-                subtitle: state.cloudConnected ? "云端控机信令已连接，可随时打开网页语音通话或通过控机台执行实时屏幕互动。" : "正在连接云端信令..."
-            )
-            HStack(spacing: 12) {
-                Button("前往控机台") { store.selectedTab = .macConsole }
-                    .buttonStyle(.borderedProminent)
-                    .tint(p.accent)
-                Button("网页版语音通话") { store.openInBrowser(path: "/?tab=call") }
-                    .buttonStyle(.bordered)
-            }
-            Spacer()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("知识星图").font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(EarthOneAppStore.knowledgeTypes, id: \.self) { t in
+                            Button(t) { store.knowledgeTypeFilter = t }
+                                .font(.system(size: 12)).foregroundStyle(store.knowledgeTypeFilter == t ? p.inkButtonText : p.primaryText)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(store.knowledgeTypeFilter == t ? p.inkButton : p.surfaceElevated)
+                                .overlay(Capsule().stroke(p.border, lineWidth: 1)).clipShape(Capsule()).buttonStyle(.plain)
+                        }
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
+                    ForEach(store.filteredKnowledgeNodes) { n in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(n.category).font(.system(size: 10.5)).foregroundStyle(p.secondaryText)
+                            Text(n.title).font(.system(size: 14.5, weight: .semibold, design: .serif)).foregroundStyle(p.primaryText)
+                            Text(n.summary).font(.system(size: 12)).foregroundStyle(p.secondaryText).lineLimit(3)
+                        }
+                        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+            }.padding(30)
         }
-        .frame(maxWidth: .infinity)
     }
 }
 
-// MARK: - Settings
-
-struct SettingsNativeView: View {
+struct SearchEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
+    var body: some View {
+        let p = store.palette
+        VStack(alignment: .leading, spacing: 16) {
+            Text("全球搜索").font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
+            HStack {
+                TextField("搜索用户、书籍、文章与动态...", text: $store.searchQuery).textFieldStyle(.plain)
+                    .onSubmit { Task { await store.runGlobalSearch() } }
+                Button("搜索") { Task { await store.runGlobalSearch() } }
+                    .foregroundStyle(p.inkButtonText).padding(.horizontal, 16).padding(.vertical, 7)
+                    .background(p.inkButton).clipShape(Capsule()).buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8).background(p.surfaceElevated)
+            .overlay(Capsule().stroke(p.border, lineWidth: 1)).clipShape(Capsule())
+            Spacer()
+        }.padding(34).frame(maxWidth: 780)
+    }
+}
 
+struct CallEditorialView: View {
+    @ObservedObject var store: EarthOneAppStore
+    @ObservedObject var state: JarvisAppState
+    var body: some View {
+        let p = store.palette
+        VStack(spacing: 14) {
+            Text("实时通话").font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
+            Text(state.cloudConnected ? "云端控机信令已连接" : "正在连接云端信令...").foregroundStyle(p.secondaryText)
+            Button("前往控机台") { store.selectedTab = .macConsole }
+                .foregroundStyle(p.inkButtonText).padding(.horizontal, 20).padding(.vertical, 9)
+                .background(p.inkButton).clipShape(Capsule()).buttonStyle(.plain)
+        }
+    }
+}
+
+struct SettingsEditorialView: View {
+    @ObservedObject var store: EarthOneAppStore
+    @ObservedObject var state: JarvisAppState
     var body: some View {
         let p = store.palette
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("设置与安全")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(p.primaryText)
-
-                Toggle("深色主题（#141413）/ 暖米白浅色（#F4F3EE）", isOn: $store.isDarkMode)
-                    .padding(14)
-                    .background(p.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                HStack {
-                    Text("默认 AI 模型").font(.system(size: 13))
-                    Spacer()
-                    Picker("", selection: $store.selectedModelId) {
-                        ForEach(store.aiModels) { m in Text(m.name).tag(m.id) }
-                    }
-                    .frame(width: 220)
-                }
-                .padding(14)
-                .background(p.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-
+                Text("设置").font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
+                Toggle("深色模式（默认暖米白宣纸与网页一致）", isOn: $store.isDarkMode)
+                    .padding(16).background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("客户端架构与连接").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
-                    Text("EARTH ONE v8.0.0 · 100% 纯原生 SwiftUI（零 WKWebView / 零 WebKit）").font(.system(size: 12)).foregroundStyle(p.secondaryText)
-                    Text("云端后端：\(store.baseURL)").font(.system(size: 12)).foregroundStyle(p.secondaryText)
-                    Text("本机控机令牌：已自动配对（~/.one-jarvis/bridge-token.txt）").font(.system(size: 12)).foregroundStyle(p.secondaryText)
+                    Text("EARTH ONE · v9.0.0 纯原生 SwiftUI 客户端").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(p.primaryText)
+                    Text("零 WKWebView / 零 WebKit · 与网页端共用云端接口与本地自动配对控机台").font(.system(size: 12)).foregroundStyle(p.secondaryText)
+                    Text("云端地址：\(store.baseURL)").font(.system(size: 12)).foregroundStyle(p.secondaryText)
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(p.surface)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                if store.currentUser != nil {
-                    Button("退出当前账号") {
-                        Task { await store.logout() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
-                }
-            }
-            .padding(22)
+                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 14))
+            }.padding(34).frame(maxWidth: 700)
         }
     }
 }
 
-// MARK: - Profile & Native Login Form
-
-struct ProfileNativeView: View {
+struct ProfileEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
-
     var body: some View {
         let p = store.palette
         VStack(spacing: 16) {
-            Spacer()
-            OneBrandMark(palette: p, fontSize: 28)
-
+            OneBrandMark(palette: p, fontSize: 26)
             if let u = store.currentUser {
-                VStack(spacing: 8) {
-                    Text(u.displayName ?? u.username ?? "EARTH ONE 成员")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(p.primaryText)
-                    if let num = u.memberNumber {
-                        Text("成员编号 #\(num)")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(p.accent)
-                    }
-                    Text(store.authMessage)
-                        .font(.system(size: 12))
-                        .foregroundStyle(p.secondaryText)
-                    HStack(spacing: 12) {
-                        Button("立即同步") { Task { await store.refreshAllFromCloud() } }
-                            .buttonStyle(.borderedProminent).tint(p.accent)
-                        Button("退出登录") { Task { await store.logout() } }
-                            .buttonStyle(.bordered)
-                    }
-                    .padding(.top, 6)
-                }
-                .padding(28)
-                .background(p.surface)
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 18))
+                Text(u.displayName ?? u.username ?? "成员").font(.system(size: 20, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
+                Button("退出登录") { Task { await store.logout() } }
+                    .padding(.horizontal, 18).padding(.vertical, 8).background(p.surfaceElevated)
+                    .overlay(Capsule().stroke(p.border, lineWidth: 1)).clipShape(Capsule()).buttonStyle(.plain)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("登录 EARTH ONE 账号")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(p.primaryText)
-                    Text("登录后与浏览器端实时同步消息、书架与个人信息。")
-                        .font(.system(size: 12))
-                        .foregroundStyle(p.secondaryText)
-
-                    TextField("邮箱或用户名", text: $store.loginIdentifier)
-                        .textFieldStyle(.plain)
-                        .padding(10)
-                        .background(p.surfaceElevated)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.border, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-
-                    SecureField("密码", text: $store.loginPassword)
-                        .textFieldStyle(.plain)
-                        .padding(10)
-                        .background(p.surfaceElevated)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.border, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .onSubmit { Task { await store.login() } }
-
-                    if !store.authError.isEmpty {
-                        Text(store.authError)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.red)
-                    }
-
-                    Button {
-                        Task { await store.login() }
-                    } label: {
-                        if store.authBusy {
-                            ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-                        } else {
-                            Text("登录并同步云端").frame(maxWidth: .infinity)
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(p.accent)
-                    .disabled(store.authBusy)
+                    Text("登录 EARTH ONE").font(.system(size: 18, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
+                    TextField("邮箱或用户名", text: $store.loginIdentifier).textFieldStyle(.plain)
+                        .padding(10).background(p.surface).clipShape(RoundedRectangle(cornerRadius: 10))
+                    SecureField("密码", text: $store.loginPassword).textFieldStyle(.plain)
+                        .padding(10).background(p.surface).clipShape(RoundedRectangle(cornerRadius: 10))
+                    if !store.authError.isEmpty { Text(store.authError).font(.system(size: 12)).foregroundStyle(.red) }
+                    Button { Task { await store.login() } } label: {
+                        Text("登录并同步云端").frame(maxWidth: .infinity)
+                            .foregroundStyle(p.inkButtonText).padding(.vertical, 9).background(p.inkButton).clipShape(Capsule())
+                    }.buttonStyle(.plain)
                 }
-                .padding(26)
-                .frame(width: 360)
-                .background(p.surface)
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .padding(26).frame(width: 340).background(p.surfaceElevated)
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 18))
             }
-
-            Spacer()
         }
-        .frame(maxWidth: .infinity)
     }
-}
-
-private func emptyCloudCard(p: EarthOnePalette, icon: String, title: String, subtitle: String) -> some View {
-    VStack(spacing: 10) {
-        Image(systemName: icon).font(.system(size: 28)).foregroundStyle(p.accent)
-        Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(p.primaryText)
-        Text(subtitle).font(.system(size: 12.5)).foregroundStyle(p.secondaryText).multilineTextAlignment(.center)
-    }
-    .padding(28)
-    .frame(maxWidth: 460)
-    .background(p.surface)
-    .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 1))
-    .clipShape(RoundedRectangle(cornerRadius: 18))
 }

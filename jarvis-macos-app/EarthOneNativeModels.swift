@@ -193,20 +193,22 @@ struct NativeChatMessage: Identifiable {
 struct EarthOnePalette {
     let isDark: Bool
 
-    var canvas: Color { isDark ? Color(red: 0.078, green: 0.078, blue: 0.075) : Color(red: 0.957, green: 0.953, blue: 0.933) }
-    var sidebar: Color { isDark ? Color(red: 0.055, green: 0.062, blue: 0.082) : Color(red: 0.922, green: 0.918, blue: 0.894) }
-    var surface: Color { isDark ? Color(red: 0.110, green: 0.114, blue: 0.125) : Color.white.opacity(0.88) }
-    var surfaceElevated: Color { isDark ? Color(red: 0.145, green: 0.150, blue: 0.168) : Color.white }
-    var border: Color { isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.09) }
-    var primaryText: Color { isDark ? Color.white.opacity(0.94) : Color(red: 0.08, green: 0.08, blue: 0.075) }
-    var secondaryText: Color { isDark ? Color.white.opacity(0.58) : Color.black.opacity(0.55) }
-    var accent: Color { Color(red: 0.13, green: 0.83, blue: 0.93) }
+    var canvas: Color { isDark ? Color(red: 0.078, green: 0.078, blue: 0.075) : Color(red: 0.988, green: 0.988, blue: 0.980) } // #FCFCFA warm ivory
+    var sidebar: Color { isDark ? Color(red: 0.055, green: 0.058, blue: 0.065) : Color(red: 0.961, green: 0.957, blue: 0.941) } // #F5F4F0 warm stone rail
+    var surface: Color { isDark ? Color(red: 0.110, green: 0.112, blue: 0.120) : Color(red: 0.976, green: 0.973, blue: 0.961) } // #F9F8F5 subtle card
+    var surfaceElevated: Color { isDark ? Color(red: 0.140, green: 0.143, blue: 0.155) : Color.white }
+    var border: Color { isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.08) }
+    var primaryText: Color { isDark ? Color.white.opacity(0.94) : Color(red: 0.094, green: 0.094, blue: 0.086) } // #181816 charcoal ink
+    var secondaryText: Color { isDark ? Color.white.opacity(0.56) : Color(red: 0.451, green: 0.443, blue: 0.424) } // #73716C muted stone
+    var inkButton: Color { isDark ? Color.white : Color(red: 0.094, green: 0.094, blue: 0.086) }
+    var inkButtonText: Color { isDark ? Color(red: 0.08, green: 0.08, blue: 0.08) : Color.white }
+    var accent: Color { isDark ? Color(red: 0.13, green: 0.83, blue: 0.93) : Color(red: 0.094, green: 0.094, blue: 0.086) }
 }
 
 @MainActor
 final class EarthOneAppStore: ObservableObject {
     @Published var selectedTab: EarthOneTab = .globe
-    @Published var isDarkMode: Bool = true
+    @Published var isDarkMode: Bool = false
     @Published var lang: String = "zh"
     @Published var sidebarExpanded: Bool = true
     @Published var now: Date = Date()
@@ -283,8 +285,8 @@ final class EarthOneAppStore: ObservableObject {
     private var clockCancellable: AnyCancellable?
 
     // Library v8.0 authentic filters & shelf state
-    @Published var libraryCategory: String = "全部"
-    @Published var libraryShelfFilter: String = "全部"
+    @Published var libraryCategory: String = "精选大作"
+    @Published var libraryShelfFilter: String = "主页"
     @Published var bookShelfStatus: [String: String] = (UserDefaults.standard.dictionary(forKey: "one_book_shelf") as? [String: String]) ?? [:]
     @Published var readerFontSize: CGFloat = 15
     @Published var readerWarmPaper: Bool = true
@@ -655,10 +657,9 @@ final class EarthOneAppStore: ObservableObject {
     // MARK: - v8.0 Library Shelf, Reader TTS & AI 解读
 
     static let libraryCategories = [
-        "全部", "文学与艺术", "历史与文明", "哲学与思想", "科学与技术",
-        "宗教与文化", "阿拉伯语文献", "教育与语言", "计算与 AI"
+        "精选大作", "文学", "历史", "哲学", "传记", "语言学习", "社会", "艺术", "科学"
     ]
-    static let libraryShelfTabs = ["全部", "正在阅读", "已读完", "想读", "收藏"]
+    static let libraryShelfTabs = ["主页", "全部书籍", "阅读清单", "已读完", "PDF", "收藏"]
     static let knowledgeTypes = [
         "全部", "文明", "人物", "地点", "语言", "科学概念",
         "思想", "文献", "历史时期", "艺术作品", "历史事件"
@@ -730,9 +731,9 @@ final class EarthOneAppStore: ObservableObject {
 
     var filteredBooks: [EarthOneBook] {
         books.filter { b in
-            let catOK = (libraryCategory == "全部") || b.category.localizedCaseInsensitiveContains(libraryCategory)
+            let catOK = (libraryCategory == "精选大作") || b.category.localizedCaseInsensitiveContains(libraryCategory)
             let shelfOK: Bool = {
-                if libraryShelfFilter == "全部" { return true }
+                if libraryShelfFilter == "主页" || libraryShelfFilter == "全部书籍" { return true }
                 return bookShelfStatus[b.id] == libraryShelfFilter
             }()
             return catOK && shelfOK
