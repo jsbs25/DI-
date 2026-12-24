@@ -112,6 +112,8 @@ enum LibraryDeepAction: String, CaseIterable, Identifiable {
     case explain = "精读解析"
     case bilingual = "双语对照"
     case chapterSummary = "章节导读"
+    case podcast = "播客讲书"
+    case mindMap = "思维导图"
     case socratic = "批判追问"
     case keyQuotes = "提取金句"
     case bookSynthesis = "整书脉络"
@@ -122,6 +124,8 @@ enum LibraryDeepAction: String, CaseIterable, Identifiable {
         case .explain: return "sparkles"
         case .bilingual: return "globe"
         case .chapterSummary: return "doc.text.magnifyingglass"
+        case .podcast: return "headphones"
+        case .mindMap: return "list.bullet.indent"
         case .socratic: return "bubble.left.and.exclamationmark.bubble.right"
         case .keyQuotes: return "quote.opening"
         case .bookSynthesis: return "point.3.connected.trianglepath.dotted"
@@ -308,6 +312,7 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var readerChatsByBook: [String: [LibraryAIChatTurn]] = [:]
     @Published var readerFollowUpInput: String = ""
     @Published var voiceAutoSpeakReply: Bool = false
+    @Published var deepThinkingMode: Bool = true
     @Published var showScholarSheet: Bool = false
     @Published var scholarTurns: [LibraryAIChatTurn] = []
     @Published var scholarInput: String = ""
@@ -1454,6 +1459,8 @@ final class EarthOneLibraryStore: ObservableObject {
             case .explain: userLabel = "请精读解析当前页面核心内容"
             case .bilingual: userLabel = "请做双语对照与术语解析"
             case .chapterSummary: userLabel = "请生成当前章节的深度导读与结构总结"
+            case .podcast: userLabel = "请把这一节改成温暖生动的播客讲书稿并语音讲给我听"
+            case .mindMap: userLabel = "请梳理这一节的结构化思维导图与核心论证树"
             case .socratic: userLabel = "请基于当前内容提出 3 个苏格拉底式批判追问"
             case .keyQuotes: userLabel = "请提炼当前内容的核心金句与知识要点"
             case .bookSynthesis: userLabel = "请把当前章节串联到全书的整体脉络与核心命题中"
@@ -1475,6 +1482,10 @@ final class EarthOneLibraryStore: ObservableObject {
             instruction = "请用\(langName)对以下《\(book.title)》文本做高质量双语对照翻译，并列出 3-5 个核心术语或表达的精准注疏：\n\n\(contextMaterial)"
         case .chapterSummary:
             instruction = "请用\(langName)为《\(book.title)》（\(book.author)）当前章节（\(chTitle)）撰写顶级学术/编辑级章节导读，包含：① 一句话核心主旨；② 结构脉络（3-4点）；③ 关键概念；④ 阅读建议。\n\n\(contextMaterial)"
+        case .podcast:
+            instruction = "请化身顶级人文播客主理人，用\(langName)把《\(book.title)》（\(book.author)）当前内容讲成一段 2-3 分钟口语化、有温度、有画面感、带自然停顿的播客讲书稿（不要用 Markdown 符号，直接像真人面对面聊天一样讲透最精华的思想）：\n\n\(contextMaterial)"
+        case .mindMap:
+            instruction = "请用\(langName)把《\(book.title)》（\(book.author)）当前内容整理为清晰的分层思维导图/逻辑树（使用缩进层级：核心命题 → 一级论点 → 论据/例证 → 跨学科联想）：\n\n\(contextMaterial)"
         case .socratic:
             instruction = "请作为顶级人文与学术导师，用\(langName)基于《\(book.title)》以下内容提出 3 个发人深省的批判性追问（包含作者的隐含前提、潜在反例与跨时代对比）：\n\n\(contextMaterial)"
         case .keyQuotes:
@@ -1484,7 +1495,8 @@ final class EarthOneLibraryStore: ObservableObject {
             instruction = "请用\(langName)结合《\(book.title)》（\(book.author)）的章节目录（\(outline)）与当前内容，解析本段/本章在全书思想体系中的位置、承上启下的逻辑及现实启示：\n\n\(contextMaterial)"
         }
 
-        let reply = await callAIGateway(prompt: instruction)
+        let boosted = deepThinkingMode ? "【启用深度学术推理模式：请兼顾历史语境、跨学科视角、隐含前提与现实洞见，拒绝浅层复述】\n" + instruction : instruction
+        let reply = await callAIGateway(prompt: boosted)
         readerAiAnswer = reply
         appendReaderTurn(LibraryAIChatTurn(
             role: "assistant",
@@ -1496,8 +1508,9 @@ final class EarthOneLibraryStore: ObservableObject {
             notice: book.isLocalImport ? "基于本地导入书籍当前章节实时分析。" : "基于《\(book.title)》当前阅读上下文深度生成。"
         ), forBookId: book.id)
 
-        if voiceAutoSpeakReply && !reply.isEmpty {
-            toggleReadAloud(text: reply, languageCode: replyLanguage)
+        if (voiceAutoSpeakReply || action == .podcast) && !reply.isEmpty {
+            EarthOneHumanVoiceEngine.shared.speak(text: reply, languageCode: replyLanguage, rate: ttsRate, apiOrigin: baseURL, authToken: UserDefaults.standard.string(forKey: "one_auth_token") ?? "")
+            isSpeaking = true
         }
         return reply
     }
@@ -1636,22 +1649,20 @@ final class EarthOneLibraryStore: ObservableObject {
     // MARK: - Native AVSpeechSynthesizer TTS (10-Language Auto Locale)
 
     func toggleReadAloud(text: String, languageCode: String? = nil) {
-        if speechSynth.isSpeaking {
-            speechSynth.stopSpeaking(at: .immediate)
-            isSpeaking = false
+        let engine = EarthOneHumanVoiceEngine.shared
+        if engine.isSpeaking || engine.isLoadingAudio || speechSynth.isSpeaking {
+            stopReadAloud()
             return
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let u = AVSpeechUtterance(string: trimmed)
         let code = languageCode ?? activeReaderBook?.language ?? "zh"
-        u.voice = AVSpeechSynthesisVoice(language: Self.speechLocale(for: code)) ?? AVSpeechSynthesisVoice(language: "zh-CN")
-        u.rate = ttsRate
-        speechSynth.speak(u)
+        engine.speak(text: trimmed, languageCode: code, rate: ttsRate, apiOrigin: baseURL, authToken: UserDefaults.standard.string(forKey: "one_auth_token") ?? "")
         isSpeaking = true
     }
 
     func stopReadAloud() {
+        EarthOneHumanVoiceEngine.shared.stop()
         if speechSynth.isSpeaking { speechSynth.stopSpeaking(at: .immediate) }
         isSpeaking = false
     }
@@ -3351,8 +3362,45 @@ struct CompleteBookReaderOverlay: View {
 
             HStack {
                 Text("语速").font(.system(size: 11.5)).frame(width: 44, alignment: .leading)
-                Slider(value: $lib.ttsRate, in: 0.35...0.65, step: 0.03)
+                Slider(value: $lib.ttsRate, in: 0.38...0.60, step: 0.02)
                 Text(String(format: "%.1fx", lib.ttsRate / 0.48)).font(.system(size: 11)).monospacedDigit().frame(width: 34)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("真人朗读音色").font(.system(size: 11.5, weight: .semibold))
+                    Spacer()
+                    Text(EarthOneHumanVoiceEngine.shared.activeVoiceDisplayName)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Picker("音色", selection: Binding(
+                    get: { EarthOneHumanVoiceEngine.shared.selectedVoiceIdentifier },
+                    set: { EarthOneHumanVoiceEngine.shared.selectedVoiceIdentifier = $0 }
+                )) {
+                    Text("自动择优（优先苹果 Siri / 高清人声）").tag("auto")
+                    ForEach(EarthOneHumanVoiceEngine.shared.installedVoices.prefix(16)) { v in
+                        Text("\(v.name) · \(v.qualityLabel) (\(v.language))").tag(v.id)
+                    }
+                }
+                .pickerStyle(.menu)
+                .controlSize(.small)
+
+                if !EarthOneHumanVoiceEngine.shared.hasPremiumOrEnhancedZhVoice {
+                    Button {
+                        EarthOneHumanVoiceEngine.shared.openAppleVoiceDownloadSettings()
+                    } label: {
+                        Label("1 秒免费下载苹果 Siri 高清真人语音 ↗", systemImage: "arrow.down.circle.fill")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
             }
 
             Picker("解析语言", selection: $lib.replyLanguage) {
@@ -3647,8 +3695,8 @@ struct CompleteBookReaderOverlay: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
 
-                // 2. Six One-Click Deep Reading AI Mode Pills (2x3 Grid)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                // 2. Eight One-Click Deep Reading AI Mode Pills (2x4 Grid)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)], spacing: 5) {
                     ForEach(LibraryDeepAction.allCases) { action in
                         Button {
                             Task { _ = await lib.runDeepReadingAction(action) }
@@ -3680,9 +3728,14 @@ struct CompleteBookReaderOverlay: View {
                     .controlSize(.small)
                     .frame(width: 96)
 
+                    Toggle("深度思考", isOn: $lib.deepThinkingMode)
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10))
+                        .foregroundStyle(themeMuted)
+
                     Toggle("语音回复", isOn: $lib.voiceAutoSpeakReply)
                         .toggleStyle(.checkbox)
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 10))
                         .foregroundStyle(themeMuted)
 
                     Spacer()
@@ -4159,7 +4212,7 @@ struct LibrarySiriIntegrationSheet: View {
                             .font(.system(size: 17, weight: .semibold, design: .serif))
                             .foregroundStyle(palette.primaryText)
                     }
-                    Text("已内置苹果原生 AppIntents 与 earthone:// 深度协议，支持 Siri 语音直呼与 Spotlight 唤醒。")
+                    Text("免折腾：随时按 ⌥ Option + 空格 直接开口对话；并已内置苹果原生 Siri AppIntents 与免费高清 Siri 人声引导。")
                         .font(.system(size: 11.5))
                         .foregroundStyle(palette.secondaryText)
                 }
@@ -4215,11 +4268,9 @@ struct LibrarySiriIntegrationSheet: View {
                 .buttonStyle(.borderedProminent)
 
                 Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString("earthone://library/ask?q=", forType: .string)
-                    lib.toast("已复制 earthone:// 快捷指令链接")
+                    EarthOneHumanVoiceEngine.shared.openAppleVoiceDownloadSettings()
                 } label: {
-                    Label("复制 earthone:// 协议链接", systemImage: "link")
+                    Label("下载苹果免费 Siri 真人高清语音", systemImage: "waveform.badge.plus")
                         .font(.system(size: 12))
                 }
                 .buttonStyle(.bordered)

@@ -569,6 +569,9 @@ struct EarthOneMainWindowView: View {
             .onOpenURL { url in
                 EarthOneDeepLinkRouter.handle(url)
             }
+            .onAppear {
+                EarthOneGlobalHotkey.shared.registerOptionSpace()
+            }
     }
 }
 
@@ -597,6 +600,9 @@ struct JarvisNativeApp: App {
             Text(state.cloudConnected ? "云端：已连接" : "云端：连接中")
             Text(state.screenActive ? "眼睛：ScreenCaptureKit 实时中" : "眼睛：待授权")
             Divider()
+            Button("唤醒 EARTH ONE 语音伴读 (⌥Space)") {
+                EarthOneGlobalHotkey.triggerVoiceCompanion()
+            }
             Button("打开/置顶悬浮控制条") {
                 if let win = NSApplication.shared.windows.first(where: { $0.title.contains("悬浮") }) {
                     win.makeKeyAndOrderFront(nil)
