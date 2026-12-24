@@ -1105,21 +1105,51 @@ async function handleOpenApp(args) {
         await execFileAsync('open', [localApp.appPath], { timeout: 6000 });
         // Force-reopen closed/minimized main windows (critical for WeChat & background apps!) and pull to frontmost
         const safeApp = localApp.appName.replace(/["\\]/g, '');
-        await execFileAsync(
-          'osascript',
-          [
-            '-e', `try
-tell application "${safeApp}" to reopen
-end try`,
-            '-e', `try
-tell application "${safeApp}" to activate
-end try`,
-            '-e', `try
-tell application "System Events" to set frontmost of process "${safeApp}" to true
-end try`,
-          ],
-          { timeout: 3000 },
-        ).catch(() => {});
+        const safeRaw = rawName.replace(/["\\]/g, '');
+        const unhideScript = [
+          'try',
+          `  tell application "${safeApp}" to reopen`,
+          'end try',
+          'try',
+          `  tell application "${safeApp}" to activate`,
+          'end try',
+          'try',
+          '  tell application "System Events"',
+          `    if exists process "${safeApp}" then`,
+          `      tell process "${safeApp}"`,
+          '        set visible to true',
+          '        set frontmost to true',
+          '        repeat with w in windows',
+          '          try',
+          '            if value of attribute "AXMinimized" of w is true then',
+          '              set value of attribute "AXMinimized" of w to false',
+          '            end if',
+          '          end try',
+          '        end repeat',
+          '      end tell',
+          '    end if',
+          '  end tell',
+          'end try',
+          'try',
+          '  tell application "System Events"',
+          '    tell process "Dock"',
+          '      repeat with uiElem in (UI elements of list 1)',
+          '        try',
+          '          set nm to name of uiElem',
+          `          if nm is "${safeApp}" or nm is "${safeRaw}" then`,
+          '            click uiElem',
+          '            exit repeat',
+          '          end if',
+          '        end try',
+          '      end repeat',
+          '    end tell',
+          '  end tell',
+          'end try',
+          'try',
+          `  tell application "${safeApp}" to activate`,
+          'end try',
+        ].join('\n');
+        await execFileAsync('osascript', ['-e', unhideScript], { timeout: 3500 }).catch(() => {});
         await new Promise((r) => setTimeout(r, 350));
         return {
           ok: true,
