@@ -387,9 +387,9 @@ final class EarthOneAIHubStore: ObservableObject {
 
     static let jarvisStarterGoals: [String] = [
         "打开微信给我老婆发个你好",
-        "查看当前 Mac 屏幕并告诉我正在打开的内容",
-        "打开浏览器搜索今天最重要的科技新闻并总结三条要点",
-        "整理桌面最近的文档并给出归类建议"
+        "让 AI 中心画一张超写实人像摄影",
+        "打开浏览器搜索今天最重要的科技新闻",
+        "打开备忘录新建一条明天上午九点开会"
     ]
 
     init() {
@@ -803,8 +803,75 @@ final class EarthOneAIHubStore: ObservableObject {
             } catch {}
         }
 
-        // Fallback to /api/ai/chat if needed
-        if !streamedSuccess && !Task.isCancelled {
+        // If cloud stream returned remote generated_images, cache them locally for instant zero-fail NSImage display
+        if wantsDrawing && streamedSuccess && !Task.isCancelled {
+            if let idx = messages.firstIndex(where: { $0.id == assistantId }), !messages[idx].generatedImages.isEmpty {
+                var updatedImgs = messages[idx].generatedImages
+                for i in updatedImgs.indices {
+                    if !updatedImgs[i].url.hasPrefix("file://"),
+                       let localFile = await EarthOneNativeImageRenderer.shared.downloadToLocalCache(remoteURLString: updatedImgs[i].url, authToken: authToken) {
+                        updatedImgs[i] = AIHubGeneratedImage(
+                            id: updatedImgs[i].id,
+                            url: localFile.absoluteString,
+                            prompt: updatedImgs[i].prompt,
+                            caption: updatedImgs[i].caption,
+                            aspectRatio: updatedImgs[i].aspectRatio,
+                            engineLabel: updatedImgs[i].engineLabel
+                        )
+                    }
+                }
+                updateAssistant(id: assistantId) { m in m.generatedImages = updatedImgs }
+            }
+        }
+
+        // Direct Native Mac Multi-Engine Photorealistic Renderer when cloud drawing failed / timed out / quota busy!
+        let hasImagesNow = messages.first(where: { $0.id == assistantId })?.generatedImages.isEmpty == false
+        if wantsDrawing && !hasImagesNow && !Task.isCancelled {
+            updateAssistant(id: assistantId) { m in
+                m.content = ""
+                m.statusNote = "云端画图繁忙，正在切换本机直连免费 GPU 光学画室…"
+            }
+            let art = await EarthOneNativeImageRenderer.shared.renderDirectlyFromMac(
+                rawPrompt: effectivePrompt,
+                style: imageStyle,
+                lighting: imageLighting,
+                lens: imageLens,
+                aspectRatio: imageAspectRatio,
+                ultraDetailPass: false,
+                baseURL: baseURL,
+                authToken: authToken,
+                onProgress: { note in
+                    Task { @MainActor in
+                        self.updateAssistant(id: assistantId) { m in m.statusNote = note }
+                    }
+                }
+            )
+            if let art {
+                streamedSuccess = true
+                let genImg = AIHubGeneratedImage(
+                    id: UUID().uuidString,
+                    url: art.localFileURL.absoluteString,
+                    prompt: effectivePrompt,
+                    caption: effectivePrompt,
+                    aspectRatio: imageAspectRatio.rawValue,
+                    engineLabel: art.engineLabel
+                )
+                updateAssistant(id: assistantId) { m in
+                    m.generatedImages.append(genImg)
+                    m.content = "已为你拍摄并生成超写实画面：\(effectivePrompt)"
+                    m.statusNote = nil
+                }
+            } else {
+                streamedSuccess = true
+                updateAssistant(id: assistantId) { m in
+                    m.content = "当前免费 GPU 视觉节点全部繁忙，请稍候几秒点击下方重画，或在设置中配置任意自定义画图接口。"
+                    m.statusNote = nil
+                }
+            }
+        }
+
+        // Fallback to /api/ai/chat if needed (NEVER for drawing turns)
+        if !wantsDrawing && !streamedSuccess && !Task.isCancelled {
             guard let url = URL(string: "\(baseURL)/api/ai/chat") else { return }
             var req = authorizedRequest(url: url, method: "POST")
             req.timeoutInterval = 120
@@ -1071,57 +1138,71 @@ final class EarthOneAIHubStore: ObservableObject {
     func startJarvisGoal(_ overrideGoal: String? = nil) {
         let goal = (overrideGoal ?? jarvisGoalInput).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !goal.isEmpty else { return }
-        activeWorkspace = .jarvis
         if overrideGoal == nil { jarvisGoalInput = "" }
+
+        // Ensure J.A.R.V.I.S. runs in its own independent top-level workspace
+        NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "jarvis"])
 
         jarvisStreamTask?.cancel()
         jarvisIsRunning = true
         jarvisPendingConfirmText = nil
         jarvisActiveTaskId = nil
         jarvisEvents = [
-            JarvisStreamEventItem(id: UUID().uuidString, type: "task_started", title: "启动贾维斯", detail: goal, timestamp: currentTimeString())
+            JarvisStreamEventItem(id: UUID().uuidString, type: "task_started", title: "贾维斯接管指令", detail: goal, timestamp: currentTimeString())
         ]
-        jarvisStatusLine = "贾维斯正在规划并接管执行..."
 
-        if let wechatIntent = JarvisWakeMatcher.matchWeChatSendIntent(goal) {
-            jarvisStatusLine = "贾维斯正在接管鼠标打开微信，准备给「\(wechatIntent.contact)」发消息…"
+        switch JarvisUniversalRouter.classify(goal) {
+        case .delegateToAICenter(let prompt, let mode, let openTabOnly):
+            jarvisIsRunning = false
+            jarvisStatusLine = openTabOnly ? "已为你打开独立的 AI 中心" : "贾维斯已调度 AI 中心执行：\(prompt)"
+            jarvisEvents.append(JarvisStreamEventItem(
+                id: UUID().uuidString,
+                type: "done",
+                title: "调度 AI 中心",
+                detail: jarvisStatusLine,
+                timestamp: currentTimeString()
+            ))
+            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "aihub"])
+            if !openTabOnly && !prompt.isEmpty {
+                self.taskMode = mode
+                self.triggerSendPrompt(prompt, forceVoiceReply: true)
+            }
+            EarthOneHumanVoiceEngine.shared.speak(text: jarvisStatusLine)
+            return
+
+        case .directLocalMacAction(let title, let detail, let execute):
+            jarvisStatusLine = "贾维斯正在本机直接执行：\(title)…"
             jarvisEvents.append(JarvisStreamEventItem(
                 id: UUID().uuidString,
                 type: "step",
-                title: "全机接管 · 微信直达",
-                detail: "联系人：\(wechatIntent.contact) ｜ 消息：\(wechatIntent.message)",
+                title: title,
+                detail: detail,
                 timestamp: currentTimeString()
             ))
             jarvisStreamTask = Task { [weak self] in
                 guard let self else { return }
-                let res: [String: Any] = await Task.detached(priority: .userInitiated) {
-                    MacNativeController.shared.sendWeChatMessage(
-                        contact: wechatIntent.contact,
-                        message: wechatIntent.message,
-                        autoSend: true
-                    )
+                let (ok, summary) = await Task.detached(priority: .userInitiated) {
+                    execute()
                 }.value
-                let ok = (res["ok"] as? Bool) ?? false
-                let summary = (res["summary"] as? String)
-                    ?? (res["error"] as? String)
-                    ?? (ok ? "已通过微信发送给「\(wechatIntent.contact)」" : "微信操作未完成，请确认已开启辅助功能权限")
                 self.jarvisIsRunning = false
                 self.jarvisStatusLine = summary
                 self.jarvisEvents.append(JarvisStreamEventItem(
                     id: UUID().uuidString,
                     type: ok ? "done" : "error",
-                    title: ok ? "已操控微信发送完成" : "微信操控需确认权限",
+                    title: ok ? "全机操控完成" : "需要权限确认",
                     detail: summary,
                     timestamp: self.currentTimeString()
                 ))
                 EarthOneHumanVoiceEngine.shared.speak(text: summary)
             }
             return
-        }
 
-        jarvisStreamTask = Task { [weak self] in
-            guard let self else { return }
-            await self.runJarvisComputerUseStream(goal: goal)
+        case .autonomousMacControl(let fullGoal):
+            jarvisStatusLine = "贾维斯正在规划并全面接管 Mac 执行…"
+            jarvisStreamTask = Task { [weak self] in
+                guard let self else { return }
+                await self.runJarvisComputerUseStream(goal: fullGoal)
+            }
         }
     }
 
@@ -1142,9 +1223,8 @@ final class EarthOneAIHubStore: ObservableObject {
 
         do {
             let (bytes, resp) = try await URLSession.shared.bytes(for: req)
-            if let http = resp as? HTTPURLResponse, http.statusCode == 401 {
-                jarvisStatusLine = "请先在左侧登录 EARTH ONE 账号或保持本机桥接在线"
-                jarvisEvents.append(JarvisStreamEventItem(id: UUID().uuidString, type: "error", title: "需要授权", detail: jarvisStatusLine, timestamp: currentTimeString()))
+            if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                await self.runLocalUniversalMacFallback(goal: goal)
                 return
             }
 
@@ -1201,10 +1281,39 @@ final class EarthOneAIHubStore: ObservableObject {
             }
         } catch {
             if !Task.isCancelled {
-                jarvisStatusLine = "连接中断：\(error.localizedDescription)"
-                jarvisEvents.append(JarvisStreamEventItem(id: UUID().uuidString, type: "error", title: "连接中断", detail: error.localizedDescription, timestamp: currentTimeString()))
+                await self.runLocalUniversalMacFallback(goal: goal)
             }
         }
+    }
+
+    private func runLocalUniversalMacFallback(goal: String) async {
+        jarvisStatusLine = "已切换本机全机控制引擎执行…"
+        let (ok, summary) = await JarvisUniversalRouter.planAndExecuteLocally(
+            goal: goal,
+            baseURL: baseURL,
+            authToken: authToken,
+            onStep: { title, detail in
+                Task { @MainActor in
+                    self.jarvisStatusLine = "\(title)：\(detail)"
+                    self.jarvisEvents.append(JarvisStreamEventItem(
+                        id: UUID().uuidString,
+                        type: "action",
+                        title: title,
+                        detail: detail,
+                        timestamp: self.currentTimeString()
+                    ))
+                }
+            }
+        )
+        jarvisStatusLine = summary
+        jarvisEvents.append(JarvisStreamEventItem(
+            id: UUID().uuidString,
+            type: ok ? "done" : "error",
+            title: ok ? "全机操控完成" : "执行提醒",
+            detail: summary,
+            timestamp: currentTimeString()
+        ))
+        EarthOneHumanVoiceEngine.shared.speak(text: summary)
     }
 
     func confirmJarvisAction(approved: Bool) async {
@@ -1518,11 +1627,7 @@ struct CompleteAIHubView: View {
                 minimalHeader
                 Divider().overlay(palette.border.opacity(0.55))
 
-                if hub.activeWorkspace == .chat {
-                    chatStage
-                } else {
-                    jarvisStage
-                }
+                chatStage
             }
 
             if hub.showWorkbenchDrawer {
@@ -1597,26 +1702,11 @@ struct CompleteAIHubView: View {
 
             Spacer()
 
-            HStack(spacing: 2) {
-                ForEach(AIHubWorkspaceTab.allCases) { tab in
-                    let active = hub.activeWorkspace == tab
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            hub.activeWorkspace = tab
-                            if tab == .jarvis { Task { await hub.fetchJarvisTasks() } }
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: tab.icon).font(.system(size: 11))
-                            Text(tab.label).font(.system(size: 12, weight: active ? .semibold : .regular))
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(active ? palette.inkButton : Color.clear, in: Capsule())
-                        .foregroundStyle(active ? palette.inkButtonText : palette.secondaryText)
-                    }
-                    .buttonStyle(.plain)
-                }
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles").font(.system(size: 11)).foregroundStyle(palette.secondaryText)
+                Text("ONE AI 中心 · 免费全模型自动路由")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(palette.primaryText)
             }
             .padding(3)
             .background(palette.surfaceElevated, in: Capsule())
@@ -1893,17 +1983,10 @@ struct CompleteAIHubView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(msg.generatedImages) { img in
                             VStack(alignment: .leading, spacing: 8) {
-                                AsyncImage(url: URL(string: img.url)) { phase in
-                                    switch phase {
-                                    case .empty:
-                                        HStack(spacing: 8) {
-                                            ProgressView().controlSize(.small)
-                                            Text("正在加载高清画作…").font(.system(size: 12)).foregroundStyle(palette.secondaryText)
-                                        }
-                                        .frame(width: 340, height: 220)
-                                        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
-                                    case .success(let image):
-                                        image
+                                Group {
+                                    if let fileURL = URL(string: img.url), fileURL.isFileURL,
+                                       let nsImg = NSImage(contentsOf: fileURL) {
+                                        Image(nsImage: nsImg)
                                             .resizable()
                                             .scaledToFit()
                                             .frame(maxWidth: 460, maxHeight: 420)
@@ -1911,15 +1994,36 @@ struct CompleteAIHubView: View {
                                             .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border.opacity(0.8), lineWidth: 0.8))
                                             .onTapGesture { hub.lightboxImage = img }
                                             .help("点击全屏高清查看")
-                                    case .failure:
-                                        VStack(spacing: 6) {
-                                            Image(systemName: "photo.badge.exclamationmark").font(.system(size: 22)).foregroundStyle(palette.secondaryText)
-                                            Text("画作加载超时，可点下方重画").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                                    } else {
+                                        AsyncImage(url: URL(string: img.url)) { phase in
+                                            switch phase {
+                                            case .empty:
+                                                HStack(spacing: 8) {
+                                                    ProgressView().controlSize(.small)
+                                                    Text("正在加载高清画作…").font(.system(size: 12)).foregroundStyle(palette.secondaryText)
+                                                }
+                                                .frame(width: 340, height: 220)
+                                                .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+                                            case .success(let image):
+                                                image
+                                                    .resizable()
+                                                    .scaledToFit()
+                                                    .frame(maxWidth: 460, maxHeight: 420)
+                                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border.opacity(0.8), lineWidth: 0.8))
+                                                    .onTapGesture { hub.lightboxImage = img }
+                                                    .help("点击全屏高清查看")
+                                            case .failure:
+                                                VStack(spacing: 6) {
+                                                    Image(systemName: "photo.badge.exclamationmark").font(.system(size: 22)).foregroundStyle(palette.secondaryText)
+                                                    Text("画作加载超时，可点下方真人精修重画").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                                                }
+                                                .frame(width: 320, height: 160)
+                                                .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+                                            @unknown default:
+                                                EmptyView()
+                                            }
                                         }
-                                        .frame(width: 320, height: 160)
-                                        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
-                                    @unknown default:
-                                        EmptyView()
                                     }
                                 }
 
@@ -2240,7 +2344,7 @@ struct CompleteAIHubView: View {
 
     // MARK: - Mode 2: Jarvis Level-4 Autonomous Computer-Use Stage
 
-    private var jarvisStage: some View {
+    var jarvisStage: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -2649,5 +2753,15 @@ struct CompleteAIHubView: View {
                 }
             }
         }
+    }
+}
+
+
+struct JarvisConsoleView: View {
+    @ObservedObject var hub: EarthOneAIHubStore
+    let palette: EarthOnePalette
+
+    var body: some View {
+        CompleteAIHubView(hub: hub, palette: palette).jarvisStage
     }
 }

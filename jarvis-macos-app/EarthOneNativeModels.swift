@@ -24,7 +24,7 @@ enum EarthOneTab: String, CaseIterable, Identifiable {
         switch self {
         case .globe: return "首页"
         case .aihub: return "AI 中心"
-        case .macConsole: return "控机台"
+        case .macConsole: return "贾维斯"
         case .library: return "图书馆"
         case .arabicLearning: return "语言中心"
         case .interpreter: return "实时翻译"
@@ -41,7 +41,7 @@ enum EarthOneTab: String, CaseIterable, Identifiable {
         switch self {
         case .globe: return "Home"
         case .aihub: return "AI Center"
-        case .macConsole: return "Mac Console"
+        case .macConsole: return "J.A.R.V.I.S."
         case .library: return "Library"
         case .arabicLearning: return "Languages"
         case .interpreter: return "Translate"
@@ -58,7 +58,7 @@ enum EarthOneTab: String, CaseIterable, Identifiable {
         switch self {
         case .globe: return "house.fill"
         case .aihub: return "sparkles"
-        case .macConsole: return "desktopcomputer"
+        case .macConsole: return "cpu"
         case .library: return "books.vertical.fill"
         case .arabicLearning: return "character.book.closed.fill"
         case .interpreter: return "globe"

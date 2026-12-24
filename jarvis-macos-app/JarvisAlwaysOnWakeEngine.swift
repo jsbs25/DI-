@@ -494,12 +494,26 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             return
         }
 
-        // 3. Jarvis Level-4 Autonomous Computer Use
-        if JarvisWakeMatcher.isComputerUseIntent(cmd) {
-            lastActionBadge = "贾维斯正在接管执行…"
-            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "aihub"])
+        // 2.5 J.A.R.V.I.S. explicitly commanding AI Center
+        if cmd.lowercased().contains("ai中心") || cmd.lowercased().contains("ai 中心") {
+            lastActionBadge = "贾维斯正在调度 AI 中心…"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                EarthOneAIHubStore.shared.startJarvisGoal(cmd)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                self.dismissHUDAndResumeStandby()
+            }
+            return
+        }
+
+        // 3. Independent J.A.R.V.I.S. Full-Mac Autonomous Control (handles ANY Mac action, not just WeChat!)
+        let actionKeywords = ["打开", "启动", "关闭", "退出", "搜索", "搜一下", "查一下", "发微信", "发消息", "发邮件", "新建", "创建", "播放", "暂停", "切歌", "音量", "静音", "截图", "截屏", "点击", "输入", "滚", "桌面", "文件", "备忘录", "浏览器", "微信", "音乐", "日历", "访达", "终端", "去", "帮我把", "给我把", "控制"]
+        let isPureQA = cmd.contains("什么意思") || cmd.contains("为什么") || cmd.contains("介绍一下") || cmd.contains("解释一下") || cmd.contains("翻译")
+        if JarvisWakeMatcher.isComputerUseIntent(cmd) || (!isPureQA && actionKeywords.contains(where: { cmd.contains($0) })) {
+            lastActionBadge = "贾维斯正在接管电脑执行…"
+            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "jarvis"])
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                EarthOneAIHubStore.shared.activeWorkspace = .jarvis; EarthOneAIHubStore.shared.startJarvisGoal(cmd)
+                EarthOneAIHubStore.shared.startJarvisGoal(cmd)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
                 self.dismissHUDAndResumeStandby()

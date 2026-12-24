@@ -46,7 +46,7 @@ struct EarthOneNativeRootView: View {
                         case .aihub:
                             CompleteAIHubView(hub: EarthOneAIHubStore.shared, palette: p)
                         case .macConsole:
-                            MacConsoleEditorialView(store: store, state: state)
+                            JarvisIndependentWorkspaceView(store: store, state: state, hub: EarthOneAIHubStore.shared)
                         case .library:
                             CompleteLibraryView(lib: libraryStore, palette: p)
                         case .arabicLearning:
@@ -84,6 +84,7 @@ struct EarthOneNativeRootView: View {
             if let t = note.userInfo?["tab"] as? String {
                 switch t {
                 case "aihub": store.selectedTab = .aihub
+                case "jarvis", "mac-console": store.selectedTab = .macConsole
                 case "library": store.selectedTab = .library
                 case "globe": store.selectedTab = .globe
                 default: break
@@ -101,7 +102,7 @@ struct EarthOneIconRail: View {
 
     private let primaryRail: [(EarthOneTab, String)] = [
         (.globe, "house"),
-        (.macConsole, "terminal"),
+        (.macConsole, "cpu"),
         (.aihub, "bubble.left.and.text.bubble.right"),
         (.interpreter, "character.bubble"),
         (.arabicLearning, "graduationcap"),
