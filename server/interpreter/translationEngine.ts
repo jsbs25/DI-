@@ -11,6 +11,7 @@
  *   a separate refined transcript + executive summary + key vocabulary + terminology glossary + learning notes.
  */
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { getGeminiApiKey as getUnifiedGeminiApiKey } from '../geminiClient.ts';
 import {
   getLanguageSpec,
   normalizeLangCode,
@@ -29,6 +30,7 @@ import {
 } from './transcriptClean.ts';
 import { normalizeChineseScript, toSimplifiedChinese } from './chineseScript.ts';
 import { detectSpokenLanguage, resolveBidirectionalRoute } from './languageDetector.ts';
+import { synthesizeGentleSpeechAudio } from '../ai/neuralGentleTts.ts';
 
 export type InterpreterTone = 'natural' | 'formal' | 'casual';
 export interface InterpreterGlossaryEntry {
@@ -108,19 +110,32 @@ export function getInterpreterProviderAvailability(): ProviderAvailability {
 let sharedGeminiClient: GoogleGenAI | null = null;
 let sharedLiveGeminiClient: GoogleGenAI | null = null;
 let sharedTtsGeminiClient: GoogleGenAI | null = null;
+let cachedInterpreterGeminiKey = '';
 
 function getGeminiApiKey(): string {
-  return (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  return String(getUnifiedGeminiApiKey() || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+}
+
+function syncCachedGeminiKey(key: string): void {
+  if (key !== cachedInterpreterGeminiKey) {
+    cachedInterpreterGeminiKey = key;
+    sharedGeminiClient = null;
+    sharedLiveGeminiClient = null;
+    sharedTtsGeminiClient = null;
+  }
 }
 
 export function getInterpreterGeminiClient(): GoogleGenAI | null {
   const key = getGeminiApiKey();
   if (!isUsableSecret(key)) return null;
+  syncCachedGeminiKey(key);
   if (!sharedGeminiClient) {
-    sharedGeminiClient = new GoogleGenAI({
-      apiKey: key,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
+    const isVertex = key.startsWith('AQ.');
+    sharedGeminiClient = new GoogleGenAI(
+      isVertex
+        ? { vertexai: true, apiKey: key, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
+        : { apiKey: key, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } },
+    );
   }
   return sharedGeminiClient;
 }
@@ -128,13 +143,15 @@ export function getInterpreterGeminiClient(): GoogleGenAI | null {
 export function getInterpreterLiveAiClient(): GoogleGenAI | null {
   const key = getGeminiApiKey();
   if (!isUsableSecret(key)) return null;
+  syncCachedGeminiKey(key);
   if (!sharedLiveGeminiClient) {
     // Live API (BidiGenerateContent) requires v1beta
-    sharedLiveGeminiClient = new GoogleGenAI({
-      apiKey: key,
-      apiVersion: 'v1beta',
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
+    const isVertex = key.startsWith('AQ.');
+    sharedLiveGeminiClient = new GoogleGenAI(
+      isVertex
+        ? { vertexai: true, apiKey: key, apiVersion: 'v1beta', httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
+        : { apiKey: key, apiVersion: 'v1beta', httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } },
+    );
   }
   return sharedLiveGeminiClient;
 }
@@ -142,13 +159,15 @@ export function getInterpreterLiveAiClient(): GoogleGenAI | null {
 export function getInterpreterTtsAiClient(): GoogleGenAI | null {
   const key = getGeminiApiKey();
   if (!isUsableSecret(key)) return null;
+  syncCachedGeminiKey(key);
   if (!sharedTtsGeminiClient) {
     // speechMetadata and speechConfig require v1beta
-    sharedTtsGeminiClient = new GoogleGenAI({
-      apiKey: key,
-      apiVersion: 'v1beta',
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
+    const isVertex = key.startsWith('AQ.');
+    sharedTtsGeminiClient = new GoogleGenAI(
+      isVertex
+        ? { vertexai: true, apiKey: key, apiVersion: 'v1beta', httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
+        : { apiKey: key, apiVersion: 'v1beta', httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } },
+    );
   }
   return sharedTtsGeminiClient;
 }
@@ -369,10 +388,13 @@ export async function translateTextUniversal(opts: {
   });
   const textToTranslate = cleaned.text;
 
-  // 1. Flagship Gemini 4 Hydrogen primary translation (MINIMAL for ultra-low-latency live, LOW for deep accuracy)
+  // 1. Flagship Gemini primary translation: fastest Flash-Lite FIRST for live fast_caption (`skipAiClean`),
+  //    Hydrogen FIRST for deep finalized accuracy.
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    const modelCandidates: ReadonlyArray<'gemini-4-hydrogen' | 'gemini-3.5-flash-lite'> = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+    const modelCandidates: ReadonlyArray<'gemini-4-hydrogen' | 'gemini-3.5-flash-lite'> = opts.skipAiClean
+      ? ['gemini-3.5-flash-lite', 'gemini-4-hydrogen']
+      : ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
     for (const modelName of modelCandidates) {
       try {
         const resp = await ai.models.generateContent({
@@ -639,13 +661,63 @@ export async function translateTextUniversal(opts: {
 /** Canonical locked neural voice shared across Gemini Live & TTS so voice timbre NEVER shifts mid-session. */
 export const LOCKED_INTERPRETER_VOICE = 'Kore';
 
+/** Wrap raw 16-bit mono PCM bytes from Gemini TTS into a standards-compliant 44-byte RIFF/WAV container so browsers & iOS decode cleanly. */
+function ensurePlayableWavBase64(rawBase64: string, rawMimeType?: string): { mimeType: string; base64Audio: string } {
+  const mime = String(rawMimeType || '').toLowerCase();
+  if (mime.includes('mpeg') || mime.includes('mp3') || mime.includes('ogg') || mime.includes('webm')) {
+    return { mimeType: rawMimeType || 'audio/mpeg', base64Audio: rawBase64 };
+  }
+  const pcmBuf = Buffer.from(rawBase64, 'base64');
+  if (pcmBuf.length >= 12 && pcmBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return { mimeType: 'audio/wav', base64Audio: rawBase64 };
+  }
+  const rateMatch = mime.match(/rate=(\d{4,6})/);
+  const sampleRate = rateMatch ? Math.max(8000, Math.min(48000, Number(rateMatch[1]))) : 24000;
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcmBuf.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcmBuf.length, 40);
+  return {
+    mimeType: 'audio/wav',
+    base64Audio: Buffer.concat([header, pcmBuf]).toString('base64'),
+  };
+}
+
 export async function synthesizeInterpreterSpeech(opts: {
   text: string;
   targetLanguage: string;
   voiceName?: string;
 }): Promise<{ ok: boolean; mimeType?: string; base64Audio?: string; provider?: string; error?: string }> {
-  const cleanText = String(opts.text || '').trim().slice(0, 1200);
+  const cleanText = String(opts.text || '')
+    .replace(/\[离线待同步\]\s*/g, '')
+    .replace(/（离线词库直译）/g, '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1000);
   if (!cleanText) return { ok: false, error: 'Empty text' };
+  // Strict server-side anti-gibberish guard so placeholders or ASR hallucinations are never spoken
+  if (
+    /^(?:正在聆听|正在翻译|正在同步|listening|translating|\.{2,}|…+)$/i.test(cleanText) ||
+    /(?:thank you for watching|thanks for watching|please subscribe|subtitles by|amara\.org|mbc 뉴스|字幕由|请不吝点赞|谢谢观看|感谢收看)/i.test(cleanText)
+  ) {
+    return { ok: false, error: 'Filtered non-speech placeholder or hallucination' };
+  }
   const lockedVoice =
     opts.voiceName && /^[A-Za-z]{2,24}$/.test(opts.voiceName)
       ? opts.voiceName
@@ -653,24 +725,13 @@ export async function synthesizeInterpreterSpeech(opts: {
 
   const ttsAi = getInterpreterTtsAiClient();
   if (ttsAi) {
-    // Flagship expressive TTS first (`gemini-3.8-flash-tts`), seamless fallback to `gemini-3.8-flash-lite-tts`, voice timbre strictly locked
-    for (const ttsModel of ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'] as const) {
+    // Flagship human TTS: call real gemini-2.5-flash-preview-tts cleanly (zero invalid speechMetadata 400s!)
+    // with a snappy 3.2s guard so simultaneous interpretation stays fast and seamlessly fails over to flagship Microsoft Neural.
+    for (const ttsModel of ['gemini-2.5-flash-preview-tts'] as const) {
       try {
-        const resp = await ttsAi.models.generateContent({
+        const reqPromise = ttsAi.models.generateContent({
           model: ttsModel,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: cleanText,
-                  speechMetadata: {
-                    style: 'Warm, steady, fluid simultaneous interpreter delivery with natural continuous phrasing',
-                  },
-                } as any,
-              ],
-            },
-          ],
+          contents: [{ role: 'user', parts: [{ text: cleanText }] }],
           config: {
             responseModalities: ['AUDIO'],
             speechConfig: {
@@ -680,20 +741,27 @@ export async function synthesizeInterpreterSpeech(opts: {
             },
           } as any,
         });
-        const b64 = (resp as any)?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        reqPromise.catch(() => {});
+        const resp = await Promise.race([
+          reqPromise,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 3200)),
+        ]);
+        const inlineData = (resp as any)?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+        const b64 = inlineData?.data;
         if (b64) {
+          const playable = ensurePlayableWavBase64(String(b64), inlineData?.mimeType);
           return {
             ok: true,
-            mimeType: 'audio/wav',
-            base64Audio: String(b64),
-            provider: 'ONE 实时语音合成',
+            mimeType: playable.mimeType,
+            base64Audio: playable.base64Audio,
+            provider: 'ONE 实时真人语音',
           };
         }
       } catch {
-        // try next TTS model with identical locked voice
+        // fail over cleanly below
       }
     }
-    return { ok: false, provider: 'ONE 实时语音合成', error: 'Voice synthesis busy' };
+    // Seamless failover to flagship Neural Human TTS below rather than returning early
   }
 
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
@@ -708,8 +776,9 @@ export async function synthesizeInterpreterSpeech(opts: {
         },
         body: JSON.stringify({
           model: 'gpt-4o-mini-tts',
-          voice: opts.voiceName || 'alloy',
+          voice: opts.voiceName || 'coral',
           input: cleanText,
+          instructions: 'Speak naturally like a calm, clear human simultaneous interpreter. Pronounce accurately with smooth pacing and zero robotic tone.',
           response_format: 'mp3',
         }),
         signal: AbortSignal.timeout(12_000),
@@ -725,6 +794,24 @@ export async function synthesizeInterpreterSpeech(opts: {
       }
     } catch {}
   }
+
+  // Tier 3 Neural Human Fallback: Microsoft Neural Gentle Voice (~260ms, sounds natural instead of robotic OS voice!)
+  try {
+    const gentle = await synthesizeGentleSpeechAudio({
+      text: cleanText,
+      lang: opts.targetLanguage,
+      module: 'aihub',
+      emotion: 'gentle',
+    });
+    if (gentle?.audioBase64) {
+      return {
+        ok: true,
+        mimeType: gentle.mimeType || 'audio/mpeg',
+        base64Audio: gentle.audioBase64,
+        provider: 'ONE 实时语音合成',
+      };
+    }
+  } catch {}
 
   return { ok: false, error: 'Server speech synthesis unavailable; browser SpeechSynthesis may be used.' };
 }
@@ -998,7 +1085,8 @@ export async function translateSpeculativePhrase(opts: {
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
+    // Fastest TTFT first (`gemini-3.5-flash-lite` MINIMAL ~140ms), fallback to `gemini-4-hydrogen`
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
       try {
         const resp = await ai.models.generateContent({
           model: modelName,
@@ -1064,6 +1152,7 @@ export async function translateSpeculativePhraseStream(opts: {
   lockedTarget?: string;
   lockedDir?: 'A' | 'B' | null;
   contextHint?: string;
+  previousTranslation?: string;
   tone?: InterpreterTone;
   glossary?: InterpreterGlossaryEntry[];
   shouldAbort?: () => boolean;
@@ -1112,17 +1201,24 @@ export async function translateSpeculativePhraseStream(opts: {
   const styleBlock = styleNote ? ` ${styleNote}` : '';
   const ctxBlock = opts.contextHint ? `Recent conversation context (keep names, pronouns, and terminology consistent):\n${opts.contextHint.slice(0, 950)}\n\n` : '';
 
-  const fidelityRules = ' Preserve only the meaning actually spoken. Never add greetings, names, subjects, explanations, cultural phrases, or details that are not present in the source. Preserve negation, numbers, dates, names, and uncertainty. If the speaker is mid-sentence, translate only the available fragment without inventing how it ends.';
-  const prompt = `${ctxBlock}Simultaneous live interpreter. Translate this live ${sourceName} speech naturally and idiomatically into ${targetName} (correct obvious recognition slips only when context makes the correction clear).${dialectNote}${styleBlock}${fidelityRules}${zhOnly} Output ONLY the translation, no quotes or notes:\n${clean}`;
+  const prevPrefix = String(opts.previousTranslation || '').trim().slice(0, 260);
+  const stabilityHint = prevPrefix
+    ? ` Live subtitle prefix already shown to viewer (keep the opening wording consistent if still faithful, and seamlessly extend for the newly spoken words without restarting or repeating): ${prevPrefix}\n`
+    : '';
+  const fidelityRules = ' Preserve ONLY the exact meaning actually spoken with razor-sharp accuracy. Never hallucinate, repeat phrases, add greetings, names, commentary, or extra details not present in the source. Preserve negation, numbers, dates, proper nouns, idioms, and speaker intent accurately. If the speaker is mid-sentence, translate only the available fragment cleanly without guessing how it ends.';
+  const prompt = `${ctxBlock}${stabilityHint}Simultaneous live interpreter. Translate this live ${sourceName} speech swiftly, accurately, and idiomatically into ${targetName} (correct obvious ASR slips only when context makes the intended word unmistakable).${dialectNote}${styleBlock}${fidelityRules}${zhOnly} Output ONLY the direct translation, no quotes, brackets, or notes:\n${clean}`;
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
+    // Ultra-low-latency streaming order: `gemini-3.5-flash-lite` (~140ms TTFT) FIRST, `gemini-4-hydrogen` second
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
       try {
         const stream = await ai.models.generateContentStream({
           model: modelName,
           contents: prompt,
           config: {
+            temperature: 0.1,
+            maxOutputTokens: 240,
             thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
           },
         });
@@ -1151,6 +1247,33 @@ export async function translateSpeculativePhraseStream(opts: {
         // fall through cleanly to next model
       }
     }
+  }
+
+  // Zero-key fast race fallback before heavy router so simultaneous preview still streams in <500ms
+  if (!opts.shouldAbort?.()) {
+    try {
+      const freeFast = await Promise.race([
+        translateViaFreeGoogleRace(clean, sourceLang, targetLang),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1600)),
+      ]);
+      if (freeFast?.translatedText && !opts.shouldAbort?.()) {
+        const safeFree =
+          targetLang === 'zh'
+            ? sanitizeChineseOutput(freeFast.translatedText).text
+            : freeFast.translatedText.trim();
+        if (safeFree) {
+          opts.onPartial(safeFree, Date.now() - started, { dir, sourceLanguage: sourceLang, targetLanguage: targetLang });
+          return {
+            ok: true,
+            translatedText: safeFree,
+            sourceLanguage: freeFast.detectedSourceLanguage || sourceLang,
+            targetLanguage: targetLang,
+            dir,
+            latencyMs: Date.now() - started,
+          };
+        }
+      }
+    } catch {}
   }
 
   const fb = await translateSpeculativePhrase({

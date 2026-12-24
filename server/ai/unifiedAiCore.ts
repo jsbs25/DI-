@@ -37,10 +37,9 @@ export interface UnifiedAiResponse {
   errorMessage?: string;
 }
 
-export const UNIFIED_FAST_MODEL = 'gemini-helium';
 export const UNIFIED_PRIMARY_MODEL = 'gemini-4-hydrogen';
 export const UNIFIED_LITE_MODEL = 'gemini-3.5-flash-lite';
-const UNIFIED_FALLBACK_MODELS = [UNIFIED_FAST_MODEL, UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL] as const;
+const UNIFIED_FALLBACK_MODELS = [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL] as const;
 
 // In-memory per-model cooldowns so 429 RESOURCE_EXHAUSTED (daily or per-minute) or 404 NOT_FOUND models
 // are skipped gracefully instead of spamming upstream errors on every turn.
@@ -199,7 +198,6 @@ function buildModelConfig(
   abortSignal?: AbortSignal
 ): Record<string, any> {
   const isGemini4 = model.startsWith('gemini-4-');
-  const isHelium = model === 'gemini-helium';
   const config: Record<string, any> = {};
   const warmthSuffix = shouldApplyHumanWarmthDirective(req)
     ? `\n\n${UNIVERSAL_HUMAN_WARMTH_DIRECTIVE}`
@@ -215,16 +213,7 @@ function buildModelConfig(
     config.responseMimeType = 'application/json';
   }
 
-  if (isHelium) {
-    config.thinkingConfig = {
-      thinkingLevel:
-        req.speed === 'autonomous'
-          ? ThinkingLevel.HIGH
-          : req.speed === 'deep'
-            ? ThinkingLevel.MEDIUM
-            : ThinkingLevel.MINIMAL,
-    };
-  } else if (isGemini4) {
+  if (isGemini4) {
     // Gemini 4 includes thinking tokens inside maxOutputTokens; omit maxOutputTokens & sampling params
     config.thinkingConfig = {
       thinkingLevel:
@@ -375,14 +364,15 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       req.speed === 'fast' ||
       req.speed === 'deep';
 
-    // Upgraded flagship routing: gemini-helium (ThinkingLevel.MINIMAL on fast turns, MEDIUM/HIGH on deep)
-    // leads for maximum speed + intelligence, with gemini-4-hydrogen & flash-lite as resilient failovers.
+    // Route interactive, library, translation, search, language, and floating turns to
+    // ultra-fast, high-quota gemini-3.1-flash-lite FIRST (ThinkingLevel.MINIMAL / LOW),
+    // reserving low-free-tier-quota gemini-4-hydrogen for explicit autonomous tasks or fallback.
     const defaultOrder = isLiteFirstTask
-      ? [UNIFIED_FAST_MODEL, UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL]
-      : [UNIFIED_PRIMARY_MODEL, UNIFIED_FAST_MODEL, UNIFIED_LITE_MODEL];
+      ? [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL]
+      : [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL];
 
     const configuredPrimary = isLiteFirstTask
-      ? UNIFIED_FAST_MODEL
+      ? UNIFIED_LITE_MODEL
       : bossModuleId === 'library'
         ? bossCfg.library.deepModel
         : bossModuleId === 'language'
@@ -648,7 +638,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       (modelsToTry.length >= 2 || (groqFirstHedge && modelsToTry.length >= 1));
 
     if (hedgeEligible) {
-      const HEDGE_DELAY_MS = 850;
+      const HEDGE_DELAY_MS = 1200;
       const [modelA, modelB] = modelsToTry;
       // Groq 已配钥匙可用时 B 路走 Groq 抢首字（2026-12-03 分工）；否则保持谷歌第二模型。
       // 最快优先时两路对调：A 路=Groq 立即发，B 路=谷歌首选模型对冲。
