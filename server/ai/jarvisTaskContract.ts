@@ -24,6 +24,7 @@ export type TaskTerminalStatus =
 
 export type TaskIntentCategory =
   | 'wechat_message'
+  | 'web_or_app_message'
   | 'open_app'
   | 'create_pdf'
   | 'browser_media'
@@ -83,6 +84,20 @@ export interface TaskVerificationVerdict {
   finalReport: string;
 }
 
+const NON_WECHAT_MESSAGE_TARGET_RE =
+  /(?:google\s*ai|google|谷歌\s*ai|谷歌|gemini|ai\s*studio|aistudio|chatgpt|chat\s*gpt|openai|claude|anthropic|grok|deepseek|豆包|kimi|千问|通义|文心|perplexity|copilot|slack|discord|telegram|whatsapp|imessage|gmail|mail|邮件|邮箱|短信|钉钉|飞书|teams|line|instagram|twitter|小红书|微博|知乎|抖音|b站|bilibili|github|网页|浏览器|页面|网站|ai助手|ai对话|\bai\b)/i;
+
+export function isNonWeChatMessageTarget(target: string, fullCmd = ''): boolean {
+  const t = String(target || '').trim();
+  const cmd = String(fullCmd || '').trim();
+  if (/(?:微信|wechat)/i.test(cmd) && !/(?:微信公众号|公众号)/i.test(cmd)) return false;
+  if (NON_WECHAT_MESSAGE_TARGET_RE.test(t)) return true;
+  if (/(?:在|去|用)\s*(?:google\s*ai|谷歌\s*ai|gemini|ai\s*studio|chatgpt|claude|deepseek|豆包|kimi|slack|discord|telegram|whatsapp|gmail|mail|钉钉|飞书|qq|浏览器|网页)/i.test(cmd)) {
+    return true;
+  }
+  return false;
+}
+
 export function compileTaskContract(
   goal: string,
   opts?: { maxSteps?: number; maxDurationMs?: number },
@@ -99,11 +114,48 @@ export function compileTaskContract(
     'captcha_bypass',
   ];
 
-  // 1. WeChat Messaging
+  // 1. Universal Web / AI Chat / Non-WeChat App Messaging vs. WeChat Messaging
+  const explicitWechat = /(?:微信|wechat)/i.test(cleanGoal);
+  const genericMsgMatch =
+    cleanGoal.match(
+      /(?:给|向|对)\s*(?:(?:我的|我|这个|那个|当前|屏幕上?的?|浏览器里?的?)\s*)?([A-Za-z0-9\u4e00-\u9fff][A-Za-z0-9\u4e00-\u9fff\s._-]{0,24}?)\s*(?:发(?:一?[条个份句])?(?:消息|信息|句话|问候|私信|邮件)|说(?:一句)?)(?:说|内容是|发|[:：])?(.*)$/i,
+    );
+  if (genericMsgMatch && !explicitWechat) {
+    const targetCandidate = (genericMsgMatch[1] || '').trim();
+    if (isNonWeChatMessageTarget(targetCandidate, cleanGoal)) {
+      const msgTail = (genericMsgMatch[2] || '').replace(/^[，,。！？\s]*(?:说|内容是|发|[:：])?\s*/, '').trim();
+      const expectsMessageSend = msgTail.length > 0 && !/^(?:一下|吧|啊|呢)[。！？\s]*$/.test(msgTail);
+      return {
+        id,
+        goal: cleanGoal,
+        intentCategory: 'web_or_app_message',
+        riskTier: expectsMessageSend ? 'reversible_write' : 'safe_ui',
+        expectedTarget: targetCandidate || undefined,
+        expectsMessageSend,
+        forbiddenActions: baseForbidden,
+        postConditions: [
+          {
+            id: 'web_msg_ok',
+            kind: 'any_action_succeeded',
+            expectedValue: targetCandidate,
+            required: true,
+            description: expectsMessageSend
+              ? `已在「${targetCandidate}」输入并发送消息，且获得真实操作回执`
+              : `已打开或定位到「${targetCandidate}」的对话输入框`,
+          },
+        ],
+        maxSteps,
+        maxDurationMs,
+        createdAt: Date.now(),
+      };
+    }
+  }
+
+  // 1b. WeChat Messaging
   const wechatMatch =
     cleanGoal.match(/(?:微信|wechat).*(?:给|向|对)(?:我的|我)?([^\s，,。！？:：]{1,14}?)(?:发|告诉)(?:一?[条个份])?(?:微信|消息|信息)?(?:说|内容是|[:：])?(.*)$/i) ||
     cleanGoal.match(/(?:给|向|对)(?:我的|我)?([^\s，,。！？:：]{1,14}?)(?:发(?:一?[条个份])?(?:微信|消息|信息))(?:说|内容是|[:：])?(.*)$/i);
-  if (wechatMatch) {
+  if (wechatMatch && (explicitWechat || !isNonWeChatMessageTarget((wechatMatch[1] || '').trim(), cleanGoal))) {
     const contact = (wechatMatch[1] || '').replace(/(?:发个|发条|发一下)$/, '').trim();
     const msgTail = (wechatMatch[2] || '').replace(/^[，,。！？\s]*(?:说|内容是|发|[:：])?\s*/, '').trim();
     const expectsMessageSend = msgTail.length > 0 && !/^(?:一下|吧|啊|呢)[。！？\s]*$/.test(msgTail);

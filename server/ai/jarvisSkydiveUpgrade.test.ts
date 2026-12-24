@@ -1,3 +1,4 @@
+import { compileTaskContract, isNonWeChatMessageTarget } from './jarvisTaskContract.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -84,4 +85,31 @@ test('P0-1 & Upgrades A/B: relay accepts >16KB screenshot exec_result, ephemeral
   assert.equal((takeoverSeen as any).reason, '检测到鼠标移动');
 
   ws.close();
+});
+
+test('Universal web/AI messaging is never misclassified as WeChat', () => {
+  assert.equal(isNonWeChatMessageTarget('Google AI', '你给这个 Google AI 发个消息'), true);
+  assert.equal(isNonWeChatMessageTarget('GoogleAI', '给GoogleAI发个消息说你好'), true);
+  assert.equal(isNonWeChatMessageTarget('老婆', '给老婆发消息说我到了'), false);
+  assert.equal(isNonWeChatMessageTarget('Google AI', '在微信里给Google AI发消息'), false);
+
+  const c1 = compileTaskContract('你给这个 Google AI 发个消息');
+  assert.equal(c1.intentCategory, 'web_or_app_message');
+  assert.equal(c1.expectsMessageSend, false);
+
+  const c2 = compileTaskContract('给GoogleAI发个消息说你好');
+  assert.equal(c2.intentCategory, 'web_or_app_message');
+  assert.equal(c2.expectsMessageSend, true);
+
+  const c3 = compileTaskContract('给 Gemini 发个消息问今天天气');
+  assert.equal(c3.intentCategory, 'web_or_app_message');
+  assert.equal(c3.expectsMessageSend, true);
+
+  const c4 = compileTaskContract('打开微信给我老婆发消息说我晚上回来');
+  assert.equal(c4.intentCategory, 'wechat_message');
+  assert.equal(c4.expectsMessageSend, true);
+
+  const c5 = compileTaskContract('给老婆发消息说我到了');
+  assert.equal(c5.intentCategory, 'wechat_message');
+  assert.equal(c5.expectsMessageSend, true);
 });

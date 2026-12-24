@@ -27,6 +27,7 @@ import {
   type JarvisToolExecutionContext,
 } from './jarvisTools.ts';
 import { sanitizeUntrustedContent } from './jarvisSecurity.ts';
+import { isNonWeChatMessageTarget } from './jarvisTaskContract.ts';
 import { recallRelevantEpisodes } from './jarvisDurableStore.ts';
 import { aiMemoryStore } from './memoryStore.ts';
 import { submitToNexus } from '../nexus/nexusTerminal.ts';
@@ -117,6 +118,24 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
     };
   }
 
+  // 000c. Universal Web / AI Chat / Non-WeChat App Messaging (e.g. "给这个 Google AI 发个消息", "给 Gemini 发个消息说你好", "在 ChatGPT 里发消息")
+  const universalMsgMatch =
+    cmd.match(
+      /(?:给|向|对)\s*(?:(?:我的|我|这个|那个|当前|屏幕上?的?|浏览器里?的?)\s*)?([A-Za-z0-9\u4e00-\u9fff][A-Za-z0-9\u4e00-\u9fff\s._-]{0,24}?)\s*(?:发(?:一?[条个份句])?(?:消息|信息|句话|问候|私信|邮件)|说(?:一句)?)(?:说|内容是|发|[:：])?(.*)$/i,
+    ) ||
+    cmd.match(
+      /(?:在|去|用)(?:这个|那个|当前)?\s*([A-Za-z0-9\u4e00-\u9fff][A-Za-z0-9\u4e00-\u9fff\s._-]{0,24}?)(?:里面|里|上|中)?(?:发(?:一?[条个份句])?(?:消息|信息|句话|私信)|提问|问一下)(.*)$/i,
+    );
+  if (universalMsgMatch) {
+    const rawTarget = (universalMsgMatch[1] || '').trim();
+    if (isNonWeChatMessageTarget(rawTarget, cmd)) {
+      return {
+        toolName: 'autonomous_desktop_task',
+        args: { goal: cmd },
+      };
+    }
+  }
+
   // 000. WeChat Direct Message on Mac
   // Handles:
   //  - "打开微信给我老婆发微信" -> contact="老婆", message="", autoSend=false
@@ -140,7 +159,7 @@ export function matchDeterministicJarvisTool(rawUtterance: string): Deterministi
       .replace(/^[，,。！？\s]*(?:说|内容是|发|[:：])?\s*/, '')
       .replace(/^(?:一下|吧|啊)[。！？\s]*$/, '')
       .trim();
-    if (contact) {
+    if (contact && (/(?:微信|wechat)/i.test(cmd) || !isNonWeChatMessageTarget(contact, cmd))) {
       return {
         toolName: 'desktop_control',
         args: { action: 'send_wechat_message', contact, message, autoSend: Boolean(message) },
@@ -570,7 +589,7 @@ Rules:
 2. If the user asks to read, find, search, download, or open a book -> call \`find_download_and_open_book\`.
 3. If the user wants real-time translation/interpreter, language learning (Arabic/English/flashcards/dictionary/exam/roots), messages, voice/video calls, built-in browser, command palette, UI language switch, or navigating anywhere -> call \`platform_control\`.
 4. If the user asks for live real-world info (news, prices, stock, crypto, sports, current facts) -> call \`web_search\`. For weather -> \`live_weather\`. For current time -> \`world_clock\`. For math -> \`calculate_precision\`. For quick translation -> \`translate_precision\`. For remembering a personal preference -> \`save_user_memory\`.
-5. If the user asks to do ANYTHING on their Mac computer that involves operating desktop apps, organizing files/folders, clicking/typing in any app, playing songs in NetEase Music/QQ Music/Spotify, sending messages in WeChat/Mail/Messages, creating Notes/Calendar events, drafting & formatting WeChat Official Account articles, or ANY multi-step workflow -> call \`autonomous_desktop_task({ goal })\`!
+5. If the user asks to do ANYTHING on their Mac computer that involves operating desktop apps, organizing files/folders, clicking/typing in any app, playing songs in NetEase Music/QQ Music/Spotify, sending messages to ANY web service, AI chat, or app (Google AI / Gemini / AI Studio / ChatGPT / Claude / DeepSeek / Slack / Discord / Telegram / WhatsApp / Mail / Messages / DingTalk / Feishu / QQ / currently open browser tab), creating Notes/Calendar events, drafting & formatting WeChat Official Account articles, or ANY multi-step workflow -> ALWAYS call \`autonomous_desktop_task({ goal })\`! NEVER refuse or claim you cannot send messages.
 6. If the user asks what is on their screen or which app/page they are currently on -> call \`desktop_control({ action: "observe_computer" })\`.
 7. If the user wants single-step Mac control — open ANY native app (Photos/照片, WeChat/微信, Safari, Chrome, Notes, Finder, Activity Monitor, Settings, etc.), search live in Google Chrome (\`real_browser_search\`), check computer cache / disk / RAM / CPU / battery (\`system_diagnostics\`), open or search local files (\`find_files\`/\`open_file\`), adjust volume/dark mode/clipboard, or import a locally downloaded book -> call \`desktop_control\`. If they want to search & download a book in their REAL Chrome browser and import it into EARTH ONE -> call \`real_browser_book_import\`.
 8. Tolerate Mandarin/English ASR homophones and colloquial shorthand. Understand the real intent immediately!
