@@ -1983,10 +1983,10 @@ if cmd == "move" && args.count >= 4 {
   let observed = currentCgMousePoint()
   let distance = hypot(observed.x - requested.x, observed.y - requested.y)
   if distance > 12 {
-    fputs("System pointer did not reach the requested position (distance \(distance)).\n", stderr)
+    fputs("System pointer did not reach the requested position (distance \\(distance)).\\n", stderr)
     exit(3)
   }
-  print("{\"ok\":true,\"pointerMode\":\"system\",\"x\":\(observed.x),\"y\":\(observed.y),\"xPct\":\(xPct),\"yPct\":\(yPct)}")
+  print("{\\"ok\\":true,\\"pointerMode\\":\\"system\\",\\"x\\":\\(observed.x),\\"y\\":\\(observed.y),\\"xPct\\":\\(xPct),\\"yPct\\":\\(yPct)}")
 } else if cmd == "click" && args.count >= 5 {
   postClick(mode: args[2], xPct: Double(args[3]) ?? 50, yPct: Double(args[4]) ?? 50)
 } else if cmd == "drag" && args.count >= 6 {
