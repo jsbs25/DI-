@@ -278,15 +278,13 @@ Decide the single best next action right now (or mark done / need_user_action). 
     });
   }
 
-  const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  const candidateModels = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'];
   let lastErr: any = null;
 
   for (const modelName of candidateModels) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const thinkingConfig = modelName.startsWith('gemini-2.5-')
-          ? { thinkingBudget: 0 }
-          : { thinkingLevel: 'MINIMAL' };
+        const supportsThinkingLevel = modelName.startsWith('gemini-4-') || modelName.startsWith('gemini-3.1-');
         const resp = await ai.models.generateContent({
           model: modelName,
           contents: [{ role: 'user', parts: parts as any }],
@@ -294,7 +292,7 @@ Decide the single best next action right now (or mark done / need_user_action). 
             systemInstruction: AUTONOMOUS_SYSTEM_PROMPT,
             temperature: 0.15,
             maxOutputTokens: 1536,
-            thinkingConfig,
+            ...(supportsThinkingLevel ? { thinkingConfig: { thinkingLevel: 'MINIMAL' } } : {}),
             responseMimeType: 'application/json',
           } as any,
         });
