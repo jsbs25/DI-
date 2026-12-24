@@ -1,0 +1,35 @@
+name: Build EARTH ONE · J.A.R.V.I.S. macOS App
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'jarvis-macos-app/**'
+      - '.github/workflows/build-macos-app.yml'
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build native Swift/SwiftUI macOS app
+        run: |
+          chmod +x jarvis-macos-app/build.sh jarvis-macos-app/build-dmg.sh
+          ./jarvis-macos-app/build.sh "$PWD/dist/EARTH ONE.app"
+
+      - name: Package ZIP & DMG installers
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "dist/EARTH ONE.app" "dist/EARTH-ONE-JARVIS-macOS.zip"
+          ./jarvis-macos-app/build-dmg.sh "dist/EARTH ONE.app" "dist/EARTH-ONE-JARVIS-macOS.dmg"
+
+      - name: Upload macOS App artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: EARTH-ONE-JARVIS-macOS
+          path: |
+            dist/EARTH-ONE-JARVIS-macOS.zip
+            dist/EARTH-ONE-JARVIS-macOS.dmg

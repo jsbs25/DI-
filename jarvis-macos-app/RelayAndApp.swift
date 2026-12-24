@@ -65,7 +65,7 @@ final class JarvisRelayEngine: @unchecked Sendable {
 
         sendJSON([
             "type": "hello",
-            "version": "6.1.0-native-app",
+            "version": "6.2.0-native-app",
             "platform": "darwin",
             "realBrowserReady": true,
             "ocuReady": true,
@@ -209,7 +209,7 @@ final class JarvisRelayEngine: @unchecked Sendable {
         case "open_url", "browser_open":
             if let raw = args["url"] as? String, let url = URL(string: raw) {
                 NSWorkspace.shared.open(url)
-                let waitMs = min(3500, max(1000, (args["waitMs"] as? Int) ?? 1600))
+                let waitMs = min(2000, max(600, (args["waitMs"] as? Int) ?? 1000))
                 usleep(useconds_t(waitMs * 1000))
                 return ["ok": true, "url": raw, "summary": "已在浏览器打开：\(raw)"]
             }
@@ -645,6 +645,12 @@ struct JarvisNativeApp: App {
             Text(state.cloudConnected ? "云端：已连接" : "云端：连接中")
             Text(state.screenActive ? "眼睛：ScreenCaptureKit 实时中" : "眼睛：待授权")
             Divider()
+            Button("打开/置顶悬浮控制条") {
+                if let win = NSApplication.shared.windows.first(where: { $0.title.contains("悬浮") }) {
+                    win.makeKeyAndOrderFront(nil)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+            }
             Button("重启实时屏幕流") { state.restartLiveEyes() }
             Button("打开屏幕录制设置") { state.openScreenRecordingSettings() }
             Button("打开辅助功能设置") { state.openAccessibilitySettings() }
