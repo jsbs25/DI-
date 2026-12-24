@@ -167,6 +167,8 @@ export function matchDeterministicJarvisTool(
     const contact = rawContact.replace(/(?:发个|发条|发一下)$/, '').trim();
     const message = (wechatMsgMatch[2] || '')
       .replace(/^[，,。！？\s]*(?:说|内容是|发|[:：])?\s*/, '')
+      .replace(/^(?:在微信(?:里面|里|上)?|用微信|微信(?:里面|里|上)?)[，,。！？\s]*/, '')
+      .replace(/[，,。！？\s]*(?:在微信(?:里面|里|上)?|用微信)[。！？\s]*$/, '')
       .replace(/^(?:一下|吧|啊)[。！？\s]*$/, '')
       .trim();
     if (contact && (/(?:微信|wechat)/i.test(cmd) || !isNonWeChatMessageTarget(contact, cmd))) {

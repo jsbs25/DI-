@@ -2814,18 +2814,25 @@ async function handleSendWeChatMessage(args) {
     const searchClickLines = state.bounds
       ? [
           '  try',
-          `    click at {${Math.round(state.bounds.x + 180)}, ${Math.round(state.bounds.y + 58)}}`,
+          `    tell process "WeChat" to click at {${Math.round(state.bounds.x + 150)}, ${Math.round(state.bounds.y + 48)}}`,
           '    delay 0.18',
           '  end try',
         ]
       : [];
+    if (state.bounds && state.bounds.w > 450 && state.bounds.h > 350) {
+      await handleMacClick({
+        xPx: Math.round(state.bounds.x + 150),
+        yPx: Math.round(state.bounds.y + 48),
+      }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 150));
+    }
     await writeClip(contact);
     await runOsa(
       [
         'tell application "WeChat" to activate',
         'tell application "System Events"',
         '  set frontmost of process "WeChat" to true',
-        '  delay 0.12',
+        '  delay 0.14',
         ...searchClickLines,
         '  try',
         '    tell process "WeChat" to click menu item "搜索" of menu "编辑" of menu bar 1',
@@ -2836,16 +2843,16 @@ async function handleSendWeChatMessage(args) {
         '      key code 3 using command down',
         '    end try',
         '  end try',
-        '  delay 0.22',
+        '  delay 0.28',
         '  key code 0 using command down',
         '  key code 51',
         '  key code 9 using command down',
-        '  delay 0.55',
+        '  delay 0.78',
         '  key code 36',
-        '  delay 0.28',
+        '  delay 0.32',
         'end tell',
       ],
-      8000,
+      9000,
     );
 
     // 4. CLOSED-LOOP VERIFICATION #1 (batched frontmost check + sentinel probe!)
@@ -2872,9 +2879,32 @@ async function handleSendWeChatMessage(args) {
       };
     }
 
-    const focusedAfterEnter = (await readClip()).trim();
+    let focusedAfterEnter = (await readClip()).trim();
+    // WeChat 4.x Qt search retry: if Return alone kept focus in search box, press Down Arrow + Return!
+    if (focusedAfterEnter === contact) {
+      await runOsa([
+        'tell application "System Events"',
+        '  set frontmost of process "WeChat" to true',
+        '  key code 125',
+        '  delay 0.18',
+        '  key code 36',
+        '  delay 0.32',
+        'end tell',
+      ]).catch(() => {});
+      await writeClip(EMPTY_PROBE);
+      await runOsa([
+        'tell application "System Events"',
+        '  key code 0 using command down',
+        '  delay 0.06',
+        '  key code 8 using command down',
+        '  delay 0.08',
+        'end tell',
+      ]).catch(() => {});
+      focusedAfterEnter = (await readClip()).trim();
+    }
     if (focusedAfterEnter === contact) {
       await runOsa(['tell application "System Events" to key code 51']).catch(() => {});
+      console.log(`[J.A.R.V.I.S. WeChat] contact="${contact}" ok=false sent=false reason=contact_not_found`);
       return {
         ok: false,
         sent: false,
@@ -2883,12 +2913,22 @@ async function handleSendWeChatMessage(args) {
       };
     }
     if (focusedAfterEnter !== EMPTY_PROBE && focusedAfterEnter.length > 220) {
-      return {
-        ok: false,
-        sent: false,
-        contact,
-        error: '焦点不在微信聊天输入框内，为防止误操作已中止，本次未发送消息。',
-      };
+      // Recover by clicking WeChat's bottom-right message input box explicitly!
+      if (state.bounds && state.bounds.w > 450 && state.bounds.h > 350) {
+        await handleMacClick({
+          xPx: Math.round(state.bounds.x + state.bounds.w * 0.65),
+          yPx: Math.round(state.bounds.y + state.bounds.h - 70),
+        }).catch(() => {});
+        await new Promise((r) => setTimeout(r, 180));
+      } else {
+        console.log(`[J.A.R.V.I.S. WeChat] contact="${contact}" ok=false sent=false reason=focus_not_in_input`);
+        return {
+          ok: false,
+          sent: false,
+          contact,
+          error: '焦点不在微信聊天输入框内，为防止误操作已中止，本次未发送消息。',
+        };
+      }
     }
 
     // 5. If user didn't give message body yet, report HONESTLY (sent: false)
@@ -2992,6 +3032,7 @@ async function handleSendWeChatMessage(args) {
     };
   } catch (err) {
     const errMsg = String(err?.message || err);
+    console.log(`[J.A.R.V.I.S. WeChat] contact="${contact}" ok=false sent=false exception="${errMsg.slice(0, 160)}"`);
     if (/1002|not allowed to send keystrokes|辅助功能|assistive/i.test(errMsg)) {
       return {
         ok: false,
