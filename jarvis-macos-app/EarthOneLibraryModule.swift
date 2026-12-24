@@ -94,8 +94,45 @@ struct LibProgress: Codable {
 
 // MARK: - Complete Native Library Store (Cloud Sync + Local File Importer + Cover Cache)
 
+
+struct LibraryAIChatTurn: Identifiable {
+    let id = UUID().uuidString
+    let role: String // "user" | "assistant"
+    let modeBadge: String
+    let excerpt: String
+    let content: String
+    var citation: LibAICitation? = nil
+    var coverage: String = ""
+    var notice: String = ""
+    var noteSaved: Bool = false
+    let timestamp: Date = Date()
+}
+
+enum LibraryDeepAction: String, CaseIterable, Identifiable {
+    case explain = "精读解析"
+    case bilingual = "双语对照"
+    case chapterSummary = "章节导读"
+    case socratic = "批判追问"
+    case keyQuotes = "提取金句"
+    case bookSynthesis = "整书脉络"
+
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .explain: return "sparkles"
+        case .bilingual: return "globe"
+        case .chapterSummary: return "doc.text.magnifyingglass"
+        case .socratic: return "bubble.left.and.exclamationmark.bubble.right"
+        case .keyQuotes: return "quote.opening"
+        case .bookSynthesis: return "point.3.connected.trianglepath.dotted"
+        }
+    }
+}
+
 @MainActor
 final class EarthOneLibraryStore: ObservableObject {
+    static let shared = EarthOneLibraryStore()
+
     static let discoverNav: [(String, String)] = [
         ("主页", "house"),
         ("全部书籍", "books.vertical"),
@@ -266,6 +303,17 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var readerTranslateBusy: Bool = false
     @Published var readerSideTab: Int = 0 // 0=AI 点读, 1=批注
     @Published var isSpeaking: Bool = false
+
+    // Flagship Multi-Turn AI Companion, Voice & Siri Hub (v9.5.0)
+    @Published var readerChatsByBook: [String: [LibraryAIChatTurn]] = [:]
+    @Published var readerFollowUpInput: String = ""
+    @Published var voiceAutoSpeakReply: Bool = false
+    @Published var showScholarSheet: Bool = false
+    @Published var scholarTurns: [LibraryAIChatTurn] = []
+    @Published var scholarInput: String = ""
+    @Published var scholarBusy: Bool = false
+    @Published var showSiriSheet: Bool = false
+
 
     // PDFKit State
     @Published var pdfDocument: PDFDocument? = nil
@@ -1229,7 +1277,7 @@ final class EarthOneLibraryStore: ObservableObject {
         readerSideTab = 0
         showAIPanel = true
         if autoExplain {
-            Task { await askAIForExcerpt(trimmed) }
+            Task { _ = await runDeepReadingAction(.explain) }
         }
     }
 
@@ -1338,6 +1386,252 @@ final class EarthOneLibraryStore: ObservableObject {
         guard let bid = activeReaderBook?.id else { return [] }
         return annotations.filter { $0.bookId == bid }
     }
+
+    // MARK: - Flagship Multi-Turn AI Companion, Deep Reading Modes, Whole-Library Scholar & Voice/Siri (v9.5.0)
+
+    var currentBookChatTurns: [LibraryAIChatTurn] {
+        guard let bid = activeReaderBook?.id else { return [] }
+        return readerChatsByBook[bid] ?? []
+    }
+
+    func clearCurrentBookChat() {
+        guard let bid = activeReaderBook?.id else { return }
+        readerChatsByBook[bid] = []
+    }
+
+    private func appendReaderTurn(_ turn: LibraryAIChatTurn, forBookId bid: String) {
+        var list = readerChatsByBook[bid] ?? []
+        list.append(turn)
+        readerChatsByBook[bid] = list
+    }
+
+    private func currentChapterFullText() -> String {
+        guard let book = activeReaderBook else { return "" }
+        if book.chapters.indices.contains(activeChapterIndex) {
+            return book.chapters[activeChapterIndex].content
+        }
+        if let doc = pdfDocument, let page = doc.page(at: max(0, pdfCurrentPage - 1)) {
+            return page.string ?? ""
+        }
+        return book.summary
+    }
+
+    @discardableResult
+    func runDeepReadingAction(_ action: LibraryDeepAction) async -> String {
+        guard let book = activeReaderBook else { return "请先打开一本书。" }
+        showAIPanel = true
+        readerSideTab = 0
+
+        let passage = selectedPassage.trimmingCharacters(in: .whitespacesAndNewlines)
+        let chapterText = String(currentChapterFullText().prefix(3600))
+        let langName = Self.replyLanguageOptions.first(where: { $0.0 == replyLanguage })?.1 ?? "中文"
+
+        // If user chose 精读解析 with a selected passage, use the verifiable server citation pipeline first
+        if action == .explain && !passage.isEmpty {
+            appendReaderTurn(LibraryAIChatTurn(role: "user", modeBadge: action.rawValue, excerpt: passage, content: "请对选中段落做精读解析"), forBookId: book.id)
+            await askAIForExcerpt(passage)
+            let reply = readerAiAnswer
+            appendReaderTurn(LibraryAIChatTurn(
+                role: "assistant",
+                modeBadge: action.rawValue,
+                excerpt: passage,
+                content: reply,
+                citation: readerAiCitation,
+                coverage: readerAiCoverage,
+                notice: readerAiNotice
+            ), forBookId: book.id)
+            if voiceAutoSpeakReply && !reply.isEmpty {
+                toggleReadAloud(text: reply, languageCode: replyLanguage)
+            }
+            return reply
+        }
+
+        if action == .bilingual && !passage.isEmpty {
+            appendReaderTurn(LibraryAIChatTurn(role: "user", modeBadge: action.rawValue, excerpt: passage, content: "请提供双语对照与关键词解析"), forBookId: book.id)
+        } else {
+            let userLabel: String
+            switch action {
+            case .explain: userLabel = "请精读解析当前页面核心内容"
+            case .bilingual: userLabel = "请做双语对照与术语解析"
+            case .chapterSummary: userLabel = "请生成当前章节的深度导读与结构总结"
+            case .socratic: userLabel = "请基于当前内容提出 3 个苏格拉底式批判追问"
+            case .keyQuotes: userLabel = "请提炼当前内容的核心金句与知识要点"
+            case .bookSynthesis: userLabel = "请把当前章节串联到全书的整体脉络与核心命题中"
+            }
+            appendReaderTurn(LibraryAIChatTurn(role: "user", modeBadge: action.rawValue, excerpt: passage, content: userLabel), forBookId: book.id)
+        }
+
+        readerAiBusy = true
+        defer { readerAiBusy = false }
+
+        let chTitle = book.chapters.indices.contains(activeChapterIndex) ? book.chapters[activeChapterIndex].title : "第 \(pdfCurrentPage) 页"
+        let contextMaterial = !passage.isEmpty ? "【选中段落】\n\(passage)\n\n【当前章节参考】\n\(String(chapterText.prefix(1600)))" : "【当前章节：\(chTitle)】\n\(chapterText)"
+
+        let instruction: String
+        switch action {
+        case .explain:
+            instruction = "请用\(langName)对以下《\(book.title)》（\(book.author)）内容做深度精读解析：1）核心论点；2）关键词与概念背景；3）写作手法或论证逻辑。\n\n\(contextMaterial)"
+        case .bilingual:
+            instruction = "请用\(langName)对以下《\(book.title)》文本做高质量双语对照翻译，并列出 3-5 个核心术语或表达的精准注疏：\n\n\(contextMaterial)"
+        case .chapterSummary:
+            instruction = "请用\(langName)为《\(book.title)》（\(book.author)）当前章节（\(chTitle)）撰写顶级学术/编辑级章节导读，包含：① 一句话核心主旨；② 结构脉络（3-4点）；③ 关键概念；④ 阅读建议。\n\n\(contextMaterial)"
+        case .socratic:
+            instruction = "请作为顶级人文与学术导师，用\(langName)基于《\(book.title)》以下内容提出 3 个发人深省的批判性追问（包含作者的隐含前提、潜在反例与跨时代对比）：\n\n\(contextMaterial)"
+        case .keyQuotes:
+            instruction = "请用\(langName)从《\(book.title)》以下内容中提炼最值得收藏的金句与 3-5 条可直接入库的原子化知识卡片：\n\n\(contextMaterial)"
+        case .bookSynthesis:
+            let outline = book.chapters.prefix(12).map { $0.title }.joined(separator: " / ")
+            instruction = "请用\(langName)结合《\(book.title)》（\(book.author)）的章节目录（\(outline)）与当前内容，解析本段/本章在全书思想体系中的位置、承上启下的逻辑及现实启示：\n\n\(contextMaterial)"
+        }
+
+        let reply = await callAIGateway(prompt: instruction)
+        readerAiAnswer = reply
+        appendReaderTurn(LibraryAIChatTurn(
+            role: "assistant",
+            modeBadge: action.rawValue,
+            excerpt: passage,
+            content: reply,
+            citation: nil,
+            coverage: "",
+            notice: book.isLocalImport ? "基于本地导入书籍当前章节实时分析。" : "基于《\(book.title)》当前阅读上下文深度生成。"
+        ), forBookId: book.id)
+
+        if voiceAutoSpeakReply && !reply.isEmpty {
+            toggleReadAloud(text: reply, languageCode: replyLanguage)
+        }
+        return reply
+    }
+
+    @discardableResult
+    func sendReaderFollowUp(_ question: String, modeLabel: String = "伴读追问") async -> String {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let book = activeReaderBook, !q.isEmpty else { return "" }
+        showAIPanel = true
+        readerSideTab = 0
+        readerFollowUpInput = ""
+
+        let passage = selectedPassage.trimmingCharacters(in: .whitespacesAndNewlines)
+        appendReaderTurn(LibraryAIChatTurn(role: "user", modeBadge: modeLabel, excerpt: "", content: q), forBookId: book.id)
+
+        readerAiBusy = true
+        defer { readerAiBusy = false }
+
+        let langName = Self.replyLanguageOptions.first(where: { $0.0 == replyLanguage })?.1 ?? "中文"
+        let recentHistory = currentBookChatTurns.suffix(6).map { "[\($0.role == "user" ? "读者" : "AI 伴读")] \($0.content)" }.joined(separator: "\n")
+        let chapterSnippet = String(currentChapterFullText().prefix(2000))
+        let prompt = """
+        你是 EARTH ONE 顶级数字图书馆的旗舰 AI 学术与阅读伴读导师。请使用\(langName)精准、深刻、清晰地回答读者关于《\(book.title)》（作者：\(book.author)）的问题。
+        \(passage.isEmpty ? "" : "【当前关注选段】\n\(passage)\n")
+        【当前章节摘录】
+        \(chapterSnippet)
+
+        【最近对话上下文】
+        \(recentHistory)
+
+        【读者最新提问】
+        \(q)
+        """
+
+        let reply = await callAIGateway(prompt: prompt)
+        readerAiAnswer = reply
+        appendReaderTurn(LibraryAIChatTurn(
+            role: "assistant",
+            modeBadge: modeLabel,
+            excerpt: passage,
+            content: reply,
+            citation: readerAiCitation,
+            coverage: "",
+            notice: "结合《\(book.title)》当前章节与多轮对话上下文回答。"
+        ), forBookId: book.id)
+
+        if voiceAutoSpeakReply && !reply.isEmpty {
+            toggleReadAloud(text: reply, languageCode: replyLanguage)
+        }
+        return reply
+    }
+
+    @discardableResult
+    func askLibraryScholar(_ question: String, viaSiri: Bool = false) async -> String {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return "" }
+        showScholarSheet = true
+        scholarInput = ""
+        scholarTurns.append(LibraryAIChatTurn(role: "user", modeBadge: viaSiri ? "Siri 提问" : "全库咨询", excerpt: "", content: q))
+        scholarBusy = true
+        defer { scholarBusy = false }
+
+        let langName = Self.replyLanguageOptions.first(where: { $0.0 == replyLanguage })?.1 ?? "中文"
+        let shelfContext = allBooksCombined.prefix(18).map { "《\($0.title)》（\($0.author) · \($0.sourceName)）" }.joined(separator: "、")
+        let recent = scholarTurns.suffix(6).map { "[\($0.role == "user" ? "用户" : "AI 馆长")] \($0.content)" }.joined(separator: "\n")
+        let prompt = """
+        你是 EARTH ONE 数字图书馆的旗舰 AI 馆长（对接 Open Library、Internet Archive、Gutenberg、Wikisource、arXiv、OpenAlex、Shamela 等 14 个全球来源）。请使用\(langName)回答用户的选书、跨书对比、研究脉络或阅读规划问题。
+        【用户当前馆藏与书架样本】
+        \(shelfContext.isEmpty ? "暂未加载书架" : shelfContext)
+
+        【对话历史】
+        \(recent)
+
+        【用户问题】
+        \(q)
+        """
+        let reply = await callAIGateway(prompt: prompt)
+        scholarTurns.append(LibraryAIChatTurn(role: "assistant", modeBadge: viaSiri ? "Siri 回复" : "AI 馆长", excerpt: "", content: reply))
+        if voiceAutoSpeakReply && !reply.isEmpty {
+            toggleReadAloud(text: reply, languageCode: replyLanguage)
+        }
+        return reply
+    }
+
+    private func callAIGateway(prompt: String) async -> String {
+        if let req = makeRequest(path: "/api/ai/chat", method: "POST", jsonBody: ["prompt": prompt]),
+           let (data, _) = try? await URLSession.shared.data(for: req),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let reply = (json["reply"] as? String) ?? (json["content"] as? String), !reply.isEmpty {
+            return reply
+        }
+        return "未能连接 AI 服务，请确认已登录 EARTH ONE 账号并保持网络畅通。"
+    }
+
+    func saveTurnAsPrivateKnowledgeNote(_ turn: LibraryAIChatTurn) async {
+        guard let book = activeReaderBook else { return }
+        await saveAsPrivateKnowledgeNote(excerpt: turn.excerpt.isEmpty ? selectedPassage : turn.excerpt, note: turn.content)
+        if var list = readerChatsByBook[book.id], let idx = list.firstIndex(where: { $0.id == turn.id }) {
+            list[idx].noteSaved = true
+            readerChatsByBook[book.id] = list
+        }
+    }
+
+    func toggleVoiceForReader() {
+        let locale = Self.speechLocale(for: replyLanguage)
+        LibraryVoiceRecognizer.shared.startListening(localeIdentifier: locale) { [weak self] spoken in
+            Task { @MainActor in
+                guard let self else { return }
+                await self.sendReaderFollowUp(spoken, modeLabel: "语音伴读")
+            }
+        }
+    }
+
+    func toggleVoiceForScholar() {
+        let locale = Self.speechLocale(for: replyLanguage)
+        LibraryVoiceRecognizer.shared.startListening(localeIdentifier: locale) { [weak self] spoken in
+            Task { @MainActor in
+                guard let self else { return }
+                await self.askLibraryScholar(spoken, viaSiri: false)
+            }
+        }
+    }
+
+    @discardableResult
+    func triggerQuickReadAloud() -> Bool {
+        if let book = activeReaderBook {
+            let text = !selectedPassage.isEmpty ? selectedPassage : String(currentChapterFullText().prefix(2500))
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            toggleReadAloud(text: text, languageCode: book.language)
+            return true
+        }
+        return false
+    }
+
 
     // MARK: - Native AVSpeechSynthesizer TTS (10-Language Auto Locale)
 
@@ -1770,6 +2064,12 @@ struct CompleteLibraryView: View {
                 .allowsHitTesting(false)
             }
         }
+        .sheet(isPresented: $lib.showScholarSheet) {
+            LibraryScholarAISheet(lib: lib, palette: palette)
+        }
+        .sheet(isPresented: $lib.showSiriSheet) {
+            LibrarySiriIntegrationSheet(lib: lib, palette: palette)
+        }
         .onDrop(of: [.fileURL], isTargeted: $lib.isDropTargeted) { providers in
             var urls: [URL] = []
             let group = DispatchGroup()
@@ -1833,6 +2133,42 @@ struct CompleteLibraryView: View {
             .clipShape(Capsule())
 
             Spacer()
+
+            Button {
+                lib.showScholarSheet = true
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text("AI 馆长")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .foregroundStyle(palette.primaryText)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(palette.surfaceElevated)
+                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                lib.showSiriSheet = true
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "waveform.circle")
+                        .font(.system(size: 12, weight: .medium))
+                    Text("Siri")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .foregroundStyle(palette.primaryText)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(palette.surfaceElevated)
+                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
 
             Button {
                 lib.openImportPanel()
@@ -3247,16 +3583,27 @@ struct CompleteBookReaderOverlay: View {
         }
     }
 
-    // MARK: - AI 点读 & Annotations Side Panel (100% Parity with DigitalLibrary.tsx)
+    // MARK: - Flagship Multi-Turn AI Companion & Voice Reading Sidebar (v9.5.0)
 
     private var aiPointToReadSidebar: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 Picker("", selection: $lib.readerSideTab) {
-                    Text("AI 点读").tag(0)
+                    Text("AI 伴读").tag(0)
                     Text("批注 (\(lib.currentBookAnnotations().count))").tag(1)
                 }
                 .pickerStyle(.segmented)
+
+                Button {
+                    lib.showSiriSheet = true
+                } label: {
+                    Image(systemName: "waveform.circle")
+                        .font(.system(size: 13))
+                        .foregroundStyle(themeMuted)
+                }
+                .buttonStyle(.plain)
+                .help("Siri 与快捷指令语音接入")
+
                 Button { lib.showAIPanel = false } label: {
                     Image(systemName: "xmark").font(.system(size: 11.5)).foregroundStyle(themeMuted)
                 }
@@ -3264,159 +3611,258 @@ struct CompleteBookReaderOverlay: View {
             }
 
             if lib.readerSideTab == 0 {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if lib.selectedPassage.isEmpty {
-                            Text("点击正文任意段落（或在 PDF 中划选文字），即可进行 AI 点读、10 语种翻译、原声朗读，并保存为带来源引用的知识笔记。")
-                                .font(.system(size: 12))
+                // 1. Selected Passage Preview (if any)
+                if !lib.selectedPassage.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("当前选中段落")
+                                .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(themeMuted)
-                                .padding(.top, 12)
-                        } else {
-                            Text(lib.selectedPassage)
-                                .font(.system(size: 12.5, design: .serif))
-                                .foregroundStyle(themeInk)
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color(red: 0.96, green: 0.91, blue: 0.74).opacity(lib.readerSurface == 2 ? 0.16 : 0.45))
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                            // Action buttons row
-                            HStack(spacing: 6) {
-                                Button {
-                                    Task { await lib.askAIForExcerpt(lib.selectedPassage) }
-                                } label: {
-                                    Label(lib.readerAiBusy ? "解读中…" : "AI 点读", systemImage: "sparkles")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
-                                .disabled(lib.readerAiBusy)
-
-                                Button {
-                                    Task { await lib.translateExcerpt(lib.selectedPassage) }
-                                } label: {
-                                    Label(lib.readerTranslateBusy ? "翻译中…" : "翻译", systemImage: "globe")
-                                        .font(.system(size: 11))
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                .disabled(lib.readerTranslateBusy)
-
-                                Button {
-                                    lib.toggleReadAloud(text: lib.selectedPassage)
-                                } label: {
-                                    Image(systemName: lib.isSpeaking ? "stop.fill" : "speaker.wave.2")
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                            Spacer()
+                            Button {
+                                lib.toggleReadAloud(text: lib.selectedPassage)
+                            } label: {
+                                Image(systemName: lib.isSpeaking ? "stop.fill" : "speaker.wave.2")
+                                    .font(.system(size: 10.5))
                             }
-
-                            Picker("输出语言", selection: $lib.replyLanguage) {
-                                ForEach(EarthOneLibraryStore.replyLanguageOptions, id: \.0) { code, label in
-                                    Text(label).tag(code)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                            .controlSize(.small)
-
-                            if !lib.readerTranslateResult.isEmpty {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("译文").font(.system(size: 10.5, weight: .bold)).foregroundStyle(themeMuted)
-                                    Text(lib.readerTranslateResult)
-                                        .font(.system(size: 12.5))
-                                        .foregroundStyle(themeInk)
-                                        .textSelection(.enabled)
-                                }
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(themeInk.opacity(0.05))
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                            }
-
-                            if lib.readerAiBusy {
-                                HStack(spacing: 6) {
-                                    ProgressView().controlSize(.small)
-                                    Text("正在核验原文并生成点读解析…").font(.system(size: 11)).foregroundStyle(themeMuted)
-                                }
-                            }
-
-                            if !lib.readerAiAnswer.isEmpty {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text("AI 点读解析").font(.system(size: 10.5, weight: .bold)).foregroundStyle(themeMuted)
-                                    Text(lib.readerAiAnswer)
-                                        .font(.system(size: 12.5))
-                                        .lineSpacing(4)
-                                        .foregroundStyle(themeInk)
-                                        .textSelection(.enabled)
-                                }
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(themeInk.opacity(0.05))
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                            }
-
-                            // Verifiable Citation Card (mirrors libraryReadingAi.ts)
-                            if let cit = lib.readerAiCitation {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("可核查引用").font(.system(size: 10.5, weight: .bold)).foregroundStyle(themeInk)
-                                    Text("《\(cit.title)》— \(cit.author)").font(.system(size: 11)).foregroundStyle(themeInk)
-                                    if !cit.version.isEmpty {
-                                        Text("版本：\(cit.version)").font(.system(size: 10.5)).foregroundStyle(themeMuted)
-                                    }
-                                    Text("定位：\(cit.location)").font(.system(size: 10.5)).foregroundStyle(themeMuted)
-                                    if let raw = cit.sourceUrl, let url = URL(string: raw) {
-                                        Button("核查原始来源 ↗") { NSWorkspace.shared.open(url) }
-                                            .font(.system(size: 10.5, weight: .medium))
-                                            .buttonStyle(.plain)
-                                            .foregroundStyle(Color.accentColor)
-                                            .padding(.top, 2)
-                                    }
-                                }
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(themeInk.opacity(0.16), lineWidth: 1))
-                            }
-
-                            if !lib.readerAiNotice.isEmpty {
-                                Text(lib.readerAiNotice)
-                                    .font(.system(size: 10))
+                            .buttonStyle(.plain)
+                            .foregroundStyle(themeInk)
+                            Button {
+                                lib.selectedPassage = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 11))
                                     .foregroundStyle(themeMuted)
                             }
+                            .buttonStyle(.plain)
+                        }
+                        Text(lib.selectedPassage)
+                            .font(.system(size: 11.5, design: .serif))
+                            .lineLimit(3)
+                            .foregroundStyle(themeInk)
+                    }
+                    .padding(9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(red: 0.96, green: 0.91, blue: 0.74).opacity(lib.readerSurface == 2 ? 0.16 : 0.45))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
 
-                            Divider()
+                // 2. Six One-Click Deep Reading AI Mode Pills (2x3 Grid)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                    ForEach(LibraryDeepAction.allCases) { action in
+                        Button {
+                            Task { _ = await lib.runDeepReadingAction(action) }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: action.icon).font(.system(size: 9.5))
+                                Text(action.rawValue).font(.system(size: 10.5, weight: .medium)).lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .padding(.horizontal, 4)
+                            .background(themeInk.opacity(0.06))
+                            .foregroundStyle(themeInk)
+                            .clipShape(RoundedRectangle(cornerRadius: 7))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(lib.readerAiBusy)
+                    }
+                }
 
-                            Text("记录笔记").font(.system(size: 10.5, weight: .bold)).foregroundStyle(themeMuted)
-                            TextEditor(text: $lib.noteDraft)
-                                .font(.system(size: 12))
-                                .frame(height: 68)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(themeInk.opacity(0.16)))
+                // Language + Auto-Voice Toggle Row
+                HStack(spacing: 8) {
+                    Picker("", selection: $lib.replyLanguage) {
+                        ForEach(EarthOneLibraryStore.replyLanguageOptions, id: \.0) { code, label in
+                            Text(label).tag(code)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .frame(width: 96)
 
-                            HStack(spacing: 6) {
-                                Button("保存批注") {
-                                    lib.addHighlight(selectedText: lib.selectedPassage, note: lib.noteDraft)
-                                    lib.noteDraft = ""
-                                    lib.toast("已保存批注")
+                    Toggle("语音回复", isOn: $lib.voiceAutoSpeakReply)
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(themeMuted)
+
+                    Spacer()
+
+                    if !lib.currentBookChatTurns.isEmpty {
+                        Button("清空") { lib.clearCurrentBookChat() }
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(themeMuted)
+                            .buttonStyle(.plain)
+                    }
+                }
+
+                Divider()
+
+                // 3. Multi-Turn Contextual AI Conversation Stream
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !lib.readerTranslateResult.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("快速译文").font(.system(size: 10, weight: .bold)).foregroundStyle(themeMuted)
+                                Text(lib.readerTranslateResult)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(themeInk)
+                                    .textSelection(.enabled)
+                            }
+                            .padding(9)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(themeInk.opacity(0.05))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+
+                        if lib.currentBookChatTurns.isEmpty && !lib.readerAiBusy {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("旗舰 AI 伴读已就绪")
+                                    .font(.system(size: 13, weight: .semibold, design: .serif))
+                                    .foregroundStyle(themeInk)
+                                Text("• 点击正文任意段落或划选 PDF 文字，即可触发带可核查来源的点读解析。\n• 直接点击上方 6 个精读模式，一键生成章节导读、苏格拉底追问或整书脉络。\n• 点击下方麦克风，或直接对 Siri 说「用 EARTH ONE 问图书馆」。")
+                                    .font(.system(size: 11.5))
+                                    .lineSpacing(3.5)
+                                    .foregroundStyle(themeMuted)
+                            }
+                            .padding(.top, 6)
+                        }
+
+                        ForEach(lib.currentBookChatTurns) { turn in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    Text(turn.role == "user" ? "你" : "ONE AI")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(turn.role == "user" ? themeMuted : themeInk)
+                                    Text(turn.modeBadge)
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1.5)
+                                        .background(themeInk.opacity(0.08))
+                                        .clipShape(Capsule())
+                                        .foregroundStyle(themeMuted)
+                                    Spacer()
+                                    if turn.role == "assistant" {
+                                        Button {
+                                            lib.toggleReadAloud(text: turn.content, languageCode: lib.replyLanguage)
+                                        } label: {
+                                            Image(systemName: lib.isSpeaking ? "stop.fill" : "speaker.wave.2")
+                                                .font(.system(size: 10.5))
+                                                .foregroundStyle(themeMuted)
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            NSPasteboard.general.clearContents()
+                                            NSPasteboard.general.setString(turn.content, forType: .string)
+                                            lib.toast("已复制 AI 解析")
+                                        } label: {
+                                            Image(systemName: "doc.on.doc")
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(themeMuted)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
 
-                                if !lib.readerAiAnswer.isEmpty && lib.readerAiCitation != nil {
-                                    Button(lib.readerAiNoteSaved ? "已存为私有笔记" : "存为私有知识笔记") {
-                                        Task {
-                                            await lib.saveAsPrivateKnowledgeNote(excerpt: lib.selectedPassage, note: lib.noteDraft)
-                                            lib.readerAiNoteSaved = true
+                                Text(turn.content)
+                                    .font(.system(size: 12.2))
+                                    .lineSpacing(3.8)
+                                    .foregroundStyle(themeInk)
+                                    .textSelection(.enabled)
+
+                                if let cit = turn.citation {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("可核查引用 · 《\(cit.title)》\(cit.author)")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(themeInk)
+                                        Text("定位：\(cit.location)" + (cit.version.isEmpty ? "" : " · \(cit.version)"))
+                                            .font(.system(size: 9.5))
+                                            .foregroundStyle(themeMuted)
+                                        if let raw = cit.sourceUrl, let url = URL(string: raw) {
+                                            Button("核查原始来源 ↗") { NSWorkspace.shared.open(url) }
+                                                .font(.system(size: 10, weight: .medium))
+                                                .buttonStyle(.plain)
+                                                .foregroundStyle(Color.accentColor)
                                         }
                                     }
-                                    .buttonStyle(.borderedProminent)
-                                    .controlSize(.small)
-                                    .disabled(lib.readerAiNoteSaved)
+                                    .padding(8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(themeInk.opacity(0.14), lineWidth: 1))
+                                }
+
+                                if turn.role == "assistant" {
+                                    HStack(spacing: 8) {
+                                        if !turn.notice.isEmpty {
+                                            Text(turn.notice)
+                                                .font(.system(size: 9.5))
+                                                .foregroundStyle(themeMuted)
+                                                .lineLimit(2)
+                                        }
+                                        Spacer()
+                                        if turn.citation != nil {
+                                            Button(turn.noteSaved ? "已存笔记" : "存为知识笔记") {
+                                                Task { await lib.saveTurnAsPrivateKnowledgeNote(turn) }
+                                            }
+                                            .font(.system(size: 10, weight: .medium))
+                                            .buttonStyle(.bordered)
+                                            .controlSize(.mini)
+                                            .disabled(turn.noteSaved)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(turn.role == "user" ? themeInk.opacity(0.03) : themeInk.opacity(0.065))
+                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                        }
+
+                        if lib.readerAiBusy {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text("AI 伴读正在深度思考与核验原文…")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(themeMuted)
+                            }
+                            .padding(.vertical, 4)
+                        }
+
+                        // Smart Follow-Up Chips
+                        if !lib.currentBookChatTurns.isEmpty && !lib.readerAiBusy {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(["举例说明", "隐含前提是什么？", "联系全书核心", "提炼 3 条笔记"], id: \.self) { chip in
+                                        Button(chip) {
+                                            Task { _ = await lib.sendReaderFollowUp(chip) }
+                                        }
+                                        .font(.system(size: 10.5))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .background(themeInk.opacity(0.06))
+                                        .foregroundStyle(themeInk)
+                                        .clipShape(Capsule())
+                                        .buttonStyle(.plain)
+                                    }
                                 }
                             }
                         }
                     }
                 }
+
+                // 4. Live Voice Transcript Indicator + Multi-Turn Input Bar
+                LibraryVoiceBarView(
+                    text: $lib.readerFollowUpInput,
+                    placeholder: "向 AI 伴读追问任何问题…",
+                    isBusy: lib.readerAiBusy,
+                    themeInk: themeInk,
+                    themeMuted: themeMuted,
+                    onVoiceTap: { lib.toggleVoiceForReader() },
+                    onSend: {
+                        let q = lib.readerFollowUpInput
+                        Task { _ = await lib.sendReaderFollowUp(q) }
+                    }
+                )
+
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
@@ -3465,5 +3911,324 @@ struct CompleteBookReaderOverlay: View {
             .foregroundStyle(.white.opacity(0.92))
         }
         .buttonStyle(.plain)
+    }
+}
+
+
+// MARK: - Native Voice Input Bar (SFSpeechRecognizer + Text Input)
+
+struct LibraryVoiceBarView: View {
+    @Binding var text: String
+    let placeholder: String
+    let isBusy: Bool
+    let themeInk: Color
+    let themeMuted: Color
+    let onVoiceTap: () -> Void
+    let onSend: () -> Void
+    @ObservedObject private var voice = LibraryVoiceRecognizer.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if voice.isListening || !voice.statusMessage.isEmpty {
+                HStack(spacing: 6) {
+                    if voice.isListening {
+                        Circle().fill(Color.red).frame(width: 7, height: 7)
+                    }
+                    Text(voice.liveTranscript.isEmpty ? voice.statusMessage : "听到：\(voice.liveTranscript)")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(voice.isListening ? themeInk : themeMuted)
+                        .lineLimit(2)
+                    Spacer()
+                    if voice.isListening {
+                        Button("发送") { voice.stopListening(submit: true) }
+                            .font(.system(size: 10, weight: .semibold))
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(themeInk.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+            }
+
+            HStack(spacing: 6) {
+                Button(action: onVoiceTap) {
+                    Image(systemName: voice.isListening ? "mic.fill" : "mic")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(voice.isListening ? Color.white : themeInk)
+                        .frame(width: 28, height: 28)
+                        .background(voice.isListening ? Color.red : themeInk.opacity(0.08))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(voice.isListening ? "停止录音并发送" : "原生语音提问")
+
+                TextField(placeholder, text: $text)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(themeInk)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(themeInk.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .onSubmit {
+                        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isBusy {
+                            onSend()
+                        }
+                    }
+
+                Button(action: onSend) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isBusy ? themeMuted.opacity(0.4) : themeInk)
+                }
+                .buttonStyle(.plain)
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isBusy)
+            }
+        }
+    }
+}
+
+// MARK: - Whole-Library AI Scholar Sheet (全库 AI 馆长)
+
+struct LibraryScholarAISheet: View {
+    @ObservedObject var lib: EarthOneLibraryStore
+    let palette: EarthOnePalette
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles").font(.system(size: 14, weight: .semibold))
+                        Text("EARTH ONE · AI 馆长")
+                            .font(.system(size: 16, weight: .semibold, design: .serif))
+                    }
+                    Text("跨书架深度问答 · 主题选书 · 阅读规划 · 原生语音伴读")
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.secondaryText)
+                }
+                Spacer()
+                Toggle("语音朗读回复", isOn: $lib.voiceAutoSpeakReply)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11.5))
+                Button("Siri 设置") {
+                    lib.showScholarSheet = false
+                    lib.showSiriSheet = true
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Button("完成") { lib.showScholarSheet = false }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+            }
+            .padding(18)
+            .background(palette.surfaceElevated)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if lib.scholarTurns.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("你可以直接语音或文字问我：")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(palette.primaryText)
+                            ForEach([
+                                "根据我目前的书架，为我制定一份 7 天深度精读计划",
+                                "推荐 5 本关于文明史与哲学的顶级开源经典",
+                                "帮我对比阿拉伯古典学术文献与现代研究的检索方法",
+                                "给我推荐几本适合睡前听书的文学与随笔作品"
+                            ], id: \.self) { prompt in
+                                Button {
+                                    Task { _ = await lib.askLibraryScholar(prompt) }
+                                } label: {
+                                    HStack {
+                                        Text(prompt)
+                                            .font(.system(size: 12.5))
+                                            .foregroundStyle(palette.primaryText)
+                                        Spacer()
+                                        Image(systemName: "arrow.up.right")
+                                            .font(.system(size: 10.5))
+                                            .foregroundStyle(palette.secondaryText)
+                                    }
+                                    .padding(11)
+                                    .background(palette.surfaceElevated)
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.border, lineWidth: 1))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    ForEach(lib.scholarTurns) { turn in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(turn.role == "user" ? "你" : "AI 馆长")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundStyle(palette.secondaryText)
+                                Text(turn.modeBadge)
+                                    .font(.system(size: 9.5))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(palette.primaryText.opacity(0.08))
+                                    .clipShape(Capsule())
+                                Spacer()
+                                if turn.role == "assistant" {
+                                    Button {
+                                        lib.toggleReadAloud(text: turn.content, languageCode: lib.replyLanguage)
+                                    } label: {
+                                        Image(systemName: lib.isSpeaking ? "stop.fill" : "speaker.wave.2")
+                                            .font(.system(size: 11))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            Text(turn.content)
+                                .font(.system(size: 13))
+                                .lineSpacing(4)
+                                .foregroundStyle(palette.primaryText)
+                                .textSelection(.enabled)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(turn.role == "user" ? palette.canvas : palette.surfaceElevated)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.border, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    if lib.scholarBusy {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("AI 馆长正在检索馆藏与构思回答…")
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                    }
+                }
+                .padding(18)
+            }
+            .background(palette.canvas)
+
+            Divider()
+
+            LibraryVoiceBarView(
+                text: $lib.scholarInput,
+                placeholder: "向 AI 馆长提问，或点击左侧麦克风直接说话…",
+                isBusy: lib.scholarBusy,
+                themeInk: palette.primaryText,
+                themeMuted: palette.secondaryText,
+                onVoiceTap: { lib.toggleVoiceForScholar() },
+                onSend: {
+                    let q = lib.scholarInput
+                    Task { _ = await lib.askLibraryScholar(q) }
+                }
+            )
+            .padding(14)
+            .background(palette.surfaceElevated)
+        }
+        .frame(width: 640, height: 560)
+    }
+}
+
+// MARK: - Apple Siri & Shortcuts Integration Sheet
+
+struct LibrarySiriIntegrationSheet: View {
+    @ObservedObject var lib: EarthOneLibraryStore
+    let palette: EarthOnePalette
+
+    private let commands: [(String, String, String)] = [
+        ("「嘿 Siri，用 EARTH ONE 问图书馆」", "语音向 AI 馆长或当前书籍提问，Siri 直接朗读回答", "earthone://library/ask?q=推荐一本哲学经典"),
+        ("「嘿 Siri，用 EARTH ONE 总结这一章」", "自动生成当前打开书籍的深度章节导读并播报", "earthone://library/summary"),
+        ("「嘿 Siri，用 EARTH ONE 搜书」", "在 14 个全球学术与古籍来源中语音搜书", "earthone://library/search?q=Plato"),
+        ("「嘿 Siri，用 EARTH ONE 朗读当前书籍」", "启动 10 语种苹果原生语音引擎朗读当前书籍", "earthone://library/read-aloud"),
+        ("「嘿 Siri，打开 EARTH ONE 语音伴读」", "唤醒实时麦克风对话模式，免动手与 AI 聊书", "earthone://library/voice")
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "waveform.circle.fill")
+                            .font(.system(size: 18))
+                            .foregroundStyle(palette.primaryText)
+                        Text("Siri 与苹果快捷指令接入")
+                            .font(.system(size: 17, weight: .semibold, design: .serif))
+                            .foregroundStyle(palette.primaryText)
+                    }
+                    Text("已内置苹果原生 AppIntents 与 earthone:// 深度协议，支持 Siri 语音直呼与 Spotlight 唤醒。")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.secondaryText)
+                }
+                Spacer()
+                Button("完成") { lib.showSiriSheet = false }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+            }
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(commands, id: \.0) { phrase, desc, deeplink in
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(phrase)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(palette.primaryText)
+                                Text(desc)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(palette.secondaryText)
+                            }
+                            Spacer()
+                            Button("测试") {
+                                if let url = URL(string: deeplink.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? deeplink) {
+                                    lib.showSiriSheet = false
+                                    EarthOneDeepLinkRouter.handle(url)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        .padding(11)
+                        .background(palette.surfaceElevated)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.border, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.shortcuts") {
+                        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+                    } else if let url = URL(string: "shortcuts://") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    Label("打开苹果「快捷指令」App", systemImage: "square.stack.3d.up.fill")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString("earthone://library/ask?q=", forType: .string)
+                    lib.toast("已复制 earthone:// 快捷指令链接")
+                } label: {
+                    Label("复制 earthone:// 协议链接", systemImage: "link")
+                        .font(.system(size: 12))
+                }
+                .buttonStyle(.bordered)
+
+                Spacer()
+            }
+        }
+        .padding(20)
+        .frame(width: 600, height: 470)
+        .background(palette.canvas)
     }
 }

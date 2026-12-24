@@ -24,8 +24,8 @@ struct OneBrandMark: View {
 
 struct EarthOneNativeRootView: View {
     @ObservedObject var state: JarvisAppState
-    @StateObject private var store = EarthOneAppStore()
-    @StateObject private var libraryStore = EarthOneLibraryStore()
+    @ObservedObject private var store = EarthOneAppStore.shared
+    @ObservedObject private var libraryStore = EarthOneLibraryStore.shared
 
     var body: some View {
         let p = store.palette

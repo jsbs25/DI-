@@ -207,6 +207,7 @@ struct EarthOnePalette {
 
 @MainActor
 final class EarthOneAppStore: ObservableObject {
+    static let shared = EarthOneAppStore()
     @Published var selectedTab: EarthOneTab = .globe
     @Published var isDarkMode: Bool = false
     @Published var lang: String = "zh"

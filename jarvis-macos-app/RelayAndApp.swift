@@ -566,6 +566,9 @@ struct EarthOneMainWindowView: View {
 
     var body: some View {
         EarthOneNativeRootView(state: state)
+            .onOpenURL { url in
+                EarthOneDeepLinkRouter.handle(url)
+            }
     }
 }
 

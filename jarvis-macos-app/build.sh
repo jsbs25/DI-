@@ -27,19 +27,32 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>9.4.0</string>
+  <string>9.5.0</string>
   <key>CFBundleVersion</key>
-  <string>940</string>
+  <string>950</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.earthone.jarvis.deeplink</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>earthone</string>
+      </array>
+    </dict>
+  </array>
   <key>NSScreenCaptureUsageDescription</key>
   <string>J.A.R.V.I.S. 需要使用苹果原生 ScreenCaptureKit 实时观看屏幕以协助您操作电脑。</string>
   <key>NSAccessibilityUsageDescription</key>
   <string>J.A.R.V.I.S. 需要辅助功能权限来读取窗口控件并帮您操控鼠标和键盘。</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>EARTH ONE 需要麦克风权限用于实时语音对话。</string>
+  <string>EARTH ONE 需要麦克风权限用于实时语音伴读与对话。</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>EARTH ONE 需要苹果原生语音识别权限，支持图书馆免动手语音提问与 Siri 联动。</string>
   <key>NSCameraUsageDescription</key>
   <string>EARTH ONE 需要摄像头权限用于可选的实时视觉互动。</string>
 </dict>
@@ -51,6 +64,8 @@ PLIST
   -framework SwiftUI \
   -framework AppKit \
   -framework AVFoundation \
+  -framework Speech \
+  -framework AppIntents \
   -framework PDFKit \
   -framework ScreenCaptureKit \
   -framework CoreMedia \
@@ -64,6 +79,7 @@ PLIST
   "$SCRIPT_DIR/MacControl.swift" \
   "$SCRIPT_DIR/ScreenEyes.swift" \
   "$SCRIPT_DIR/EarthOneNativeModels.swift" \
+  "$SCRIPT_DIR/EarthOneSiriIntents.swift" \
   "$SCRIPT_DIR/EarthOneLibraryModule.swift" \
   "$SCRIPT_DIR/EarthOneNativeUI.swift" \
   "$SCRIPT_DIR/RelayAndApp.swift" \
