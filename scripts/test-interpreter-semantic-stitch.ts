@@ -77,4 +77,22 @@ assert.equal(withPartial[0].isLive, true);
 assert.equal(withPartial[0].translationRuns[1].stableText, '知识');
 assert.equal(withPartial[0].translationRuns[1].draftText, '是光');
 
+// A late finalization for an earlier speaker must update its original paragraph,
+ // even after another speaker has already appended a newer paragraph.
+const interleaved = stitchSemanticParagraphs([
+  caption({ id: 'teacher-live', sourceText: 'المحاضرة تبدأ الآن', translatedText: '课程现在开始', startMs: 100, status: 'partial', stablePrefix: '课程', draftSuffix: '现在开始' }),
+  caption({ id: 'student-question', sourceText: 'هل يمكن أن أسأل؟', translatedText: '我可以提问吗？', startMs: 900, speakerId: 'student-1', speakerLabel: '学生' }),
+  caption({ id: 'teacher-live', sourceText: 'المحاضرة تبدأ اليوم', translatedText: '今天课程开始', startMs: 1_100, endMs: 1_500, status: 'finalized' }),
+]);
+assert.equal(interleaved.length, 2);
+assert.equal(interleaved[0].id, 'teacher-live');
+assert.equal(interleaved[0].segmentIds.length, 1);
+assert.equal(interleaved[0].sourceRuns[0].text, 'المحاضرة تبدأ اليوم');
+assert.equal(interleaved[0].translationRuns[0].text, '今天课程开始');
+assert.equal(interleaved[0].isLive, false);
+assert.equal(interleaved[0].startMs, 100);
+assert.equal(interleaved[0].endMs, 1_500);
+assert.equal(interleaved[1].id, 'student-question');
+assert.equal(semanticParagraphText(interleaved[0], 'translation'), '今天课程开始');
+
 console.log('Interpreter semantic stitch regressions passed.');
