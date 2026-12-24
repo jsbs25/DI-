@@ -1,0 +1,660 @@
+import Foundation
+import SwiftUI
+import AppKit
+
+final class JarvisConfig {
+    static func loadBridgeToken() -> String {
+        let path = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis/bridge-token.txt")
+        if let raw = try? String(contentsOfFile: path, encoding: .utf8) {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.count >= 16 { return trimmed }
+        }
+        return ""
+    }
+
+    static func loadCloudHost() -> String {
+        let logPath = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis/daemon.log")
+        if let text = try? String(contentsOfFile: logPath, encoding: .utf8),
+           let range = text.range(of: #"wss://([^/\s]+)/ws/jarvis-desktop"#, options: .regularExpression) {
+            let matched = String(text[range])
+            let stripped = matched.replacingOccurrences(of: "wss://", with: "").replacingOccurrences(of: "/ws/jarvis-desktop", with: "")
+            if !stripped.isEmpty { return stripped }
+        }
+        return "www.xn--dqry4os3s3gb.com"
+    }
+}
+
+final class JarvisRelayEngine: @unchecked Sendable {
+    static let shared = JarvisRelayEngine()
+
+    private let execQueue = DispatchQueue(label: "com.earthone.jarvis.exec", qos: .userInitiated)
+    private var wsTask: URLSessionWebSocketTask?
+    private let session = URLSession(configuration: .default)
+    private var lastSentHash: String = ""
+    private var lastSentAt: Double = 0
+    private var isStopped = false
+
+    var onConnectionChange: ((Bool, String) -> Void)?
+    var onActionLog: ((String) -> Void)?
+
+    func start() {
+        isStopped = false
+        connect()
+    }
+
+    func stop() {
+        isStopped = true
+        wsTask?.cancel(with: .goingAway, reason: nil)
+        wsTask = nil
+    }
+
+    private func connect() {
+        guard !isStopped else { return }
+        let token = JarvisConfig.loadBridgeToken()
+        let host = JarvisConfig.loadCloudHost()
+        guard token.count >= 16,
+              let url = URL(string: "wss://\(host)/ws/jarvis-desktop?token=\(token)") else {
+            DispatchQueue.main.async { self.onConnectionChange?(false, "未找到本地配对令牌") }
+            return
+        }
+
+        wsTask?.cancel(with: .goingAway, reason: nil)
+        let task = session.webSocketTask(with: url)
+        self.wsTask = task
+        task.resume()
+
+        sendJSON([
+            "type": "hello",
+            "version": "6.1.0-native-app",
+            "platform": "darwin",
+            "realBrowserReady": true,
+            "ocuReady": true,
+            "downloadsDir": (NSHomeDirectory() as NSString).appendingPathComponent("Downloads/ONE-Jarvis-Books"),
+            "capabilities": [
+                "observe_computer", "screen_snapshot", "screen_capture", "check_app", "open_app",
+                "open_url", "browser_open", "browser_scroll", "browser_press_key",
+                "mac_move", "mac_drag", "mac_click", "mac_scroll", "mac_type", "mac_hotkey",
+                "batch_actions", "ax_tree", "wait"
+            ]
+        ])
+
+        DispatchQueue.main.async { self.onConnectionChange?(true, "已连接 \(host)") }
+        receiveLoop(task: task)
+    }
+
+    private func receiveLoop(task: URLSessionWebSocketTask) {
+        task.receive { [weak self] result in
+            guard let self = self else { return }
+            switch result {
+            case .failure:
+                DispatchQueue.main.async { self.onConnectionChange?(false, "连接断开，重连中…") }
+                if !self.isStopped {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 2.5) { self.connect() }
+                }
+            case .success(let message):
+                if case .string(let text) = message {
+                    self.handleIncoming(text)
+                } else if case .data(let data) = message, let text = String(data: data, encoding: .utf8) {
+                    self.handleIncoming(text)
+                }
+                self.receiveLoop(task: task)
+            }
+        }
+    }
+
+    func pushLiveFrame(_ snap: LiveFrameSnapshot) {
+        guard wsTask != nil else { return }
+        let now = Date().timeIntervalSince1970
+        if now - lastSentAt < 0.85 { return }
+        if snap.hash == lastSentHash && now - lastSentAt < 3.5 { return }
+        lastSentHash = snap.hash
+        lastSentAt = now
+
+        let front = MacNativeController.shared.frontmostInfo()
+        sendJSON([
+            "type": "screen_frame_update",
+            "data": snap.base64,
+            "mimeType": snap.mimeType,
+            "hash": snap.hash,
+            "frontmostApp": front.app,
+            "frontmostWindowTitle": front.windowTitle,
+            "source": "apple-screencapturekit-app",
+            "ts": snap.timestampMs
+        ])
+    }
+
+    private func sendJSON(_ obj: [String: Any]) {
+        guard let task = wsTask,
+              let data = try? JSONSerialization.data(withJSONObject: obj),
+              let str = String(data: data, encoding: .utf8) else { return }
+        task.send(.string(str)) { _ in }
+    }
+
+    private func handleIncoming(_ text: String) {
+        guard let data = text.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = json["type"] as? String else { return }
+
+        if type == "ping" {
+            sendJSON(["type": "pong", "ts": Int64(Date().timeIntervalSince1970 * 1000)])
+            return
+        }
+        if type == "start_frame_stream" {
+            let intervalMs = (json["intervalMs"] as? Int) ?? 900
+            let maxWidth = (json["maxWidth"] as? Int) ?? 960
+            if !NativeScreenEyes.shared.isRunning {
+                NativeScreenEyes.shared.start(intervalMs: intervalMs, maxWidth: maxWidth)
+            }
+            return
+        }
+        if type == "stop_frame_stream" {
+            // Keep live eyes hot while Jarvis.app is open!
+            return
+        }
+        if type == "exec",
+           let reqId = json["reqId"] as? String,
+           let action = json["action"] as? String {
+            let args = (json["args"] as? [String: Any]) ?? [:]
+            let idem = json["idempotencyKey"] as? String
+            DispatchQueue.main.async { self.onActionLog?("收到动作：\(action)") }
+            execQueue.async {
+                let result = self.executeAction(action: action, args: args)
+                var reply: [String: Any] = [
+                    "type": "exec_result",
+                    "reqId": reqId,
+                    "result": result
+                ]
+                if let idem = idem { reply["idempotencyKey"] = idem }
+                self.sendJSON(reply)
+            }
+        }
+    }
+
+    private func executeAction(action: String, args: [String: Any]) -> [String: Any] {
+        let ctrl = MacNativeController.shared
+        switch action {
+        case "observe_computer", "screen_snapshot":
+            let front = ctrl.frontmostInfo()
+            let disp = ctrl.displaySize()
+            let ax = ctrl.collectAXElements(maxCount: 40).map {
+                ["role": $0.role, "label": $0.label, "xPct": $0.xPct, "yPct": $0.yPct] as [String: Any]
+            }
+            let snap = NativeScreenEyes.shared.latestFrame
+            var out: [String: Any] = [
+                "ok": true,
+                "frontmostApp": front.app,
+                "frontmostWindowTitle": front.windowTitle,
+                "displaySize": ["width": disp.width, "height": disp.height],
+                "axElements": ax,
+                "source": "apple-screencapturekit-app",
+                "summary": "当前前台：\(front.app)\(front.windowTitle.isEmpty ? "" : "（\(front.windowTitle)）")"
+            ]
+            if let snap = snap {
+                out["screenshotBase64"] = snap.base64
+                out["screenshotMimeType"] = snap.mimeType
+            } else if !NativeScreenEyes.shared.hasScreenRecordingPermission() {
+                out["needsScreenRecordingPermission"] = true
+            }
+            return out
+
+        case "open_app":
+            let name = (args["appName"] as? String) ?? (args["name"] as? String) ?? ""
+            return ctrl.openApp(named: name)
+
+        case "check_app":
+            let name = (args["appName"] as? String) ?? (args["name"] as? String) ?? ""
+            let found = FileManager.default.fileExists(atPath: "/Applications/\(name).app")
+            return ["ok": true, "installed": found, "appName": name]
+
+        case "open_url", "browser_open":
+            if let raw = args["url"] as? String, let url = URL(string: raw) {
+                NSWorkspace.shared.open(url)
+                let waitMs = min(3500, max(1000, (args["waitMs"] as? Int) ?? 1600))
+                usleep(useconds_t(waitMs * 1000))
+                return ["ok": true, "url": raw, "summary": "已在浏览器打开：\(raw)"]
+            }
+            return ["ok": false, "error": "无效的网址"]
+
+        case "browser_scroll":
+            let dir = ((args["direction"] as? String) ?? "down").lowercased()
+            let amount = Int32((args["amount"] as? Int) ?? 6)
+            ctrl.scroll(deltaY: dir == "up" ? amount : -amount)
+            usleep(250000)
+            return ["ok": true, "summary": "已滚动页面"]
+
+        case "browser_press_key":
+            let key = ((args["key"] as? String) ?? "return").lowercased()
+            ctrl.pressHotkey(key)
+            usleep(450000)
+            return ["ok": true, "summary": "已按键：\(key)"]
+
+        case "ax_tree":
+            let ax = ctrl.collectAXElements(maxCount: 40).map {
+                ["role": $0.role, "label": $0.label, "xPct": $0.xPct, "yPct": $0.yPct] as [String: Any]
+            }
+            return ["ok": true, "axElements": ax, "count": ax.count]
+
+        case "screen_capture":
+            if let snap = NativeScreenEyes.shared.latestFrame {
+                return ["ok": true, "screenshotBase64": snap.base64, "screenshotMimeType": snap.mimeType, "source": "apple-screencapturekit-app"]
+            }
+            return ["ok": false, "error": "实时屏幕流尚未就绪"]
+
+        case "mac_move":
+            guard let pt = ctrl.resolvePoint(args: args) else { return ["ok": false, "error": "缺少坐标"] }
+            ctrl.smoothMove(to: pt)
+            return ["ok": true, "actualX": pt.x, "actualY": pt.y, "summary": "已移动鼠标到 (\(Int(pt.x)), \(Int(pt.y)))"]
+
+        case "mac_click":
+            guard let pt = ctrl.resolvePoint(args: args) else { return ["ok": false, "error": "缺少点击坐标"] }
+            let dbl = (args["doubleClick"] as? Bool) ?? false
+            let rclick = (args["rightClick"] as? Bool) ?? false
+            ctrl.click(at: pt, doubleClick: dbl, rightClick: rclick)
+            return ["ok": true, "actualX": pt.x, "actualY": pt.y, "summary": "已原生点击 (\(Int(pt.x)), \(Int(pt.y)))"]
+
+        case "mac_drag":
+            guard let sx = (args["startXPct"] as? NSNumber)?.doubleValue,
+                  let sy = (args["startYPct"] as? NSNumber)?.doubleValue,
+                  let ex = (args["endXPct"] as? NSNumber)?.doubleValue,
+                  let ey = (args["endYPct"] as? NSNumber)?.doubleValue,
+                  let p1 = ctrl.resolvePoint(args: ["xPct": sx, "yPct": sy]),
+                  let p2 = ctrl.resolvePoint(args: ["xPct": ex, "yPct": ey]) else {
+                return ["ok": false, "error": "缺少拖拽坐标"]
+            }
+            ctrl.drag(from: p1, to: p2)
+            return ["ok": true, "summary": "已完成鼠标拖拽"]
+
+        case "mac_scroll":
+            let dir = ((args["direction"] as? String) ?? "down").lowercased()
+            let amount = Int32((args["amount"] as? Int) ?? 5)
+            ctrl.scroll(deltaY: dir == "up" ? amount : -amount)
+            return ["ok": true, "summary": "已滚动页面"]
+
+        case "mac_type":
+            let text = (args["text"] as? String) ?? ""
+            let enter = (args["pressEnter"] as? Bool) ?? false
+            ctrl.typeText(text, pressEnter: enter)
+            return ["ok": true, "summary": "已原生输入：\(text)"]
+
+        case "mac_hotkey":
+            let keys = (args["keys"] as? String) ?? (args["key"] as? String) ?? ""
+            ctrl.pressHotkey(keys)
+            return ["ok": true, "summary": "已执行快捷键：\(keys)"]
+
+        case "wait":
+            let ms = min(3000, max(50, (args["ms"] as? Int) ?? 300))
+            usleep(useconds_t(ms * 1000))
+            return ["ok": true, "summary": "等待 \(ms)ms"]
+
+        case "batch_actions":
+            let list = (args["actions"] as? [[String: Any]]) ?? []
+            var lastRes: [String: Any] = ["ok": true, "summary": "批量动作执行完成"]
+            for item in list {
+                let act = (item["action"] as? String) ?? ""
+                let subArgs = (item["args"] as? [String: Any]) ?? [:]
+                lastRes = executeAction(action: act, args: subArgs)
+                usleep(120000)
+            }
+            return lastRes
+
+        default:
+            return ["ok": false, "error": "原生客户端暂未实现该动作：\(action)"]
+        }
+    }
+}
+
+@MainActor
+final class JarvisAppState: ObservableObject {
+    @Published var cloudConnected: Bool = false
+    @Published var cloudStatus: String = "连接云端中…"
+    @Published var screenActive: Bool = false
+    @Published var screenStatus: String = "正在启动苹果原生 ScreenCaptureKit…"
+    @Published var hasScreenPerm: Bool = false
+    @Published var hasAxPerm: Bool = false
+    @Published var previewImage: NSImage? = nil
+    @Published var frameCount: Int = 0
+    @Published var commandText: String = ""
+    @Published var isExecuting: Bool = false
+    @Published var logs: [String] = ["J.A.R.V.I.S. 原生客户端已就绪"]
+
+    private var activeTask: Task<Void, Never>?
+
+    init() {
+        refreshPermissions()
+        NativeScreenEyes.shared.onStatusChange = { [weak self] active, msg in
+            Task { @MainActor in
+                self?.screenActive = active
+                self?.screenStatus = msg
+                self?.refreshPermissions()
+            }
+        }
+        NativeScreenEyes.shared.onFrame = { [weak self] snap in
+            JarvisRelayEngine.shared.pushLiveFrame(snap)
+            Task { @MainActor in
+                self?.previewImage = snap.previewImage
+                self?.frameCount += 1
+                self?.screenActive = true
+            }
+        }
+        JarvisRelayEngine.shared.onConnectionChange = { [weak self] ok, msg in
+            Task { @MainActor in
+                self?.cloudConnected = ok
+                self?.cloudStatus = msg
+            }
+        }
+        JarvisRelayEngine.shared.onActionLog = { [weak self] line in
+            Task { @MainActor in
+                self?.appendLog(line)
+            }
+        }
+
+        JarvisRelayEngine.shared.start()
+        NativeScreenEyes.shared.start(intervalMs: 900, maxWidth: 960)
+    }
+
+    func refreshPermissions() {
+        hasScreenPerm = NativeScreenEyes.shared.hasScreenRecordingPermission()
+        hasAxPerm = MacNativeController.shared.isAccessibilityTrusted(prompt: false)
+    }
+
+    func openScreenRecordingSettings() {
+        NativeScreenEyes.shared.requestScreenRecordingPermission()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openAccessibilitySettings() {
+        _ = MacNativeController.shared.isAccessibilityTrusted(prompt: true)
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func restartLiveEyes() {
+        refreshPermissions()
+        NativeScreenEyes.shared.start(intervalMs: 900, maxWidth: 960)
+        appendLog("已重启苹果 ScreenCaptureKit 实时屏幕流")
+    }
+
+    func openEarthOneWeb() {
+        let host = JarvisConfig.loadCloudHost()
+        if let url = URL(string: "https://\(host)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func appendLog(_ text: String) {
+        logs.append(text)
+        if logs.count > 12 { logs.removeFirst(logs.count - 12) }
+    }
+
+    func stopCommand() {
+        activeTask?.cancel()
+        activeTask = nil
+        isExecuting = false
+        appendLog("已手动停止任务")
+    }
+
+    func runCommand() {
+        let goal = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !goal.isEmpty, !isExecuting else { return }
+        let token = JarvisConfig.loadBridgeToken()
+        let host = JarvisConfig.loadCloudHost()
+        guard let url = URL(string: "https://\(host)/api/jarvis/computer-use/stream") else { return }
+
+        isExecuting = true
+        appendLog("▶ 指令：\(goal)")
+        activeTask = Task {
+            defer { Task { @MainActor in self.isExecuting = false } }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(token, forHTTPHeaderField: "X-Jarvis-Bridge-Token")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["goal": goal, "maxSteps": 8])
+
+            do {
+                let (bytes, _) = try await URLSession.shared.bytes(for: req)
+                for try await line in bytes.lines {
+                    if Task.isCancelled { break }
+                    if line.hasPrefix("data:") {
+                        let jsonStr = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                        if let d = jsonStr.data(using: .utf8),
+                           let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                            let t = (obj["type"] as? String) ?? ""
+                            if t == "vision" { continue }
+                            let msg = (obj["summary"] as? String) ?? (obj["text"] as? String) ?? ""
+                            if !msg.isEmpty {
+                                await MainActor.run { self.appendLog("• \(msg)") }
+                            }
+                        }
+                    }
+                }
+            } catch {
+                await MainActor.run { self.appendLog("执行中断：\(error.localizedDescription)") }
+            }
+        }
+    }
+}
+
+struct JarvisHUDView: View {
+    @ObservedObject var state: JarvisAppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: "eye.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(state.screenActive ? .green : .orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("J.A.R.V.I.S. 原生版")
+                        .font(.headline)
+                    Text(state.cloudConnected ? "🟢 \(state.cloudStatus)" : "🟠 \(state.cloudStatus)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("EARTH ONE") { state.openEarthOneWeb() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+
+            HStack(spacing: 8) {
+                Button(action: { state.openScreenRecordingSettings() }) {
+                    Label(state.hasScreenPerm ? "屏幕录制 已授权" : "开启屏幕录制", systemImage: state.hasScreenPerm ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .tint(state.hasScreenPerm ? .green : .red)
+
+                Button(action: { state.openAccessibilitySettings() }) {
+                    Label(state.hasAxPerm ? "辅助功能 已授权" : "开启辅助功能", systemImage: state.hasAxPerm ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .tint(state.hasAxPerm ? .green : .red)
+
+                Spacer()
+                Button(action: { state.restartLiveEyes() }) {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("刷新权限并重启实时屏幕流")
+            }
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color.black.opacity(0.85))
+                    .frame(height: 170)
+                if let img = state.previewImage {
+                    Image(nsImage: img)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(height: 166)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                } else {
+                    VStack(spacing: 6) {
+                        Image(systemName: "video.slash")
+                            .font(.title2)
+                            .foregroundStyle(.secondary)
+                        Text(state.screenStatus)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
+                    }
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                Text(state.screenActive ? "LIVE · 实时眼睛 (\(state.frameCount)帧)" : "未开启实时画面")
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(state.screenActive ? Color.green.opacity(0.85) : Color.orange.opacity(0.85))
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
+                    .padding(6)
+            }
+
+            HStack(spacing: 6) {
+                TextField("直接给贾维斯下指令（如：打开微信找老婆）", text: $state.commandText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { state.runCommand() }
+                if state.isExecuting {
+                    Button("停止") { state.stopCommand() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                } else {
+                    Button("执行") { state.runCommand() }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(state.logs.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .frame(height: 80)
+            .padding(6)
+            .background(Color.black.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .padding(14)
+        .frame(width: 400)
+    }
+}
+
+struct EarthOneMainWindowView: View {
+    @ObservedObject var state: JarvisAppState
+    @StateObject private var webModel = EarthOneWebModel()
+
+    private var cloudHomeURL: String {
+        "https://\(JarvisConfig.loadCloudHost())"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Picker("", selection: $webModel.selectedTab) {
+                    Text("EARTH ONE 主站").tag(0)
+                    Text("J.A.R.V.I.S. 实时眼睛").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 280)
+
+                if webModel.selectedTab == 0 {
+                    Button(action: { webModel.goBack() }) { Image(systemName: "chevron.left") }
+                        .disabled(!webModel.canGoBack)
+                    Button(action: { webModel.goForward() }) { Image(systemName: "chevron.right") }
+                        .disabled(!webModel.canGoForward)
+                    Button(action: { webModel.reload() }) { Image(systemName: "arrow.clockwise") }
+                    Button(action: { webModel.loadHome(host: JarvisConfig.loadCloudHost()) }) { Image(systemName: "house") }
+                    if webModel.isLoading {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+
+                Spacer()
+
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(state.screenActive ? Color.green : Color.orange)
+                        .frame(width: 8, height: 8)
+                    Text(state.screenActive ? "SCKit 实时中" : "待授权")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if webModel.selectedTab == 0 {
+                    Button("浏览器打开") { webModel.openInBrowser() }
+                        .controlSize(.small)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color(nsColor: .windowBackgroundColor))
+
+            Divider()
+
+            ZStack {
+                EarthOneWebView(urlString: cloudHomeURL, model: webModel)
+                    .opacity(webModel.selectedTab == 0 ? 1 : 0)
+                    .allowsHitTesting(webModel.selectedTab == 0)
+
+                if webModel.selectedTab == 1 {
+                    ScrollView {
+                        JarvisHUDView(state: state)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 10)
+                    }
+                }
+            }
+        }
+        .frame(minWidth: 960, minHeight: 680)
+    }
+}
+
+@main
+struct JarvisNativeApp: App {
+    @StateObject private var state = JarvisAppState()
+
+    var body: some Scene {
+        Window("EARTH ONE · J.A.R.V.I.S.", id: "main") {
+            EarthOneMainWindowView(state: state)
+        }
+        .defaultSize(width: 1180, height: 780)
+
+        Window("J.A.R.V.I.S. 悬浮控制条", id: "hud") {
+            JarvisHUDView(state: state)
+                .onAppear {
+                    if let win = NSApplication.shared.windows.first(where: { $0.title.contains("悬浮") }) {
+                        win.level = .floating
+                        win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+                    }
+                }
+        }
+        .windowResizability(.contentSize)
+
+        MenuBarExtra("J.A.R.V.I.S.", systemImage: state.screenActive ? "eye.circle.fill" : "eye.slash") {
+            Text(state.cloudConnected ? "云端：已连接" : "云端：连接中")
+            Text(state.screenActive ? "眼睛：ScreenCaptureKit 实时中" : "眼睛：待授权")
+            Divider()
+            Button("重启实时屏幕流") { state.restartLiveEyes() }
+            Button("打开屏幕录制设置") { state.openScreenRecordingSettings() }
+            Button("打开辅助功能设置") { state.openAccessibilitySettings() }
+            Button("打开 EARTH ONE 网页") { state.openEarthOneWeb() }
+            Divider()
+            Button("退出 J.A.R.V.I.S.") {
+                NativeScreenEyes.shared.stop()
+                JarvisRelayEngine.shared.stop()
+                NSApplication.shared.terminate(nil)
+            }
+        }
+    }
+}

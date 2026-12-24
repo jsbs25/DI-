@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_OUT="${1:-$HOME/.one-jarvis/Jarvis.app}"
+
+rm -rf "$APP_OUT"
+mkdir -p "$APP_OUT/Contents/MacOS" "$APP_OUT/Contents/Resources"
+
+cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>Jarvis</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.earthone.jarvis.app</string>
+  <key>CFBundleName</key>
+  <string>EARTH ONE</string>
+  <key>CFBundleDisplayName</key>
+  <string>EARTH ONE · J.A.R.V.I.S.</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>6.1.0</string>
+  <key>CFBundleVersion</key>
+  <string>610</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>J.A.R.V.I.S. 需要使用苹果原生 ScreenCaptureKit 实时观看屏幕以协助您操作电脑。</string>
+  <key>NSAccessibilityUsageDescription</key>
+  <string>J.A.R.V.I.S. 需要辅助功能权限来读取窗口控件并帮您操控鼠标和键盘。</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>EARTH ONE 需要麦克风权限用于实时语音对话。</string>
+  <key>NSCameraUsageDescription</key>
+  <string>EARTH ONE 需要摄像头权限用于可选的实时视觉互动。</string>
+</dict>
+</plist>
+PLIST
+
+/usr/bin/swiftc -O \
+  -parse-as-library \
+  -framework SwiftUI \
+  -framework WebKit \
+  -framework AppKit \
+  -framework ScreenCaptureKit \
+  -framework CoreMedia \
+  -framework CoreVideo \
+  -framework CoreImage \
+  -framework ImageIO \
+  -framework UniformTypeIdentifiers \
+  -framework ApplicationServices \
+  -framework Carbon \
+  -framework CryptoKit \
+  "$SCRIPT_DIR/MacControl.swift" \
+  "$SCRIPT_DIR/ScreenEyes.swift" \
+  "$SCRIPT_DIR/EarthOneWebView.swift" \
+  "$SCRIPT_DIR/RelayAndApp.swift" \
+  -o "$APP_OUT/Contents/MacOS/Jarvis"
+
+codesign --force --deep --sign - "$APP_OUT"
+echo "✓ Built native macOS app at: $APP_OUT"
