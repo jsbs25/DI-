@@ -20,6 +20,7 @@ import type { LibraryAgentAction, SaturnAgentAction, VenusAgentAction } from './
 import { uiStateManager, useAgentUiState } from './agent/uiStateManager.ts';
 import { initWebVitalsMonitor } from './utils/webVitalsMonitor.ts';
 import { isNativeApp, setNativeBackButtonHandler } from './utils/nativeRuntime.ts';
+import { clearInMemoryAuthToken, getAuthHeaders, setInMemoryAuthToken } from './utils/authSession.ts';
 import {
   registerAgentClientHandlers,
   pauseActiveSpiritTask,
@@ -105,6 +106,8 @@ const AuthModal = lazyWithRetry(() => import('./components/auth/AuthModal.tsx').
 const OnboardingModal = lazyWithRetry(() => import('./components/auth/OnboardingModal.tsx').then(m => ({ default: m.OnboardingModal })));
 const AccountSecurityModal = lazyWithRetry(() => import('./components/auth/AccountSecurityModal.tsx').then(m => ({ default: m.AccountSecurityModal })));
 const PersonalOsPanel = lazyWithRetry(() => import('./components/home/PersonalOsPanel.tsx').then(m => ({ default: m.PersonalOsPanel })));
+const OneJarvisHud = lazyWithRetry(() => import('./components/jarvis/OneJarvisHud.tsx').then(m => ({ default: m.OneJarvisHud })));
+const MacConsolePage = lazyWithRetry(() => import('./components/jarvis/MacConsolePage.tsx').then(m => ({ default: m.MacConsolePage })));
 
 // 模块懒加载占位：骨架屏（阶段 3），不再用转圈
 const WorkspaceFallback: React.FC = () => (
@@ -221,7 +224,7 @@ export default function App() {
   const DISABLED_TABS = new Set(['research', 'media', 'venus', 'saturn', 'feed', 'mercury', 'moon', 'academy', 'universe', 'knowledge', 'network', 'crawler', 'creator', 'game', 'community', 'brand']);
   const normalizeModule = (m: string | null | undefined): string => {
     const raw = (m || '').trim().toLowerCase();
-    const alias: Record<string, string> = { search: 'one-search', web: 'one-web', browser: 'one-web', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', 'one-search': 'one-search', 'one-web': 'one-web', research: 'globe', study: 'globe', media: 'globe', venus: 'globe', music: 'globe', saturn: 'globe', video: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', 'personal-os': 'globe', vpn: 'globe', proxy: 'globe' };
+    const alias: Record<string, string> = { console: 'console', mac: 'console', 'mac-console': 'console', kongjitai: 'console', search: 'one-search', web: 'one-web', browser: 'one-web', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', 'one-search': 'one-search', 'one-web': 'one-web', research: 'globe', study: 'globe', media: 'globe', venus: 'globe', music: 'globe', saturn: 'globe', video: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', 'personal-os': 'globe', vpn: 'globe', proxy: 'globe' };
     const resolved = alias[raw] || raw || 'globe';
     return DISABLED_TABS.has(resolved) ? 'globe' : resolved;
   };
@@ -235,6 +238,9 @@ export default function App() {
     }
     if (pathLower === '/interpreter' || pathLower.startsWith('/interpreter/')) {
       return 'interpreter';
+    }
+    if (pathLower === '/console' || pathLower.startsWith('/console/')) {
+      return 'console';
     }
     if (/^\/search\/results\/[^/]+$/.test(pathLower)) {
       return 'one-search-results';
@@ -730,7 +736,7 @@ export default function App() {
   }, []);
 
   const isViewportWorkspace = ['chat', 'aihub', 'interpreter'].includes(currentTab);
-  const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'library', 'arabic-learning', 'interpreter', 'settings', 'profile', 'call'].includes(currentTab);
+  const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'library', 'arabic-learning', 'interpreter', 'one-search', 'one-search-results', 'one-web', 'settings', 'profile', 'call'].includes(currentTab);
   useEffect(() => { if (currentTab !== 'globe') setImmersive(false); }, [currentTab]);
 
   // AI中心/通讯中心工作区：锁文档滚动，防止 iOS 键盘弹起时窗口自动滚动把界面滚出可视区（界面消失只剩背景+键盘）
@@ -821,12 +827,25 @@ export default function App() {
         const raw = window.location.hash.slice('#auth='.length);
         const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
         const json = JSON.parse(decodeURIComponent(escape(atob(b64))));
-        if (json?.token) localStorage.setItem('earth_one_token', String(json.token));
+        if (json?.token) setInMemoryAuthToken(String(json.token));
         if (json?.user) setCurrentUser(json.user);
       } catch {}
       window.history.replaceState({}, '', window.location.pathname + window.location.search);
     }
-    fetch('/api/auth/me').then(async (r) => { const d = await r.json().catch(() => ({})); if (r.ok && d?.success && d?.user) { setCurrentUser(d.user); if (d.user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true); } else { setCurrentUser(null); try { localStorage.removeItem('earth_one_token'); } catch {} } setAuthChecked(true); }).catch(() => { setAuthChecked(true); });
+    fetch('/api/auth/me', { credentials: 'include', headers: getAuthHeaders() })
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d?.success && d?.user) {
+          setCurrentUser(d.user);
+          if (d.user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true);
+        } else if (r.status === 401 || (r.ok && d?.success && !d?.user)) {
+          clearInMemoryAuthToken();
+          setCurrentUser(null);
+          try { localStorage.removeItem('earth_one_token'); } catch {}
+        }
+        setAuthChecked(true);
+      })
+      .catch(() => { setAuthChecked(true); });
     fetch('/api/globe/nodes').then(r => r.json()).then(d => { if (d.success) setNodes(d.nodes); }).catch(() => {});
     fetch('/api/globe/countries').then(r => r.json()).then(d => { if (d.success) setCountries(d.countries); }).catch(() => {});
     fetch('/api/posts').then(r => r.json()).then(d => { if (d.success) setPosts(d.posts); }).catch(() => {});
@@ -852,10 +871,11 @@ export default function App() {
     if (currentUser.isBoss || currentUser.role === 'boss') return;
     const verifyAccessKeySession = () => {
       if (document.visibilityState !== 'visible') return;
-      fetch('/api/auth/me')
-        .then((r) => r.json().catch(() => ({})))
-        .then((d) => {
-          if (!d?.success || !d?.user) {
+      fetch('/api/auth/me', { credentials: 'include', headers: getAuthHeaders() })
+        .then(async (r) => {
+          const d = await r.json().catch(() => ({}));
+          if (r.status === 401 || (r.ok && d?.success && !d?.user)) {
+            clearInMemoryAuthToken();
             try { localStorage.removeItem('earth_one_token'); } catch {}
             setCurrentUser(null);
             setWelcomeToast(lang === 'en' ? 'Your session is no longer valid. Please sign in again.' : '当前登录已失效（可能在其他设备登录或钥匙码被锁定），请重新登录。');
@@ -921,7 +941,7 @@ export default function App() {
   const handleToggleJoinCommunity = async (commId: string) => { try { const res = await fetch(`/api/communities/${commId}/join`, { method: 'POST' }); const data = await res.json(); if (data.success) setCommunities(prev => prev.map(c => c.id === commId ? { ...c, isJoined: data.isJoined, membersCount: data.membersCount } : c)); } catch {} };
   const handleToggleLocationPrivacy = async () => { try { const res = await fetch('/api/auth/toggle-location', { method: 'POST' }); const data = await res.json(); if (data.success && data.user) { setCurrentUser(data.user); const nodesRes = await fetch('/api/globe/nodes'); const nodesData = await nodesRes.json(); if (nodesData.success) setNodes(nodesData.nodes); } } catch {} };
   const handleUpdateProfile = async (userData: Partial<User>) => { try { const res = await fetch('/api/auth/update-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(userData) }); const data = await res.json(); if (data.success && data.user) { setCurrentUser(data.user); setProfileModalUser(prev => (prev && prev.id === data.user.id ? data.user : prev)); } } catch {} };
-  const handleAuthSuccess = (user: User, token: string, isNewRegistration: boolean) => { try { if (token) localStorage.setItem('earth_one_token', token); } catch {} setCurrentUser(user); void refreshConversations(); void refreshIntegrations(); let hasExplicitModule = false; try { const url = new URL(window.location.href); const m = url.searchParams.get('module'); const pLower = url.pathname.toLowerCase().replace(/\/+$/, '') || '/'; if (m === 'brand') { url.searchParams.delete('module'); window.history.replaceState({}, '', url.pathname + url.search); navigateToTab('globe'); } else if (m || url.searchParams.get('conv') || pLower === '/ai-center' || pLower === '/ai' || pLower.startsWith('/ai-center/')) { hasExplicitModule = true; } } catch {} if (isNewRegistration || user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true); else { setWelcomeToast(`Welcome back, ${user.displayName}!`); setTimeout(() => setWelcomeToast(null), 4000); if (!hasExplicitModule && user.location?.isPublic) { navigateToTab('globe'); setFocusCoordinates({ lat: user.location.lat, lng: user.location.lng, timestamp: Date.now() }); } } };
+  const handleAuthSuccess = (user: User, token: string, isNewRegistration: boolean) => { if (token) setInMemoryAuthToken(token); try { localStorage.removeItem('earth_one_token'); } catch {} setCurrentUser(user); void refreshConversations(); void refreshIntegrations(); let hasExplicitModule = false; try { const url = new URL(window.location.href); const m = url.searchParams.get('module'); const pLower = url.pathname.toLowerCase().replace(/\/+$/, '') || '/'; if (m === 'brand') { url.searchParams.delete('module'); window.history.replaceState({}, '', url.pathname + url.search); navigateToTab('globe'); } else if (m || url.searchParams.get('conv') || pLower === '/ai-center' || pLower === '/ai' || pLower.startsWith('/ai-center/')) { hasExplicitModule = true; } } catch {} if (isNewRegistration || user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true); else { setWelcomeToast(`Welcome back, ${user.displayName}!`); setTimeout(() => setWelcomeToast(null), 4000); if (!hasExplicitModule && user.location?.isPublic) { navigateToTab('globe'); setFocusCoordinates({ lat: user.location.lat, lng: user.location.lng, timestamp: Date.now() }); } } };
   const handleOnboardingComplete = async (updatedUser: User) => { setCurrentUser(updatedUser); setIsOnboardingModalOpen(false); const nodesRes = await fetch('/api/globe/nodes'); const nodesData = await nodesRes.json(); if (nodesData.success) setNodes(nodesData.nodes); setWelcomeToast(`Beacon active in ${updatedUser.location?.cityName || ''}`); setTimeout(() => setWelcomeToast(null), 5000); navigateToTab('globe'); setFocusCoordinates({ lat: updatedUser.location.lat, lng: updatedUser.location.lng, timestamp: Date.now() }); };
   // 2026-12-11 全开放定版：点 logo 按身份分流。游客只见登录薄层（钥匙码+密码，
   // 复用 AuthModal 的夫妻识别与 NEED_PASSWORD 流程），绝不渲染私人空间内容；
@@ -932,7 +952,7 @@ export default function App() {
     if (mn === '00001' || mn === '00002') { setIsPrivateSpaceOpen(true); return; }
     setProfileModalUser(currentUser);
   };
-  const handleLogout = async () => { window.dispatchEvent(new Event('one-music-force-stop')); try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {} try { localStorage.removeItem('earth_one_token'); } catch {} setCurrentUser(null); setConversations([]); setIntegrations([]); setActiveConversationId('conv_global'); setWelcomeToast('Logged out.'); setTimeout(() => setWelcomeToast(null), 3000); };
+  const handleLogout = async () => { window.dispatchEvent(new Event('one-music-force-stop')); try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'include', headers: getAuthHeaders() }); } catch {} clearInMemoryAuthToken(); try { localStorage.removeItem('earth_one_token'); } catch {} setCurrentUser(null); setConversations([]); setIntegrations([]); setActiveConversationId('conv_global'); setWelcomeToast('Logged out.'); setTimeout(() => setWelcomeToast(null), 3000); };
   const handleSelectGlobeUser = (node: GlobeUserNode) => { const fullUser: User = { id: node.userId, username: node.userId, displayName: node.displayName, avatar: node.avatar, bio: node.latestThought || '', location: { countryCode: node.countryCode, countryName: node.countryName, cityName: node.cityName, lat: node.lat, lng: node.lng, isPublic: true }, interests: [], followersCount: 0, followingCount: 0, tipsReceived: 0, isOnline: node.isOnline, verified: true, joinedAt: '' } as any; setProfileModalUser(fullUser); };
   const handleOpenDirectChat = async (targetUser: User) => { const existing = conversations.find(c => c.type === 'direct' && c.participantIds?.includes(targetUser.id)); if (existing) { setActiveConversationId(existing.id); setDirectOpenSeq(s => s + 1); navigateToTab('chat'); return; } try { const res = await fetch('/api/conversations/direct', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ targetUserId: targetUser.id }) }); const data = await res.json().catch(() => ({})); if (data.success) { if (Array.isArray(data.conversations)) setConversations(data.conversations); else await refreshConversations(); if (data.conversation?.id) setActiveConversationId(data.conversation.id); setDirectOpenSeq(s => s + 1); navigateToTab('chat'); return; } } catch {} setDirectOpenSeq(s => s + 1); navigateToTab('chat'); };
   const handleQuickCall = (kind: 'audio' | 'video', target: { targetUserId?: string; conversationId?: string }) => {
@@ -986,6 +1006,13 @@ export default function App() {
   useEffect(() => {
     registerAgentClientHandlers({
       onNavigateTab: navigateToTab,
+      onOpenInterpreter: (action) => {
+        navigateToTab('interpreter');
+        // Dispatch twice (immediate + post-lazy-mount) so both warm and cold Interpreter mounts receive it cleanly
+        const dispatchCmd = () => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: action }));
+        dispatchCmd();
+        window.setTimeout(dispatchCmd, 320);
+      },
       onOpenBookById: (bookId, opts) => {
         setLibraryFocusBookId(bookId);
         setLibraryFocusAutoRead(opts?.autoRead !== false);
@@ -1012,10 +1039,10 @@ export default function App() {
         setSearchQuery(query);
         navigateToTab('mercury');
       },
-      onPlayMusicAction: (_opts) => {
-        // 2026-12-11 音乐下线：本站没有音乐功能，如实告知，不播放。
-        setWelcomeToast('本站已没有音乐功能。');
-        setTimeout(() => setWelcomeToast(null), 3000);
+      onPlayMusicAction: (opts) => {
+        // J.A.R.V.I.S. headless background music channel: zero visible music menu or toast clutter,
+        // plays directly via hidden PlayerContext + open-source audio libraries!
+        window.dispatchEvent(new CustomEvent('one-jarvis-music-action', { detail: opts }));
       },
       onWatchDocumentaryAction: (opts) => {
         setSaturnQuickAction({
@@ -1050,6 +1077,21 @@ export default function App() {
         setAiHubSelfDevGoal(goal || '');
         setAiHubSelfDevSeq(Date.now());
         navigateToTab('aihub');
+      },
+      onDispatchToAiCenter: ({ prompt }) => {
+        const clean = String(prompt || '').trim();
+        if (!clean) {
+          navigateToTab('aihub');
+          return;
+        }
+        try {
+          window.sessionStorage.setItem('one_ai_pending_prompt', clean);
+        } catch {}
+        navigateToTab('aihub');
+        const fire = () =>
+          window.dispatchEvent(new CustomEvent('one-ai-dispatch', { detail: { prompt: clean } }));
+        fire();
+        window.setTimeout(fire, 360);
       },
     });
   }, [navigateToTab]);
@@ -1219,17 +1261,22 @@ export default function App() {
   const showDesktopSidebar = !isBossSession && !immersive && !libraryReaderActive;
 
   useEffect(() => {
-    const nextDockMode = currentTab === 'aihub'
-      ? 'ai'
-      : currentTab === 'interpreter'
-        ? 'translate'
-        : 'ambient';
-    const nextSidebarOffset = showDesktopSidebar ? (showGlobeTools ? 228 : 72) : 0;
+    const nextDockMode = currentTab === 'globe'
+      ? 'home'
+      : currentTab === 'aihub'
+        ? 'ai'
+        : currentTab === 'interpreter'
+          ? 'translate'
+          : 'ambient';
+    const nextSidebarOffset = showDesktopSidebar ? (showGlobeTools ? 224 : 68) : 0;
+    const shouldSuspendInkStage =
+      Boolean(libraryReaderActive || isBossSession) ||
+      nextDockMode === 'ambient';
     atelierInkBus.setState({
-      suspended: Boolean(libraryReaderActive || isBossSession),
+      suspended: shouldSuspendInkStage,
       dockMode: nextDockMode,
       sidebarOffsetPx: nextSidebarOffset,
-      ...(nextDockMode === 'ambient' ? { awake: false, kbOpen: false, isLive: false, whisperText: '' } : {}),
+      ...(nextDockMode === 'ambient' || nextDockMode === 'home' ? { awake: false, kbOpen: false, isLive: false, whisperText: '' } : {}),
     });
   }, [currentTab, libraryReaderActive, isBossSession, showDesktopSidebar, showGlobeTools]);
 
@@ -1249,14 +1296,14 @@ export default function App() {
         onOpenPrivateSpace={handleOpenPrivateSpace}
         onOpenPersonalOs={() => setPersonalOsOpen(true)}
         hidden={!showDesktopSidebar}
-        flushTop={currentTab === 'aihub' || currentTab === 'interpreter'}
+        flushTop
         wifeNames={currentUser?.memberNumber === '00002'}
         hideCommunication={!currentUser}
         hideBrowser={!(currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002')}
       />
       </Suspense>
 
-      <div className={`relative z-[10] ${showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[228px]' : 'lg:pl-[72px]') : ''}`}>
+      <div className={`relative z-[10] transition-[padding-left] duration-200 ease-out ${showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[224px]' : 'lg:pl-[68px]') : ''}`}>
       {/* Boss 2026-12-03 定版：书库顶部与全站同一套——书库页也渲染全局顶栏（ONE 徽标+标题+头像），
           书库自带 header 降为顶栏下的工具条（搜索/导入/主题/通讯），不再自成一套顶栏。AI 中心仍为全屏工作区除外。 */}
       {currentTab !== 'aihub' && currentTab !== 'interpreter' && !libraryReaderActive && (
@@ -1264,6 +1311,7 @@ export default function App() {
           currentTab={currentTab}
           immersive={immersive}
           desktopSidebarVisible={showDesktopSidebar}
+          desktopSidebarExpanded={showGlobeTools}
           onSelectTab={navigateToTab}
           lang={lang}
           onSelectLang={setLang}
@@ -1370,7 +1418,7 @@ export default function App() {
 
       <main
         style={isViewportWorkspace ? { height: 'var(--one-vvh, 100dvh)' } : undefined}
-        className={`w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'one-workspace-fixed overflow-hidden' : 'relative min-h-[100dvh]'}`}
+        className={`w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'one-workspace-fixed overflow-hidden' : 'relative min-h-[100dvh]'} ${currentTab === 'globe' ? 'one-home-main' : ''}`}
       >
         <WorkspaceErrorBoundary resetKey={currentTab} lang={lang} onBack={() => navigateToTab('globe')}>
         <Suspense fallback={currentTab === 'interpreter' ? <InterpreterWorkspaceFallback lang={lang} onBack={() => navigateToTab('globe')} /> : <WorkspaceFallback />}>
@@ -1453,7 +1501,7 @@ export default function App() {
           onUnreadSummaryChange={setUnreadSummary}
         />)}
         {hasOpenedAiHub && (
-          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full pb-[calc(5.5rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
+          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
             <AIHub lang={lang} theme={theme} onToggleTheme={toggleTheme} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} currentUser={currentUser} onOpenProfile={() => currentUser && setProfileModalUser(currentUser)} />
           </div>
         )}
@@ -1541,6 +1589,17 @@ export default function App() {
             />
           </div>
         )}
+        {currentTab === 'console' && (
+          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
+            <MacConsolePage
+              lang={lang}
+              onOpenBook={(bookId) => {
+                setLibraryFocusBookId(bookId);
+                navigateToTab('library');
+              }}
+            />
+          </div>
+        )}
         {currentTab === 'one-search' && (
           <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] min-h-[100dvh] ${pageEnterClass}`}>
             <OneSearchPage lang={lang} isBoss={Boolean(currentUser?.isBoss || currentUser?.role === 'boss')} canUseBrowser={currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002'} onNavigateTab={navigateToTab} />
@@ -1552,7 +1611,7 @@ export default function App() {
           </div>
         )}
         {currentTab === 'one-web' && (currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002') && (
-          <div className={`flex h-[var(--one-vvh,100dvh)] w-full max-w-full flex-col overflow-hidden pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] ${pageEnterClass}`}>
+          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] min-h-[100dvh] ${pageEnterClass}`}>
             <OneWebPage lang={lang} onNavigateTab={navigateToTab} />
           </div>
         )}
@@ -1687,21 +1746,17 @@ export default function App() {
           onOpenMusic={() => navigateToTab('globe')}
         />
       )}
+      {/* J.A.R.V.I.S. 贾维斯 · 全站后台意识守护进程（保持跨页与阅读器内常驻不掉线） */}
+      <Suspense fallback={null}>
+        <OneJarvisHud lang={lang} activeTab={currentTab} user={currentUser} />
+      </Suspense>
       {/* Interactions 36 · 08 Toast 轻提示宿主（主界面） */}
       <OneToastHost />
+      <SwUpdatePrompt lang={lang} />
+      <IosInstallGuide lang={lang} />
 
       {currentTab !== 'interpreter' && <OfflineIndicator lang={lang} />}
       </div>
-      {!libraryReaderActive && currentTab !== 'globe' && currentTab !== 'aihub' && currentTab !== 'interpreter' && !isBossSession && (
-        <button
-          type="button"
-          onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}
-          aria-label={lang === 'zh' ? '返回主页' : 'Back to home'}
-          className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)] transition hover:border-[var(--ink-primary)] active:scale-[0.96] cursor-pointer lg:hidden"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
-        </button>
-      )}
     </div>
     </PlayerProvider>
   );

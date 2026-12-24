@@ -127,8 +127,8 @@ const DEFAULT_CONFIG: BossAiModulesConfig = {
     emotionMirroring: 'high',
   },
   voice: {
-    primaryTtsModel: 'gemini-3.8-flash-lite-tts',
-    fallbackTtsModel: 'gemini-3.8-flash-tts',
+    primaryTtsModel: 'gemini-3.8-flash-tts',
+    fallbackTtsModel: 'gemini-3.8-flash-lite-tts',
     defaultVoice: 'Charon',
     defaultEmotion: 'heartfelt',
     applyToLanguageCenter: true,
@@ -421,7 +421,7 @@ export function buildExpressiveTtsStyle(params: {
 }): {
   voiceName: ExpressiveVoiceName;
   styleInstruction: string;
-  ttsModels: Array<'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts'>;
+  ttsModels: Array<'gemini-2.5-flash-preview-tts' | 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts'>;
 } {
   const cfg = loadConfig();
   const mod = String(params.module || 'general').toLowerCase();
@@ -476,10 +476,9 @@ export function buildExpressiveTtsStyle(params: {
     gentle: `Speak in a soft, soothing, deeply empathetic real human voice — calm, tender, softly smiling, reassuring, with natural breathing rhythm and sincere warmth. ${langHint}`,
   };
 
-  const ttsModels: Array<'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts'> =
-    cfg.voice.primaryTtsModel === 'gemini-3.8-flash-lite-tts'
-      ? ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']
-      : ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
+  const ttsModels: Array<'gemini-2.5-flash-preview-tts' | 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts'> = [
+    'gemini-2.5-flash-preview-tts',
+  ];
 
   return {
     voiceName,

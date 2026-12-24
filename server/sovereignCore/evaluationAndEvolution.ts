@@ -77,7 +77,7 @@ export interface EvolutionProposalRecord {
   evidenceTaskIds: string[];
   patchSpec: Record<string, unknown>;
   regressionTest: Record<string, unknown>;
-  status: 'pending_approval' | 'approved' | 'rejected' | 'rolled_back';
+  status: 'pending_approval' | 'approved' | 'rejected';
   approvedBy: string | null;
   createdAt: number;
   updatedAt: number;
@@ -217,31 +217,6 @@ export class SelfEvaluationEngine {
       createdAt: now,
     };
   }
-
-  public listBenchmarks(limit = 20): BenchmarkRunReport[] {
-    const safeLimit = Math.max(1, Math.min(50, limit));
-    const rows = this.db
-      .prepare('SELECT * FROM sov_benchmarks ORDER BY created_at DESC LIMIT ?')
-      .all(safeLimit) as Array<Record<string, any>>;
-    return rows.map((row, idx) => {
-      const nextOlder = rows[idx + 1];
-      const overallScore = Number(row.overall_score || 0);
-      const prevScore = nextOlder ? Number(nextOlder.overall_score || 0) : null;
-      return {
-        runId: String(row.run_id),
-        systemVersion: String(row.system_version || SOVEREIGN_CORE_VERSION),
-        suiteKind: String(row.suite_kind || 'full') as BenchmarkRunReport['suiteKind'],
-        generatorModelId: String(row.generator_model_id || ''),
-        judgeModelId: String(row.judge_model_id || ''),
-        metrics: JSON.parse(String(row.metrics_json || '{}')) as TwelveMetricScorecard,
-        overallScore,
-        previousOverallScore: prevScore,
-        deltaFromPrevious: prevScore !== null ? Number((overallScore - prevScore).toFixed(1)) : null,
-        cases: JSON.parse(String(row.cases_json || '[]')) as BenchmarkRunReport['cases'],
-        createdAt: Number(row.created_at || 0),
-      };
-    });
-  }
 }
 
 export class OneEvolutionLab {
@@ -353,54 +328,20 @@ export class OneEvolutionLab {
     reviewer: SovereignPrincipal,
     decision: 'approved' | 'rejected',
   ): EvolutionProposalRecord {
-    if (!reviewer.userId || reviewer.userId === 'guest') {
-      throw new Error('Authenticated human reviewer required to approve or reject Evolution Lab proposals.');
+    if (!reviewer.isBoss) {
+      throw new Error('Only Boss may approve or reject Evolution Lab proposals.');
     }
     const existing = this.getProposal(proposalId);
     if (!existing) throw new Error(`Proposal not found: ${proposalId}`);
-    const now = Date.now();
-    if (decision === 'approved') {
-      const snapshotId = `sov_snap_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
-      this.db
-        .prepare(
-          `INSERT INTO sov_rollback_snapshots (snapshot_id, entity_type, entity_id, version, state_json, created_by, created_at)
-           VALUES (?, 'evolution_proposal', ?, 1, ?, ?, ?)`,
-        )
-        .run(snapshotId, proposalId, JSON.stringify(existing), reviewer.userId, now);
-    }
     this.db
       .prepare('UPDATE sov_evolution_proposals SET status = ?, approved_by = ?, updated_at = ? WHERE proposal_id = ?')
-      .run(decision, reviewer.userId, now, proposalId);
+      .run(decision, reviewer.userId, Date.now(), proposalId);
     this.governance.recordAudit({
       actorId: reviewer.userId,
       action: `evolution_proposal_${decision}`,
       target: proposalId,
       decision,
       reason: `Proposal "${existing.title}" ${decision} by ${reviewer.userId}`,
-    });
-    return this.getProposal(proposalId)!;
-  }
-
-  public rollbackProposal(
-    proposalId: string,
-    reviewer: SovereignPrincipal,
-    reason?: string,
-  ): EvolutionProposalRecord {
-    if (!reviewer.userId || reviewer.userId === 'guest') {
-      throw new Error('Authenticated human reviewer required to rollback Evolution Lab proposals.');
-    }
-    const existing = this.getProposal(proposalId);
-    if (!existing) throw new Error(`Proposal not found: ${proposalId}`);
-    const now = Date.now();
-    this.db
-      .prepare('UPDATE sov_evolution_proposals SET status = ?, updated_at = ? WHERE proposal_id = ?')
-      .run('rolled_back', now, proposalId);
-    this.governance.recordAudit({
-      actorId: reviewer.userId,
-      action: 'evolution_proposal_rolled_back',
-      target: proposalId,
-      decision: 'rolled_back',
-      reason: reason?.trim() || `Proposal "${existing.title}" rolled back to pre-approval state by ${reviewer.userId}`,
     });
     return this.getProposal(proposalId)!;
   }
