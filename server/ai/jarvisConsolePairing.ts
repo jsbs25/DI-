@@ -10,6 +10,7 @@
  */
 import crypto from 'node:crypto';
 import { getJarvisDerivedSecret, isAllowedPublicOrigin } from './jarvisSecurity.ts';
+import { registerIssuedBridgeToken } from './jarvisDesktopRelay.ts';
 
 const PAIR_TTL_MS = 10 * 60 * 1000; // 10 minutes short-lived encrypted ticket
 
@@ -64,6 +65,7 @@ export function createShortLivedPairSession(opts: {
   const expiresAt = now + PAIR_TTL_MS;
 
   activeTickets.set(nonce, { nonce, bridgeToken, expiresAt, createdAt: now });
+  registerIssuedBridgeToken(bridgeToken);
 
   const payload = JSON.stringify({ n: nonce, t: bridgeToken, e: expiresAt });
   const iv = crypto.randomBytes(12);

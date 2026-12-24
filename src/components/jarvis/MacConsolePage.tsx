@@ -17,12 +17,15 @@ import {
   confirmAndStreamJarvisTask,
   getStoredBridgeToken,
   probeJarvisDesktop,
+  resumeAndStreamJarvisTask,
   runAutonomousDesktopTask,
   runJarvisComputerUseDiagnostics,
   saveBridgeToken,
+  steerJarvisTask,
   type JarvisConfirmPrompt,
   type JarvisDesktopStatus,
   type JarvisComputerUseDiagnostics,
+  type JarvisSpeedMode,
 } from '../../services/jarvis/localDesktopBridge.ts';
 import { NexusControlPanel } from './NexusControlPanel.tsx';
 
@@ -49,6 +52,7 @@ interface ConsoleRunEntry {
   steps: string[];
   summary: string;
   confirmRequired?: JarvisConfirmPrompt;
+  humanTakeover?: boolean;
   screenshotBase64?: string;
   screenshotMimeType?: string;
   startedAt: number;
@@ -97,6 +101,8 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
   const [nowTs, setNowTs] = useState(() => Date.now());
 
   const [goalInput, setGoalInput] = useState('');
+  const [speedMode, setSpeedMode] = useState<JarvisSpeedMode>('default');
+  const [steerInputs, setSteerInputs] = useState<Record<string, string>>({});
   const [runs, setRuns] = useState<ConsoleRunEntry[]>([]);
   const activeAbortRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -330,6 +336,12 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
           );
         },
         ac.signal,
+        {
+          speedMode,
+          onTaskId: (tid) => {
+            setRuns((prev) => prev.map((r) => (r.id === runId ? { ...r, taskId: tid } : r)));
+          },
+        },
       ).then((res) => {
         setRuns((prev) =>
           prev.map((r) =>
@@ -339,6 +351,7 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
                   running: false,
                   ok: res.ok,
                   taskId: res.taskId || r.taskId,
+                  humanTakeover: res.humanTakeover,
                   confirmRequired: res.confirmRequired,
                   summary: res.summary,
                 }
@@ -359,6 +372,86 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
       });
     }
   }, [pairSession]);
+
+  const handleSteerTask = useCallback(
+    async (runId: string, taskId: string) => {
+      const text = (steerInputs[runId] || '').trim();
+      if (!text) return;
+      setSteerInputs((prev) => ({ ...prev, [runId]: '' }));
+      const res = await steerJarvisTask(taskId, text);
+      setRuns((prev) =>
+        prev.map((r) =>
+          r.id === runId
+            ? {
+                ...r,
+                steps: [
+                  ...r.steps,
+                  res.ok
+                    ? (isEn ? `Steered: ${text}` : `中途改口：${text}`)
+                    : (res.error || (isEn ? 'Failed to steer task' : '中途指示发送失败')),
+                ].slice(-12),
+              }
+            : r,
+        ),
+      );
+    },
+    [isEn, steerInputs],
+  );
+
+  const handleResumeTask = useCallback(
+    (runId: string, taskId: string) => {
+      activeAbortRef.current?.abort();
+      const ac = new AbortController();
+      activeAbortRef.current = ac;
+      setRuns((prev) =>
+        prev.map((r) =>
+          r.id === runId
+            ? {
+                ...r,
+                running: true,
+                humanTakeover: false,
+                steps: [...r.steps, isEn ? 'Resuming from checkpoint…' : '正在从断点恢复操控…'].slice(-12),
+              }
+            : r,
+        ),
+      );
+      void resumeAndStreamJarvisTask(
+        taskId,
+        (progressText) => {
+          setRuns((prev) =>
+            prev.map((r) =>
+              r.id === runId
+                ? { ...r, steps: r.steps[r.steps.length - 1] === progressText ? r.steps : [...r.steps, progressText].slice(-12) }
+                : r,
+            ),
+          );
+        },
+        (b64, mime) => {
+          setRuns((prev) =>
+            prev.map((r) => (r.id === runId ? { ...r, screenshotBase64: b64, screenshotMimeType: mime || 'image/jpeg' } : r)),
+          );
+        },
+        ac.signal,
+      ).then((res) => {
+        setRuns((prev) =>
+          prev.map((r) =>
+            r.id === runId
+              ? {
+                  ...r,
+                  running: false,
+                  ok: res.ok,
+                  taskId: res.taskId || r.taskId,
+                  humanTakeover: res.humanTakeover,
+                  confirmRequired: res.confirmRequired,
+                  summary: res.summary,
+                }
+              : r,
+          ),
+        );
+      });
+    },
+    [isEn],
+  );
 
   const executeGoal = useCallback(
     (rawGoal: string) => {
@@ -430,7 +523,7 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
         }
       });
     },
-    [isEn, onOpenBook],
+    [isEn, onOpenBook, speedMode],
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -709,6 +802,33 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
 
       {/* One-Sentence Sovereign Computer-Use Input */}
       <section className="mt-6">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--ink-stone)]">
+          <span>
+            {isEn
+              ? 'Move your mouse anytime to take back control instantly.'
+              : '提示：执行期间随时移动鼠标即可毫秒级接管控制权并保存断点。'}
+          </span>
+          <div className="inline-flex items-center gap-1 rounded-[7px] border border-[var(--hairline)] bg-[#FAF9F5] p-0.5">
+            {([
+              { id: 'fast', zh: '极速', en: 'Fastest' },
+              { id: 'default', zh: '标准', en: 'Default' },
+              { id: 'careful', zh: '稳健', en: 'Careful' },
+            ] as const).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setSpeedMode(m.id)}
+                className={`rounded-[5px] px-2.5 py-0.5 text-[11px] transition cursor-pointer ${
+                  speedMode === m.id
+                    ? 'bg-[var(--ink-primary)] text-[var(--bg-paper)]'
+                    : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {isEn ? m.en : m.zh}
+              </button>
+            ))}
+          </div>
+        </div>
         <form
           onSubmit={handleSubmit}
           className="flex items-center gap-2 rounded-[10px] border border-[var(--hairline-strong)] bg-[#FAF9F5] pl-4 pr-1.5 py-1.5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] focus-within:border-[var(--ink-primary)] focus-within:bg-[#FCFBF8] transition-all"
@@ -809,6 +929,45 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
                     </li>
                   ))}
                 </ul>
+              )}
+
+              {run.running && run.taskId && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleSteerTask(run.id, run.taskId!);
+                  }}
+                  className="flex items-center gap-2 rounded-[8px] border border-[var(--hairline-strong)] bg-white/80 px-2.5 py-1.5"
+                >
+                  <input
+                    type="text"
+                    value={steerInputs[run.id] || ''}
+                    onChange={(e) => setSteerInputs((prev) => ({ ...prev, [run.id]: e.target.value }))}
+                    placeholder={isEn ? 'Steer mid-flight (e.g. send to Lisa instead)…' : '执行中途改口/补充指示（如：改成发给李四 / 先停在预览页）…'}
+                    className="min-w-0 flex-1 bg-transparent text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-[6px] bg-[var(--ink-primary)] px-2.5 py-1 text-[11px] text-[var(--bg-paper)] hover:bg-[#2A2926] cursor-pointer shrink-0"
+                  >
+                    {isEn ? 'Steer' : '中途改口'}
+                  </button>
+                </form>
+              )}
+
+              {run.humanTakeover && run.taskId && !run.running && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-sky-500/35 bg-sky-50/75 px-3 py-2.5">
+                  <p className="text-[12px] text-sky-950">
+                    {isEn ? 'You took over control. Checkpoint saved.' : '您已接管电脑控制权，当前断点已自动保存。'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleResumeTask(run.id, run.taskId!)}
+                    className="rounded-[6px] bg-[var(--ink-primary)] px-3 py-1 text-[11.5px] text-[var(--bg-paper)] hover:bg-[#2A2926] cursor-pointer"
+                  >
+                    {isEn ? 'Resume from Checkpoint' : '从断点继续执行'}
+                  </button>
+                </div>
               )}
 
               {run.confirmRequired && (

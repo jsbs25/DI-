@@ -54,6 +54,106 @@ interface DesktopEventStream {
 const connections = new Map<string, RelayConnection>();
 const pendingExecs = new Map<string, PendingExec>();
 const eventStreams = new Map<string, DesktopEventStream>();
+const issuedBridgeTokens = new Map<string, { createdAt: number; ownerUserId?: string }>();
+
+export interface EphemeralDesktopFrame {
+  data: string;
+  mimeType: string;
+  hash: string;
+  frontmostApp?: string;
+  frontmostWindowTitle?: string;
+  receivedAt: number;
+}
+
+const latestDesktopFrames = new Map<string, EphemeralDesktopFrame>();
+const FRAME_TTL_MS = 10_000;
+
+export type HumanTakeoverListener = (ev: { channelId: string; reason: string; ts: number }) => void;
+const humanTakeoverListeners = new Set<HumanTakeoverListener>();
+
+export function onDesktopHumanTakeover(listener: HumanTakeoverListener): () => void {
+  humanTakeoverListeners.add(listener);
+  return () => {
+    humanTakeoverListeners.delete(listener);
+  };
+}
+
+export function registerIssuedBridgeToken(rawToken: string, ownerUserId?: string): void {
+  const clean = String(rawToken || '').trim();
+  if (clean.length < 16) return;
+  const id = hashChannelId(clean);
+  issuedBridgeTokens.set(id, { createdAt: Date.now(), ownerUserId });
+  if (issuedBridgeTokens.size > 1000) {
+    const oldest = [...issuedBridgeTokens.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt);
+    for (const [k] of oldest.slice(0, issuedBridgeTokens.size - 800)) {
+      issuedBridgeTokens.delete(k);
+    }
+  }
+}
+
+export function isVerifiedBridgeToken(rawToken: string): boolean {
+  const clean = String(rawToken || '').trim();
+  if (clean.length < 16 || !/^[a-zA-Z0-9_-]{16,128}$/.test(clean)) return false;
+  const id = hashChannelId(clean);
+  return connections.has(id) || issuedBridgeTokens.has(id);
+}
+
+export function getIsolatedBridgeUserId(rawToken: string): string {
+  const id = hashChannelId(String(rawToken || '').trim());
+  const issued = issuedBridgeTokens.get(id);
+  if (issued?.ownerUserId) return issued.ownerUserId;
+  return `bridge_${id.slice(0, 16)}`;
+}
+
+export function getFreshDesktopFrame(
+  candidateTokens: Array<string | undefined | null>,
+  maxAgeMs = 1800,
+): EphemeralDesktopFrame | null {
+  const now = Date.now();
+  for (const id of resolveCandidateChannelIds(candidateTokens)) {
+    const frame = latestDesktopFrames.get(id);
+    if (frame && now - frame.receivedAt <= maxAgeMs) {
+      return frame;
+    }
+    if (frame && now - frame.receivedAt > FRAME_TTL_MS) {
+      latestDesktopFrames.delete(id);
+    }
+  }
+  return null;
+}
+
+export function clearEphemeralDesktopFrame(candidateTokens: Array<string | undefined | null>): void {
+  for (const id of resolveCandidateChannelIds(candidateTokens)) {
+    latestDesktopFrames.delete(id);
+  }
+}
+
+export function setDesktopFrameStreaming(
+  candidateTokens: Array<string | undefined | null>,
+  enabled: boolean,
+  opts?: { intervalMs?: number; maxWidth?: number; taskId?: string },
+): boolean {
+  for (const id of resolveCandidateChannelIds(candidateTokens)) {
+    const c = connections.get(id);
+    if (c && c.ws.readyState === 1) {
+      try {
+        c.ws.send(
+          JSON.stringify({
+            type: enabled ? 'start_frame_stream' : 'stop_frame_stream',
+            intervalMs: opts?.intervalMs ?? 850,
+            maxWidth: opts?.maxWidth ?? 720,
+            ...(opts?.taskId ? { taskId: opts.taskId } : {}),
+          }),
+        );
+        if (!enabled) latestDesktopFrames.delete(id);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
 
 function boundedText(value: unknown, maxLength: number): string {
   return String(value || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, maxLength);
@@ -257,10 +357,19 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
 
   wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     let token = '';
-    try {
-      const urlObj = new URL(req.url || '/ws/jarvis-desktop', 'http://localhost');
-      token = String(urlObj.searchParams.get('token') || '').trim();
-    } catch {}
+    const authHeader = String(req.headers['authorization'] || '').trim();
+    const headerTok = String(req.headers['x-jarvis-bridge-token'] || '').trim();
+    if (authHeader.toLowerCase().startsWith('bearer ')) {
+      token = authHeader.slice(7).trim();
+    } else if (headerTok) {
+      token = headerTok;
+    }
+    if (!token) {
+      try {
+        const urlObj = new URL(req.url || '/ws/jarvis-desktop', 'http://localhost');
+        token = String(urlObj.searchParams.get('token') || '').trim();
+      } catch {}
+    }
 
     if (token.length < 16) {
       try {
@@ -294,7 +403,9 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
 
     ws.on('message', (raw) => {
       const rawText = String(raw || '{}');
-      if (Buffer.byteLength(rawText, 'utf8') > 16_000) return;
+      const byteLen = Buffer.byteLength(rawText, 'utf8');
+      // Hard upper bound 25 MB (matches server.ts 50 MB maxPayload while allowing screenshots & books)
+      if (byteLen > 25 * 1024 * 1024) return;
       let msg: any;
       try {
         msg = JSON.parse(rawText);
@@ -302,7 +413,40 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
         return;
       }
       if (!msg || typeof msg !== 'object') return;
+      const msgType = typeof msg.type === 'string' ? msg.type : '';
+      // Per-message-type size limits: keep small control frames tight while allowing screenshots & exec_result!
+      if (msgType === 'screen_frame_update') {
+        if (byteLen > 2 * 1024 * 1024) return;
+      } else if (msgType !== 'exec_result') {
+        if (byteLen > 64_000) return;
+      }
       entry.lastPongAt = Date.now();
+
+      if (msgType === 'screen_frame_update') {
+        const data = typeof msg.data === 'string' ? msg.data : '';
+        if (data.length >= 100 && data.length <= 1_800_000) {
+          latestDesktopFrames.set(channelId, {
+            data,
+            mimeType: typeof msg.mimeType === 'string' ? msg.mimeType : 'image/jpeg',
+            hash: typeof msg.hash === 'string' ? msg.hash : crypto.createHash('sha1').update(data.slice(0, 4096)).digest('hex').slice(0, 16),
+            frontmostApp: typeof msg.frontmostApp === 'string' ? boundedText(msg.frontmostApp, 80) : undefined,
+            frontmostWindowTitle: typeof msg.frontmostWindowTitle === 'string' ? boundedText(msg.frontmostWindowTitle, 160) : undefined,
+            receivedAt: Date.now(),
+          });
+        }
+        return;
+      }
+
+      if (msgType === 'human_takeover') {
+        const reason = boundedText(msg.reason, 200) || '检测到您移动了鼠标，已立即交还电脑控制权。';
+        const ts = typeof msg.ts === 'number' ? msg.ts : Date.now();
+        for (const listener of humanTakeoverListeners) {
+          try {
+            listener({ channelId, reason, ts });
+          } catch {}
+        }
+        return;
+      }
 
       if (msg.type === 'hello') {
         entry.meta = {
@@ -349,6 +493,7 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
     ws.on('close', () => {
       if (connections.get(channelId)?.ws === ws) {
         connections.delete(channelId);
+        latestDesktopFrames.delete(channelId);
       }
     });
 

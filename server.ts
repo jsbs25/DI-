@@ -82,6 +82,7 @@ import {
   resumeDurableComputerUseTask,
   runServerComputerUseStream,
   subscribeToDurableTask,
+  steerDurableTask,
 } from './server/ai/jarvisComputerUseEngine.ts';
 import {
   authorizeJarvisAction,
@@ -104,6 +105,9 @@ import {
   getDesktopRelayEvents,
   getDesktopRelayStatus,
   sendDesktopRelayScreenFrame,
+  getIsolatedBridgeUserId,
+  isVerifiedBridgeToken,
+  registerIssuedBridgeToken,
 } from './server/ai/jarvisDesktopRelay.ts';
 import { createAiCoreRouter } from './server/ai/coreRouter.ts';
 import { registerUnifiedCoreRoutes } from './server/unifiedCore/routes.ts';
@@ -9374,8 +9378,10 @@ function resolveJarvisHttpAuth(
   const queryToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
   const userToken = authUser?.id ? deriveUserBridgeToken(authUser.id) : '';
   const suppliedBridgeToken = headerToken || bodyToken || queryToken;
-  const hasValidBridgeToken =
-    suppliedBridgeToken.length >= 16 && /^[a-zA-Z0-9_-]{16,128}$/.test(suppliedBridgeToken);
+  if (userToken && authUser?.id) {
+    registerIssuedBridgeToken(userToken, authUser.id);
+  }
+  const hasValidBridgeToken = Boolean(suppliedBridgeToken && isVerifiedBridgeToken(suppliedBridgeToken));
 
   if (opts?.mutate && !verifyMutationOrigin(req, res)) {
     return null;
@@ -9387,13 +9393,13 @@ function resolveJarvisHttpAuth(
   }
 
   if (!authUser?.id && !hasValidBridgeToken) {
-    res.status(401).json({ success: false, ok: false, error: '未授权访问：请先登录或提供有效的设备配对令牌。' });
+    res.status(401).json({ success: false, ok: false, error: '未授权访问：请先登录或提供已配对的有效设备令牌。' });
     return null;
   }
 
   return {
     authUser,
-    userId: authUser?.id || 'bridge_paired',
+    userId: authUser?.id || getIsolatedBridgeUserId(suppliedBridgeToken),
     isBoss: Boolean(authUser && isBossUser(authUser)),
     candidateTokens: [headerToken, bodyToken, queryToken, userToken].filter(Boolean),
     headerToken,
@@ -9515,6 +9521,8 @@ app.post('/api/jarvis/computer-use/stream', async (req, res) => {
   const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
   if (!ctx) return;
   const goal = String(req.body?.goal || '').trim().slice(0, 800);
+  const rawSpeed = String(req.body?.speedMode || 'default').trim().toLowerCase();
+  const speedMode = rawSpeed === 'fast' || rawSpeed === 'careful' ? rawSpeed : 'default';
 
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -9539,6 +9547,7 @@ app.post('/api/jarvis/computer-use/stream', async (req, res) => {
       goal,
       userId: ctx.userId,
       isBoss: ctx.isBoss,
+      speedMode,
       candidateTokens: ctx.candidateTokens,
       onEvent: (ev) => sendEv(ev as unknown as Record<string, unknown>),
       signal: ac.signal,
@@ -9589,7 +9598,7 @@ app.get('/api/jarvis/tasks/:taskId/stream', (req, res) => {
     if (res.writableEnded) return;
     try {
       res.write(`data: ${JSON.stringify(ev)}\n\n`);
-      if (ev.type === 'done' || ev.type === 'confirm_required') {
+      if (ev.type === 'done' || ev.type === 'confirm_required' || ev.type === 'human_takeover') {
         unsub();
         res.end();
       }
@@ -9633,6 +9642,18 @@ app.post('/api/jarvis/tasks/:taskId/confirm', (req, res) => {
   });
   if (!updated) return res.status(409).json({ success: false, error: '当前任务没有待确认的高风险动作。' });
   return res.json({ success: true, task: updated });
+});
+
+app.post('/api/jarvis/tasks/:taskId/steer', (req, res) => {
+  const ctx = resolveJarvisHttpAuth(req, res, { mutate: true });
+  if (!ctx) return;
+  const taskId = String(req.params.taskId || '');
+  const instruction = String(req.body?.instruction || '').trim().slice(0, 400);
+  const result = steerDurableTask(taskId, instruction, ctx.userId, ctx.isBoss);
+  if (!result.ok) {
+    return res.status(409).json({ success: false, error: result.error || '无法向当前任务注入新指示。' });
+  }
+  return res.json({ success: true, queued: result.queued });
 });
 
 app.post('/api/jarvis/tasks/:taskId/cancel', (req, res) => {

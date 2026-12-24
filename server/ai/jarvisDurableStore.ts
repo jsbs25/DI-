@@ -380,9 +380,15 @@ export function appendTaskEvent(
       | undefined;
     const seq = (Number(row?.event_seq) || 0) + 1;
     db.prepare('UPDATE jarvis_durable_tasks SET event_seq = ?, updated_at = ? WHERE id = ?').run(seq, now, taskId);
+    const persistedPayload: Record<string, unknown> = { ...payload };
+    if (typeof persistedPayload.screenshotBase64 === 'string') {
+      persistedPayload.screenshotBytes = persistedPayload.screenshotBase64.length;
+      persistedPayload.screenshotRedactedForPrivacy = true;
+      delete persistedPayload.screenshotBase64;
+    }
     db.prepare(
       'INSERT INTO jarvis_task_events (task_id, seq, type, payload_json, ts) VALUES (?, ?, ?, ?, ?)',
-    ).run(taskId, seq, type, JSON.stringify(payload), now);
+    ).run(taskId, seq, type, JSON.stringify(persistedPayload), now);
     db.exec('COMMIT');
     return { taskId, seq, type, payload, ts: now };
   } catch (err) {

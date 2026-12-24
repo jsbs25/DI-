@@ -43,19 +43,24 @@ function loadOrCreateBridgeToken() {
   const envTok = String(process.env.JARVIS_BRIDGE_TOKEN || '').trim();
   if (envTok.length >= 16) {
     try {
-      fs.writeFileSync(BRIDGE_TOKEN_PATH, envTok, 'utf8');
+      fs.mkdirSync(path.dirname(BRIDGE_TOKEN_PATH), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(BRIDGE_TOKEN_PATH, envTok, { encoding: 'utf8', mode: 0o600 });
+      fs.chmodSync(BRIDGE_TOKEN_PATH, 0o600);
     } catch {}
     return envTok;
   }
   try {
     if (fs.existsSync(BRIDGE_TOKEN_PATH)) {
+      try { fs.chmodSync(BRIDGE_TOKEN_PATH, 0o600); } catch {}
       const existing = fs.readFileSync(BRIDGE_TOKEN_PATH, 'utf8').trim();
       if (existing.length >= 16) return existing;
     }
   } catch {}
   const fresh = crypto.randomBytes(20).toString('hex');
   try {
-    fs.writeFileSync(BRIDGE_TOKEN_PATH, fresh, 'utf8');
+    fs.mkdirSync(path.dirname(BRIDGE_TOKEN_PATH), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(BRIDGE_TOKEN_PATH, fresh, { encoding: 'utf8', mode: 0o600 });
+    fs.chmodSync(BRIDGE_TOKEN_PATH, 0o600);
   } catch {}
   return fresh;
 }
@@ -2433,12 +2438,115 @@ async function handleMacHotkey(args) {
 }
 
 // Local atomic multi-action batch executor (0ms network latency between chained steps!)
+// ---------- Skydive-Class Human Takeover & Ephemeral Frame Stream State ----------
+let humanTakeoverAborted = false;
+let lastExpectedCursor = null; // { x, y, ts }
+let frameStreamTimer = null;
+let frameStreamBusy = false;
+let lastStreamFrameHash = '';
+
+async function sampleCursorPositionFast() {
+  try {
+    const ocuPos = await getOcuCursorPosition();
+    if (ocuPos && typeof ocuPos.x === 'number' && typeof ocuPos.y === 'number') {
+      return { x: ocuPos.x, y: ocuPos.y };
+    }
+  } catch {}
+  return null;
+}
+
+function notifyHumanTakeover(reason) {
+  humanTakeoverAborted = true;
+  stopBackgroundFrameStream();
+  try {
+    if (desktopRelaySocket && desktopRelaySocket.readyState === 1) {
+      desktopRelaySocket.send(
+        JSON.stringify({
+          type: 'human_takeover',
+          reason: reason || '检测到真人移动鼠标，已毫秒级交还电脑控制权。',
+          ts: Date.now(),
+        }),
+      );
+    }
+  } catch {}
+}
+
+async function checkHumanCursorTakeover() {
+  if (humanTakeoverAborted) return true;
+  if (!lastExpectedCursor || Date.now() - lastExpectedCursor.ts > 6000) return false;
+  const cur = await sampleCursorPositionFast();
+  if (!cur) return false;
+  const dx = cur.x - lastExpectedCursor.x;
+  const dy = cur.y - lastExpectedCursor.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > 48) {
+    notifyHumanTakeover('检测到您移动了鼠标，贾维斯已立即交还控制权并保存断点。');
+    return true;
+  }
+  return false;
+}
+
+function stopBackgroundFrameStream() {
+  if (frameStreamTimer) {
+    clearInterval(frameStreamTimer);
+    frameStreamTimer = null;
+  }
+  frameStreamBusy = false;
+  lastStreamFrameHash = '';
+}
+
+function startBackgroundFrameStream(opts = {}) {
+  stopBackgroundFrameStream();
+  humanTakeoverAborted = false;
+  const intervalMs = Math.max(400, Math.min(2500, Number(opts.intervalMs) || 850));
+  const maxWidth = Math.max(480, Math.min(1080, Number(opts.maxWidth) || 720));
+
+  frameStreamTimer = setInterval(async () => {
+    if (frameStreamBusy || !desktopRelaySocket || desktopRelaySocket.readyState !== 1) return;
+    frameStreamBusy = true;
+    try {
+      if (await checkHumanCursorTakeover()) return;
+      const snap = await captureScreenSnapshot(maxWidth);
+      if (!snap || !snap.base64) return;
+      const hash = crypto.createHash('sha1').update(snap.base64.slice(0, 8192)).digest('hex').slice(0, 16);
+      if (hash !== lastStreamFrameHash) {
+        lastStreamFrameHash = hash;
+        desktopRelaySocket.send(
+          JSON.stringify({
+            type: 'screen_frame_update',
+            data: snap.base64,
+            mimeType: snap.mimeType || 'image/jpeg',
+            hash,
+            ts: Date.now(),
+          }),
+        );
+      }
+    } catch {
+      // non-fatal frame stream tick
+    } finally {
+      frameStreamBusy = false;
+    }
+  }, intervalMs);
+  frameStreamTimer.unref?.();
+}
+
 async function handleBatchActions(args) {
   const list = Array.isArray(args.actions) ? args.actions.slice(0, 6) : [];
   if (list.length === 0) return { ok: false, error: '批量动作列表为空' };
+  humanTakeoverAborted = false;
+  const initialCursor = await sampleCursorPositionFast();
+  if (initialCursor) lastExpectedCursor = { ...initialCursor, ts: Date.now() };
   const results = [];
   let lastImported = null;
   for (const step of list) {
+    if (await checkHumanCursorTakeover()) {
+      return {
+        ok: false,
+        humanTakeover: true,
+        results,
+        error: '检测到您移动了鼠标，已立即停止批量动作并交还控制权。',
+      };
+    }
     const act = String(step?.action || '').trim();
     const actArgs = step?.args && typeof step.args === 'object' ? step.args : {};
     if (!act) continue;
@@ -2449,6 +2557,8 @@ async function handleBatchActions(args) {
       continue;
     }
     const res = await executeLocalAction(act, actArgs);
+    const afterCursor = await sampleCursorPositionFast();
+    if (afterCursor) lastExpectedCursor = { ...afterCursor, ts: Date.now() };
     results.push({ action: act, ok: Boolean(res?.ok), summary: String(res?.summary || res?.error || act), sent: res?.sent });
     if (res?.fileBase64 && res?.filename) lastImported = res;
     if (!res?.ok) {
@@ -4053,6 +4163,14 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const action = String(body.action || '').trim();
       const args = body.args && typeof body.args === 'object' ? body.args : body;
+      if ((action === 'mac_shell' || action === 'mac_applescript') && process.env.JARVIS_ALLOW_LOCAL_HTTP_EXEC !== '1') {
+        sendJson(res, 403, {
+          ok: false,
+          blockedByPolicy: true,
+          error: '安全策略：高危本地命令必须通过云端统一策略网关确认后下发，禁止直接调用本地 HTTP 接口。',
+        });
+        return;
+      }
       const result = await executeLocalAction(action, args);
       sendJson(res, 200, result);
     } catch (err) {
@@ -4131,6 +4249,14 @@ async function startOutboundRelay() {
           try {
             ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
           } catch {}
+          return;
+        }
+        if (msg.type === 'start_frame_stream') {
+          startBackgroundFrameStream(msg);
+          return;
+        }
+        if (msg.type === 'stop_frame_stream') {
+          stopBackgroundFrameStream();
           return;
         }
         if (msg.type === 'screen_frame') {

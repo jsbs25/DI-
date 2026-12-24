@@ -125,6 +125,7 @@ export interface DesktopBridgeExecResult {
   importedBookId?: string;
   importedBookTitle?: string;
   needsHumanVerification?: boolean;
+  humanTakeover?: boolean;
   confirmRequired?: JarvisConfirmPrompt;
   screenshotBase64?: string | null;
   frontmostApp?: string;
@@ -436,11 +437,116 @@ export function isComputerControlCommand(raw: string): boolean {
  * Operator-Class Streaming Server-Side Computer-Use Runner (`POST /api/jarvis/computer-use/stream` SSE).
  * Eliminates browser↔server screenshot bouncing and executes multi-action batches natively on Mac!
  */
+export type JarvisSpeedMode = 'fast' | 'default' | 'careful';
+
+export async function steerJarvisTask(
+  taskId: string,
+  instruction: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`/api/jarvis/tasks/${encodeURIComponent(taskId)}/steer`, {
+      method: 'POST',
+      headers: buildRelayHeaders(),
+      credentials: 'include',
+      body: JSON.stringify({ instruction }),
+    });
+    const data = await res.json().catch(() => null);
+    return { ok: Boolean(res.ok && data?.success), error: data?.error };
+  } catch {
+    return { ok: false, error: '发送中途调整指令失败，请重试。' };
+  }
+}
+
+export async function resumeAndStreamJarvisTask(
+  taskId: string,
+  onProgress?: (msg: string) => void,
+  onVisionFrame?: (b64Jpeg: string, mimeType?: string) => void,
+  signal?: AbortSignal,
+): Promise<DesktopBridgeExecResult> {
+  try {
+    const resumeRes = await fetch(`/api/jarvis/tasks/${encodeURIComponent(taskId)}/resume`, {
+      method: 'POST',
+      headers: buildRelayHeaders(),
+      credentials: 'include',
+    });
+    const resumeData = await resumeRes.json().catch(() => null);
+    if (!resumeRes.ok || !resumeData?.success) {
+      return { ok: false, taskId, summary: String(resumeData?.error || '恢复任务失败。') };
+    }
+    const res = await fetch(`/api/jarvis/tasks/${encodeURIComponent(taskId)}/stream?afterSeq=0`, {
+      method: 'GET',
+      headers: buildRelayHeaders(),
+      credentials: 'include',
+      signal,
+    });
+    if (!res.ok || !res.body) {
+      return { ok: true, taskId, summary: '已恢复任务，正在后台继续执行。' };
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalResult: DesktopBridgeExecResult | null = null;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const chunks = buffer.split('\n\n');
+      buffer = chunks.pop() || '';
+      for (const chunk of chunks) {
+        const line = chunk.split('\n').find((l) => l.startsWith('data:'));
+        if (!line) continue;
+        let ev: any;
+        try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
+        if (!ev || typeof ev !== 'object') continue;
+        if ((ev.type === 'progress' || ev.type === 'steered') && typeof ev.text === 'string') onProgress?.(ev.text);
+        else if (ev.type === 'action' && typeof ev.summary === 'string') onProgress?.(ev.summary);
+        else if (ev.type === 'vision' && typeof ev.screenshotBase64 === 'string') {
+          onVisionFrame?.(ev.screenshotBase64, typeof ev.screenshotMimeType === 'string' ? ev.screenshotMimeType : 'image/jpeg');
+        } else if (ev.type === 'human_takeover') {
+          finalResult = {
+            ok: false,
+            taskId,
+            humanTakeover: true,
+            needsHumanVerification: true,
+            summary: String(ev.summary || '您已接管鼠标控制权，断点已保存。'),
+          };
+        } else if (ev.type === 'confirm_required' && ev.confirmPayload) {
+          finalResult = {
+            ok: false,
+            taskId,
+            confirmRequired: {
+              taskId,
+              step: Number(ev.confirmPayload.step || 1),
+              action: String(ev.confirmPayload.action || 'computer_use'),
+              reason: String(ev.confirmPayload.reason || ev.summary || '该操作需要您的确认。'),
+              riskTier: String(ev.confirmPayload.riskTier || 'high_risk'),
+            },
+            summary: String(ev.summary || ev.confirmPayload.reason || '等待您确认后继续执行。'),
+          };
+        } else if (ev.type === 'done') {
+          finalResult = {
+            ok: Boolean(ev.ok),
+            taskId,
+            desktopOffline: Boolean(ev.desktopOffline),
+            needsHumanVerification: Boolean(ev.needsHumanVerification),
+            summary: String(ev.summary || (ev.ok ? '已完成。' : '未能完成。')),
+          };
+        }
+      }
+    }
+    return finalResult || { ok: true, taskId, summary: '已恢复执行。' };
+  } catch (err: any) {
+    if (err?.name === 'AbortError') return { ok: false, taskId, summary: '已停止监听。' };
+    return { ok: false, taskId, summary: '恢复任务时网络波动，请稍后再试。' };
+  }
+}
+
 export async function runAutonomousDesktopTask(
   goal: string,
   onProgress?: (msg: string) => void,
   onVisionFrame?: (b64Jpeg: string, mimeType?: string) => void,
   signal?: AbortSignal,
+  opts?: { speedMode?: JarvisSpeedMode; onTaskId?: (taskId: string) => void },
 ): Promise<DesktopBridgeExecResult> {
   let importedBookId: string | undefined;
   let importedBookTitle: string | undefined;
@@ -452,7 +558,7 @@ export async function runAutonomousDesktopTask(
       headers: buildRelayHeaders(),
       credentials: 'include',
       signal,
-      body: JSON.stringify({ goal }),
+      body: JSON.stringify({ goal, speedMode: opts?.speedMode || 'default' }),
     });
 
     if (!res.ok || !res.body) {
@@ -484,11 +590,22 @@ export async function runAutonomousDesktopTask(
         }
         if (!ev || typeof ev !== 'object') continue;
         if (typeof ev.taskId === 'string' && ev.taskId) {
-          taskId = ev.taskId;
+          if (taskId !== ev.taskId) {
+            taskId = ev.taskId;
+            opts?.onTaskId?.(taskId);
+          }
         }
 
-        if (ev.type === 'progress' && typeof ev.text === 'string') {
+        if ((ev.type === 'progress' || ev.type === 'steered') && typeof ev.text === 'string') {
           onProgress?.(ev.text);
+        } else if (ev.type === 'human_takeover') {
+          finalResult = {
+            ok: false,
+            taskId,
+            humanTakeover: true,
+            needsHumanVerification: true,
+            summary: String(ev.summary || '检测到您移动了鼠标，已立即交还控制权并保存断点。'),
+          };
         } else if (ev.type === 'action' && typeof ev.summary === 'string') {
           onProgress?.(ev.summary);
         } else if (ev.type === 'vision' && typeof ev.screenshotBase64 === 'string') {

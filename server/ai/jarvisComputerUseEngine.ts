@@ -16,7 +16,16 @@
  *     outcomes & reusable procedures upon completion.
  */
 import { EventEmitter } from 'node:events';
-import { execDesktopRelayAction, getDesktopRelayStatus } from './jarvisDesktopRelay.ts';
+import crypto from 'node:crypto';
+import {
+  clearEphemeralDesktopFrame,
+  execDesktopRelayAction,
+  getDesktopRelayStatus,
+  getFreshDesktopFrame,
+  onDesktopHumanTakeover,
+  resolveCandidateChannelIds,
+  setDesktopFrameStreaming,
+} from './jarvisDesktopRelay.ts';
 import { planNextAutonomousStep } from './jarvisAutonomousPlanner.ts';
 import { matchDeterministicJarvisTool } from './jarvisSuperBrain.ts';
 import {
@@ -50,14 +59,17 @@ import {
 } from './jarvisDurableStore.ts';
 import { submitToNexus } from '../nexus/nexusTerminal.ts';
 
+export type JarvisSpeedMode = 'fast' | 'default' | 'careful';
+
 export interface ComputerUseStreamEvent {
-  type: 'task_started' | 'progress' | 'action' | 'vision' | 'book_payload' | 'confirm_required' | 'done';
+  type: 'task_started' | 'progress' | 'action' | 'vision' | 'book_payload' | 'confirm_required' | 'human_takeover' | 'steered' | 'done';
   taskId?: string;
   seq?: number;
   step?: number;
   ok?: boolean;
   verified?: boolean;
-  terminalStatus?: TaskTerminalStatus | 'awaiting_confirm' | 'cancelled';
+  terminalStatus?: TaskTerminalStatus | 'awaiting_confirm' | 'cancelled' | 'paused';
+  speedMode?: JarvisSpeedMode;
   sent?: boolean;
   desktopOffline?: boolean;
   needsHumanVerification?: boolean;
@@ -81,6 +93,43 @@ taskBus.setMaxListeners(100);
 const activeControllers = new Map<string, AbortController>();
 const activeTokensMap = new Map<string, Array<string | undefined | null>>();
 const completionListeners = new Map<string, Array<(task: JarvisDurableTaskRecord) => void>>();
+const steeringQueues = new Map<string, string[]>();
+const taskSpeedModes = new Map<string, JarvisSpeedMode>();
+
+/**
+ * Mid-Flight Steering: inject a live user correction/instruction into a running task
+ * without killing or restarting it. Picked up immediately on the next planning step!
+ */
+export function steerDurableTask(
+  taskId: string,
+  instruction: string,
+  userId?: string,
+  isBoss?: boolean,
+): { ok: boolean; error?: string; queued?: number } {
+  const clean = sanitizeUntrustedContent(String(instruction || '').trim().slice(0, 400), {
+    source: 'user_steer',
+    maxChars: 400,
+    wrap: false,
+  }).rawFilteredText;
+  if (!clean) return { ok: false, error: '调整指令不能为空。' };
+  const task = getDurableTask(taskId);
+  if (!task || (userId && task.userId !== userId && !isBoss)) {
+    return { ok: false, error: '未找到该任务或无权操作。' };
+  }
+  if (!activeControllers.has(taskId)) {
+    return { ok: false, error: '该任务当前未在运行中。' };
+  }
+  const q = steeringQueues.get(taskId) || [];
+  q.push(clean);
+  if (q.length > 5) q.splice(0, q.length - 5);
+  steeringQueues.set(taskId, q);
+  emitDurableEvent(taskId, {
+    type: 'steered',
+    text: `已收到中途新指示：${clean}`,
+    summary: clean,
+  });
+  return { ok: true, queued: q.length };
+}
 
 function emitDurableEvent(taskId: string, ev: ComputerUseStreamEvent): ComputerUseStreamEvent {
   const shouldPersist = ev.type !== 'vision'; // keep SQLite lean (don't persist raw JPEG blobs)
@@ -220,6 +269,7 @@ async function runDurableLoop(opts: {
   taskId: string;
   candidateTokens: Array<string | undefined | null>;
   isBoss?: boolean;
+  speedMode?: JarvisSpeedMode;
   preApprovedStep?: number;
   startFromAction?: {
     batch: Array<{ action: string; args: Record<string, unknown> }>;
@@ -230,6 +280,43 @@ async function runDurableLoop(opts: {
   if (!task) return;
   const ctrl = new AbortController();
   activeControllers.set(task.id, ctrl);
+  const speedMode: JarvisSpeedMode = opts.speedMode || taskSpeedModes.get(task.id) || 'default';
+  taskSpeedModes.set(task.id, speedMode);
+  const frameIntervalMs = speedMode === 'fast' ? 500 : speedMode === 'careful' ? 1200 : 800;
+  const frameMaxWidth = speedMode === 'fast' ? 640 : speedMode === 'careful' ? 960 : 760;
+  const channelIds = new Set(resolveCandidateChannelIds(opts.candidateTokens));
+  let humanTakeoverTriggered = false;
+
+  // Start continuous background frame stream on paired Mac (memory-only, zero disk persistence!)
+  setDesktopFrameStreaming(opts.candidateTokens, true, {
+    intervalMs: frameIntervalMs,
+    maxWidth: frameMaxWidth,
+    taskId: task.id,
+  });
+
+  // Zero-Latency Human Takeover: if user moves mouse on Mac, immediately pause task with checkpoint intact!
+  const unsubTakeover = onDesktopHumanTakeover((ev) => {
+    if (!channelIds.has(ev.channelId) || humanTakeoverTriggered) return;
+    humanTakeoverTriggered = true;
+    ctrl.abort();
+    updateDurableTaskCheckpoint({
+      taskId: task.id,
+      checkpoint: { nextStep: Math.max(1, history.length + 1), history, lastFrontmostApp },
+      taint,
+      stepsExecuted: history.length,
+      summary: ev.reason,
+      status: 'paused',
+    });
+    emitDurableEvent(task.id, {
+      type: 'human_takeover',
+      terminalStatus: 'paused',
+      ok: false,
+      needsHumanVerification: true,
+      summary: ev.reason,
+      text: ev.reason,
+    });
+    activeControllers.delete(task.id);
+  });
   activeTokensMap.set(task.id, opts.candidateTokens);
 
   const startedAt = task.createdAt || Date.now();
@@ -684,7 +771,16 @@ async function runDurableLoop(opts: {
     }
 
     // ---------- Stage 1: Durable Observe -> Plan(Batch) -> Policy -> Execute -> Checkpoint Loop ----------
+    let lastObsFingerprint = '';
+    let consecutiveStuckSteps = 0;
+    const liveSteerings: string[] = [];
+
     for (let step = startStep; step <= contract.maxSteps; step++) {
+      // Drain any live mid-flight user steering instructions immediately
+      const pendingSteers = steeringQueues.get(task.id);
+      if (pendingSteers && pendingSteers.length > 0) {
+        liveSteerings.push(...pendingSteers.splice(0, pendingSteers.length));
+      }
       if (ctrl.signal.aborted) {
         return;
       }
@@ -699,13 +795,18 @@ async function runDurableLoop(opts: {
         text: step === 1 ? '正在观察屏幕并规划步骤…' : `第 ${step} 步：核对画面与下一步…`,
       });
 
+      const freshFrame = speedMode !== 'careful' ? getFreshDesktopFrame(opts.candidateTokens, 1500) : null;
       const obs = await execDesktopRelayAction(
         opts.candidateTokens,
         'observe_computer',
-        { includeScreenshot: true, includeAx: true, maxWidth: 720 },
+        { includeScreenshot: !freshFrame, includeAx: true, maxWidth: frameMaxWidth },
         12_000,
         { taskId: task.id },
       );
+      if (obs && obs.ok && !obs.screenshotBase64 && freshFrame) {
+        obs.screenshotBase64 = freshFrame.data;
+        obs.screenshotMimeType = freshFrame.mimeType;
+      }
 
       if (!obs || !obs.ok) {
         finishWithVerdict(
@@ -731,12 +832,52 @@ async function runDurableLoop(opts: {
         } as any);
       }
 
+      // Stuck Detector: hash current screen + active app/window to catch silent no-op loops
+      const shotStr = typeof obs.screenshotBase64 === 'string' ? obs.screenshotBase64 : '';
+      const obsFp = crypto
+        .createHash('sha1')
+        .update(`${String(obs.frontmostApp || '')}|${String(obs.frontmostWindowTitle || '')}|${shotStr.slice(0, 6000)}`)
+        .digest('hex')
+        .slice(0, 16);
+      if (obsFp && obsFp === lastObsFingerprint && history.length > 0) {
+        consecutiveStuckSteps += 1;
+      } else {
+        consecutiveStuckSteps = 0;
+        lastObsFingerprint = obsFp;
+      }
+
+      if (consecutiveStuckSteps >= 3) {
+        updateDurableTaskCheckpoint({
+          taskId: task.id,
+          checkpoint: { nextStep: step, history, lastFrontmostApp },
+          taint,
+          stepsExecuted: history.length,
+          summary: '连续 3 步屏幕画面无变化，已自动暂停并保存断点，请您手动处理当前界面后点击继续。',
+          status: 'paused',
+        });
+        finishWithVerdict('need_user_action', false, '连续 3 步屏幕画面无变化，已自动暂停以避免无效重复操作，请您检查当前窗口后继续。');
+        return;
+      }
+
+      const dynamicHints = [...episodicHints];
+      if (speedMode === 'fast') {
+        dynamicHints.unshift('[速度档位=极速] 尽量合并 2-5 个确定性连续动作到单轮 actions 数组中，减少等待轮次。');
+      } else if (speedMode === 'careful') {
+        dynamicHints.unshift('[速度档位=稳健] 每步优先核对精确 AX/DOM 元素后再操作，避免激进批处理。');
+      }
+      if (consecutiveStuckSteps >= 2) {
+        dynamicHints.unshift('[自检纠错告警] 连续 2 步画面与窗口未发生变化！禁止重复上一步的坐标点击，请立即切换策略（改用键盘快捷键 mac_hotkey、mac_applescript 或更明确的可见目标）。');
+      }
+      for (const s of liveSteerings.slice(-3)) {
+        dynamicHints.unshift(`[用户中途新指示 - 最高优先级] ${s}`);
+      }
+
       const plan = await planNextAutonomousStep({
-        goal: task.goal,
+        goal: liveSteerings.length > 0 ? `${task.goal}（最新补充指示：${liveSteerings[liveSteerings.length - 1]}）` : task.goal,
         stepIndex: step,
         contract,
         taint,
-        episodicHints,
+        episodicHints: dynamicHints,
         playbookHints,
         history: history.map((h) => ({
           step: h.step,
@@ -797,8 +938,15 @@ async function runDurableLoop(opts: {
     // Reached contract.maxSteps WITHOUT verified completion -> NEVER fake ok:true!
     finishWithVerdict('continue', true);
   } catch (err: any) {
-    const errMsg = String(err?.message || err).slice(0, 180);
-    finishWithVerdict('failed', false, `执行引擎异常：${errMsg}`);
+    if (!humanTakeoverTriggered) {
+      const errMsg = String(err?.message || err).slice(0, 180);
+      finishWithVerdict('failed', false, `执行引擎异常：${errMsg}`);
+    }
+  } finally {
+    unsubTakeover();
+    setDesktopFrameStreaming(opts.candidateTokens, false, { taskId: task.id });
+    clearEphemeralDesktopFrame(opts.candidateTokens);
+    steeringQueues.delete(task.id);
   }
 }
 
@@ -808,6 +956,7 @@ export function startDurableComputerUseTask(opts: {
   candidateTokens: Array<string | undefined | null>;
   isBoss?: boolean;
   maxSteps?: number;
+  speedMode?: JarvisSpeedMode;
   onComplete?: (task: JarvisDurableTaskRecord) => void;
 }): JarvisDurableTaskRecord {
   const contract = compileTaskContract(opts.goal, { maxSteps: opts.maxSteps });
@@ -834,6 +983,7 @@ export function startDurableComputerUseTask(opts: {
       taskId: task.id,
       candidateTokens: opts.candidateTokens,
       isBoss: opts.isBoss,
+      speedMode: opts.speedMode,
     });
   });
 
@@ -924,6 +1074,7 @@ export async function runServerComputerUseStream(opts: {
   goal: string;
   userId?: string;
   isBoss?: boolean;
+  speedMode?: JarvisSpeedMode;
   candidateTokens: Array<string | undefined | null>;
   onEvent: (ev: ComputerUseStreamEvent) => void;
   signal?: AbortSignal;
@@ -959,6 +1110,7 @@ export async function runServerComputerUseStream(opts: {
       goal,
       candidateTokens: opts.candidateTokens,
       isBoss: opts.isBoss,
+      speedMode: opts.speedMode,
     });
   }
 
@@ -972,7 +1124,7 @@ export async function runServerComputerUseStream(opts: {
     };
     const unsub = subscribeToDurableTask(task.id, 0, (ev) => {
       opts.onEvent(ev);
-      if (ev.type === 'done' || ev.type === 'confirm_required') {
+      if (ev.type === 'done' || ev.type === 'confirm_required' || ev.type === 'human_takeover') {
         finish();
       }
     });
