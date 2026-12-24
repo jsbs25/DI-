@@ -1,0 +1,604 @@
+import Foundation
+import SwiftUI
+import AppKit
+import AVFoundation
+import Speech
+
+// MARK: - Notification Extensions for Always-On Wake & Draw Dispatch
+
+extension Notification.Name {
+    static let earthOneAIHubDraw = Notification.Name("earthOneAIHubDraw")
+    static let earthOneSwitchMainTab = Notification.Name("earthOneSwitchMainTab")
+}
+
+// MARK: - Canonical Wake-Word & Instant Command Matcher (Parity with wakeWordEngine.ts & instantCommandRouter.ts)
+
+struct JarvisWakeMatch {
+    let wakePhrase: String
+    let trailingCommand: String
+}
+
+enum JarvisWakeMatcher {
+    private static let wakePatterns: [String] = [
+        "(?:嘿|嗨|喂|你好|您好|hey|hi|ok|okay)?\\s*(贾维斯|嘉维斯|加维斯|假维斯|乔威斯|乔维斯|贾卫斯|贾伟斯|小贾|j\\.?a\\.?r\\.?v\\.?i\\.?s\\.?)",
+        "(?:你好|嘿|嗨|喂)?\\s*(独一|读一|都一|杜一|小独)",
+        "(?:hey|hi|ok|hello|你好|嘿)\\s*(one|万)\\b"
+    ]
+
+    private static let sleepPattern =
+        "^(?:好了|行了|可以了|先这样|先退下|退下吧?|休眠吧?|待命吧?|去待命|闭嘴|安静|不用了|没事了|谢谢(?:你)?(?:贾维斯)?|再见(?:贾维斯)?|拜拜(?:贾维斯)?|standby|go to sleep|sleep jarvis|goodbye jarvis|bye jarvis)[。！？!.,\\s]*$"
+
+    static func matchWake(_ raw: String) -> JarvisWakeMatch? {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count >= 2 else { return nil }
+        let ns = clean as NSString
+        let fullRange = NSRange(location: 0, length: ns.length)
+
+        for pat in wakePatterns {
+            guard let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) else { continue }
+            guard let m = regex.firstMatch(in: clean, options: [], range: fullRange) else { continue }
+            let phrase = m.numberOfRanges > 1 ? ns.substring(with: m.range(at: 1)) : ns.substring(with: m.range)
+            let afterIdx = m.range.location + m.range.length
+            var trailing = ""
+            if afterIdx < ns.length {
+                trailing = ns.substring(from: afterIdx)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。.:：!！?？、~～-"))
+            }
+            return JarvisWakeMatch(wakePhrase: phrase, trailingCommand: trailing)
+        }
+        return nil
+    }
+
+    static func isSleepPhrase(_ raw: String) -> Bool {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, clean.count <= 28 else { return false }
+        return clean.range(of: sleepPattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    static func isDrawingIntent(_ raw: String) -> Bool {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return false }
+        if clean.lowercased().hasPrefix("/draw") || clean.hasPrefix("/画图") || clean.hasPrefix("/绘图") { return true }
+        let pat = "(画一只|画一幅|画一张|画幅|画张|画个|画一个|帮我画|给我画|请画|画一下|绘制|生成图片|生成一张图|生成一幅|生成海报|生成壁纸|生成封面|文生图|图生图|设计一张海报|做张壁纸|draw\\s+a|generate\\s+.*image)"
+        return clean.range(of: pat, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    static func isComputerUseIntent(_ raw: String) -> Bool {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pat = "(帮我在电脑|操作电脑|操控电脑|帮我发微信|给.*发微信|给.*发消息|打开网页并|自动操作|点击屏幕|帮我填表|帮我下单|帮我查机票|截屏并|看下屏幕|看看我屏幕)"
+        return clean.range(of: pat, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+}
+
+// MARK: - Always-On macOS Native Wake-Word Engine ("随时喊贾维斯")
+
+enum JarvisWakeState: String {
+    case off = "已关闭"
+    case standby = "随时喊「贾维斯」"
+    case awakeListening = "正在聆听指令…"
+    case executing = "正在执行…"
+    case permissionNeeded = "需麦克风/语音权限"
+}
+
+@MainActor
+final class JarvisAlwaysOnWakeEngine: ObservableObject {
+    static let shared = JarvisAlwaysOnWakeEngine()
+
+    @Published var isEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isEnabled, forKey: "jarvis_always_on_wake_enabled")
+        }
+    }
+    @Published var wakeState: JarvisWakeState = .off
+    @Published var liveHeardText: String = ""
+    @Published var lastActionBadge: String = ""
+    @Published var statusNote: String = ""
+
+    private var audioEngine: AVAudioEngine?
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var rollingRestartTimer: Timer?
+    private var commandSilenceTimer: Timer?
+    private var voiceResumeTimer: Timer?
+    private var lastTriggerTime: Date = .distantPast
+    private var isRestarting: Bool = false
+
+    private init() {
+        if UserDefaults.standard.object(forKey: "jarvis_always_on_wake_enabled") == nil {
+            self.isEnabled = true
+            UserDefaults.standard.set(true, forKey: "jarvis_always_on_wake_enabled")
+        } else {
+            self.isEnabled = UserDefaults.standard.bool(forKey: "jarvis_always_on_wake_enabled")
+        }
+    }
+
+    func bootstrapIfEnabled() {
+        guard isEnabled else {
+            wakeState = .off
+            return
+        }
+        startAlwaysOn()
+    }
+
+    func toggle() {
+        if isEnabled {
+            stopAlwaysOn()
+        } else {
+            isEnabled = true
+            startAlwaysOn()
+        }
+    }
+
+    func startAlwaysOn() {
+        isEnabled = true
+        SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                guard authStatus == .authorized else {
+                    self.wakeState = .permissionNeeded
+                    self.statusNote = "请在「系统设置 → 隐私与安全性 → 语音识别与麦克风」允许 EARTH ONE"
+                    return
+                }
+                AVCaptureDevice.requestAccess(for: .audio) { granted in
+                    DispatchQueue.main.async {
+                        guard granted else {
+                            self.wakeState = .permissionNeeded
+                            self.statusNote = "请在「系统设置 → 隐私与安全性 → 麦克风」允许 EARTH ONE"
+                            return
+                        }
+                        self.wakeState = .standby
+                        self.statusNote = ""
+                        self.startRecognitionSession(forCommand: false)
+                    }
+                }
+            }
+        }
+    }
+
+    func stopAlwaysOn() {
+        isEnabled = false
+        tearDownSession()
+        wakeState = .off
+        liveHeardText = ""
+        JarvisFloatingWakeHUDController.shared.hide()
+    }
+
+    func triggerManualWake() {
+        playWakeChime()
+        wakeState = .awakeListening
+        liveHeardText = ""
+        lastActionBadge = "我在，请说…"
+        JarvisFloatingWakeHUDController.shared.show()
+        if !isEnabled {
+            startAlwaysOn()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                self.wakeState = .awakeListening
+            }
+        } else {
+            startRecognitionSession(forCommand: true)
+        }
+    }
+
+    func dismissHUDAndResumeStandby() {
+        commandSilenceTimer?.invalidate()
+        JarvisFloatingWakeHUDController.shared.hide()
+        liveHeardText = ""
+        if isEnabled {
+            wakeState = .standby
+            scheduleResumeAfterVoice(delay: 0.45)
+        } else {
+            wakeState = .off
+        }
+    }
+
+    private func tearDownSession() {
+        rollingRestartTimer?.invalidate()
+        rollingRestartTimer = nil
+        commandSilenceTimer?.invalidate()
+        commandSilenceTimer = nil
+        voiceResumeTimer?.invalidate()
+        voiceResumeTimer = nil
+
+        if let engine = audioEngine {
+            if engine.isRunning { engine.stop() }
+            engine.inputNode.removeTap(onBus: 0)
+        }
+        recognitionRequest?.endAudio()
+        recognitionTask?.cancel()
+        audioEngine = nil
+        recognitionRequest = nil
+        recognitionTask = nil
+    }
+
+    private func scheduleResumeAfterVoice(delay: TimeInterval) {
+        voiceResumeTimer?.invalidate()
+        voiceResumeTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self, self.isEnabled else { return }
+                if EarthOneHumanVoiceEngine.shared.isSpeaking || LibraryVoiceRecognizer.shared.isListening {
+                    self.scheduleResumeAfterVoice(delay: 0.9)
+                    return
+                }
+                if self.wakeState != .awakeListening {
+                    self.wakeState = .standby
+                }
+                self.startRecognitionSession(forCommand: self.wakeState == .awakeListening)
+            }
+        }
+    }
+
+    private func startRecognitionSession(forCommand: Bool) {
+        guard isEnabled else { return }
+        // Avoid microphone collision when TTS or manual recognizer is active
+        if EarthOneHumanVoiceEngine.shared.isSpeaking || LibraryVoiceRecognizer.shared.isListening {
+            tearDownSession()
+            scheduleResumeAfterVoice(delay: 1.0)
+            return
+        }
+
+        tearDownSession()
+
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")), recognizer.isAvailable else {
+            statusNote = "苹果语音识别引擎暂不可用"
+            scheduleResumeAfterVoice(delay: 3.0)
+            return
+        }
+
+        let engine = AVAudioEngine()
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+        }
+
+        let inputNode = engine.inputNode
+        let format = inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            scheduleResumeAfterVoice(delay: 2.0)
+            return
+        }
+
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+        }
+
+        do {
+            engine.prepare()
+            try engine.start()
+        } catch {
+            scheduleResumeAfterVoice(delay: 2.5)
+            return
+        }
+
+        self.audioEngine = engine
+        self.recognitionRequest = request
+        self.wakeState = forCommand ? .awakeListening : .standby
+
+        // Rolling 42-second restart so Apple's 60-second speech cap is never hit
+        rollingRestartTimer = Timer.scheduledTimer(withTimeInterval: 42.0, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self, self.isEnabled, self.wakeState == .standby else { return }
+                self.startRecognitionSession(forCommand: false)
+            }
+        }
+
+        if forCommand {
+            resetCommandSilenceTimer(seconds: 4.5)
+        }
+
+        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            Task { @MainActor in
+                guard let self = self, self.isEnabled else { return }
+
+                if let res = result {
+                    let transcript = res.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if self.wakeState == .standby {
+                        self.handleStandbyTranscript(transcript, isFinal: res.isFinal)
+                    } else if self.wakeState == .awakeListening {
+                        self.handleCommandTranscript(transcript, isFinal: res.isFinal)
+                    }
+                }
+
+                if error != nil || (result?.isFinal == true) {
+                    if self.wakeState == .standby && !self.isRestarting {
+                        self.isRestarting = true
+                        self.tearDownSession()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                            self.isRestarting = false
+                            if self.isEnabled && self.wakeState == .standby {
+                                self.startRecognitionSession(forCommand: false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func handleStandbyTranscript(_ transcript: String, isFinal: Bool) {
+        guard !transcript.isEmpty else { return }
+        guard Date().timeIntervalSince(lastTriggerTime) > 2.2 else { return }
+
+        guard let hit = JarvisWakeMatcher.matchWake(transcript) else { return }
+
+        // If user is mid-sentence right after wake word, wait briefly for more words or final result
+        if !isFinal && !hit.trailingCommand.isEmpty && hit.trailingCommand.count < 5 {
+            return
+        }
+
+        lastTriggerTime = Date()
+        playWakeChime()
+        JarvisFloatingWakeHUDController.shared.show()
+
+        if hit.trailingCommand.count >= 2 {
+            // One-breath execution! e.g. "贾维斯，帮我画一幅水墨山水"
+            liveHeardText = hit.trailingCommand
+            executeSpokenCommand(hit.trailingCommand)
+        } else {
+            // Wake-only! Show HUD and listen for the command
+            liveHeardText = ""
+            lastActionBadge = "我在，请说…"
+            wakeState = .awakeListening
+            startRecognitionSession(forCommand: true)
+        }
+    }
+
+    private func handleCommandTranscript(_ transcript: String, isFinal: Bool) {
+        guard !transcript.isEmpty else { return }
+        if JarvisWakeMatcher.isSleepPhrase(transcript) {
+            lastActionBadge = "好的，我先待命"
+            dismissHUDAndResumeStandby()
+            return
+        }
+        // Strip accidental repeated wake word at start
+        let cleaned = JarvisWakeMatcher.matchWake(transcript)?.trailingCommand ?? transcript
+        let effective = cleaned.isEmpty ? transcript : cleaned
+        liveHeardText = effective
+
+        if isFinal {
+            executeSpokenCommand(effective)
+        } else {
+            resetCommandSilenceTimer(seconds: 1.65)
+        }
+    }
+
+    private func resetCommandSilenceTimer(seconds: TimeInterval) {
+        commandSilenceTimer?.invalidate()
+        commandSilenceTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self, self.wakeState == .awakeListening else { return }
+                let text = self.liveHeardText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.count >= 2 {
+                    self.executeSpokenCommand(text)
+                } else {
+                    self.dismissHUDAndResumeStandby()
+                }
+            }
+        }
+    }
+
+    func executeSpokenCommand(_ command: String) {
+        let cmd = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cmd.isEmpty else {
+            dismissHUDAndResumeStandby()
+            return
+        }
+
+        tearDownSession()
+        wakeState = .executing
+        liveHeardText = cmd
+
+        // 1. Sub-30ms Instant Local Mac & App Controls
+        if handleInstantLocalCommand(cmd) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                self.dismissHUDAndResumeStandby()
+            }
+            return
+        }
+
+        // Bring EARTH ONE to front cleanly
+        NSApp.activate(ignoringOtherApps: true)
+        if let mainWin = NSApp.windows.first(where: { $0.title.contains("EARTH ONE") }) {
+            mainWin.makeKeyAndOrderFront(nil)
+        }
+
+        // 2. AI Image Generation Intent ("画一只..." / "生成海报...")
+        if JarvisWakeMatcher.isDrawingIntent(cmd) {
+            lastActionBadge = "正在为你绘制画面…"
+            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "aihub"])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                NotificationCenter.default.post(name: .earthOneAIHubDraw, object: nil, userInfo: ["prompt": cmd])
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                self.dismissHUDAndResumeStandby()
+            }
+            return
+        }
+
+        // 3. Jarvis Level-4 Autonomous Computer Use
+        if JarvisWakeMatcher.isComputerUseIntent(cmd) {
+            lastActionBadge = "贾维斯正在接管执行…"
+            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "aihub"])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                EarthOneAIHubStore.shared.activeWorkspace = .jarvis; EarthOneAIHubStore.shared.startJarvisGoal(cmd)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                self.dismissHUDAndResumeStandby()
+            }
+            return
+        }
+
+        // 4. Default: ONE AI Center with Automatic Human Voice Reply
+        lastActionBadge = "ONE AI 正在回应…"
+        NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "aihub"])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            EarthOneAIHubStore.shared.activeWorkspace = .chat; EarthOneAIHubStore.shared.triggerSendPrompt(cmd, forceVoiceReply: true)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+            self.dismissHUDAndResumeStandby()
+        }
+    }
+
+    private func handleInstantLocalCommand(_ cmd: String) -> Bool {
+        let lower = cmd.lowercased()
+        if lower.contains("停止朗读") || lower.contains("别读了") || lower.contains("安静") {
+            EarthOneHumanVoiceEngine.shared.stop()
+            lastActionBadge = "已停止朗读"
+            return true
+        }
+        if lower.contains("打开微信") || lower.contains("启动微信") {
+            openMacApp(named: "WeChat")
+            lastActionBadge = "已打开微信"
+            EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开微信", languageCode: "zh-CN")
+            return true
+        }
+        if lower.contains("打开safari") || lower.contains("打开浏览器") {
+            openMacApp(named: "Safari")
+            lastActionBadge = "已打开 Safari"
+            EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开浏览器", languageCode: "zh-CN")
+            return true
+        }
+        if lower.contains("打开音乐") || lower.contains("打开apple music") {
+            openMacApp(named: "Music")
+            lastActionBadge = "已打开音乐"
+            EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开音乐", languageCode: "zh-CN")
+            return true
+        }
+        if lower.contains("打开备忘录") {
+            openMacApp(named: "Notes")
+            lastActionBadge = "已打开备忘录"
+            EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开备忘录", languageCode: "zh-CN")
+            return true
+        }
+        if lower.contains("打开访达") || lower.contains("打开finder") {
+            openMacApp(named: "Finder")
+            lastActionBadge = "已打开访达"
+            return true
+        }
+        if lower.contains("打开图书馆") || lower.contains("去图书馆") {
+            NSApp.activate(ignoringOtherApps: true)
+            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "library"])
+            lastActionBadge = "已打开图书馆"
+            EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开数字图书馆", languageCode: "zh-CN")
+            return true
+        }
+        if lower.contains("打开ai中心") || lower.contains("去ai中心") {
+            NSApp.activate(ignoringOtherApps: true)
+            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "aihub"])
+            lastActionBadge = "已打开 AI 中心"
+            return true
+        }
+        if lower.contains("回首页") || lower.contains("打开首页") {
+            NSApp.activate(ignoringOtherApps: true)
+            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "globe"])
+            lastActionBadge = "已返回首页"
+            return true
+        }
+        return false
+    }
+
+    private func openMacApp(named appName: String) {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        task.arguments = ["-a", appName]
+        try? task.run()
+    }
+
+    private func playWakeChime() {
+        NSSound(named: NSSound.Name("Tink"))?.play()
+    }
+}
+
+// MARK: - Floating Luminous Jarvis Orb HUD Panel (Appears Above All macOS Apps)
+
+@MainActor
+final class JarvisFloatingWakeHUDController {
+    static let shared = JarvisFloatingWakeHUDController()
+    private var panel: NSPanel?
+
+    func show() {
+        if panel == nil {
+            let p = NSPanel(
+                contentRect: NSRect(x: 0, y: 0, width: 420, height: 84),
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            p.isFloatingPanel = true
+            p.level = .floating
+            p.backgroundColor = .clear
+            p.isOpaque = false
+            p.hasShadow = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            p.contentView = NSHostingView(rootView: JarvisFloatingWakeHUDView())
+            self.panel = p
+        }
+        guard let p = panel else { return }
+        if let screen = NSScreen.main {
+            let x = screen.visibleFrame.midX - 210
+            let y = screen.visibleFrame.minY + 48
+            p.setFrame(NSRect(x: x, y: y, width: 420, height: 84), display: true)
+        }
+        p.orderFrontRegardless()
+    }
+
+    func hide() {
+        panel?.orderOut(nil)
+    }
+}
+
+struct JarvisFloatingWakeHUDView: View {
+    @ObservedObject var wake = JarvisAlwaysOnWakeEngine.shared
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [Color(red: 0.88, green: 0.72, blue: 0.42), Color(red: 0.14, green: 0.13, blue: 0.12)],
+                            center: .center,
+                            startRadius: 2,
+                            endRadius: 22
+                        )
+                    )
+                    .frame(width: 40, height: 40)
+                Image(systemName: wake.wakeState == .executing ? "sparkles" : "waveform")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.98, green: 0.97, blue: 0.95))
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(wake.lastActionBadge.isEmpty ? "J.A.R.V.I.S." : wake.lastActionBadge)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.86, green: 0.75, blue: 0.52))
+                Text(wake.liveHeardText.isEmpty ? "请说出你的指令（例如：帮我画一幅水墨山水）" : wake.liveHeardText)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: 4)
+
+            Button {
+                wake.dismissHUDAndResumeStandby()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 17))
+                    .foregroundStyle(.white.opacity(0.65))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(width: 420, height: 84)
+        .background(
+            RoundedRectangle(cornerRadius: 24)
+                .fill(Color(red: 0.10, green: 0.10, blue: 0.11).opacity(0.94))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24)
+                        .stroke(Color(red: 0.84, green: 0.72, blue: 0.48).opacity(0.45), lineWidth: 1)
+                )
+        )
+    }
+}

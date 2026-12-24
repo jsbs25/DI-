@@ -80,6 +80,16 @@ struct EarthOneNativeRootView: View {
         .background(p.canvas)
         .frame(minWidth: 1080, minHeight: 720)
         .preferredColorScheme(store.isDarkMode ? .dark : .light)
+        .onReceive(NotificationCenter.default.publisher(for: .earthOneSwitchMainTab)) { note in
+            if let t = note.userInfo?["tab"] as? String {
+                switch t {
+                case "aihub": store.selectedTab = .aihub
+                case "library": store.selectedTab = .library
+                case "globe": store.selectedTab = .globe
+                default: break
+                }
+            }
+        }
     }
 }
 

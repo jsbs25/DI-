@@ -571,6 +571,7 @@ struct EarthOneMainWindowView: View {
             }
             .onAppear {
                 EarthOneGlobalHotkey.shared.registerOptionSpace()
+                JarvisAlwaysOnWakeEngine.shared.bootstrapIfEnabled()
             }
     }
 }
@@ -600,6 +601,12 @@ struct JarvisNativeApp: App {
             Text(state.cloudConnected ? "云端：已连接" : "云端：连接中")
             Text(state.screenActive ? "眼睛：ScreenCaptureKit 实时中" : "眼睛：待授权")
             Divider()
+            Button("立即呼出贾维斯悬浮球") {
+                JarvisAlwaysOnWakeEngine.shared.triggerManualWake()
+            }
+            Button(JarvisAlwaysOnWakeEngine.shared.isEnabled ? "随时喊「贾维斯」：已开启（点此关闭）" : "随时喊「贾维斯」：已关闭（点此开启）") {
+                JarvisAlwaysOnWakeEngine.shared.toggle()
+            }
             Button("唤醒 EARTH ONE 语音伴读 (⌥Space)") {
                 EarthOneGlobalHotkey.triggerVoiceCompanion()
             }

@@ -14,6 +14,7 @@ enum AIHubWorkspaceTab: String, CaseIterable, Identifiable {
 
 enum SovereignTaskMode: String, CaseIterable, Identifiable {
     case auto = "auto"
+    case draw = "draw"
     case think = "think"
     case research = "research"
     case council = "council"
@@ -25,6 +26,7 @@ enum SovereignTaskMode: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .auto: return "智能自动"
+        case .draw: return "视觉绘画"
         case .think: return "深度思考"
         case .research: return "全网深研"
         case .council: return "圆桌辩论"
@@ -33,6 +35,51 @@ enum SovereignTaskMode: String, CaseIterable, Identifiable {
         case .writing: return "深度写作"
         }
     }
+}
+
+enum HubImageAspectRatio: String, CaseIterable, Identifiable {
+    case square = "1:1"
+    case wide = "16:9"
+    case photo = "4:3"
+    case portrait = "3:4"
+    case tall = "9:16"
+    var id: String { rawValue }
+}
+
+enum HubImageStylePreset: String, CaseIterable, Identifiable {
+    case natural = "natural"
+    case sumi = "sumi"
+    case editorial = "editorial"
+    case photography = "photography"
+    case architecture = "architecture"
+    case poster = "poster"
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .natural: return "自然"
+        case .sumi: return "水墨"
+        case .editorial: return "杂志"
+        case .photography: return "摄影"
+        case .architecture: return "建筑"
+        case .poster: return "海报"
+        }
+    }
+}
+
+struct AIHubGeneratedImage: Identifiable, Hashable {
+    let id: String
+    let url: String
+    let prompt: String
+    let caption: String
+    let aspectRatio: String
+    let engineLabel: String
+}
+
+struct AIHubFreeModelInfo: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let provider: String
+    let isFree: Bool
 }
 
 enum AIHubStudioPanelTab: String, CaseIterable, Identifiable {
@@ -100,6 +147,7 @@ struct AIHubChatMessage: Identifiable {
     var councilTurns: [AIHubCouncilTurn] = []
     var futureBranches: [AIHubFutureBranch] = []
     var followups: [String] = []
+    var generatedImages: [AIHubGeneratedImage] = []
 }
 
 struct AIHubSessionItem: Identifiable, Hashable {
@@ -188,6 +236,24 @@ final class EarthOneAIHubStore: ObservableObject {
 
     // Unified Free Auto-Routing (Zero Model Clutter on Main Canvas)
     @Published var taskMode: SovereignTaskMode = .auto
+    @Published var selectedFreeModelId: String = "one-ai"
+    @Published var freeModels: [AIHubFreeModelInfo] = [
+        AIHubFreeModelInfo(id: "one-ai", name: "ONE AI 自动免费路由（推荐）", provider: "智能调度全部免费池", isFree: true),
+        AIHubFreeModelInfo(id: "google/gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", provider: "Google 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "google/gemini-4-hydrogen", name: "Gemini 4 Hydrogen", provider: "Google 旗舰免费池", isFree: true),
+        AIHubFreeModelInfo(id: "deepseek/deepseek-v3", name: "DeepSeek V3", provider: "DeepSeek 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "deepseek/deepseek-r1", name: "DeepSeek R1 深度思考", provider: "DeepSeek 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "openrouter/free", name: "OpenRouter Free 自动池", provider: "OpenRouter", isFree: true),
+        AIHubFreeModelInfo(id: "kilo-auto/free", name: "Kilo Auto Free 共享池", provider: "Kilo Gateway", isFree: true),
+        AIHubFreeModelInfo(id: "groq/llama-3.3-70b", name: "Groq Llama 3.3 70B 极速", provider: "Groq", isFree: true),
+        AIHubFreeModelInfo(id: "cerebras/llama-3.3-70b", name: "Cerebras 超高速推理", provider: "Cerebras", isFree: true),
+        AIHubFreeModelInfo(id: "qwen/qwen-2.5-72b", name: "通义千问 Qwen 免费池", provider: "Qwen / SiliconFlow", isFree: true),
+        AIHubFreeModelInfo(id: "zhipu/glm-4-flash", name: "智谱 GLM-4 Flash", provider: "Zhipu 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "nvidia/nemotron-free", name: "NVIDIA NIM 免费档", provider: "NVIDIA", isFree: true)
+    ]
+    @Published var imageAspectRatio: HubImageAspectRatio = .square
+    @Published var imageStyle: HubImageStylePreset = .natural
+    @Published var imageSaveBanner: String = ""
     @Published var webSearchPref: String = "auto" // "auto" | "always" | "off"
     @Published var useCustomEndpoint: Bool = UserDefaults.standard.bool(forKey: "one_ai_use_custom_endpoint") {
         didSet { UserDefaults.standard.set(useCustomEndpoint, forKey: "one_ai_use_custom_endpoint") }
@@ -265,8 +331,8 @@ final class EarthOneAIHubStore: ObservableObject {
     ]
 
     static let starterPrompts: [String] = [
+        "画一幅温润宣纸水墨山水画，留白意境，远山云雾",
         "帮我用清晰的结构梳理今天最重要的三件事",
-        "把一段想法润色成克制高级的苹果风格文案",
         "全网深研：2026 年端侧 AI 与桌面 Agent 的核心演进",
         "开启圆桌辩论：独立开发者该先做深单品还是做生态平台？"
     ]
@@ -462,12 +528,45 @@ final class EarthOneAIHubStore: ObservableObject {
             ["role": $0.role, "content": $0.content]
         }
 
-        // Exact HubStreamRequest contract from server/ai/hubOrchestrator.ts
+        // Support instant slash commands (/draw, /think, /research, /council, /futures, /jarvis)
+        var effectiveMode = taskMode
+        var effectivePrompt = displayPrompt
+        if effectivePrompt.lowercased().hasPrefix("/draw ") || effectivePrompt.hasPrefix("/画图 ") {
+            effectiveMode = .draw
+            effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/(draw|画图)\\s+", with: "", options: [.regularExpression, .caseInsensitive])
+        } else if effectivePrompt.lowercased().hasPrefix("/think ") {
+            effectiveMode = .think
+            effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/think\\s+", with: "", options: [.regularExpression, .caseInsensitive])
+        } else if effectivePrompt.lowercased().hasPrefix("/research ") {
+            effectiveMode = .research
+            effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/research\\s+", with: "", options: [.regularExpression, .caseInsensitive])
+        } else if effectivePrompt.lowercased().hasPrefix("/council ") {
+            effectiveMode = .council
+            effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/council\\s+", with: "", options: [.regularExpression, .caseInsensitive])
+        } else if effectivePrompt.lowercased().hasPrefix("/futures ") {
+            effectiveMode = .futures
+            effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/futures\\s+", with: "", options: [.regularExpression, .caseInsensitive])
+        } else if effectivePrompt.lowercased().hasPrefix("/jarvis ") {
+            let goal = effectivePrompt.replacingOccurrences(of: "^/jarvis\\s+", with: "", options: [.regularExpression, .caseInsensitive])
+            isLoading = false
+            startJarvisGoal(goal)
+            return
+        }
+
+        let wantsDrawing = (effectiveMode == .draw) || JarvisWakeMatcher.isDrawingIntent(effectivePrompt)
+        if wantsDrawing {
+            effectiveMode = .draw
+            updateAssistant(id: assistantId) { m in m.statusNote = "ONE 视觉画室正在绘制高清画面…" }
+        }
+
+        // Exact HubStreamRequest contract from server/ai/hubOrchestrator.ts (including imageAspectRatio & imageStyle)
         var streamBody: [String: Any] = [
-            "prompt": displayPrompt,
+            "prompt": effectivePrompt,
             "history": history,
-            "modelId": useCustomEndpoint ? "custom" : "one-ai",
-            "mode": taskMode.rawValue,
+            "modelId": useCustomEndpoint ? "custom" : selectedFreeModelId,
+            "mode": effectiveMode.rawValue,
+            "imageAspectRatio": imageAspectRatio.rawValue,
+            "imageStyle": imageStyle.rawValue,
             "webSearch": webSearchPref,
             "lang": "zh",
             "voiceMode": voiceOutput || forceVoiceReply
@@ -574,6 +673,28 @@ final class EarthOneAIHubStore: ObservableObject {
                                     updateAssistant(id: assistantId) { m in m.futureBranches = parsed }
                                 }
                             }
+                        case "generated_images":
+                            if let imgs = ev["images"] as? [[String: Any]] {
+                                let parsed: [AIHubGeneratedImage] = imgs.compactMap { im in
+                                    guard let rawUrl = im["url"] as? String, !rawUrl.isEmpty else { return nil }
+                                    let resolved = rawUrl.hasPrefix("http") ? rawUrl : "\(self.baseURL)\(rawUrl.hasPrefix("/") ? "" : "/")\(rawUrl)"
+                                    return AIHubGeneratedImage(
+                                        id: (im["id"] as? String) ?? UUID().uuidString,
+                                        url: resolved,
+                                        prompt: (im["prompt"] as? String) ?? effectivePrompt,
+                                        caption: (im["caption"] as? String) ?? effectivePrompt,
+                                        aspectRatio: (im["aspectRatio"] as? String) ?? self.imageAspectRatio.rawValue,
+                                        engineLabel: (im["engineLabel"] as? String) ?? "ONE 视觉画室"
+                                    )
+                                }
+                                if !parsed.isEmpty {
+                                    streamedSuccess = true
+                                    updateAssistant(id: assistantId) { m in
+                                        m.generatedImages.append(contentsOf: parsed)
+                                        m.statusNote = nil
+                                    }
+                                }
+                            }
                         case "followups":
                             if let items = ev["items"] as? [String], !items.isEmpty {
                                 updateAssistant(id: assistantId) { m in m.followups = Array(items.prefix(3)) }
@@ -662,6 +783,60 @@ final class EarthOneAIHubStore: ObservableObject {
     private func updateAssistant(id: String, _ mutate: (inout AIHubChatMessage) -> Void) {
         guard let idx = messages.firstIndex(where: { $0.id == id }) else { return }
         mutate(&messages[idx])
+    }
+
+    func fetchFreeModels() async {
+        guard let url = URL(string: "\(baseURL)/api/ai/models") else { return }
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: authorizedRequest(url: url))
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            let rawList = (json["models"] as? [[String: Any]]) ?? (json["items"] as? [[String: Any]]) ?? []
+            var merged: [AIHubFreeModelInfo] = [
+                AIHubFreeModelInfo(id: "one-ai", name: "ONE AI 自动免费路由（推荐）", provider: "智能调度全部免费池", isFree: true)
+            ]
+            var seen: Set<String> = ["one-ai"]
+            for m in rawList {
+                guard let id = (m["id"] as? String) ?? (m["canonicalId"] as? String), !id.isEmpty, !seen.contains(id) else { continue }
+                seen.insert(id)
+                let name = (m["name"] as? String) ?? (m["label"] as? String) ?? id
+                let provider = (m["provider"] as? String) ?? (m["family"] as? String) ?? "免费路由"
+                merged.append(AIHubFreeModelInfo(id: id, name: name, provider: provider, isFree: true))
+            }
+            if merged.count > 1 {
+                freeModels = merged
+            }
+        } catch {}
+    }
+
+    func saveGeneratedImageToDesktop(_ img: AIHubGeneratedImage) {
+        guard let url = URL(string: img.url) else { return }
+        Task {
+            do {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+                let filename = "EARTH_ONE_\(Int(Date().timeIntervalSince1970)).png"
+                if let dst = desktop?.appendingPathComponent(filename) {
+                    try data.write(to: dst)
+                    imageSaveBanner = "已保存到桌面：\(filename)"
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { self.imageSaveBanner = "" }
+                }
+            } catch {
+                imageSaveBanner = "保存失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func copyGeneratedImage(_ img: AIHubGeneratedImage) {
+        guard let url = URL(string: img.url) else { return }
+        Task {
+            if let (data, _) = try? await URLSession.shared.data(from: url), let nsImg = NSImage(data: data) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects([nsImg])
+                imageSaveBanner = "已复制高清图片到剪贴板"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { self.imageSaveBanner = "" }
+            }
+        }
     }
 
     // MARK: - Jarvis Level-4 Autonomous Computer-Use Engine (Exact jarvisComputerUseEngine.ts SSE Contract)
@@ -1084,6 +1259,7 @@ struct CompleteAIHubView: View {
     @ObservedObject var hub: EarthOneAIHubStore
     @ObservedObject var voiceEngine = EarthOneHumanVoiceEngine.shared
     @ObservedObject var micRecognizer = LibraryVoiceRecognizer.shared
+    @ObservedObject var wakeEngine = JarvisAlwaysOnWakeEngine.shared
     let palette: EarthOnePalette
 
     var body: some View {
@@ -1110,6 +1286,13 @@ struct CompleteAIHubView: View {
         .sheet(isPresented: $hub.showStudioSheet) {
             studioSheet
         }
+        .onReceive(NotificationCenter.default.publisher(for: .earthOneAIHubDraw)) { note in
+            if let p = note.userInfo?["prompt"] as? String, !p.isEmpty {
+                hub.activeWorkspace = .chat
+                hub.taskMode = .draw
+                hub.triggerSendPrompt(p, forceVoiceReply: false)
+            }
+        }
     }
 
     // MARK: - Minimalist Header (Zero Model Clutter, Only 2 Icons + 1 Pill)
@@ -1127,16 +1310,37 @@ struct CompleteAIHubView: View {
             .buttonStyle(.plain)
             .help("历史记录")
 
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(hub.quota.hasLiveEngine ? Color.green.opacity(0.85) : Color.orange)
-                    .frame(width: 7, height: 7)
-                Text("ONE AI")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(palette.primaryText)
-                Text(hub.useCustomEndpoint ? "自定义网关" : "免费智能路由")
-                    .font(.system(size: 11))
-                    .foregroundStyle(palette.secondaryText)
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(hub.quota.hasLiveEngine ? Color.green.opacity(0.85) : Color.orange)
+                        .frame(width: 7, height: 7)
+                    Text("ONE AI")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(palette.primaryText)
+                    Text(hub.useCustomEndpoint ? "自定义网关" : "免费智能路由")
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.secondaryText)
+                }
+
+                Button {
+                    wakeEngine.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(wakeEngine.isEnabled ? Color.green : Color.gray.opacity(0.45))
+                            .frame(width: 6, height: 6)
+                        Text(wakeEngine.isEnabled ? "随时喊贾维斯" : "唤醒已关")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(palette.surfaceElevated, in: Capsule())
+                    .overlay(Capsule().stroke(palette.border.opacity(0.75), lineWidth: 0.7))
+                    .foregroundStyle(wakeEngine.isEnabled ? palette.primaryText : palette.secondaryText)
+                }
+                .buttonStyle(.plain)
+                .help("开启后随时直接说「贾维斯」或「独一」即可免动手唤醒")
             }
 
             Spacer()
@@ -1186,6 +1390,7 @@ struct CompleteAIHubView: View {
                     await hub.fetchMemories()
                     await hub.fetchWorkspaceFiles()
                     await hub.fetchToolsAndHealth()
+                    await hub.fetchFreeModels()
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -1414,6 +1619,72 @@ struct CompleteAIHubView: View {
                         .background(isUser ? palette.inkButton : Color.clear, in: RoundedRectangle(cornerRadius: 16))
                 }
 
+                // Generated Artwork Gallery Cards (ONE 视觉画室)
+                if !msg.generatedImages.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(msg.generatedImages) { img in
+                            VStack(alignment: .leading, spacing: 8) {
+                                AsyncImage(url: URL(string: img.url)) { phase in
+                                    switch phase {
+                                    case .empty:
+                                        HStack(spacing: 8) {
+                                            ProgressView().controlSize(.small)
+                                            Text("正在加载高清画作…").font(.system(size: 12)).foregroundStyle(palette.secondaryText)
+                                        }
+                                        .frame(width: 340, height: 220)
+                                        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+                                    case .success(let image):
+                                        image
+                                            .resizable()
+                                            .scaledToFit()
+                                            .frame(maxWidth: 460, maxHeight: 420)
+                                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border.opacity(0.8), lineWidth: 0.8))
+                                    case .failure:
+                                        VStack(spacing: 6) {
+                                            Image(systemName: "photo.badge.exclamationmark").font(.system(size: 22)).foregroundStyle(palette.secondaryText)
+                                            Text("画作加载超时，可点下方重画").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                                        }
+                                        .frame(width: 320, height: 160)
+                                        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+                                    @unknown default:
+                                        EmptyView()
+                                    }
+                                }
+
+                                HStack(spacing: 10) {
+                                    Text("\(img.engineLabel) · \(img.aspectRatio)")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(palette.secondaryText)
+                                    Spacer()
+                                    Button { hub.saveGeneratedImageToDesktop(img) } label: {
+                                        Label("存桌面", systemImage: "square.and.arrow.down").font(.system(size: 11))
+                                    }
+                                    .buttonStyle(.plain).foregroundStyle(palette.secondaryText)
+                                    Button { hub.copyGeneratedImage(img) } label: {
+                                        Label("复制", systemImage: "doc.on.doc").font(.system(size: 11))
+                                    }
+                                    .buttonStyle(.plain).foregroundStyle(palette.secondaryText)
+                                    Button {
+                                        hub.taskMode = .draw
+                                        hub.triggerSendPrompt(img.prompt)
+                                    } label: {
+                                        Label("重画", systemImage: "arrow.clockwise").font(.system(size: 11))
+                                    }
+                                    .buttonStyle(.plain).foregroundStyle(palette.secondaryText)
+                                }
+                                .frame(maxWidth: 460)
+                                if !hub.imageSaveBanner.isEmpty {
+                                    Text(hub.imageSaveBanner).font(.system(size: 11)).foregroundStyle(.green)
+                                }
+                            }
+                            .padding(10)
+                            .background(palette.surfaceElevated.opacity(0.65), in: RoundedRectangle(cornerRadius: 16))
+                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.border.opacity(0.7), lineWidth: 0.8))
+                        }
+                    }
+                }
+
                 // Clickable Live Web Sources
                 if !msg.sources.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -1478,6 +1749,33 @@ struct CompleteAIHubView: View {
 
     private var minimalChatComposer: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if hub.taskMode == .draw {
+                HStack(spacing: 10) {
+                    Image(systemName: "paintbrush.pointed.fill").font(.system(size: 11)).foregroundStyle(palette.secondaryText)
+                    HStack(spacing: 4) {
+                        ForEach(HubImageStylePreset.allCases) { st in
+                            Button {
+                                hub.imageStyle = st
+                            } label: {
+                                Text(st.label)
+                                    .font(.system(size: 11, weight: hub.imageStyle == st ? .semibold : .regular))
+                                    .padding(.horizontal, 8).padding(.vertical, 3)
+                                    .background(hub.imageStyle == st ? palette.inkButton : palette.surfaceElevated, in: Capsule())
+                                    .foregroundStyle(hub.imageStyle == st ? palette.inkButtonText : palette.secondaryText)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Spacer()
+                    Picker("比例", selection: $hub.imageAspectRatio) {
+                        ForEach(HubImageAspectRatio.allCases) { r in Text(r.rawValue).tag(r) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 72)
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 6)
+            }
             if !hub.pendingAttachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -1796,6 +2094,32 @@ struct CompleteAIHubView: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("随时喊「贾维斯」免动手常驻唤醒").font(.system(size: 14, weight: .semibold))
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { wakeEngine.isEnabled },
+                        set: { on in if on { wakeEngine.startAlwaysOn() } else { wakeEngine.stopAlwaysOn() } }
+                    ))
+                    .labelsHidden()
+                }
+                Text("当前状态：\(wakeEngine.wakeState.rawValue)。支持一气呵成指令，例如直接说「贾维斯，帮我画一幅水墨山水」或「贾维斯，打开微信」。")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                if !wakeEngine.statusNote.isEmpty {
+                    Text(wakeEngine.statusNote).font(.system(size: 11.5)).foregroundStyle(.orange)
+                }
+                Button {
+                    hub.showStudioSheet = false
+                    wakeEngine.triggerManualWake()
+                } label: {
+                    Label("立即呼出贾维斯悬浮球", systemImage: "waveform.circle.fill")
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 10) {
                 Text("云端真人神经网络音色（Gemini 2.5 Studio / Neural）").font(.system(size: 14, weight: .semibold))
                 Picker("音色", selection: Binding(
                     get: { voiceEngine.selectedVoiceGender },
@@ -1885,6 +2209,20 @@ struct CompleteAIHubView: View {
     private var advancedTab: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("当前套餐：\(hub.quota.tier.uppercased()) · 今日已用 \(hub.quota.requestsToday)/\(hub.quota.dailyRequestLimit) 次").font(.system(size: 12.5))
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("免费模型路由池（默认隐藏并自动调度）").font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    Button("刷新模型池") { Task { await hub.fetchFreeModels() } }.buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                }
+                Picker("免费模型策略", selection: $hub.selectedFreeModelId) {
+                    ForEach(hub.freeModels) { m in
+                        Text("\(m.name) · \(m.provider)").tag(m.id)
+                    }
+                }
+                .labelsHidden()
+            }
             Picker("联网检索", selection: $hub.webSearchPref) {
                 Text("自动联网").tag("auto")
                 Text("始终联网").tag("always")
