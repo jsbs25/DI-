@@ -1186,7 +1186,10 @@ async function handleRealBrowserSearch(args) {
     try {
       const page = await getOrCreateAutomationPage();
       if (!page) {
-        return { ok: false, error: 'YouTube 可控 Chrome 页面未就绪；搜索没有执行。' };
+        await execFileAsync('open', ['-a', 'Google Chrome', targetUrl], { timeout: 6000 }).catch(() =>
+          execFileAsync('open', [targetUrl], { timeout: 6000 }),
+        );
+        return { ok: true, url: targetUrl, provider: 'system-chrome-fallback', summary: `已在浏览器打开 YouTube 搜索「${query}」` };
       }
       await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 });
       await page.bringToFront().catch(() => {});
@@ -2958,34 +2961,26 @@ async function handleSendWeChatMessage(args) {
       }).catch(() => {});
       await new Promise((r) => setTimeout(r, 150));
     }
+    // Use native CGEvent (MAC_CONTROL_BIN) which has verified Accessibility trust — never rely on osascript key codes!
+    const sendNativeKey = async (code, mask = 0) => {
+      if (await ensureMacControlHelper()) {
+        await execFileAsync(MAC_CONTROL_BIN, ['hotkey', String(code), String(mask)], { timeout: 2500 });
+        return true;
+      }
+      return false;
+    };
     await writeClip(contact);
-    await runOsa(
-      [
-        'tell application "WeChat" to activate',
-        'tell application "System Events"',
-        '  set frontmost of process "WeChat" to true',
-        '  delay 0.14',
-        ...searchClickLines,
-        '  try',
-        '    tell process "WeChat" to click menu item "搜索" of menu "编辑" of menu bar 1',
-        '  on error',
-        '    try',
-        '      tell process "WeChat" to click menu item "Search" of menu "Edit" of menu bar 1',
-        '    on error',
-        '      key code 3 using command down',
-        '    end try',
-        '  end try',
-        '  delay 0.28',
-        '  key code 0 using command down',
-        '  key code 51',
-        '  key code 9 using command down',
-        '  delay 0.78',
-        '  key code 36',
-        '  delay 0.32',
-        'end tell',
-      ],
-      9000,
-    );
+    // Focus search box via Cmd+F (key 3 + cmd mask 1), select all (Cmd+A = 0,1), delete (51), paste (Cmd+V = 9,1), Enter (36)
+    await sendNativeKey(3, 1);
+    await new Promise((r) => setTimeout(r, 220));
+    await sendNativeKey(0, 1);
+    await new Promise((r) => setTimeout(r, 60));
+    await sendNativeKey(51, 0);
+    await new Promise((r) => setTimeout(r, 60));
+    await sendNativeKey(9, 1);
+    await new Promise((r) => setTimeout(r, 650));
+    await sendNativeKey(36, 0);
+    await new Promise((r) => setTimeout(r, 350));
 
     // 4. CLOSED-LOOP VERIFICATION #1 (batched frontmost check + sentinel probe!)
     const EMPTY_PROBE = '__JARVIS_WECHAT_PROBE_EMPTY__';
@@ -3073,15 +3068,20 @@ async function handleSendWeChatMessage(args) {
       };
     }
 
-    // 6. Paste message & send (fast batched AppleScript, ~0.4s total)
+    // 6. Explicitly glide & click WeChat's bottom-right message input box, then paste & send via native CGEvent!
+    if (state.bounds && state.bounds.w > 450 && state.bounds.h > 350) {
+      await handleMacClick({
+        xPx: Math.round(state.bounds.x + state.bounds.w * 0.65),
+        yPx: Math.round(state.bounds.y + state.bounds.h - 70),
+      }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 180));
+    }
     await writeClip(message);
-    await runOsa([
-      'tell application "System Events"',
-      '  set frontmost of process "WeChat" to true',
-      '  key code 9 using command down',
-      ...(autoSend ? ['  delay 0.14', '  key code 36'] : []),
-      'end tell',
-    ]);
+    await sendNativeKey(9, 1);
+    if (autoSend) {
+      await new Promise((r) => setTimeout(r, 160));
+      await sendNativeKey(36, 0);
+    }
 
     if (!autoSend) {
       return {

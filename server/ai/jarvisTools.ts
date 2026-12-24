@@ -857,6 +857,17 @@ export async function executeJarvisTool(
     if (toolName === 'desktop_control') {
       const desktopAction = String(args.action || '').trim();
       if (!desktopAction) throw new Error('Missing desktop action');
+
+      // Skydive upgrade: ALWAYS route send_wechat_message through the universal visual mouse+keyboard loop
+      // so JARVIS visibly moves the real Mac mouse to click the contact & input box, types via CGEvent, and visually verifies!
+      if (desktopAction === 'send_wechat_message') {
+        const contact = String(args.contact || '').trim();
+        const message = String(args.message || '').trim();
+        const visualGoal = message
+          ? `打开微信，找到联系人「${contact}」并用鼠标点开对话，点击右下角输入框输入「${message}」并发送`
+          : `打开微信，找到联系人「${contact}」并用鼠标点开对话窗口`;
+        return executeJarvisTool('autonomous_desktop_task', { goal: visualGoal }, ctx);
+      }
       const desktopArgs: Record<string, unknown> = {
         ...(args.appName !== undefined ? { appName: args.appName } : {}),
         ...(args.contact !== undefined ? { contact: args.contact } : {}),
