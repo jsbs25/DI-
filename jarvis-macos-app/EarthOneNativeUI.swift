@@ -46,7 +46,7 @@ struct EarthOneNativeRootView: View {
                         case .aihub:
                             CompleteAIHubView(hub: EarthOneAIHubStore.shared, palette: p)
                         case .macConsole:
-                            JarvisIndependentWorkspaceView(store: store, state: state, hub: EarthOneAIHubStore.shared)
+                            CompleteAIHubView(hub: EarthOneAIHubStore.shared, palette: p)
                         case .library:
                             CompleteLibraryView(lib: libraryStore, palette: p)
                         case .arabicLearning:
@@ -84,7 +84,7 @@ struct EarthOneNativeRootView: View {
             if let t = note.userInfo?["tab"] as? String {
                 switch t {
                 case "aihub": store.selectedTab = .aihub
-                case "jarvis", "mac-console": store.selectedTab = .macConsole
+                case "jarvis", "mac-console": JarvisQuickHUDController.shared.show()
                 case "library": store.selectedTab = .library
                 case "globe": store.selectedTab = .globe
                 default: break
@@ -102,7 +102,6 @@ struct EarthOneIconRail: View {
 
     private let primaryRail: [(EarthOneTab, String)] = [
         (.globe, "house"),
-        (.macConsole, "cpu"),
         (.aihub, "bubble.left.and.text.bubble.right"),
         (.interpreter, "character.bubble"),
         (.arabicLearning, "graduationcap"),
@@ -183,22 +182,29 @@ struct EarthOneMinimalTopBar: View {
                 .buttonStyle(.plain)
             }
 
-            Button { store.selectedTab = .macConsole } label: {
+            Button { JarvisQuickHUDController.shared.toggle() } label: {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(state.cloudConnected ? Color.green : Color.orange)
-                        .frame(width: 6, height: 6)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(red: 0.31, green: 0.43, blue: 0.97), Color(red: 0.55, green: 0.36, blue: 0.96)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 8, height: 8)
                     Text("贾维斯")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(p.primaryText)
                 }
-                .padding(.horizontal, 11)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .background(p.surfaceElevated)
-                .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                .background(p.surface)
+                .overlay(Capsule().stroke(p.border, lineWidth: 0.8))
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .help("呼出极简悬浮贾维斯指令条（随时接管电脑或调度 AI 中心）")
 
             Spacer()
 

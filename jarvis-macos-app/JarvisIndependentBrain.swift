@@ -269,104 +269,182 @@ enum JarvisUniversalRouter {
     }
 }
 
-// MARK: - Independent Sovereign J.A.R.V.I.S. Workspace View (Top-Level, Separate from AI Center)
+// MARK: - Ultra-Minimal Floating Instant J.A.R.V.I.S. Command Pill (Zero Standalone Page)
 
-struct JarvisIndependentWorkspaceView: View {
-    @ObservedObject var store: EarthOneAppStore
-    @ObservedObject var state: JarvisAppState
+@MainActor
+final class JarvisQuickHUDController: NSObject, ObservableObject {
+    static let shared = JarvisQuickHUDController()
+
+    @Published var isVisible: Bool = false
+    @Published var commandInput: String = ""
+    @Published var statusLine: String = ""
+    @Published var isExecuting: Bool = false
+
+    private var panel: NSPanel?
+
+    func toggle() {
+        if isVisible { hide() } else { show() }
+    }
+
+    func show(initialStatus: String = "") {
+        if !initialStatus.isEmpty { statusLine = initialStatus }
+        if panel == nil {
+            let p = NSPanel(
+                contentRect: NSRect(x: 0, y: 0, width: 600, height: 112),
+                styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
+                backing: .buffered,
+                defer: false
+            )
+            p.level = .floating
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = true
+            p.isMovableByWindowBackground = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            p.contentView = NSHostingView(rootView: JarvisQuickPillHUDView(hud: self, hub: EarthOneAIHubStore.shared))
+            panel = p
+        }
+        if let screen = NSScreen.main, let p = panel {
+            let x = screen.visibleFrame.midX - 300
+            let y = screen.visibleFrame.maxY - 190
+            p.setFrameOrigin(NSPoint(x: x, y: y))
+            p.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        isVisible = true
+    }
+
+    func hide() {
+        panel?.orderOut(nil)
+        isVisible = false
+    }
+
+    func submitCommand(_ overrideCmd: String? = nil) {
+        let cmd = (overrideCmd ?? commandInput).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cmd.isEmpty else { return }
+        commandInput = ""
+        isExecuting = true
+        statusLine = "正在执行：\(cmd)"
+        EarthOneAIHubStore.shared.startJarvisGoal(cmd)
+    }
+}
+
+struct JarvisQuickPillHUDView: View {
+    @ObservedObject var hud: JarvisQuickHUDController
     @ObservedObject var hub: EarthOneAIHubStore
     @ObservedObject private var wakeEngine = JarvisAlwaysOnWakeEngine.shared
 
     var body: some View {
-        let p = store.palette
-        VStack(spacing: 0) {
-            // Sovereign J.A.R.V.I.S. Top Header
-            HStack(spacing: 14) {
-                HStack(spacing: 10) {
-                    ZStack {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color(red: 0.72, green: 0.58, blue: 0.36), Color(red: 0.28, green: 0.25, blue: 0.22)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
+        let isDark = EarthOneAppStore.shared.isDarkMode
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                // Luminous Gemini/Apple-grade Orb
+                ZStack {
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.31, green: 0.43, blue: 0.97),
+                                    Color(red: 0.55, green: 0.36, blue: 0.96),
+                                    Color(red: 0.14, green: 0.78, blue: 0.88)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
                             )
-                            .frame(width: 34, height: 34)
-                        Image(systemName: "cpu")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 8) {
-                            Text("J.A.R.V.I.S.")
-                                .font(.system(size: 18, weight: .bold, design: .serif))
-                                .foregroundStyle(p.primaryText)
-                            Text("独立全机人工智能")
-                                .font(.system(size: 11, weight: .medium))
-                                .padding(.horizontal, 8).padding(.vertical, 2)
-                                .background(p.surfaceElevated, in: Capsule())
-                                .overlay(Capsule().stroke(p.border, lineWidth: 0.8))
-                                .foregroundStyle(p.secondaryText)
-                        }
-                        Text("独立于 AI 中心 · 可随时语音或文字接管整台 Mac，并可调度 AI 中心为你工作")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(p.secondaryText)
-                    }
+                        )
+                        .frame(width: 28, height: 28)
+                        .shadow(color: Color(red: 0.38, green: 0.45, blue: 0.97).opacity(0.45), radius: 8, y: 2)
+                    Image(systemName: hub.jarvisIsRunning ? "waveform" : "sparkles")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
                 }
 
-                Spacer()
+                TextField("吩咐贾维斯掌控电脑或调度 AI 中心…", text: $hud.commandInput)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(isDark ? Color.white.opacity(0.95) : Color(red: 0.08, green: 0.09, blue: 0.12))
+                    .onSubmit { hud.submitCommand() }
 
-                // Permission & Wake Status Pills
-                HStack(spacing: 8) {
-                    Button {
-                        wakeEngine.toggle()
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle().fill(wakeEngine.isEnabled ? Color.green : Color.gray).frame(width: 7, height: 7)
-                            Text(wakeEngine.isEnabled ? "随时喊「贾维斯」已开" : "开启语音唤醒")
-                                .font(.system(size: 11.5, weight: .medium))
-                        }
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(p.surfaceElevated, in: Capsule())
-                        .overlay(Capsule().stroke(p.border, lineWidth: 0.8))
-                        .foregroundStyle(p.primaryText)
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        state.openAccessibilitySettings()
-                    } label: {
-                        Text(state.hasAxPerm ? "✓ 操控鼠标已授权" : "⚠ 授控鼠标权限")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(state.hasAxPerm ? p.surfaceElevated : Color.orange.opacity(0.16), in: Capsule())
-                            .overlay(Capsule().stroke(state.hasAxPerm ? p.border : Color.orange.opacity(0.5), lineWidth: 0.8))
-                            .foregroundStyle(state.hasAxPerm ? p.secondaryText : Color.orange)
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        state.openScreenRecordingSettings()
-                    } label: {
-                        Text(state.hasScreenPerm ? "✓ 屏幕视觉已开" : "开启看屏权限")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(p.surfaceElevated, in: Capsule())
-                            .overlay(Capsule().stroke(p.border, lineWidth: 0.8))
-                            .foregroundStyle(p.secondaryText)
-                    }
-                    .buttonStyle(.plain)
+                Button {
+                    wakeEngine.toggle()
+                } label: {
+                    Image(systemName: wakeEngine.isEnabled ? "mic.fill" : "mic")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(wakeEngine.isEnabled ? Color(red: 0.31, green: 0.43, blue: 0.97) : Color.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(Color.primary.opacity(0.06), in: Circle())
                 }
+                .buttonStyle(.plain)
+                .help(wakeEngine.isEnabled ? "随时喊「贾维斯」已开启" : "开启随时语音唤醒")
+
+                Button {
+                    hud.submitCommand()
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            LinearGradient(
+                                colors: [Color(red: 0.31, green: 0.43, blue: 0.97), Color(red: 0.55, green: 0.36, blue: 0.96)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            in: Circle()
+                        )
+                }
+                .buttonStyle(.plain)
+                .disabled(hud.commandInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                Button {
+                    hud.hide()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.secondary)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 14)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(
+                        LinearGradient(
+                            colors: [Color(red: 0.31, green: 0.43, blue: 0.97).opacity(0.35), Color.primary.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+            )
+            .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.14), radius: 22, y: 10)
 
-            Rectangle().fill(p.border).frame(height: 1)
-
-            // Main J.A.R.V.I.S. Autonomous Control Console
-            JarvisConsoleView(hub: hub, palette: p)
+            // Discreet 1-line live execution feedback (only shown when active)
+            if hub.jarvisIsRunning || !hub.jarvisStatusLine.isEmpty && hub.jarvisStatusLine != "等待指令..." {
+                HStack(spacing: 8) {
+                    if hub.jarvisIsRunning {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Circle().fill(Color.green).frame(width: 6, height: 6)
+                    }
+                    Text(hub.jarvisStatusLine)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(isDark ? Color.white.opacity(0.85) : Color.primary.opacity(0.8))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.8))
+                .frame(maxWidth: 520)
+            }
         }
-        .background(p.canvas)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .frame(width: 600)
     }
 }

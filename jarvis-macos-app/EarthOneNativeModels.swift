@@ -193,22 +193,23 @@ struct NativeChatMessage: Identifiable {
 struct EarthOnePalette {
     let isDark: Bool
 
-    var canvas: Color { isDark ? Color(red: 0.078, green: 0.078, blue: 0.075) : Color(red: 0.988, green: 0.988, blue: 0.980) } // #FCFCFA warm ivory
-    var sidebar: Color { isDark ? Color(red: 0.055, green: 0.058, blue: 0.065) : Color(red: 0.961, green: 0.957, blue: 0.941) } // #F5F4F0 warm stone rail
-    var surface: Color { isDark ? Color(red: 0.110, green: 0.112, blue: 0.120) : Color(red: 0.976, green: 0.973, blue: 0.961) } // #F9F8F5 subtle card
-    var surfaceElevated: Color { isDark ? Color(red: 0.140, green: 0.143, blue: 0.155) : Color.white }
-    var border: Color { isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.08) }
-    var primaryText: Color { isDark ? Color.white.opacity(0.94) : Color(red: 0.094, green: 0.094, blue: 0.086) } // #181816 charcoal ink
-    var secondaryText: Color { isDark ? Color.white.opacity(0.56) : Color(red: 0.451, green: 0.443, blue: 0.424) } // #73716C muted stone
-    var inkButton: Color { isDark ? Color.white : Color(red: 0.094, green: 0.094, blue: 0.086) }
-    var inkButtonText: Color { isDark ? Color(red: 0.08, green: 0.08, blue: 0.08) : Color.white }
-    var accent: Color { isDark ? Color(red: 0.13, green: 0.83, blue: 0.93) : Color(red: 0.094, green: 0.094, blue: 0.086) }
+    // World-Class ChatGPT / Google Gemini / Apple Sequoia Design System
+    var canvas: Color { isDark ? Color(red: 0.051, green: 0.055, blue: 0.071) : Color.white } // Pure gallery white / deep obsidian #0D0E12
+    var sidebar: Color { isDark ? Color(red: 0.075, green: 0.082, blue: 0.106) : Color(red: 0.969, green: 0.973, blue: 0.980) } // #F7F8FA serene rail
+    var surface: Color { isDark ? Color(red: 0.098, green: 0.106, blue: 0.137) : Color(red: 0.957, green: 0.961, blue: 0.973) } // #F4F5F8 soft pill
+    var surfaceElevated: Color { isDark ? Color(red: 0.118, green: 0.129, blue: 0.165) : Color.white }
+    var border: Color { isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.065) }
+    var primaryText: Color { isDark ? Color.white.opacity(0.95) : Color(red: 0.067, green: 0.075, blue: 0.094) } // #111318 crisp ink
+    var secondaryText: Color { isDark ? Color.white.opacity(0.55) : Color(red: 0.408, green: 0.427, blue: 0.471) } // #686D78 calm slate
+    var inkButton: Color { isDark ? Color.white : Color(red: 0.067, green: 0.075, blue: 0.094) }
+    var inkButtonText: Color { isDark ? Color(red: 0.06, green: 0.07, blue: 0.09) : Color.white }
+    var accent: Color { isDark ? Color(red: 0.44, green: 0.56, blue: 1.0) : Color(red: 0.31, green: 0.43, blue: 0.97) } // Luminous Gemini indigo
 }
 
 @MainActor
 final class EarthOneAppStore: ObservableObject {
     static let shared = EarthOneAppStore()
-    @Published var selectedTab: EarthOneTab = .globe
+    @Published var selectedTab: EarthOneTab = .aihub
     @Published var isDarkMode: Bool = false
     @Published var lang: String = "zh"
     @Published var sidebarExpanded: Bool = true

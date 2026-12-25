@@ -644,6 +644,8 @@ final class EarthOneAIHubStore: ObservableObject {
             "imageAspectRatio": imageAspectRatio.rawValue,
             "imageStyle": outboundStyleKey,
             "webSearch": webSearchPref,
+            "preferFastest": (effectiveMode == .auto),
+            "preferGeminiFirst": (effectiveMode == .think || effectiveMode == .research || effectiveMode == .council || effectiveMode == .futures),
             "lang": "zh",
             "voiceMode": voiceOutput || forceVoiceReply
         ]
@@ -1141,7 +1143,7 @@ final class EarthOneAIHubStore: ObservableObject {
         if overrideGoal == nil { jarvisGoalInput = "" }
 
         // Ensure J.A.R.V.I.S. runs in its own independent top-level workspace
-        NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "jarvis"])
+        JarvisQuickHUDController.shared.show(initialStatus: "正在处理：\(goal)")
 
         jarvisStreamTask?.cancel()
         jarvisIsRunning = true
@@ -1847,14 +1849,24 @@ struct CompleteAIHubView: View {
     }
 
     private var emptyHeroStage: some View {
-        VStack(spacing: 26) {
+        VStack(spacing: 30) {
             Spacer()
-            VStack(spacing: 10) {
-                Text("ONE ·")
-                    .font(.system(size: 34, weight: .light, design: .serif))
-                    .foregroundStyle(palette.primaryText)
-                Text("今天想一起思考、深研，还是交给贾维斯去办？")
-                    .font(.system(size: 15))
+            VStack(spacing: 12) {
+                Text("你好，今天想探索什么？")
+                    .font(.system(size: 34, weight: .semibold, design: .rounded))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.28, green: 0.42, blue: 0.96),
+                                Color(red: 0.56, green: 0.35, blue: 0.95),
+                                Color(red: 0.18, green: 0.72, blue: 0.86)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                Text("ONE AI · 融合全球顶尖推理、全网深研与超写实光学画室")
+                    .font(.system(size: 14, weight: .regular))
                     .foregroundStyle(palette.secondaryText)
             }
 
