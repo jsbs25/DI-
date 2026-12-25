@@ -169,7 +169,8 @@ final class EarthOneInterpreterStore: ObservableObject {
         guard let url = URL(string: "\(base)\(path)") else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.timeoutInterval = 25
+        req.timeoutInterval = 12
+        req.httpShouldHandleCookies = true
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue(base, forHTTPHeaderField: "Origin")
         req.setValue("\(base)/", forHTTPHeaderField: "Referer")
@@ -411,8 +412,37 @@ final class EarthOneInterpreterStore: ObservableObject {
             }
         }
 
+        // 4. Last-resort direct neural fallback if all 3 ONE endpoints are unreachable/rejected
+        if translated == nil || translated?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
+            var c = URLComponents()
+            c.scheme = "https"
+            c.host = "translate.googleapis.com"
+            c.path = "/translate_a/single"
+            c.queryItems = [
+                URLQueryItem(name: "client", value: "gtx"),
+                URLQueryItem(name: "sl", value: srcCode == "auto" ? "auto" : currentSourceLang.speechLocale),
+                URLQueryItem(name: "tl", value: tgtCode),
+                URLQueryItem(name: "dt", value: "t"),
+                URLQueryItem(name: "q", value: text)
+            ]
+            if let gUrl = c.url {
+                var gReq = URLRequest(url: gUrl)
+                gReq.timeoutInterval = 8
+                if let (gData, gResp) = try? await URLSession.shared.data(for: gReq),
+                   let gCode = (gResp as? HTTPURLResponse)?.statusCode, (200..<300).contains(gCode),
+                   let arr = try? JSONSerialization.jsonObject(with: gData) as? [Any],
+                   let sentences = arr.first as? [Any] {
+                    let joined = sentences.compactMap { ($0 as? [Any])?.first as? String }.joined()
+                    if !joined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        translated = joined
+                        providerLabel = "实时直连备用"
+                    }
+                }
+            }
+        }
+
         guard let finalText = translated?.trimmingCharacters(in: .whitespacesAndNewlines), !finalText.isEmpty else {
-            statusMessage = lastError.isEmpty ? "翻译接口未返回内容" : lastError
+            statusMessage = lastError.isEmpty ? "翻译接口未返回内容，请检查网络或证书" : lastError
             return
         }
 
@@ -460,8 +490,12 @@ final class EarthOneInterpreterStore: ObservableObject {
         let txt = textInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !txt.isEmpty else { return }
         textInput = ""
+        // Frame-0 instant centered display so the stage never looks frozen
+        liveSourceCaption = txt
+        liveTargetCaption = ""
+        statusMessage = "正在翻译…"
         Task {
-            _ = await ensureActiveSession()
+            Task { _ = await self.ensureActiveSession() }
             await translateText(txt, lane: "semantic_speech", commitSegment: true, speak: true)
         }
     }
@@ -486,6 +520,7 @@ final class EarthOneInterpreterStore: ObservableObject {
     }
 
     func startListening() {
+        statusMessage = "正在请求麦克风与语音识别权限…"
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] micGranted in
             Task { @MainActor in
                 guard let self = self else { return }
@@ -518,6 +553,9 @@ final class EarthOneInterpreterStore: ObservableObject {
         let engine = AVAudioEngine()
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
+        if #available(macOS 10.15, *) {
+            request.requiresOnDeviceRecognition = false
+        }
         let inputNode = engine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
@@ -581,8 +619,9 @@ final class EarthOneInterpreterStore: ObservableObject {
                         self.commitSpokenUtterance(transcript)
                     }
                 }
-                if error != nil && self.isListening {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                if let err = error, self.isListening {
+                    self.statusMessage = "语音识别重连中：\(err.localizedDescription)"
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
                         if self.isListening { self.beginAudioSession() }
                     }
                 }
