@@ -25,7 +25,7 @@ final class NativeScreenEyes: NSObject, SCStreamOutput, SCStreamDelegate, @unche
     private let lock = NSLock()
     private var stream: SCStream?
     private var lastEmitTime: Double = 0
-    private var minIntervalSec: Double = 0.9
+    private var minIntervalSec: Double = 0.25
     private var targetMaxWidth: Int = 960
     private var _latestFrame: LiveFrameSnapshot?
     private var _isRunning: Bool = false
@@ -53,8 +53,8 @@ final class NativeScreenEyes: NSObject, SCStreamOutput, SCStreamDelegate, @unche
         _ = CGRequestScreenCaptureAccess()
     }
 
-    func start(intervalMs: Int = 900, maxWidth: Int = 960) {
-        self.minIntervalSec = max(0.45, Double(intervalMs) / 1000.0)
+    func start(intervalMs: Int = 250, maxWidth: Int = 960) {
+        self.minIntervalSec = max(0.15, Double(intervalMs) / 1000.0)
         self.targetMaxWidth = max(480, min(1280, maxWidth))
 
         Task {

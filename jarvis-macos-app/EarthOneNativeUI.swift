@@ -397,7 +397,7 @@ struct EarthOneMinimalTopBar: View {
                         Circle()
                             .fill(
                                 LinearGradient(
-                                    colors: [Color(red: 0.28, green: 0.42, blue: 0.96), Color(red: 0.56, green: 0.35, blue: 0.95)],
+                                    colors: [Color(red: 0.78, green: 0.24, blue: 0.20), Color(red: 0.90, green: 0.42, blue: 0.26)],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 )
@@ -457,7 +457,196 @@ struct EarthOneMinimalTopBar: View {
     }
 }
 
-// MARK: - 1. World-Class Editorial Launchpad Home
+// MARK: - 1. World-Class Eastern Minimalist Home + Live Sumi-e Ink-Wash Koi Pond (v51.0.0)
+
+struct SumiInkKoiPondView: View {
+    let isDarkMode: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            Canvas { context, size in
+                guard size.width > 40, size.height > 40 else { return }
+
+                // Soft misty ink-water horizon fade at the bottom
+                let waterColor = isDarkMode
+                    ? Color(red: 0.72, green: 0.78, blue: 0.84)
+                    : Color(red: 0.14, green: 0.15, blue: 0.17)
+
+                // Subtle expanding ink ripples
+                for i in 0..<3 {
+                    let phase = (t * 0.22 + Double(i) * 0.33).truncatingRemainder(dividingBy: 1.0)
+                    let rx = size.width * (0.22 + Double(i) * 0.28) + sin(t * 0.3 + Double(i)) * 28
+                    let ry = size.height * (0.56 + (i == 1 ? 0.12 : -0.06))
+                    let radius = 12 + phase * 64
+                    let alpha = (1.0 - phase) * (isDarkMode ? 0.11 : 0.08)
+                    let rect = CGRect(x: rx - radius, y: ry - radius * 0.45, width: radius * 2, height: radius * 0.9)
+                    context.stroke(
+                        Path(ellipseIn: rect),
+                        with: .color(waterColor.opacity(alpha)),
+                        lineWidth: 0.9
+                    )
+                }
+
+                // Draw companion misty gray ink fish (slower, deeper layer)
+                drawInkKoi(
+                    context: &context,
+                    size: size,
+                    t: t * 0.34 + 2.4,
+                    centerYRatio: 0.64,
+                    ampXRatio: 0.36,
+                    ampYRatio: 0.18,
+                    scale: 0.76,
+                    inkBase: isDarkMode ? Color.white.opacity(0.24) : Color(red: 0.24, green: 0.25, blue: 0.28).opacity(0.32),
+                    hasVermilionCrown: false
+                )
+
+                // Draw primary Sumi-e ink-wash koi fish (rich calligraphy black ink + vermilion seal spot)
+                drawInkKoi(
+                    context: &context,
+                    size: size,
+                    t: t * 0.42,
+                    centerYRatio: 0.54,
+                    ampXRatio: 0.40,
+                    ampYRatio: 0.22,
+                    scale: 1.0,
+                    inkBase: isDarkMode ? Color(red: 0.86, green: 0.88, blue: 0.92).opacity(0.58) : Color(red: 0.10, green: 0.11, blue: 0.13).opacity(0.76),
+                    hasVermilionCrown: true
+                )
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func koiPathPoint(t: Double, size: CGSize, centerYRatio: Double, ampXRatio: Double, ampYRatio: Double) -> CGPoint {
+        // Smooth Lissajous figure-8 glide across the bottom pond
+        let cx = size.width * 0.5
+        let cy = size.height * centerYRatio
+        let x = cx + CGFloat(sin(t)) * (size.width * ampXRatio)
+        let y = cy + CGFloat(sin(t * 2.0) * 0.65 + cos(t * 0.7) * 0.35) * (size.height * ampYRatio)
+        return CGPoint(x: x, y: y)
+    }
+
+    private func drawInkKoi(
+        context: inout GraphicsContext,
+        size: CGSize,
+        t: Double,
+        centerYRatio: Double,
+        ampXRatio: Double,
+        ampYRatio: Double,
+        scale: CGFloat,
+        inkBase: Color,
+        hasVermilionCrown: Bool
+    ) {
+        let segments = 15
+        let dt = 0.042
+        var spine: [CGPoint] = []
+        spine.reserveCapacity(segments)
+
+        for i in 0..<segments {
+            let st = t - Double(i) * dt
+            let base = koiPathPoint(t: st, size: size, centerYRatio: centerYRatio, ampXRatio: ampXRatio, ampYRatio: ampYRatio)
+            let ahead = koiPathPoint(t: st + 0.015, size: size, centerYRatio: centerYRatio, ampXRatio: ampXRatio, ampYRatio: ampYRatio)
+            let dx = ahead.x - base.x
+            let dy = ahead.y - base.y
+            let len = max(0.001, hypot(dx, dy))
+            let nx = -dy / len
+            let ny = dx / len
+            // Natural sinusoidal tail undulation growing toward tail
+            let ratio = Double(i) / Double(segments - 1)
+            let sway = CGFloat(sin(t * 7.2 - Double(i) * 0.65)) * (1.2 + CGFloat(ratio * ratio) * 9.5) * scale
+            spine.append(CGPoint(x: base.x + nx * sway, y: base.y + ny * sway))
+        }
+
+        // 1. Faint calligraphic ink wake trail behind the tail
+        var wake = Path()
+        for idx in 0..<spine.count {
+            if idx == 0 { wake.move(to: spine[idx]) }
+            else { wake.addLine(to: spine[idx]) }
+        }
+        context.stroke(
+            wake,
+            with: .color(inkBase.opacity(0.14)),
+            style: StrokeStyle(lineWidth: 10 * scale, lineCap: .round, lineJoin: .round)
+        )
+
+        // 2. Flowing translucent pectoral fins near segment 3
+        if spine.count > 5 {
+            let pHead = spine[1]
+            let pBody = spine[3]
+            let angle = atan2(pHead.y - pBody.y, pHead.x - pBody.x)
+            for side in [-1.0, 1.0] {
+                let finAngle = angle + side * (2.25 + sin(t * 5.0) * 0.14)
+                let tip = CGPoint(
+                    x: pBody.x + CGFloat(cos(finAngle)) * 18 * scale,
+                    y: pBody.y + CGFloat(sin(finAngle)) * 18 * scale
+                )
+                let ctrl = CGPoint(
+                    x: pBody.x + CGFloat(cos(finAngle - side * 0.45)) * 13 * scale,
+                    y: pBody.y + CGFloat(sin(finAngle - side * 0.45)) * 13 * scale
+                )
+                var fin = Path()
+                fin.move(to: pBody)
+                fin.addQuadCurve(to: tip, control: ctrl)
+                fin.addQuadCurve(to: spine[4], control: pBody)
+                fin.closeSubpath()
+                context.fill(fin, with: .color(inkBase.opacity(0.32)))
+            }
+        }
+
+        // 3. Soft forked sumi-e ink tail fin
+        if spine.count >= segments {
+            let tailBase = spine[segments - 3]
+            let tailEnd = spine[segments - 1]
+            let tailAngle = atan2(tailEnd.y - tailBase.y, tailEnd.x - tailBase.x)
+            for lobe in [-1.0, 1.0] {
+                let a = tailAngle + lobe * (0.42 + sin(t * 7.2) * 0.08)
+                let tip = CGPoint(
+                    x: tailEnd.x + CGFloat(cos(a)) * 19 * scale,
+                    y: tailEnd.y + CGFloat(sin(a)) * 19 * scale
+                )
+                let mid = CGPoint(
+                    x: tailEnd.x + CGFloat(cos(a - lobe * 0.18)) * 11 * scale,
+                    y: tailEnd.y + CGFloat(sin(a - lobe * 0.18)) * 11 * scale
+                )
+                var tailPath = Path()
+                tailPath.move(to: tailBase)
+                tailPath.addQuadCurve(to: tip, control: mid)
+                tailPath.addLine(to: tailEnd)
+                tailPath.closeSubpath()
+                context.fill(tailPath, with: .color(inkBase.opacity(0.38)))
+            }
+        }
+
+        // 4. Layered calligraphic brush body droplets along spine
+        for i in 0..<spine.count {
+            let u = CGFloat(i) / CGFloat(spine.count - 1)
+            // Classic koi silhouette: full head/shoulders tapering smoothly to tail
+            let widthProfile: CGFloat
+            if u < 0.22 {
+                widthProfile = 0.58 + (u / 0.22) * 0.42
+            } else {
+                widthProfile = max(0.14, 1.0 - pow((u - 0.22) / 0.78, 1.25) * 0.86)
+            }
+            let r = 8.4 * scale * widthProfile
+            let pt = spine[i]
+            let circle = Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
+            let segAlpha = Double(1.0 - u * 0.42)
+            context.fill(circle, with: .color(inkBase.opacity(segAlpha)))
+        }
+
+        // 5. Traditional Chinese vermilion crown mark (丹顶朱砂印) on lead koi
+        if hasVermilionCrown, let head = spine.first, spine.count > 2 {
+            let crownPt = CGPoint(x: (head.x + spine[1].x) * 0.5, y: (head.y + spine[1].y) * 0.5)
+            let cr: CGFloat = 4.2 * scale
+            let vermilion = Color(red: 0.78, green: 0.22, blue: 0.18)
+            context.fill(
+                Path(ellipseIn: CGRect(x: crownPt.x - cr, y: crownPt.y - cr, width: cr * 2, height: cr * 2)),
+                with: .color(vermilion.opacity(isDarkMode ? 0.85 : 0.78))
+            )
+        }
+    }
+}
 
 struct OneHomeEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
@@ -466,135 +655,163 @@ struct OneHomeEditorialView: View {
 
     private var greetingText: String {
         let hour = Calendar.current.component(.hour, from: store.now)
-        if hour < 6 { return "夜深了，依然为你守候" }
-        if hour < 12 { return "早上好，今天想创造什么？" }
-        if hour < 18 { return "下午好，随时开始思考" }
-        return "晚上好，今天想探索什么？"
+        if hour < 6 { return "夜深了，静候差遣" }
+        if hour < 12 { return "早安，今日想创造什么" }
+        if hour < 18 { return "午后安好，随时开始" }
+        return "晚安，今日想探索什么"
     }
 
     var body: some View {
         let p = store.palette
-        ScrollView {
-            VStack(spacing: 32) {
-                Spacer(minLength: 56)
+        ZStack(alignment: .bottom) {
+            // Subtle warm Xuan-paper / moonlit slate vertical gradient
+            LinearGradient(
+                colors: [
+                    p.canvas,
+                    p.canvas,
+                    store.isDarkMode
+                        ? Color(red: 0.08, green: 0.09, blue: 0.11)
+                        : Color(red: 0.955, green: 0.948, blue: 0.932)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
 
-                VStack(spacing: 12) {
+            // Live animated Sumi-e ink-wash koi fish swimming gracefully along the bottom
+            SumiInkKoiPondView(isDarkMode: store.isDarkMode)
+                .frame(height: 195)
+                .frame(maxWidth: .infinity)
+                .mask(
+                    LinearGradient(
+                        colors: [.clear, .black.opacity(0.85), .black],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+            // Serene Main Content (zero clutter, generous breathing room)
+            VStack(spacing: 0) {
+                Spacer(minLength: 44)
+
+                VStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(Color(red: 0.78, green: 0.22, blue: 0.18))
+                            .frame(width: 6, height: 6)
+                        Text("EARTH ONE")
+                            .font(.system(size: 11, weight: .semibold, design: .serif))
+                            .tracking(3.0)
+                            .foregroundStyle(p.secondaryText)
+                    }
+
                     Text(greetingText)
-                        .font(.system(size: 36, weight: .semibold, design: .rounded))
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.28, green: 0.42, blue: 0.96),
-                                    Color(red: 0.56, green: 0.35, blue: 0.95),
-                                    Color(red: 0.14, green: 0.76, blue: 0.88)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                    Text("EARTH ONE · 极简旗舰个人智能空间")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(p.secondaryText)
+                        .font(.system(size: 34, weight: .regular, design: .serif))
+                        .foregroundStyle(p.primaryText)
                 }
 
-                // Floating Omni-Ask Pill
+                Spacer().frame(height: 28)
+
+                // Ultra-Clean Floating Command Pill
                 HStack(spacing: 12) {
                     Image(systemName: "sparkles")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(p.accent)
-                    TextField("向 ONE AI 提问、深研、写代码或生成超写实画面…", text: $store.spiritPrompt)
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(p.secondaryText)
+                    TextField("向 ONE AI 提问、深研、写代码或指挥贾维斯…", text: $store.spiritPrompt)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 15))
+                        .font(.system(size: 14.5))
                         .foregroundStyle(p.primaryText)
                         .onSubmit { submitHomePrompt() }
                     Button { submitHomePrompt() } label: {
                         Image(systemName: "arrow.up")
-                            .font(.system(size: 12.5, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 32, height: 32)
-                            .background(p.accent, in: Circle())
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(store.isDarkMode ? Color.black : Color.white)
+                            .frame(width: 30, height: 30)
+                            .background(p.primaryText, in: Circle())
                     }
                     .buttonStyle(.plain)
                     .disabled(store.spiritPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(.horizontal, 18)
-                .padding(.vertical, 13)
-                .frame(maxWidth: 660)
-                .background(p.surfaceElevated, in: Capsule())
-                .overlay(Capsule().stroke(p.border, lineWidth: 1))
-                .shadow(color: Color.black.opacity(store.isDarkMode ? 0.35 : 0.065), radius: 20, y: 8)
+                .padding(.vertical, 12)
+                .frame(maxWidth: 620)
+                .background(p.surfaceElevated.opacity(0.92), in: Capsule())
+                .overlay(Capsule().stroke(p.border.opacity(0.9), lineWidth: 0.8))
+                .shadow(color: Color.black.opacity(store.isDarkMode ? 0.28 : 0.045), radius: 18, y: 6)
 
-                // 4 Airy World-Class Bento Cards
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                Spacer().frame(height: 28)
+
+                // Minimalist 4-Tile Sanctuary Grid
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     bentoCard(
                         icon: "sparkles",
-                        title: "ONE AI 中心",
-                        subtitle: "极速推理 · 全网深研 · 圆桌辩论 · 平行未来",
+                        title: "AI 中心",
+                        subtitle: "深度推理 · 全网研究 · 代码与创作",
                         p: p
                     ) {
-                        store.selectedTab = .aihub
-                    }
-
-                    bentoCard(
-                        icon: "camera.aperture",
-                        title: "超写实光学画室",
-                        subtitle: "Hasselblad / Leica 质感 · 7 节点直连免费出图",
-                        p: p
-                    ) {
-                        hub.taskMode = .draw
                         store.selectedTab = .aihub
                     }
 
                     bentoCard(
                         icon: "books.vertical",
                         title: "数字图书馆",
-                        subtitle: "沉浸式双页阅读 · 真人神经语音伴读",
+                        subtitle: "Apple 极简分页 · 词典 · 逐句朗读",
                         p: p
                     ) {
                         store.selectedTab = .library
                     }
 
                     bentoCard(
-                        icon: "waveform.circle.fill",
-                        title: "呼出极速贾维斯",
-                        subtitle: "悬浮指令条 · 语音接管整台 Mac 与 AI 中心",
+                        icon: "character.bubble",
+                        title: "实时同传",
+                        subtitle: "中英阿实时语音翻译与语言中心",
+                        p: p
+                    ) {
+                        store.selectedTab = .interpreter
+                    }
+
+                    bentoCard(
+                        icon: "command",
+                        title: "J.A.R.V.I.S.",
+                        subtitle: "实时看屏控机 · 动鼠标或双按 Esc 即接管",
                         p: p
                     ) {
                         JarvisQuickHUDController.shared.show()
                     }
                 }
-                .frame(maxWidth: 660)
+                .frame(maxWidth: 620)
 
-                Spacer(minLength: 48)
+                Spacer(minLength: 168)
             }
             .padding(.horizontal, 36)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     private func bentoCard(icon: String, title: String, subtitle: String, p: EarthOnePalette, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
                 Image(systemName: icon)
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(p.accent)
+                    .font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(p.primaryText.opacity(0.82))
                     .frame(width: 34, height: 34)
-                    .background(p.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                    .background(p.primaryText.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.system(size: 14.5, weight: .semibold))
+                        .font(.system(size: 14, weight: .medium, design: .serif))
                         .foregroundStyle(p.primaryText)
                     Text(subtitle)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(p.secondaryText)
-                        .lineLimit(2)
+                        .lineLimit(1)
                 }
+                Spacer(minLength: 0)
             }
-            .padding(18)
-            .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
-            .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 0.9))
-            .shadow(color: Color.black.opacity(store.isDarkMode ? 0.25 : 0.03), radius: 10, y: 3)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(p.surfaceElevated.opacity(0.84), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(p.border.opacity(0.85), lineWidth: 0.75))
         }
         .buttonStyle(.plain)
     }

@@ -184,6 +184,10 @@ final class JarvisSkydiveSafetyMonitor {
     private var lastEscAt: Date? = nil
     private var aborted: Bool = false
     private var monitor: Any? = nil
+    private var mouseMonitor: Any? = nil
+    private var lastSyntheticMouseAt: Date = .distantPast
+    private var lastMouseLoc: NSPoint? = nil
+    private var isAgentExecuting: Bool = false
     private(set) var lastAbortReason: String? = nil
 
     /// Default brief review pause before irreversible actions (sendMessage / fileDelete), aligned with OpenAI Skydive.
@@ -201,7 +205,44 @@ final class JarvisSkydiveSafetyMonitor {
                 guard event.keyCode == 53 else { return } // Esc key
                 self?.recordEscapePress()
             }
+            self.mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+                self?.recordPhysicalMouseMove(NSEvent.mouseLocation)
+            }
         }
+    }
+
+    func markSyntheticMouseActivity() {
+        lock.lock()
+        lastSyntheticMouseAt = Date()
+        lastMouseLoc = NSEvent.mouseLocation
+        lock.unlock()
+    }
+
+    func setAgentExecuting(_ active: Bool) {
+        lock.lock()
+        isAgentExecuting = active
+        if active {
+            lastMouseLoc = NSEvent.mouseLocation
+        }
+        lock.unlock()
+    }
+
+    private func recordPhysicalMouseMove(_ loc: NSPoint) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard isAgentExecuting else { return }
+        if Date().timeIntervalSince(lastSyntheticMouseAt) < 0.25 {
+            lastMouseLoc = loc
+            return
+        }
+        if let prev = lastMouseLoc {
+            let dist = hypot(loc.x - prev.x, loc.y - prev.y)
+            if dist >= 32 {
+                aborted = true
+                lastAbortReason = "physical_mouse_takeover"
+            }
+        }
+        lastMouseLoc = loc
     }
 
     func recordEscapePress() {
@@ -274,6 +315,8 @@ final class JarvisControlEngine {
         safety.installGlobalMonitorIfNeeded()
 
         // Instant user-takeover check (double-Esc within 1s aborts immediately)
+        safety.setAgentExecuting(true)
+        defer { safety.setAgentExecuting(false) }
         if safety.checkShouldAbort().0 {
             return JarvisActionResult(
                 requestId: req.id,
@@ -327,7 +370,6 @@ final class JarvisControlEngine {
             }
         }
 
-        let frontSnap = ctrl.frontmostInfo()
         let beforeSnap = (req.type == .axPress || req.type == .axSetValue) ? ctrl.snapshotAXTree(maxCount: 40) : nil
         var ok = false
         var channel: JarvisControlChannel = .nativeAPI
@@ -547,6 +589,7 @@ final class JarvisControlEngine {
             }
 
         case .drag:
+            safety.markSyntheticMouseActivity()
             channel = .visionInput
             if let p1 = ctrl.resolvePoint(args: ["xPct": Double(req.args["sx"] ?? "") ?? 50, "yPct": Double(req.args["sy"] ?? "") ?? 50]),
                let p2 = ctrl.resolvePoint(args: ["xPct": Double(req.args["ex"] ?? "") ?? 50, "yPct": Double(req.args["ey"] ?? "") ?? 50]) {
