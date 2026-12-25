@@ -288,6 +288,9 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var readerFontDesign: Int = 0 // 0=serif, 1=sans, 2=mono
     @Published var readerSurface: Int = 0 // 0=宣纸, 1=羊皮, 2=夜间, 3=专注
     @Published var readerTwoPage: Bool = true
+    @Published var readerContinuousScroll: Bool = UserDefaults.standard.bool(forKey: "one_reader_continuous_scroll") {
+        didSet { UserDefaults.standard.set(readerContinuousScroll, forKey: "one_reader_continuous_scroll") }
+    }
     @Published var showTOC: Bool = false
     @Published var showAIPanel: Bool = false
     @Published var showTypographyPopover: Bool = false
@@ -3253,6 +3256,7 @@ struct CompleteBookReaderOverlay: View {
                                 readerLineSpacing: $lib.readerLineSpacing,
                                 readerFontDesign: $lib.readerFontDesign,
                                 readerTwoPage: $lib.readerTwoPage,
+                                readerContinuousScroll: $lib.readerContinuousScroll,
                                 pdfZoomFactor: $lib.pdfZoomFactor,
                                 pdfTwoUp: $lib.pdfTwoUp,
                                 pdfSearchQuery: $lib.pdfSearchQuery,
@@ -3589,6 +3593,37 @@ struct CompleteBookReaderOverlay: View {
             // Pure Apple Books full-bleed edge-to-edge paper surface (NO nested cards, NO dark bottom bar)
             themeBG
 
+            if lib.readerContinuousScroll {
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(alignment: .leading, spacing: 26) {
+                        ForEach(Array(allPages.enumerated()), id: \.offset) { idx, pageText in
+                            VStack(alignment: .leading, spacing: 12) {
+                                pageColumn(
+                                    text: pageText,
+                                    chapterTitle: (!book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count && idx == 0) ? book.chapters[lib.activeChapterIndex].title : nil
+                                )
+                                HStack {
+                                    Spacer()
+                                    Text("\(idx + 1) / \(allPages.count)")
+                                        .font(.system(size: 10.5, weight: .regular))
+                                        .monospacedDigit()
+                                        .foregroundStyle(themeMuted.opacity(0.55))
+                                }
+                            }
+                            .frame(maxWidth: 700, alignment: .leading)
+                            .onAppear {
+                                if lib.activePageIndex != idx {
+                                    lib.activePageIndex = idx
+                                    lib.updateProgress(bookId: book.id, page: idx, total: allPages.count)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 40)
+                    .padding(.vertical, 28)
+                }
+            } else {
             HStack(spacing: 0) {
                 // Left edge page-turn chevron (Apple Books macOS)
                 Button {
@@ -3676,6 +3711,7 @@ struct CompleteBookReaderOverlay: View {
                 .buttonStyle(.plain)
                 .disabled(!canGoNext)
                 .keyboardShortcut(.rightArrow, modifiers: [])
+            }
             }
         }
     }

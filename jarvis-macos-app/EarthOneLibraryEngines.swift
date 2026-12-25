@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 import SwiftUI
 import AppKit
@@ -117,14 +118,18 @@ enum LibraryCBZParser {
 // MARK: - 2. Smart Dictionary Engine (Offline-First, Trilingual, Arabic Roots & Forms I–X)
 
 enum LibraryDictionarySource: String, Codable {
+    case appleSystemDictionary = "apple_system_dictionary"
     case localDictionary = "local_dictionary"
     case localCache = "local_cache"
+    case freeDictionaryAPI = "free_dictionary_api"
     case aiContextualAnalysis = "ai_contextual_analysis"
 
     var label: String {
         switch self {
-        case .localDictionary: return "本地词典"
-        case .localCache: return "本地缓存"
+        case .appleSystemDictionary: return "Apple 系统词典 (DictionaryServices)"
+        case .localDictionary: return "本地内置词库"
+        case .localCache: return "本地词典缓存"
+        case .freeDictionaryAPI: return "Free Dictionary API (dictionaryapi.dev)"
         case .aiContextualAnalysis: return "AI 语境分析"
         }
     }
@@ -317,6 +322,28 @@ final class LibrarySmartDictionaryEngine {
                 source: .localCache, durationMs: ms
             )
         }
+        // Real macOS Native DictionaryServices (Oxford / 现代汉语词典, offline < 5ms, zero paid API)
+        if let appleDef = queryAppleSystemDictionary(term) {
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            let lang = LibraryBiDiHelper.containsRTL(term) ? "ar" : (term.range(of: "\\p{Han}", options: .regularExpression) != nil ? "zh" : "en")
+            let morph = lang == "ar" ? analyzeArabicMorphology(term) : nil
+            let entry = LibraryDictionaryEntry(
+                term: term,
+                language: lang,
+                partOfSpeech: lang == "zh" ? "系统词典释义" : "Dictionary",
+                phonetic: appleDef.phonetic,
+                definitions: appleDef.definitions,
+                synonyms: [],
+                antonyms: [],
+                collocations: [],
+                morphology: morph,
+                source: .appleSystemDictionary,
+                durationMs: ms
+            )
+            cache[normKey] = entry
+            saveState()
+            return entry
+        }
         // Offline Arabic morphological analysis even when word isn't in seed lexicon
         if LibraryBiDiHelper.containsRTL(term) {
             let morph = analyzeArabicMorphology(term)
@@ -346,6 +373,71 @@ final class LibrarySmartDictionaryEngine {
         defer { lock.unlock() }
         if favorites.contains(term) { favorites.remove(term) } else { favorites.insert(term) }
         saveState()
+    }
+
+    /// Queries macOS built-in CoreServices DictionaryServices (Oxford / 现代汉语词典) synchronously in < 5ms.
+    private func queryAppleSystemDictionary(_ term: String) -> (phonetic: String, definitions: [String])? {
+        let cfTerm = term as CFString
+        let range = CFRange(location: 0, length: CFStringGetLength(cfTerm))
+        guard let unmanaged = DCSCopyTextDefinition(nil, cfTerm, range) else { return nil }
+        let raw = (unmanaged.takeRetainedValue() as String).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+
+        var phonetic = ""
+        if let pipeStart = raw.firstIndex(of: "|"),
+           let pipeEnd = raw[raw.index(after: pipeStart)...].firstIndex(of: "|") {
+            phonetic = String(raw[raw.index(after: pipeStart)..<pipeEnd]).trimmingCharacters(in: .whitespaces)
+        }
+        let cleaned = raw.replacingOccurrences(of: "\n+", with: " ", options: .regularExpression)
+        let summary = cleaned.count > 260 ? String(cleaned.prefix(260)) + "…" : cleaned
+        return (phonetic, [summary])
+    }
+
+    /// Free official dictionary fallback (dictionaryapi.dev) strictly bounded under 3 seconds (2.6s timeout).
+    func lookupOfficialFast(_ rawTerm: String) async -> LibraryDictionaryEntry? {
+        let start = Date()
+        let term = rawTerm.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty,
+              let encoded = term.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "https://api.dictionaryapi.dev/api/v2/entries/en/\(encoded)") else {
+            return nil
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 2.6
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              let first = arr.first else {
+            return nil
+        }
+        let phonetic = (first["phonetic"] as? String) ?? ""
+        var defs: [String] = []
+        var syns: [String] = []
+        var pos = "Dictionary"
+        if let meanings = first["meanings"] as? [[String: Any]] {
+            if let firstPos = meanings.first?["partOfSpeech"] as? String { pos = firstPos }
+            for m in meanings.prefix(3) {
+                if let list = m["definitions"] as? [[String: Any]] {
+                    for d in list.prefix(2) {
+                        if let text = d["definition"] as? String, !text.isEmpty {
+                            defs.append(text)
+                        }
+                    }
+                }
+                if let s = m["synonyms"] as? [String] { syns.append(contentsOf: s.prefix(3)) }
+            }
+        }
+        guard !defs.isEmpty else { return nil }
+        let ms = Int(Date().timeIntervalSince(start) * 1000)
+        let entry = LibraryDictionaryEntry(
+            term: term, language: "en", partOfSpeech: pos, phonetic: phonetic,
+            definitions: Array(defs.prefix(4)), synonyms: Array(Set(syns)).prefix(5).map { $0 },
+            antonyms: [], collocations: [], morphology: nil,
+            source: .freeDictionaryAPI, durationMs: ms
+        )
+        storeCache(entry)
+        return entry
     }
 }
 
@@ -686,6 +778,12 @@ final class LibrarySmartDictViewModel: ObservableObject {
         } else {
             entry = nil
             fallbackMorph = nil
+            Task { @MainActor in
+                if let online = await engine.lookupOfficialFast(term), self.activeTerm.lowercased() == term.lowercased() {
+                    self.entry = online
+                    self.history = engine.history
+                }
+            }
         }
         history = engine.history
         favorites = engine.favorites
@@ -1335,6 +1433,7 @@ struct AppleBooksReaderMenuSheet: View {
     @Binding var readerLineSpacing: CGFloat
     @Binding var readerFontDesign: Int
     @Binding var readerTwoPage: Bool
+    @Binding var readerContinuousScroll: Bool
     @Binding var pdfZoomFactor: CGFloat
     @Binding var pdfTwoUp: Bool
     @Binding var pdfSearchQuery: String
@@ -1516,13 +1615,23 @@ struct AppleBooksReaderMenuSheet: View {
                             Slider(value: $readerLineSpacing, in: 4...18, step: 1)
                         }
                         Button {
-                            readerTwoPage.toggle()
+                            readerContinuousScroll.toggle()
                         } label: {
-                            Label(readerTwoPage ? "双页" : "单页", systemImage: readerTwoPage ? "book" : "doc.text")
+                            Label(readerContinuousScroll ? "卷页" : "翻页", systemImage: readerContinuousScroll ? "scroll" : "book.pages")
                                 .font(.system(size: 11.5, weight: .medium))
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        if !readerContinuousScroll {
+                            Button {
+                                readerTwoPage.toggle()
+                            } label: {
+                                Label(readerTwoPage ? "双页" : "单页", systemImage: readerTwoPage ? "book" : "doc.text")
+                                    .font(.system(size: 11.5, weight: .medium))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
                     }
                 }
             }
