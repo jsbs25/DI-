@@ -139,6 +139,13 @@ struct AIHubFutureBranch: Identifiable, Hashable {
     let riskScore: Int
 }
 
+struct AIHubPlanStep: Identifiable, Hashable {
+    let id: String
+    var label: String
+    var status: String // "running" | "done" | "error"
+    var detail: String = ""
+}
+
 struct AIHubChatMessage: Identifiable {
     let id: String
     let role: String // "user" | "assistant"
@@ -148,6 +155,7 @@ struct AIHubChatMessage: Identifiable {
     var tokens: Int?
     let attachmentCount: Int
     var statusNote: String? = nil
+    var planSteps: [AIHubPlanStep] = []
     var recalledMemoryCount: Int = 0
     var sources: [AIHubSourceCitation] = []
     var councilTurns: [AIHubCouncilTurn] = []
@@ -777,17 +785,57 @@ final class EarthOneAIHubStore: ObservableObject {
                             if let items = ev["items"] as? [String], !items.isEmpty {
                                 updateAssistant(id: assistantId) { m in m.followups = Array(items.prefix(3)) }
                             }
-                        case "step", "plan", "tool_call":
-                            let detail = (ev["detail"] as? String) ?? (ev["id"] as? String) ?? (ev["tool"] as? String) ?? "正在检索与分析..."
+                        case "plan":
+                            if let rawSteps = ev["steps"] as? [[String: Any]] {
+                                let parsedSteps: [AIHubPlanStep] = rawSteps.compactMap { s in
+                                    guard let sid = s["id"] as? String else { return nil }
+                                    let lbl = (s["label"] as? String) ?? sid
+                                    let st = (s["status"] as? String) ?? "running"
+                                    let dt = (s["detail"] as? String) ?? ""
+                                    return AIHubPlanStep(id: sid, label: lbl, status: st, detail: dt)
+                                }
+                                if !parsedSteps.isEmpty {
+                                    updateAssistant(id: assistantId) { m in
+                                        m.planSteps = parsedSteps
+                                        if m.content.isEmpty, let running = parsedSteps.first(where: { $0.status == "running" }) {
+                                            m.statusNote = running.label
+                                        }
+                                    }
+                                }
+                            }
+                        case "step", "tool_call":
+                            let sid = (ev["id"] as? String) ?? (ev["tool"] as? String) ?? UUID().uuidString
+                            let status = (ev["status"] as? String) ?? "running"
+                            let detail = (ev["detail"] as? String) ?? ""
                             let mapLabel: [String: String] = [
-                                "search": "正在全网检索...",
-                                "read": "正在深度阅读信源...",
-                                "synthesize": "正在整合撰写答案...",
-                                "council": "正在召开多专家圆桌辩论...",
-                                "futures": "正在推演平行未来路径..."
+                                "intent": "理解意图与规划路径",
+                                "search": "全网实时检索",
+                                "read": "深度阅读多源网页",
+                                "synthesize": "整合推演与撰写",
+                                "draw": "光学画室渲染画面",
+                                "council": "多智核圆桌辩论",
+                                "futures": "平行未来情景推演"
                             ]
+                            let label = mapLabel[sid] ?? (detail.isEmpty ? sid : detail)
                             updateAssistant(id: assistantId) { m in
-                                if m.content.isEmpty { m.statusNote = mapLabel[detail] ?? detail }
+                                if let idx = m.planSteps.firstIndex(where: { $0.id == sid }) {
+                                    m.planSteps[idx].status = status
+                                    if !detail.isEmpty { m.planSteps[idx].detail = detail }
+                                } else {
+                                    m.planSteps.append(AIHubPlanStep(id: sid, label: label, status: status, detail: detail))
+                                }
+                                if m.content.isEmpty {
+                                    m.statusNote = detail.isEmpty ? label : "\(label) · \(detail)"
+                                }
+                            }
+                        case "client_action":
+                            if let actionObj = ev["action"] as? [String: Any] {
+                                let actType = (actionObj["type"] as? String) ?? ""
+                                if actType == "open_url", let u = actionObj["url"] as? String, let url = URL(string: u) {
+                                    NSWorkspace.shared.open(url)
+                                } else if actType == "navigate", let tab = actionObj["tab"] as? String {
+                                    NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": tab])
+                                }
                             }
                         case "done":
                             updateAssistant(id: assistantId) { m in m.statusNote = nil }
@@ -1626,9 +1674,6 @@ struct CompleteAIHubView: View {
             }
 
             VStack(spacing: 0) {
-                minimalHeader
-                Divider().overlay(palette.border.opacity(0.55))
-
                 chatStage
             }
 
@@ -1973,7 +2018,35 @@ struct CompleteAIHubView: View {
                     }
                 }
 
-                if let note = msg.statusNote, answer.isEmpty {
+                if !msg.planSteps.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(msg.planSteps.prefix(4)) { st in
+                            HStack(spacing: 5) {
+                                if st.status == "done" {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.green)
+                                } else if st.status == "error" {
+                                    Image(systemName: "exclamationmark.circle.fill")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.orange)
+                                } else {
+                                    ProgressView().controlSize(.mini)
+                                }
+                                Text(st.detail.isEmpty ? st.label : "\(st.label) · \(st.detail)")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(palette.secondaryText)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(palette.surface, in: Capsule())
+                        }
+                    }
+                    .padding(.bottom, 2)
+                }
+
+                if let note = msg.statusNote, answer.isEmpty, msg.planSteps.isEmpty {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
                         Text(note).font(.system(size: 13)).foregroundStyle(palette.secondaryText)

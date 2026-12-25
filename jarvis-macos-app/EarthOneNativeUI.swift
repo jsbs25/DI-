@@ -1,52 +1,67 @@
 import SwiftUI
 import AppKit
 
-// MARK: - Minimalist ONE · Brand Mark
+// MARK: - World-Class ONE · Brand Mark
 
 struct OneBrandMark: View {
     let palette: EarthOnePalette
-    var fontSize: CGFloat = 13
+    var fontSize: CGFloat = 15
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 5) {
+            ZStack {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.28, green: 0.42, blue: 0.96),
+                                Color(red: 0.56, green: 0.35, blue: 0.95),
+                                Color(red: 0.14, green: 0.76, blue: 0.88)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 18, height: 18)
+                Image(systemName: "sparkles")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.white)
+            }
             Text("ONE")
-                .font(.system(size: fontSize, weight: .light, design: .serif))
-                .tracking(1.6)
+                .font(.system(size: fontSize, weight: .semibold, design: .rounded))
+                .tracking(1.4)
                 .foregroundStyle(palette.primaryText)
-            Circle()
-                .fill(Color(red: 0.72, green: 0.58, blue: 0.36))
-                .frame(width: 4, height: 4)
         }
     }
 }
 
-// MARK: - Root Shell (Narrow 60px Icon Rail + Minimal Top Bar + Warm Ivory Content)
+// MARK: - World-Class Unified macOS Root Shell (ChatGPT Desktop + Gemini + Apple Sequoia Craft)
 
 struct EarthOneNativeRootView: View {
     @ObservedObject var state: JarvisAppState
     @ObservedObject private var store = EarthOneAppStore.shared
     @ObservedObject private var libraryStore = EarthOneLibraryStore.shared
+    @ObservedObject private var hubStore = EarthOneAIHubStore.shared
 
     var body: some View {
         let p = store.palette
         ZStack {
             HStack(spacing: 0) {
-                EarthOneIconRail(store: store, state: state)
-                Rectangle().fill(p.border).frame(width: 1)
+                EarthOneWorldClassSidebar(store: store, state: state, hub: hubStore)
+                Rectangle()
+                    .fill(p.border.opacity(0.65))
+                    .frame(width: 0.75)
 
                 VStack(spacing: 0) {
-                    EarthOneMinimalTopBar(store: store, state: state)
-                    Rectangle().fill(p.border).frame(height: 1)
+                    EarthOneMinimalTopBar(store: store, state: state, hub: hubStore)
 
                     ZStack {
                         p.canvas.ignoresSafeArea()
                         switch store.selectedTab {
                         case .globe:
-                            OneHomeEditorialView(store: store, state: state)
-                        case .aihub:
-                            CompleteAIHubView(hub: EarthOneAIHubStore.shared, palette: p)
-                        case .macConsole:
-                            CompleteAIHubView(hub: EarthOneAIHubStore.shared, palette: p)
+                            OneHomeEditorialView(store: store, state: state, hub: hubStore)
+                        case .aihub, .macConsole:
+                            CompleteAIHubView(hub: hubStore, palette: p)
                         case .library:
                             CompleteLibraryView(lib: libraryStore, palette: p)
                         case .arabicLearning:
@@ -78,7 +93,7 @@ struct EarthOneNativeRootView: View {
             }
         }
         .background(p.canvas)
-        .frame(minWidth: 1080, minHeight: 720)
+        .frame(minWidth: 1120, minHeight: 740)
         .preferredColorScheme(store.isDarkMode ? .dark : .light)
         .onReceive(NotificationCenter.default.publisher(for: .earthOneSwitchMainTab)) { note in
             if let t = note.userInfo?["tab"] as? String {
@@ -94,300 +109,463 @@ struct EarthOneNativeRootView: View {
     }
 }
 
-// MARK: - Narrow 60px Icon-Only Left Rail
+// MARK: - Collapsible World-Class macOS Sidebar (ChatGPT / Gemini Desktop Architecture)
 
-struct EarthOneIconRail: View {
+struct EarthOneWorldClassSidebar: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
+    @ObservedObject var hub: EarthOneAIHubStore
 
-    private let primaryRail: [(EarthOneTab, String)] = [
-        (.globe, "house"),
-        (.aihub, "bubble.left.and.text.bubble.right"),
-        (.interpreter, "character.bubble"),
-        (.arabicLearning, "graduationcap"),
-        (.library, "book"),
-        (.knowledge, "globe.americas"),
-        (.chat, "message"),
+    private let navItems: [(EarthOneTab, String, String)] = [
+        (.aihub, "sparkles", "AI 中心"),
+        (.library, "books.vertical", "数字图书馆"),
+        (.interpreter, "character.bubble", "实时翻译"),
+        (.arabicLearning, "graduationcap", "语言中心"),
+        (.knowledge, "globe.americas", "知识星图"),
+        (.chat, "message", "通讯中心"),
+        (.globe, "square.grid.2x2", "首页概览"),
     ]
 
     var body: some View {
         let p = store.palette
-        VStack(spacing: 12) {
-            Button { store.selectedTab = .globe } label: {
-                OneBrandMark(palette: p, fontSize: 12.5)
-                    .padding(.top, 18)
-                    .padding(.bottom, 10)
+        let expanded = store.sidebarExpanded
+
+        VStack(alignment: .leading, spacing: 0) {
+            // Top Brand & Collapse Toggle
+            HStack(spacing: 8) {
+                if expanded {
+                    Button { store.selectedTab = .aihub } label: {
+                        OneBrandMark(palette: p, fontSize: 14.5)
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                }
+                Button {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                        store.sidebarExpanded.toggle()
+                    }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(p.secondaryText)
+                        .frame(width: 30, height: 30)
+                        .background(p.primaryText.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .help(expanded ? "收起侧栏" : "展开侧栏")
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, expanded ? 14 : 16)
+            .padding(.top, 14)
+            .padding(.bottom, 12)
 
-            ForEach(primaryRail, id: \.0.id) { tab, icon in
-                railButton(tab: tab, icon: icon, p: p)
-            }
-
-            Spacer()
-
-            railButton(tab: .profile, icon: "person", p: p)
-            railButton(tab: .settings, icon: "square.grid.2x2", p: p)
-                .padding(.bottom, 16)
-        }
-        .frame(width: 60)
-        .background(p.sidebar)
-    }
-
-    private func railButton(tab: EarthOneTab, icon: String, p: EarthOnePalette) -> some View {
-        let active = store.selectedTab == tab
-        return Button { store.selectedTab = tab } label: {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: active ? .semibold : .light))
-                .foregroundStyle(active ? p.primaryText : p.secondaryText)
-                .frame(width: 38, height: 38)
-                .background(active ? Color.black.opacity(store.isDarkMode ? 0.35 : 0.06) : Color.clear)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(alignment: .topTrailing) {
-                    if tab == .macConsole && state.cloudConnected {
-                        Circle()
-                            .fill(Color.green)
-                            .frame(width: 6, height: 6)
-                            .offset(x: -5, y: 6)
+            // Primary Hero CTA: + 新对话 (ChatGPT macOS Desktop signature)
+            Button {
+                store.selectedTab = .aihub
+                hub.resetMessages()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .semibold))
+                    if expanded {
+                        Text("新对话")
+                            .font(.system(size: 13, weight: .medium))
+                        Spacer()
+                        Text("⌘N")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(p.secondaryText.opacity(0.7))
                     }
                 }
+                .foregroundStyle(p.primaryText)
+                .padding(.horizontal, expanded ? 12 : 0)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 11))
+                .overlay(RoundedRectangle(cornerRadius: 11).stroke(p.border, lineWidth: 0.8))
+                .shadow(color: Color.black.opacity(store.isDarkMode ? 0.25 : 0.035), radius: 6, y: 2)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, expanded ? 12 : 14)
+            .padding(.bottom, 14)
+            .help("开启全新 AI 对话")
+
+            // Clean Navigation List + Recent Sessions
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(navItems, id: \.0.id) { tab, icon, title in
+                        let active = store.selectedTab == tab
+                        Button {
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                store.selectedTab = tab
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: icon)
+                                    .font(.system(size: 14, weight: active ? .semibold : .regular))
+                                    .foregroundStyle(active ? p.accent : p.secondaryText)
+                                    .frame(width: 20)
+                                if expanded {
+                                    Text(title)
+                                        .font(.system(size: 13, weight: active ? .semibold : .regular))
+                                        .foregroundStyle(active ? p.primaryText : p.secondaryText)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                            }
+                            .padding(.horizontal, expanded ? 11 : 0)
+                            .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
+                            .frame(height: 34)
+                            .background(
+                                active
+                                    ? p.primaryText.opacity(store.isDarkMode ? 0.11 : 0.065)
+                                    : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 9)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help(title)
+                    }
+
+                    // Recent AI Center Conversations (when sidebar expanded)
+                    if expanded && !hub.sessions.isEmpty {
+                        Text("最近对话")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(p.secondaryText.opacity(0.75))
+                            .padding(.horizontal, 11)
+                            .padding(.top, 16)
+                            .padding(.bottom, 4)
+
+                        ForEach(hub.sessions.prefix(8)) { session in
+                            let isCurrent = (hub.currentSessionId == session.id && store.selectedTab == .aihub)
+                            Button {
+                                store.selectedTab = .aihub
+                                Task { await hub.openSession(session) }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "bubble.left")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(p.secondaryText.opacity(0.7))
+                                    Text(session.title)
+                                        .font(.system(size: 12, weight: isCurrent ? .medium : .regular))
+                                        .foregroundStyle(isCurrent ? p.primaryText : p.secondaryText)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 11)
+                                .frame(height: 30)
+                                .background(
+                                    isCurrent ? p.primaryText.opacity(store.isDarkMode ? 0.09 : 0.05) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 8)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.horizontal, expanded ? 10 : 14)
+            }
+
+            Spacer(minLength: 8)
+
+            // Serene Bottom Footer (Account + Theme + Settings)
+            VStack(spacing: 4) {
+                Divider().overlay(p.border.opacity(0.6)).padding(.bottom, 6)
+
+                HStack(spacing: 6) {
+                    Button { store.selectedTab = .profile } label: {
+                        HStack(spacing: 8) {
+                            ZStack {
+                                Circle()
+                                    .fill(p.accent.opacity(0.16))
+                                    .frame(width: 26, height: 26)
+                                Image(systemName: "person.fill")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(p.accent)
+                            }
+                            if expanded {
+                                Text(store.currentUser?.displayName ?? "我的账号")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(p.primaryText)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                        }
+                        .padding(.horizontal, expanded ? 8 : 0)
+                        .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
+                        .frame(height: 34)
+                        .background(store.selectedTab == .profile ? p.primaryText.opacity(0.06) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                    }
+                    .buttonStyle(.plain)
+                    .help("账号与云端同步")
+
+                    if expanded {
+                        Button { store.isDarkMode.toggle() } label: {
+                            Image(systemName: store.isDarkMode ? "sun.max" : "moon")
+                                .font(.system(size: 13))
+                                .foregroundStyle(p.secondaryText)
+                                .frame(width: 30, height: 30)
+                                .background(p.primaryText.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                        .help(store.isDarkMode ? "切换明亮模式" : "切换深邃暗黑模式")
+
+                        Button { store.selectedTab = .settings } label: {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 13))
+                                .foregroundStyle(p.secondaryText)
+                                .frame(width: 30, height: 30)
+                                .background(p.primaryText.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                        .help("设置")
+                    }
+                }
+            }
+            .padding(.horizontal, expanded ? 10 : 14)
+            .padding(.bottom, 12)
         }
-        .buttonStyle(.plain)
-        .help(tab.titleZH)
+        .frame(width: expanded ? 236 : 66)
+        .background(p.sidebar)
     }
 }
 
-// MARK: - Minimal Top Bar
+// MARK: - Single Unified Borderless Floating Top Bar
 
 struct EarthOneMinimalTopBar: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
+    @ObservedObject var hub: EarthOneAIHubStore
+    @ObservedObject private var wakeEngine = JarvisAlwaysOnWakeEngine.shared
 
     var body: some View {
         let p = store.palette
         HStack(spacing: 12) {
-            if store.selectedTab != .globe {
-                Button { store.selectedTab = .globe } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left").font(.system(size: 11, weight: .medium))
-                        Text("首页").font(.system(size: 12))
-                    }
-                    .foregroundStyle(p.secondaryText)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(p.surfaceElevated)
-                    .overlay(Capsule().stroke(p.border, lineWidth: 1))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
+            // Left: Serene Page Identity
+            HStack(spacing: 8) {
+                Text(store.selectedTab == .aihub ? "ONE AI" : store.selectedTab.titleZH)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(p.primaryText)
 
-            Button { JarvisQuickHUDController.shared.toggle() } label: {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [Color(red: 0.31, green: 0.43, blue: 0.97), Color(red: 0.55, green: 0.36, blue: 0.96)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 8, height: 8)
-                    Text("贾维斯")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(p.primaryText)
+                if store.selectedTab == .aihub {
+                    Text("旗舰免费引擎 · 自动路由")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(p.secondaryText)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(p.surface, in: Capsule())
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(p.surface)
-                .overlay(Capsule().stroke(p.border, lineWidth: 0.8))
-                .clipShape(Capsule())
             }
-            .buttonStyle(.plain)
-            .help("呼出极简悬浮贾维斯指令条（随时接管电脑或调度 AI 中心）")
 
             Spacer()
 
-            if store.selectedTab != .globe {
-                Text(store.selectedTab.titleZH)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(p.secondaryText)
-                Spacer()
-            }
+            // Right: Ultra-Minimal Floating J.A.R.V.I.S. Pill + Live Voice + Quick Search
+            HStack(spacing: 8) {
+                Button {
+                    JarvisQuickHUDController.shared.toggle()
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color(red: 0.28, green: 0.42, blue: 0.96), Color(red: 0.56, green: 0.35, blue: 0.95)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 7, height: 7)
+                        Text("贾维斯")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(p.primaryText)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5.5)
+                    .background(p.surface, in: Capsule())
+                    .overlay(Capsule().stroke(p.border, lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+                .help("呼出极简悬浮贾维斯指令条（随时接管电脑或调度 AI 中心）")
 
-            Button { store.selectedTab = .oneSearch } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(p.secondaryText)
-            }
-            .buttonStyle(.plain)
-            .help("全球搜索")
+                Button {
+                    wakeEngine.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: wakeEngine.isEnabled ? "waveform" : "mic")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(wakeEngine.isEnabled ? p.accent : p.secondaryText)
+                        if wakeEngine.isEnabled {
+                            Text("语音待命")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(p.accent)
+                        }
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5.5)
+                    .background(wakeEngine.isEnabled ? p.accent.opacity(0.10) : p.surface, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(wakeEngine.isEnabled ? "随时喊「贾维斯」已开启" : "开启免动手语音唤醒")
 
-            Button { store.isDarkMode.toggle() } label: {
-                Image(systemName: store.isDarkMode ? "sun.max" : "moon")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(p.secondaryText)
-            }
-            .buttonStyle(.plain)
-            .help(store.isDarkMode ? "切换暖米白宣纸" : "切换深色模式")
-
-            Button { Task { await store.refreshAllFromCloud() } } label: {
-                if store.isSyncing {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Text(store.currentUser?.displayName ?? "同步")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(p.secondaryText)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(p.surface)
-                        .overlay(Capsule().stroke(p.border, lineWidth: 1))
-                        .clipShape(Capsule())
+                if store.selectedTab == .aihub {
+                    Button {
+                        hub.studioTab = .memory
+                        hub.showStudioSheet = true
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(p.secondaryText)
+                            .frame(width: 28, height: 28)
+                            .background(p.surface, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("记忆、技能与模型配置")
                 }
             }
-            .buttonStyle(.plain)
-
-            Text(store.lang == "zh" ? "中文" : "EN")
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(p.secondaryText)
-                .onTapGesture { store.lang = (store.lang == "zh") ? "en" : "zh" }
         }
-        .padding(.horizontal, 18)
-        .frame(height: 46)
+        .padding(.horizontal, 22)
+        .frame(height: 48)
         .background(p.canvas)
     }
 }
 
-// MARK: - 1. Home
+// MARK: - 1. World-Class Editorial Launchpad Home
 
 struct OneHomeEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
+    @ObservedObject var hub: EarthOneAIHubStore
 
-    private let homeCards: [(EarthOneTab, String, String, String)] = [
-        (.aihub, "sparkles", "AI 中心", "对话、代码与解题"),
-        (.interpreter, "character.bubble", "实时翻译", "同声传译与语音"),
-        (.arabicLearning, "graduationcap", "语言中心", "阿拉伯语与每日复习"),
-        (.library, "book", "数字图书馆", "典籍与阅读器"),
-        (.macConsole, "terminal", "控机台", "连接我的 Mac · 一键远程操控"),
-        (.settings, "calendar", "个人日程", "待办与日程"),
-    ]
+    private var greetingText: String {
+        let hour = Calendar.current.component(.hour, from: store.now)
+        if hour < 6 { return "夜深了，依然为你守候" }
+        if hour < 12 { return "早上好，今天想创造什么？" }
+        if hour < 18 { return "下午好，随时开始思考" }
+        return "晚上好，今天想探索什么？"
+    }
 
     var body: some View {
         let p = store.palette
         ScrollView {
-            VStack(spacing: 22) {
-                Spacer(minLength: 32)
+            VStack(spacing: 32) {
+                Spacer(minLength: 56)
 
-                VStack(spacing: 8) {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(formatHM(store.now))
-                            .font(.system(size: 72, weight: .ultraLight, design: .serif))
-                            .monospacedDigit()
-                            .foregroundStyle(p.primaryText)
-                        Text(formatSec(store.now))
-                            .font(.system(size: 20, weight: .light, design: .serif))
-                            .monospacedDigit()
-                            .foregroundStyle(p.secondaryText)
-                    }
-
-                    Text(formatDate(store.now))
+                VStack(spacing: 12) {
+                    Text(greetingText)
+                        .font(.system(size: 36, weight: .semibold, design: .rounded))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.28, green: 0.42, blue: 0.96),
+                                    Color(red: 0.56, green: 0.35, blue: 0.95),
+                                    Color(red: 0.14, green: 0.76, blue: 0.88)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                    Text("EARTH ONE · 极简旗舰个人智能空间")
                         .font(.system(size: 13.5))
                         .foregroundStyle(p.secondaryText)
-
-                    HStack(spacing: 12) {
-                        Label("15°C 晴朗天空", systemImage: "sun.max")
-                        Text("·")
-                        Text("湿度 32%")
-                        Text("·")
-                        Label("Amman", systemImage: "mappin.and.ellipse")
-                    }
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(p.secondaryText)
                 }
 
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(p.secondaryText)
-                    TextField("向 ONE 提问，或检索书库、词汇与系统...", text: $store.spiritPrompt)
+                // Floating Omni-Ask Pill
+                HStack(spacing: 12) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(p.accent)
+                    TextField("向 ONE AI 提问、深研、写代码或生成超写实画面…", text: $store.spiritPrompt)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13.5))
+                        .font(.system(size: 15))
                         .foregroundStyle(p.primaryText)
                         .onSubmit { submitHomePrompt() }
-                    Button(action: submitHomePrompt) {
-                        HStack(spacing: 4) {
-                            Text("发问")
-                            Image(systemName: "arrow.right")
-                        }
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(p.inkButtonText)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(p.inkButton)
-                        .clipShape(Capsule())
+                    Button { submitHomePrompt() } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .background(p.accent, in: Circle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(store.spiritPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding(.leading, 18)
-                .padding(.trailing, 6)
-                .padding(.vertical, 6)
-                .frame(maxWidth: 640)
-                .background(p.surfaceElevated)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 13)
+                .frame(maxWidth: 660)
+                .background(p.surfaceElevated, in: Capsule())
                 .overlay(Capsule().stroke(p.border, lineWidth: 1))
-                .clipShape(Capsule())
-                .shadow(color: Color.black.opacity(0.03), radius: 10, y: 3)
+                .shadow(color: Color.black.opacity(store.isDarkMode ? 0.35 : 0.065), radius: 20, y: 8)
 
-                LazyVGrid(columns: [
-                    GridItem(.flexible(), spacing: 14),
-                    GridItem(.flexible(), spacing: 14),
-                    GridItem(.flexible(), spacing: 14),
-                ], spacing: 14) {
-                    ForEach(homeCards, id: \.2) { tab, icon, title, subtitle in
-                        Button { store.selectedTab = tab } label: {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Image(systemName: icon)
-                                    .font(.system(size: 17, weight: .light))
-                                    .foregroundStyle(p.primaryText)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(title)
-                                        .font(.system(size: 15, weight: .semibold, design: .serif))
-                                        .foregroundStyle(p.primaryText)
-                                    Text(subtitle)
-                                        .font(.system(size: 11.5))
-                                        .foregroundStyle(p.secondaryText)
-                                        .lineLimit(1)
-                                }
-                            }
-                            .padding(20)
-                            .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
-                            .background(p.surfaceElevated)
-                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(p.border, lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
-                            .shadow(color: Color.black.opacity(0.025), radius: 8, y: 2)
-                        }
-                        .buttonStyle(.plain)
+                // 4 Airy World-Class Bento Cards
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                    bentoCard(
+                        icon: "sparkles",
+                        title: "ONE AI 中心",
+                        subtitle: "极速推理 · 全网深研 · 圆桌辩论 · 平行未来",
+                        p: p
+                    ) {
+                        store.selectedTab = .aihub
+                    }
+
+                    bentoCard(
+                        icon: "camera.aperture",
+                        title: "超写实光学画室",
+                        subtitle: "Hasselblad / Leica 质感 · 7 节点直连免费出图",
+                        p: p
+                    ) {
+                        hub.taskMode = .draw
+                        store.selectedTab = .aihub
+                    }
+
+                    bentoCard(
+                        icon: "books.vertical",
+                        title: "数字图书馆",
+                        subtitle: "沉浸式双页阅读 · 真人神经语音伴读",
+                        p: p
+                    ) {
+                        store.selectedTab = .library
+                    }
+
+                    bentoCard(
+                        icon: "waveform.circle.fill",
+                        title: "呼出极速贾维斯",
+                        subtitle: "悬浮指令条 · 语音接管整台 Mac 与 AI 中心",
+                        p: p
+                    ) {
+                        JarvisQuickHUDController.shared.show()
                     }
                 }
-                .frame(maxWidth: 720)
-                .padding(.top, 8)
+                .frame(maxWidth: 660)
 
-                HStack(spacing: 14) {
-                    Text("الْحِكْمَةُ نُورٌ فِي ظُلْمَةِ الْأَفْكَارِ")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(p.primaryText.opacity(0.85))
-                    Rectangle().fill(p.border).frame(width: 1, height: 20)
-                    Text("智慧源于思考与深读")
-                        .font(.system(size: 12))
-                        .foregroundStyle(p.secondaryText)
-                }
-                .padding(.top, 18)
-
-                Spacer(minLength: 40)
+                Spacer(minLength: 48)
             }
             .padding(.horizontal, 36)
             .frame(maxWidth: .infinity)
         }
+    }
+
+    private func bentoCard(icon: String, title: String, subtitle: String, p: EarthOnePalette, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(p.accent)
+                    .frame(width: 34, height: 34)
+                    .background(p.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(p.primaryText)
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(p.secondaryText)
+                        .lineLimit(2)
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
+            .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 0.9))
+            .shadow(color: Color.black.opacity(store.isDarkMode ? 0.25 : 0.03), radius: 10, y: 3)
+        }
+        .buttonStyle(.plain)
     }
 
     private func submitHomePrompt() {
@@ -395,17 +573,7 @@ struct OneHomeEditorialView: View {
         guard !q.isEmpty else { return }
         store.spiritPrompt = ""
         store.selectedTab = .aihub
-        store.sendAIMessage(q, jarvisState: state)
-    }
-
-    private func formatHM(_ d: Date) -> String {
-        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: d)
-    }
-    private func formatSec(_ d: Date) -> String {
-        let f = DateFormatter(); f.dateFormat = ":ss"; return f.string(from: d)
-    }
-    private func formatDate(_ d: Date) -> String {
-        let f = DateFormatter(); f.dateFormat = "yyyy年M月d日 EEEE"; f.locale = Locale(identifier: "zh_CN"); return f.string(from: d)
+        hub.triggerSendPrompt(q)
     }
 }
 
