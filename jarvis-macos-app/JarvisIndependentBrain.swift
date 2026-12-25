@@ -468,7 +468,7 @@ struct JarvisQuickPillHUDView: View {
 }
 
 
-// MARK: - Active Context Tracker (ChatGPT Live + Operator Multi-Turn Continuity)
+// MARK: - In-Place Browser Agent & Active Context Router (OpenAI Operator / browser-use Architecture)
 
 enum JarvisActiveTarget: String {
     case none
@@ -482,6 +482,279 @@ enum JarvisActiveTarget: String {
     case music = "音乐"
     case notes = "备忘录"
     case finder = "访达"
+
+    var hostSubstring: String? {
+        switch self {
+        case .youtube: return "youtube.com"
+        case .bilibili: return "bilibili.com"
+        case .google: return "google.com"
+        case .github: return "github.com"
+        default: return nil
+        }
+    }
+}
+
+@MainActor
+final class JarvisBrowserAgent {
+    static let shared = JarvisBrowserAgent()
+
+    private let chromiumBrowsers = ["Google Chrome", "Arc", "Brave Browser", "Microsoft Edge"]
+
+    private func runAppleScript(_ script: String) -> (ok: Bool, output: String, error: String) {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", script]
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+        } catch {
+            return (false, "", error.localizedDescription)
+        }
+        let outStr = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let errStr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (proc.terminationStatus == 0, outStr, errStr)
+    }
+
+    private func runningBrowserApp() -> String? {
+        let runningNames = Set(NSWorkspace.shared.runningApplications.compactMap { $0.localizedName })
+        for b in chromiumBrowsers where runningNames.contains(b) { return b }
+        if runningNames.contains("Safari") { return "Safari" }
+        return nil
+    }
+
+    private func escapeAS(_ s: String) -> String {
+        s.replacingOccurrences(of: "\\", with: "\\\\")
+         .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    /// Reuses an existing tab matching `hostHint` (or the active tab) in place — NEVER opens duplicate tabs!
+    @discardableResult
+    func navigateInPlace(to url: URL, hostHint: String?) -> String {
+        let urlStr = escapeAS(url.absoluteString)
+        let host = escapeAS(hostHint ?? "")
+
+        if let browser = runningBrowserApp() {
+            if browser == "Safari" {
+                let script: String
+                if !host.isEmpty {
+                    script = """
+                    tell application "Safari"
+                        activate
+                        if (count of windows) = 0 then
+                            make new document with properties {URL:"\(urlStr)"}
+                            return "new_window"
+                        end if
+                        repeat with w in windows
+                            repeat with t in tabs of w
+                                try
+                                    if (URL of t as text) contains "\(host)" then
+                                        set current tab of w to t
+                                        set index of w to 1
+                                        set URL of t to "\(urlStr)"
+                                        return "reused_tab"
+                                    end if
+                                end try
+                            end repeat
+                        end repeat
+                        set URL of current tab of front window to "\(urlStr)"
+                        return "reused_active"
+                    end tell
+                    """
+                } else {
+                    script = """
+                    tell application "Safari"
+                        activate
+                        if (count of windows) = 0 then
+                            make new document with properties {URL:"\(urlStr)"}
+                            return "new_window"
+                        end if
+                        set URL of current tab of front window to "\(urlStr)"
+                        return "reused_active"
+                    end tell
+                    """
+                }
+                let res = runAppleScript(script)
+                if res.ok { return res.output }
+            } else {
+                // Chromium family (Google Chrome, Arc, Brave, Edge)
+                let script: String
+                if !host.isEmpty {
+                    script = """
+                    tell application "\(browser)"
+                        activate
+                        if (count of windows) = 0 then
+                            make new window
+                            set URL of active tab of front window to "\(urlStr)"
+                            return "new_window"
+                        end if
+                        repeat with w in windows
+                            set tabIdx to 1
+                            repeat with t in tabs of w
+                                try
+                                    if (URL of t as text) contains "\(host)" then
+                                        set active tab index of w to tabIdx
+                                        set index of w to 1
+                                        set URL of t to "\(urlStr)"
+                                        return "reused_tab"
+                                    end if
+                                end try
+                                set tabIdx to tabIdx + 1
+                            end repeat
+                        end repeat
+                        set URL of active tab of front window to "\(urlStr)"
+                        return "reused_active"
+                    end tell
+                    """
+                } else {
+                    script = """
+                    tell application "\(browser)"
+                        activate
+                        if (count of windows) = 0 then
+                            make new window
+                        end if
+                        set URL of active tab of front window to "\(urlStr)"
+                        return "reused_active"
+                    end tell
+                    """
+                }
+                let res = runAppleScript(script)
+                if res.ok { return res.output }
+            }
+        }
+
+        // Only open externally if no scriptable browser is running yet
+        NSWorkspace.shared.open(url)
+        return "opened_fresh"
+    }
+
+    /// Detects which known site is currently open in the active browser tab.
+    func detectCurrentSiteInActiveTab() -> JarvisActiveTarget {
+        guard let browser = runningBrowserApp() else { return .none }
+        let script: String
+        if browser == "Safari" {
+            script = "tell application \"Safari\" to try\nreturn URL of current tab of front window\non error\nreturn \"\"\nend try"
+        } else {
+            script = "tell application \"\(browser)\" to try\nreturn URL of active tab of front window\non error\nreturn \"\"\nend try"
+        }
+        let res = runAppleScript(script)
+        guard res.ok else { return .none }
+        let u = res.output.lowercased()
+        if u.contains("youtube.com") { return .youtube }
+        if u.contains("bilibili.com") { return .bilibili }
+        if u.contains("google.com") { return .google }
+        if u.contains("github.com") { return .github }
+        return .none
+    }
+
+    /// OpenAI Operator / browser-use style DOM Element Indexing:
+    /// Finds all visible candidate links in the active tab, picks the N-th (1-based), scrolls it into view, and clicks it IN PLACE!
+    func clickNthResult(index oneBasedIndex: Int, site: JarvisActiveTarget) -> (ok: Bool, title: String, needsJSEnable: Bool, browserName: String) {
+        let browser = runningBrowserApp() ?? "Safari"
+        let idx = max(0, oneBasedIndex - 1)
+        let js: String
+        switch site {
+        case .youtube:
+            js = """
+            (function(){
+              var selectors = [
+                'ytd-video-renderer a#video-title',
+                'ytd-rich-item-renderer a#video-title-link',
+                'ytd-grid-video-renderer a#video-title',
+                'a#thumbnail[href*="/watch?v="]'
+              ];
+              var seen = new Set();
+              var items = [];
+              for (var s = 0; s < selectors.length; s++) {
+                var els = Array.from(document.querySelectorAll(selectors[s]));
+                for (var i = 0; i < els.length; i++) {
+                  var el = els[i];
+                  var href = el.getAttribute('href') || '';
+                  if (!href.includes('/watch?v=')) continue;
+                  var key = href.split('&')[0];
+                  if (seen.has(key)) continue;
+                  var rect = el.getBoundingClientRect();
+                  if (rect.width === 0 || rect.height === 0) continue;
+                  seen.add(key);
+                  items.push(el);
+                }
+                if (items.length >= \(idx + 1)) break;
+              }
+              if (items.length <= \(idx)) return 'ERR_COUNT:' + items.length;
+              var target = items[\(idx)];
+              target.scrollIntoView({behavior:'smooth', block:'center'});
+              var title = (target.getAttribute('title') || target.innerText || '第\(oneBasedIndex)个视频').trim().slice(0, 48);
+              target.click();
+              return 'OK:' + title;
+            })();
+            """
+        case .bilibili:
+            js = """
+            (function(){
+              var els = Array.from(document.querySelectorAll('.bili-video-card a[href*="/video/"]')).filter(function(el){
+                var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0;
+              });
+              if (els.length <= \(idx)) return 'ERR_COUNT:' + els.length;
+              var target = els[\(idx)];
+              target.scrollIntoView({behavior:'smooth', block:'center'});
+              var title = (target.getAttribute('title') || target.innerText || '第\(oneBasedIndex)个视频').trim().slice(0, 48);
+              target.click();
+              return 'OK:' + title;
+            })();
+            """
+        case .google:
+            js = """
+            (function(){
+              var hs = Array.from(document.querySelectorAll('#search a h3')).filter(function(el){
+                var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0;
+              });
+              if (hs.length <= \(idx)) return 'ERR_COUNT:' + hs.length;
+              var a = hs[\(idx)].closest('a') || hs[\(idx)];
+              a.scrollIntoView({behavior:'smooth', block:'center'});
+              var title = (hs[\(idx)].innerText || '第\(oneBasedIndex)个结果').trim().slice(0, 48);
+              a.click();
+              return 'OK:' + title;
+            })();
+            """
+        default:
+            js = """
+            (function(){
+              var els = Array.from(document.querySelectorAll('main a[href], article a[href], a[href*="/watch?v="]')).filter(function(el){
+                var r = el.getBoundingClientRect(); return r.width > 20 && r.height > 12;
+              });
+              if (els.length <= \(idx)) return 'ERR_COUNT:' + els.length;
+              var target = els[\(idx)];
+              target.scrollIntoView({behavior:'smooth', block:'center'});
+              var title = (target.innerText || target.getAttribute('title') || '第\(oneBasedIndex)项').trim().slice(0, 48);
+              target.click();
+              return 'OK:' + title;
+            })();
+            """
+        }
+
+        let compactJS = js.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+        let escapedJS = escapeAS(compactJS)
+        let script: String
+        if browser == "Safari" {
+            script = "tell application \"Safari\" to do JavaScript \"\(escapedJS)\" in current tab of front window"
+        } else {
+            script = "tell application \"\(browser)\" to execute active tab of front window javascript \"\(escapedJS)\""
+        }
+
+        let res = runAppleScript(script)
+        if !res.ok {
+            let errLow = res.error.lowercased()
+            let needsJS = errLow.contains("apple event") || errLow.contains("javascript") || errLow.contains("turned off") || errLow.contains("允许来自")
+            return (false, "", needsJS, browser)
+        }
+        if res.output.hasPrefix("OK:") {
+            return (true, String(res.output.dropFirst(3)), false, browser)
+        }
+        return (false, "", false, browser)
+    }
 }
 
 @MainActor
@@ -490,7 +763,7 @@ final class JarvisContextRouter {
 
     private(set) var activeTarget: JarvisActiveTarget = .none
     private(set) var lastUpdated: Date = .distantPast
-    private let ttlSeconds: TimeInterval = 300 // 5 minutes rolling context
+    private let ttlSeconds: TimeInterval = 300
 
     func setActive(_ target: JarvisActiveTarget) {
         activeTarget = target
@@ -498,10 +771,15 @@ final class JarvisContextRouter {
     }
 
     func currentTarget() -> JarvisActiveTarget {
-        if Date().timeIntervalSince(lastUpdated) > ttlSeconds {
-            return .none
+        if Date().timeIntervalSince(lastUpdated) <= ttlSeconds, activeTarget != .none {
+            return activeTarget
         }
-        return activeTarget
+        let detected = JarvisBrowserAgent.shared.detectCurrentSiteInActiveTab()
+        if detected != .none {
+            setActive(detected)
+            return detected
+        }
+        return .none
     }
 
     func clear() {
@@ -518,32 +796,53 @@ final class JarvisContextRouter {
         return c.url
     }
 
+    /// Parses ordinal click commands: "我要看第二个", "看第二个", "点第三个", "打开第1个", "第二个", "first", "second"
+    private func matchOrdinalIndex(from raw: String) -> Int? {
+        let lower = raw.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。！？!?"))
+        let map: [(String, Int)] = [
+            ("第一", 1), ("第1", 1), ("1个", 1), ("first", 1), ("1st", 1),
+            ("第二", 2), ("第2", 2), ("2个", 2), ("second", 2), ("2nd", 2),
+            ("第三", 3), ("第3", 3), ("3个", 3), ("third", 3), ("3rd", 3),
+            ("第四", 4), ("第4", 4), ("4个", 4), ("fourth", 4), ("4th", 4),
+            ("第五", 5), ("第5", 5), ("5个", 5), ("fifth", 5), ("5th", 5),
+            ("第六", 6), ("第6", 6), ("6个", 6),
+            ("第七", 7), ("第7", 7), ("7个", 7),
+            ("第八", 8), ("第8", 8), ("8个", 8),
+            ("第九", 9), ("第9", 9), ("9个", 9),
+            ("第十", 10), ("第10", 10), ("10个", 10)
+        ]
+        // Only trigger when it's clearly referring to selecting an item on screen
+        if lower.count <= 18 {
+            for (k, v) in map {
+                if lower.contains(k) { return v }
+            }
+        }
+        return nil
+    }
+
     private func extractFollowUpQuery(from raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。！？!?"))
         guard trimmed.count >= 2 else { return nil }
-        // Ignore pure meta/AI Center questions
         let aiOnlyHints = ["ai中心", "ai 中心", "写代码", "写一段代码", "解释一下", "什么是", "为什么", "圆桌", "辩论", "深度研究", "画一只", "画一幅", "画张", "生成图片", "海报"]
         let lower = trimmed.lowercased()
         if aiOnlyHints.contains(where: { lower.contains($0) }) { return nil }
 
-        let prefixes = [
-            "我想看", "我要看", "帮我找", "帮我搜", "给我找", "给我搜", "帮我播", "帮我放",
-            "给我播", "给我放", "搜一下", "搜索一下", "查一下", "查找一下", "找一下", "播一下",
-            "放一下", "看下", "看一下", "来点", "来个", "来一首", "播放", "打开看", "搜个", "找个",
-            "我想听", "我要听", "帮我放个", "给我来个", "搜索", "搜", "找", "看"
-        ]
         var cleaned = trimmed
-        for p in prefixes {
-            if cleaned.hasPrefix(p) {
-                cleaned = String(cleaned.dropFirst(p.count)).trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。！？!?个条首部"))
-                break
+        let stripNoise = [
+            "我想看", "我要看", "帮我找", "帮我搜", "给我找", "给我搜", "帮我播", "帮我放",
+            "给我播", "给我放", "搜索视频", "搜一下视频", "搜视频", "搜一下", "搜索一下",
+            "查一下", "查找一下", "找一下", "播一下", "放一下", "看下", "看一下", "来点",
+            "来个", "来一首", "播放", "打开看", "搜个", "找个", "我想听", "我要听",
+            "在youtube上", "在youtube", "在油管上", "在油管", "在b站上", "在b站", "搜索", "搜", "找"
+        ]
+        for _ in 0..<3 {
+            let before = cleaned
+            for p in stripNoise {
+                if cleaned.lowercased().hasPrefix(p) {
+                    cleaned = String(cleaned.dropFirst(p.count)).trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。！？!?个条首部"))
+                }
             }
-        }
-        // Strip leading "在youtube上" / "在b站" etc.
-        for noise in ["在youtube上", "在youtube", "在油管上", "在油管", "在b站上", "在b站", "在谷歌上", "在谷歌", "上搜索", "里搜", "里面搜", "里面找"] {
-            if cleaned.lowercased().hasPrefix(noise) {
-                cleaned = String(cleaned.dropFirst(noise.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
+            if cleaned == before { break }
         }
         return cleaned.count >= 1 ? cleaned : nil
     }
@@ -558,53 +857,71 @@ final class JarvisContextRouter {
         up.post(tap: .cghidEventTap)
     }
 
-    /// Handles contextual follow-up commands INSIDE the active app/site without ever jumping back to AI Center!
+    /// Handles follow-up commands IN PLACE inside the existing browser tab!
     /// Returns (handled, feedbackBadge, spokenReply).
     func tryHandleFollowUp(_ raw: String) -> (Bool, String, String) {
         let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = clean.lowercased()
         let target = currentTarget()
 
-        // 0. If user explicitly asks for AI Center / chat / draw, do NOT hijack
+        // 0. Never hijack explicit AI Center / Home requests
         if lower.contains("ai中心") || lower.contains("ai 中心") || lower.contains("回到earth one") || lower.contains("打开首页") {
             return (false, "", "")
         }
 
-        // 1. Direct playback & navigation controls inside active browser/video/music app
+        // 1. ORDINAL IN-PAGE CLICK FIRST! ("我要看第二个", "点第三个", "第二个") — NEVER opens a new search tab!
+        if let idx = matchOrdinalIndex(from: clean) {
+            let site: JarvisActiveTarget = (target == .none) ? .youtube : target
+            let clicked = JarvisBrowserAgent.shared.clickNthResult(index: idx, site: site)
+            if clicked.ok {
+                setActive(site)
+                let label = clicked.title.isEmpty ? "第\(idx)个结果" : clicked.title
+                return (true, "▶ 已点开第\(idx)个：\(label)", "好的，已为你点开第\(idx)个")
+            } else if clicked.needsJSEnable {
+                let menuHint = clicked.browserName == "Safari"
+                    ? "请在 Safari 菜单栏开启：开发 → 允许来自 Apple 事件的 JavaScript"
+                    : "请在 \(clicked.browserName) 菜单栏开启：显示 → 开发者 → 允许来自 Apple 事件的 JavaScript"
+                return (true, "需开启一步权限：\(menuHint)", "要直接点开第\(idx)个视频，请先在浏览器菜单开启允许来自 Apple 事件的 JavaScript")
+            } else {
+                return (true, "当前页没找到第\(idx)个可点击项，请先下滑看看", "当前页面还没看到第\(idx)个视频")
+            }
+        }
+
+        // 2. Direct playback & navigation controls inside active browser/video/music app
         if target == .youtube || target == .bilibili || target == .safari || target == .chrome || target == .music {
             if lower == "暂停" || lower.contains("暂停一下") || lower.contains("暂停播放") || lower == "停" {
-                sendKey(keyCode: 49) // Space
+                sendKey(keyCode: 49)
                 lastUpdated = Date()
                 return (true, "⏸ 已暂停\(target.rawValue)", "已暂停")
             }
             if lower.contains("继续播放") || lower == "继续" || lower == "播放" || lower.contains("接着看") {
-                sendKey(keyCode: 49) // Space
+                sendKey(keyCode: 49)
                 lastUpdated = Date()
                 return (true, "▶ 已继续播放", "继续播放")
             }
             if lower.contains("全屏") {
-                sendKey(keyCode: 3) // 'f' on YouTube/Bilibili
+                sendKey(keyCode: 3)
                 lastUpdated = Date()
                 return (true, "⛶ 已切换全屏", "已切换全屏")
             }
             if lower.contains("往下滑") || lower.contains("向下滑") || lower.contains("往下翻") || lower.contains("往下滚") {
-                sendKey(keyCode: 121) // PageDown
+                sendKey(keyCode: 121)
                 lastUpdated = Date()
                 return (true, "↓ 已向下滑动", "好的")
             }
             if lower.contains("往上滑") || lower.contains("向上滑") || lower.contains("往上翻") || lower.contains("往上滚") {
-                sendKey(keyCode: 116) // PageUp
+                sendKey(keyCode: 116)
                 lastUpdated = Date()
                 return (true, "↑ 已向上滑动", "好的")
             }
             if lower.contains("返回上一页") || lower == "返回" || lower == "后退" {
-                sendKey(keyCode: 33, flags: .maskCommand) // Cmd+[
+                sendKey(keyCode: 33, flags: .maskCommand)
                 lastUpdated = Date()
                 return (true, "← 已返回上一页", "已返回")
             }
         }
 
-        // 2. Explicit "打开YouTube" / "打开B站" / "打开谷歌" / "打开GitHub" (with optional inline query!)
+        // 3. Explicit site command (reuses existing tab IN PLACE via JarvisBrowserAgent!)
         let inlineSites: [(triggers: [String], target: JarvisActiveTarget, host: String, searchPath: String, qName: String)] = [
             (["youtube", "油管"], .youtube, "www.youtube.com", "/results", "search_query"),
             (["b站", "bilibili", "哔哩哔哩"], .bilibili, "search.bilibili.com", "/all", "keyword"),
@@ -614,13 +931,12 @@ final class JarvisContextRouter {
         for site in inlineSites {
             if site.triggers.contains(where: { lower.contains($0) }) {
                 setActive(site.target)
-                // If user only said "打开YouTube", keep them on YouTube without stealing focus back
                 let stripped = clean.replacingOccurrences(of: "(?:帮我|给我|请)?(?:打开|去|上|打个)?\\s*(?:youtube|油管|b站|bilibili|哔哩哔哩|谷歌|google|github)", with: "", options: [.regularExpression, .caseInsensitive])
                     .trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。！？!?"))
                 if stripped.count >= 2, let q = extractFollowUpQuery(from: stripped),
                    let url = makeSearchURL(host: site.host, path: site.searchPath, queryName: site.qName, queryValue: q) {
-                    NSWorkspace.shared.open(url)
-                    return (true, "▶ \(site.target.rawValue) · 搜索「\(q)」", "好的，正在 \(site.target.rawValue) 帮你找 \(q)")
+                    JarvisBrowserAgent.shared.navigateInPlace(to: url, hostHint: site.target.hostSubstring)
+                    return (true, "▶ \(site.target.rawValue)（同标签）· 搜索「\(q)」", "好的，已在 \(site.target.rawValue) 帮你搜 \(q)")
                 }
                 if stripped.isEmpty {
                     return (true, "⚡ \(site.target.rawValue) 已就绪，请继续说想看什么", "已打开 \(site.target.rawValue)，想看什么直接说")
@@ -628,11 +944,10 @@ final class JarvisContextRouter {
             }
         }
 
-        // 3. Follow-up intent INSIDE active context! (e.g., after "打开YouTube", user says "我想看8K视频")
+        // 4. Follow-up search INSIDE existing active tab (NEVER opens duplicate tabs!)
         let hasActionPrefix = ["我想看", "我要看", "帮我找", "帮我搜", "给我找", "给我搜", "搜一下", "搜索", "找一下", "来点", "来个", "看下", "看一下", "我想听", "我要听", "播放", "播一下", "放一下"].contains(where: { lower.hasPrefix($0) })
         let hasVideoHint = lower.contains("视频") || lower.contains("电影") || lower.contains("演唱会") || lower.contains("教程") || lower.contains("评测") || lower.contains("8k") || lower.contains("4k") || lower.contains("mv") || lower.contains("vlog") || lower.contains("直播")
 
-        // Route to active context or smartly infer YouTube for video requests!
         let effectiveTarget: JarvisActiveTarget = {
             if target != .none { return target }
             if hasVideoHint { return .youtube }
@@ -645,26 +960,26 @@ final class JarvisContextRouter {
                 case .youtube:
                     if let url = makeSearchURL(host: "www.youtube.com", path: "/results", queryName: "search_query", queryValue: q) {
                         setActive(.youtube)
-                        NSWorkspace.shared.open(url)
-                        return (true, "▶ YouTube · 搜索「\(q)」", "好的，正在 YouTube 帮你找 \(q)")
+                        JarvisBrowserAgent.shared.navigateInPlace(to: url, hostHint: "youtube.com")
+                        return (true, "▶ YouTube（同标签）· 搜索「\(q)」", "好的，已在当前 YouTube 帮你搜 \(q)")
                     }
                 case .bilibili:
                     if let url = makeSearchURL(host: "search.bilibili.com", path: "/all", queryName: "keyword", queryValue: q) {
                         setActive(.bilibili)
-                        NSWorkspace.shared.open(url)
-                        return (true, "▶ B站 · 搜索「\(q)」", "好的，正在 B站 帮你找 \(q)")
+                        JarvisBrowserAgent.shared.navigateInPlace(to: url, hostHint: "bilibili.com")
+                        return (true, "▶ B站（同标签）· 搜索「\(q)」", "好的，已在当前 B站 帮你搜 \(q)")
                     }
                 case .google, .safari, .chrome:
                     if let url = makeSearchURL(host: "www.google.com", path: "/search", queryName: "q", queryValue: q) {
                         setActive(effectiveTarget)
-                        NSWorkspace.shared.open(url)
-                        return (true, "🔍 已搜索「\(q)」", "好的，正在帮你搜 \(q)")
+                        JarvisBrowserAgent.shared.navigateInPlace(to: url, hostHint: "google.com")
+                        return (true, "🔍 已在当前标签搜索「\(q)」", "好的，正在帮你搜 \(q)")
                     }
                 case .github:
                     if let url = makeSearchURL(host: "github.com", path: "/search", queryName: "q", queryValue: q) {
                         setActive(.github)
-                        NSWorkspace.shared.open(url)
-                        return (true, "⌥ GitHub · 搜索「\(q)」", "好的，正在 GitHub 帮你搜 \(q)")
+                        JarvisBrowserAgent.shared.navigateInPlace(to: url, hostHint: "github.com")
+                        return (true, "⌥ GitHub（同标签）· 搜索「\(q)」", "好的，正在 GitHub 帮你搜 \(q)")
                     }
                 default:
                     break
@@ -720,8 +1035,8 @@ final class JarvisSpeculativeExecutor {
                 case "web_github": JarvisContextRouter.shared.setActive(.github)
                 default: break
                 }
-                NSWorkspace.shared.open(url)
-                return "⚡ 已立即打开 \(rule.label)"
+                JarvisBrowserAgent.shared.navigateInPlace(to: url, hostHint: rule.host)
+                return "⚡ 已立即切到 \(rule.label)"
             }
         }
 
