@@ -3,6 +3,7 @@ import AppKit
 import AVFoundation
 import Speech
 import AppIntents
+import ONEJarvisCore
 
 // MARK: - Apple Native Speech Recognition Engine (SFSpeechRecognizer + AVAudioEngine)
 
@@ -147,18 +148,29 @@ enum EarthOneDeepLinkRouter {
 
         NSApp.activate(ignoringOtherApps: true)
 
-        // Handle earthone-jarvis://connect?token=...&origin=... pairing deep link
+        // Handle earthone-jarvis://connect?token=...&origin=... pairing deep link (P0.3 real 10-min TTL validation)
         if scheme == "earthone-jarvis" {
-            if let token = comps?.queryItems?.first(where: { $0.name == "token" })?.value, token.count >= 16 {
-                let dir = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis")
-                try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-                let path = (dir as NSString).appendingPathComponent("bridge-token.txt")
-                try? token.write(toFile: path, atomically: true, encoding: .utf8)
-                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+            let rawToken = comps?.queryItems?.first(where: { $0.name == "token" })?.value ?? ""
+            let validation = DevicePairingTicketManager.shared.validateAndConsume(rawToken: rawToken)
+            switch validation {
+            case .valid(let ticket):
+                JarvisRelayEngine.shared.stop()
+                JarvisRelayEngine.shared.start()
+                JarvisUnifiedIslandController.shared.show(
+                    startVoice: false,
+                    showInput: false,
+                    expandPower: true,
+                    initialHeadline: "配对已验证（会话 \(ticket.id.prefix(8))）"
+                )
+            case .rejected(let reason, let message):
+                DiagnosticLogger.shared.log("Deep-link pairing rejected [\(reason.rawValue)]: \(message)", category: "pairing", level: "WARN")
+                JarvisUnifiedIslandController.shared.show(
+                    startVoice: false,
+                    showInput: false,
+                    expandPower: true,
+                    initialHeadline: "配对拒绝：\(message)"
+                )
             }
-            JarvisRelayEngine.shared.stop()
-            JarvisRelayEngine.shared.start()
-            JarvisUnifiedIslandController.shared.show(startVoice: false, showInput: false, expandPower: true, initialHeadline: "Mac 配对已刷新")
             return
         }
 
@@ -168,7 +180,10 @@ enum EarthOneDeepLinkRouter {
         if host == "jarvis" || host == "console" || host == "mac-console" || path.contains("jarvis") {
             if !goalParam.isEmpty {
                 JarvisUnifiedIslandController.shared.show(startVoice: false, initialHeadline: goalParam)
-                EarthOneAIHubStore.shared.startJarvisGoal(goalParam)
+                let receipt = JarvisUnifiedDispatcher.shared.submit(goalParam, from: .siriAppIntent)
+                if !receipt.accepted {
+                    JarvisDualVoicePipeline.shared.headline = receipt.summary
+                }
             } else {
                 JarvisUnifiedIslandController.shared.show(startVoice: true, initialHeadline: "我在")
             }

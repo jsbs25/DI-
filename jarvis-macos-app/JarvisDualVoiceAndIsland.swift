@@ -204,6 +204,7 @@ final class JarvisDualVoicePipeline: ObservableObject {
     func startDuplexSession(initialCommand: String = "") {
         stopDuplexSession(resumeWakeStandby: false)
         EarthOneHumanVoiceEngine.shared.stop()
+        _ = JarvisMicrophoneSessionCoordinator.shared.acquire(for: .dynamicIsland)
 
         phase = .listening
         headline = initialCommand.isEmpty ? "我在听，请直接说…" : String(initialCommand.prefix(26))
@@ -313,6 +314,7 @@ final class JarvisDualVoicePipeline: ObservableObject {
         micLevel = 0
         pipelineBadge = "双语音待命"
 
+        JarvisMicrophoneSessionCoordinator.shared.release(owner: .dynamicIsland)
         if resumeWakeStandby {
             phase = .hidden
             JarvisAlwaysOnWakeEngine.shared.resumeAfterDuplex()
@@ -336,11 +338,12 @@ final class JarvisDualVoicePipeline: ObservableObject {
         headline = String(cmd.prefix(26))
         phase = .thinking
 
-        // Action intents run IMMEDIATELY in parallel with an instant <50ms ChatGPT-grade voice ack!
+        // Action intents run IMMEDIATELY in parallel through the Single Unified Dispatcher!
         switch JarvisUniversalRouter.classify(cmd) {
         case .directLocalMacAction, .delegateToAICenter:
             speakConciseReply("好，马上办")
-            EarthOneAIHubStore.shared.startJarvisGoal(cmd)
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .dynamicIsland)
+            if !receipt.accepted { headline = String(receipt.summary.prefix(28)) }
             return
         case .autonomousMacControl:
             if isDuplexConnected && !JarvisWakeMatcher.isComputerUseIntent(cmd) &&
@@ -349,7 +352,8 @@ final class JarvisDualVoicePipeline: ObservableObject {
                 sendJSON(["type": "text", "text": cmd])
             } else {
                 speakConciseReply("好，马上办")
-                EarthOneAIHubStore.shared.startJarvisGoal(cmd)
+                let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .dynamicIsland)
+                if !receipt.accepted { headline = String(receipt.summary.prefix(28)) }
             }
         }
     }
@@ -546,8 +550,9 @@ final class JarvisDualVoicePipeline: ObservableObject {
             ok = (res["ok"] as? Bool) ?? true
             summary = (res["summary"] as? String) ?? (res["error"] as? String) ?? "已完成 \(name)"
         } else if let goal = (args["goal"] as? String) ?? (args["command"] as? String), !goal.isEmpty {
-            EarthOneAIHubStore.shared.startJarvisGoal(goal)
-            summary = "已启动本机执行：\(goal)"
+            let receipt = JarvisUnifiedDispatcher.shared.submit(goal, from: .dynamicIsland)
+            ok = receipt.accepted
+            summary = receipt.summary
         }
 
         headline = String(summary.prefix(28))
@@ -1114,7 +1119,7 @@ struct JarvisUnifiedIslandView: View {
                     HStack(spacing: 4) {
                         if hub.jarvisIsRunning {
                             islandIconButton("stop.fill", tint: Color(red: 1.0, green: 0.42, blue: 0.44), help: "停止执行") {
-                                Task { await hub.cancelJarvisTask() }
+                                JarvisUnifiedDispatcher.shared.cancelActiveTask(reason: "灵动岛停止")
                             }
                         }
                         if island.showKeyboardInput && !island.commandInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

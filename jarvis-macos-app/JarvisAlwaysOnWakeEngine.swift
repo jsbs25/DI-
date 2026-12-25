@@ -243,6 +243,14 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         }
     }
 
+    func pauseForInteractiveSession() {
+        pauseForDuplex()
+    }
+
+    func resumeAfterInteractiveSession() {
+        resumeAfterDuplex()
+    }
+
     func enterLocalAwakeListeningFromIsland() {
         isPausedForDuplex = false
         isContinuousLiveMode = true
@@ -643,11 +651,11 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             return
         }
 
-        // 2.5 J.A.R.V.I.S. explicitly commanding AI Center
+        // 2.5 J.A.R.V.I.S. explicitly commanding AI Center -> Unified Dispatcher
         if cmd.lowercased().contains("ai中心") || cmd.lowercased().contains("ai 中心") {
             lastActionBadge = "贾维斯正在调度 AI 中心…"
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                EarthOneAIHubStore.shared.startJarvisGoal(cmd)
+                _ = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
                 self.continueLiveConversation(delay: 0.55)
@@ -655,32 +663,32 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             return
         }
 
-        // 2.8 Direct Level-5 Local Mac Skills (Reminders, Dark Mode, Desktop Organizer, Timer, Music, Screenshot, Quick Sites)
-        if case .directLocalMacAction(let title, _, let execute) = JarvisUniversalRouter.classify(cmd) {
+        // 2.8 Direct Level-5 Local Mac Skills -> Unified Dispatcher (governed)
+        if case .directLocalMacAction(let title, _, _) = JarvisUniversalRouter.classify(cmd) {
             lastActionBadge = title
             JarvisDualVoicePipeline.shared.phase = .acting
             JarvisDualVoicePipeline.shared.headline = title
-            Task {
-                let (_, summary) = await Task.detached(priority: .userInitiated) { execute() }.value
-                await MainActor.run {
-                    self.lastActionBadge = summary
-                    JarvisDualVoicePipeline.shared.speakConciseReply(summary)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                        self.continueLiveConversation(delay: 0.45)
-                    }
-                }
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
+            lastActionBadge = receipt.summary
+            JarvisDualVoicePipeline.shared.speakConciseReply(receipt.summary)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                self.continueLiveConversation(delay: 0.45)
             }
             return
         }
 
-        // 3. Independent J.A.R.V.I.S. Full-Mac Autonomous Control (handles ANY Mac action, not just WeChat!)
+        // 3. Independent J.A.R.V.I.S. Full-Mac Autonomous Control -> Unified Dispatcher
         let actionKeywords = ["打开", "启动", "关闭", "退出", "搜索", "搜一下", "查一下", "发微信", "发消息", "发邮件", "新建", "创建", "播放", "暂停", "切歌", "音量", "静音", "截图", "截屏", "点击", "输入", "滚", "桌面", "文件", "备忘录", "浏览器", "微信", "音乐", "日历", "访达", "终端", "去", "帮我把", "给我把", "控制", "提醒", "整理", "倒计时", "锁屏", "暗黑", "浅色"]
         let isPureQA = cmd.contains("什么意思") || cmd.contains("为什么") || cmd.contains("介绍一下") || cmd.contains("解释一下") || cmd.contains("翻译")
         if JarvisWakeMatcher.isComputerUseIntent(cmd) || (!isPureQA && actionKeywords.contains(where: { cmd.contains($0) })) {
             lastActionBadge = "正在执行…"
             JarvisDualVoicePipeline.shared.phase = .acting
             JarvisDualVoicePipeline.shared.headline = String(cmd.prefix(26))
-            EarthOneAIHubStore.shared.startJarvisGoal(cmd)
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
+            if !receipt.accepted {
+                lastActionBadge = receipt.summary
+                JarvisDualVoicePipeline.shared.headline = receipt.summary
+            }
             return
         }
 

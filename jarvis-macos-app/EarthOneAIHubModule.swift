@@ -2189,68 +2189,26 @@ final class EarthOneAIHubStore: ObservableObject {
         JarvisUnifiedIslandController.shared.show(startVoice: false, initialHeadline: goal)
 
         jarvisStreamTask?.cancel()
-        jarvisIsRunning = true
         jarvisPendingConfirmText = nil
-        jarvisActiveTaskId = nil
         jarvisEvents = [
-            JarvisStreamEventItem(id: UUID().uuidString, type: "task_started", title: "贾维斯接管指令", detail: goal, timestamp: currentTimeString())
+            JarvisStreamEventItem(id: UUID().uuidString, type: "task_started", title: "统一贾维斯接管指令", detail: goal, timestamp: currentTimeString())
         ]
 
-        switch JarvisUniversalRouter.classify(goal) {
-        case .delegateToAICenter(let prompt, let mode, let openTabOnly):
-            jarvisIsRunning = false
-            jarvisStatusLine = openTabOnly ? "已为你打开独立的 AI 中心" : "贾维斯已调度 AI 中心执行：\(prompt)"
-            jarvisEvents.append(JarvisStreamEventItem(
-                id: UUID().uuidString,
-                type: "done",
-                title: "调度 AI 中心",
-                detail: jarvisStatusLine,
-                timestamp: currentTimeString()
-            ))
-            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "aihub"])
-            if !openTabOnly && !prompt.isEmpty {
-                self.taskMode = mode
-                self.triggerSendPrompt(prompt, forceVoiceReply: true)
-            }
-            if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: jarvisStatusLine) }
-            return
-
-        case .directLocalMacAction(let title, let detail, let execute):
-            jarvisStatusLine = "贾维斯正在本机直接执行：\(title)…"
-            jarvisEvents.append(JarvisStreamEventItem(
-                id: UUID().uuidString,
-                type: "step",
-                title: title,
-                detail: detail,
-                timestamp: currentTimeString()
-            ))
-            jarvisStreamTask = Task { [weak self] in
-                guard let self else { return }
-                let (ok, summary) = await Task.detached(priority: .userInitiated) {
-                    execute()
-                }.value
-                self.jarvisIsRunning = false
-                self.jarvisStatusLine = summary
-                JarvisDualVoicePipeline.shared.phase = ok ? .done : .listening
-                JarvisDualVoicePipeline.shared.headline = String(summary.prefix(28))
-                self.jarvisEvents.append(JarvisStreamEventItem(
-                    id: UUID().uuidString,
-                    type: ok ? "done" : "error",
-                    title: ok ? "全机操控完成" : "需要权限确认",
-                    detail: summary,
-                    timestamp: self.currentTimeString()
-                ))
-                JarvisDualVoicePipeline.shared.speakConciseReply(summary)
-                JarvisUnifiedIslandController.shared.scheduleGentleAutoHide(after: 4.5)
-            }
-            return
-
-        case .autonomousMacControl(let fullGoal):
-            jarvisStatusLine = "贾维斯正在规划并全面接管 Mac 执行…"
-            jarvisStreamTask = Task { [weak self] in
-                guard let self else { return }
-                await self.runJarvisComputerUseStream(goal: fullGoal)
-            }
+        // Phase 5 P0.1: Route ALL AI Hub objectives through the single authoritative JarvisUnifiedDispatcher
+        let receipt = JarvisUnifiedDispatcher.shared.submit(goal, from: .aiHub)
+        jarvisActiveTaskId = receipt.taskId.isEmpty ? nil : receipt.taskId
+        jarvisIsRunning = receipt.accepted && (receipt.route == .autonomousRuntime || receipt.route == .specializedNative)
+        jarvisStatusLine = receipt.summary
+        jarvisEvents.append(JarvisStreamEventItem(
+            id: UUID().uuidString,
+            type: receipt.accepted ? "step" : "error",
+            title: receipt.accepted ? "已派发（\(receipt.route.rawValue)）" : "治理策略拦截",
+            detail: receipt.summary,
+            timestamp: currentTimeString()
+        ))
+        if !receipt.accepted {
+            JarvisDualVoicePipeline.shared.phase = .listening
+            JarvisDualVoicePipeline.shared.headline = String(receipt.summary.prefix(28))
         }
     }
 

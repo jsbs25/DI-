@@ -33,6 +33,12 @@ public final class AgentRuntime: ObservableObject {
     public let permissions = PermissionManager.shared
     public let connection = ConnectionManager.shared
     public let voice = VoiceInteractionService.shared
+    public let governance = ExecutionGovernanceEngine.shared
+
+    /// When embedded inside EARTH ONE unified runtime, suppresses duplicate `/ws/jarvis-desktop` sockets.
+    public var suppressStandaloneRelayConnection: Bool = false
+    /// Notifies unified dispatcher whenever canonical task state changes.
+    public var onTaskLifecycleChanged: (@MainActor (JarvisTask) -> Void)?
 
     private init() {
         restorePersistedState()
@@ -43,9 +49,16 @@ public final class AgentRuntime: ObservableObject {
         Task {
             let health = await connection.checkGatewayHealth()
             statusBanner = "\(health.state.rawValue) • \(health.detail)"
-            if health.state == .gatewayConnected {
+            if health.state == .gatewayConnected && !self.suppressStandaloneRelayConnection {
                 connection.connectDesktopRelayIfAvailable()
             }
+        }
+    }
+
+    public func setSuppressStandaloneRelay(_ suppress: Bool) {
+        suppressStandaloneRelayConnection = suppress
+        if suppress {
+            connection.disconnectDesktopRelay()
         }
     }
 
@@ -124,15 +137,22 @@ public final class AgentRuntime: ObservableObject {
     }
 
     /// Enqueues an objective cleanly. If a task is already running, queues it in order; otherwise starts immediately.
-    public func submitObjective(_ rawGoal: String, source: String = "native-ui") {
+    @discardableResult
+    public func submitObjective(_ rawGoal: String, source: String = "native-ui") -> String? {
         let clean = rawGoal.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
+        guard !clean.isEmpty else { return nil }
         if source == "native-ui" { taskInput = "" }
+
+        if governance.emergencyStopActive {
+            _ = governance.evaluate(actionName: "submit_objective", category: .normalOperation, entryPoint: source, engine: "ONEJarvisCore")
+            statusBanner = "Emergency Stop active — resume before submitting new tasks"
+            return nil
+        }
 
         let intent = IntentEngine.shared.parse(clean)
         guard intent.isSufficientlyComplete else {
             statusBanner = "Incomplete instruction — waiting for more detail before acting"
-            return
+            return nil
         }
 
         var newTask = JarvisTask(
@@ -144,15 +164,17 @@ public final class AgentRuntime: ObservableObject {
         newTask.logs.append("[\(Self.timeStr())] Intent: \(intent.summary)")
         tasks.insert(newTask, at: 0)
         persistTasks()
+        onTaskLifecycleChanged?(newTask)
 
         if let current = activeTask, current.state.isActive {
             queuedTaskIds.append(newTask.id)
             statusBanner = "Queued task (\(queuedTaskIds.count) in queue): \(clean)"
-            return
+            return newTask.id
         }
 
         activeTaskId = newTask.id
         startPlannedExecution(taskId: newTask.id, intent: intent, source: source)
+        return newTask.id
     }
 
     public func steerActiveTask(newObjective: String) {
@@ -252,14 +274,29 @@ public final class AgentRuntime: ObservableObject {
     public func stopActiveTaskImmediately() {
         pendingConfirmation = nil
         queuedTaskIds.removeAll()
-        guard let id = activeTaskId else { return }
-        TaskExecutionEngine.shared.stopImmediately(taskId: id)
         voice.stopSpeaking()
+        guard let id = activeTaskId else {
+            statusBanner = "Emergency Stop executed — all control halted"
+            return
+        }
+        TaskExecutionEngine.shared.stopImmediately(taskId: id)
         if let idx = tasks.firstIndex(where: { $0.id == id }) {
             tasks[idx].state = .cancelled
             persistTasks()
+            onTaskLifecycleChanged?(tasks[idx])
         }
         statusBanner = "Emergency Stop executed — all control halted"
+    }
+
+    public func emergencyStop(reason: String = "Emergency Stop", source: String = "AgentRuntime") {
+        governance.triggerEmergencyStop(reason: reason, source: source)
+        stopActiveTaskImmediately()
+        voice.stopListening(clearTranscript: false)
+    }
+
+    public func resumeFromEmergencyStop(authorizedBy: String = "user") {
+        governance.resumeFromEmergencyStop(authorizedBy: authorizedBy)
+        statusBanner = "Emergency Stop cleared — ready"
     }
 
     public func triggerUserTakeover() {
@@ -318,6 +355,7 @@ public final class AgentRuntime: ObservableObject {
             tasks.insert(updated, at: 0)
         }
         persistTasks()
+        onTaskLifecycleChanged?(updated)
     }
 
     public func persistTasks() {

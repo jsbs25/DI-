@@ -751,6 +751,17 @@ public final class ConnectionManager: ObservableObject {
         }
     }
 
+    /// Closes any standalone `/ws/jarvis-desktop` WebSocket owned by ConnectionManager
+    /// when embedded inside EARTH ONE's unified relay coordinator (Phase 5 P1.1).
+    public func disconnectDesktopRelay() {
+        wsTask?.cancel(with: .goingAway, reason: nil)
+        wsTask = nil
+    }
+
+    public var hasActiveStandaloneRelaySocket: Bool {
+        wsTask != nil
+    }
+
     private func uniqueCandidateEndpoints() -> [String] {
         var list = [gatewayBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))]
         let defaults = [Self.defaultProductionGateway, Self.defaultDevelopmentGateway]

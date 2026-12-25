@@ -154,33 +154,53 @@ public final class TaskExecutionEngine {
                     onUpdate(current)
                 }
 
-                // 6. P7 Safety Boundary Gate — require explicit user confirmation before any high-risk irreversible action
+                // 6. Authoritative Local Governance Gate (Phase 5 P0.2: Nexus L0–L4 + Emergency Stop + P7 Safety Boundary)
                 let risk = maxRisk(step.riskLevel, control.classifyRisk(actionName: step.kind.rawValue, args: step.parameters))
-                if risk == .high {
+                let govCategory = ExecutionGovernanceEngine.classify(stepKind: step.kind, riskLevel: risk, parameters: step.parameters)
+                let govDecision = ExecutionGovernanceEngine.shared.evaluate(
+                    actionName: step.kind.rawValue,
+                    category: govCategory,
+                    taskId: current.id,
+                    entryPoint: current.source,
+                    engine: "ONEJarvisCore"
+                )
+                if govDecision.decision == .deny {
+                    current.steps[idx].completed = true
+                    current.steps[idx].succeeded = false
+                    current.steps[idx].failureCategory = govDecision.emergencyStopActive ? .userInterrupted : .permissionDenied
+                    current.steps[idx].resultSummary = govDecision.reason
+                    current.state = govDecision.emergencyStopActive ? .cancelled : .failed
+                    current.failureCategory = govDecision.emergencyStopActive ? .userInterrupted : .permissionDenied
+                    current.finalOutput = govDecision.reason
+                    self.appendLog(&current, "Governance Gate DENIED [\(govDecision.autonomyLevel.rawValue)]: \(govDecision.reason)")
+                    onFinish(current)
+                    return
+                }
+                if govDecision.decision == .requireApproval || risk == .high {
                     current.state = .waitingConfirmation
-                    self.appendLog(&current, "P7 Safety Gate: awaiting user approval for \(step.title)")
+                    self.appendLog(&current, "Governance/P7 Safety Gate [\(govDecision.autonomyLevel.rawValue)]: awaiting user approval for \(step.title)")
                     onUpdate(current)
                     let req = PendingActionConfirmation(
                         taskId: current.id,
                         actionName: step.kind.rawValue,
                         riskLevel: .high,
                         summary: step.title,
-                        detail: "Parameters: \(step.parameters)"
+                        detail: "[\(govDecision.autonomyLevel.rawValue)] \(govDecision.reason) • Parameters: \(step.parameters)"
                     )
                     let approved = await self.requestUserConfirmation(req)
                     if !approved {
                         current.steps[idx].completed = true
                         current.steps[idx].succeeded = false
                         current.steps[idx].failureCategory = .userInterrupted
-                        current.steps[idx].resultSummary = "Rejected by user at safety confirmation gate"
+                        current.steps[idx].resultSummary = "Rejected by user at governance confirmation gate"
                         current.state = .cancelled
                         current.failureCategory = .userInterrupted
-                        self.appendLog(&current, "High-risk action rejected by user — halting safely")
+                        self.appendLog(&current, "Action rejected by user at governance gate — halting safely")
                         onFinish(current)
                         return
                     }
                     current.state = .running
-                    self.appendLog(&current, "User approved high-risk action — proceeding")
+                    self.appendLog(&current, "User approved action at governance gate — proceeding")
                     onUpdate(current)
                 }
 
@@ -401,8 +421,19 @@ public final class TaskExecutionEngine {
 
             VoiceInteractionService.shared.setAgentPhase(.executing)
             for act in plan.actions.prefix(2) {
+                let actCategory = ExecutionGovernanceEngine.classify(actionName: act.action, args: act.args)
+                let gov = ExecutionGovernanceEngine.shared.evaluate(
+                    actionName: act.action,
+                    category: actCategory,
+                    taskId: "unseen-dynamic",
+                    entryPoint: "dynamic-unseen",
+                    engine: "ONEJarvisCore"
+                )
                 let res: (ok: Bool, summary: String)
-                if disabledTools.contains(act.action) {
+                if gov.decision == .deny {
+                    res = (false, "GOVERNANCE_DENIED [\(gov.autonomyLevel.rawValue)]: \(gov.reason)")
+                    lastFailure = gov.emergencyStopActive ? .userInterrupted : .permissionDenied
+                } else if disabledTools.contains(act.action) {
                     res = (false, "TOOL_UNAVAILABLE: '\(act.action)' is currently disabled/unavailable; select another available tool.")
                     sawRecovery = true
                 } else {
@@ -558,19 +589,31 @@ public final class TaskExecutionEngine {
                 }
 
                 let risk = control.classifyRisk(actionName: act.action, args: act.args)
-                if risk == .high {
+                let actCat = ExecutionGovernanceEngine.classify(actionName: act.action, args: act.args)
+                let gov = ExecutionGovernanceEngine.shared.evaluate(
+                    actionName: act.action,
+                    category: actCat,
+                    taskId: current.id,
+                    entryPoint: current.source,
+                    engine: "ONEJarvisCore"
+                )
+                if gov.decision == .deny {
+                    appendLog(&current, "Governance Gate DENIED '\(act.action)' [\(gov.autonomyLevel.rawValue)]: \(gov.reason)")
+                    return (false, false, gov.emergencyStopActive ? .userInterrupted : .permissionDenied, gov.reason, gov.reason)
+                }
+                if gov.decision == .requireApproval || risk == .high {
                     current.state = .waitingConfirmation
-                    appendLog(&current, "P7 Safety Gate: awaiting approval for '\(act.action)'")
+                    appendLog(&current, "Governance/P7 Safety Gate [\(gov.autonomyLevel.rawValue)]: awaiting approval for '\(act.action)'")
                     onUpdate(current)
                     let approved = await requestUserConfirmation(PendingActionConfirmation(
                         taskId: current.id,
                         actionName: act.action,
                         riskLevel: .high,
                         summary: "Approve sensitive action '\(act.action)'?",
-                        detail: "\(act.args)"
+                        detail: "[\(gov.autonomyLevel.rawValue)] \(gov.reason) • \(act.args)"
                     ))
                     if !approved {
-                        return (false, false, .userInterrupted, "User rejected high-risk action '\(act.action)'", "")
+                        return (false, false, .userInterrupted, "User rejected action '\(act.action)' at governance gate", "")
                     }
                     current.state = .running
                     onUpdate(current)

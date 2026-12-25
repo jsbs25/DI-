@@ -77,6 +77,11 @@ final class JarvisNexusStore: ObservableObject {
     @Published var memoryNotice: String = ""
     @Published var unifiedFeedbackBanner: String = ""
 
+    // Phase 5 P2.1: Developer Diagnostics (ZERO @State; stored in ObservableObject)
+    @Published var showDeveloperDiagnostics: Bool = false
+    @Published var simulatedOutageAdminUnlocked: Bool = false
+    @Published var gatewayURLDraft: String = ConnectionManager.shared.gatewayBaseURL
+
     static let autonomyLevels: [(code: String, title: String, desc: String)] = [
         ("L0", "L0 观察", "只读观测，禁止任何执行"),
         ("L1", "L1 建议", "仅生成计划，不自动落地"),
@@ -124,6 +129,10 @@ final class JarvisNexusStore: ObservableObject {
             snap.rejectedAtFactory = (metrics["rejectedAtFactory"] as? Int) ?? 0
             snap.verifiedExecutions = (metrics["verifiedExecutions"] as? Int) ?? 0
             status = snap
+            ExecutionGovernanceEngine.shared.syncAutonomyLevel(raw: snap.autonomyLevel, source: "nexus-cloud")
+            if snap.emergencyStopped && !ExecutionGovernanceEngine.shared.emergencyStopActive {
+                JarvisUnifiedDispatcher.shared.triggerEmergencyStop(reason: "云端 Nexus 紧急停止同步", source: "nexus-cloud")
+            }
         }
 
         if let req = authorizedRequest(path: "/api/nexus/trace?limit=12"),
@@ -164,38 +173,43 @@ final class JarvisNexusStore: ObservableObject {
     }
 
     func setAutonomyLevel(_ level: String) async {
-        guard var req = authorizedRequest(path: "/api/nexus/autonomy", method: "POST") else { return }
+        // Phase 5 P0.2: Immediately enforce locally in ExecutionGovernanceEngine (works offline & online)
+        ExecutionGovernanceEngine.shared.syncAutonomyLevel(raw: level, source: "nexus-ui")
+        status.autonomyLevel = ExecutionGovernanceEngine.shared.autonomyLevel.rawValue
+
+        guard var req = authorizedRequest(path: "/api/nexus/autonomy", method: "POST") else {
+            submitNotice = "已在本机切换治理自治等级至 \(status.autonomyLevel)"
+            return
+        }
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["level": level, "autonomyLevel": level])
         if let (_, resp) = try? await URLSession.shared.data(for: req),
            let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
-            status.autonomyLevel = level
-            submitNotice = "已将 Nexus 自治等级切换至 \(level)"
+            submitNotice = "已同步 Nexus 与本机自治等级至 \(status.autonomyLevel)"
         } else {
-            submitNotice = "切换自治等级需要 Boss 权限或云端在线"
+            submitNotice = "已在本机强制切换自治等级至 \(status.autonomyLevel)（云端离线或待鉴权）"
         }
     }
 
     func toggleEmergencyStop() async {
         let next = !status.emergencyStopped
+        status.emergencyStopped = next
         if next {
-            AgentRuntime.shared.stopActiveTaskImmediately()
-            await EarthOneAIHubStore.shared.cancelJarvisTask()
+            JarvisUnifiedDispatcher.shared.triggerEmergencyStop(reason: "控制台触发全局急停", source: "nexus-console")
+        } else {
+            JarvisUnifiedDispatcher.shared.resumeFromEmergencyStop(authorizedBy: "nexus-console")
         }
         guard var req = authorizedRequest(path: "/api/nexus/emergency-stop", method: "POST") else {
-            status.emergencyStopped = next
-            submitNotice = next ? "已触发本机全局急停：所有自主执行已立刻冻结" : "已解除急停，恢复受控执行"
+            submitNotice = next ? "已触发本机全局急停：双引擎所有自主执行已立刻冻结" : "已解除急停，双引擎恢复受控执行"
             return
         }
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["stopped": next, "enabled": next])
         if let (_, resp) = try? await URLSession.shared.data(for: req),
            let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
-            status.emergencyStopped = next
-            submitNotice = next ? "已触发全局一键急停：所有写操作与自主控机已冻结" : "已解除全局急停，恢复受控执行"
+            submitNotice = next ? "已触发全局一键急停：云端与本机双引擎已全部冻结" : "已解除全局急停，恢复受控执行"
         } else {
-            status.emergencyStopped = next
-            submitNotice = next ? "已触发本机急停（所有本机任务已终止）" : "已解除本机急停"
+            submitNotice = next ? "已触发本机全局急停（双引擎所有任务已终止并锁定）" : "已解除本机急停"
         }
     }
 
@@ -266,47 +280,41 @@ final class JarvisNexusStore: ObservableObject {
     }
 
     func createPairingSession() async {
-        pairingStatus = "正在申请 10 分钟加密配对票据…"
-        guard var req = authorizedRequest(path: "/api/jarvis/console/pair-session", method: "POST") else { return }
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["platform": "darwin"])
-        if let (data, resp) = try? await URLSession.shared.data(for: req),
-           let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let token = (json["pairToken"] as? String) ?? (json["token"] as? String) ?? JarvisConfig.loadBridgeToken()
-            let base = EarthOneAIHubStore.shared.baseURL
-            pairingCommand = "curl -fsSL \"\(base)/api/jarvis/console/setup.sh?token=\(token)\" | bash"
-            pairingPhoneLink = "\(base)/?jarvis_pair=\(token)"
-            pairingExpiresAt = Date().addingTimeInterval(600)
-            pairingStatus = "配对票据已生成（10 分钟内有效）"
-        } else {
-            let localToken = JarvisConfig.loadBridgeToken()
-            let base = EarthOneAIHubStore.shared.baseURL
-            pairingCommand = "earthone-jarvis://connect?token=\(localToken)&origin=\(base)"
-            pairingPhoneLink = "\(base)/?jarvis_pair=\(localToken)"
-            pairingExpiresAt = Date().addingTimeInterval(600)
-            pairingStatus = "已生成本机令牌配对链接（云端登录态刷新后可自动续签）"
+        pairingStatus = "正在签发 10 分钟加密一次性配对票据…"
+        let base = EarthOneAIHubStore.shared.baseURL
+        let df = DateFormatter(); df.dateFormat = "HH:mm:ss"
+
+        if var req = authorizedRequest(path: "/api/jarvis/console/pair-session", method: "POST") {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["platform": "darwin"])
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let cloudToken = (json["pairToken"] as? String) ?? (json["token"] as? String),
+               !cloudToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let issued = DevicePairingTicketManager.shared.issueTicket(deviceName: "EARTH ONE Mac (darwin)", ttlSeconds: 600)
+                pairingCommand = "curl -fsSL \"\(base)/api/jarvis/console/setup.sh?token=\(cloudToken)\" | bash"
+                pairingPhoneLink = "\(base)/?jarvis_pair=\(cloudToken)"
+                pairingExpiresAt = issued.ticket.expiresAt
+                pairingStatus = "云端+本机配对票据已签发（严格 10 分钟有效，到期 \(df.string(from: issued.ticket.expiresAt))，单次消费）"
+                return
+            }
         }
+
+        // Phase 5 P0.3: Real CSPRNG expiring ticket (NEVER static bridge-token.txt!)
+        let issued = DevicePairingTicketManager.shared.issueTicket(deviceName: "EARTH ONE Mac (darwin)", ttlSeconds: 600)
+        pairingCommand = "earthone-jarvis://connect?token=\(issued.rawToken)&origin=\(base)"
+        pairingPhoneLink = "\(base)/?jarvis_pair=\(issued.rawToken)"
+        pairingExpiresAt = issued.ticket.expiresAt
+        pairingStatus = "已签发本机 CSPRNG 加密配对票据（严格 10 分钟有效，到期 \(df.string(from: issued.ticket.expiresAt))，单次消费，禁止静态令牌）"
     }
 
-    /// Unified single entry point for ALL Jarvis commands:
-    /// 1) Music commands -> JarvisMusicEngine (Apple Music / Spotify / iTunes + AVPlayer)
-    /// 2) Autonomous Mac & web/file/shell tasks -> ONEJarvisCore AgentRuntime (Phase 3 23-module engine)
+    /// Phase 5 P0.1: Single authoritative submission entry point -> JarvisUnifiedDispatcher.
     func dispatchUnifiedObjective(_ rawGoal: String) {
         let clean = rawGoal.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, !status.emergencyStopped else { return }
-        unifiedFeedbackBanner = ""
-
-        if let musicIntent = JarvisMusicIntentParser.parse(clean) {
-            unifiedFeedbackBanner = "🎵 正在通过贾维斯全能听歌引擎处理：\(clean)"
-            Task {
-                let (_, msg) = await JarvisMusicEngine.shared.execute(intent: musicIntent)
-                unifiedFeedbackBanner = msg
-            }
-            return
-        }
-
-        AgentRuntime.shared.submitObjective(clean, source: "earth-one-unified-jarvis")
+        guard !clean.isEmpty else { return }
+        let receipt = JarvisUnifiedDispatcher.shared.submit(clean, from: .console)
+        unifiedFeedbackBanner = receipt.accepted ? "[\(receipt.route.rawValue)] \(receipt.summary)" : "⛔ \(receipt.summary)"
     }
 
     static func formatTimestamp(_ raw: Any?) -> String {
@@ -590,7 +598,7 @@ struct JarvisUnifiedConsoleView: View {
 
                 if let active = runtime.activeTask, active.state.isActive {
                     Button {
-                        runtime.stopActiveTaskImmediately()
+                        JarvisUnifiedDispatcher.shared.cancelActiveTask(reason: "控制台停止")
                     } label: {
                         Text("停止")
                             .font(.system(size: 12.5, weight: .semibold))
@@ -688,7 +696,7 @@ struct JarvisUnifiedConsoleView: View {
                             .foregroundStyle(palette.primaryText)
                         Spacer()
                         Button(runtime.screenStreamActive ? "暂停视觉流" : "开启视觉流") {
-                            runtime.toggleLiveScreenObservation()
+                            JarvisScreenObservationCoordinator.shared.toggleCoreLiveScreenObservation()
                         }
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(palette.primaryText)
@@ -762,10 +770,10 @@ struct JarvisUnifiedConsoleView: View {
                                 .lineLimit(1)
                             Spacer()
                             if task.state == .paused || task.state == .waitingUserTakeover {
-                                Button("继续") { runtime.resumeTask(id: task.id) }
+                                Button("继续") { JarvisUnifiedDispatcher.shared.resumeActiveTask() }
                                     .buttonStyle(.borderedProminent).controlSize(.mini)
                             } else if task.state.isActive {
-                                Button("暂停") { runtime.pauseActiveTask() }
+                                Button("暂停") { JarvisUnifiedDispatcher.shared.pauseActiveTask() }
                                     .buttonStyle(.bordered).controlSize(.mini)
                                 Button("接管") { runtime.triggerUserTakeover() }
                                     .buttonStyle(.bordered).tint(.orange).controlSize(.mini)
@@ -1336,6 +1344,174 @@ struct JarvisUnifiedConsoleView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                }
+                if !nexus.submitNotice.isEmpty {
+                    Text(nexus.submitNotice)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.secondaryText)
+                }
+            }
+            .padding(16)
+            .earthOneLiquidGlass(cornerRadius: 16, palette: palette)
+
+            // Phase 5 P2.1: Collapsible Developer Diagnostics (Restores all 3 advanced controls without clutter)
+            VStack(alignment: .leading, spacing: 12) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        nexus.showDeveloperDiagnostics.toggle()
+                    }
+                } label: {
+                    HStack {
+                        Label("开发者诊断（Developer Diagnostics）", systemImage: "wrench.and.screwdriver")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(palette.primaryText)
+                        if connection.isSimulatedOffline {
+                            Text("SIMULATED OUTAGE")
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.22), in: Capsule())
+                                .foregroundStyle(.orange)
+                        }
+                        Spacer()
+                        Image(systemName: nexus.showDeveloperDiagnostics ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if nexus.showDeveloperDiagnostics {
+                    Divider().overlay(palette.border.opacity(0.5))
+
+                    // Control 1: Gateway Base URL + Simulated Network-Outage Toggle (Admin-Locked & Logged)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("1. 网关地址与模拟断网演练（Gateway Base URL & Simulated Outage）")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(palette.primaryText)
+                        HStack(spacing: 8) {
+                            TextField("Gateway Base URL", text: $nexus.gatewayURLDraft)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 12, design: .monospaced))
+                            Button("应用网关地址") {
+                                let cleaned = nexus.gatewayURLDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !cleaned.isEmpty {
+                                    connection.gatewayBaseURL = cleaned
+                                    DiagnosticLogger.shared.log("Developer Diagnostics updated Gateway Base URL to \(connection.gatewayBaseURL)", category: "diagnostics")
+                                    Task { _ = await connection.checkGatewayHealth() }
+                                }
+                            }
+                            .buttonStyle(.bordered).controlSize(.small)
+                        }
+                        HStack(spacing: 10) {
+                            Toggle("解锁本地管理员演练开关", isOn: $nexus.simulatedOutageAdminUnlocked)
+                                .font(.system(size: 11.5))
+                            Spacer()
+                            Toggle(isOn: Binding(
+                                get: { connection.isSimulatedOffline },
+                                set: { enabled in
+                                    connection.setSimulatedNetworkDisconnect(enabled)
+                                    DiagnosticLogger.shared.log("Developer Diagnostics SIMULATED network outage toggled: \(enabled ? "ON" : "OFF")", category: "diagnostics", level: "WARN")
+                                    Task { _ = await connection.checkGatewayHealth() }
+                                }
+                            )) {
+                                HStack(spacing: 5) {
+                                    Text("模拟云端断网")
+                                        .font(.system(size: 12, weight: .medium))
+                                    Text("SIMULATED")
+                                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                        .padding(.horizontal, 5).padding(.vertical, 1)
+                                        .background(Color.orange.opacity(0.2), in: Capsule())
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                            .disabled(!nexus.simulatedOutageAdminUnlocked)
+                        }
+                    }
+                    .padding(10)
+                    .background(palette.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+
+                    // Control 2: Nexus Manual Audit Submission & 6-Stage Trace Inspection
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("2. Nexus 手动审计信封提交与六阶段链路追踪")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(palette.primaryText)
+                        HStack(spacing: 8) {
+                            TextField("输入待提交至 Nexus 六阶段精炼审计的测试指令…", text: $nexus.submitInput)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 12))
+                                .onSubmit { Task { await nexus.submitNexusEnvelope() } }
+                            Button(nexus.isSubmitting ? "提交中…" : "提交审计") {
+                                Task { await nexus.submitNexusEnvelope() }
+                            }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                            .disabled(nexus.isSubmitting || nexus.submitInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        if nexus.traces.isEmpty {
+                            Text("暂无六阶段追踪记录（点击刷新或提交测试信封获取）。")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(palette.secondaryText)
+                        } else {
+                            ForEach(nexus.traces.prefix(6)) { tr in
+                                let isExpanded = nexus.expandedTraceIds.contains(tr.id)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Button {
+                                        if isExpanded { nexus.expandedTraceIds.remove(tr.id) }
+                                        else { nexus.expandedTraceIds.insert(tr.id) }
+                                    } label: {
+                                        HStack(spacing: 8) {
+                                            Text(tr.grade)
+                                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                                .background(palette.accent.opacity(0.18), in: Capsule())
+                                            Text(tr.input).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                            Spacer()
+                                            Text("\(tr.verdict) · \(tr.qualityScore)分")
+                                                .font(.system(size: 10.5, design: .monospaced))
+                                                .foregroundStyle(tr.injectionDetected ? .red : palette.secondaryText)
+                                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down").font(.system(size: 10))
+                                        }
+                                        .foregroundStyle(palette.primaryText)
+                                    }
+                                    .buttonStyle(.plain)
+                                    if isExpanded {
+                                        ForEach(tr.stages) { st in
+                                            HStack(spacing: 6) {
+                                                Text("• \(st.stage) [\(st.status)]")
+                                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                                Text(st.detail).font(.system(size: 11)).foregroundStyle(palette.secondaryText)
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(8)
+                                .background(palette.surfaceElevated.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
+                    }
+                    .padding(10)
+                    .background(palette.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+
+                    // Control 3: Legacy Engine A Jarvis Speed-Profile Selector
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("3. Engine A 经典控机节奏档位（Jarvis Speed Profile）")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(palette.primaryText)
+                            Spacer()
+                            Picker("节奏", selection: $hub.jarvisSpeedMode) {
+                                ForEach(JarvisSpeedMode.allCases) { s in Text(s.label).tag(s) }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 190)
+                            .controlSize(.small)
+                        }
+                        Text("保留 Engine A 传统节奏配置（标准 / 极速 / 谨慎），用于兼容适配器与云端 Computer-Use 节奏控制。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    .padding(10)
+                    .background(palette.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
                 }
             }
             .padding(16)

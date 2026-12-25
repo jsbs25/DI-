@@ -30,8 +30,9 @@ public struct PhysicalMicrophoneProbeResult: Codable, Sendable {
 /// - Continuous streaming speech recognition + partial live transcription + VAD
 /// - Completeness gate so unfinished spoken utterances NEVER trigger side-effect actions
 /// - Instant barge-in speech interruption, mid-sentence corrections, and cancellation
+/// - Phase 5 P1.1: Authoritative Microphone Coordinator + Music Audio Ducking hooks
 @MainActor
-public final class VoiceInteractionService: NSObject, ObservableObject {
+public final class VoiceInteractionService: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     public static let shared = VoiceInteractionService()
 
     @Published public var pipelinePhase: VoicePipelinePhase = .idle
@@ -50,15 +51,26 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
     public var onCorrectionUtterance: ((String) -> Void)?
     public var onCancelRequested: (() -> Void)?
 
+    // Phase 5 P1.1: Single-owner microphone session + music ducking coordination hooks
+    /// Called before acquiring the microphone. Return false if another session holds exclusive priority.
+    public var onWillAcquireMicrophone: (@MainActor (String) -> Bool)?
+    /// Called whenever this service releases the microphone (normal stop, cancel, or error).
+    public var onDidReleaseMicrophone: (@MainActor (String) -> Void)?
+    /// Called with `true` when voice listening or TTS starts, and `false` once BOTH listening and speaking end.
+    public var onVoiceDuckingChanged: (@MainActor (Bool) -> Void)?
+
     private var audioEngine: AVAudioEngine?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var silenceCommitWork: DispatchWorkItem?
     private let synthesizer = AVSpeechSynthesizer()
     private let vadThreshold: Float = 0.055
+    private var duckingActive: Bool = false
+    private var fallbackSpeakTimer: DispatchWorkItem?
 
     private override init() {
         super.init()
+        synthesizer.delegate = self
     }
 
     public func setAgentPhase(_ phase: VoicePipelinePhase) {
@@ -66,6 +78,14 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
             pipelinePhase = .listening
         } else {
             pipelinePhase = phase
+        }
+    }
+
+    private func syncVoiceDuckingState() {
+        let shouldDuck = isListening || isSpeaking
+        if shouldDuck != duckingActive {
+            duckingActive = shouldDuck
+            onVoiceDuckingChanged?(shouldDuck)
         }
     }
 
@@ -166,9 +186,17 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
         }
         stopListening(clearTranscript: false)
 
+        if let acquire = onWillAcquireMicrophone, !acquire("VoiceInteractionService") {
+            statusLabel = "Microphone busy (coordinated)"
+            syncVoiceDuckingState()
+            return
+        }
+
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
               SFSpeechRecognizer.authorizationStatus() == .authorized else {
             statusLabel = "Microphone / Speech permission required"
+            onDidReleaseMicrophone?("VoiceInteractionService")
+            syncVoiceDuckingState()
             PermissionManager.shared.requestCapability(.microphone)
             PermissionManager.shared.requestCapability(.speechRecognition)
             return
@@ -177,6 +205,8 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
         let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")) ?? SFSpeechRecognizer()
         guard let recognizer, recognizer.isAvailable else {
             statusLabel = "Speech recognizer unavailable"
+            onDidReleaseMicrophone?("VoiceInteractionService")
+            syncVoiceDuckingState()
             return
         }
 
@@ -188,6 +218,8 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
         let format = inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0 else {
             statusLabel = "No active microphone input"
+            onDidReleaseMicrophone?("VoiceInteractionService")
+            syncVoiceDuckingState()
             return
         }
 
@@ -223,9 +255,12 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
             self.pipelinePhase = .listening
             self.liveTranscript = ""
             self.statusLabel = "Listening (VAD active)…"
+            self.syncVoiceDuckingState()
             DiagnosticLogger.shared.log("Native streaming voice recognition + VAD started", category: "voice")
         } catch {
             statusLabel = "Audio engine failed: \(error.localizedDescription)"
+            onDidReleaseMicrophone?("VoiceInteractionService")
+            syncVoiceDuckingState()
             return
         }
 
@@ -282,6 +317,7 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
     }
 
     public func stopListening(clearTranscript: Bool = false) {
+        let wasListening = isListening
         silenceCommitWork?.cancel()
         silenceCommitWork = nil
         recognitionTask?.cancel()
@@ -297,6 +333,10 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
         if pipelinePhase == .listening { pipelinePhase = .idle }
         if clearTranscript { liveTranscript = "" }
         if statusLabel.hasPrefix("Listening") { statusLabel = "Voice standby" }
+        if wasListening {
+            onDidReleaseMicrophone?("VoiceInteractionService")
+        }
+        syncVoiceDuckingState()
     }
 
     public func speak(_ text: String) {
@@ -311,27 +351,51 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
         utterance.rate = 0.50
         isSpeaking = true
         pipelinePhase = .speaking
+        syncVoiceDuckingState()
         synthesizer.speak(utterance)
 
-        let estSeconds = max(1.4, min(10.0, Double(clean.count) * 0.11))
-        DispatchQueue.main.asyncAfter(deadline: .now() + estSeconds) { [weak self] in
-            guard let self else { return }
-            if !self.synthesizer.isSpeaking {
-                self.isSpeaking = false
-                if self.pipelinePhase == .speaking {
-                    self.pipelinePhase = self.isListening ? .listening : .idle
+        let estSeconds = max(1.8, min(14.0, Double(clean.count) * 0.13))
+        let timer = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if !self.synthesizer.isSpeaking && self.isSpeaking {
+                    self.finishSpeakingState()
                 }
             }
         }
+        fallbackSpeakTimer?.cancel()
+        fallbackSpeakTimer = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + estSeconds, execute: timer)
     }
 
     public func stopSpeaking() {
+        fallbackSpeakTimer?.cancel()
+        fallbackSpeakTimer = nil
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }
+        finishSpeakingState()
+    }
+
+    private func finishSpeakingState() {
         isSpeaking = false
         if pipelinePhase == .speaking {
             pipelinePhase = isListening ? .listening : .idle
+        }
+        syncVoiceDuckingState()
+    }
+
+    // MARK: - AVSpeechSynthesizerDelegate (Guarantees music restoration on normal finish or cancellation)
+
+    public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor [weak self] in
+            self?.finishSpeakingState()
+        }
+    }
+
+    public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor [weak self] in
+            self?.finishSpeakingState()
         }
     }
 }

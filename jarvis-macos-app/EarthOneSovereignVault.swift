@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import Combine
+import ONEJarvisCore
 
 // MARK: - EARTH ONE Sovereign AI Center Vault (v78.0.0)
 // 100% Local-First + Cloud-Syncable Personal AI Brand, Custom Personas (Gems), Projects, Local Memory Vault & Persistent Sessions.
@@ -419,6 +420,14 @@ final class EarthOneSovereignVault: ObservableObject {
         if localMemories.count > 120 {
             localMemories = Array(localMemories.prefix(120))
         }
+        MemoryService.shared.remember(
+            domain: JarvisMemoryUnificationAdapter.mapAICenterCategory(category),
+            key: "\(category)_\(item.id.prefix(8))",
+            value: trimmed,
+            source: "ai-center-vault",
+            category: category,
+            userScope: "default"
+        )
     }
 
     func deleteLocalMemory(_ id: String) {

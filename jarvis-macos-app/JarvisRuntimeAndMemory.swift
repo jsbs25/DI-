@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import ONEJarvisCore
 
 // MARK: - PROJECT: ONE JARVIS — 7-Domain Long-Term Memory (User-Isolated & Credential-Safe)
 
@@ -94,6 +95,18 @@ final class JarvisMemoryStore {
         }
         entries[userId] = list
         persist(userId: userId)
+        let mappedDomain = JarvisMemoryUnificationAdapter.mapEngineADomain(domain)
+        let scope = userId.isEmpty ? "default" : userId
+        Task { @MainActor in
+            MemoryService.shared.remember(
+                domain: mappedDomain,
+                key: key,
+                value: value,
+                source: "engine-a",
+                category: domain.rawValue,
+                userScope: scope
+            )
+        }
         return true
     }
 

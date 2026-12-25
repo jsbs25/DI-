@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import ONEJarvisCore
 
 final class JarvisConfig {
     static func loadBridgeToken() -> String {
@@ -176,7 +177,29 @@ final class JarvisRelayEngine: @unchecked Sendable {
             let idem = json["idempotencyKey"] as? String
             DispatchQueue.main.async { self.onActionLog?("收到动作：\(action)") }
             execQueue.async {
-                let result = self.executeAction(action: action, args: args)
+                var strArgs: [String: String] = [:]
+                for (k, v) in args { strArgs[k] = "\(v)" }
+                let cat = ExecutionGovernanceEngine.classify(actionName: action, args: strArgs)
+                let gov = ExecutionGovernanceEngine.shared.evaluate(
+                    actionName: action,
+                    category: cat,
+                    taskId: reqId,
+                    entryPoint: "desktop-relay",
+                    engine: "JarvisRelayEngine"
+                )
+                let result: [String: Any]
+                if gov.decision == .allow {
+                    result = self.executeAction(action: action, args: args)
+                } else {
+                    DispatchQueue.main.async { self.onActionLog?("治理拦截 [\(gov.decision.rawValue)]：\(gov.reason)") }
+                    result = [
+                        "ok": false,
+                        "blockedByGovernance": true,
+                        "decision": gov.decision.rawValue,
+                        "autonomyLevel": gov.autonomyLevel.rawValue,
+                        "error": gov.reason
+                    ]
+                }
                 var reply: [String: Any] = [
                     "type": "exec_result",
                     "reqId": reqId,
@@ -476,8 +499,9 @@ final class JarvisAppState: ObservableObject {
             }
         }
 
+        JarvisUnifiedDispatcher.shared.bootstrapUnifiedRuntime()
         JarvisRelayEngine.shared.start()
-        NativeScreenEyes.shared.start(intervalMs: 900, maxWidth: 960)
+        JarvisScreenObservationCoordinator.shared.startSharedObservation(intervalMs: 900, maxWidth: 960)
     }
 
     func refreshPermissions() {
@@ -501,7 +525,7 @@ final class JarvisAppState: ObservableObject {
 
     func restartLiveEyes() {
         refreshPermissions()
-        NativeScreenEyes.shared.start(intervalMs: 900, maxWidth: 960)
+        JarvisScreenObservationCoordinator.shared.startSharedObservation(intervalMs: 900, maxWidth: 960)
         appendLog("已重启苹果 ScreenCaptureKit 实时屏幕流")
     }
 

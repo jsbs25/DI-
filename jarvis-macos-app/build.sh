@@ -157,10 +157,11 @@ echo "▶ Compiling EARTH ONE v88.0.0 Organically Fused Native App..."
   "$SCRIPT_DIR/JarvisDualVoiceAndIsland.swift" \
   "$SCRIPT_DIR/EarthOneCinemaBackdrop.swift" \
   "$SCRIPT_DIR/EarthOneNativeUI.swift" \
+  "$SCRIPT_DIR/JarvisUnifiedRuntime.swift" \
   "$SCRIPT_DIR/RelayAndApp.swift" \
   -o "$APP_OUT/Contents/MacOS/Jarvis"
 
 codesign --force --sign - "$APP_OUT/Contents/Frameworks/libONEJarvisCore.dylib"
 codesign --force --deep --sign - "$APP_OUT"
 rm -rf "$MOD_DIR"
-echo "✓ Built unified native macOS app (EARTH ONE v87.0.0 + ONE JARVIS Phase 3) at: $APP_OUT"
+echo "✓ Built unified native macOS app (EARTH ONE v88.0.0 + ONE JARVIS Phase 5 Unified Runtime) at: $APP_OUT"
