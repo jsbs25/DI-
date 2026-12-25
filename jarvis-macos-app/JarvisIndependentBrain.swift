@@ -158,15 +158,42 @@ enum JarvisUniversalRouter {
     /// Universal AI-Planned Local Mac Executor:
     /// When cloud `/api/jarvis/computer-use/stream` is unavailable (e.g. 401 not logged in or network hiccup),
     /// asks `/api/ai/chat` to translate ANY spoken/typed goal into concrete Mac actions and executes them locally!
-    static func planAndExecuteLocally(
+    /// Collects a compact live macOS perception snapshot (frontmost app, window, running apps, top AX elements)
+    /// so the planner is grounded in real screen state rather than blind guessing.
+    private static func captureLivePerceptionSummary() -> String {
+        let ctrl = MacNativeController.shared
+        let front = ctrl.frontmostInfo()
+        let running = JarvisAppAdapterRegistry.shared.discoverRunningApps()
+            .compactMap { $0["name"] }
+            .prefix(15)
+            .joined(separator: ", ")
+        let screenW = Double(NSScreen.main?.frame.width ?? 1440)
+        let screenH = Double(NSScreen.main?.frame.height ?? 900)
+        let axItems = ctrl.collectAXElements(maxCount: 22).compactMap { el -> String? in
+            let title = el.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { return nil }
+            let x = Int((el.xPct / 100.0) * screenW)
+            let y = Int((el.yPct / 100.0) * screenH)
+            return "[\(el.role)] \"\(String(title.prefix(36)))\" @(\(x),\(y))"
+        }
+        let axBlock = axItems.isEmpty ? "(no AX elements readable)" : axItems.joined(separator: "; ")
+        return """
+        Frontmost App: \(front.app)
+        Window Title: \(front.windowTitle)
+        Running Apps: \(running)
+        Visible UI Controls (Accessibility): \(axBlock)
+        """
+    }
+
+    private static func requestPlanSteps(
         goal: String,
+        perception: String,
+        priorFeedback: String?,
         baseURL: String,
-        authToken: String,
-        onStep: @escaping @Sendable (String, String) -> Void
-    ) async -> (Bool, String) {
-        onStep("全机规划中", "正在为你的 Mac 规划实操步骤：\(goal)")
+        authToken: String
+    ) async -> (ok: Bool, steps: [[String: Any]], error: String?) {
         guard let url = URL(string: "\(baseURL)/api/ai/chat") else {
-            return (false, "无法连接规划大脑，请检查网络。")
+            return (false, [], "无法连接规划大脑，请检查网络。")
         }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -174,19 +201,29 @@ enum JarvisUniversalRouter {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if !authToken.isEmpty { req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization") }
 
+        let feedbackBlock = priorFeedback.map { "\nPrevious attempt feedback (fix and replan cleanly):\n\($0)\n" } ?? ""
         let plannerPrompt = """
-        You are J.A.R.V.I.S. — an elite, action-first autonomous operator with FULL mouse, keyboard, AppleScript, and app control over the user's macOS computer.
-        Convert the user's command into a minimal, exact JSON array of executable Mac actions.
+        You are J.A.R.V.I.S. — an elite, action-first macOS autonomous operator aligned with OpenAI Skydive & Claude Computer Use.
+        Use the live macOS state below to output a minimal, exact JSON array of executable Mac actions.
         Output ONLY a valid JSON array (no markdown fences, no commentary, no fluff).
-        Allowed actions:
+
+        Live macOS State:
+        \(perception)
+        \(feedbackBlock)
+        Allowed actions (prefer Native API / AppleScript / Accessibility over blind coordinates):
         - {"action":"open_app","app":"Safari|WeChat|Notes|Finder|Terminal|Music|Calendar|Mail|Calculator|System Settings|Google Chrome"}
         - {"action":"open_url","url":"https://..."}
         - {"action":"send_wechat_message","contact":"name","message":"text","autoSend":true}
+        - {"action":"ax_press","target":"exact button or control title from Visible UI Controls"}
+        - {"action":"ax_set_value","target":"field title","value":"text"}
+        - {"action":"click","x":500,"y":300}
         - {"action":"mac_applescript","script":"AppleScript code"}
         - {"action":"mac_hotkey","keys":["command","space"]}
-        - {"action":"mac_type","text":"text to type"}
+        - {"action":"mac_type","text":"text to type","pressEnter":false}
+        - {"action":"clipboard_write","text":"text"}
+        - {"action":"file_create","path":"/Users/...","content":"text"}
         - {"action":"system_control","command":"volume_up|volume_down|volume_mute|spotlight"}
-        - {"action":"wait","ms":800}
+        - {"action":"wait","ms":500}
 
         Rules:
         - Be decisive and direct. Never output explanations.
@@ -214,89 +251,182 @@ enum JarvisUniversalRouter {
         guard let (data, resp) = responseTuple,
               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return (false, "连不上规划服务")
+            return (false, [], "连不上规划服务")
         }
 
         let rawText = ((json["reply"] as? String) ?? (json["text"] as? String) ?? (json["content"] as? String) ?? "")
         guard let startIdx = rawText.firstIndex(of: "["),
               let endIdx = rawText.lastIndex(of: "]"),
               startIdx < endIdx else {
-            return (false, "指令太模糊，请直接说要做什么")
+            return (false, [], "指令太模糊，请直接说要做什么")
         }
         let jsonSlice = String(rawText[startIdx...endIdx])
         guard let arrData = jsonSlice.data(using: .utf8),
               let steps = try? JSONSerialization.jsonObject(with: arrData) as? [[String: Any]],
               !steps.isEmpty else {
-            return (false, "动作解析失败")
+            return (false, [], "动作解析失败")
         }
+        return (true, steps, nil)
+    }
+
+    static func planAndExecuteLocally(
+        goal: String,
+        baseURL: String,
+        authToken: String,
+        onStep: @escaping @Sendable (String, String) -> Void
+    ) async -> (Bool, String) {
+        JarvisSkydiveSafetyMonitor.shared.installGlobalMonitorIfNeeded()
+        JarvisSkydiveSafetyMonitor.shared.resetForNewRun()
 
         var executedCount = 0
-        for (idx, step) in steps.prefix(10).enumerated() {
-            let act = (step["action"] as? String) ?? ""
-            onStep("执行 \(idx + 1)/\(min(steps.count, 10))", act)
+        var priorFeedback: String? = nil
 
-            let ok: Bool = await Task.detached(priority: .userInitiated) {
-                switch act {
-                case "open_app":
-                    let app = (step["app"] as? String) ?? ""
-                    guard !app.isEmpty else { return false }
-                    let res = MacNativeController.shared.openApp(named: app)
-                    return (res["ok"] as? Bool) ?? false
+        // Closed-loop Observe -> Plan -> Act -> Verify -> Auto-Replan (up to 2 rounds)
+        for round in 1...2 {
+            if JarvisSkydiveSafetyMonitor.shared.checkShouldAbort().0 {
+                return (false, "已停止（用户接管控制）")
+            }
 
-                case "open_url":
-                    let u = (step["url"] as? String) ?? ""
-                    guard let targetURL = URL(string: u) else { return false }
-                    let hostHint = targetURL.host
-                    await MainActor.run {
-                        _ = JarvisBrowserAgent.shared.navigateInPlace(to: targetURL, hostHint: hostHint)
-                    }
-                    return true
-
-                case "send_wechat_message":
-                    let contact = (step["contact"] as? String) ?? ""
-                    let message = (step["message"] as? String) ?? ""
-                    let autoSend = (step["autoSend"] as? Bool) ?? true
-                    let res = MacNativeController.shared.sendWeChatMessage(contact: contact, message: message, autoSend: autoSend)
-                    return (res["ok"] as? Bool) ?? false
-
-                case "mac_applescript":
-                    let script = (step["script"] as? String) ?? ""
-                    guard !script.isEmpty else { return false }
-                    let res = MacNativeController.shared.runAppleScript(script)
-                    return (res["ok"] as? Bool) ?? false
-
-                case "mac_hotkey":
-                    let keys = (step["keys"] as? [String]) ?? []
-                    guard !keys.isEmpty else { return false }
-                    MacNativeController.shared.pressHotkey(keys.joined(separator: "+"))
-                    return true
-
-                case "mac_type":
-                    let txt = (step["text"] as? String) ?? ""
-                    guard !txt.isEmpty else { return false }
-                    MacNativeController.shared.typeText(txt, pressEnter: (step["pressEnter"] as? Bool) ?? false)
-                    return true
-
-                case "system_control":
-                    let cmd = (step["command"] as? String) ?? ""
-                    let res = MacNativeController.shared.systemControl(action: cmd)
-                    return (res["ok"] as? Bool) ?? false
-
-                case "wait":
-                    let ms = min(max((step["ms"] as? Int) ?? 600, 100), 3000)
-                    usleep(useconds_t(ms * 1000))
-                    return true
-
-                default:
-                    return false
-                }
+            onStep(round == 1 ? "感知屏幕与规划中" : "自动重新规划中", goal)
+            let perception = await Task.detached(priority: .userInitiated) {
+                captureLivePerceptionSummary()
             }.value
 
-            if ok { executedCount += 1 }
-            try? await Task.sleep(nanoseconds: 200_000_000)
+            let plan = await requestPlanSteps(
+                goal: goal,
+                perception: perception,
+                priorFeedback: priorFeedback,
+                baseURL: baseURL,
+                authToken: authToken
+            )
+            guard plan.ok else {
+                return (executedCount > 0, executedCount > 0 ? "已完成部分步骤（\(executedCount)步）" : (plan.error ?? "规划失败"))
+            }
+
+            var failedStepNote: String? = nil
+            let capped = Array(plan.steps.prefix(10))
+
+            for (idx, step) in capped.enumerated() {
+                if JarvisSkydiveSafetyMonitor.shared.checkShouldAbort().0 {
+                    return (false, "已立即停止（用户接管控制）")
+                }
+
+                let act = (step["action"] as? String) ?? ""
+                onStep("执行 \(idx + 1)/\(capped.count)", act)
+
+                let stepResult: (ok: Bool, summary: String, aborted: Bool) = await Task.detached(priority: .userInitiated) {
+                    let engine = JarvisControlEngine.shared
+                    switch act {
+                    case "open_app":
+                        let app = (step["app"] as? String) ?? ""
+                        guard !app.isEmpty else { return (false, "missing app", false) }
+                        let res = engine.execute(JarvisActionRequest(type: .openApp, targetApp: app, args: ["app": app]))
+                        return (res.ok, res.summary, res.error?.contains("takeover") == true)
+
+                    case "open_url":
+                        let u = (step["url"] as? String) ?? ""
+                        guard let targetURL = URL(string: u) else { return (false, "invalid url", false) }
+                        let hostHint = targetURL.host
+                        await MainActor.run {
+                            _ = JarvisBrowserAgent.shared.navigateInPlace(to: targetURL, hostHint: hostHint)
+                        }
+                        return (true, "opened \(u)", false)
+
+                    case "send_wechat_message":
+                        let contact = (step["contact"] as? String) ?? ""
+                        let message = (step["message"] as? String) ?? ""
+                        let autoSend = (step["autoSend"] as? Bool) ?? true
+                        let res = engine.execute(JarvisActionRequest(
+                            type: .sendMessage,
+                            targetApp: "WeChat",
+                            args: ["contact": contact, "message": message, "autoSend": autoSend ? "true" : "false"],
+                            userConfirmed: true
+                        ))
+                        return (res.ok, res.summary, res.error?.contains("takeover") == true)
+
+                    case "ax_press":
+                        let target = (step["target"] as? String) ?? ""
+                        guard !target.isEmpty else { return (false, "missing target", false) }
+                        let res = engine.execute(JarvisActionRequest(type: .axPress, args: ["target": target]))
+                        return (res.ok, res.summary, res.error?.contains("takeover") == true)
+
+                    case "ax_set_value":
+                        let target = (step["target"] as? String) ?? ""
+                        let value = (step["value"] as? String) ?? ""
+                        let res = engine.execute(JarvisActionRequest(type: .axSetValue, args: ["target": target, "value": value]))
+                        return (res.ok, res.summary, res.error?.contains("takeover") == true)
+
+                    case "click":
+                        let x = (step["x"] as? Int) ?? Int((step["x"] as? Double) ?? 0)
+                        let y = (step["y"] as? Int) ?? Int((step["y"] as? Double) ?? 0)
+                        let res = engine.execute(JarvisActionRequest(type: .click, args: ["x": "\(x)", "y": "\(y)"]))
+                        return (res.ok, res.summary, res.error?.contains("takeover") == true)
+
+                    case "mac_applescript":
+                        let script = (step["script"] as? String) ?? ""
+                        guard !script.isEmpty else { return (false, "empty script", false) }
+                        let res = engine.execute(JarvisActionRequest(type: .runAppleScript, args: ["script": script]))
+                        return (res.ok, res.summary, res.error?.contains("takeover") == true)
+
+                    case "mac_hotkey":
+                        let keys = (step["keys"] as? [String]) ?? []
+                        guard !keys.isEmpty else { return (false, "empty keys", false) }
+                        let res = engine.execute(JarvisActionRequest(type: .hotkey, args: ["keys": keys.joined(separator: "+")]))
+                        return (res.ok, res.summary, res.error?.contains("takeover") == true)
+
+                    case "mac_type":
+                        let txt = (step["text"] as? String) ?? ""
+                        guard !txt.isEmpty else { return (false, "empty text", false) }
+                        let enter = (step["pressEnter"] as? Bool) ?? false
+                        let res = engine.execute(JarvisActionRequest(type: .typeText, args: ["text": txt, "pressEnter": enter ? "true" : "false"]))
+                        return (res.ok, res.summary, res.error?.contains("takeover") == true)
+
+                    case "clipboard_write":
+                        let txt = (step["text"] as? String) ?? ""
+                        let res = engine.execute(JarvisActionRequest(type: .clipboardWrite, args: ["text": txt]))
+                        return (res.ok, res.summary, res.error?.contains("takeover") == true)
+
+                    case "file_create":
+                        let path = (step["path"] as? String) ?? ""
+                        let content = (step["content"] as? String) ?? ""
+                        let res = engine.execute(JarvisActionRequest(type: .fileCreate, args: ["path": path, "content": content]))
+                        return (res.ok, res.summary, res.error?.contains("takeover") == true)
+
+                    case "system_control":
+                        let cmd = (step["command"] as? String) ?? ""
+                        let res = engine.execute(JarvisActionRequest(type: .systemControl, args: ["command": cmd]))
+                        return (res.ok, res.summary, res.error?.contains("takeover") == true)
+
+                    case "wait":
+                        let ms = min(max((step["ms"] as? Int) ?? 500, 100), 3000)
+                        usleep(useconds_t(ms * 1000))
+                        return (true, "waited \(ms)ms", false)
+
+                    default:
+                        return (false, "unsupported action: \(act)", false)
+                    }
+                }.value
+
+                if stepResult.aborted {
+                    return (false, "已立即停止（用户接管控制）")
+                }
+                if stepResult.ok {
+                    executedCount += 1
+                } else {
+                    failedStepNote = "Step \(idx + 1) (\(act)) failed: \(stepResult.summary)"
+                    break
+                }
+                try? await Task.sleep(nanoseconds: 140_000_000)
+            }
+
+            if failedStepNote == nil {
+                break
+            }
+            priorFeedback = failedStepNote
         }
 
         if executedCount > 0 {
+            JarvisMemoryStore.shared.save(userId: "default", domain: .taskHistory, key: "last_goal", value: "\(goal) (\(executedCount)步)")
             let isWrite = goal.contains("写") || goal.contains("文章") || goal.contains("文案")
             return (true, isWrite ? "写好了，觉得怎么样？要改或换角度直接说。" : "已完成（\(executedCount)步）")
         } else {
