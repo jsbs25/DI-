@@ -1,0 +1,972 @@
+import Foundation
+import SwiftUI
+import AppKit
+import AVFoundation
+import Speech
+
+// MARK: - Language Registry (Parity with server/interpreter/languages.ts)
+
+struct InterpreterLanguageOption: Identifiable, Hashable {
+    let code: String
+    let nameZh: String
+    let nameNative: String
+    let speechLocale: String
+    let isRTL: Bool
+    var id: String { code }
+
+    static let catalog: [InterpreterLanguageOption] = [
+        .init(code: "zh", nameZh: "中文", nameNative: "中文", speechLocale: "zh-CN", isRTL: false),
+        .init(code: "ar", nameZh: "阿拉伯语", nameNative: "العربية", speechLocale: "ar-SA", isRTL: true),
+        .init(code: "en", nameZh: "英语", nameNative: "English", speechLocale: "en-US", isRTL: false),
+        .init(code: "es", nameZh: "西班牙语", nameNative: "Español", speechLocale: "es-ES", isRTL: false),
+        .init(code: "fr", nameZh: "法语", nameNative: "Français", speechLocale: "fr-FR", isRTL: false),
+        .init(code: "ru", nameZh: "俄语", nameNative: "Русский", speechLocale: "ru-RU", isRTL: false),
+        .init(code: "ja", nameZh: "日语", nameNative: "日本語", speechLocale: "ja-JP", isRTL: false),
+        .init(code: "ko", nameZh: "韩语", nameNative: "한국어", speechLocale: "ko-KR", isRTL: false),
+        .init(code: "de", nameZh: "德语", nameNative: "Deutsch", speechLocale: "de-DE", isRTL: false),
+        .init(code: "pt", nameZh: "葡萄牙语", nameNative: "Português", speechLocale: "pt-BR", isRTL: false),
+        .init(code: "it", nameZh: "意大利语", nameNative: "Italiano", speechLocale: "it-IT", isRTL: false),
+        .init(code: "tr", nameZh: "土耳其语", nameNative: "Türkçe", speechLocale: "tr-TR", isRTL: false),
+        .init(code: "hi", nameZh: "印地语", nameNative: "हिन्दी", speechLocale: "hi-IN", isRTL: false),
+        .init(code: "id", nameZh: "印尼语", nameNative: "Bahasa Indonesia", speechLocale: "id-ID", isRTL: false),
+        .init(code: "vi", nameZh: "越南语", nameNative: "Tiếng Việt", speechLocale: "vi-VN", isRTL: false),
+        .init(code: "th", nameZh: "泰语", nameNative: "ไทย", speechLocale: "th-TH", isRTL: false),
+        .init(code: "fa", nameZh: "波斯语", nameNative: "فارسی", speechLocale: "fa-IR", isRTL: true),
+        .init(code: "he", nameZh: "希伯来语", nameNative: "עברית", speechLocale: "he-IL", isRTL: true),
+        .init(code: "ur", nameZh: "乌尔都语", nameNative: "اردو", speechLocale: "ur-PK", isRTL: true),
+        .init(code: "ms", nameZh: "马来语", nameNative: "Bahasa Melayu", speechLocale: "ms-MY", isRTL: false)
+    ]
+
+    static func find(_ code: String) -> InterpreterLanguageOption {
+        catalog.first(where: { $0.code == code }) ?? catalog[0]
+    }
+}
+
+enum InterpreterMode: String, CaseIterable, Identifiable {
+    case realtime = "realtime"
+    case faceToFace = "face_to_face"
+    case classroom = "classroom"
+    case meeting = "meeting"
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .realtime: return "同传"
+        case .faceToFace: return "面对面"
+        case .classroom: return "课堂"
+        case .meeting: return "会议"
+        }
+    }
+}
+
+enum InterpreterTone: String, CaseIterable, Identifiable {
+    case natural = "natural"
+    case formal = "formal"
+    case casual = "casual"
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .natural: return "自然"
+        case .formal: return "正式"
+        case .casual: return "口语"
+        }
+    }
+}
+
+struct InterpreterSegmentItem: Identifiable {
+    let id: String
+    let direction: String // "A" or "B"
+    let sourceLang: String
+    let targetLang: String
+    let sourceText: String
+    let translatedText: String
+    let provider: String
+    let timestamp: Date
+}
+
+struct InterpreterGlossaryItem: Identifiable {
+    let id: String
+    let source: String
+    let target: String
+    let domainTag: String
+}
+
+struct InterpreterSessionItem: Identifiable {
+    let id: String
+    let title: String
+    let mode: String
+    let myLanguage: String
+    let otherLanguage: String
+    let updatedAt: String
+}
+
+// MARK: - Live Interpreter Store (Parity with server/interpreter/routes.ts & sovereign/routes.ts)
+
+@MainActor
+final class EarthOneInterpreterStore: ObservableObject {
+    static let shared = EarthOneInterpreterStore()
+
+    @Published var mode: InterpreterMode = .realtime
+    @Published var tone: InterpreterTone = .natural
+    @Published var myLangCode: String = "zh"
+    @Published var otherLangCode: String = "ar"
+    @Published var autoDetectSource: Bool = true
+    @Published var activeSpeakerIsMe: Bool = true
+    @Published var autoSpeakTarget: Bool = true
+
+    @Published var textInput: String = ""
+    @Published var liveSourceCaption: String = ""
+    @Published var liveTargetCaption: String = ""
+    @Published var isListening: Bool = false
+    @Published var isTranslating: Bool = false
+    @Published var statusMessage: String = ""
+
+    @Published var segments: [InterpreterSegmentItem] = []
+    @Published var glossary: [InterpreterGlossaryItem] = []
+    @Published var sessions: [InterpreterSessionItem] = []
+    @Published var activeSessionId: String? = nil
+
+    @Published var showGlossaryDrawer: Bool = false
+    @Published var showHistoryDrawer: Bool = false
+    @Published var newGlossarySource: String = ""
+    @Published var newGlossaryTarget: String = ""
+
+    private var audioEngine: AVAudioEngine?
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var partialDebounceTask: Task<Void, Never>?
+    private var finalizeTimer: Timer?
+    private var lastCommittedUtterance: String = ""
+
+    private init() {
+        Task {
+            await loadGlossary()
+            await loadSessions()
+        }
+    }
+
+    var currentSourceLang: InterpreterLanguageOption {
+        InterpreterLanguageOption.find(activeSpeakerIsMe ? myLangCode : otherLangCode)
+    }
+
+    var currentTargetLang: InterpreterLanguageOption {
+        InterpreterLanguageOption.find(activeSpeakerIsMe ? otherLangCode : myLangCode)
+    }
+
+    // MARK: - Authenticated API Helper
+
+    private func requestJSON(path: String, method: String = "GET", jsonBody: [String: Any]? = nil) async -> (Int, Data)? {
+        let base = EarthOneAppStore.shared.baseURL
+        guard let url = URL(string: "\(base)\(path)") else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = 25
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let body = jsonBody {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        }
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            return (code, data)
+        } catch {
+            return nil
+        }
+    }
+
+    // MARK: - Session Management
+
+    func ensureActiveSession() async -> String? {
+        if let existing = activeSessionId { return existing }
+        let body: [String: Any] = [
+            "mode": mode.rawValue,
+            "myLanguage": myLangCode,
+            "otherLanguage": otherLangCode,
+            "sourceLanguage": autoDetectSource ? "auto" : currentSourceLang.code,
+            "targetLanguage": currentTargetLang.code,
+            "bidirectional": true
+        ]
+        guard let (code, data) = await requestJSON(path: "/api/interpreter/sessions", method: "POST", jsonBody: body),
+              (200..<300).contains(code),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sess = obj["session"] as? [String: Any],
+              let sid = sess["id"] as? String else {
+            return nil
+        }
+        activeSessionId = sid
+        await loadSessions()
+        return sid
+    }
+
+    func startNewSession() async {
+        stopListening()
+        segments.removeAll()
+        liveSourceCaption = ""
+        liveTargetCaption = ""
+        activeSessionId = nil
+        statusMessage = "已开启新同传会话"
+        _ = await ensureActiveSession()
+    }
+
+    func loadSessions() async {
+        guard let (code, data) = await requestJSON(path: "/api/interpreter/sessions"),
+              (200..<300).contains(code),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = obj["sessions"] as? [[String: Any]] else { return }
+        sessions = list.compactMap { row in
+            guard let id = row["id"] as? String else { return nil }
+            return InterpreterSessionItem(
+                id: id,
+                title: (row["title"] as? String) ?? "同传会话",
+                mode: (row["mode"] as? String) ?? "realtime",
+                myLanguage: (row["myLanguage"] as? String) ?? "zh",
+                otherLanguage: (row["otherLanguage"] as? String) ?? "ar",
+                updatedAt: String(((row["updatedAt"] as? String) ?? "").prefix(16)).replacingOccurrences(of: "T", with: " ")
+            )
+        }
+    }
+
+    func deleteSession(id: String) async {
+        _ = await requestJSON(path: "/api/interpreter/sessions/\(id)", method: "DELETE")
+        sessions.removeAll(where: { $0.id == id })
+        if activeSessionId == id { activeSessionId = nil }
+    }
+
+    // MARK: - Glossary Memory
+
+    func loadGlossary() async {
+        guard let (code, data) = await requestJSON(path: "/api/interpreter/sovereign/glossary"),
+              (200..<300).contains(code),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = obj["terms"] as? [[String: Any]] else { return }
+        glossary = list.compactMap { row in
+            guard let id = row["id"] as? String,
+                  let s = row["source"] as? String,
+                  let t = row["target"] as? String else { return nil }
+            return InterpreterGlossaryItem(id: id, source: s, target: t, domainTag: (row["domainTag"] as? String) ?? "")
+        }
+    }
+
+    func addGlossaryTerm() async {
+        let s = newGlossarySource.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = newGlossaryTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty, !t.isEmpty else { return }
+        newGlossarySource = ""
+        newGlossaryTarget = ""
+        if let (code, _) = await requestJSON(
+            path: "/api/interpreter/sovereign/glossary",
+            method: "POST",
+            jsonBody: ["source": s, "target": t, "domainTag": "custom"]
+        ), (200..<300).contains(code) {
+            await loadGlossary()
+            statusMessage = "已记住术语：\(s) → \(t)"
+        }
+    }
+
+    func deleteGlossaryTerm(id: String) async {
+        _ = await requestJSON(path: "/api/interpreter/sovereign/glossary/\(id)", method: "DELETE")
+        glossary.removeAll(where: { $0.id == id })
+    }
+
+    // MARK: - Dual-Speed Translation Engine
+
+    private func recentTurnsPayload() -> [[String: String]] {
+        segments.suffix(4).map { ["source": $0.sourceText, "target": $0.translatedText] }
+    }
+
+    private func glossaryPayload() -> [[String: String]] {
+        glossary.prefix(20).map { ["source": $0.source, "target": $0.target] }
+    }
+
+    func translateText(_ raw: String, lane: String = "semantic_speech", commitSegment: Bool = true, speak: Bool = true) async {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        if commitSegment { isTranslating = true }
+        defer { if commitSegment { isTranslating = false } }
+
+        let srcCode = autoDetectSource ? "auto" : currentSourceLang.code
+        let tgtCode = currentTargetLang.code
+        let tgtNameZh = currentTargetLang.nameZh
+
+        // 1. Primary: Sovereign Dual-Speed Translate (/api/interpreter/sovereign/translate)
+        let sovBody: [String: Any] = [
+            "text": text,
+            "sourceLanguage": srcCode,
+            "targetLanguage": tgtCode,
+            "lane": lane,
+            "mode": mode == .faceToFace ? "realtime" : mode.rawValue,
+            "tone": tone.rawValue,
+            "glossary": glossaryPayload(),
+            "previousTurns": recentTurnsPayload()
+        ]
+        var translated: String? = nil
+        var detectedSrc = srcCode
+        var providerLabel = "ONE Sovereign"
+
+        if let (code, data) = await requestJSON(path: "/api/interpreter/sovereign/translate", method: "POST", jsonBody: sovBody),
+           (200..<300).contains(code),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            translated = (obj["translatedText"] as? String) ?? (obj["translation"] as? String)
+            detectedSrc = (obj["detectedSourceLanguage"] as? String) ?? detectedSrc
+            providerLabel = (obj["provider"] as? String) ?? (obj["engine"] as? String) ?? providerLabel
+        }
+
+        // 2. Fallback: Universal Interpreter Translate (/api/interpreter/translate-text)
+        if translated == nil || translated?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
+            var uniBody: [String: Any] = [
+                "text": text,
+                "sourceLanguage": srcCode,
+                "targetLanguage": tgtCode,
+                "direction": activeSpeakerIsMe ? "A" : "B",
+                "saveSegment": commitSegment
+            ]
+            if let sid = activeSessionId { uniBody["sessionId"] = sid }
+            if let (code, data) = await requestJSON(path: "/api/interpreter/translate-text", method: "POST", jsonBody: uniBody),
+               (200..<300).contains(code),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                translated = (obj["translatedText"] as? String) ?? (obj["translation"] as? String)
+                detectedSrc = (obj["detectedSourceLanguage"] as? String) ?? detectedSrc
+                providerLabel = (obj["provider"] as? String) ?? "ONE Universal"
+            }
+        }
+
+        // 3. Legacy Fallback: /api/ai/translate
+        if translated == nil || translated?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
+            if let (code, data) = await requestJSON(path: "/api/ai/translate", method: "POST", jsonBody: ["text": text, "targetLang": tgtNameZh]),
+               (200..<300).contains(code),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let tr = obj["translation"] as? String {
+                translated = tr
+                providerLabel = "ONE AI"
+            }
+        }
+
+        guard let finalText = translated?.trimmingCharacters(in: .whitespacesAndNewlines), !finalText.isEmpty else {
+            statusMessage = "翻译请求未返回结果，请检查网络连接"
+            return
+        }
+
+        if commitSegment {
+            let item = InterpreterSegmentItem(
+                id: UUID().uuidString,
+                direction: activeSpeakerIsMe ? "A" : "B",
+                sourceLang: detectedSrc,
+                targetLang: tgtCode,
+                sourceText: text,
+                translatedText: finalText,
+                provider: providerLabel,
+                timestamp: Date()
+            )
+            segments.append(item)
+            liveSourceCaption = ""
+            liveTargetCaption = ""
+            statusMessage = "\(InterpreterLanguageOption.find(detectedSrc == "auto" ? currentSourceLang.code : detectedSrc).nameZh) → \(tgtNameZh) · \(providerLabel)"
+            if speak && autoSpeakTarget {
+                EarthOneHumanVoiceEngine.shared.speak(text: finalText, languageCode: currentTargetLang.speechLocale)
+            }
+            if let sid = activeSessionId {
+                Task {
+                    _ = await requestJSON(
+                        path: "/api/interpreter/sessions/\(sid)/segments",
+                        method: "POST",
+                        jsonBody: [
+                            "direction": item.direction,
+                            "sourceLanguage": item.sourceLang,
+                            "targetLanguage": item.targetLang,
+                            "sourceText": item.sourceText,
+                            "translatedText": item.translatedText,
+                            "status": "finalized",
+                            "provider": item.provider
+                        ]
+                    )
+                }
+            }
+        } else {
+            liveTargetCaption = finalText
+        }
+    }
+
+    func sendTypedText() {
+        let txt = textInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !txt.isEmpty else { return }
+        textInput = ""
+        Task {
+            _ = await ensureActiveSession()
+            await translateText(txt, lane: "semantic_speech", commitSegment: true, speak: true)
+        }
+    }
+
+    func swapSpeakers() {
+        activeSpeakerIsMe.toggle()
+        if isListening {
+            stopListening()
+            startListening()
+        }
+        statusMessage = "已切换发言方：\(currentSourceLang.nameZh) → \(currentTargetLang.nameZh)"
+    }
+
+    // MARK: - Live Continuous Microphone Simultaneous Interpreting
+
+    func toggleListening() {
+        if isListening {
+            stopListening()
+        } else {
+            startListening()
+        }
+    }
+
+    func startListening() {
+        SFSpeechRecognizer.requestAuthorization { [weak self] auth in
+            Task { @MainActor in
+                guard let self = self else { return }
+                guard auth == .authorized else {
+                    self.statusMessage = "请在系统设置中授权语音识别权限"
+                    return
+                }
+                self.beginAudioSession()
+            }
+        }
+    }
+
+    private func beginAudioSession() {
+        stopListening()
+        let locale = Locale(identifier: currentSourceLang.speechLocale)
+        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
+            statusMessage = "当前语种语音识别暂不可用：\(currentSourceLang.nameZh)"
+            return
+        }
+
+        let engine = AVAudioEngine()
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        let inputNode = engine.inputNode
+        let format = inputNode.outputFormat(forBus: 0)
+        inputNode.removeTap(onBus: 0)
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+        }
+
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            statusMessage = "麦克风启动失败：\(error.localizedDescription)"
+            return
+        }
+
+        self.audioEngine = engine
+        self.recognitionRequest = request
+        self.isListening = true
+        self.lastCommittedUtterance = ""
+        self.statusMessage = "正在同声传译（\(currentSourceLang.nameZh) → \(currentTargetLang.nameZh)）…"
+
+        Task { _ = await ensureActiveSession() }
+
+        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            Task { @MainActor in
+                guard let self = self, self.isListening else { return }
+                if let res = result {
+                    let transcript = res.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !transcript.isEmpty && transcript != self.lastCommittedUtterance {
+                        self.liveSourceCaption = transcript
+                        self.scheduleFastCaption(transcript)
+                        self.resetFinalizeTimer(transcript)
+                    }
+                    if res.isFinal && !transcript.isEmpty && transcript != self.lastCommittedUtterance {
+                        self.commitSpokenUtterance(transcript)
+                    }
+                }
+                if error != nil {
+                    self.isListening = false
+                }
+            }
+        }
+    }
+
+    private func scheduleFastCaption(_ text: String) {
+        partialDebounceTask?.cancel()
+        partialDebounceTask = Task {
+            try? await Task.sleep(nanoseconds: 420_000_000)
+            guard !Task.isCancelled else { return }
+            await self.translateText(text, lane: "fast_caption", commitSegment: false, speak: false)
+        }
+    }
+
+    private func resetFinalizeTimer(_ text: String) {
+        finalizeTimer?.invalidate()
+        finalizeTimer = Timer.scheduledTimer(withTimeInterval: 1.45, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self, self.isListening else { return }
+                if !text.isEmpty && text != self.lastCommittedUtterance {
+                    self.commitSpokenUtterance(text)
+                }
+            }
+        }
+    }
+
+    private func commitSpokenUtterance(_ text: String) {
+        finalizeTimer?.invalidate()
+        partialDebounceTask?.cancel()
+        lastCommittedUtterance = text
+        Task {
+            await translateText(text, lane: "semantic_speech", commitSegment: true, speak: true)
+            if self.isListening {
+                self.beginAudioSession()
+            }
+        }
+    }
+
+    func stopListening() {
+        finalizeTimer?.invalidate()
+        finalizeTimer = nil
+        partialDebounceTask?.cancel()
+        partialDebounceTask = nil
+        if let engine = audioEngine {
+            if engine.isRunning { engine.stop() }
+            engine.inputNode.removeTap(onBus: 0)
+        }
+        recognitionRequest?.endAudio()
+        recognitionTask?.cancel()
+        audioEngine = nil
+        recognitionRequest = nil
+        recognitionTask = nil
+        isListening = false
+    }
+}
+
+// MARK: - Museum-Grade Native SwiftUI ONE INTERPRETER View
+
+struct EarthOneInterpreterStudioView: View {
+    @ObservedObject var store: EarthOneAppStore
+    @StateObject private var interp = EarthOneInterpreterStore.shared
+
+    var body: some View {
+        let p = store.palette
+        ZStack(alignment: .trailing) {
+            VStack(spacing: 0) {
+                topControlBar(p)
+
+                Divider().opacity(0.25)
+
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            if interp.segments.isEmpty && interp.liveSourceCaption.isEmpty {
+                                emptyHero(p)
+                            } else {
+                                ForEach(interp.segments) { seg in
+                                    segmentCard(seg, p: p)
+                                        .id(seg.id)
+                                }
+                                if !interp.liveSourceCaption.isEmpty {
+                                    liveCaptionCard(p)
+                                        .id("live_caption")
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 20)
+                        .frame(maxWidth: 820)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .onChange(of: interp.segments.count) { _ in
+                        if let last = interp.segments.last {
+                            withAnimation(.easeOut(duration: 0.22)) {
+                                proxy.scrollTo(last.id, anchor: .bottom)
+                            }
+                        }
+                    }
+                }
+
+                if !interp.statusMessage.isEmpty {
+                    Text(interp.statusMessage)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(p.secondaryText)
+                        .padding(.bottom, 6)
+                }
+
+                bottomComposerBar(p)
+            }
+
+            if interp.showGlossaryDrawer {
+                glossaryDrawer(p)
+                    .transition(.move(edge: .trailing))
+            } else if interp.showHistoryDrawer {
+                historyDrawer(p)
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .animation(.easeInOut(duration: 0.22), value: interp.showGlossaryDrawer)
+        .animation(.easeInOut(duration: 0.22), value: interp.showHistoryDrawer)
+    }
+
+    private func topControlBar(_ p: EarthOnePalette) -> some View {
+        HStack(spacing: 10) {
+            // Mode pills
+            HStack(spacing: 2) {
+                ForEach(InterpreterMode.allCases) { m in
+                    Button {
+                        interp.mode = m
+                    } label: {
+                        Text(m.label)
+                            .font(.system(size: 12, weight: interp.mode == m ? .semibold : .regular))
+                            .foregroundStyle(interp.mode == m ? p.primaryText : p.secondaryText)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(interp.mode == m ? p.surfaceElevated : .clear, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(3)
+            .background(p.surface, in: Capsule())
+
+            Spacer()
+
+            // Language pair switcher
+            HStack(spacing: 6) {
+                Picker("", selection: $interp.myLangCode) {
+                    ForEach(InterpreterLanguageOption.catalog) { l in
+                        Text(l.nameZh).tag(l.code)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 92)
+
+                Button { interp.swapSpeakers() } label: {
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(p.primaryText)
+                        .frame(width: 26, height: 26)
+                        .background(p.surface, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help("切换双方发言语种")
+
+                Picker("", selection: $interp.otherLangCode) {
+                    ForEach(InterpreterLanguageOption.catalog) { l in
+                        Text(l.nameZh).tag(l.code)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 92)
+            }
+
+            // Tone menu
+            Menu {
+                ForEach(InterpreterTone.allCases) { t in
+                    Button(t.label) { interp.tone = t }
+                }
+            } label: {
+                Text(interp.tone.label)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(p.secondaryText)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(p.surface, in: Capsule())
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+
+            Button { interp.autoSpeakTarget.toggle() } label: {
+                Image(systemName: interp.autoSpeakTarget ? "speaker.wave.2.fill" : "speaker.slash")
+                    .font(.system(size: 12))
+                    .foregroundStyle(interp.autoSpeakTarget ? p.accent : p.secondaryText)
+                    .frame(width: 28, height: 28)
+                    .background(p.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help("自动播报译文")
+
+            Button {
+                interp.showHistoryDrawer = false
+                interp.showGlossaryDrawer.toggle()
+            } label: {
+                Image(systemName: "book.closed")
+                    .font(.system(size: 12))
+                    .foregroundStyle(interp.showGlossaryDrawer ? p.accent : p.secondaryText)
+                    .frame(width: 28, height: 28)
+                    .background(p.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help("术语库记忆")
+
+            Button {
+                interp.showGlossaryDrawer = false
+                interp.showHistoryDrawer.toggle()
+            } label: {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.system(size: 12))
+                    .foregroundStyle(interp.showHistoryDrawer ? p.accent : p.secondaryText)
+                    .frame(width: 28, height: 28)
+                    .background(p.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help("会话历史")
+
+            Button { Task { await interp.startNewSession() } } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(p.secondaryText)
+                    .frame(width: 28, height: 28)
+                    .background(p.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help("新建同传会话")
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 12)
+    }
+
+    private func emptyHero(_ p: EarthOnePalette) -> some View {
+        VStack(spacing: 14) {
+            Spacer().frame(height: 70)
+            Image(systemName: "waveform.and.mic")
+                .font(.system(size: 38, weight: .light))
+                .foregroundStyle(p.secondaryText.opacity(0.65))
+            Text("ONE 实时同声传译")
+                .font(.system(size: 34, weight: .regular, design: .serif))
+                .foregroundStyle(p.primaryText)
+            Text("已接入双速引擎（极速字幕 + 语义精译）、20 国语言、RTL 阿语/波斯语/希伯来语排版、个人术语库与会话归档")
+                .font(.system(size: 13))
+                .foregroundStyle(p.secondaryText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 520)
+            Text("点击底部红色麦克风开始实时口译，或直接输入文字翻译")
+                .font(.system(size: 12))
+                .foregroundStyle(p.secondaryText.opacity(0.75))
+                .padding(.top, 4)
+        }
+    }
+
+    private func liveCaptionCard(_ p: EarthOnePalette) -> some View {
+        let srcRTL = interp.currentSourceLang.isRTL
+        let tgtRTL = interp.currentTargetLang.isRTL
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Circle().fill(.red).frame(width: 7, height: 7)
+                Text("实时同传中…")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.red)
+                Spacer()
+            }
+            Text(interp.liveSourceCaption)
+                .font(.system(size: 14))
+                .foregroundStyle(p.secondaryText)
+                .frame(maxWidth: .infinity, alignment: srcRTL ? .trailing : .leading)
+                .environment(\.layoutDirection, srcRTL ? .rightToLeft : .leftToRight)
+            if !interp.liveTargetCaption.isEmpty {
+                Text(interp.liveTargetCaption)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(p.primaryText)
+                    .frame(maxWidth: .infinity, alignment: tgtRTL ? .trailing : .leading)
+                    .environment(\.layoutDirection, tgtRTL ? .rightToLeft : .leftToRight)
+            }
+        }
+        .padding(18)
+        .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.red.opacity(0.35), lineWidth: 1))
+    }
+
+    private func segmentCard(_ seg: InterpreterSegmentItem, p: EarthOnePalette) -> some View {
+        let srcOpt = InterpreterLanguageOption.find(seg.sourceLang)
+        let tgtOpt = InterpreterLanguageOption.find(seg.targetLang)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(seg.direction == "A" ? "我方" : "对方")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(seg.direction == "A" ? p.accent : p.secondaryText)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2.5)
+                    .background(p.surface, in: Capsule())
+                Text("\(srcOpt.nameZh) → \(tgtOpt.nameZh)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(p.secondaryText)
+                Spacer()
+                Text(seg.provider)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(p.secondaryText.opacity(0.7))
+            }
+
+            Text(seg.sourceText)
+                .font(.system(size: 13.5))
+                .foregroundStyle(p.secondaryText)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: srcOpt.isRTL ? .trailing : .leading)
+                .environment(\.layoutDirection, srcOpt.isRTL ? .rightToLeft : .leftToRight)
+
+            Text(seg.translatedText)
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(p.primaryText)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: tgtOpt.isRTL ? .trailing : .leading)
+                .environment(\.layoutDirection, tgtOpt.isRTL ? .rightToLeft : .leftToRight)
+
+            HStack(spacing: 12) {
+                Spacer()
+                Button {
+                    EarthOneHumanVoiceEngine.shared.speak(text: seg.translatedText, languageCode: tgtOpt.speechLocale)
+                } label: {
+                    Label("朗读", systemImage: "speaker.wave.2")
+                        .font(.system(size: 11))
+                        .foregroundStyle(p.secondaryText)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(seg.translatedText, forType: .string)
+                    interp.statusMessage = "已复制译文"
+                } label: {
+                    Label("复制", systemImage: "doc.on.doc")
+                        .font(.system(size: 11))
+                        .foregroundStyle(p.secondaryText)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(18)
+        .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(p.border, lineWidth: 1))
+    }
+
+    private func bottomComposerBar(_ p: EarthOnePalette) -> some View {
+        HStack(spacing: 10) {
+            Button { interp.toggleListening() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: interp.isListening ? "stop.circle.fill" : "mic.fill")
+                        .font(.system(size: 13.5))
+                    Text(interp.isListening ? "停止" : "同传")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8.5)
+                .background(interp.isListening ? Color.red : p.accent, in: Capsule())
+            }
+            .buttonStyle(.plain)
+
+            TextField("输入\(interp.currentSourceLang.nameZh)或任意语言，回车即译成\(interp.currentTargetLang.nameZh)…", text: $interp.textInput)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5))
+                .foregroundStyle(p.primaryText)
+                .onSubmit { interp.sendTypedText() }
+
+            Button { interp.sendTypedText() } label: {
+                if interp.isTranslating {
+                    ProgressView().controlSize(.small).frame(width: 58)
+                } else {
+                    Text("翻译")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(p.inkButtonText)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(p.inkButton, in: Capsule())
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(interp.isTranslating)
+        }
+        .padding(.leading, 7)
+        .padding(.trailing, 7)
+        .padding(.vertical, 7)
+        .frame(maxWidth: 740)
+        .background(p.surfaceElevated, in: Capsule())
+        .overlay(Capsule().stroke(p.border, lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.06), radius: 14, y: 4)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 22)
+    }
+
+    private func glossaryDrawer(_ p: EarthOnePalette) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("个人术语库")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(p.primaryText)
+                Spacer()
+                Button { interp.showGlossaryDrawer = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 12))
+                }
+                .buttonStyle(.plain)
+            }
+            HStack(spacing: 6) {
+                TextField("原文", text: $interp.newGlossarySource).textFieldStyle(.roundedBorder)
+                TextField("译文", text: $interp.newGlossaryTarget).textFieldStyle(.roundedBorder)
+                Button("添加") { Task { await interp.addGlossaryTerm() } }
+            }
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(interp.glossary) { term in
+                        HStack {
+                            Text("\(term.source) → \(term.target)")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(p.primaryText)
+                            Spacer()
+                            Button { Task { await interp.deleteGlossaryTerm(id: term.id) } } label: {
+                                Image(systemName: "trash").font(.system(size: 11)).foregroundStyle(p.secondaryText)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(10)
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .frame(width: 290)
+        .frame(maxHeight: .infinity)
+        .background(p.surfaceElevated)
+        .overlay(Rectangle().frame(width: 1).foregroundStyle(p.border), alignment: .leading)
+    }
+
+    private func historyDrawer(_ p: EarthOnePalette) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("同传会话历史")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(p.primaryText)
+                Spacer()
+                Button { interp.showHistoryDrawer = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 12))
+                }
+                .buttonStyle(.plain)
+            }
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(interp.sessions) { sess in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(sess.title)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(p.primaryText)
+                                    .lineLimit(1)
+                                Text("\(sess.myLanguage) ⇄ \(sess.otherLanguage) · \(sess.updatedAt)")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(p.secondaryText)
+                            }
+                            Spacer()
+                            Button { Task { await interp.deleteSession(id: sess.id) } } label: {
+                                Image(systemName: "trash").font(.system(size: 11)).foregroundStyle(p.secondaryText)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(10)
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .frame(width: 290)
+        .frame(maxHeight: .infinity)
+        .background(p.surfaceElevated)
+        .overlay(Rectangle().frame(width: 1).foregroundStyle(p.border), alignment: .leading)
+    }
+}

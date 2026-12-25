@@ -92,7 +92,7 @@ struct EarthOneNativeRootView: View {
                         case .arabicLearning:
                             LanguageCenterEditorialView(store: store)
                         case .interpreter:
-                            InterpreterEditorialView(store: store)
+                            EarthOneInterpreterStudioView(store: store)
                         case .chat:
                             MessagesEditorialView(store: store)
                         case .knowledge:
