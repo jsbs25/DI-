@@ -175,6 +175,79 @@ final class JarvisAppAdapterRegistry {
 
 // MARK: - Unified Control Engine (Wraps Existing MacNativeController & JarvisBrowserAgent)
 
+
+// MARK: - OpenAI Skydive–Aligned Takeover & Pre-Action Pause (v50.0.0)
+
+final class JarvisSkydiveSafetyMonitor {
+    static let shared = JarvisSkydiveSafetyMonitor()
+    private let lock = NSLock()
+    private var lastEscAt: Date? = nil
+    private var aborted: Bool = false
+    private var monitor: Any? = nil
+    private(set) var lastAbortReason: String? = nil
+
+    /// Default brief review pause before irreversible actions (sendMessage / fileDelete), aligned with OpenAI Skydive.
+    var highRiskReviewPauseMs: UInt32 = 1200
+
+    private init() {}
+
+    func installGlobalMonitorIfNeeded() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard monitor == nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard event.keyCode == 53 else { return } // Esc key
+                self?.recordEscapePress()
+            }
+        }
+    }
+
+    func recordEscapePress() {
+        lock.lock()
+        defer { lock.unlock() }
+        let now = Date()
+        if let prev = lastEscAt, now.timeIntervalSince(prev) <= 1.0 {
+            aborted = true
+            lastAbortReason = "double_esc_takeover"
+            lastEscAt = nil
+        } else {
+            lastEscAt = now
+        }
+    }
+
+    func resetForNewRun() {
+        lock.lock()
+        defer { lock.unlock() }
+        aborted = false
+        lastAbortReason = nil
+        lastEscAt = nil
+    }
+
+    func checkShouldAbort() -> (Bool, String?) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (aborted, lastAbortReason)
+    }
+
+    /// Pauses briefly before high-risk operations while polling for double-Esc cancellation.
+    /// Returns true if allowed to proceed, false if aborted by user.
+    func waitHighRiskPause() -> Bool {
+        let totalMs = highRiskReviewPauseMs
+        let stepMs: UInt32 = 100
+        var elapsed: UInt32 = 0
+        while elapsed < totalMs {
+            if checkShouldAbort().0 {
+                return false
+            }
+            usleep(stepMs * 1000)
+            elapsed += stepMs
+        }
+        return !checkShouldAbort().0
+    }
+}
+
 final class JarvisControlEngine {
     static let shared = JarvisControlEngine()
     private init() {}
@@ -197,6 +270,25 @@ final class JarvisControlEngine {
         let start = Date()
         let risk = classifyRisk(for: req)
         let ctrl = MacNativeController.shared
+        let safety = JarvisSkydiveSafetyMonitor.shared
+        safety.installGlobalMonitorIfNeeded()
+
+        // Instant user-takeover check (double-Esc within 1s aborts immediately)
+        if safety.checkShouldAbort().0 {
+            return JarvisActionResult(
+                requestId: req.id,
+                ok: false,
+                channel: .nativeAPI,
+                riskLevel: risk,
+                requiresConfirmation: false,
+                confirmationPrompt: nil,
+                summary: "已立即停止（用户连按两次 Esc 接管控制）",
+                error: "user_takeover_abort",
+                payload: ["reason": "double_esc_takeover"],
+                durationMs: Int(Date().timeIntervalSince(start) * 1000),
+                stateChanged: false
+            )
+        }
 
         // Safety gate: LEVEL 3 high-risk operations require explicit confirmation
         if risk == .high && !req.userConfirmed {
@@ -216,6 +308,26 @@ final class JarvisControlEngine {
             )
         }
 
+        // Pre-action review pause on confirmed high-risk actions (user can press Esc twice to cancel)
+        if risk == .high && req.userConfirmed {
+            if !safety.waitHighRiskPause() {
+                return JarvisActionResult(
+                    requestId: req.id,
+                    ok: false,
+                    channel: .nativeAPI,
+                    riskLevel: risk,
+                    requiresConfirmation: false,
+                    confirmationPrompt: nil,
+                    summary: "已在执行前取消（高风险停顿期间检测到接管）",
+                    error: "user_takeover_during_pause",
+                    payload: [:],
+                    durationMs: Int(Date().timeIntervalSince(start) * 1000),
+                    stateChanged: false
+                )
+            }
+        }
+
+        let frontSnap = ctrl.frontmostInfo()
         let beforeSnap = (req.type == .axPress || req.type == .axSetValue) ? ctrl.snapshotAXTree(maxCount: 40) : nil
         var ok = false
         var channel: JarvisControlChannel = .nativeAPI
