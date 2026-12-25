@@ -30,8 +30,9 @@ final class JarvisDuplexAudioFlags: @unchecked Sendable {
     private let lock = NSLock()
     private var _muted = false
     private var _wsReady = false
-    private var _assistantSpeaking = false
-    private var _bargeInCooldownUntil: Double = 0
+    private var _scheduledBuffers = 0
+    private var _ttsSpeaking = false
+    private var _echoGateUntil: Double = 0
 
     var isMuted: Bool {
         get { lock.withLock { _muted } }
@@ -42,15 +43,43 @@ final class JarvisDuplexAudioFlags: @unchecked Sendable {
         set { lock.withLock { _wsReady = newValue } }
     }
     var isAssistantSpeaking: Bool {
-        get { lock.withLock { _assistantSpeaking } }
-        set { lock.withLock { _assistantSpeaking = newValue } }
+        get {
+            lock.withLock { _scheduledBuffers > 0 || _ttsSpeaking }
+        }
+        set {
+            lock.withLock {
+                _ttsSpeaking = newValue
+                if !newValue {
+                    _echoGateUntil = max(_echoGateUntil, Date().timeIntervalSince1970 + 0.95)
+                }
+            }
+        }
     }
-    func shouldTriggerBargeIn(now: Double) -> Bool {
+    func incrementScheduledBuffer() {
         lock.withLock {
-            guard _assistantSpeaking && now > _bargeInCooldownUntil else { return false }
-            _bargeInCooldownUntil = now + 0.9
-            _assistantSpeaking = false
-            return true
+            _scheduledBuffers += 1
+        }
+    }
+    func decrementScheduledBuffer() {
+        lock.withLock {
+            _scheduledBuffers = max(0, _scheduledBuffers - 1)
+            if _scheduledBuffers == 0 {
+                // Keep mic gated for 950ms after last PCM buffer finishes playing so speaker echo tail NEVER leaks back!
+                _echoGateUntil = max(_echoGateUntil, Date().timeIntervalSince1970 + 0.95)
+            }
+        }
+    }
+    func resetPlaybackCounters() {
+        lock.withLock {
+            _scheduledBuffers = 0
+            _ttsSpeaking = false
+            _echoGateUntil = Date().timeIntervalSince1970 + 0.35
+        }
+    }
+    /// True while Jarvis is speaking OR within the 950ms acoustic echo tail window.
+    func isEchoGated(now: Double = Date().timeIntervalSince1970) -> Bool {
+        lock.withLock {
+            _scheduledBuffers > 0 || _ttsSpeaking || now < _echoGateUntil
         }
     }
 }
@@ -103,6 +132,48 @@ final class JarvisDualVoicePipeline: ObservableObject {
     private var pcm24kFormat: AVAudioFormat? = nil
     private var speakingClearWork: DispatchWorkItem? = nil
     private var assistantBuffer: String = ""
+    private var recentSpokenEntries: [(text: String, at: Date)] = []
+
+    var isEchoGatedNow: Bool {
+        audioFlags.isEchoGated() || EarthOneHumanVoiceEngine.shared.isSpeaking
+    }
+
+    func recordJarvisSpokenText(_ text: String) {
+        let clean = normalizeEchoText(text)
+        guard clean.count >= 2 else { return }
+        let now = Date()
+        recentSpokenEntries = recentSpokenEntries.filter { now.timeIntervalSince($0.at) < 15.0 }
+        recentSpokenEntries.append((clean, now))
+    }
+
+    /// Returns true if an incoming transcript is likely acoustic self-echo from what Jarvis just said.
+    func isLikelySelfEcho(_ transcript: String) -> Bool {
+        if isEchoGatedNow { return true }
+        let norm = normalizeEchoText(transcript)
+        guard norm.count >= 2 else { return false }
+        let now = Date()
+        let active = recentSpokenEntries.filter { now.timeIntervalSince($0.at) < 14.0 }
+        for entry in active {
+            if entry.text.contains(norm) || norm.contains(entry.text) {
+                return true
+            }
+            // Character overlap check for partial speaker echo bleed
+            let normChars = Set(norm)
+            let entryChars = Set(entry.text)
+            if !normChars.isEmpty {
+                let overlap = Double(normChars.intersection(entryChars).count) / Double(normChars.count)
+                if overlap >= 0.58 && norm.count <= entry.text.count + 6 {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private func normalizeEchoText(_ raw: String) -> String {
+        raw.lowercased()
+            .replacingOccurrences(of: "[\\s\\p{P}]+", with: "", options: .regularExpression)
+    }
 
     private init() {}
 
@@ -120,7 +191,7 @@ final class JarvisDualVoicePipeline: ObservableObject {
         isDuplexConnected = false
         isUsingLocalFallbackVoice = false
         audioFlags.isWsReady = false
-        audioFlags.isAssistantSpeaking = false
+        audioFlags.resetPlaybackCounters()
 
         let hub = EarthOneAIHubStore.shared
         let wsBase = hub.baseURL
@@ -202,7 +273,7 @@ final class JarvisDualVoicePipeline: ObservableObject {
         isDuplexConnected = false
         isUsingLocalFallbackVoice = false
         audioFlags.isWsReady = false
-        audioFlags.isAssistantSpeaking = false
+        audioFlags.resetPlaybackCounters()
         stopDuplexAudioEngine()
         EarthOneHumanVoiceEngine.shared.stop()
         assistantBuffer = ""
@@ -220,7 +291,8 @@ final class JarvisDualVoicePipeline: ObservableObject {
         playerNode?.stop()
         playerNode?.play()
         EarthOneHumanVoiceEngine.shared.stop()
-        audioFlags.isAssistantSpeaking = false
+        audioFlags.resetPlaybackCounters()
+        assistantBuffer = ""
         phase = .listening
         headline = "我在，请说"
     }
@@ -254,6 +326,7 @@ final class JarvisDualVoicePipeline: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
         let short = String(clean.prefix(90))
+        recordJarvisSpokenText(short)
         if isDuplexConnected {
             // Let Gemini Live voice speak the desktop receipt in the same human timbre!
             sendJSON([
@@ -273,7 +346,7 @@ final class JarvisDualVoicePipeline: ObservableObject {
             apiOrigin: EarthOneAIHubStore.shared.baseURL,
             authToken: EarthOneAIHubStore.shared.authToken
         )
-        let est = max(1.2, min(8.0, Double(short.count) * 0.13))
+        let est = max(1.8, min(10.0, Double(short.count) * 0.16))
         speakingClearWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             Task { @MainActor in
@@ -348,6 +421,8 @@ final class JarvisDualVoicePipeline: ObservableObject {
 
             case "input_transcript", "user_transcript":
                 if let t = (json["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
+                    // Drop any acoustic self-echo that matches Jarvis's own recent voice!
+                    if isLikelySelfEcho(t) { return }
                     if JarvisWakeMatcher.isSleepPhrase(t) {
                         JarvisUnifiedIslandController.shared.hide()
                         return
@@ -366,16 +441,19 @@ final class JarvisDualVoicePipeline: ObservableObject {
                 }
 
             case "turn_complete", "assistant_done", "response_done":
+                if !assistantBuffer.isEmpty {
+                    recordJarvisSpokenText(assistantBuffer)
+                }
                 assistantBuffer = ""
-                audioFlags.isAssistantSpeaking = false
-                if phase == .speaking || phase == .thinking {
+                // Do NOT clear scheduled buffer echo gate prematurely — playback callback handles exact tail!
+                if !audioFlags.isEchoGated() && (phase == .speaking || phase == .thinking) {
                     phase = .listening
                 }
 
             case "interrupted":
                 playerNode?.stop()
                 playerNode?.play()
-                audioFlags.isAssistantSpeaking = false
+                audioFlags.resetPlaybackCounters()
                 assistantBuffer = ""
                 phase = .listening
                 headline = "我在"
@@ -456,6 +534,8 @@ final class JarvisDualVoicePipeline: ObservableObject {
         engine.connect(player, to: engine.mainMixerNode, format: fmt24)
 
         let input = engine.inputNode
+        // Layer 1 Hardware Acoustic Echo Cancellation (macOS CoreAudio Voice Processing DSP)
+        try? input.setVoiceProcessingEnabled(true)
         let hwFormat = input.outputFormat(forBus: 0)
         guard hwFormat.sampleRate > 0, let converter = AVAudioConverter(from: hwFormat, to: fmt16) else { return }
 
@@ -463,6 +543,9 @@ final class JarvisDualVoicePipeline: ObservableObject {
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: hwFormat) { [weak self] buffer, _ in
             guard let self else { return }
+            let now = Date().timeIntervalSince1970
+            let echoGated = flagsRef.isEchoGated(now: now)
+
             var rms: Float = 0
             if let ch = buffer.floatChannelData?[0] {
                 let n = Int(buffer.frameLength)
@@ -471,14 +554,12 @@ final class JarvisDualVoicePipeline: ObservableObject {
                 rms = sqrt(sum / Float(max(1, n)))
             }
             let level = min(1.0, rms * 14.0)
-            DispatchQueue.main.async { self.micLevel = flagsRef.isMuted ? 0 : level }
+            DispatchQueue.main.async { self.micLevel = (flagsRef.isMuted || echoGated) ? 0 : level }
 
-            guard !flagsRef.isMuted, flagsRef.isWsReady else { return }
-
-            // Local VAD barge-in: speaking loudly over Jarvis immediately interrupts playback
-            if rms > 0.068 && flagsRef.shouldTriggerBargeIn(now: Date().timeIntervalSince1970) {
-                DispatchQueue.main.async { self.interruptNow() }
-            }
+            // Layer 2 Strict Half-Duplex Speaker Echo Gate:
+            // NEVER stream mic audio back to server while Jarvis is speaking or within 950ms echo tail!
+            // User can always click the glowing orb or press ⌥Space to interrupt instantly.
+            guard !flagsRef.isMuted, flagsRef.isWsReady, !echoGated else { return }
 
             let ratio = 16000.0 / hwFormat.sampleRate
             let outFrames = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 32)
@@ -522,9 +603,17 @@ final class JarvisDualVoicePipeline: ObservableObject {
                 memcpy(dst, src, Int(frameCount) * 2)
             }
         }
-        audioFlags.isAssistantSpeaking = true
+        audioFlags.incrementScheduledBuffer()
         phase = .speaking
-        player.scheduleBuffer(buf, completionHandler: nil)
+        let flagsRef = self.audioFlags
+        player.scheduleBuffer(buf) { [weak self] in
+            flagsRef.decrementScheduledBuffer()
+            if !flagsRef.isEchoGated() {
+                DispatchQueue.main.async {
+                    if self?.phase == .speaking { self?.phase = .listening }
+                }
+            }
+        }
     }
 
     private func stopDuplexAudioEngine() {

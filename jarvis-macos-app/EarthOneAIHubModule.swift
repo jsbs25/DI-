@@ -2361,99 +2361,127 @@ struct CompleteAIHubView: View {
     }
 
     private var emptyHeroStage: some View {
-        let chipIcons = ["sparkles", "globe.asia.australia", "camera.aperture", "cpu"]
-        return VStack(spacing: 34) {
+        let chipMeta: [(icon: String, tag: String)] = [
+            ("sparkles", "深度思考"),
+            ("globe.asia.australia", "全网深研"),
+            ("camera.aperture", "光学画室"),
+            ("cpu", "架构推演")
+        ]
+        return VStack(spacing: 36) {
             Spacer()
 
-            // Sculptural Luminous ONE · Emblem + Serene Editorial Greeting
-            VStack(spacing: 16) {
+            // Sculptural Atelier Emblem + Editorial Serif Greeting
+            VStack(spacing: 18) {
                 ZStack {
                     Circle()
                         .fill(
                             RadialGradient(
                                 colors: [
-                                    palette.accent.opacity(palette.isDark ? 0.28 : 0.16),
-                                    Color(red: 0.56, green: 0.35, blue: 0.95).opacity(0.08),
+                                    palette.champagneGold.opacity(palette.isDark ? 0.24 : 0.18),
+                                    palette.accent.opacity(palette.isDark ? 0.14 : 0.08),
                                     Color.clear
                                 ],
                                 center: .center,
-                                startRadius: 6,
-                                endRadius: 56
+                                startRadius: 8,
+                                endRadius: 64
                             )
                         )
-                        .frame(width: 112, height: 112)
+                        .frame(width: 128, height: 128)
 
                     Circle()
                         .fill(palette.surfaceElevated)
-                        .frame(width: 48, height: 48)
+                        .frame(width: 54, height: 54)
                         .overlay(
                             Circle()
                                 .stroke(
                                     LinearGradient(
-                                        colors: [palette.accent.opacity(0.65), Color(red: 0.56, green: 0.35, blue: 0.95).opacity(0.35)],
+                                        colors: [palette.champagneGold.opacity(0.85), palette.glassHighlight, palette.accent.opacity(0.45)],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     ),
-                                    lineWidth: 1.2
+                                    lineWidth: 1.25
                                 )
                         )
-                        .shadow(color: palette.shadowColor, radius: 14, y: 5)
+                        .shadow(color: palette.shadowColor, radius: 18, y: 7)
 
                     Image(systemName: "sparkles")
-                        .font(.system(size: 19, weight: .medium))
+                        .font(.system(size: 20, weight: .medium))
                         .foregroundStyle(
                             LinearGradient(
-                                colors: [palette.accent, Color(red: 0.56, green: 0.35, blue: 0.95)],
+                                colors: [palette.champagneGold, palette.accent],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
                         )
                 }
 
-                VStack(spacing: 8) {
-                    Text(timeAwareGreeting)
-                        .font(.system(size: 32, weight: .medium, design: .serif))
-                        .foregroundStyle(palette.primaryText)
-                        .tracking(-0.3)
+                VStack(spacing: 9) {
+                    Text("ONE · INTELLIGENCE ATELIER")
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .tracking(2.4)
+                        .foregroundStyle(palette.champagneGold)
 
-                    Text("深度推理 · 实时全网深研 · 超写实光学画室")
+                    Text(timeAwareGreeting)
+                        .font(.system(size: 36, weight: .medium, design: .serif))
+                        .foregroundStyle(palette.primaryText)
+                        .tracking(-0.4)
+
+                    Text("深度推理 · 实时全网深研 · 超写实光学画室 · 全双工语音")
                         .font(.system(size: 13.5, weight: .regular))
                         .foregroundStyle(palette.secondaryText)
-                        .tracking(0.3)
+                        .tracking(0.35)
                 }
             }
 
-            // 4 Tactile Floating Prompt Cards (Museum-Grade Restraint)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+            // 4 Museum-Grade Gallery Starter Cards
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
                 ForEach(Array(EarthOneAIHubStore.starterPrompts.enumerated()), id: \.offset) { idx, prompt in
+                    let meta = chipMeta[idx % chipMeta.count]
                     Button { hub.triggerSendPrompt(prompt) } label: {
-                        HStack(alignment: .top, spacing: 11) {
-                            Image(systemName: chipIcons[idx % chipIcons.count])
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(palette.accent.opacity(0.88))
-                                .frame(width: 26, height: 26)
-                                .background(palette.accent.opacity(palette.isDark ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 8) {
+                                Image(systemName: meta.icon)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(palette.champagneGold)
+                                    .frame(width: 26, height: 26)
+                                    .background(palette.champagneGold.opacity(palette.isDark ? 0.14 : 0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                Text(meta.tag)
+                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                    .tracking(0.8)
+                                    .foregroundStyle(palette.secondaryText)
+                                Spacer()
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(palette.secondaryText.opacity(0.55))
+                            }
 
                             Text(prompt)
-                                .font(.system(size: 13, weight: .regular))
-                                .foregroundStyle(palette.primaryText.opacity(0.9))
+                                .font(.system(size: 13.5, weight: .regular))
+                                .foregroundStyle(palette.primaryText.opacity(0.92))
                                 .multilineTextAlignment(.leading)
-                                .lineSpacing(3)
+                                .lineSpacing(3.5)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .padding(.horizontal, 15)
-                        .padding(.vertical, 14)
-                        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .padding(.horizontal, 17)
+                        .padding(.vertical, 15)
+                        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .stroke(palette.border.opacity(0.85), lineWidth: 0.75)
+                            RoundedRectangle(cornerRadius: 17, style: .continuous)
+                                .stroke(
+                                    LinearGradient(
+                                        colors: [palette.glassHighlight, palette.border],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 0.85
+                                )
                         )
-                        .shadow(color: palette.shadowColor.opacity(0.65), radius: 10, x: 0, y: 3)
+                        .shadow(color: palette.shadowColor.opacity(0.85), radius: 14, x: 0, y: 5)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .frame(maxWidth: 680)
+            .frame(maxWidth: 700)
 
             Spacer()
         }
@@ -3169,14 +3197,21 @@ struct CompleteAIHubView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
-            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(palette.border.opacity(0.95), lineWidth: 0.9)
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .stroke(
+                        LinearGradient(
+                            colors: [palette.glassHighlight, palette.border, palette.border.opacity(0.7)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.0
+                    )
             )
-            .shadow(color: palette.shadowColor, radius: 22, x: 0, y: 8)
+            .shadow(color: palette.shadowColor, radius: 26, x: 0, y: 10)
         }
         .padding(.horizontal, 36)
         .padding(.bottom, 22)

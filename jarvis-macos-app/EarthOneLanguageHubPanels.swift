@@ -799,14 +799,26 @@ final class EarthOneLanguageHubStore: ObservableObject {
         }
     }
 
-    // Shared AI Chat Fallback
+    // Shared AI Chat Fallback (Cloud → Direct Free AI Router)
     private func fallbackAiChat(prompt: String, onText: @escaping (String) -> Void) async {
         let body: [String: Any] = [
             "messages": [["role": "user", "content": prompt]],
             "model": "auto"
         ]
         if let res = await jsonRequest(path: "/api/ai/chat", method: "POST", body: body) {
-            onText(extractReadable(res))
+            let text = extractReadable(res)
+            if !text.isEmpty {
+                onText(text)
+                return
+            }
+        }
+        if let free = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(
+            prompt: prompt,
+            history: [],
+            systemPrompt: "你是 EARTH ONE 顶级语言中心 AI 导师（精通阿拉伯语 MSA / 约旦沙姆方言与地道英语），请清晰、专业、结构化地回答。",
+            timeout: 30
+        ), !free.reply.isEmpty {
+            onText(free.reply)
         }
     }
 }
@@ -819,14 +831,31 @@ struct EarthOneLanguageHubRootView: View {
     var body: some View {
         let p = store.palette
         VStack(spacing: 0) {
-            // Top single-line workspace bar
-            HStack(spacing: 12) {
-                Image(systemName: "globe.asia.australia.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(p.accent)
-                Text("语言中心 · ONE Language Hub")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(p.primaryText)
+            // Luxury Atelier Editorial Header
+            HStack(alignment: .center, spacing: 14) {
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(p.champagneGold.opacity(p.isDark ? 0.16 : 0.12))
+                            .frame(width: 34, height: 34)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .stroke(p.champagneGold.opacity(0.28), lineWidth: 0.8)
+                            )
+                        Image(systemName: "globe.asia.australia.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(p.champagneGold)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("语言中心")
+                            .font(.system(size: 20, weight: .semibold, design: .serif))
+                            .foregroundColor(p.primaryText)
+                        Text("ONE LANGUAGE ATELIER · 中阿英沉浸精修")
+                            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                            .tracking(1.4)
+                            .foregroundColor(p.champagneGold)
+                    }
+                }
 
                 Spacer()
 
@@ -834,65 +863,89 @@ struct EarthOneLanguageHubRootView: View {
                     Button(action: { hub.selectedTab = .flashcards }) {
                         HStack(spacing: 5) {
                             Image(systemName: "rectangle.stack.fill")
+                                .font(.system(size: 10.5))
                             Text("待复习 \(hub.dueSrsCards.count)")
                         }
-                        .font(.system(size: 11.5, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(p.accent.opacity(0.14))
-                        .foregroundColor(p.accent)
-                        .cornerRadius(8)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(p.champagneGold.opacity(p.isDark ? 0.18 : 0.12), in: Capsule())
+                        .overlay(Capsule().stroke(p.champagneGold.opacity(0.32), lineWidth: 0.75))
+                        .foregroundColor(p.champagneGold)
                     }
                     .buttonStyle(.plain)
                 }
 
-                Picker("", selection: $hub.targetLang) {
-                    Text("阿拉伯语 AR").tag("ar")
-                    Text("英语 EN").tag("en")
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 190)
-                .onChange(of: hub.targetLang) { _, newLang in
-                    EarthOneLanguageCenterStore.shared.switchLanguage(newLang)
-                    hub.basicsCatalog = []
-                    hub.basicsSelectedId = ""
-                    hub.basicsSelectedTitle = ""
-                    hub.basicsStructuredCards = []
-                    hub.basicsUnitContent = ""
-                    if hub.selectedTab == .basics { hub.loadBasicsCatalog() }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(p.surface.opacity(0.75))
-
-            Divider().opacity(0.25)
-
-            // Secondary full module rail (10 tabs covering all website modules + ULI News/Knowledge)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(LanguageHubMainTab.allCases) { tab in
-                        let active = hub.selectedTab == tab
-                        Button(action: { hub.selectedTab = tab }) {
-                            HStack(spacing: 5) {
-                                Image(systemName: tab.icon)
-                                    .font(.system(size: 11.5))
-                                Text(tab.title)
-                                    .font(.system(size: 12, weight: active ? .semibold : .regular))
+                // Luxury Capsule Language Switcher
+                HStack(spacing: 3) {
+                    ForEach([("ar", "阿拉伯语 AR"), ("en", "英语 EN")], id: \.0) { code, label in
+                        let isSel = hub.targetLang == code
+                        Button {
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                                hub.targetLang = code
                             }
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .background(active ? p.accent : p.surfaceElevated.opacity(0.65))
-                            .foregroundColor(active ? .white : p.primaryText.opacity(0.88))
-                            .cornerRadius(8)
+                            EarthOneLanguageCenterStore.shared.switchLanguage(code)
+                            hub.basicsCatalog = []
+                            hub.basicsSelectedId = ""
+                            hub.basicsSelectedTitle = ""
+                            hub.basicsStructuredCards = []
+                            hub.basicsUnitContent = ""
+                            if hub.selectedTab == .basics { hub.loadBasicsCatalog() }
+                        } label: {
+                            Text(label)
+                                .font(.system(size: 11.5, weight: isSel ? .semibold : .medium))
+                                .foregroundColor(isSel ? p.inkButtonText : p.secondaryText)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(isSel ? p.inkButton : Color.clear, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(3)
+                .background(p.surface, in: Capsule())
+                .overlay(Capsule().stroke(p.border, lineWidth: 0.8))
             }
-            .background(p.surface.opacity(0.4))
+            .padding(.horizontal, 24)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+            .background(p.canvas)
+
+            // Luxury Segmented Capsule Module Rail
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(LanguageHubMainTab.allCases) { tab in
+                        let active = hub.selectedTab == tab
+                        Button(action: {
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                hub.selectedTab = tab
+                            }
+                        }) {
+                            HStack(spacing: 6) {
+                                Image(systemName: tab.icon)
+                                    .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+                                Text(tab.title)
+                                    .font(.system(size: 12, weight: active ? .semibold : .medium))
+                            }
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 7)
+                            .background(active ? p.inkButton : p.surfaceElevated, in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(active ? p.champagneGold.opacity(0.45) : p.border, lineWidth: 0.8)
+                            )
+                            .foregroundColor(active ? p.inkButtonText : p.primaryText.opacity(0.86))
+                            .shadow(color: active ? p.shadowColor : Color.clear, radius: 7, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 9)
+            }
+            .background(p.canvas)
+
+            Rectangle().fill(p.border.opacity(0.75)).frame(height: 0.8)
 
             if !hub.statusBanner.isEmpty {
                 HStack {
@@ -935,7 +988,7 @@ struct EarthOneLanguageHubRootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(p.surface)
+        .background(p.canvas)
     }
 
     // MARK: - 1. Live Speaking View
@@ -1579,16 +1632,33 @@ struct EarthOneLanguageHubRootView: View {
     }
 
     private func hubStatCard(_ title: String, _ value: String, _ icon: String, _ p: EarthOnePalette) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Image(systemName: icon).foregroundColor(p.accent)
-                Text(title).font(.system(size: 11.5)).foregroundColor(p.secondaryText)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(p.champagneGold)
+                Text(title)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(p.secondaryText)
             }
-            Text(value).font(.system(size: 22, weight: .bold)).foregroundColor(p.primaryText)
+            Text(value)
+                .font(.system(size: 26, weight: .semibold, design: .serif))
+                .foregroundColor(p.primaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(p.surfaceElevated)
-        .cornerRadius(10)
+        .padding(16)
+        .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .stroke(
+                    LinearGradient(
+                        colors: [p.glassHighlight, p.border],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.85
+                )
+        )
+        .shadow(color: p.shadowColor.opacity(0.75), radius: 10, y: 4)
     }
 }

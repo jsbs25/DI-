@@ -336,10 +336,10 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
     private func startRecognitionSession(forCommand: Bool) {
         guard isEnabled, !isPausedForDuplex else { return }
-        // Avoid microphone collision when TTS, duplex voice, or manual recognizer is active
-        if EarthOneHumanVoiceEngine.shared.isSpeaking || LibraryVoiceRecognizer.shared.isListening || JarvisDualVoicePipeline.shared.isDuplexConnected {
+        // Avoid microphone collision or acoustic self-echo when TTS, duplex voice, or manual recognizer is active
+        if EarthOneHumanVoiceEngine.shared.isSpeaking || LibraryVoiceRecognizer.shared.isListening || JarvisDualVoicePipeline.shared.isDuplexConnected || JarvisDualVoicePipeline.shared.isEchoGatedNow {
             tearDownSession()
-            scheduleResumeAfterVoice(delay: 1.0)
+            scheduleResumeAfterVoice(delay: 1.1)
             return
         }
 
@@ -433,6 +433,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
     private func handleStandbyTranscript(_ transcript: String, isFinal: Bool) {
         guard !transcript.isEmpty else { return }
+        guard !JarvisDualVoicePipeline.shared.isLikelySelfEcho(transcript) else { return }
         guard Date().timeIntervalSince(lastTriggerTime) > 2.2 else { return }
 
         guard let hit = JarvisWakeMatcher.matchWake(transcript) else { return }
@@ -461,6 +462,8 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
     private func handleCommandTranscript(_ transcript: String, isFinal: Bool) {
         guard !transcript.isEmpty else { return }
+        // Block acoustic self-echo so Jarvis NEVER answers his own spoken reply!
+        guard !JarvisDualVoicePipeline.shared.isLikelySelfEcho(transcript) else { return }
         if JarvisWakeMatcher.isSleepPhrase(transcript) {
             lastActionBadge = "好的，我先待命"
             dismissHUDAndResumeStandby()

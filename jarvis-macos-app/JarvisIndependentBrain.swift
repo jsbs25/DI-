@@ -218,35 +218,60 @@ enum JarvisUniversalRouter {
         let front = ctrl.frontmostInfo()
         let running = JarvisAppAdapterRegistry.shared.discoverRunningApps()
             .compactMap { $0["name"] }
-            .prefix(15)
+            .prefix(18)
             .joined(separator: ", ")
         let screenW = Double(NSScreen.main?.frame.width ?? 1440)
         let screenH = Double(NSScreen.main?.frame.height ?? 900)
-        let axItems = ctrl.collectAXElements(maxCount: 22).compactMap { el -> String? in
+        let axItems = ctrl.collectAXElements(maxCount: 35).compactMap { el -> String? in
             let title = el.label.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { return nil }
             let x = Int((el.xPct / 100.0) * screenW)
             let y = Int((el.yPct / 100.0) * screenH)
-            return "[\(el.role)] \"\(String(title.prefix(36)))\" @(\(x),\(y))"
+            return "[\(el.role)] \"\(String(title.prefix(40)))\" @(\(x),\(y))"
         }
         let axBlock = axItems.isEmpty ? "(no AX elements readable)" : axItems.joined(separator: "; ")
+
+        // Also inspect active Safari/Chrome page URL & title so Jarvis understands web context directly!
+        var browserInfo = ""
+        let lowerFront = front.app.lowercased()
+        if lowerFront.contains("safari") {
+            let r = ctrl.runAppleScript("tell application \"Safari\" to if (count of documents) > 0 then return (name of front document) & \" | \" & (URL of front document)")
+            if let s = r["output"] as? String, !s.isEmpty { browserInfo = "Active Safari Tab: \(s)\n" }
+        } else if lowerFront.contains("chrome") {
+            let r = ctrl.runAppleScript("tell application \"Google Chrome\" to if (count of windows) > 0 then return (title of active tab of front window) & \" | \" & (URL of active tab of front window)")
+            if let s = r["output"] as? String, !s.isEmpty { browserInfo = "Active Chrome Tab: \(s)\n" }
+        }
+
         return """
         Frontmost App: \(front.app)
         Window Title: \(front.windowTitle)
+        \(browserInfo)Screen Size: \(Int(screenW))x\(Int(screenH))
         Running Apps: \(running)
         Visible UI Controls (Accessibility): \(axBlock)
         """
     }
 
-    private static func requestPlanSteps(
+    private struct ReasoningTurnPlan {
+        let ok: Bool
+        let thought: String
+        let done: Bool
+        let nextStepSummary: String
+        let finalSummary: String
+        let steps: [[String: Any]]
+        let error: String?
+    }
+
+    private static func requestReasoningTurn(
         goal: String,
+        round: Int,
+        maxRounds: Int,
         perception: String,
-        priorFeedback: String?,
+        workingMemory: [String],
         baseURL: String,
         authToken: String
-    ) async -> (ok: Bool, steps: [[String: Any]], error: String?) {
+    ) async -> ReasoningTurnPlan {
         guard let url = URL(string: "\(baseURL)/api/ai/chat") else {
-            return (false, [], "无法连接规划大脑，请检查网络。")
+            return ReasoningTurnPlan(ok: false, thought: "", done: false, nextStepSummary: "", finalSummary: "", steps: [], error: "无法连接规划大脑")
         }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -254,8 +279,10 @@ enum JarvisUniversalRouter {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if !authToken.isEmpty { req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization") }
 
-        let feedbackBlock = priorFeedback.map { "\nPrevious attempt feedback (fix and replan cleanly):\n\($0)\n" } ?? ""
-        // Inject persistent local 7-domain memory context (contacts/preferences/workflows) so Jarvis remembers user habits
+        let historyBlock = workingMemory.isEmpty
+            ? "No actions executed yet. This is Round 1."
+            : workingMemory.suffix(12).joined(separator: "\n")
+
         let memoryContext: String = {
             let dir = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis/memory")
             var lines: [String] = []
@@ -270,38 +297,59 @@ enum JarvisUniversalRouter {
                     }
                 }
             }
-            return lines.isEmpty ? "" : "\nUser Memory:\n" + lines.joined(separator: "\n") + "\n"
+            return lines.isEmpty ? "" : "\nUser Long-Term Memory:\n" + lines.joined(separator: "\n") + "\n"
         }()
+
         let plannerPrompt = """
-        You are J.A.R.V.I.S. — an elite, action-first macOS autonomous operator aligned with OpenAI Skydive & Claude Computer Use.
-        Use the live macOS state below to output a minimal, exact JSON array of executable Mac actions.
-        Output ONLY a valid JSON array (no markdown fences, no commentary, no fluff).
+        You are J.A.R.V.I.S. — an elite, ChatGPT-Operator-grade autonomous macOS reasoning agent.
+        You operate in an iterative Observe -> Think -> Act -> Verify loop (Round \(round)/\(maxRounds)).
+        Analyze the live macOS state, screenshot, and previous step results, then output ONLY a valid JSON object (no markdown fences):
+
+        {
+          "thought": "Your concise internal reasoning about what you observe and how to reach the goal",
+          "done": false,
+          "nextStepSummary": "A crisp 6-14 Chinese character status for the user (e.g. 正在打开网页并搜索)",
+          "finalSummary": "When done=true, concise Chinese answer/result summarizing what was accomplished",
+          "steps": [ ... 1 to 3 atomic macOS actions to run in THIS round before re-observing ... ]
+        }
 
         Live macOS State:
         \(perception)
-        \(memoryContext)\(feedbackBlock)
-        Allowed actions (prefer Native API / AppleScript / Accessibility over blind coordinates):
-        - {"action":"open_app","app":"Safari|WeChat|Notes|Finder|Terminal|Music|Calendar|Mail|Calculator|System Settings|Google Chrome"}
+        \(memoryContext)
+        Completed Steps & Observations So Far:
+        \(historyBlock)
+
+        Allowed atomic actions (prefer Native API / AppleScript / Browser DOM / Accessibility over raw coordinates):
+        - {"action":"open_app","app":"Safari|Google Chrome|WeChat|Notes|Finder|Terminal|Music|Calendar|Mail|Calculator|System Settings|Visual Studio Code"}
         - {"action":"open_url","url":"https://..."}
+        - {"action":"browser_get_page"}
+        - {"action":"browser_js","code":"JavaScript returning a string in active Safari/Chrome tab (click/fill/read DOM)"}
         - {"action":"send_wechat_message","contact":"name","message":"text","autoSend":true}
-        - {"action":"ax_press","target":"exact button or control title from Visible UI Controls"}
-        - {"action":"ax_set_value","target":"field title","value":"text"}
-        - {"action":"click","x":500,"y":300}
+        - {"action":"ax_press","target":"exact button/control label from Visible UI Controls"}
+        - {"action":"ax_set_value","target":"field label","value":"text"}
+        - {"action":"click","x":500,"y":300,"label":"what we are clicking"}
+        - {"action":"double_click","x":500,"y":300}
+        - {"action":"right_click","x":500,"y":300}
+        - {"action":"scroll","direction":"down|up","amount":6}
         - {"action":"mac_applescript","script":"AppleScript code"}
         - {"action":"mac_hotkey","keys":["command","space"]}
         - {"action":"mac_type","text":"text to type","pressEnter":false}
+        - {"action":"clipboard_read"}
         - {"action":"clipboard_write","text":"text"}
-        - {"action":"file_create","path":"/Users/...","content":"text"}
+        - {"action":"shell_read","cmd":"safe read-only shell command (ls/mdfind/pmset/df/date/ps/head)"}
+        - {"action":"file_create","path":"/Users/.../Desktop/...","content":"text"}
         - {"action":"system_control","command":"volume_up|volume_down|volume_mute|spotlight"}
-        - {"action":"wait","ms":500}
+        - {"action":"wait","ms":600}
 
         Rules:
-        - Be decisive and direct. Never output explanations.
-        - If the user asks to write an article, essay, report, or note, write the complete high-quality text directly into a new Apple Notes note via mac_applescript (and activate Notes so they see it immediately).
+        1. Break complex user goals into gradual 1-3 step turns so you can SEE the real result before deciding the next step.
+        2. When the user's goal is completely achieved and verified in the observation, set "done": true, "steps": [], and provide a crisp Chinese "finalSummary".
+        3. If the user asks to write an essay/report/note/code, write complete high-quality content directly into Apple Notes or a Desktop file.
+        4. Output ONLY raw JSON.
 
-        User command: \(goal)
+        User Goal: \(goal)
         """
-        // Aligned with GitHub jarvisAutonomousPlanner.ts & jarvisSuperBrain.ts candidate chain
+
         let cloudCandidates: [(modelId: String, mode: String)] = [
             ("gemini-helium", "reasoning"),
             ("gemini-3.5-flash-lite", "fast"),
@@ -330,32 +378,61 @@ enum JarvisUniversalRouter {
                let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 let rawText = ((json["reply"] as? String) ?? (json["text"] as? String) ?? (json["content"] as? String) ?? "")
-                if let steps = Self.extractActionPlan(from: rawText) {
-                    return (true, steps, nil)
+                if let parsed = Self.extractReasoningTurn(from: rawText) {
+                    return parsed
                 }
             }
         }
 
-        // Tier-2 Offline / Cloud-Unavailable Fallback: Local Ollama (qwen3 / installed local model)
+        // Tier-2 Local Ollama
         if let localRes = await EarthOneOllamaClient.shared.chat(
             prompt: plannerPrompt,
             history: [],
-            systemPrompt: "You are J.A.R.V.I.S. macOS action planner. Output ONLY a valid JSON array of executable Mac actions.",
-            timeout: 30
-        ), let localSteps = Self.extractActionPlan(from: localRes.reply) {
-            return (true, localSteps, nil)
+            systemPrompt: "You are J.A.R.V.I.S. autonomous macOS agent. Output ONLY valid JSON.",
+            timeout: 35
+        ), let parsed = Self.extractReasoningTurn(from: localRes.reply) {
+            return parsed
         }
 
-        // Tier-3 Zero-Key Direct Free AI Router Fallback (OVHcloud / Pollinations / LLM7)
+        // Tier-3 Zero-Key Direct Free AI Router (OVHcloud / Pollinations / LLM7)
         if let freeRes = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(
             prompt: plannerPrompt,
             history: [],
-            systemPrompt: "You are J.A.R.V.I.S. macOS action planner. Output ONLY a valid JSON array of executable Mac actions."
-        ), let freeSteps = Self.extractActionPlan(from: freeRes.reply) {
-            return (true, freeSteps, nil)
+            systemPrompt: "You are J.A.R.V.I.S. autonomous macOS agent. Output ONLY valid JSON."
+        ), let parsed = Self.extractReasoningTurn(from: freeRes.reply) {
+            return parsed
         }
 
-        return (false, [], "云端、本机 Ollama 与免 Key 免费规划通道均暂不可用，请检查网络")
+        return ReasoningTurnPlan(ok: false, thought: "", done: false, nextStepSummary: "", finalSummary: "", steps: [], error: "规划引擎暂不可达，请检查网络")
+    }
+
+    private static func extractReasoningTurn(from rawText: String) -> ReasoningTurnPlan? {
+        var cleaned = rawText
+            .replacingOccurrences(of: "<think>[\\s\\S]*?</think>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "```json", with: "")
+            .replacingOccurrences(of: "```", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Try structured JSON object first
+        if let objStart = cleaned.firstIndex(of: "{"),
+           let objEnd = cleaned.lastIndex(of: "}"),
+           objStart < objEnd,
+           let data = String(cleaned[objStart...objEnd]).data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let done = (obj["done"] as? Bool) ?? false
+            let thought = (obj["thought"] as? String) ?? ""
+            let nextSummary = (obj["nextStepSummary"] as? String) ?? ""
+            let finalSummary = (obj["finalSummary"] as? String) ?? ""
+            let steps = (obj["steps"] as? [[String: Any]]) ?? []
+            if done || !steps.isEmpty {
+                return ReasoningTurnPlan(ok: true, thought: thought, done: done, nextStepSummary: nextSummary, finalSummary: finalSummary, steps: steps, error: nil)
+            }
+        }
+        // Fallback: plain JSON array of steps
+        if let steps = extractActionPlan(from: cleaned) {
+            return ReasoningTurnPlan(ok: true, thought: "", done: false, nextStepSummary: "正在执行计划…", finalSummary: "", steps: steps, error: nil)
+        }
+        return nil
     }
 
     /// Deterministically parses a Jarvis JSON action array from cloud or local Ollama (qwen3/deepseek-r1) replies,
@@ -441,43 +518,57 @@ enum JarvisUniversalRouter {
         }
 
         var executedCount = 0
-        var priorFeedback: String? = nil
+        var workingMemory: [String] = []
+        let maxRounds = 12
 
-        // Closed-loop Observe -> Plan -> Act -> Verify -> Auto-Replan (up to 2 rounds)
-        for round in 1...2 {
+        // Iterative Multi-Turn Reasoning Loop (ChatGPT Operator / Claude Computer Use Architecture)
+        for round in 1...maxRounds {
             if JarvisSkydiveSafetyMonitor.shared.checkShouldAbort().0 {
                 return (false, "已停止（用户接管控制）")
             }
 
-            onStep(round == 1 ? "感知屏幕与规划中" : "自动重新规划中", goal)
+            onStep("推理第 \(round) 步", round == 1 ? goal : "观察结果并规划下一步…")
             let perception = await Task.detached(priority: .userInitiated) {
                 captureLivePerceptionSummary()
             }.value
 
-            let plan = await requestPlanSteps(
+            let turn = await requestReasoningTurn(
                 goal: goal,
+                round: round,
+                maxRounds: maxRounds,
                 perception: perception,
-                priorFeedback: priorFeedback,
+                workingMemory: workingMemory,
                 baseURL: baseURL,
                 authToken: authToken
             )
-            guard plan.ok else {
-                return (executedCount > 0, executedCount > 0 ? "已完成部分步骤（\(executedCount)步）" : (plan.error ?? "规划失败"))
+            guard turn.ok else {
+                return (executedCount > 0, executedCount > 0 ? "已完成 \(executedCount) 步操作" : (turn.error ?? "规划失败"))
             }
 
-            var failedStepNote: String? = nil
-            let capped = Array(plan.steps.prefix(10))
+            if !turn.nextStepSummary.isEmpty {
+                await MainActor.run {
+                    JarvisDualVoicePipeline.shared.phase = .acting
+                    JarvisDualVoicePipeline.shared.headline = String(turn.nextStepSummary.prefix(26))
+                }
+            }
 
+            if turn.done && turn.steps.isEmpty {
+                let doneMsg = turn.finalSummary.isEmpty ? "已完成：\(goal)" : turn.finalSummary
+                return (true, doneMsg)
+            }
+
+            let capped = Array(turn.steps.prefix(4))
             for (idx, step) in capped.enumerated() {
                 if JarvisSkydiveSafetyMonitor.shared.checkShouldAbort().0 {
                     return (false, "已立即停止（用户接管控制）")
                 }
 
                 let act = (step["action"] as? String) ?? ""
-                onStep("执行 \(idx + 1)/\(capped.count)", act)
+                onStep("R\(round)·\(idx + 1)/\(capped.count)", act)
 
                 let stepResult: (ok: Bool, summary: String, aborted: Bool) = await Task.detached(priority: .userInitiated) {
                     let engine = JarvisControlEngine.shared
+                    let ctrl = MacNativeController.shared
                     let guardCheck = await Self.guardLocalStep(actionName: act, step: step, goal: goal)
                     if !guardCheck.allowed {
                         let catName = guardCheck.category?.rawValue ?? "高风险操作"
@@ -497,7 +588,66 @@ enum JarvisUniversalRouter {
                         await MainActor.run {
                             _ = JarvisBrowserAgent.shared.navigateInPlace(to: targetURL, hostHint: hostHint)
                         }
+                        usleep(600000)
                         return (true, "opened \(u)", false)
+
+                    case "browser_get_page":
+                        let front = ctrl.frontmostInfo().app.lowercased()
+                        let script = front.contains("chrome")
+                            ? "tell application \"Google Chrome\" to if (count of windows) > 0 then return (title of active tab of front window) & \" | \" & (URL of active tab of front window) & \" | \" & (execute active tab of front window javascript \"(document.body.innerText||'').slice(0,900)\")"
+                            : "tell application \"Safari\" to if (count of documents) > 0 then return (name of front document) & \" | \" & (URL of front document) & \" | \" & (do JavaScript \"(document.body.innerText||'').slice(0,900)\" in front document)"
+                        let res = ctrl.runAppleScript(script)
+                        let out = (res["output"] as? String) ?? ""
+                        return (!out.isEmpty, out.isEmpty ? "无法读取浏览器页面" : String(out.prefix(900)), false)
+
+                    case "browser_js":
+                        let code = (step["code"] as? String) ?? ""
+                        guard !code.isEmpty else { return (false, "empty js", false) }
+                        let esc = code.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+                        let front = ctrl.frontmostInfo().app.lowercased()
+                        let script = front.contains("chrome")
+                            ? "tell application \"Google Chrome\" to execute active tab of front window javascript \"\(esc)\""
+                            : "tell application \"Safari\" to do JavaScript \"\(esc)\" in front document"
+                        let res = ctrl.runAppleScript(script)
+                        let out = (res["output"] as? String) ?? "JS executed"
+                        return ((res["ok"] as? Bool) ?? true, String(out.prefix(500)), false)
+
+                    case "double_click":
+                        let x = (step["x"] as? Double) ?? Double((step["x"] as? Int) ?? 500)
+                        let y = (step["y"] as? Double) ?? Double((step["y"] as? Int) ?? 300)
+                        ctrl.click(at: CGPoint(x: x, y: y), doubleClick: true)
+                        return (true, "double_clicked (\(Int(x)), \(Int(y)))", false)
+
+                    case "right_click":
+                        let x = (step["x"] as? Double) ?? Double((step["x"] as? Int) ?? 500)
+                        let y = (step["y"] as? Double) ?? Double((step["y"] as? Int) ?? 300)
+                        ctrl.click(at: CGPoint(x: x, y: y), rightClick: true)
+                        return (true, "right_clicked (\(Int(x)), \(Int(y)))", false)
+
+                    case "scroll":
+                        let dir = ((step["direction"] as? String) ?? "down").lowercased()
+                        let amt = Int32((step["amount"] as? Int) ?? 6)
+                        ctrl.scroll(deltaY: dir == "up" ? amt : -amt)
+                        return (true, "scrolled \(dir)", false)
+
+                    case "clipboard_read":
+                        let res = engine.execute(JarvisActionRequest(type: .clipboardRead))
+                        return (res.ok, String((res.payload["text"] ?? "").prefix(500)), false)
+
+                    case "shell_read":
+                        let cmd = (step["cmd"] as? String) ?? ""
+                        let allowedPrefixes = ["ls ", "ls", "mdfind ", "pmset ", "df ", "date", "ps ", "head ", "wc ", "sw_vers", "uptime", "whoami"]
+                        guard allowedPrefixes.contains(where: { cmd.hasPrefix($0) }),
+                              !cmd.contains("rm "), !cmd.contains("sudo"), !cmd.contains(">"), !cmd.contains(";") else {
+                            return (false, "仅允许只读诊断命令", false)
+                        }
+                        let p = Process()
+                        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+                        p.arguments = ["-c", cmd]
+                        let pipe = Pipe(); p.standardOutput = pipe
+                        try? p.run(); p.waitUntilExit()
+                        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                        return (true, String(out.prefix(600)), false)
 
                     case "send_wechat_message":
                         let contact = (step["contact"] as? String) ?? ""
@@ -615,28 +765,36 @@ enum JarvisUniversalRouter {
                 if stepResult.aborted {
                     return (false, "已立即停止（用户接管控制）")
                 }
-                DuplexOrchestrator.shared.recordStep("R\(round)S\(idx + 1): \(act) [\(stepResult.ok ? "OK" : "FAIL")]")
+                let resultTag = stepResult.ok ? "OK" : "FAIL"
+                let compactOut = String(stepResult.summary.prefix(240))
+                workingMemory.append("R\(round)S\(idx + 1) \(act) -> [\(resultTag)] \(compactOut)")
+                if workingMemory.count > 24 {
+                    workingMemory = Array(workingMemory.suffix(24))
+                }
+                DuplexOrchestrator.shared.recordStep("R\(round)S\(idx + 1): \(act) [\(resultTag)]")
                 ScreenStreamManager.shared.triggerImmediateFrame()
                 if stepResult.ok {
                     executedCount += 1
                 } else {
-                    failedStepNote = "Step \(idx + 1) (\(act)) failed: \(stepResult.summary)"
                     break
                 }
-                try? await Task.sleep(nanoseconds: 140_000_000)
+                try? await Task.sleep(nanoseconds: 160_000_000)
             }
 
-            if failedStepNote == nil {
-                break
+            if turn.done {
+                let doneMsg = turn.finalSummary.isEmpty ? "已完成：\(goal)" : turn.finalSummary
+                JarvisMemoryStore.shared.save(userId: "default", domain: .taskHistory, key: "last_goal", value: "\(goal) (\(executedCount)步)")
+                return (true, doneMsg)
             }
-            let folded = DuplexOrchestrator.shared.currentFoldedSummary()
-            priorFeedback = folded.isEmpty ? failedStepNote : "\(failedStepNote ?? "") | 折叠历史: \(folded)" 
+
+            // Short settle pause so macOS UI & browser DOM settle before next perception round
+            try? await Task.sleep(nanoseconds: 450_000_000)
         }
 
         if executedCount > 0 {
             JarvisMemoryStore.shared.save(userId: "default", domain: .taskHistory, key: "last_goal", value: "\(goal) (\(executedCount)步)")
             let isWrite = goal.contains("写") || goal.contains("文章") || goal.contains("文案")
-            return (true, isWrite ? "写好了，觉得怎么样？要改或换角度直接说。" : "已完成（\(executedCount)步）")
+            return (true, isWrite ? "写好了，觉得怎么样？要改或换角度直接说。" : "已完成 \(executedCount) 步推理操控")
         } else {
             return (false, "未完成，请确认已开启辅助功能权限")
         }

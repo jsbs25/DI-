@@ -1419,19 +1419,13 @@ final class EarthOneLibraryStore: ObservableObject {
             }
         }
 
-        // Fallback to general AI Gateway (also supports local imported PDF/EPUB/TXT!)
+        // Fallback to general AI Gateway → Ollama → Direct Free AI Router (100% available even without login!)
         let langName = Self.replyLanguageOptions.first(where: { $0.0 == replyLanguage })?.1 ?? "中文"
         let prompt = "请用\(langName)对《\(book.title)》（\(book.author)）中的以下段落做精准点读解析（包含关键词释义、句法/表达要点、核心含义）：\n\n\(target)"
-        if let req = makeRequest(path: "/api/ai/chat", method: "POST", jsonBody: ["prompt": prompt]),
-           let (data, _) = try? await URLSession.shared.data(for: req),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let reply = (json["reply"] as? String) ?? (json["content"] as? String), !reply.isEmpty {
-            readerAiAnswer = reply
-            if readerAiNotice.isEmpty && book.isLocalImport {
-                readerAiNotice = "本地导入书籍：依据当前选段由 AI 实时解析。"
-            }
-        } else {
-            readerAiAnswer = "未能连接 AI 点读服务，请确认已登录账号并连接网络。"
+        let reply = await callAIGateway(prompt: prompt)
+        readerAiAnswer = reply
+        if readerAiNotice.isEmpty && book.isLocalImport {
+            readerAiNotice = "本地导入书籍：依据当前选段由 AI 实时解析。"
         }
     }
 
@@ -1452,11 +1446,12 @@ final class EarthOneLibraryStore: ObservableObject {
             jsonBody: ["text": target, "targetLang": targetLangName]
         ), let (data, _) = try? await URLSession.shared.data(for: req),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let out = (json["translation"] as? String) ?? (json["translatedText"] as? String) ?? (json["result"] as? String) {
+           let out = (json["translation"] as? String) ?? (json["translatedText"] as? String) ?? (json["result"] as? String), !out.isEmpty {
             readerTranslateResult = out
-        } else {
-            readerTranslateResult = "翻译服务暂不可用，请检查登录状态与网络。"
+            return
         }
+        let fallback = await callAIGateway(prompt: "请将以下书籍选段精准、优雅地翻译为\(targetLangName)（只输出译文，保留文学质感）：\n\n\(target)")
+        readerTranslateResult = fallback
     }
 
     func searchInsidePDF() {
@@ -1689,20 +1684,76 @@ final class EarthOneLibraryStore: ObservableObject {
             "mode": "fast",
             "channel": "library"
         ]),
-           let (data, _) = try? await URLSession.shared.data(for: req),
+           let (data, resp) = try? await URLSession.shared.data(for: req),
+           let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let reply = (json["reply"] as? String) ?? (json["content"] as? String), !reply.isEmpty {
+           let reply = EarthOneDirectFreeAIRouter.isValidCloudChatResponse(statusCode: http.statusCode, json: json) {
             return reply
         }
         if let localRes = await EarthOneOllamaClient.shared.chat(
             prompt: prompt,
             history: [],
-            systemPrompt: "你是 EARTH ONE 图书馆本地离线伴读馆长，请用清晰、准确、简洁的语言解答用户的阅读与选书问题。",
+            systemPrompt: "你是 EARTH ONE 图书馆旗舰 AI 伴读馆长，请用清晰、深刻、优雅的语言解答用户的阅读、翻译与选书问题。",
             timeout: 30
         ) {
             return "[本地 Ollama 离线伴读 · \(localRes.model)]\n\(localRes.reply)"
         }
-        return "云端 AI 伴读暂不可达，且未检测到本机 Ollama（127.0.0.1:11434）。本地阅读、词典查词与全文检索仍可完全离线使用。"
+        if let freeRes = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(
+            prompt: prompt,
+            history: [],
+            systemPrompt: "你是 EARTH ONE 顶级数字图书馆旗舰 AI 伴读馆长，请用清晰、深刻、优雅的语言解答用户的精读、翻译、思维导图与选书问题。",
+            timeout: 32
+        ) {
+            return freeRes.reply
+        }
+        return "AI 伴读链路暂时繁忙，请稍后重试。本地阅读、词典查词与全文检索仍可完全离线使用。"
+    }
+
+    private func showLibraryToast(_ message: String) {
+        ingestToast = message
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { [weak self] in
+            if self?.ingestToast == message { self?.ingestToast = "" }
+        }
+    }
+
+    func exportAllAnnotationsToDesktop() {
+        guard !annotations.isEmpty else {
+            showLibraryToast("暂无可导出的笔记与划线")
+            return
+        }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmm"
+        let filename = "EARTH-ONE-读书笔记-\(formatter.string(from: Date())).md"
+        var lines: [String] = [
+            "# EARTH ONE 数字图书馆 · 笔记与划线汇编",
+            "",
+            "> 导出时间：\(formatter.string(from: Date())) · 共 \(annotations.count) 条精选摘录",
+            ""
+        ]
+        for (idx, ann) in annotations.enumerated() {
+            lines.append("## \(idx + 1). 《\(ann.bookTitle)》")
+            lines.append("")
+            lines.append("> \(ann.selectedText.replacingOccurrences(of: "\n", with: "\n> "))")
+            lines.append("")
+            if !ann.note.isEmpty {
+                lines.append("- **我的批注**：\(ann.note)")
+            }
+            if let ai = ann.aiExplanation, !ai.isEmpty {
+                lines.append("- **AI 精读解析**：\(ai)")
+            }
+            if let cit = ann.citation {
+                lines.append("- **出处**：《\(cit.title)》· \(cit.author) · \(cit.location)")
+            }
+            lines.append("")
+        }
+        let content = lines.joined(separator: "\n")
+        let dst = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/\(filename)")
+        do {
+            try content.write(to: dst, atomically: true, encoding: .utf8)
+            showLibraryToast("已导出全部笔记至桌面：\(filename)")
+        } catch {
+            showLibraryToast("导出笔记失败：\(error.localizedDescription)")
+        }
     }
 
     func saveTurnAsPrivateKnowledgeNote(_ turn: LibraryAIChatTurn) async {
@@ -2055,14 +2106,14 @@ struct LibraryBookCoverView: View {
                 minimalClothCover
             }
 
-            // Subtle Apple Books spine crease highlight on the left edge
+            // Realistic 3D hardcover book-spine crease + subtle paper sheen
             HStack(spacing: 0) {
                 LinearGradient(
-                    colors: [Color.black.opacity(0.14), Color.white.opacity(0.18), Color.clear],
+                    colors: [Color.black.opacity(0.22), Color.white.opacity(0.24), Color.black.opacity(0.06), Color.clear],
                     startPoint: .leading,
                     endPoint: .trailing
                 )
-                .frame(width: 8)
+                .frame(width: 11)
                 Spacer()
             }
         }
@@ -2070,35 +2121,46 @@ struct LibraryBookCoverView: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .stroke(Color.black.opacity(palette.isDark ? 0.35 : 0.08), lineWidth: 0.75)
+                .stroke(
+                    LinearGradient(
+                        colors: [palette.glassHighlight.opacity(0.75), Color.black.opacity(palette.isDark ? 0.42 : 0.10)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.85
+                )
         )
-        .shadow(color: Color.black.opacity(palette.isDark ? 0.32 : 0.11), radius: 8, x: 0, y: 4)
+        .shadow(color: Color.black.opacity(palette.isDark ? 0.45 : 0.14), radius: 12, x: 0, y: 6)
+        .shadow(color: Color.black.opacity(palette.isDark ? 0.25 : 0.06), radius: 3, x: 0, y: 1)
     }
 
-    // Minimalist honest placeholder when a book has no cover image ("没有就没有")
+    // Minimalist Atelier linen hardcover placeholder when a book has no cover image
     private var minimalClothCover: some View {
         let tone: Color = palette.isDark
-            ? Color(red: 0.17, green: 0.17, blue: 0.16)
-            : Color(red: 0.945, green: 0.935, blue: 0.910)
+            ? Color(red: 0.14, green: 0.145, blue: 0.175)
+            : Color(red: 0.942, green: 0.928, blue: 0.896)
         return ZStack {
             tone
+            RoundedRectangle(cornerRadius: max(4, cornerRadius - 4), style: .continuous)
+                .stroke(palette.champagneGold.opacity(0.32), lineWidth: 0.75)
+                .padding(8)
             VStack(spacing: 10) {
                 Spacer()
                 Text(book.title)
                     .font(.system(size: 13.5, weight: .semibold, design: .serif))
-                    .foregroundStyle(palette.primaryText.opacity(0.88))
+                    .foregroundStyle(palette.primaryText.opacity(0.90))
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
                 Rectangle()
-                    .fill(palette.primaryText.opacity(0.18))
-                    .frame(width: 24, height: 1)
+                    .fill(palette.champagneGold.opacity(0.55))
+                    .frame(width: 26, height: 1)
                 Text(book.author)
                     .font(.system(size: 10, weight: .regular))
                     .foregroundStyle(palette.secondaryText)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
                 Spacer()
             }
         }
@@ -2436,12 +2498,13 @@ struct CompleteLibraryView: View {
                             HStack(spacing: 22) {
                                 LibraryBookCoverView(lib: lib, book: feat, palette: palette, cornerRadius: 12)
                                     .frame(width: 120)
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text(lib.shelfStatus[feat.id] == "正在阅读" ? "继续阅读" : "编辑精选")
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundStyle(palette.secondaryText)
+                                VStack(alignment: .leading, spacing: 9) {
+                                    Text(lib.shelfStatus[feat.id] == "正在阅读" ? "CONTINUE READING · 继续阅读" : "CURATOR'S PICK · 编辑精选")
+                                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                        .tracking(1.6)
+                                        .foregroundStyle(palette.champagneGold)
                                     Text(feat.title)
-                                        .font(.system(size: 24, weight: .bold, design: .serif))
+                                        .font(.system(size: 26, weight: .semibold, design: .serif))
                                         .foregroundStyle(palette.primaryText)
                                         .lineLimit(2)
                                     Text("\(feat.author) · \(feat.sourceName)")
@@ -2449,7 +2512,7 @@ struct CompleteLibraryView: View {
                                         .foregroundStyle(palette.secondaryText)
                                     if lib.progressFraction(for: feat.id) > 0 {
                                         ProgressView(value: lib.progressFraction(for: feat.id))
-                                            .tint(palette.primaryText)
+                                            .tint(palette.champagneGold)
                                             .frame(maxWidth: 220)
                                     }
                                     HStack(spacing: 10) {
@@ -2457,11 +2520,12 @@ struct CompleteLibraryView: View {
                                             lib.openBook(feat)
                                         } label: {
                                             Text("立即阅读")
-                                                .font(.system(size: 12.5, weight: .medium))
+                                                .font(.system(size: 12.5, weight: .semibold))
                                                 .foregroundStyle(palette.inkButtonText)
-                                                .padding(.horizontal, 18)
-                                                .padding(.vertical, 8)
+                                                .padding(.horizontal, 20)
+                                                .padding(.vertical, 8.5)
                                                 .background(palette.inkButton)
+                                                .overlay(Capsule().stroke(palette.champagneGold.opacity(0.4), lineWidth: 0.8))
                                                 .clipShape(Capsule())
                                         }
                                         .buttonStyle(.plain)
@@ -2472,30 +2536,71 @@ struct CompleteLibraryView: View {
                                             Text("书籍详情")
                                                 .font(.system(size: 12.5, weight: .medium))
                                                 .foregroundStyle(palette.primaryText)
-                                                .padding(.horizontal, 14)
-                                                .padding(.vertical, 8)
+                                                .padding(.horizontal, 15)
+                                                .padding(.vertical, 8.5)
                                                 .background(palette.surface)
-                                                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                                                .overlay(Capsule().stroke(palette.border, lineWidth: 0.9))
                                                 .clipShape(Capsule())
                                         }
                                         .buttonStyle(.plain)
+
+                                        Button {
+                                            lib.showScholarSheet = true
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: "sparkles").font(.system(size: 10.5))
+                                                Text("AI 馆长导读")
+                                            }
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundStyle(palette.champagneGold)
+                                            .padding(.horizontal, 13)
+                                            .padding(.vertical, 8.5)
+                                            .background(palette.champagneGold.opacity(palette.isDark ? 0.14 : 0.09))
+                                            .overlay(Capsule().stroke(palette.champagneGold.opacity(0.30), lineWidth: 0.8))
+                                            .clipShape(Capsule())
+                                        }
+                                        .buttonStyle(.plain)
                                     }
-                                    .padding(.top, 4)
+                                    .padding(.top, 5)
                                 }
                                 Spacer(minLength: 0)
                             }
-                            .padding(22)
-                            .background(palette.surfaceElevated)
-                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.border, lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 18))
+                            .padding(24)
+                            .background(
+                                LinearGradient(
+                                    colors: [palette.surfaceElevated, palette.surfaceElevated.opacity(0.94)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .stroke(
+                                        LinearGradient(
+                                            colors: [palette.glassHighlight, palette.border],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        ),
+                                        lineWidth: 0.95
+                                    )
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .shadow(color: palette.shadowColor, radius: 18, x: 0, y: 6)
 
-                            // Clean Reading Goal Ring
-                            VStack(spacing: 10) {
+                            // Champagne-Gold Luxury Reading Goal Ring
+                            VStack(spacing: 11) {
                                 ZStack {
                                     Circle().stroke(palette.border, lineWidth: 7)
                                     Circle()
                                         .trim(from: 0, to: lib.goalProgress)
-                                        .stroke(palette.primaryText, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                                        .stroke(
+                                            LinearGradient(
+                                                colors: [palette.champagneGold, palette.accent],
+                                                startPoint: .topLeading,
+                                                endPoint: .bottomTrailing
+                                            ),
+                                            style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                                        )
                                         .rotationEffect(.degrees(-90))
                                     VStack(spacing: 2) {
                                         Text(formatMMSS(lib.todayReadSeconds))
@@ -2503,20 +2608,31 @@ struct CompleteLibraryView: View {
                                             .monospacedDigit()
                                             .foregroundStyle(palette.primaryText)
                                         Text("今日已读")
-                                            .font(.system(size: 10))
+                                            .font(.system(size: 10, weight: .medium))
                                             .foregroundStyle(palette.secondaryText)
                                     }
                                 }
                                 .frame(width: 112, height: 112)
                                 Text("目标 \(lib.dailyGoalMinutes) 分钟")
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(palette.secondaryText)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(palette.champagneGold)
                             }
                             .padding(22)
-                            .frame(width: 196)
+                            .frame(width: 200)
                             .background(palette.surfaceElevated)
-                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(palette.border, lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 18))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .stroke(
+                                        LinearGradient(
+                                            colors: [palette.glassHighlight, palette.border],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        ),
+                                        lineWidth: 0.95
+                                    )
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .shadow(color: palette.shadowColor, radius: 18, x: 0, y: 6)
                         }
                     } else {
                         emptyLibraryBanner
@@ -2929,9 +3045,36 @@ struct CompleteLibraryView: View {
     private var annotationsView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("笔记与划线")
-                    .font(.system(size: 30, weight: .bold, design: .serif))
-                    .foregroundStyle(palette.primaryText)
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("EXCERPTS & ANNOTATIONS")
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .tracking(1.6)
+                            .foregroundStyle(palette.champagneGold)
+                        Text("笔记与划线")
+                            .font(.system(size: 30, weight: .bold, design: .serif))
+                            .foregroundStyle(palette.primaryText)
+                    }
+                    Spacer()
+                    if !lib.annotations.isEmpty {
+                        Button {
+                            lib.exportAllAnnotationsToDesktop()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                Text("导出全部笔记 (.md)")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(palette.inkButtonText)
+                            .padding(.horizontal, 15)
+                            .padding(.vertical, 8)
+                            .background(palette.inkButton, in: Capsule())
+                            .overlay(Capsule().stroke(palette.champagneGold.opacity(0.45), lineWidth: 0.8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
                 if lib.annotations.isEmpty {
                     Text("在阅读器内点击底部「划线 / 笔记」即可保存，所有笔记会自动汇总在此。")
                         .font(.system(size: 13))

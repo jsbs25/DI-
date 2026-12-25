@@ -193,61 +193,86 @@ struct NativeChatMessage: Identifiable {
 struct EarthOnePalette {
     let isDark: Bool
 
-    // Official Apple HIG Design Tokens (Light: #F5F5F7 / #1D1D1F / #0071E3, 44pt Touch Target)
-    static let appleCanvasHex: String = "#f5f5f7"
-    static let applePrimaryTextHex: String = "#1d1d1f"
-    static let appleAccentBlueHex: String = "#0071e3"
+    // EARTH ONE Luxury Atelier Design System (v71.0.0)
+    // Light: Warm Atelier Alabaster (#F9F7F2) · Charcoal Ink (#161513) · Champagne Gold (#B88A44)
+    // Dark: Obsidian Velvet (#0A0B0F) · Ivory Mist (#F5F3EE) · Luminous Champagne (#D8B06A)
+    static let appleCanvasHex: String = "#f9f7f2"
+    static let applePrimaryTextHex: String = "#161513"
+    static let appleAccentBlueHex: String = "#1e4ed8"
     static let minTouchTarget: CGFloat = 44.0
 
-    static let lightCanvasRGB: (Double, Double, Double) = (245.0 / 255.0, 245.0 / 255.0, 247.0 / 255.0) // #F5F5F7
-    static let lightPrimaryTextRGB: (Double, Double, Double) = (29.0 / 255.0, 29.0 / 255.0, 31.0 / 255.0) // #1D1D1F
-    static let lightAccentBlueRGB: (Double, Double, Double) = (0.0 / 255.0, 113.0 / 255.0, 227.0 / 255.0) // #0071E3
+    static let lightCanvasRGB: (Double, Double, Double) = (249.0 / 255.0, 247.0 / 255.0, 242.0 / 255.0) // #F9F7F2 Warm Alabaster
+    static let lightPrimaryTextRGB: (Double, Double, Double) = (22.0 / 255.0, 21.0 / 255.0, 19.0 / 255.0) // #161513 Atelier Ink
+    static let lightAccentBlueRGB: (Double, Double, Double) = (30.0 / 255.0, 78.0 / 255.0, 216.0 / 255.0) // #1E4ED8 Royal Cobalt
 
     var minTouchTarget: CGFloat { Self.minTouchTarget }
 
     var canvas: Color {
         isDark
-            ? Color(red: 0.071, green: 0.075, blue: 0.094)
+            ? Color(red: 10.0 / 255.0, green: 11.0 / 255.0, blue: 15.0 / 255.0) // #0A0B0F Obsidian Velvet
             : Color(red: Self.lightCanvasRGB.0, green: Self.lightCanvasRGB.1, blue: Self.lightCanvasRGB.2)
     }
     var sidebar: Color {
         isDark
-            ? Color(red: 0.047, green: 0.051, blue: 0.067).opacity(0.76)
-            : Color(red: 239.0 / 255.0, green: 239.0 / 255.0, blue: 242.0 / 255.0).opacity(0.72)
+            ? Color(red: 6.0 / 255.0, green: 7.0 / 255.0, blue: 10.0 / 255.0).opacity(0.84)
+            : Color(red: 241.0 / 255.0, green: 237.0 / 255.0, blue: 229.0 / 255.0).opacity(0.82)
     }
     var surface: Color {
         isDark
-            ? Color(red: 0.114, green: 0.122, blue: 0.153)
-            : Color(red: 235.0 / 255.0, green: 235.0 / 255.0, blue: 240.0 / 255.0)
+            ? Color(red: 18.0 / 255.0, green: 20.0 / 255.0, blue: 28.0 / 255.0) // #12141C
+            : Color(red: 239.0 / 255.0, green: 236.0 / 255.0, blue: 228.0 / 255.0) // #EFECE4
     }
-    var surfaceElevated: Color { isDark ? Color(red: 0.133, green: 0.141, blue: 0.176) : Color.white }
-    var border: Color { isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.07) }
+    var surfaceElevated: Color {
+        isDark
+            ? Color(red: 22.0 / 255.0, green: 25.0 / 255.0, blue: 35.0 / 255.0) // #161923
+            : Color(red: 1.0, green: 0.996, blue: 0.988) // Warm Ivory White
+    }
+    var border: Color {
+        isDark
+            ? Color.white.opacity(0.095)
+            : Color(red: 22.0 / 255.0, green: 20.0 / 255.0, blue: 16.0 / 255.0).opacity(0.085)
+    }
+    var glassHighlight: Color {
+        isDark ? Color.white.opacity(0.11) : Color.white.opacity(0.82)
+    }
     var primaryText: Color {
         isDark
-            ? Color(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 247.0 / 255.0)
+            ? Color(red: 245.0 / 255.0, green: 243.0 / 255.0, blue: 238.0 / 255.0) // #F5F3EE
             : Color(red: Self.lightPrimaryTextRGB.0, green: Self.lightPrimaryTextRGB.1, blue: Self.lightPrimaryTextRGB.2)
     }
     var secondaryText: Color {
         isDark
-            ? Color.white.opacity(0.56)
-            : Color(red: 110.0 / 255.0, green: 110.0 / 255.0, blue: 115.0 / 255.0) // Apple #6E6E73
+            ? Color(red: 155.0 / 255.0, green: 151.0 / 255.0, blue: 142.0 / 255.0) // #9B978E
+            : Color(red: 107.0 / 255.0, green: 101.0 / 255.0, blue: 93.0 / 255.0) // #6B655D
     }
     var inkButton: Color {
         isDark
-            ? Color(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 247.0 / 255.0)
+            ? Color(red: 245.0 / 255.0, green: 243.0 / 255.0, blue: 238.0 / 255.0)
             : Color(red: Self.lightPrimaryTextRGB.0, green: Self.lightPrimaryTextRGB.1, blue: Self.lightPrimaryTextRGB.2)
     }
     var inkButtonText: Color {
         isDark
-            ? Color(red: Self.lightPrimaryTextRGB.0, green: Self.lightPrimaryTextRGB.1, blue: Self.lightPrimaryTextRGB.2)
-            : Color.white
+            ? Color(red: 14.0 / 255.0, green: 15.0 / 255.0, blue: 19.0 / 255.0)
+            : Color(red: 251.0 / 255.0, green: 249.0 / 255.0, blue: 245.0 / 255.0)
     }
     var accent: Color {
         isDark
-            ? Color(red: 41.0 / 255.0, green: 151.0 / 255.0, blue: 255.0 / 255.0) // Apple Dark Blue #2997FF
+            ? Color(red: 91.0 / 255.0, green: 155.0 / 255.0, blue: 255.0 / 255.0) // #5B9BFF Luminous Sapphire
             : Color(red: Self.lightAccentBlueRGB.0, green: Self.lightAccentBlueRGB.1, blue: Self.lightAccentBlueRGB.2)
     }
-    var shadowColor: Color { isDark ? Color.black.opacity(0.45) : Color.black.opacity(0.055) }
+    var champagneGold: Color {
+        isDark
+            ? Color(red: 216.0 / 255.0, green: 176.0 / 255.0, blue: 106.0 / 255.0) // #D8B06A
+            : Color(red: 184.0 / 255.0, green: 138.0 / 255.0, blue: 68.0 / 255.0) // #B88A44
+    }
+    var vermilion: Color {
+        isDark
+            ? Color(red: 224.0 / 255.0, green: 92.0 / 255.0, blue: 74.0 / 255.0)
+            : Color(red: 200.0 / 255.0, green: 62.0 / 255.0, blue: 43.0 / 255.0)
+    }
+    var shadowColor: Color {
+        isDark ? Color.black.opacity(0.55) : Color(red: 24.0 / 255.0, green: 20.0 / 255.0, blue: 14.0 / 255.0).opacity(0.065)
+    }
 }
 
 @MainActor

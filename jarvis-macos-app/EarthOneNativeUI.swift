@@ -32,29 +32,39 @@ struct OneBrandMark: View {
     var fontSize: CGFloat = 15
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 8) {
             ZStack {
                 Circle()
                     .fill(
                         LinearGradient(
                             colors: [
-                                Color(red: 0.28, green: 0.42, blue: 0.96),
-                                Color(red: 0.56, green: 0.35, blue: 0.95),
-                                Color(red: 0.14, green: 0.76, blue: 0.88)
+                                palette.inkButton,
+                                palette.isDark ? Color(red: 0.20, green: 0.22, blue: 0.30) : Color(red: 0.22, green: 0.20, blue: 0.18)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
                     )
-                    .frame(width: 18, height: 18)
+                    .frame(width: 22, height: 22)
+                    .overlay(
+                        Circle()
+                            .stroke(palette.champagneGold.opacity(0.75), lineWidth: 1.0)
+                    )
+                    .shadow(color: palette.champagneGold.opacity(palette.isDark ? 0.28 : 0.18), radius: 5, y: 1)
                 Image(systemName: "sparkles")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(palette.champagneGold)
             }
-            Text("ONE")
-                .font(.system(size: fontSize, weight: .semibold, design: .rounded))
-                .tracking(1.4)
-                .foregroundStyle(palette.primaryText)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("ONE")
+                    .font(.system(size: fontSize, weight: .semibold, design: .serif))
+                    .tracking(2.2)
+                    .foregroundStyle(palette.primaryText)
+                Text("ATELIER")
+                    .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                    .tracking(1.6)
+                    .foregroundStyle(palette.champagneGold)
+            }
         }
     }
 }
@@ -114,15 +124,22 @@ struct EarthOneNativeRootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .background(p.canvas)
-                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                        .stroke(p.border.opacity(0.95), lineWidth: 0.75)
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(
+                            LinearGradient(
+                                colors: [p.glassHighlight, p.border, p.border.opacity(0.65)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 0.9
+                        )
                 )
-                .shadow(color: p.shadowColor, radius: 14, x: 0, y: 4)
-                .padding(.top, 8)
-                .padding(.trailing, 8)
-                .padding(.bottom, 8)
+                .shadow(color: p.shadowColor, radius: 22, x: 0, y: 8)
+                .padding(.top, 9)
+                .padding(.trailing, 9)
+                .padding(.bottom, 9)
             }
 
             if let activeBook = libraryStore.activeReaderBook {
@@ -233,14 +250,19 @@ struct EarthOneWorldClassSidebar: View {
                     ForEach(navItems, id: \.0.id) { tab, icon, title in
                         let active = store.selectedTab == tab
                         Button {
-                            withAnimation(.easeOut(duration: 0.14)) {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
                                 store.selectedTab = tab
                             }
                         } label: {
                             HStack(spacing: 10) {
+                                if expanded {
+                                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                        .fill(active ? p.champagneGold : Color.clear)
+                                        .frame(width: 2.5, height: 16)
+                                }
                                 Image(systemName: icon)
-                                    .font(.system(size: 14, weight: active ? .semibold : .regular))
-                                    .foregroundStyle(active ? p.accent : p.secondaryText)
+                                    .font(.system(size: 13.5, weight: active ? .semibold : .regular))
+                                    .foregroundStyle(active ? p.primaryText : p.secondaryText)
                                     .frame(width: 20)
                                 if expanded {
                                     Text(title)
@@ -250,15 +272,18 @@ struct EarthOneWorldClassSidebar: View {
                                     Spacer(minLength: 0)
                                 }
                             }
-                            .padding(.horizontal, expanded ? 11 : 0)
+                            .padding(.horizontal, expanded ? 10 : 0)
                             .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
-                            .frame(minHeight: EarthOnePalette.minTouchTarget)
+                            .frame(minHeight: 40)
                             .background(
-                                active
-                                    ? p.accent.opacity(store.isDarkMode ? 0.18 : 0.10)
-                                    : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 9)
+                                active ? p.surfaceElevated : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
                             )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .stroke(active ? p.border : Color.clear, lineWidth: 0.75)
+                            )
+                            .shadow(color: active ? p.shadowColor.opacity(0.75) : Color.clear, radius: 8, y: 2)
                         }
                         .buttonStyle(.plain)
                         .help(title)
@@ -400,27 +425,34 @@ struct EarthOneMinimalTopBar: View {
                 Button {
                     JarvisUnifiedIslandController.shared.toggle(startVoice: true)
                 } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color(red: 0.78, green: 0.24, blue: 0.20), Color(red: 0.90, green: 0.42, blue: 0.26)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
+                    HStack(spacing: 7) {
+                        ZStack {
+                            Circle()
+                                .fill(p.vermilion.opacity(0.24))
+                                .frame(width: 14, height: 14)
+                            Circle()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [p.vermilion, p.champagneGold],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
                                 )
-                            )
-                            .frame(width: 7, height: 7)
-                        Text("贾维斯")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(p.primaryText)
+                                .frame(width: 7, height: 7)
+                        }
+                        Text("J.A.R.V.I.S.")
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .tracking(0.8)
+                            .foregroundStyle(p.inkButtonText)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5.5)
-                    .background(p.surface, in: Capsule())
-                    .overlay(Capsule().stroke(p.border, lineWidth: 0.8))
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 6)
+                    .background(p.inkButton, in: Capsule())
+                    .overlay(Capsule().stroke(p.champagneGold.opacity(0.45), lineWidth: 0.8))
+                    .shadow(color: p.shadowColor, radius: 8, y: 2)
                 }
                 .buttonStyle(.plain)
-                .help("呼出极简悬浮贾维斯指令条（随时接管电脑或调度 AI 中心）")
+                .help("呼出极简悬浮贾维斯灵动岛（⌥ Space · 随时自主推理操控电脑）")
 
                 Button {
                     wakeEngine.toggle()
@@ -859,14 +891,18 @@ struct OneHomeEditorialView: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon)
-                    .font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(p.primaryText.opacity(0.82))
-                    .frame(width: 34, height: 34)
-                    .background(p.primaryText.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(p.champagneGold)
+                    .frame(width: 36, height: 36)
+                    .background(p.champagneGold.opacity(p.isDark ? 0.14 : 0.10), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .stroke(p.champagneGold.opacity(0.24), lineWidth: 0.7)
+                    )
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 3.5) {
                     Text(title)
-                        .font(.system(size: 14, weight: .medium, design: .serif))
+                        .font(.system(size: 14.5, weight: .semibold, design: .serif))
                         .foregroundStyle(p.primaryText)
                     Text(subtitle)
                         .font(.system(size: 11.5))
@@ -874,12 +910,26 @@ struct OneHomeEditorialView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(p.secondaryText.opacity(0.55))
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.vertical, 15)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(p.surfaceElevated.opacity(0.84), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(p.border.opacity(0.85), lineWidth: 0.75))
+            .background(p.surfaceElevated.opacity(0.92), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(
+                        LinearGradient(
+                            colors: [p.glassHighlight, p.border],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.85
+                    )
+            )
+            .shadow(color: p.shadowColor, radius: 14, x: 0, y: 5)
         }
         .buttonStyle(.plain)
     }
