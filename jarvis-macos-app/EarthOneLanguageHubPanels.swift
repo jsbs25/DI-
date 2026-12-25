@@ -812,7 +812,7 @@ struct EarthOneLanguageHubRootView: View {
             Group {
                 switch hub.selectedTab {
                 case .arabicLive:
-                    liveSpeakingView(p)
+                    EarthOneLiveVoiceTutorView(store: store)
                 case .rootsPlan:
                     rootsAndPlanView(p)
                 case .basics:
