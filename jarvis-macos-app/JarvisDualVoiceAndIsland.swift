@@ -36,6 +36,7 @@ enum JarvisIslandPhase: String, CaseIterable {
     case music
     case paused
     case interrupted
+    case blocked
     case failed
     case error
     case completed
@@ -57,6 +58,7 @@ enum JarvisIslandPhase: String, CaseIterable {
         case .music: return "音乐"
         case .paused: return "暂停"
         case .interrupted: return "中断"
+        case .blocked: return "拦截"
         case .failed: return "失败"
         case .error: return "异常"
         case .completed, .done: return "完成"
@@ -74,10 +76,11 @@ enum JarvisIslandPhase: String, CaseIterable {
         case .observing: return Color(red: 0.30, green: 0.94, blue: 0.86)
         case .verifying: return Color(red: 0.45, green: 0.90, blue: 0.58)
         case .learning: return Color(red: 0.66, green: 0.86, blue: 0.42)
-        case .speaking: return Color(red: 0.96, green: 0.73, blue: 0.92)
-        case .music: return Color(red: 1.00, green: 0.73, blue: 0.44)
         case .paused: return Color(red: 0.95, green: 0.78, blue: 0.35)
         case .interrupted: return Color(red: 0.98, green: 0.56, blue: 0.32)
+        case .blocked: return Color(red: 1.00, green: 0.62, blue: 0.22)
+        case .speaking: return Color(red: 0.96, green: 0.73, blue: 0.92)
+        case .music: return Color(red: 1.00, green: 0.73, blue: 0.44)
         case .failed, .error: return Color(red: 1.00, green: 0.40, blue: 0.47)
         case .completed, .done: return Color(red: 0.38, green: 0.88, blue: 0.56)
         }
@@ -185,17 +188,10 @@ final class JarvisDualVoicePipeline: ObservableObject {
     }() {
         didSet { UserDefaults.standard.set(avatarStyle, forKey: "jarvis_avatar_style") }
     }
-    @Published var screenEdgeGlowEnabled: Bool = {
-        if UserDefaults.standard.object(forKey: "jarvis_screen_edge_glow") == nil { return true }
-        return UserDefaults.standard.bool(forKey: "jarvis_screen_edge_glow")
-    }() {
+    /// Phase 8.1: Retired Siri-style full-screen edge glow (kept as false no-op for UserDefaults compatibility).
+    @Published var screenEdgeGlowEnabled: Bool = false {
         didSet {
-            UserDefaults.standard.set(screenEdgeGlowEnabled, forKey: "jarvis_screen_edge_glow")
-            if !screenEdgeGlowEnabled {
-                AppleIntelligenceScreenGlowController.shared.hide()
-            } else if JarvisUnifiedIslandController.shared.isVisible {
-                AppleIntelligenceScreenGlowController.shared.show()
-            }
+            AppleIntelligenceScreenGlowController.shared.hide()
         }
     }
     @Published var preferCloudDuplex: Bool = UserDefaults.standard.bool(forKey: "jarvis_prefer_cloud_duplex") {
@@ -894,7 +890,7 @@ final class JarvisUnifiedIslandController: ObservableObject {
                 case .executing: self.liveRuntimePhase = .executing
                 case .verifying: self.liveRuntimePhase = .verifying
                 case .completed: self.liveRuntimePhase = .completed
-                case .blocked: self.liveRuntimePhase = .interrupted
+                case .blocked: self.liveRuntimePhase = .blocked
                 case .failed: self.liveRuntimePhase = .failed
                 }
             }
@@ -958,7 +954,8 @@ final class JarvisUnifiedIslandController: ObservableObject {
         }
 
         isVisible = true
-        AppleIntelligenceScreenGlowController.shared.show()
+        // Phase 8.1: Siri full-screen edge glow retired; native macOS cursor is JARVIS's primary visual embodiment.
+        AppleIntelligenceScreenGlowController.shared.hide()
         updatePanelGeometry(animated: false)
         if showInput || expandPower {
             panel?.makeKeyAndOrderFront(nil)
@@ -1179,186 +1176,173 @@ struct JarvisUnifiedIslandView: View {
 
     var body: some View {
         let p = EarthOneAppStore.shared.palette
-        VStack(spacing: 10) {
-            // 1. Authentic Apple Intelligence Liquid Glass Floating Siri Pill (Multi-Pass Iridescent Glowing Border!)
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { tl in
-                let t = tl.date.timeIntervalSinceReferenceDate
-                let speed: Double = (hub.jarvisIsRunning || voice.phase == .thinking || voice.phase == .acting) ? 1.45 : 0.72
-                let glowAngle = Angle(degrees: (t * 82.0 * speed).truncatingRemainder(dividingBy: 360.0))
-                let mic = Double(min(1.0, max(0.0, voice.micLevel)))
-                let glowPalette = AppleIntelligencePalette.colors(for: voice.avatarStyle)
+        let activePhase = resolvedAdaptivePhase
+        let isPausedState = (JarvisUnifiedDispatcher.shared.activeState == .paused)
+        let statusIcon: String = {
+            switch activePhase {
+            case .executing, .acting, .observing: return "cursorarrow.motionlines"
+            case .listening: return "waveform"
+            case .speaking: return "speaker.wave.2.fill"
+            case .music: return "music.note"
+            case .researching: return "magnifyingglass"
+            case .paused: return "pause.circle.fill"
+            case .blocked, .interrupted: return "hand.raised.fill"
+            case .failed, .error: return "exclamationmark.triangle.fill"
+            case .completed, .done: return "checkmark.circle.fill"
+            default: return "cursorarrow"
+            }
+        }()
 
-                HStack(spacing: 11) {
-                    // Left: Jewel-like Apple Siri Fluid Glass Orb (Tap to listen / interrupt)
-                    Button {
-                        if voice.phase == .speaking {
-                            voice.interruptNow()
-                            wake.enterLocalAwakeListeningFromIsland()
-                        } else if wake.wakeState == .permissionNeeded {
+        VStack(spacing: 10) {
+            // 1. Phase 8.1 Compact Operational Status Surface (Siri Orb & 60fps Rainbow Glow Retired!)
+            HStack(spacing: 10) {
+                // Left: Crisp Native Cursor / Operational State Indicator (Tap to listen or interrupt speech)
+                Button {
+                    if voice.phase == .speaking {
+                        voice.interruptNow()
+                        wake.enterLocalAwakeListeningFromIsland()
+                    } else if wake.wakeState == .permissionNeeded {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    } else {
+                        voice.startDuplexSession()
+                    }
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(activePhase.badgeColor.opacity(0.18))
+                            .frame(width: 28, height: 28)
+                        Image(systemName: statusIcon)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(activePhase.badgeColor)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("原生光标控制状态 · 点击听音或打断播报")
+
+                // Center: Current Task / Application / Operational Status OR Inline Command Input
+                if island.showKeyboardInput {
+                    TextField("输入指令给贾维斯，回车执行…", text: $island.commandInput)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13.5, weight: .regular))
+                        .foregroundStyle(.white)
+                        .onSubmit { island.submitTextCommand() }
+                } else if wake.wakeState == .permissionNeeded {
+                    HStack(spacing: 8) {
+                        Text("需要麦克风/语音权限")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.92))
+                        Button("去授权") {
                             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
                                 NSWorkspace.shared.open(url)
                             }
-                        } else {
-                            voice.startDuplexSession()
                         }
-                    } label: {
-                        AppleIntelligenceSiriOrbView(
-                            phase: hub.jarvisIsRunning ? .acting : voice.phase,
-                            micLevel: voice.micLevel,
-                            isRunning: hub.jarvisIsRunning,
-                            style: voice.avatarStyle
-                        )
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
                     }
-                    .buttonStyle(.plain)
-                    .help("点击唤醒听音 / 打断播报")
-
-                    // Center: Inline Apple Intelligence Type-to-Siri OR Pure Live Voice Transcript
-                    if island.showKeyboardInput {
-                        TextField("输入指令给贾维斯，回车执行…", text: $island.commandInput)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 14, weight: .regular))
-                            .foregroundStyle(.white)
-                            .onSubmit { island.submitTextCommand() }
-                    } else if wake.wakeState == .permissionNeeded {
-                        HStack(spacing: 8) {
-                            Text("需要麦克风/语音权限")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.92))
-                            Button("去授权") {
-                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
-                                    NSWorkspace.shared.open(url)
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.mini)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    VStack(alignment: .leading, spacing: 1) {
                         Text(crispSingleLine)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(
                                 (crispSingleLine == "向贾维斯提问或直接说话…")
-                                ? Color.white.opacity(0.62)
+                                ? Color.white.opacity(0.64)
                                 : Color.white.opacity(0.96)
                             )
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !island.liveTargetApp.isEmpty {
+                            Text("目标应用：\(island.liveTargetApp)")
+                                .font(.system(size: 10, weight: .regular))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .lineLimit(1)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
 
-                    // Right: Phase 6D Adaptive State Badge + Minimalist Apple Glass Controls
-                    HStack(spacing: 4) {
-                        Button {
-                            island.showContextualDrawer.toggle()
-                        } label: {
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(resolvedAdaptivePhase.badgeColor)
-                                    .frame(width: 6, height: 6)
-                                Text(resolvedAdaptivePhase.displayBadge)
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.92))
+                // Right: Real Runtime State Badge + Operational Controls (Pause / Resume / Stop / Take Control)
+                HStack(spacing: 4) {
+                    Button {
+                        island.showContextualDrawer.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(activePhase.badgeColor)
+                                .frame(width: 6, height: 6)
+                            Text(activePhase.displayBadge)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.92))
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(Color.white.opacity(0.10), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("展开实时状态与控制抽屉")
+
+                    if hub.jarvisIsRunning || isPausedState {
+                        islandIconButton(isPausedState ? "play.fill" : "pause.fill", tint: Color(red: 0.95, green: 0.78, blue: 0.35), help: isPausedState ? "继续任务" : "暂停任务") {
+                            if isPausedState {
+                                JarvisUnifiedDispatcher.shared.resumeActiveTask()
+                            } else {
+                                JarvisUnifiedDispatcher.shared.pauseActiveTask()
                             }
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 4)
-                            .background(Color.white.opacity(0.10), in: Capsule())
+                        }
+                        islandIconButton("hand.raised.fill", tint: Color(red: 1.0, green: 0.62, blue: 0.22), help: "人工接管并释放鼠标键盘控制") {
+                            NativeCursorIntelligenceEngine.shared.releaseHeldInputStates()
+                            AgentRuntime.shared.triggerUserTakeover()
+                            JarvisUnifiedDispatcher.shared.cancelActiveTask(reason: "用户接管控制")
+                        }
+                        islandIconButton("stop.fill", tint: Color(red: 1.0, green: 0.42, blue: 0.44), help: "停止并取消任务") {
+                            NativeCursorIntelligenceEngine.shared.releaseHeldInputStates()
+                            JarvisUnifiedDispatcher.shared.cancelActiveTask(reason: "状态栏停止")
+                        }
+                    }
+                    if island.showKeyboardInput && !island.commandInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button {
+                            island.submitTextCommand()
+                        } label: {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.black)
+                                .frame(width: 24, height: 24)
+                                .background(Color.white.opacity(0.94), in: Circle())
                         }
                         .buttonStyle(.plain)
-                        .help("展开上下文控制抽屉（音乐 / 自主任务 / 语音状态）")
-
-                        if hub.jarvisIsRunning {
-                            islandIconButton("stop.fill", tint: Color(red: 1.0, green: 0.42, blue: 0.44), help: "停止执行") {
-                                JarvisUnifiedDispatcher.shared.cancelActiveTask(reason: "灵动岛停止")
-                            }
+                    } else {
+                        islandIconButton("keyboard", tint: island.showKeyboardInput ? .white : .white.opacity(0.72), help: "键入指令") {
+                            island.showKeyboardInput.toggle()
+                            if island.showKeyboardInput { NSApp.activate(ignoringOtherApps: true) }
                         }
-                        if island.showKeyboardInput && !island.commandInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Button {
-                                island.submitTextCommand()
-                            } label: {
-                                Image(systemName: "arrow.up")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(.black)
-                                    .frame(width: 24, height: 24)
-                                    .background(Color.white.opacity(0.94), in: Circle())
-                            }
-                            .buttonStyle(.plain)
-                        } else {
-                            islandIconButton("keyboard", tint: island.showKeyboardInput ? .white : .white.opacity(0.72), help: "键入以向贾维斯提问") {
-                                island.showKeyboardInput.toggle()
-                                if island.showKeyboardInput { NSApp.activate(ignoringOtherApps: true) }
-                            }
-                        }
-                        islandIconButton("ellipsis", tint: island.showPowerConsole ? .white : .white.opacity(0.72), help: "光效设置与全能控制台") {
-                            island.showPowerConsole.toggle()
-                            if island.showPowerConsole { NSApp.activate(ignoringOtherApps: true) }
-                        }
-                        islandIconButton("xmark", tint: .white.opacity(0.54), help: "收起") {
-                            island.hide()
-                        }
+                    }
+                    islandIconButton("ellipsis", tint: island.showPowerConsole ? .white : .white.opacity(0.72), help: "展开统一控制台") {
+                        island.showPowerConsole.toggle()
+                        if island.showPowerConsole { NSApp.activate(ignoringOtherApps: true) }
+                    }
+                    islandIconButton("xmark", tint: .white.opacity(0.54), help: "收起状态栏") {
+                        island.hide()
                     }
                 }
-                .padding(.leading, 10)
-                .padding(.trailing, 12)
-                .frame(height: 58)
-                .background(
-                    ZStack {
-                        EarthOneVibrancyView(material: .hudWindow, blendingMode: .behindWindow, emphasized: false)
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.11, green: 0.11, blue: 0.15).opacity(0.76),
-                                Color(red: 0.05, green: 0.05, blue: 0.08).opacity(0.84)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    }
-                    .clipShape(Capsule())
-                )
-                // Signature 3-Pass Apple Intelligence Volumetric Iridescent Glowing Border!
-                .overlay(
-                    Capsule()
-                        .stroke(
-                            AngularGradient(colors: glowPalette, center: .center, angle: glowAngle),
-                            lineWidth: CGFloat(13 + mic * 10)
-                        )
-                        .blur(radius: 13)
-                        .opacity(0.44 + mic * 0.36)
-                        .allowsHitTesting(false)
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(
-                            AngularGradient(colors: glowPalette, center: .center, angle: glowAngle + .degrees(14)),
-                            lineWidth: CGFloat(5.2 + mic * 3.5)
-                        )
-                        .blur(radius: 4.5)
-                        .opacity(0.74 + mic * 0.22)
-                        .allowsHitTesting(false)
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(
-                            AngularGradient(colors: glowPalette, center: .center, angle: glowAngle),
-                            lineWidth: 1.85
-                        )
-                        .allowsHitTesting(false)
-                )
-                .overlay(
-                    // Subtle inner Apple Liquid Glass specular bevel
-                    Capsule()
-                        .stroke(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.45), Color.white.opacity(0.06)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 0.75
-                        )
-                        .padding(1)
-                        .allowsHitTesting(false)
-                )
-                .shadow(color: Color.black.opacity(0.32), radius: 14, y: 6)
             }
+            .padding(.leading, 10)
+            .padding(.trailing, 12)
+            .frame(height: 52)
+            .background(
+                ZStack {
+                    EarthOneVibrancyView(material: .hudWindow, blendingMode: .behindWindow, emphasized: false)
+                    Color(red: 0.08, green: 0.09, blue: 0.11).opacity(0.84)
+                }
+                .clipShape(Capsule())
+            )
+            .overlay(
+                Capsule()
+                    .stroke(Color.white.opacity(0.16), lineWidth: 1.0)
+                    .allowsHitTesting(false)
+            )
+            .shadow(color: Color.black.opacity(0.26), radius: 12, y: 5)
             .padding(.horizontal, 16)
             .padding(.top, 14)
 
@@ -1401,17 +1385,19 @@ struct JarvisUnifiedIslandView: View {
             // 3. Optional Expandable Full Power Console (ONLY when ••• toggled)
             if island.showPowerConsole {
                 VStack(spacing: 0) {
-                    // Apple Intelligence Glow Theme + Voice Strip
+                    // Phase 8.1 Native Cursor Operational Control + Voice Strip (Siri Glow Theme Picker Retired!)
                     HStack(spacing: 10) {
-                        Picker("光效", selection: $voice.avatarStyle) {
-                            Text("幻彩极光").tag("aurora")
-                            Text("深邃星蓝").tag("ocean")
-                            Text("日落流金").tag("sunset")
+                        Label("原生光标操控", systemImage: "cursorarrow.motionlines")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Button("暂停") { JarvisUnifiedDispatcher.shared.pauseActiveTask() }
+                            .buttonStyle(.bordered).controlSize(.mini)
+                        Button("恢复") { JarvisUnifiedDispatcher.shared.resumeActiveTask() }
+                            .buttonStyle(.bordered).controlSize(.mini)
+                        Button("人工接管") {
+                            NativeCursorIntelligenceEngine.shared.releaseHeldInputStates()
+                            AgentRuntime.shared.triggerUserTakeover()
                         }
-                        .pickerStyle(.segmented)
-                        .frame(width: 196)
-                        Toggle("屏幕边缘光晕", isOn: $voice.screenEdgeGlowEnabled)
-                            .font(.system(size: 11.5))
+                        .buttonStyle(.bordered).controlSize(.mini)
                         Toggle("语音播报", isOn: $voice.voiceReplyEnabled)
                             .font(.system(size: 11.5))
                         Picker("音色", selection: $voice.selectedVoice) {

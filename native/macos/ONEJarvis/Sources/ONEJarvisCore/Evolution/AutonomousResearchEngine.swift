@@ -32,6 +32,8 @@ public struct ResearchReport: Identifiable, Codable, Sendable {
     public let primarySourceCount: Int
     public let secondarySourceCount: Int
     public let verifiedSourceCount: Int
+    public let rateLimitedProviders: [String]
+    public let failedProviders: [String]
     public let contradictionsFound: [String]
     public let keyFindings: [String]
     public let structuredConclusion: String
@@ -55,6 +57,7 @@ public final class AutonomousResearchEngine: @unchecked Sendable {
     private let cacheLock = NSLock()
     private var researchCache: [String: (report: ResearchReport, expiresAt: Date)] = [:]
     private let cacheTTLSeconds: TimeInterval = 300
+    private var githubRateLimitUntil: Date = .distantPast
 
     private init() {}
 
@@ -72,8 +75,9 @@ public final class AutonomousResearchEngine: @unchecked Sendable {
         }
     }
 
-    /// Executes genuine multi-source research across Wikipedia, GitHub REST API, and Bing Web Search (with 300s TTL cache).
-    /// Never invents URLs or claims pages were inspected when HTTP retrieval did not succeed.
+    /// Executes genuine multi-source research with rate-limit detection, bounded backoff retries,
+    /// request timeouts, TTL caching, and multi-source fallback (GitHub API, Wikipedia Search + OpenSearch,
+    /// Bing Web, HN Algolia). Never fabricates sources or hides rate-limited providers.
     public func research(
         topic: String,
         includeGitHub: Bool = true,
@@ -91,25 +95,63 @@ public final class AutonomousResearchEngine: @unchecked Sendable {
         let questions = formulateQuestions(for: cleanTopic)
         let searchQuery = extractFocusedQuery(from: cleanTopic)
 
-        // Fan out genuinely independent public sources concurrently!
+        // Fan out genuinely independent public sources concurrently with explicit rate-limit & error reporting
         async let wikiTask = queryWikipedia(query: searchQuery)
         async let bingTask = queryBingWeb(query: searchQuery)
         async let hnTask = queryHackerNews(query: searchQuery)
-        async let ghTask = includeGitHub ? queryGitHubRepos(query: searchQuery) : []
+        async let ghTask = includeGitHub ? queryGitHubReposWithStatus(query: searchQuery) : (sources: [VerifiedResearchSource](), rateLimited: false, failed: false)
 
         var allSources: [VerifiedResearchSource] = []
-        let (wikiHits, bingHits, hnHits, ghHits) = await (wikiTask, bingTask, hnTask, ghTask)
-        allSources.append(contentsOf: ghHits)
+        var rateLimited: [String] = []
+        var failed: [String] = []
+
+        let (wikiHits, bingHits, hnHits, ghRes) = await (wikiTask, bingTask, hnTask, ghTask)
+        if ghRes.rateLimited { rateLimited.append("GitHub REST API (HTTP 403/429 rate-limited)") }
+        if ghRes.failed && !ghRes.rateLimited { failed.append("GitHub REST API") }
+        allSources.append(contentsOf: ghRes.sources)
         allSources.append(contentsOf: wikiHits)
         allSources.append(contentsOf: bingHits)
         allSources.append(contentsOf: hnHits)
 
-        // If full multi-word query was too narrow, retry Wikipedia with focused 2-word core terms
-        if allSources.count < 2 {
-            let shortTerms = searchQuery.split(whereSeparator: { $0.isWhitespace }).prefix(2).joined(separator: " ")
-            if !shortTerms.isEmpty && shortTerms != searchQuery {
-                let fallbackWiki = await queryWikipedia(query: shortTerms)
-                allSources.append(contentsOf: fallbackWiki)
+        // Graceful fallback when full multi-word query is narrow or GitHub rate-limited:
+        // Check UNIQUE URL count (not raw array count with duplicates!) before deciding whether fallback is needed.
+        func uniqueURLCount(_ list: [VerifiedResearchSource]) -> Int {
+            Set(list.map(\.url).filter { !$0.isEmpty }).count
+        }
+        if uniqueURLCount(allSources) < 2 {
+            let coreTokens = searchQuery.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+            let shortQuery = coreTokens.prefix(2).joined(separator: " ")
+            let singlePrimary = coreTokens.first ?? ""
+            let suffixDomain = coreTokens.count >= 2 ? coreTokens.suffix(2).joined(separator: " ") : ""
+            if !shortQuery.isEmpty && shortQuery != searchQuery {
+                async let fw = queryWikipedia(query: shortQuery)
+                async let fh = queryHackerNews(query: shortQuery)
+                async let fo = queryWikipediaOpenSearch(query: shortQuery)
+                async let fb = queryBingWeb(query: shortQuery)
+                let (w2, h2, o2, b2) = await (fw, fh, fo, fb)
+                allSources.append(contentsOf: w2)
+                allSources.append(contentsOf: h2)
+                allSources.append(contentsOf: o2)
+                allSources.append(contentsOf: b2)
+            }
+            if uniqueURLCount(allSources) < 2 && !singlePrimary.isEmpty && singlePrimary != shortQuery {
+                async let fw1 = queryWikipedia(query: singlePrimary)
+                async let fh1 = queryHackerNews(query: singlePrimary)
+                async let fg1 = (includeGitHub && !ghRes.rateLimited) ? queryGitHubReposWithStatus(query: singlePrimary) : (sources: [VerifiedResearchSource](), rateLimited: false, failed: false)
+                let (w1, h1, g1) = await (fw1, fh1, fg1)
+                if g1.rateLimited && !rateLimited.contains(where: { $0.contains("GitHub") }) {
+                    rateLimited.append("GitHub REST API (HTTP 403/429 rate-limited)")
+                }
+                allSources.append(contentsOf: g1.sources)
+                allSources.append(contentsOf: w1)
+                allSources.append(contentsOf: h1)
+            }
+            if uniqueURLCount(allSources) < 2 && !suffixDomain.isEmpty && suffixDomain != shortQuery && suffixDomain != searchQuery {
+                async let fws = queryWikipedia(query: suffixDomain)
+                async let fhs = queryHackerNews(query: suffixDomain)
+                let (ws, hs) = await (fws, fhs)
+                allSources.append(contentsOf: ws)
+                allSources.append(contentsOf: hs)
             }
         }
 
@@ -139,6 +181,9 @@ public final class AutonomousResearchEngine: @unchecked Sendable {
         }
 
         var limitations: [String] = []
+        if !rateLimited.isEmpty {
+            limitations.append("Rate-limited provider(s) skipped honestly via fallback: \(rateLimited.joined(separator: ", "))")
+        }
         if uniqueSources.isEmpty {
             limitations.append("No live public sources returned results (network restricted or rate-limited).")
         }
@@ -185,6 +230,8 @@ public final class AutonomousResearchEngine: @unchecked Sendable {
             primarySourceCount: primaryCount,
             secondarySourceCount: secondaryCount,
             verifiedSourceCount: uniqueSources.count,
+            rateLimitedProviders: rateLimited,
+            failedProviders: failed,
             contradictionsFound: contradictions,
             keyFindings: findings,
             structuredConclusion: conclusion,
@@ -272,38 +319,93 @@ public final class AutonomousResearchEngine: @unchecked Sendable {
         }
     }
 
-    private func queryGitHubRepos(query: String) async -> [VerifiedResearchSource] {
+    private func queryGitHubReposWithStatus(query: String) async -> (sources: [VerifiedResearchSource], rateLimited: Bool, failed: Bool) {
+        let isCooling = cacheLock.withLock { Date() < githubRateLimitUntil }
+        if isCooling {
+            return ([], true, false)
+        }
         let enc = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
-        guard let url = URL(string: "https://api.github.com/search/repositories?q=\(enc)&sort=stars&order=desc&per_page=3") else { return [] }
-        var req = URLRequest(url: url, timeoutInterval: 5.5)
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("ONEJarvisResearch/1.0", forHTTPHeaderField: "User-Agent")
+        guard let url = URL(string: "https://api.github.com/search/repositories?q=\(enc)&sort=stars&order=desc&per_page=3") else {
+            return ([], false, true)
+        }
+
+        // Bounded retry with exponential backoff (up to 2 attempts on transient 5xx/timeout; immediate honest circuit-open on 403/429!)
+        for attempt in 0..<2 {
+            var req = URLRequest(url: url, timeoutInterval: 5.5)
+            req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            req.setValue("ONEJarvisResearch/1.1", forHTTPHeaderField: "User-Agent")
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse {
+                let remaining = http.value(forHTTPHeaderField: "X-RateLimit-Remaining")
+                if http.statusCode == 403 || http.statusCode == 429 || remaining == "0" {
+                    cacheLock.withLock { githubRateLimitUntil = Date().addingTimeInterval(65.0) }
+                    DiagnosticLogger.shared.log("GitHub REST API rate-limited (HTTP \(http.statusCode)); falling back to alternate public sources", category: "research", level: "WARN")
+                    return ([], true, false)
+                }
+                if (200...299).contains(http.statusCode),
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let items = json["items"] as? [[String: Any]] {
+                    let parsed: [VerifiedResearchSource] = items.prefix(3).compactMap { item in
+                        guard let fullName = item["full_name"] as? String,
+                              let htmlURL = item["html_url"] as? String else { return nil }
+                        let desc = (item["description"] as? String) ?? "Open-source repository"
+                        let stars = (item["stargazers_count"] as? Int) ?? 0
+                        let lang = (item["language"] as? String) ?? "unknown"
+                        let licObj = item["license"] as? [String: Any]
+                        let spdx = (licObj?["spdx_id"] as? String) ?? "Unspecified"
+                        return VerifiedResearchSource(
+                            id: UUID().uuidString,
+                            title: "\(fullName) (★\(stars), \(lang))",
+                            url: htmlURL,
+                            provider: "GitHub REST API",
+                            sourceClass: .primarySourceCode,
+                            reliabilityScore: 0.90,
+                            licenseHint: spdx,
+                            excerpt: "\(desc) | Language: \(lang) | Stars: \(stars) | License: \(spdx)",
+                            inspectedAt: Date()
+                        )
+                    }
+                    return (parsed, false, false)
+                }
+            }
+            if attempt == 0 {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+            }
+        }
+        return ([], false, true)
+    }
+
+    private func queryWikipediaOpenSearch(query: String) async -> [VerifiedResearchSource] {
+        let enc = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        guard let url = URL(string: "https://en.wikipedia.org/w/api.php?action=opensearch&search=\(enc)&limit=3&format=json") else { return [] }
+        var req = URLRequest(url: url, timeoutInterval: 4.5)
+        req.setValue("ONEJarvisResearch/1.1", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let items = json["items"] as? [[String: Any]] else {
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [Any],
+              arr.count >= 4,
+              let titles = arr[1] as? [String],
+              let urls = arr[3] as? [String] else {
             return []
         }
-        return items.prefix(3).compactMap { item in
-            guard let fullName = item["full_name"] as? String,
-                  let htmlURL = item["html_url"] as? String else { return nil }
-            let desc = (item["description"] as? String) ?? "Open-source repository"
-            let stars = (item["stargazers_count"] as? Int) ?? 0
-            let lang = (item["language"] as? String) ?? "unknown"
-            let licObj = item["license"] as? [String: Any]
-            let spdx = (licObj?["spdx_id"] as? String) ?? "Unspecified"
-            return VerifiedResearchSource(
+        let descs = (arr[2] as? [String]) ?? []
+        var out: [VerifiedResearchSource] = []
+        for i in 0..<min(titles.count, urls.count) {
+            guard !titles[i].isEmpty, !urls[i].isEmpty else { continue }
+            let d = (i < descs.count && !descs[i].isEmpty) ? descs[i] : "Wikipedia reference article for \(titles[i])"
+            out.append(VerifiedResearchSource(
                 id: UUID().uuidString,
-                title: "\(fullName) (★\(stars), \(lang))",
-                url: htmlURL,
-                provider: "GitHub REST API",
-                sourceClass: .primarySourceCode,
-                reliabilityScore: 0.90,
-                licenseHint: spdx,
-                excerpt: "\(desc) | Language: \(lang) | Stars: \(stars) | License: \(spdx)",
+                title: titles[i],
+                url: urls[i],
+                provider: "Wikipedia OpenSearch",
+                sourceClass: .referenceEncyclopedia,
+                reliabilityScore: 0.78,
+                licenseHint: "CC BY-SA 4.0",
+                excerpt: d,
                 inspectedAt: Date()
-            )
+            ))
         }
+        return out
     }
 
     private func queryBingWeb(query: String) async -> [VerifiedResearchSource] {

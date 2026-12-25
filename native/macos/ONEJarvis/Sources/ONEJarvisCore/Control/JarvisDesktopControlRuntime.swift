@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import CoreGraphics
+import ApplicationServices
 
 // MARK: - Phase 6B: Unified Global Desktop Control Runtime (CoreGraphics + AX + ScreenCaptureKit + Governance)
 
@@ -299,11 +300,27 @@ public final class JarvisDesktopControlRuntime: @unchecked Sendable {
 
     // MARK: - Live Desktop Observation (OBSERVE)
 
+    /// Queries WindowServer live via AXUIElementCreateSystemWide (avoiding stale NSWorkspace RunLoop cache in async/CLI contexts).
+    public func liveFrontmostApplication() -> (name: String, bundleId: String) {
+        let sysWide = AXUIElementCreateSystemWide()
+        var focusedRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(sysWide, kAXFocusedApplicationAttribute as CFString, &focusedRef) == .success,
+           let axApp = focusedRef {
+            var pid: pid_t = 0
+            if AXUIElementGetPid(axApp as! AXUIElement, &pid) == .success, pid > 0,
+               let running = NSRunningApplication(processIdentifier: pid) {
+                return (running.localizedName ?? "Unknown", running.bundleIdentifier ?? "")
+            }
+        }
+        let front = NSWorkspace.shared.frontmostApplication
+        return (front?.localizedName ?? "Unknown", front?.bundleIdentifier ?? "")
+    }
+
     public func observeDesktop(captureScreen: Bool = true) async -> DesktopObservationSnapshot {
         let start = Date()
-        let front = NSWorkspace.shared.frontmostApplication
-        let appName = front?.localizedName ?? "Unknown"
-        let bundleId = front?.bundleIdentifier ?? ""
+        let liveFront = liveFrontmostApplication()
+        let appName = liveFront.name
+        let bundleId = liveFront.bundleId
         emit(.observing, action: "observe_desktop", app: appName, detail: "Observing \(appName)")
 
         let axTrusted = AccessibilityService.shared.isTrusted(prompt: false)
@@ -467,15 +484,13 @@ public final class JarvisDesktopControlRuntime: @unchecked Sendable {
             execNote = executed ? "Pressed shortcut \(combo)" : "Unknown shortcut \(combo)"
 
         case .focusApplication(let appName):
+            // On macOS 14+, cooperative activation ignores NSRunningApplication.activate() from non-frontmost processes.
+            // Always invoke LaunchServices (`open -b` via launchOrActivate) first so WindowServer actually switches frontmost focus,
+            // then raise the front window via AX/WindowManagementService.
+            let launched = ApplicationDiscoveryService.shared.launchOrActivate(appName: appName)
             let focused = WindowManagementService.shared.focusWindow(ownerName: appName)
-            if !focused.ok {
-                let launched = ApplicationDiscoveryService.shared.launchOrActivate(appName: appName)
-                executed = launched.ok
-                execNote = launched.summary
-            } else {
-                executed = true
-                execNote = focused.summary
-            }
+            executed = launched.ok || focused.ok
+            execNote = launched.ok ? launched.summary : focused.summary
 
         case .openURL(let url, let browser):
             let res = BrowserControlService.shared.openURL(url, preferredBrowser: browser)
@@ -499,8 +514,23 @@ public final class JarvisDesktopControlRuntime: @unchecked Sendable {
             }
         }
 
-        // Brief settle delay before post-observation
-        try? await Task.sleep(nanoseconds: 180_000_000)
+        // Post-action settle: for app activation/cold launch, poll live WindowServer focus (up to 1.8s)
+        if case .focusApplication(let targetAppName) = action {
+            let expectedBundle = ApplicationDiscoveryService.shared.resolveApplication(named: expectedApp ?? targetAppName)?.bundleIdentifier ?? ""
+            let matchKey = (expectedApp ?? targetAppName)
+            for _ in 0..<15 {
+                let liveFront = liveFrontmostApplication()
+                let fName = liveFront.name
+                let fBundle = liveFront.bundleId
+                let matched = fName.localizedCaseInsensitiveContains(matchKey)
+                    || (!expectedBundle.isEmpty && fBundle.caseInsensitiveCompare(expectedBundle) == .orderedSame)
+                    || (!fBundle.isEmpty && fBundle.localizedCaseInsensitiveContains(matchKey))
+                if matched { break }
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+        } else {
+            try? await Task.sleep(nanoseconds: 180_000_000)
+        }
 
         // 6. OBSERVE & VERIFY (Post-Action)
         emit(.verifying, action: actionLabel, app: expectedApp ?? pre.frontmostAppName, detail: "Verifying \(actionLabel)")
@@ -514,7 +544,11 @@ public final class JarvisDesktopControlRuntime: @unchecked Sendable {
 
         var verified = executed
         if let expApp = expectedApp, !expApp.isEmpty {
-            verified = verified && post.frontmostAppName.localizedCaseInsensitiveContains(expApp)
+            let nameMatch = post.frontmostAppName.localizedCaseInsensitiveContains(expApp)
+            let resolvedBundle = ApplicationDiscoveryService.shared.resolveApplication(named: expApp)?.bundleIdentifier ?? ""
+            let bundleMatch = !resolvedBundle.isEmpty && post.frontmostBundleId.caseInsensitiveCompare(resolvedBundle) == .orderedSame
+            let bundleSubMatch = !post.frontmostBundleId.isEmpty && post.frontmostBundleId.localizedCaseInsensitiveContains(expApp)
+            verified = verified && (nameMatch || bundleMatch || bundleSubMatch)
         }
         if let expURL = expectedURLSubstring, !expURL.isEmpty {
             verified = verified && post.browserURL.localizedCaseInsensitiveContains(expURL)

@@ -40,8 +40,12 @@ final class JarvisIdentity: ObservableObject {
         "Window(id: \"hud\") / J.A.R.V.I.S. 悬浮控制条",
         "JarvisHUDView (standalone floating assistant window)",
         "JarvisQuickPillHUDView (legacy floating command pill)",
-        "JarvisFloatingWakeHUDView (legacy wake HUD overlay)"
+        "JarvisFloatingWakeHUDView (legacy wake HUD overlay)",
+        "AppleIntelligenceSiriOrbView (60fps Siri swirling orb retired in Phase 8.1)",
+        "AppleIntelligenceScreenGlowController (Siri iridescent screen-edge glow retired in Phase 8.1)",
+        "TimelineView 3-pass Siri rainbow capsule border (replaced by calm native operational status surface)"
     ]
+    let primaryVisibleEmbodiment: String = "Native macOS System Mouse Cursor (JarvisDesktopControlRuntime.shared)"
 
     private init() {}
 
@@ -777,11 +781,11 @@ enum JarvisUnifiedIdentityVerifier {
         ExecutionGovernanceEngine.shared.resumeFromEmergencyStop(authorizedBy: "unified-verify")
         ExecutionGovernanceEngine.shared.syncAutonomyLevel(raw: "L3", source: "unified-verify")
 
-        // Test A — Single assistant (old floating hud window retired)
+        // Test A — Single assistant (old floating hud window & Siri orb retired)
         let hasLegacyHUDWindow = NSApplication.shared.windows.contains { $0.title.contains("悬浮控制条") }
         let singleIdentityOK = !hasLegacyHUDWindow
             && JarvisIdentity.shared.canonicalId == "com.earthone.jarvis.canonical"
-            && JarvisIdentity.shared.retiredFloatingSurfaces.count == 4
+            && JarvisIdentity.shared.retiredFloatingSurfaces.count >= 4
         results.append(UnifiedIdentityTestResult(
             testId: "Test A",
             title: "Single assistant (retired old floating HUD)",

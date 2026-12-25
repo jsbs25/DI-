@@ -43,6 +43,28 @@ public struct DiscoveredToolEvaluation: Identifiable, Codable, Sendable {
     public let evaluatedAt: Date
 }
 
+// MARK: - Phase 8.1 Section 8: Explicit Audio Conversion Capability Diagnostics (afconvert)
+
+public enum AudioConversionStatus: String, Codable, Sendable {
+    case toolUnavailable = "TOOL_UNAVAILABLE"
+    case unsupportedFormat = "UNSUPPORTED_FORMAT"
+    case unsupportedCodec = "UNSUPPORTED_CODEC"
+    case permissionDenied = "PERMISSION_DENIED"
+    case conversionFailure = "CONVERSION_FAILURE"
+    case conversionSuccess = "CONVERSION_SUCCESS"
+}
+
+public struct AudioConversionCapabilityResult: Codable, Sendable {
+    public let toolPath: String
+    public let status: AudioConversionStatus
+    public let supportedFormatCount: Int
+    public let realConversionVerified: Bool
+    public let unsupportedFormatClassifiedCorrectly: Bool
+    public let exitCode: Int32
+    public let diagnosticDetail: String
+    public let durationMs: Int
+}
+
 public final class ToolDiscoveryEngine: @unchecked Sendable {
     public static let shared = ToolDiscoveryEngine()
 
@@ -141,13 +163,25 @@ public final class ToolDiscoveryEngine: @unchecked Sendable {
         let isArm64 = fileRes.out.localizedCaseInsensitiveContains("arm64") || fileRes.out.localizedCaseInsensitiveContains("script") || fileRes.out.localizedCaseInsensitiveContains("universal")
 
         // 4. Execute isolated read-only smoke test (timeout-bounded, zero mutation)
+        // Special-case `afconvert`: macOS `afconvert -hf`/`-h` returns exit code 2 by Apple CoreAudio CLI convention;
+        // verify real exit-0 audio conversion via verifyAudioConversionCapability() instead of treating help exit-2 as failure!
         let smokeRes = await runReadOnly(resolvedPath, smokeArgs)
-        let versionLine = smokeRes.out.components(separatedBy: "\n").first.map { String($0.prefix(160)) } ?? ""
-        let docExcerpt = DiagnosticLogger.sanitize(String(smokeRes.out.prefix(320)))
+        var testPassed = smokeRes.ok && !smokeRes.out.isEmpty
+        var versionLine = smokeRes.out.components(separatedBy: "\n").first.map { String($0.prefix(160)) } ?? ""
+        var docExcerpt = DiagnosticLogger.sanitize(String(smokeRes.out.prefix(320)))
+
+        if cleanName.lowercased() == "afconvert" {
+            let audioCheck = await verifyAudioConversionCapability()
+            testPassed = audioCheck.status == .conversionSuccess
+                && audioCheck.realConversionVerified
+                && audioCheck.supportedFormatCount > 0
+                && audioCheck.unsupportedFormatClassifiedCorrectly
+            versionLine = "afconvert CoreAudio (\(audioCheck.supportedFormatCount) formats, real WAV->M4A verified)"
+            docExcerpt = DiagnosticLogger.sanitize(audioCheck.diagnosticDetail)
+        }
 
         let license = resolvedPath.hasPrefix("/usr/bin/") || resolvedPath.hasPrefix("/bin/") ? "Apple System Utility" : "Open-Source CLI"
         let licenseOK = permissiveLicenses.contains(license) || license == "Open-Source CLI"
-        let testPassed = smokeRes.ok && !smokeRes.out.isEmpty
         let score: Double = (testPassed && isArm64 && licenseOK) ? 0.94 : (testPassed ? 0.80 : 0.30)
 
         let boundaries = [
@@ -313,7 +347,109 @@ public final class ToolDiscoveryEngine: @unchecked Sendable {
         )
     }
 
+    /// Phase 8.1 Section 8: Explicitly verifies installed macOS `afconvert` audio conversion capabilities,
+    /// performs a real WAV -> M4A (AAC) conversion in `/tmp`, and classifies failure modes cleanly.
+    public func verifyAudioConversionCapability() async -> AudioConversionCapabilityResult {
+        let start = Date()
+        let whichRes = await runReadOnly("/usr/bin/which", ["afconvert"])
+        let toolPath = whichRes.out.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard whichRes.ok, !toolPath.isEmpty, FileManager.default.isExecutableFile(atPath: toolPath) else {
+            return AudioConversionCapabilityResult(
+                toolPath: "",
+                status: .toolUnavailable,
+                supportedFormatCount: 0,
+                realConversionVerified: false,
+                unsupportedFormatClassifiedCorrectly: false,
+                exitCode: 127,
+                diagnosticDetail: "afconvert executable not found on this Mac",
+                durationMs: Int(Date().timeIntervalSince(start) * 1000)
+            )
+        }
+
+        // 1. Inspect supported formats safely (reading pipe before waitUntilExit prevents 64KB buffer deadlock!)
+        let formatsRes = await runReadOnly(toolPath, ["-hf"])
+        let formatCount = formatsRes.out.components(separatedBy: "\n").filter { $0.contains("data_formats:") }.count
+
+        // 2. Generate a valid 0.05s 44.1kHz mono PCM WAV in /tmp and perform a REAL WAV -> M4A (AAC) conversion!
+        let wavURL = FileManager.default.temporaryDirectory.appendingPathComponent("p81_audio_in_\(UUID().uuidString).wav")
+        let m4aURL = FileManager.default.temporaryDirectory.appendingPathComponent("p81_audio_out_\(UUID().uuidString).m4a")
+        let badURL = FileManager.default.temporaryDirectory.appendingPathComponent("p81_audio_bad_\(UUID().uuidString).xyz")
+        defer {
+            try? FileManager.default.removeItem(at: wavURL)
+            try? FileManager.default.removeItem(at: m4aURL)
+            try? FileManager.default.removeItem(at: badURL)
+        }
+        Self.writeMinimalTestWAV(to: wavURL)
+
+        let convRes = await runReadOnlyWithCode(toolPath, ["-f", "m4af", "-d", "aac", wavURL.path, m4aURL.path])
+        let outExists = FileManager.default.fileExists(atPath: m4aURL.path)
+        let outSize = (try? FileManager.default.attributesOfItem(atPath: m4aURL.path)[.size] as? Int) ?? 0
+        let realOK = convRes.exitCode == 0 && outExists && outSize > 100
+
+        // 3. Test intentionally unsupported format so failure classification is explicitly verified!
+        let badRes = await runReadOnlyWithCode(toolPath, ["-f", "NOFX", "-d", "aac", wavURL.path, badURL.path])
+        let badClass = classifyAfconvertFailure(exitCode: badRes.exitCode, output: badRes.out)
+        let classifiedOK = (badClass == .unsupportedFormat || badClass == .unsupportedCodec)
+
+        let finalStatus: AudioConversionStatus = realOK
+            ? .conversionSuccess
+            : classifyAfconvertFailure(exitCode: convRes.exitCode, output: convRes.out)
+
+        return AudioConversionCapabilityResult(
+            toolPath: toolPath,
+            status: finalStatus,
+            supportedFormatCount: formatCount,
+            realConversionVerified: realOK,
+            unsupportedFormatClassifiedCorrectly: classifiedOK,
+            exitCode: convRes.exitCode,
+            diagnosticDetail: "formats=\(formatCount), wav->m4a=\(realOK) (\(outSize)B), badFormatClassified=\(badClass.rawValue)",
+            durationMs: Int(Date().timeIntervalSince(start) * 1000)
+        )
+    }
+
+    public func classifyAfconvertFailure(exitCode: Int32, output: String) -> AudioConversionStatus {
+        if exitCode == 0 { return .conversionSuccess }
+        let low = output.lowercased()
+        if low.contains("permission denied") || low.contains("operation not permitted") || low.contains("perm") { return .permissionDenied }
+        if low.contains("'typ?'") || low.contains("typ?") || low.contains("unknown file type") || low.contains("invalid file format") || low.contains("file type") || low.contains("unknown format") || low.contains("extaudiofilecreatewithurl failed") { return .unsupportedFormat }
+        if low.contains("'fmt?'") || low.contains("fmt?") || low.contains("data format") || low.contains("codec") || low.contains("unsupported") { return .unsupportedCodec }
+        return .conversionFailure
+    }
+
+    private static func writeMinimalTestWAV(to url: URL) {
+        let sampleRate: UInt32 = 44100
+        let numSamples: UInt32 = 2205 // 0.05s
+        let dataSize = numSamples * 2
+        var bytes = Data()
+        func appendLE32(_ v: UInt32) { var le = v.littleEndian; bytes.append(Data(bytes: &le, count: 4)) }
+        func appendLE16(_ v: UInt16) { var le = v.littleEndian; bytes.append(Data(bytes: &le, count: 2)) }
+        bytes.append("RIFF".data(using: .ascii)!)
+        appendLE32(36 + dataSize)
+        bytes.append("WAVEfmt ".data(using: .ascii)!)
+        appendLE32(16)
+        appendLE16(1) // PCM
+        appendLE16(1) // Mono
+        appendLE32(sampleRate)
+        appendLE32(sampleRate * 2)
+        appendLE16(2)
+        appendLE16(16)
+        bytes.append("data".data(using: .ascii)!)
+        appendLE32(dataSize)
+        for i in 0..<Int(numSamples) {
+            let s = Int16(sin(2.0 * Double.pi * 440.0 * Double(i) / Double(sampleRate)) * 8000.0)
+            var le = s.littleEndian
+            bytes.append(Data(bytes: &le, count: 2))
+        }
+        try? bytes.write(to: url, options: .atomic)
+    }
+
     private func runReadOnly(_ executable: String, _ args: [String]) async -> (ok: Bool, out: String) {
+        let r = await runReadOnlyWithCode(executable, args)
+        return (r.exitCode == 0, r.out)
+    }
+
+    /// Reads stdout/stderr BEFORE waitUntilExit() to eliminate POSIX 64KB pipe buffer deadlocks (e.g. `afconvert -hf`)!
+    private func runReadOnlyWithCode(_ executable: String, _ args: [String]) async -> (exitCode: Int32, out: String) {
         await Task.detached(priority: .utility) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: executable)
@@ -323,12 +459,12 @@ public final class ToolDiscoveryEngine: @unchecked Sendable {
             p.standardError = pipe
             do {
                 try p.run()
-                p.waitUntilExit()
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
                 let txt = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                return (p.terminationStatus == 0, txt)
+                return (p.terminationStatus, txt)
             } catch {
-                return (false, error.localizedDescription)
+                return (-1, error.localizedDescription)
             }
         }.value
     }
