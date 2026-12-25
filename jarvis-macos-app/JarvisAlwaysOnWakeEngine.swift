@@ -495,8 +495,21 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
         // 1. Sub-30ms Instant Local Mac & App Controls
         if handleInstantLocalCommand(cmd) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                self.continueLiveConversation(delay: 0.55)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                self.continueLiveConversation(delay: 0.45)
+            }
+            return
+        }
+
+        // 1.2 ChatGPT-Live-Grade Active Context Follow-Up (stays INSIDE YouTube/B站/Google/GitHub/Music, NEVER steals focus to AI Center!)
+        let followUp = JarvisContextRouter.shared.tryHandleFollowUp(cmd)
+        if followUp.0 {
+            lastActionBadge = followUp.1
+            if !followUp.2.isEmpty {
+                EarthOneHumanVoiceEngine.shared.speak(text: followUp.2, languageCode: "zh-CN")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                self.continueLiveConversation(delay: 0.45)
             }
             return
         }
@@ -606,30 +619,35 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             return true
         }
         if lower.contains("打开微信") || lower.contains("启动微信") {
+            JarvisContextRouter.shared.setActive(.wechat)
             openMacApp(named: "WeChat")
             lastActionBadge = "已打开微信"
             EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开微信", languageCode: "zh-CN")
             return true
         }
         if lower.contains("打开safari") || lower.contains("打开浏览器") {
+            JarvisContextRouter.shared.setActive(.safari)
             openMacApp(named: "Safari")
             lastActionBadge = "已打开 Safari"
             EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开浏览器", languageCode: "zh-CN")
             return true
         }
         if lower.contains("打开音乐") || lower.contains("打开apple music") {
+            JarvisContextRouter.shared.setActive(.music)
             openMacApp(named: "Music")
             lastActionBadge = "已打开音乐"
             EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开音乐", languageCode: "zh-CN")
             return true
         }
         if lower.contains("打开备忘录") {
+            JarvisContextRouter.shared.setActive(.notes)
             openMacApp(named: "Notes")
             lastActionBadge = "已打开备忘录"
             EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开备忘录", languageCode: "zh-CN")
             return true
         }
         if lower.contains("打开访达") || lower.contains("打开finder") {
+            JarvisContextRouter.shared.setActive(.finder)
             openMacApp(named: "Finder")
             lastActionBadge = "已打开访达"
             return true

@@ -468,6 +468,214 @@ struct JarvisQuickPillHUDView: View {
 }
 
 
+// MARK: - Active Context Tracker (ChatGPT Live + Operator Multi-Turn Continuity)
+
+enum JarvisActiveTarget: String {
+    case none
+    case youtube = "YouTube"
+    case bilibili = "B站"
+    case google = "Google"
+    case github = "GitHub"
+    case wechat = "微信"
+    case safari = "Safari"
+    case chrome = "Chrome"
+    case music = "音乐"
+    case notes = "备忘录"
+    case finder = "访达"
+}
+
+@MainActor
+final class JarvisContextRouter {
+    static let shared = JarvisContextRouter()
+
+    private(set) var activeTarget: JarvisActiveTarget = .none
+    private(set) var lastUpdated: Date = .distantPast
+    private let ttlSeconds: TimeInterval = 300 // 5 minutes rolling context
+
+    func setActive(_ target: JarvisActiveTarget) {
+        activeTarget = target
+        lastUpdated = Date()
+    }
+
+    func currentTarget() -> JarvisActiveTarget {
+        if Date().timeIntervalSince(lastUpdated) > ttlSeconds {
+            return .none
+        }
+        return activeTarget
+    }
+
+    func clear() {
+        activeTarget = .none
+        lastUpdated = .distantPast
+    }
+
+    private func makeSearchURL(host: String, path: String, queryName: String, queryValue: String) -> URL? {
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = host
+        c.path = path
+        c.queryItems = [URLQueryItem(name: queryName, value: queryValue)]
+        return c.url
+    }
+
+    private func extractFollowUpQuery(from raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。！？!?"))
+        guard trimmed.count >= 2 else { return nil }
+        // Ignore pure meta/AI Center questions
+        let aiOnlyHints = ["ai中心", "ai 中心", "写代码", "写一段代码", "解释一下", "什么是", "为什么", "圆桌", "辩论", "深度研究", "画一只", "画一幅", "画张", "生成图片", "海报"]
+        let lower = trimmed.lowercased()
+        if aiOnlyHints.contains(where: { lower.contains($0) }) { return nil }
+
+        let prefixes = [
+            "我想看", "我要看", "帮我找", "帮我搜", "给我找", "给我搜", "帮我播", "帮我放",
+            "给我播", "给我放", "搜一下", "搜索一下", "查一下", "查找一下", "找一下", "播一下",
+            "放一下", "看下", "看一下", "来点", "来个", "来一首", "播放", "打开看", "搜个", "找个",
+            "我想听", "我要听", "帮我放个", "给我来个", "搜索", "搜", "找", "看"
+        ]
+        var cleaned = trimmed
+        for p in prefixes {
+            if cleaned.hasPrefix(p) {
+                cleaned = String(cleaned.dropFirst(p.count)).trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。！？!?个条首部"))
+                break
+            }
+        }
+        // Strip leading "在youtube上" / "在b站" etc.
+        for noise in ["在youtube上", "在youtube", "在油管上", "在油管", "在b站上", "在b站", "在谷歌上", "在谷歌", "上搜索", "里搜", "里面搜", "里面找"] {
+            if cleaned.lowercased().hasPrefix(noise) {
+                cleaned = String(cleaned.dropFirst(noise.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return cleaned.count >= 1 ? cleaned : nil
+    }
+
+    private func sendKey(keyCode: CGKeyCode, flags: CGEventFlags = []) {
+        let src = CGEventSource(stateID: .hidSystemState)
+        guard let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true),
+              let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false) else { return }
+        down.flags = flags
+        up.flags = flags
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+    }
+
+    /// Handles contextual follow-up commands INSIDE the active app/site without ever jumping back to AI Center!
+    /// Returns (handled, feedbackBadge, spokenReply).
+    func tryHandleFollowUp(_ raw: String) -> (Bool, String, String) {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = clean.lowercased()
+        let target = currentTarget()
+
+        // 0. If user explicitly asks for AI Center / chat / draw, do NOT hijack
+        if lower.contains("ai中心") || lower.contains("ai 中心") || lower.contains("回到earth one") || lower.contains("打开首页") {
+            return (false, "", "")
+        }
+
+        // 1. Direct playback & navigation controls inside active browser/video/music app
+        if target == .youtube || target == .bilibili || target == .safari || target == .chrome || target == .music {
+            if lower == "暂停" || lower.contains("暂停一下") || lower.contains("暂停播放") || lower == "停" {
+                sendKey(keyCode: 49) // Space
+                lastUpdated = Date()
+                return (true, "⏸ 已暂停\(target.rawValue)", "已暂停")
+            }
+            if lower.contains("继续播放") || lower == "继续" || lower == "播放" || lower.contains("接着看") {
+                sendKey(keyCode: 49) // Space
+                lastUpdated = Date()
+                return (true, "▶ 已继续播放", "继续播放")
+            }
+            if lower.contains("全屏") {
+                sendKey(keyCode: 3) // 'f' on YouTube/Bilibili
+                lastUpdated = Date()
+                return (true, "⛶ 已切换全屏", "已切换全屏")
+            }
+            if lower.contains("往下滑") || lower.contains("向下滑") || lower.contains("往下翻") || lower.contains("往下滚") {
+                sendKey(keyCode: 121) // PageDown
+                lastUpdated = Date()
+                return (true, "↓ 已向下滑动", "好的")
+            }
+            if lower.contains("往上滑") || lower.contains("向上滑") || lower.contains("往上翻") || lower.contains("往上滚") {
+                sendKey(keyCode: 116) // PageUp
+                lastUpdated = Date()
+                return (true, "↑ 已向上滑动", "好的")
+            }
+            if lower.contains("返回上一页") || lower == "返回" || lower == "后退" {
+                sendKey(keyCode: 33, flags: .maskCommand) // Cmd+[
+                lastUpdated = Date()
+                return (true, "← 已返回上一页", "已返回")
+            }
+        }
+
+        // 2. Explicit "打开YouTube" / "打开B站" / "打开谷歌" / "打开GitHub" (with optional inline query!)
+        let inlineSites: [(triggers: [String], target: JarvisActiveTarget, host: String, searchPath: String, qName: String)] = [
+            (["youtube", "油管"], .youtube, "www.youtube.com", "/results", "search_query"),
+            (["b站", "bilibili", "哔哩哔哩"], .bilibili, "search.bilibili.com", "/all", "keyword"),
+            (["谷歌", "google"], .google, "www.google.com", "/search", "q"),
+            (["github"], .github, "github.com", "/search", "q")
+        ]
+        for site in inlineSites {
+            if site.triggers.contains(where: { lower.contains($0) }) {
+                setActive(site.target)
+                // If user only said "打开YouTube", keep them on YouTube without stealing focus back
+                let stripped = clean.replacingOccurrences(of: "(?:帮我|给我|请)?(?:打开|去|上|打个)?\\s*(?:youtube|油管|b站|bilibili|哔哩哔哩|谷歌|google|github)", with: "", options: [.regularExpression, .caseInsensitive])
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。！？!?"))
+                if stripped.count >= 2, let q = extractFollowUpQuery(from: stripped),
+                   let url = makeSearchURL(host: site.host, path: site.searchPath, queryName: site.qName, queryValue: q) {
+                    NSWorkspace.shared.open(url)
+                    return (true, "▶ \(site.target.rawValue) · 搜索「\(q)」", "好的，正在 \(site.target.rawValue) 帮你找 \(q)")
+                }
+                if stripped.isEmpty {
+                    return (true, "⚡ \(site.target.rawValue) 已就绪，请继续说想看什么", "已打开 \(site.target.rawValue)，想看什么直接说")
+                }
+            }
+        }
+
+        // 3. Follow-up intent INSIDE active context! (e.g., after "打开YouTube", user says "我想看8K视频")
+        let hasActionPrefix = ["我想看", "我要看", "帮我找", "帮我搜", "给我找", "给我搜", "搜一下", "搜索", "找一下", "来点", "来个", "看下", "看一下", "我想听", "我要听", "播放", "播一下", "放一下"].contains(where: { lower.hasPrefix($0) })
+        let hasVideoHint = lower.contains("视频") || lower.contains("电影") || lower.contains("演唱会") || lower.contains("教程") || lower.contains("评测") || lower.contains("8k") || lower.contains("4k") || lower.contains("mv") || lower.contains("vlog") || lower.contains("直播")
+
+        // Route to active context or smartly infer YouTube for video requests!
+        let effectiveTarget: JarvisActiveTarget = {
+            if target != .none { return target }
+            if hasVideoHint { return .youtube }
+            return .none
+        }()
+
+        if effectiveTarget != .none && (hasActionPrefix || hasVideoHint) {
+            if let q = extractFollowUpQuery(from: clean) {
+                switch effectiveTarget {
+                case .youtube:
+                    if let url = makeSearchURL(host: "www.youtube.com", path: "/results", queryName: "search_query", queryValue: q) {
+                        setActive(.youtube)
+                        NSWorkspace.shared.open(url)
+                        return (true, "▶ YouTube · 搜索「\(q)」", "好的，正在 YouTube 帮你找 \(q)")
+                    }
+                case .bilibili:
+                    if let url = makeSearchURL(host: "search.bilibili.com", path: "/all", queryName: "keyword", queryValue: q) {
+                        setActive(.bilibili)
+                        NSWorkspace.shared.open(url)
+                        return (true, "▶ B站 · 搜索「\(q)」", "好的，正在 B站 帮你找 \(q)")
+                    }
+                case .google, .safari, .chrome:
+                    if let url = makeSearchURL(host: "www.google.com", path: "/search", queryName: "q", queryValue: q) {
+                        setActive(effectiveTarget)
+                        NSWorkspace.shared.open(url)
+                        return (true, "🔍 已搜索「\(q)」", "好的，正在帮你搜 \(q)")
+                    }
+                case .github:
+                    if let url = makeSearchURL(host: "github.com", path: "/search", queryName: "q", queryValue: q) {
+                        setActive(.github)
+                        NSWorkspace.shared.open(url)
+                        return (true, "⌥ GitHub · 搜索「\(q)」", "好的，正在 GitHub 帮你搜 \(q)")
+                    }
+                default:
+                    break
+                }
+            }
+        }
+
+        return (false, "", "")
+    }
+}
+
 // MARK: - Speculative Real-Time Executor ("边说边干 · 零等待瞬时执行")
 
 @MainActor
@@ -505,6 +713,13 @@ final class JarvisSpeculativeExecutor {
                rule.triggers.contains(where: { lower.contains($0) }),
                let url = makeHTTPSURL(host: rule.host) {
                 firedKeysForUtterance.insert(rule.key)
+                switch rule.key {
+                case "web_youtube": JarvisContextRouter.shared.setActive(.youtube)
+                case "web_bilibili": JarvisContextRouter.shared.setActive(.bilibili)
+                case "web_google": JarvisContextRouter.shared.setActive(.google)
+                case "web_github": JarvisContextRouter.shared.setActive(.github)
+                default: break
+                }
                 NSWorkspace.shared.open(url)
                 return "⚡ 已立即打开 \(rule.label)"
             }
@@ -527,6 +742,15 @@ final class JarvisSpeculativeExecutor {
             if !firedKeysForUtterance.contains(rule.key),
                rule.triggers.contains(where: { lower.contains($0) }) {
                 firedKeysForUtterance.insert(rule.key)
+                switch rule.key {
+                case "app_wechat": JarvisContextRouter.shared.setActive(.wechat)
+                case "app_safari": JarvisContextRouter.shared.setActive(.safari)
+                case "app_chrome": JarvisContextRouter.shared.setActive(.chrome)
+                case "app_notes": JarvisContextRouter.shared.setActive(.notes)
+                case "app_music": JarvisContextRouter.shared.setActive(.music)
+                case "app_finder": JarvisContextRouter.shared.setActive(.finder)
+                default: break
+                }
                 DispatchQueue.global(qos: .userInteractive).async {
                     _ = MacNativeController.shared.openApp(named: rule.appName)
                 }
