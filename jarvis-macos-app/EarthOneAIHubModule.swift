@@ -3359,6 +3359,21 @@ struct CompleteAIHubView: View {
                 }
             }
 
+            if skydive.guardrailBlockedCount > 0 || !skydive.lastGuardrailEvent.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "shield.lefthalf.filled")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.orange)
+                    Text(skydive.lastGuardrailEvent.isEmpty ? "安全护栏已拦截 \(skydive.guardrailBlockedCount) 次高危操作" : "\(skydive.lastGuardrailEvent)（拦截 \(skydive.guardrailBlockedCount) · 放行 \(skydive.guardrailApprovedCount)）")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(palette.primaryText.opacity(0.88))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.orange.opacity(0.10), in: Capsule())
+            }
+
             if !skydive.lastFoldedStepSummary.isEmpty {
                 Text("上下文折叠摘要：\(skydive.lastFoldedStepSummary)")
                     .font(.system(size: 11))

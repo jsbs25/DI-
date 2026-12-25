@@ -269,6 +269,40 @@ enum JarvisUniversalRouter {
         return (true, steps, nil)
     }
 
+    /// Evaluates a local Jarvis step against ActionSafetyGuardrail before execution.
+    /// Blocks destructive hotkeys, payment/delete/send/system actions unless explicitly approved.
+    static func guardLocalStep(actionName: String, step: [String: Any], goal: String) async -> (allowed: Bool, category: HighRiskCategory?) {
+        let label = (step["label"] as? String)
+            ?? (step["target"] as? String)
+            ?? (step["command"] as? String)
+            ?? (step["script"] as? String)
+            ?? ""
+        let skydiveAction: SkydiveAction
+        switch actionName {
+        case "mac_hotkey":
+            let keys = (step["keys"] as? [String]) ?? []
+            skydiveAction = .hotkey(keys)
+        case "mac_type":
+            skydiveAction = .typeText((step["text"] as? String) ?? "")
+        case "click":
+            let x = (step["x"] as? Double) ?? Double((step["x"] as? Int) ?? 0)
+            let y = (step["y"] as? Double) ?? Double((step["y"] as? Int) ?? 0)
+            skydiveAction = .click(nx: x, ny: y)
+        default:
+            skydiveAction = .typeText(label)
+        }
+        let intentText = [actionName, label].filter { !$0.isEmpty }.joined(separator: " ")
+        guard let cat = ActionSafetyGuardrail.shared.classifyRisk(intentText: intentText, action: skydiveAction) else {
+            return (true, nil)
+        }
+        let approved = await ActionSafetyGuardrail.shared.requestUserApproval(
+            title: "高风险动作拦截 · \(cat.rawValue)",
+            detail: "动作：\(actionName)（\(label.isEmpty ? goal : label)）\n请确认是否允许贾维斯继续执行。",
+            category: cat
+        )
+        return (approved, cat)
+    }
+
     static func planAndExecuteLocally(
         goal: String,
         baseURL: String,
@@ -327,6 +361,11 @@ enum JarvisUniversalRouter {
 
                 let stepResult: (ok: Bool, summary: String, aborted: Bool) = await Task.detached(priority: .userInitiated) {
                     let engine = JarvisControlEngine.shared
+                    let guardCheck = await Self.guardLocalStep(actionName: act, step: step, goal: goal)
+                    if !guardCheck.allowed {
+                        let catName = guardCheck.category?.rawValue ?? "高风险操作"
+                        return (false, "已安全拦截：\(catName)", false)
+                    }
                     switch act {
                     case "open_app":
                         let app = (step["app"] as? String) ?? ""
@@ -368,9 +407,19 @@ enum JarvisUniversalRouter {
                         return (res.ok, res.summary, res.error?.contains("takeover") == true)
 
                     case "click":
-                        let x = (step["x"] as? Int) ?? Int((step["x"] as? Double) ?? 0)
-                        let y = (step["y"] as? Int) ?? Int((step["y"] as? Double) ?? 0)
-                        let label = (step["label"] as? String) ?? "点击目标"
+                        var x = (step["x"] as? Int) ?? Int((step["x"] as? Double) ?? 0)
+                        var y = (step["y"] as? Int) ?? Int((step["y"] as? Double) ?? 0)
+                        var label = (step["label"] as? String) ?? "点击目标"
+                        let bounds = await MainActor.run { NSScreen.main?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900) }
+                        let normPt = SkydiveCoordinateMapper.physicalToNormalized(point: CGPoint(x: x, y: y), displayBounds: bounds)
+                        let uiTree = ComputerActionExecutor.shared.extractCompactUITree(maxCount: 30, displayBounds: bounds)
+                        let snapped = ComputerActionExecutor.refineNormalizedTarget(nx: normPt.nx, ny: normPt.ny, intentLabel: label, uiTree: uiTree)
+                        if let matched = snapped.matchedElement {
+                            let phys = SkydiveCoordinateMapper.normalizedToPhysical(nx: snapped.nx, ny: snapped.ny, displayBounds: bounds)
+                            x = Int(phys.x.rounded())
+                            y = Int(phys.y.rounded())
+                            label = "AX精准对齐: \(matched.label)"
+                        }
                         await MainActor.run {
                             SkydiveOverlayWindowController.shared.highlightBox(
                                 x: Double(x) - 24, y: Double(y) - 24, w: 48, h: 48,
