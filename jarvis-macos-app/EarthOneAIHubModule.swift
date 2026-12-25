@@ -162,6 +162,20 @@ struct AIHubChatMessage: Identifiable {
     var futureBranches: [AIHubFutureBranch] = []
     var followups: [String] = []
     var generatedImages: [AIHubGeneratedImage] = []
+    var artifacts: [AIHubArtifactItem] = []
+    var savedMemoryLabels: [String] = []
+    var qualityReport: AIHubQualityReport? = nil
+    var refineryLaneLabel: String? = nil
+    var societyCitizenName: String? = nil
+    var nexusGrade: String? = nil
+}
+
+struct AIHubQualityReport: Hashable {
+    let score: Int
+    let qualityGain: Int
+    let verdict: String
+    let validCitations: Int
+    let toolsUsedCount: Int
 }
 
 struct AIHubSessionItem: Identifiable, Hashable {
@@ -840,6 +854,85 @@ final class EarthOneAIHubStore: ObservableObject {
                                 } else if actType == "navigate", let tab = actionObj["tab"] as? String {
                                     NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": tab])
                                 }
+                            }
+                        case "replace_answer":
+                            if let refined = ev["text"] as? String, !refined.isEmpty {
+                                accumulated = refined
+                                streamedSuccess = true
+                                updateAssistant(id: assistantId) { m in
+                                    m.content = thoughtAccum.isEmpty ? refined : "<think>\(thoughtAccum)</think>\n\(refined)"
+                                    m.statusNote = nil
+                                }
+                            }
+                        case "artifact":
+                            if let art = ev["artifact"] as? [String: Any] {
+                                let aid = (art["id"] as? String) ?? UUID().uuidString
+                                let title = (art["title"] as? String) ?? "生成作品"
+                                let lang = (art["language"] as? String) ?? (art["type"] as? String) ?? "text"
+                                let body = (art["content"] as? String) ?? (art["code"] as? String) ?? ""
+                                if !body.isEmpty {
+                                    let df = DateFormatter(); df.dateFormat = "HH:mm"
+                                    let item = AIHubArtifactItem(id: aid, title: title, language: lang, content: body, version: 1, createdAt: df.string(from: Date()))
+                                    updateAssistant(id: assistantId) { m in
+                                        if !m.artifacts.contains(where: { $0.id == aid }) {
+                                            m.artifacts.append(item)
+                                        }
+                                    }
+                                    if !self.artifacts.contains(where: { $0.id == aid }) {
+                                        self.artifacts.append(item)
+                                        self.selectedArtifactId = aid
+                                    }
+                                }
+                            }
+                        case "memory_saved":
+                            if let items = ev["items"] as? [[String: Any]] {
+                                let labels = items.compactMap { ($0["text"] as? String) ?? ($0["summary"] as? String) ?? ($0["title"] as? String) }
+                                if !labels.isEmpty {
+                                    updateAssistant(id: assistantId) { m in
+                                        m.savedMemoryLabels.append(contentsOf: labels.prefix(4))
+                                    }
+                                }
+                            }
+                        case "quality_report":
+                            let score = (ev["score"] as? Int) ?? Int((ev["score"] as? Double) ?? 0)
+                            let gain = (ev["qualityGain"] as? Int) ?? Int((ev["qualityGain"] as? Double) ?? 0)
+                            let verdict = (ev["verdict"] as? String) ?? ""
+                            let cites = (ev["validCitations"] as? Int) ?? 0
+                            let tools = (ev["toolsUsedCount"] as? Int) ?? 0
+                            updateAssistant(id: assistantId) { m in
+                                m.qualityReport = AIHubQualityReport(score: score, qualityGain: gain, verdict: verdict, validCitations: cites, toolsUsedCount: tools)
+                            }
+                        case "refinery_meta":
+                            let lane = (ev["laneLabel"] as? String) ?? (ev["lane"] as? String) ?? ""
+                            if !lane.isEmpty {
+                                updateAssistant(id: assistantId) { m in m.refineryLaneLabel = lane }
+                            }
+                        case "society_meta":
+                            if let citizen = ev["citizen"] as? [String: Any],
+                               let nameZh = citizen["nameZh"] as? String, !nameZh.isEmpty {
+                                updateAssistant(id: assistantId) { m in m.societyCitizenName = nameZh }
+                            }
+                        case "nexus_dispatch":
+                            if let grade = ev["grade"] as? String, !grade.isEmpty {
+                                updateAssistant(id: assistantId) { m in m.nexusGrade = grade }
+                            }
+                        case "tool_result":
+                            let tName = (ev["name"] as? String) ?? "tool"
+                            let ok = (ev["ok"] as? Bool) ?? true
+                            let ms = (ev["durationMs"] as? Int) ?? 0
+                            let summary = (ev["summary"] as? String) ?? ""
+                            let detailText = ms > 0 ? "\(summary.isEmpty ? tName : summary) · \(ms)ms" : (summary.isEmpty ? tName : summary)
+                            updateAssistant(id: assistantId) { m in
+                                if let idx = m.planSteps.firstIndex(where: { $0.id == tName }) {
+                                    m.planSteps[idx].status = ok ? "done" : "error"
+                                    m.planSteps[idx].detail = detailText
+                                } else {
+                                    m.planSteps.append(AIHubPlanStep(id: tName, label: tName, status: ok ? "done" : "error", detail: detailText))
+                                }
+                            }
+                        case "browser_open":
+                            if let urlStr = ev["url"] as? String, let u = URL(string: urlStr) {
+                                NSWorkspace.shared.open(u)
                             }
                         case "done":
                             updateAssistant(id: assistantId) { m in m.statusNote = nil }
@@ -2220,6 +2313,94 @@ struct CompleteAIHubView: View {
                             .padding(10)
                             .background(palette.surfaceElevated.opacity(0.65), in: RoundedRectangle(cornerRadius: 16))
                             .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.border.opacity(0.7), lineWidth: 0.8))
+                        }
+                    }
+                }
+
+                // Native Artifact / Canvas Cards (code, HTML, report, SVG — Zero WebKit)
+                if !msg.artifacts.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(msg.artifacts) { art in
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "doc.richtext")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(palette.accent)
+                                    Text(art.title)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundStyle(palette.primaryText)
+                                        .lineLimit(1)
+                                    Text(art.language.uppercased())
+                                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(palette.secondaryText)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(palette.surface, in: Capsule())
+                                    Spacer()
+                                    Button {
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(art.content, forType: .string)
+                                        hub.imageSaveBanner = "已复制「\(art.title)」"
+                                    } label: {
+                                        Label("复制", systemImage: "doc.on.doc").font(.system(size: 11))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(palette.secondaryText)
+                                    Button {
+                                        let ext = (art.language.isEmpty || art.language == "text") ? "txt" : art.language
+                                        let safeName = art.title.replacingOccurrences(of: "/", with: "_")
+                                        let dst = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/\(safeName).\(ext)")
+                                        try? art.content.write(to: dst, atomically: true, encoding: .utf8)
+                                        hub.imageSaveBanner = "已保存至桌面：\(safeName).\(ext)"
+                                    } label: {
+                                        Label("存桌面", systemImage: "square.and.arrow.down").font(.system(size: 11))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(palette.secondaryText)
+                                }
+                                Text(String(art.content.prefix(420)) + (art.content.count > 420 ? "\n…" : ""))
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .foregroundStyle(palette.primaryText.opacity(0.86))
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(10)
+                                    .background(palette.canvas.opacity(0.75), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                            .padding(12)
+                            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.border.opacity(0.9), lineWidth: 0.8))
+                        }
+                    }
+                }
+
+                // Memory Saved & Subtle Quality/Refinery/Society Meta Line
+                if !isUser && (!msg.savedMemoryLabels.isEmpty || msg.qualityReport != nil || msg.refineryLaneLabel != nil || msg.societyCitizenName != nil) {
+                    HStack(spacing: 8) {
+                        if !msg.savedMemoryLabels.isEmpty {
+                            Label("已记住 \(msg.savedMemoryLabels.count) 条新偏好", systemImage: "brain.head.profile")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(palette.accent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(palette.accent.opacity(palette.isDark ? 0.14 : 0.08), in: Capsule())
+                        }
+                        if let lane = msg.refineryLaneLabel {
+                            Text(lane)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(palette.secondaryText)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(palette.surface, in: Capsule())
+                        }
+                        if let citizen = msg.societyCitizenName {
+                            Text("智核：\(citizen)")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                        if let qr = msg.qualityReport, qr.score > 0 {
+                            Text("质量 \(qr.score)" + (qr.validCitations > 0 ? " · \(qr.validCitations) 信源" : ""))
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(palette.secondaryText.opacity(0.85))
                         }
                     }
                 }
