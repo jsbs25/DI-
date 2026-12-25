@@ -139,6 +139,26 @@ final class EarthOneInterpreterStore: ObservableObject {
     @Published var newGlossarySource: String = ""
     @Published var newGlossaryTarget: String = ""
 
+    // Post-Session AI Dossier, Publication PDF & Copilot
+    @Published var showAIDossierDrawer: Bool = false
+    @Published var dossierBusy: Bool = false
+    @Published var pdfBusy: Bool = false
+    @Published var dossierTitle: String = ""
+    @Published var dossierSummary: String = ""
+    @Published var dossierHighlights: [String] = []
+    @Published var dossierTerms: [String] = []
+    @Published var lastExportedPDFPath: String = ""
+    @Published var copilotQuestion: String = ""
+    @Published var copilotAnswer: String = ""
+    @Published var copilotBusy: Bool = false
+
+    // Single-in-flight trailing-dirty fast caption scheduler (zero self-abort, instant while speaking)
+    private var fastCaptionInFlight: Bool = false
+    private var fastCaptionPendingText: String = ""
+    private var fastCaptionLastDispatched: String = ""
+    private var fastCaptionLastTime: Date = .distantPast
+    private var hasReceivedAuthoritativeOutputForTurn: Bool = false
+
     private var audioRecorder: AVAudioRecorder?
     private var vadTimer: Timer?
     private var currentChunkURL: URL?
@@ -541,8 +561,15 @@ final class EarthOneInterpreterStore: ObservableObject {
         }
     }
 
+    func prewarmIfNeeded() {
+        guard !isListening, wsTask == nil else { return }
+        Task {
+            _ = await self.ensureActiveSession()
+        }
+    }
+
     func startListening() {
-        statusMessage = "正在请求麦克风权限…"
+        statusMessage = "正在开启实时麦克风…"
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] micGranted in
             Task { @MainActor in
                 guard let self = self else { return }
@@ -553,12 +580,28 @@ final class EarthOneInterpreterStore: ObservableObject {
                 self.isListening = true
                 self.wsUsingFallback = false
                 self.wsReady = false
-                self.statusMessage = "正在直连 ONE V3 实时同传引擎…"
-                Task {
-                    let sid = await self.ensureActiveSession()
-                    await MainActor.run {
-                        guard self.isListening else { return }
-                        self.startLiveWebSocketEngine(sessionId: sid)
+                self.hasReceivedAuthoritativeOutputForTurn = false
+                self.fastCaptionLastDispatched = ""
+                self.fastCaptionPendingText = ""
+                // Frame-0 instant connection & capture — NEVER block on ensureActiveSession()!
+                self.startLiveWebSocketEngine(sessionId: self.activeSessionId)
+                if self.activeSessionId == nil {
+                    Task {
+                        if let sid = await self.ensureActiveSession() {
+                            await MainActor.run {
+                                if self.isListening && self.wsConnected && !self.wsUsingFallback {
+                                    var upd: [String: Any] = [
+                                        "type": "session.update",
+                                        "sessionId": sid,
+                                        "channel": self.activeSpeakerIsMe ? "A" : "B",
+                                        "sourceLanguage": self.autoDetectSource ? "auto" : self.currentSourceLang.code,
+                                        "targetLanguage": self.currentTargetLang.code,
+                                        "engineMode": "v3"
+                                    ]
+                                    self.sendWsJSON(upd)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -613,6 +656,10 @@ final class EarthOneInterpreterStore: ObservableObject {
             initPayload["authToken"] = token
         }
         sendWsJSON(initPayload)
+        // Send 20ms warm-up primer frame so upstream VAD wakes immediately on the very first syllable
+        var primer = Data([wsBinaryHeaderByte])
+        primer.append(Data(count: 640))
+        task.send(.data(primer)) { _ in }
 
         // Start ping keepalive every 20s
         wsPingTimer?.invalidate()
@@ -687,7 +734,7 @@ final class EarthOneInterpreterStore: ObservableObject {
 
         let ratio = 16000.0 / inputFormat.sampleRate
         inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) { [weak self] buffer, _ in
+        inputNode.installTap(onBus: 0, bufferSize: 512, format: inputFormat) { [weak self] buffer, _ in
             guard let self = self else { return }
             let outCapacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 32)
             guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetFmt, frameCapacity: outCapacity) else { return }
@@ -718,9 +765,12 @@ final class EarthOneInterpreterStore: ObservableObject {
             Task { @MainActor in
                 guard self.isListening, self.wsConnected, !self.wsUsingFallback else { return }
                 self.audioLevel = level
+                if level > 0.04 && self.liveSourceCaption.isEmpty {
+                    self.liveSourceCaption = "已捕捉人声…"
+                }
                 self.pcmAccumulator.append(rawBytes)
-                // Send ~100ms chunks (1600 samples * 2B = 3200B) matching wsBridge.ts binary wire protocol
-                if self.pcmAccumulator.count >= 3200 {
+                // Send ultra-low-latency 40ms chunks (640 samples * 2B = 1280B) for instant first-syllable pickup
+                if self.pcmAccumulator.count >= 1280 {
                     var frame = Data([self.wsBinaryHeaderByte])
                     frame.append(self.pcmAccumulator)
                     self.pcmAccumulator.removeAll(keepingCapacity: true)
@@ -779,12 +829,18 @@ final class EarthOneInterpreterStore: ObservableObject {
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if !full.isEmpty {
                     self.liveSourceCaption = full
+                    self.wsReady = true
+                    // Trigger parallel fast-lane translation IMMEDIATELY while still speaking!
+                    if !self.hasReceivedAuthoritativeOutputForTurn && full.count >= 2 {
+                        self.scheduleParallelFastCaption(full)
+                    }
                 }
 
             case "session.output_transcript.delta":
                 let full = ((obj["fullText"] as? String) ?? (obj["delta"] as? String) ?? "")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if !full.isEmpty {
+                    self.hasReceivedAuthoritativeOutputForTurn = true
                     self.liveTargetCaption = full
                     self.wsReady = true
                 }
@@ -829,6 +885,9 @@ final class EarthOneInterpreterStore: ObservableObject {
                     ))
                     self.liveSourceCaption = ""
                     self.liveTargetCaption = ""
+                    self.hasReceivedAuthoritativeOutputForTurn = false
+                    self.fastCaptionLastDispatched = ""
+                    self.fastCaptionPendingText = ""
                     if self.autoSpeakTarget && !translatedText.isEmpty {
                         EarthOneHumanVoiceEngine.shared.speak(
                             text: translatedText,
@@ -1118,8 +1177,291 @@ final class EarthOneInterpreterStore: ObservableObject {
                 try? FileManager.default.removeItem(at: url)
             }
         }
-        if liveSourceCaption == "正在听你说话…" {
+        if liveSourceCaption == "正在听你说话…" || liveSourceCaption == "已捕捉人声…" {
             liveSourceCaption = ""
+        }
+    }
+
+    // MARK: - Single-In-Flight Parallel Fast-Caption Scheduler (Translate While Still Speaking)
+
+    private func scheduleParallelFastCaption(_ text: String) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count >= 2, clean != fastCaptionLastDispatched else { return }
+        if fastCaptionInFlight {
+            fastCaptionPendingText = clean
+            return
+        }
+        let elapsed = Date().timeIntervalSince(fastCaptionLastTime)
+        if elapsed < 0.16 {
+            fastCaptionPendingText = clean
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 160_000_000)
+                if !self.fastCaptionInFlight && !self.fastCaptionPendingText.isEmpty && !self.hasReceivedAuthoritativeOutputForTurn {
+                    let next = self.fastCaptionPendingText
+                    self.fastCaptionPendingText = ""
+                    self.scheduleParallelFastCaption(next)
+                }
+            }
+            return
+        }
+        fastCaptionInFlight = true
+        fastCaptionLastDispatched = clean
+        fastCaptionLastTime = Date()
+        Task {
+            defer {
+                Task { @MainActor in
+                    self.fastCaptionInFlight = false
+                    if !self.fastCaptionPendingText.isEmpty && !self.hasReceivedAuthoritativeOutputForTurn {
+                        let next = self.fastCaptionPendingText
+                        self.fastCaptionPendingText = ""
+                        self.scheduleParallelFastCaption(next)
+                    }
+                }
+            }
+            let srcCode = autoDetectSource ? "auto" : currentSourceLang.code
+            let tgtCode = currentTargetLang.code
+            let body: [String: Any] = [
+                "text": clean,
+                "sourceLanguage": srcCode,
+                "targetLanguage": tgtCode,
+                "lane": "fast_caption",
+                "mode": mode == .faceToFace ? "realtime" : mode.rawValue,
+                "tone": tone.rawValue
+            ]
+            if let (code, data) = await requestJSON(path: "/api/interpreter/sovereign/translate", method: "POST", jsonBody: body),
+               (200..<300).contains(code),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let tr = (obj["translatedText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !tr.isEmpty {
+                await MainActor.run {
+                    if !self.hasReceivedAuthoritativeOutputForTurn && self.isListening {
+                        self.liveTargetCaption = tr
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Post-Session AI Dossier, Publication PDF & Copilot
+
+    private func serializedSegmentsPayload() -> [[String: Any]] {
+        segments.enumerated().map { idx, seg in
+            [
+                "id": seg.id,
+                "direction": seg.direction,
+                "speakerId": seg.direction == "A" ? "spk_a" : "spk_b",
+                "speakerLabel": seg.direction == "A" ? "我方" : "对方",
+                "sourceLanguage": seg.sourceLang,
+                "targetLanguage": seg.targetLang,
+                "sourceText": seg.sourceText,
+                "translatedText": seg.translatedText,
+                "startMs": idx * 4000,
+                "endMs": (idx + 1) * 4000,
+                "provider": seg.provider
+            ]
+        }
+    }
+
+    func generateAIDossier() async {
+        guard !segments.isEmpty else {
+            statusMessage = "请先完成至少一句同传后再生成 AI 整理报告"
+            return
+        }
+        dossierBusy = true
+        defer { dossierBusy = false }
+        statusMessage = "正在调用 AI 生成结构化纪要与重点导图…"
+
+        let sid = await ensureActiveSession()
+        if let sid = sid {
+            let body: [String: Any] = [
+                "fallbackSegments": serializedSegmentsPayload(),
+                "sceneType": mode == .faceToFace ? "realtime" : mode.rawValue,
+                "forceRegenerate": true
+            ]
+            if let (code, data) = await requestJSON(path: "/api/interpreter/sovereign/sessions/\(sid)/dossier", method: "POST", jsonBody: body),
+               (200..<300).contains(code),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let dossier = obj["dossier"] as? [String: Any] {
+                dossierTitle = (dossier["title"] as? String) ?? "同传智能纪要"
+                dossierSummary = (dossier["executiveSummary"] as? String) ?? (dossier["summary"] as? String) ?? ""
+                var highlights: [String] = []
+                if let mm = dossier["mindMap"] as? [String: Any],
+                   let branches = mm["branches"] as? [[String: Any]] {
+                    for b in branches {
+                        let t = (b["title"] as? String) ?? ""
+                        let kids = (b["children"] as? [String]) ?? []
+                        if !t.isEmpty {
+                            highlights.append(kids.isEmpty ? t : "\(t)：\(kids.joined(separator: "、"))")
+                        }
+                    }
+                }
+                if highlights.isEmpty, let hs = dossier["highlights"] as? [String] {
+                    highlights = hs
+                }
+                dossierHighlights = highlights
+                if let terms = dossier["glossary"] as? [[String: Any]] {
+                    dossierTerms = terms.compactMap { row in
+                        guard let s = row["source"] as? String, let t = row["target"] as? String else { return nil }
+                        return "\(s) → \(t)"
+                    }
+                }
+                statusMessage = "AI 纪要整理完成（云端引擎）"
+                return
+            }
+        }
+
+        // Instant local structured summary fallback so user always gets value
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        dossierTitle = "同传双语纪要（\(formatter.string(from: Date()))）"
+        dossierSummary = "共记录 \(segments.count) 段双语同传（\(InterpreterLanguageOption.find(myLangCode).nameZh) ⇄ \(InterpreterLanguageOption.find(otherLangCode).nameZh)）。点击下方「导出 PDF」即可保存完整排版文件。"
+        dossierHighlights = segments.prefix(6).map { "\($0.translatedText)" }
+        dossierTerms = glossary.prefix(8).map { "\($0.source) → \($0.target)" }
+        statusMessage = "已生成本地结构化纪要（可直接导出 PDF）"
+    }
+
+    func exportDossierPDF() async {
+        guard !segments.isEmpty else {
+            statusMessage = "请先完成至少一句同传后再导出 PDF"
+            return
+        }
+        pdfBusy = true
+        defer { pdfBusy = false }
+        statusMessage = "正在生成出版级 PDF 报告…"
+
+        let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+        let df = DateFormatter()
+        df.dateFormat = "yyyyMMdd-HHmmss"
+        let outURL = downloads.appendingPathComponent("EARTH-ONE-同传纪要-\(df.string(from: Date())).pdf")
+
+        // 1. Try server-rendered vector publication PDF first
+        if let sid = await ensureActiveSession() {
+            let base = EarthOneAppStore.shared.baseURL
+            if let url = URL(string: "\(base)/api/interpreter/sovereign/sessions/\(sid)/dossier/pdf") {
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.timeoutInterval = 30
+                req.httpShouldHandleCookies = true
+                req.setValue("application/pdf", forHTTPHeaderField: "Accept")
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue(base, forHTTPHeaderField: "Origin")
+                req.setValue("\(base)/", forHTTPHeaderField: "Referer")
+                if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+                    req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                }
+                req.httpBody = try? JSONSerialization.data(withJSONObject: ["forceRegenerate": false])
+                if let (data, resp) = try? await URLSession.shared.data(for: req),
+                   let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code),
+                   data.count > 1000 {
+                    do {
+                        try data.write(to: outURL, options: .atomic)
+                        lastExportedPDFPath = outURL.path
+                        statusMessage = "已导出云端出版级 PDF：\(outURL.lastPathComponent)"
+                        NSWorkspace.shared.open(outURL)
+                        return
+                    } catch {}
+                }
+            }
+        }
+
+        // 2. Guaranteed native local A4 bilingual PDF fallback via CoreGraphics
+        if renderLocalBilingualPDF(to: outURL) {
+            lastExportedPDFPath = outURL.path
+            statusMessage = "已导出本地双语 PDF：\(outURL.lastPathComponent)"
+            NSWorkspace.shared.open(outURL)
+        } else {
+            statusMessage = "PDF 导出失败，请检查磁盘写入权限"
+        }
+    }
+
+    private func renderLocalBilingualPDF(to url: URL) -> Bool {
+        let pageRect = CGRect(x: 0, y: 0, width: 595, height: 842) // A4
+        var mediaBox = pageRect
+        guard let ctx = CGContext(url as CFURL, mediaBox: &mediaBox, nil) else { return false }
+
+        let margin: CGFloat = 46
+        let contentWidth = pageRect.width - margin * 2
+        var y: CGFloat = pageRect.height - margin
+
+        func beginPage() {
+            ctx.beginPDFPage(nil)
+            y = pageRect.height - margin
+        }
+        func endPage() {
+            ctx.endPDFPage()
+        }
+        func drawText(_ text: String, font: NSFont, color: NSColor, spacingAfter: CGFloat = 8) {
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: color
+            ]
+            let attrStr = NSAttributedString(string: text, attributes: attrs)
+            let framesetter = CTFramesetterCreateWithAttributedString(attrStr)
+            let maxSize = CGSize(width: contentWidth, height: 4000)
+            let suggested = CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRange(location: 0, length: attrStr.length), nil, maxSize, nil)
+            let h = ceil(suggested.height) + 4
+            if y - h < margin {
+                endPage()
+                beginPage()
+            }
+            let frameRect = CGRect(x: margin, y: y - h, width: contentWidth, height: h)
+            let path = CGPath(rect: frameRect, transform: nil)
+            let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: attrStr.length), path, nil)
+            CTFrameDraw(frame, ctx)
+            y -= (h + spacingAfter)
+        }
+
+        beginPage()
+        let title = dossierTitle.isEmpty ? "EARTH ONE · 实时同传双语纪要" : dossierTitle
+        drawText(title, font: .boldSystemFont(ofSize: 20), color: .black, spacingAfter: 6)
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd HH:mm"
+        drawText("生成时间：\(df.string(from: Date()))  ·  共 \(segments.count) 段双语记录", font: .systemFont(ofSize: 10.5), color: .darkGray, spacingAfter: 18)
+
+        if !dossierSummary.isEmpty {
+            drawText("AI 核心摘要", font: .boldSystemFont(ofSize: 13), color: .black, spacingAfter: 4)
+            drawText(dossierSummary, font: .systemFont(ofSize: 11), color: .darkGray, spacingAfter: 14)
+        }
+        if !dossierHighlights.isEmpty {
+            drawText("重点要点", font: .boldSystemFont(ofSize: 13), color: .black, spacingAfter: 4)
+            for h in dossierHighlights {
+                drawText("• \(h)", font: .systemFont(ofSize: 11), color: .black, spacingAfter: 4)
+            }
+            y -= 8
+        }
+
+        drawText("双语对照全文", font: .boldSystemFont(ofSize: 13), color: .black, spacingAfter: 8)
+        for (idx, seg) in segments.enumerated() {
+            let speaker = seg.direction == "A" ? "我方" : "对方"
+            drawText("[\(idx + 1)] \(speaker) · \(seg.sourceLang) → \(seg.targetLang)", font: .boldSystemFont(ofSize: 9.5), color: .gray, spacingAfter: 2)
+            drawText(seg.sourceText, font: .systemFont(ofSize: 10.5), color: .darkGray, spacingAfter: 3)
+            drawText(seg.translatedText, font: .systemFont(ofSize: 12), color: .black, spacingAfter: 12)
+        }
+
+        endPage()
+        ctx.closePDF()
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    func askSessionCopilot() async {
+        let q = copilotQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        copilotBusy = true
+        defer { copilotBusy = false }
+        let body: [String: Any] = [
+            "question": q,
+            "mode": mode == .faceToFace ? "realtime" : mode.rawValue,
+            "targetLanguage": currentTargetLang.code,
+            "segments": serializedSegmentsPayload()
+        ]
+        if let (code, data) = await requestJSON(path: "/api/interpreter/sovereign/ask", method: "POST", jsonBody: body),
+           (200..<300).contains(code),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let ans = (obj["answer"] as? String) ?? (obj["reply"] as? String) {
+            copilotAnswer = ans
+        } else {
+            copilotAnswer = "暂未连上云端 AI 助教，请检查网络或先点击「生成 AI 纪要」。"
         }
     }
 }
@@ -1212,7 +1554,10 @@ struct EarthOneInterpreterStudioView: View {
                 }
             }
 
-            if interp.showCompanionDrawer {
+            if interp.showAIDossierDrawer {
+                aiDossierDrawer(p)
+                    .transition(.move(edge: .trailing))
+            } else if interp.showCompanionDrawer {
                 companionDrawer(p)
                     .transition(.move(edge: .trailing))
             } else if interp.showGlossaryDrawer {
@@ -1223,6 +1568,8 @@ struct EarthOneInterpreterStudioView: View {
                     .transition(.move(edge: .trailing))
             }
         }
+        .onAppear { interp.prewarmIfNeeded() }
+        .animation(.spring(response: 0.30, dampingFraction: 0.86), value: interp.showAIDossierDrawer)
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: interp.showGlossaryDrawer)
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: interp.showHistoryDrawer)
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: interp.showCompanionDrawer)
@@ -1318,7 +1665,14 @@ struct EarthOneInterpreterStudioView: View {
                 topIconBtn(interp.autoSpeakTarget ? "speaker.wave.2.fill" : "speaker.slash", active: interp.autoSpeakTarget, help: "自动语音播报", p: p) {
                     interp.autoSpeakTarget.toggle()
                 }
+                topIconBtn("sparkles", active: interp.showAIDossierDrawer, help: "AI 整理纪要与导出 PDF", p: p) {
+                    interp.showCompanionDrawer = false
+                    interp.showGlossaryDrawer = false
+                    interp.showHistoryDrawer = false
+                    interp.showAIDossierDrawer.toggle()
+                }
                 topIconBtn("qrcode", active: interp.showCompanionDrawer, help: "同伴扫码共享房间", p: p) {
+                    interp.showAIDossierDrawer = false
                     interp.showGlossaryDrawer = false
                     interp.showHistoryDrawer = false
                     interp.showCompanionDrawer.toggle()
@@ -1732,6 +2086,131 @@ struct EarthOneInterpreterStudioView: View {
         }
         .padding(18)
         .frame(width: 290)
+        .frame(maxHeight: .infinity)
+        .background(p.surfaceElevated)
+        .overlay(Rectangle().frame(width: 1).foregroundStyle(p.border), alignment: .leading)
+    }
+
+    private func aiDossierDrawer(_ p: EarthOnePalette) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("AI 纪要与导出 PDF", systemImage: "sparkles")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(p.primaryText)
+                Spacer()
+                Button { interp.showAIDossierDrawer = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 12))
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    Task { await interp.generateAIDossier() }
+                } label: {
+                    if interp.dossierBusy {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("AI 智能整理", systemImage: "wand.and.stars")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(interp.dossierBusy || interp.segments.isEmpty)
+
+                Button {
+                    Task { await interp.exportDossierPDF() }
+                } label: {
+                    if interp.pdfBusy {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("导出 PDF", systemImage: "doc.richtext")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(interp.pdfBusy || interp.segments.isEmpty)
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !interp.dossierTitle.isEmpty {
+                        Text(interp.dossierTitle)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(p.primaryText)
+                    }
+                    if !interp.dossierSummary.isEmpty {
+                        Text(interp.dossierSummary)
+                            .font(.system(size: 12))
+                            .foregroundStyle(p.secondaryText)
+                            .lineSpacing(3)
+                    }
+                    if !interp.dossierHighlights.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("重点导图")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(p.accent)
+                            ForEach(interp.dossierHighlights, id: \.self) { h in
+                                Text("• \(h)")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(p.primaryText)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    if !interp.dossierTerms.isEmpty {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("核心术语")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(p.accent)
+                            ForEach(interp.dossierTerms, id: \.self) { t in
+                                Text(t)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(p.secondaryText)
+                            }
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    if !interp.lastExportedPDFPath.isEmpty {
+                        Text("已保存至：\(URL(fileURLWithPath: interp.lastExportedPDFPath).lastPathComponent)")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.green)
+                    }
+                }
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("AI 随堂 / 会议问答")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(p.primaryText)
+                HStack(spacing: 6) {
+                    TextField("问刚才讲了什么重点…", text: $interp.copilotQuestion)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { Task { await interp.askSessionCopilot() } }
+                    Button("问") { Task { await interp.askSessionCopilot() } }
+                        .disabled(interp.copilotBusy)
+                }
+                if !interp.copilotAnswer.isEmpty {
+                    ScrollView {
+                        Text(interp.copilotAnswer)
+                            .font(.system(size: 12))
+                            .foregroundStyle(p.primaryText)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 110)
+                    .padding(8)
+                    .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+        }
+        .padding(18)
+        .frame(width: 320)
         .frame(maxHeight: .infinity)
         .background(p.surfaceElevated)
         .overlay(Rectangle().frame(width: 1).foregroundStyle(p.border), alignment: .leading)
