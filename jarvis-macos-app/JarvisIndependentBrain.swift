@@ -170,7 +170,7 @@ enum JarvisUniversalRouter {
         }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.timeoutInterval = 25
+        req.timeoutInterval = 45
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if !authToken.isEmpty { req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization") }
 
@@ -197,11 +197,21 @@ enum JarvisUniversalRouter {
         req.httpBody = try? JSONSerialization.data(withJSONObject: [
             "prompt": plannerPrompt,
             "modelId": "one-ai",
-            "mode": "fast",
+            "mode": "reasoning",
             "channel": "hub"
         ])
 
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        var responseTuple = try? await URLSession.shared.data(for: req)
+        if let (_, resp) = responseTuple, let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                "prompt": plannerPrompt,
+                "modelId": "one-ai",
+                "mode": "fast",
+                "channel": "hub"
+            ])
+            responseTuple = try? await URLSession.shared.data(for: req)
+        }
+        guard let (data, resp) = responseTuple,
               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return (false, "连不上规划服务")

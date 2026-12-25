@@ -1130,7 +1130,7 @@ final class EarthOneLibraryStore: ObservableObject {
         return book.fullContent.isEmpty ? book.summary : book.fullContent
     }
 
-    func pages(for text: String, charsPerPage: Int = 520) -> [String] {
+    func pages(for text: String, charsPerPage: Int = 380) -> [String] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return ["本书暂无可离线预览正文，可点击外部来源查看或导入本地 PDF / EPUB / TXT。"] }
         let paragraphs = trimmed.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -3575,64 +3575,62 @@ struct CompleteBookReaderOverlay: View {
     // MARK: - Flagship Text/EPUB Canvas (Click Any Paragraph to AI 点读!)
 
     private var textReaderCanvas: some View {
-        let allPages = lib.pages(for: lib.currentChapterText(for: book))
+        let dynChars = max(220, min(420, Int(Double(390) * (17.0 / max(13.0, Double(lib.readerFontSize))))))
+        let allPages = lib.pages(for: lib.currentChapterText(for: book), charsPerPage: dynChars)
         let leftIdx = min(max(0, lib.activePageIndex), max(0, allPages.count - 1))
         let rightIdx = leftIdx + 1
         let leftText = allPages[leftIdx]
         let rightText = (lib.readerTwoPage && rightIdx < allPages.count) ? allPages[rightIdx] : ""
         let step = lib.readerTwoPage ? 2 : 1
+        let canGoBack = leftIdx > 0 || lib.activeChapterIndex > 0
+        let canGoNext = (leftIdx + step < allPages.count) || (lib.activeChapterIndex + 1 < book.chapters.count)
 
-        return VStack(spacing: 0) {
-            ScrollView {
-                VStack(spacing: 18) {
-                    if !isFocusMode {
-                        Text("点击任意段落即可触发 AI 点读 · 翻译 · 朗读 · 划线")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(themeMuted.opacity(0.8))
-                            .padding(.top, 10)
+        return ZStack {
+            // Pure Apple Books full-bleed edge-to-edge paper surface (NO nested cards, NO dark bottom bar)
+            themeBG
+
+            HStack(spacing: 0) {
+                // Left edge page-turn chevron (Apple Books macOS)
+                Button {
+                    if leftIdx > 0 {
+                        lib.activePageIndex = max(0, leftIdx - step)
+                    } else if lib.activeChapterIndex > 0 {
+                        lib.activeChapterIndex -= 1
+                        let prevPages = lib.pages(for: lib.currentChapterText(for: book), charsPerPage: dynChars)
+                        lib.activePageIndex = max(0, prevPages.count - step)
                     }
+                    lib.updateProgress(bookId: book.id, page: lib.activePageIndex, total: allPages.count)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .light))
+                        .foregroundStyle(themeMuted.opacity(canGoBack ? 0.55 : 0.12))
+                        .frame(width: 44)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canGoBack)
+                .keyboardShortcut(.leftArrow, modifiers: [])
+
+                // Screen-filling paginated reading area (fits cleanly without scrolling)
+                VStack(spacing: 0) {
+                    Spacer(minLength: 10)
 
                     if lib.readerTwoPage {
-                        ZStack {
-                            // Physical Book-Spread Elevation & Warm Page Surface
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(themeBG)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .stroke(themeInk.opacity(lib.readerSurface == 2 ? 0.12 : 0.07), lineWidth: 1)
-                                )
-                                .shadow(color: .black.opacity(lib.readerSurface == 2 ? 0.45 : 0.08), radius: 24, y: 10)
+                        HStack(alignment: .top, spacing: 64) {
+                            pageColumn(
+                                text: leftText,
+                                chapterTitle: (!book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count && leftIdx == 0) ? book.chapters[lib.activeChapterIndex].title : nil
+                            )
+                            .frame(maxWidth: 440, maxHeight: .infinity, alignment: .topLeading)
 
-                            // Realistic Center Book-Gutter Spine Shadow
-                            HStack(spacing: 0) {
-                                LinearGradient(
-                                    colors: [.clear, Color.black.opacity(lib.readerSurface == 2 ? 0.25 : 0.055)],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                                .frame(width: 22)
-                                Rectangle().fill(themeInk.opacity(0.10)).frame(width: 1)
-                                LinearGradient(
-                                    colors: [Color.black.opacity(lib.readerSurface == 2 ? 0.22 : 0.045), .clear],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                                .frame(width: 22)
-                            }
-                            .allowsHitTesting(false)
+                            Rectangle()
+                                .fill(themeInk.opacity(0.07))
+                                .frame(width: 1)
+                                .padding(.vertical, 12)
 
-                            HStack(alignment: .top, spacing: 56) {
-                                pageColumn(
-                                    text: leftText,
-                                    chapterTitle: (!book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count && leftIdx == 0) ? book.chapters[lib.activeChapterIndex].title : nil
-                                )
-                                .frame(maxWidth: 430, alignment: .leading)
-
-                                pageColumn(text: rightText, chapterTitle: nil)
-                                    .frame(maxWidth: 430, alignment: .leading)
-                            }
-                            .padding(.horizontal, 48)
-                            .padding(.vertical, 36)
+                            pageColumn(text: rightText, chapterTitle: nil)
+                                .frame(maxWidth: 440, maxHeight: .infinity, alignment: .topLeading)
                         }
                         .padding(.horizontal, 28)
                     } else {
@@ -3640,91 +3638,26 @@ struct CompleteBookReaderOverlay: View {
                             text: leftText,
                             chapterTitle: (!book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count && leftIdx == 0) ? book.chapters[lib.activeChapterIndex].title : nil
                         )
-                        .frame(maxWidth: 660, alignment: .leading)
-                        .padding(.horizontal, 48)
-                        .padding(.vertical, 32)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(themeBG)
-                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(themeInk.opacity(0.06), lineWidth: 1))
-                                .shadow(color: .black.opacity(lib.readerSurface == 2 ? 0.40 : 0.06), radius: 20, y: 8)
-                        )
+                        .frame(maxWidth: 680, maxHeight: .infinity, alignment: .topLeading)
                         .padding(.horizontal, 28)
                     }
+
+                    Spacer(minLength: 8)
+
+                    // Only visible while actively speaking aloud
+                    LiveReaderAudioPill(lib: lib)
+
+                    // Quiet Apple Books–style bottom page indicator
+                    Text("\(leftIdx + 1)\(rightText.isEmpty ? "" : "–\(rightIdx + 1)") / \(allPages.count)")
+                        .font(.system(size: 11, weight: .regular))
+                        .monospacedDigit()
+                        .foregroundStyle(themeMuted.opacity(0.7))
+                        .padding(.bottom, 16)
                 }
-                .padding(.vertical, 24)
-            }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Live Human Voice Audio Player Bar (visible whenever speaking)
-            LiveReaderAudioPill(lib: lib)
-
-            // Floating Dark Action Bar
-            if !isFocusMode {
-                let targetText = lib.selectedPassage.isEmpty ? leftText : lib.selectedPassage
-                HStack(spacing: 14) {
-                    floatingTool("sparkles", "AI 点读") {
-                        lib.pointToReadParagraph(targetText, autoExplain: true)
-                    }
-                    floatingTool("headphones", "播客讲书") {
-                        Task { _ = await lib.runDeepReadingAction(.podcast) }
-                    }
-                    floatingTool("character.book.closed", "翻译") {
-                        Task { await lib.translateExcerpt(targetText) }
-                    }
-                    floatingTool(EarthOneHumanVoiceEngine.shared.isSpeaking ? "stop.fill" : "speaker.wave.2", EarthOneHumanVoiceEngine.shared.isSpeaking ? "停止" : "朗读") {
-                        lib.toggleReadAloud(text: targetText)
-                    }
-                    floatingTool("highlighter", "划线") {
-                        lib.highlightDraft = String(targetText.prefix(240))
-                        lib.noteDraft = ""
-                        lib.showNoteSheet = true
-                    }
-                    floatingTool("doc.on.doc", "复制") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(targetText, forType: .string)
-                    }
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 9)
-                .background(Color(red: 0.11, green: 0.11, blue: 0.10))
-                .clipShape(Capsule())
-                .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
-                .padding(.bottom, 10)
-            }
-
-            // Bottom Progress Scrubber & Page Turn
-            HStack(spacing: 14) {
-                Button("← 上一页") {
-                    lib.activePageIndex = max(0, leftIdx - step)
-                    lib.updateProgress(bookId: book.id, page: lib.activePageIndex, total: allPages.count)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(themeMuted)
-                .disabled(leftIdx == 0)
-                .keyboardShortcut(.leftArrow, modifiers: [])
-
-                if allPages.count > 1 {
-                    Slider(
-                        value: Binding(
-                            get: { Double(leftIdx) },
-                            set: { newVal in
-                                let idx = max(0, min(allPages.count - 1, Int(newVal)))
-                                lib.activePageIndex = idx
-                                lib.updateProgress(bookId: book.id, page: idx, total: allPages.count)
-                            }
-                        ),
-                        in: 0...Double(max(1, allPages.count - 1)),
-                        step: 1
-                    )
-                    .frame(maxWidth: 320)
-                }
-
-                Text("第 \(leftIdx + 1)\(rightText.isEmpty ? "" : "–\(rightIdx + 1)") 页 / \(allPages.count) 页")
-                    .font(.system(size: 11))
-                    .monospacedDigit()
-                    .foregroundStyle(themeMuted)
-
-                Button("下一页 →") {
+                // Right edge page-turn chevron (Apple Books macOS)
+                Button {
                     if leftIdx + step < allPages.count {
                         lib.activePageIndex = leftIdx + step
                     } else if lib.activeChapterIndex + 1 < book.chapters.count {
@@ -3732,15 +3665,19 @@ struct CompleteBookReaderOverlay: View {
                         lib.activePageIndex = 0
                     }
                     lib.updateProgress(bookId: book.id, page: lib.activePageIndex, total: allPages.count)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 16, weight: .light))
+                        .foregroundStyle(themeMuted.opacity(canGoNext ? 0.55 : 0.12))
+                        .frame(width: 44)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(themeMuted)
+                .disabled(!canGoNext)
                 .keyboardShortcut(.rightArrow, modifiers: [])
             }
-            .padding(.horizontal, 32)
-            .padding(.bottom, 16)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func pageColumn(text: String, chapterTitle: String?) -> some View {
