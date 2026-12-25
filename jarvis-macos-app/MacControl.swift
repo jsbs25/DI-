@@ -133,16 +133,37 @@ final class MacNativeController {
         return CGPoint(x: px, y: py)
     }
 
-    func smoothMove(to target: CGPoint, steps: Int = 10) {
+    /// Silky-smooth human-like cursor glide using Quadratic Bézier micro-arc + Cubic Ease-Out at ~60fps.
+    func smoothMove(to target: CGPoint, steps requestedSteps: Int = 0) {
         let start = CGEvent(source: nil)?.location ?? CGPoint(x: 640, y: 400)
+        let dx = target.x - start.x
+        let dy = target.y - start.y
+        let dist = hypot(dx, dy)
+        if dist < 2.0 {
+            if let ev = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: target, mouseButton: .left) {
+                ev.post(tap: .cghidEventTap)
+            }
+            return
+        }
+        let steps = requestedSteps > 0 ? requestedSteps : max(14, min(32, Int(dist / 26.0)))
+        // Gentle perpendicular micro-arc so cursor glides naturally like a human hand
+        let arcOffset = min(22.0, dist * 0.06)
+        let invDist = 1.0 / dist
+        let ctrl = CGPoint(
+            x: (start.x + target.x) * 0.5 - dy * invDist * arcOffset,
+            y: (start.y + target.y) * 0.5 + dx * invDist * arcOffset
+        )
         for i in 1...steps {
-            let t = Double(i) / Double(steps)
-            let x = start.x + (target.x - start.x) * t
-            let y = start.y + (target.y - start.y) * t
+            let raw = Double(i) / Double(steps)
+            // Cubic ease-out: crisp launch, silky landing
+            let t = 1.0 - pow(1.0 - raw, 3.0)
+            let omt = 1.0 - t
+            let x = omt * omt * start.x + 2.0 * omt * t * ctrl.x + t * t * target.x
+            let y = omt * omt * start.y + 2.0 * omt * t * ctrl.y + t * t * target.y
             if let ev = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: x, y: y), mouseButton: .left) {
                 ev.post(tap: .cghidEventTap)
             }
-            usleep(8000)
+            usleep(6500)
         }
     }
 
@@ -172,11 +193,13 @@ final class MacNativeController {
         usleep(30000)
         CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left)?.post(tap: .cghidEventTap)
         usleep(30000)
-        for i in 1...12 {
-            let t = Double(i) / 12.0
+        let dSteps = max(16, min(30, Int(hypot(end.x - start.x, end.y - start.y) / 24.0)))
+        for i in 1...dSteps {
+            let raw = Double(i) / Double(dSteps)
+            let t = 1.0 - pow(1.0 - raw, 3.0)
             let p = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
             CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
-            usleep(12000)
+            usleep(8000)
         }
         CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left)?.post(tap: .cghidEventTap)
     }

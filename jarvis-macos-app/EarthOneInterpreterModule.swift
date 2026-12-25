@@ -161,6 +161,8 @@ final class EarthOneInterpreterStore: ObservableObject {
     private var fastCaptionPendingText: String = ""
     private var fastCaptionLastDispatched: String = ""
     private var fastCaptionLastTime: Date = .distantPast
+    private var fastCaptionCache: [String: String] = [:]
+    private var fastCaptionCacheOrder: [String] = []
     private var hasReceivedAuthoritativeOutputForTurn: Bool = false
     private var lastLiveTargetFullText: String = ""
     private var turnAudioFirstDetectedAt: Date? = nil
@@ -1286,11 +1288,18 @@ final class EarthOneInterpreterStore: ObservableObject {
             fastCaptionPendingText = clean
             return
         }
+        let tgtCodeNow = currentTargetLang.code
+        let cacheKey = "\(tgtCodeNow)::\(clean.lowercased())"
+        if let cached = fastCaptionCache[cacheKey] {
+            lastLatencyMs = 1
+            applyLiveTargetUpdate(cached)
+            return
+        }
         let elapsed = Date().timeIntervalSince(fastCaptionLastTime)
-        if elapsed < 0.16 {
+        if elapsed < 0.09 {
             fastCaptionPendingText = clean
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 160_000_000)
+                try? await Task.sleep(nanoseconds: 90_000_000)
                 if !self.fastCaptionInFlight && !self.fastCaptionPendingText.isEmpty && !self.hasReceivedAuthoritativeOutputForTurn {
                     let next = self.fastCaptionPendingText
                     self.fastCaptionPendingText = ""
@@ -1321,7 +1330,8 @@ final class EarthOneInterpreterStore: ObservableObject {
                 "targetLanguage": tgtCode,
                 "lane": "fast_caption",
                 "mode": mode == .faceToFace ? "realtime" : mode.rawValue,
-                "tone": tone.rawValue
+                "tone": tone.rawValue,
+                "glossary": glossaryPayload()
             ]
             if let (code, data) = await requestJSON(path: "/api/interpreter/sovereign/translate", method: "POST", jsonBody: body),
                (200..<300).contains(code),
@@ -1329,6 +1339,12 @@ final class EarthOneInterpreterStore: ObservableObject {
                let tr = (obj["translatedText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
                !tr.isEmpty {
                 await MainActor.run {
+                    self.fastCaptionCache[cacheKey] = tr
+                    self.fastCaptionCacheOrder.append(cacheKey)
+                    if self.fastCaptionCacheOrder.count > 180 {
+                        let evicted = self.fastCaptionCacheOrder.removeFirst()
+                        self.fastCaptionCache.removeValue(forKey: evicted)
+                    }
                     if !self.hasReceivedAuthoritativeOutputForTurn && self.isListening {
                         self.applyLiveTargetUpdate(tr)
                     }
