@@ -1563,6 +1563,7 @@ final class EarthOneAIHubStore: ObservableObject {
         guard !instruction.isEmpty, let tid = jarvisActiveTaskId,
               let url = URL(string: "\(baseURL)/api/jarvis/tasks/\(tid)/steer") else { return }
         jarvisSteerInput = ""
+        _ = DuplexOrchestrator.shared.handleUserSpeech(transcript: instruction, bargeIn: true)
         var req = authorizedRequest(url: url, method: "POST", includeJarvisHeaders: true)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["instruction": instruction, "bridgeToken": localBridgeToken])
@@ -1847,6 +1848,7 @@ struct CompleteAIHubView: View {
     @ObservedObject var voiceEngine = EarthOneHumanVoiceEngine.shared
     @ObservedObject var micRecognizer = LibraryVoiceRecognizer.shared
     @ObservedObject var wakeEngine = JarvisAlwaysOnWakeEngine.shared
+    @ObservedObject var skydive = SkydiveLiveTelemetry.shared
     let palette: EarthOnePalette
 
     var body: some View {
@@ -2896,6 +2898,8 @@ struct CompleteAIHubView: View {
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.orange.opacity(0.35), lineWidth: 1))
                     }
 
+                    skydiveLiveHUDStrip
+
                     if hub.jarvisEvents.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("交给贾维斯自动完成")
@@ -3267,8 +3271,107 @@ struct CompleteAIHubView: View {
             }
         }
     }
-}
+    private var skydiveLiveHUDStrip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                // 2 FPS Screen Stream live pill + 1-click toggle
+                Button {
+                    if skydive.isStreaming {
+                        Task { await ScreenStreamManager.shared.stopAsync() }
+                    } else {
+                        ScreenStreamManager.shared.onFrameEmitted = { frame in
+                            DuplexOrchestrator.shared.ingestFrame(frame)
+                        }
+                        ScreenStreamManager.shared.start(fps: 2.0)
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(skydive.isStreaming ? Color.green : palette.secondaryText.opacity(0.45))
+                            .frame(width: 7, height: 7)
+                        Text(skydive.isStreaming ? "屏幕流 \(Int(skydive.targetFPS))FPS · \(skydive.bufferedFrames)/4帧 (\(skydive.totalFramesEmitted))" : "屏幕流 2FPS · 待机")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(skydive.isStreaming ? palette.primaryText : palette.secondaryText)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 36)
+                    .background(palette.surfaceElevated, in: Capsule())
+                    .overlay(Capsule().stroke(skydive.isStreaming ? Color.green.opacity(0.45) : palette.border.opacity(0.75), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .help("点击开启或停止 ScreenCaptureKit 2 FPS 屏幕流")
 
+                // Local RMS VAD Barge-In pill
+                HStack(spacing: 5) {
+                    Image(systemName: skydive.vadSpeechActive ? "waveform.circle.fill" : "waveform")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(skydive.vadSpeechActive ? palette.accent : palette.secondaryText)
+                    Text(skydive.bargeInCount > 0 ? "VAD 打断 \(skydive.bargeInCount)次" : "VAD 语音打断就绪")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(skydive.vadSpeechActive ? palette.accent : palette.secondaryText)
+                }
+                .padding(.horizontal, 11)
+                .frame(minHeight: 36)
+                .background(skydive.vadSpeechActive ? palette.accent.opacity(0.10) : palette.surfaceElevated.opacity(0.75), in: Capsule())
+                .overlay(Capsule().stroke(skydive.vadSpeechActive ? palette.accent.opacity(0.4) : palette.border.opacity(0.65), lineWidth: 1))
+
+                Spacer(minLength: 4)
+
+                // Transparent Highlight Overlay quick control
+                if skydive.activeHighlightCount > 0 {
+                    Button {
+                        SkydiveOverlayWindowController.shared.clear()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "viewfinder.circle.fill")
+                                .font(.system(size: 11.5))
+                            Text(skydive.lastHighlightLabel.isEmpty ? "清除引导框" : "引导: \(skydive.lastHighlightLabel) · 清除")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 36)
+                        .background(palette.accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        SkydiveOverlayWindowController.shared.highlightBoxNormalized(
+                            nx: 340, ny: 260, nw: 320, nh: 160,
+                            text: "EARTH ONE 透明视觉引导层已就绪",
+                            duration: 2.5
+                        )
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "viewfinder")
+                                .font(.system(size: 11.5))
+                            Text("视觉引导测试")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 36)
+                        .background(palette.accent.opacity(0.09), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("在屏幕顶层测试鼠标穿透透明高亮框")
+                }
+            }
+
+            if !skydive.lastFoldedStepSummary.isEmpty {
+                Text("上下文折叠摘要：\(skydive.lastFoldedStepSummary)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(2)
+                    .padding(.horizontal, 4)
+            }
+        }
+        .padding(10)
+        .background(palette.surface.opacity(0.72), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(palette.border.opacity(0.65), lineWidth: 0.8))
+    }
+}
 
 struct JarvisConsoleView: View {
     @ObservedObject var hub: EarthOneAIHubStore

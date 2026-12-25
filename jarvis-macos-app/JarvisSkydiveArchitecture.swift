@@ -18,6 +18,62 @@ import ApplicationServices
 //   4. SkydiveOverlayWindowController & ActionSafetyGuardrail (Click-Through HUD + Risk Confirm)
 // ============================================================================
 
+// MARK: - Live Telemetry Bridge (Main-UI Real-Time Status for Screen Stream, VAD Barge-In & Overlay)
+
+@MainActor
+final class SkydiveLiveTelemetry: ObservableObject {
+    static let shared = SkydiveLiveTelemetry()
+
+    @Published var isStreaming: Bool = false
+    @Published var targetFPS: Double = 2.0
+    @Published var totalFramesEmitted: Int = 0
+    @Published var bufferedFrames: Int = 0
+    @Published var vadSpeechActive: Bool = false
+    @Published var bargeInCount: Int = 0
+    @Published var lastBargeInReason: String = ""
+    @Published var activeHighlightCount: Int = 0
+    @Published var lastHighlightLabel: String = ""
+    @Published var lastFoldedStepSummary: String = ""
+
+    private init() {}
+
+    func updateStreamState(active: Bool, fps: Double) {
+        self.isStreaming = active
+        if active && fps > 0 { self.targetFPS = fps }
+    }
+
+    func recordFrameEmitted(bufferedCount: Int) {
+        self.totalFramesEmitted += 1
+        self.bufferedFrames = max(0, min(4, bufferedCount))
+    }
+
+    func updateVADState(active: Bool) {
+        self.vadSpeechActive = active
+    }
+
+    func recordVADBargeIn(reason: String) {
+        self.vadSpeechActive = true
+        self.bargeInCount += 1
+        self.lastBargeInReason = reason
+    }
+
+    func updateHighlightState(count: Int, label: String) {
+        self.activeHighlightCount = max(0, count)
+        self.lastHighlightLabel = label
+    }
+
+    func updateFoldedSummary(_ summary: String) {
+        self.lastFoldedStepSummary = summary
+    }
+
+    func reset() {
+        self.bufferedFrames = 0
+        self.vadSpeechActive = false
+        self.lastBargeInReason = ""
+        self.lastFoldedStepSummary = ""
+    }
+}
+
 // MARK: - Module 1: ScreenStreamManager
 
 struct SkydiveFrame: Sendable {
@@ -117,6 +173,9 @@ final class ScreenStreamManager: NSObject, SCStreamOutput, SCStreamDelegate, @un
                 lock.withLock {
                     self.stream = scStream
                 }
+                await MainActor.run {
+                    SkydiveLiveTelemetry.shared.updateStreamState(active: true, fps: fps)
+                }
             } catch {
                 // ScreenCaptureKit permission or headless error; handled gracefully
             }
@@ -131,6 +190,9 @@ final class ScreenStreamManager: NSObject, SCStreamOutput, SCStreamDelegate, @un
         }
         if let s = existing {
             try? await s.stopCapture()
+        }
+        await MainActor.run {
+            SkydiveLiveTelemetry.shared.updateStreamState(active: false, fps: 0)
         }
     }
 
@@ -444,7 +506,11 @@ final class DuplexOrchestrator: @unchecked Sendable {
         if frameBuffer.count > maxImageFrames {
             frameBuffer.removeFirst(frameBuffer.count - maxImageFrames)
         }
+        let count = frameBuffer.count
         lock.unlock()
+        Task { @MainActor in
+            SkydiveLiveTelemetry.shared.recordFrameEmitted(bufferedCount: count)
+        }
     }
 
     /// Records completed actions and automatically folds older steps into a compact text summary.
@@ -457,7 +523,12 @@ final class DuplexOrchestrator: @unchecked Sendable {
             foldedSummary = foldedSummary.isEmpty ? chunk : "\(foldedSummary) | \(chunk)"
             stepHistory = Array(stepHistory.suffix(4))
         }
+        let recent = stepHistory.joined(separator: " → ")
+        let merged = foldedSummary.isEmpty ? recent : (recent.isEmpty ? foldedSummary : "\(foldedSummary) | 最近：\(recent)")
         lock.unlock()
+        Task { @MainActor in
+            SkydiveLiveTelemetry.shared.updateFoldedSummary(merged)
+        }
     }
 
     func currentFrameCount() -> Int {
@@ -477,10 +548,17 @@ final class DuplexOrchestrator: @unchecked Sendable {
     /// Local VAD hook: if user starts speaking mid-execution, immediately aborts queued actions and forces a fresh frame.
     @discardableResult
     func processAudioRMS(_ rms: Float, executor: ComputerActionExecutor = .shared) -> Bool {
-        guard vad.ingest(rms: rms) else { return false }
+        let active = vad.ingest(rms: rms)
+        Task { @MainActor in
+            SkydiveLiveTelemetry.shared.updateVADState(active: active)
+        }
+        guard active else { return false }
         if executor.pendingCount() > 0 {
             executor.abort(reason: "vad_user_barge_in")
             ScreenStreamManager.shared.triggerImmediateFrame()
+            Task { @MainActor in
+                SkydiveLiveTelemetry.shared.recordVADBargeIn(reason: "vad_user_barge_in")
+            }
             return true
         }
         return false
@@ -496,6 +574,9 @@ final class DuplexOrchestrator: @unchecked Sendable {
         if bargeIn {
             executor.abort(reason: "speech_barge_in")
             ScreenStreamManager.shared.triggerImmediateFrame()
+            Task { @MainActor in
+                SkydiveLiveTelemetry.shared.recordVADBargeIn(reason: "speech_barge_in")
+            }
         }
 
         lock.lock()
@@ -524,6 +605,9 @@ final class DuplexOrchestrator: @unchecked Sendable {
         foldedSummary = ""
         vad.reset()
         lock.unlock()
+        Task { @MainActor in
+            SkydiveLiveTelemetry.shared.reset()
+        }
     }
 }
 
@@ -617,18 +701,22 @@ final class SkydiveOverlayWindowController {
         ensureWindow()
         let item = SkydiveHighlightItem(rect: CGRect(x: x, y: y, width: w, height: h), label: text)
         vm.highlights = [item]
+        SkydiveLiveTelemetry.shared.updateHighlightState(count: vm.highlights.count, label: text)
         window?.orderFrontRegardless()
 
         clearWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
             self?.vm.highlights = []
+            SkydiveLiveTelemetry.shared.updateHighlightState(count: 0, label: "")
         }
         clearWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
     }
 
     func clear() {
+        clearWorkItem?.cancel()
         vm.highlights = []
+        SkydiveLiveTelemetry.shared.updateHighlightState(count: 0, label: "")
     }
 }
 
