@@ -728,6 +728,30 @@ struct JarvisNativeApp: App {
     @StateObject private var state = JarvisAppState()
     @ObservedObject private var wake = JarvisAlwaysOnWakeEngine.shared
 
+    init() {
+        if CommandLine.arguments.contains("--run-phase6-acceptance") {
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                let report = await Phase6EvaluationSuite.runInteractiveAppAcceptance()
+                let m = report.evaluationReport.stageMetrics
+                print("=== PHASE 6 REAL-WORLD ACCEPTANCE COMPLETE ===")
+                print("Bundle: \(report.bundlePath)")
+                print("Permissions: AX=\(report.accessibilityTrusted), ScreenRec=\(report.screenRecordingAuthorized), AudioGraph=\(report.audioGraphAvailable)")
+                print("Finder Discovery: \(report.finderDiscoveryStatus) (\(report.finderResolvedPath), localized=\(report.finderLocalizedResolved))")
+                print("7-App Acceptance: PASS=\(report.appAcceptance.filter { $0.status == "PASS" }.count), BLOCKED=\(report.appAcceptance.filter { $0.status == "BLOCKED" }.count), FAIL=\(report.appAcceptance.filter { $0.status == "FAIL" }.count)")
+                print("Music Acceptance: \(report.musicAcceptance.status) | \(report.musicAcceptance.detail)")
+                print("36-Case Suite: PASS=\(report.evaluationReport.passed), FAIL=\(report.evaluationReport.failed), BLOCKED=\(report.evaluationReport.blocked), UNVERIFIED=\(report.evaluationReport.unverified)")
+                print("6-Stage Metrics: intent=\(m.intentRecognitionCount)/\(report.evaluationReport.totalCases), plan=\(m.planningSuccessCount)/\(report.evaluationReport.totalCases), exec=\(m.toolExecutionSuccessCount)/\(report.evaluationReport.totalCases), visible=\(m.actualVisibleResultCount)/\(report.evaluationReport.totalCases), indep=\(m.independentVerificationCount)/\(report.evaluationReport.totalCases), fullComplete=\(m.fullyVerifiedTaskCompletionCount)/\(report.evaluationReport.totalCases)")
+                print("Report written to: ~/.one-jarvis/phase6-acceptance-report/phase6_acceptance_report.json")
+                sem.signal()
+            }
+            while sem.wait(timeout: .now()) == .timedOut {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            Foundation.exit(0)
+        }
+    }
+
     var body: some Scene {
         Window("EARTH ONE", id: "main") {
             EarthOneMainWindowView(state: state)
@@ -770,6 +794,16 @@ struct JarvisNativeApp: App {
             }
             Button(wake.isEnabled ? "随时喊「贾维斯」：已开启（点此关闭）" : "随时喊「贾维斯」：已关闭（点此开启）") {
                 wake.toggle()
+            }
+            Button("运行 Phase 6 真机验收") {
+                state.appendLog("▶ 开始执行 Phase 6 真机验收（含7应用截图、音乐、灵动岛）…")
+                Task { @MainActor in
+                    let report = await Phase6EvaluationSuite.runInteractiveAppAcceptance()
+                    let passApps = report.appAcceptance.filter { $0.status == "PASS" }.count
+                    state.appendLog("✓ 验收完成：Finder=\(report.finderDiscoveryStatus), 7应用=\(passApps)/7, 音乐=\(report.musicAcceptance.status)")
+                    let outDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".one-jarvis/phase6-acceptance-report", isDirectory: true)
+                    NSWorkspace.shared.open(outDir)
+                }
             }
             Button("重启实时屏幕流") { state.restartLiveEyes() }
             Button("打开屏幕录制设置") { state.openScreenRecordingSettings() }
