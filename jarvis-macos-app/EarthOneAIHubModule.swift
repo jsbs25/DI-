@@ -557,6 +557,18 @@ final class EarthOneAIHubStore: ObservableObject {
 
     // MARK: - Sovereign Hub Streaming (/api/ai/hub-stream exact protocol -> fallback /api/ai/chat)
 
+    func enhanceCurrentPrompt() {
+        let raw = promptInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+        if raw.contains("【目标】") && raw.contains("【输出要求】") { return }
+        let enhanced = """
+【目标】\(raw)
+【背景与标准】请对标世界顶级 AI 水准，先给出直接结论，再补充关键依据、可执行步骤与潜在风险。
+【输出要求】表达清晰、重点突出、避免空话，必要时用结构化要点或对比说明。
+"""
+        promptInput = enhanced.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func triggerSendPrompt(_ customText: String? = nil, forceVoiceReply: Bool = false) {
         activeChatTask?.cancel()
         activeChatTask = Task { [weak self] in
@@ -2751,6 +2763,24 @@ struct CompleteAIHubView: View {
                     }
                     .buttonStyle(.plain)
                     .help("一键开关实时全网检索（对标 Perplexity / Gemini Deep Research）")
+
+                    Button {
+                        hub.enhanceCurrentPrompt()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 10.5, weight: .medium))
+                            Text("润色")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundStyle(hub.promptInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? palette.secondaryText.opacity(0.45) : palette.secondaryText)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5.5)
+                        .background(palette.surface, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(hub.promptInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .help("一键将简短口语指令润色为结构化高质量提示词")
 
                     Spacer()
 

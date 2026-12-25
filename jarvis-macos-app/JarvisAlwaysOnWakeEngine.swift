@@ -137,6 +137,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         }
     }
     @Published var wakeState: JarvisWakeState = .off
+    @Published var isContinuousLiveMode: Bool = false
     @Published var liveHeardText: String = ""
     @Published var lastActionBadge: String = ""
     @Published var statusNote: String = ""
@@ -212,9 +213,10 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
     func triggerManualWake() {
         playWakeChime()
+        isContinuousLiveMode = true
         wakeState = .awakeListening
         liveHeardText = ""
-        lastActionBadge = "我在，请说…"
+        lastActionBadge = "实时在线中，请说…"
         JarvisFloatingWakeHUDController.shared.show()
         if !isEnabled {
             startAlwaysOn()
@@ -228,6 +230,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
     func dismissHUDAndResumeStandby() {
         commandSilenceTimer?.invalidate()
+        isContinuousLiveMode = false
         JarvisFloatingWakeHUDController.shared.hide()
         liveHeardText = ""
         if isEnabled {
@@ -235,6 +238,25 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             scheduleResumeAfterVoice(delay: 0.45)
         } else {
             wakeState = .off
+        }
+    }
+
+    func continueLiveConversation(delay: TimeInterval = 0.55) {
+        commandSilenceTimer?.invalidate()
+        liveHeardText = ""
+        guard isEnabled && isContinuousLiveMode else {
+            dismissHUDAndResumeStandby()
+            return
+        }
+        JarvisFloatingWakeHUDController.shared.show()
+        wakeState = .awakeListening
+        lastActionBadge = "继续说，我一直在线…"
+        voiceResumeTimer?.invalidate()
+        voiceResumeTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self, self.isEnabled, self.isContinuousLiveMode else { return }
+                self.startRecognitionSession(forCommand: true)
+            }
         }
     }
 
@@ -324,8 +346,12 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         // Rolling 42-second restart so Apple's 60-second speech cap is never hit
         rollingRestartTimer = Timer.scheduledTimer(withTimeInterval: 42.0, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                guard let self = self, self.isEnabled, self.wakeState == .standby else { return }
-                self.startRecognitionSession(forCommand: false)
+                guard let self = self, self.isEnabled else { return }
+                if self.wakeState == .standby {
+                    self.startRecognitionSession(forCommand: false)
+                } else if self.wakeState == .awakeListening && self.isContinuousLiveMode {
+                    self.startRecognitionSession(forCommand: true)
+                }
             }
         }
 
@@ -347,12 +373,17 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
                 }
 
                 if error != nil || (result?.isFinal == true) {
-                    if self.wakeState == .standby && !self.isRestarting {
+                    let keepAliveCommand = (self.wakeState == .awakeListening && self.isContinuousLiveMode)
+                    if (self.wakeState == .standby || keepAliveCommand) && !self.isRestarting {
                         self.isRestarting = true
+                        let resumeAsCommand = keepAliveCommand
                         self.tearDownSession()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                             self.isRestarting = false
-                            if self.isEnabled && self.wakeState == .standby {
+                            guard self.isEnabled else { return }
+                            if resumeAsCommand && self.isContinuousLiveMode {
+                                self.startRecognitionSession(forCommand: true)
+                            } else if !resumeAsCommand && self.wakeState == .standby {
                                 self.startRecognitionSession(forCommand: false)
                             }
                         }
@@ -387,7 +418,8 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             liveHeardText = ""
             lastActionBadge = "我在，请说…"
             wakeState = .awakeListening
-            startRecognitionSession(forCommand: true)
+            isContinuousLiveMode = true
+        startRecognitionSession(forCommand: true)
         }
     }
 
@@ -411,7 +443,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         if isFinal {
             executeSpokenCommand(effective)
         } else {
-            resetCommandSilenceTimer(seconds: 0.85)
+            resetCommandSilenceTimer(seconds: 1.15)
         }
     }
 
@@ -423,6 +455,9 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
                 let text = self.liveHeardText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if text.count >= 2 {
                     self.executeSpokenCommand(text)
+                } else if self.isContinuousLiveMode {
+                    self.lastActionBadge = "实时在线中，随时继续说…"
+                    self.resetCommandSilenceTimer(seconds: 6.0)
                 } else {
                     self.dismissHUDAndResumeStandby()
                 }
@@ -433,7 +468,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
     func executeSpokenCommand(_ command: String) {
         let cmd = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cmd.isEmpty else {
-            dismissHUDAndResumeStandby()
+            if isContinuousLiveMode { continueLiveConversation(delay: 0.35) } else { dismissHUDAndResumeStandby() }
             return
         }
 
@@ -451,7 +486,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
                     self.lastActionBadge = summary
                     EarthOneHumanVoiceEngine.shared.speak(text: summary, languageCode: "zh-CN")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
-                        self.dismissHUDAndResumeStandby()
+                        self.continueLiveConversation(delay: 0.55)
                     }
                 }
             }
@@ -461,7 +496,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         // 1. Sub-30ms Instant Local Mac & App Controls
         if handleInstantLocalCommand(cmd) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                self.dismissHUDAndResumeStandby()
+                self.continueLiveConversation(delay: 0.55)
             }
             return
         }
@@ -482,7 +517,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
                 EarthOneAIHubStore.shared.triggerSendPrompt(cmd, forceVoiceReply: true)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
-                self.dismissHUDAndResumeStandby()
+                self.continueLiveConversation(delay: 0.55)
             }
             return
         }
@@ -495,7 +530,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
                 NotificationCenter.default.post(name: .earthOneAIHubDraw, object: nil, userInfo: ["prompt": cmd])
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
-                self.dismissHUDAndResumeStandby()
+                self.continueLiveConversation(delay: 0.55)
             }
             return
         }
@@ -507,7 +542,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
                 EarthOneAIHubStore.shared.startJarvisGoal(cmd)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
-                self.dismissHUDAndResumeStandby()
+                self.continueLiveConversation(delay: 0.55)
             }
             return
         }
@@ -522,7 +557,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
                 EarthOneAIHubStore.shared.startJarvisGoal(cmd)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
-                self.dismissHUDAndResumeStandby()
+                self.continueLiveConversation(delay: 0.55)
             }
             return
         }
@@ -544,7 +579,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             EarthOneAIHubStore.shared.triggerSendPrompt(cmd, forceVoiceReply: true)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
-            self.dismissHUDAndResumeStandby()
+            self.continueLiveConversation(delay: 0.55)
         }
     }
 
