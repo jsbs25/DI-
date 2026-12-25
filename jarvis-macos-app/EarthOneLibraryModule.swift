@@ -2026,7 +2026,7 @@ struct NativePDFKitView: NSViewRepresentable {
         view.autoScales = true
         view.displayDirection = .horizontal
         view.displayMode = twoUp ? .twoUp : .singlePageContinuous
-        view.backgroundColor = NSColor(red: 0.96, green: 0.95, blue: 0.92, alpha: 1)
+        view.backgroundColor = NSColor(red: 0.94, green: 0.96, blue: 0.99, alpha: 1)
         view.document = document
         NotificationCenter.default.addObserver(
             context.coordinator,
@@ -2134,26 +2134,32 @@ struct LibraryBookCoverView: View {
         .shadow(color: Color.black.opacity(palette.isDark ? 0.25 : 0.06), radius: 3, x: 0, y: 1)
     }
 
-    // Minimalist Atelier linen hardcover placeholder when a book has no cover image
+    // Cool Machined Titanium Frost hardcover placeholder (zero warm beige)
     private var minimalClothCover: some View {
         let tone: Color = palette.isDark
-            ? Color(red: 0.14, green: 0.145, blue: 0.175)
-            : Color(red: 0.942, green: 0.928, blue: 0.896)
+            ? Color(red: 0.10, green: 0.13, blue: 0.19)
+            : Color(red: 0.88, green: 0.92, blue: 0.97)
         return ZStack {
-            tone
+            LinearGradient(
+                colors: palette.isDark
+                    ? [Color(red: 0.14, green: 0.18, blue: 0.26), tone]
+                    : [Color(red: 0.94, green: 0.97, blue: 1.0), tone],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
             RoundedRectangle(cornerRadius: max(4, cornerRadius - 4), style: .continuous)
-                .stroke(palette.champagneGold.opacity(0.32), lineWidth: 0.75)
+                .stroke(palette.titaniumBezel, lineWidth: 0.75)
                 .padding(8)
             VStack(spacing: 10) {
                 Spacer()
                 Text(book.title)
-                    .font(.system(size: 13.5, weight: .semibold, design: .serif))
-                    .foregroundStyle(palette.primaryText.opacity(0.90))
+                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(palette.primaryText.opacity(0.92))
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
                     .padding(.horizontal, 14)
                 Rectangle()
-                    .fill(palette.champagneGold.opacity(0.55))
+                    .fill(palette.iceCyan.opacity(0.55))
                     .frame(width: 26, height: 1)
                 Text(book.author)
                     .font(.system(size: 10, weight: .regular))
@@ -2302,9 +2308,7 @@ struct CompleteLibraryView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .frame(maxWidth: 460)
-            .background(palette.surfaceElevated)
-            .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-            .clipShape(Capsule())
+            .earthOneGlassCapsule(palette: palette, interactive: false)
 
             Spacer()
 
@@ -2322,7 +2326,7 @@ struct CompleteLibraryView: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.system(size: 17, weight: .regular))
-                    .foregroundStyle(palette.primaryText.opacity(0.82))
+                    .foregroundStyle(palette.primaryText.opacity(0.86))
                     .frame(width: 30, height: 30)
             }
             .menuStyle(.borderlessButton)
@@ -2336,19 +2340,18 @@ struct CompleteLibraryView: View {
                     Image(systemName: "plus")
                         .font(.system(size: 11.5, weight: .semibold))
                     Text("导入书籍")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: 12.5, weight: .semibold))
                 }
-                .foregroundStyle(palette.inkButtonText)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(palette.inkButton)
-                .clipShape(Capsule())
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 15)
+                .padding(.vertical, 7.5)
+                .earthOneGlassCapsule(palette: palette, interactive: true, emphasized: true)
             }
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 26)
         .padding(.vertical, 12)
-        .background(palette.canvas.opacity(0.92))
+        .background(Color.clear)
     }
 
     // MARK: - Clean Non-Duplicated Sidebar
@@ -2433,7 +2436,7 @@ struct CompleteLibraryView: View {
         .padding(.horizontal, 10)
         .padding(.top, 16)
         .frame(width: 200)
-        .background(palette.sidebar.opacity(0.65))
+        .background(Color.clear)
     }
 
     private func shelfBadgeCount(for label: String) -> Int? {
@@ -2499,12 +2502,12 @@ struct CompleteLibraryView: View {
                                 LibraryBookCoverView(lib: lib, book: feat, palette: palette, cornerRadius: 12)
                                     .frame(width: 120)
                                 VStack(alignment: .leading, spacing: 9) {
-                                    Text(lib.shelfStatus[feat.id] == "正在阅读" ? "CONTINUE READING · 继续阅读" : "CURATOR'S PICK · 编辑精选")
+                                    Text(lib.shelfStatus[feat.id] == "正在阅读" ? "CONTINUE READING · 继续阅读" : "CURATOR'S PICK · 馆藏精选")
                                         .font(.system(size: 10, weight: .semibold, design: .rounded))
                                         .tracking(1.6)
-                                        .foregroundStyle(palette.champagneGold)
+                                        .foregroundStyle(palette.iceCyan)
                                     Text(feat.title)
-                                        .font(.system(size: 26, weight: .semibold, design: .serif))
+                                        .font(.system(size: 26, weight: .semibold, design: .rounded))
                                         .foregroundStyle(palette.primaryText)
                                         .lineLimit(2)
                                     Text("\(feat.author) · \(feat.sourceName)")
@@ -2512,7 +2515,7 @@ struct CompleteLibraryView: View {
                                         .foregroundStyle(palette.secondaryText)
                                     if lib.progressFraction(for: feat.id) > 0 {
                                         ProgressView(value: lib.progressFraction(for: feat.id))
-                                            .tint(palette.champagneGold)
+                                            .tint(palette.iceCyan)
                                             .frame(maxWidth: 220)
                                     }
                                     HStack(spacing: 10) {
@@ -2521,12 +2524,10 @@ struct CompleteLibraryView: View {
                                         } label: {
                                             Text("立即阅读")
                                                 .font(.system(size: 12.5, weight: .semibold))
-                                                .foregroundStyle(palette.inkButtonText)
+                                                .foregroundStyle(Color.white)
                                                 .padding(.horizontal, 20)
                                                 .padding(.vertical, 8.5)
-                                                .background(palette.inkButton)
-                                                .overlay(Capsule().stroke(palette.champagneGold.opacity(0.4), lineWidth: 0.8))
-                                                .clipShape(Capsule())
+                                                .earthOneGlassCapsule(palette: palette, interactive: true, emphasized: true)
                                         }
                                         .buttonStyle(.plain)
 
@@ -2538,9 +2539,7 @@ struct CompleteLibraryView: View {
                                                 .foregroundStyle(palette.primaryText)
                                                 .padding(.horizontal, 15)
                                                 .padding(.vertical, 8.5)
-                                                .background(palette.surface)
-                                                .overlay(Capsule().stroke(palette.border, lineWidth: 0.9))
-                                                .clipShape(Capsule())
+                                                .earthOneGlassCapsule(palette: palette, interactive: true)
                                         }
                                         .buttonStyle(.plain)
 
@@ -2551,13 +2550,11 @@ struct CompleteLibraryView: View {
                                                 Image(systemName: "sparkles").font(.system(size: 10.5))
                                                 Text("AI 馆长导读")
                                             }
-                                            .font(.system(size: 12, weight: .medium))
-                                            .foregroundStyle(palette.champagneGold)
-                                            .padding(.horizontal, 13)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(palette.iceCyan)
+                                            .padding(.horizontal, 14)
                                             .padding(.vertical, 8.5)
-                                            .background(palette.champagneGold.opacity(palette.isDark ? 0.14 : 0.09))
-                                            .overlay(Capsule().stroke(palette.champagneGold.opacity(0.30), lineWidth: 0.8))
-                                            .clipShape(Capsule())
+                                            .earthOneGlassCapsule(palette: palette, interactive: true)
                                         }
                                         .buttonStyle(.plain)
                                     }
@@ -2566,28 +2563,9 @@ struct CompleteLibraryView: View {
                                 Spacer(minLength: 0)
                             }
                             .padding(24)
-                            .background(
-                                LinearGradient(
-                                    colors: [palette.surfaceElevated, palette.surfaceElevated.opacity(0.94)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                    .stroke(
-                                        LinearGradient(
-                                            colors: [palette.glassHighlight, palette.border],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: 0.95
-                                    )
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .shadow(color: palette.shadowColor, radius: 18, x: 0, y: 6)
+                            .earthOneLiquidGlass(cornerRadius: 22, palette: palette, interactive: false)
 
-                            // Champagne-Gold Luxury Reading Goal Ring
+                            // Prismatic Titanium-Glass Reading Goal Ring
                             VStack(spacing: 11) {
                                 ZStack {
                                     Circle().stroke(palette.border, lineWidth: 7)
@@ -2595,7 +2573,7 @@ struct CompleteLibraryView: View {
                                         .trim(from: 0, to: lib.goalProgress)
                                         .stroke(
                                             LinearGradient(
-                                                colors: [palette.champagneGold, palette.accent],
+                                                colors: [palette.iceCyan, palette.accent],
                                                 startPoint: .topLeading,
                                                 endPoint: .bottomTrailing
                                             ),
@@ -2604,7 +2582,7 @@ struct CompleteLibraryView: View {
                                         .rotationEffect(.degrees(-90))
                                     VStack(spacing: 2) {
                                         Text(formatMMSS(lib.todayReadSeconds))
-                                            .font(.system(size: 19, weight: .semibold, design: .serif))
+                                            .font(.system(size: 19, weight: .semibold, design: .rounded))
                                             .monospacedDigit()
                                             .foregroundStyle(palette.primaryText)
                                         Text("今日已读")
@@ -2614,25 +2592,12 @@ struct CompleteLibraryView: View {
                                 }
                                 .frame(width: 112, height: 112)
                                 Text("目标 \(lib.dailyGoalMinutes) 分钟")
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(palette.champagneGold)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(palette.iceCyan)
                             }
                             .padding(22)
                             .frame(width: 200)
-                            .background(palette.surfaceElevated)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                    .stroke(
-                                        LinearGradient(
-                                            colors: [palette.glassHighlight, palette.border],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: 0.95
-                                    )
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .shadow(color: palette.shadowColor, radius: 18, x: 0, y: 6)
+                            .earthOneLiquidGlass(cornerRadius: 22, palette: palette, interactive: false)
                         }
                     } else {
                         emptyLibraryBanner
@@ -3089,11 +3054,12 @@ struct CompleteLibraryView: View {
                                     .font(.system(size: 11)).foregroundStyle(.red).buttonStyle(.plain)
                             }
                             Text(ann.selectedText)
-                                .font(.system(size: 13.5, design: .serif))
-                                .padding(10)
+                                .font(.system(size: 13.5, design: .rounded))
+                                .padding(12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color(red: 0.96, green: 0.91, blue: 0.74).opacity(0.4))
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .background(palette.iceCyan.opacity(palette.isDark ? 0.14 : 0.12))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.iceCyan.opacity(0.26), lineWidth: 0.7))
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
                             if !ann.note.isEmpty {
                                 Text("笔记：\(ann.note)").font(.system(size: 12.5)).foregroundStyle(palette.primaryText)
                             }

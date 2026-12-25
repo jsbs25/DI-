@@ -2122,7 +2122,7 @@ struct CompleteAIHubView: View {
                     .frame(width: 390)
             }
         }
-        .background(palette.canvas)
+        .background(Color.clear)
         .sheet(isPresented: $hub.showStudioSheet) {
             studioSheet
         }
@@ -2367,48 +2367,49 @@ struct CompleteAIHubView: View {
             ("camera.aperture", "光学画室"),
             ("cpu", "架构推演")
         ]
-        return VStack(spacing: 36) {
+        return VStack(spacing: 34) {
             Spacer()
 
-            // Sculptural Atelier Emblem + Editorial Serif Greeting
+            // Apple Liquid Glass & Titanium Prismatic Emblem
             VStack(spacing: 18) {
                 ZStack {
                     Circle()
                         .fill(
                             RadialGradient(
                                 colors: [
-                                    palette.champagneGold.opacity(palette.isDark ? 0.24 : 0.18),
-                                    palette.accent.opacity(palette.isDark ? 0.14 : 0.08),
+                                    palette.iceCyan.opacity(palette.isDark ? 0.30 : 0.22),
+                                    palette.accent.opacity(palette.isDark ? 0.16 : 0.10),
                                     Color.clear
                                 ],
                                 center: .center,
                                 startRadius: 8,
-                                endRadius: 64
+                                endRadius: 68
                             )
                         )
-                        .frame(width: 128, height: 128)
+                        .frame(width: 136, height: 136)
 
                     Circle()
-                        .fill(palette.surfaceElevated)
-                        .frame(width: 54, height: 54)
+                        .fill(palette.titaniumSheen)
+                        .frame(width: 58, height: 58)
+                        .background(.ultraThinMaterial, in: Circle())
                         .overlay(
                             Circle()
                                 .stroke(
                                     LinearGradient(
-                                        colors: [palette.champagneGold.opacity(0.85), palette.glassHighlight, palette.accent.opacity(0.45)],
+                                        colors: [palette.glassHighlight, palette.iceCyan.opacity(0.65), palette.glassShadowRim],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     ),
                                     lineWidth: 1.25
                                 )
                         )
-                        .shadow(color: palette.shadowColor, radius: 18, y: 7)
+                        .shadow(color: palette.accent.opacity(palette.isDark ? 0.32 : 0.16), radius: 20, y: 7)
 
                     Image(systemName: "sparkles")
-                        .font(.system(size: 20, weight: .medium))
+                        .font(.system(size: 21, weight: .semibold))
                         .foregroundStyle(
                             LinearGradient(
-                                colors: [palette.champagneGold, palette.accent],
+                                colors: [palette.iceCyan, palette.accent],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
@@ -2416,72 +2417,67 @@ struct CompleteAIHubView: View {
                 }
 
                 VStack(spacing: 9) {
-                    Text("ONE · INTELLIGENCE ATELIER")
+                    Text("ONE · LIQUID TITANIUM INTELLIGENCE")
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .tracking(2.4)
-                        .foregroundStyle(palette.champagneGold)
+                        .tracking(2.2)
+                        .foregroundStyle(palette.iceCyan)
 
                     Text(timeAwareGreeting)
-                        .font(.system(size: 36, weight: .medium, design: .serif))
+                        .font(.system(size: 34, weight: .semibold, design: .rounded))
                         .foregroundStyle(palette.primaryText)
                         .tracking(-0.4)
 
                     Text("深度推理 · 实时全网深研 · 超写实光学画室 · 全双工语音")
                         .font(.system(size: 13.5, weight: .regular))
                         .foregroundStyle(palette.secondaryText)
-                        .tracking(0.35)
+                        .tracking(0.25)
                 }
             }
 
-            // 4 Museum-Grade Gallery Starter Cards
+            // 4 Interactive Apple Liquid Titanium Glass Cards
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
                 ForEach(Array(EarthOneAIHubStore.starterPrompts.enumerated()), id: \.offset) { idx, prompt in
                     let meta = chipMeta[idx % chipMeta.count]
                     Button { hub.triggerSendPrompt(prompt) } label: {
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 11) {
                             HStack(spacing: 8) {
                                 Image(systemName: meta.icon)
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(palette.champagneGold)
-                                    .frame(width: 26, height: 26)
-                                    .background(palette.champagneGold.opacity(palette.isDark ? 0.14 : 0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(
+                                        LinearGradient(
+                                            colors: [palette.iceCyan, palette.accent],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                                    .frame(width: 28, height: 28)
+                                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(palette.titaniumBezel, lineWidth: 0.7))
                                 Text(meta.tag)
-                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                                    .tracking(0.8)
+                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                    .tracking(0.6)
                                     .foregroundStyle(palette.secondaryText)
                                 Spacer()
                                 Image(systemName: "arrow.up.right")
                                     .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(palette.secondaryText.opacity(0.55))
+                                    .foregroundStyle(palette.secondaryText.opacity(0.65))
                             }
 
                             Text(prompt)
                                 .font(.system(size: 13.5, weight: .regular))
-                                .foregroundStyle(palette.primaryText.opacity(0.92))
+                                .foregroundStyle(palette.primaryText.opacity(0.94))
                                 .multilineTextAlignment(.leading)
                                 .lineSpacing(3.5)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .padding(.horizontal, 17)
-                        .padding(.vertical, 15)
-                        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 17, style: .continuous)
-                                .stroke(
-                                    LinearGradient(
-                                        colors: [palette.glassHighlight, palette.border],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: 0.85
-                                )
-                        )
-                        .shadow(color: palette.shadowColor.opacity(0.85), radius: 14, x: 0, y: 5)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 16)
+                        .earthOneLiquidGlass(cornerRadius: 20, palette: palette, interactive: true)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .frame(maxWidth: 700)
+            .frame(maxWidth: 710)
 
             Spacer()
         }
@@ -3199,19 +3195,7 @@ struct CompleteAIHubView: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
-            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .stroke(
-                        LinearGradient(
-                            colors: [palette.glassHighlight, palette.border, palette.border.opacity(0.7)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1.0
-                    )
-            )
-            .shadow(color: palette.shadowColor, radius: 26, x: 0, y: 10)
+            .earthOneLiquidGlass(cornerRadius: 26, palette: palette, interactive: false)
         }
         .padding(.horizontal, 36)
         .padding(.bottom, 22)

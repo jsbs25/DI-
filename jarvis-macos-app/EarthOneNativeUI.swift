@@ -6,14 +6,16 @@ import ApplicationServices
 // MARK: - Native macOS Sequoia Frosted Glass Vibrancy (Zero WebKit, Pure AppKit)
 
 struct EarthOneVibrancyView: NSViewRepresentable {
-    var material: NSVisualEffectView.Material = .sidebar
+    var material: NSVisualEffectView.Material = .hudWindow
     var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
+    var emphasized: Bool = true
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.material = material
         view.blendingMode = blendingMode
         view.state = .active
+        view.isEmphasized = emphasized
         return view
     }
 
@@ -21,55 +23,140 @@ struct EarthOneVibrancyView: NSViewRepresentable {
         nsView.material = material
         nsView.blendingMode = blendingMode
         nsView.state = .active
+        nsView.isEmphasized = emphasized
     }
 }
 
+// MARK: - Apple macOS 26/27 Native Liquid Glass + Brushed Titanium Surface Primitives
 
-// MARK: - World-Class ONE · Brand Mark
+extension View {
+    /// True Apple Liquid Glass surface (uses native `.glassEffect` on macOS 26+ with Titanium specular bezel fallback)
+    @ViewBuilder
+    func earthOneLiquidGlass(
+        cornerRadius: CGFloat = 18,
+        palette: EarthOnePalette,
+        interactive: Bool = false,
+        clearStyle: Bool = false
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            self
+                .background(
+                    shape.fill(palette.titaniumSheen.opacity(clearStyle ? 0.55 : 0.85))
+                )
+                .glassEffect(
+                    interactive
+                        ? (clearStyle ? .clear.interactive() : .regular.interactive())
+                        : (clearStyle ? .clear : .regular),
+                    in: shape
+                )
+                .overlay(
+                    shape.stroke(palette.titaniumBezel, lineWidth: 0.85)
+                )
+                .shadow(color: palette.shadowColor.opacity(0.85), radius: 16, x: 0, y: 7)
+        } else {
+            self
+                .background(.ultraThinMaterial, in: shape)
+                .background(palette.titaniumSheen, in: shape)
+                .overlay(shape.stroke(palette.titaniumBezel, lineWidth: 0.9))
+                .shadow(color: palette.shadowColor, radius: 16, x: 0, y: 7)
+        }
+    }
+
+    /// True Apple Liquid Glass Capsule for floating navigation pills, toolbars & segmented controls
+    @ViewBuilder
+    func earthOneGlassCapsule(
+        palette: EarthOnePalette,
+        interactive: Bool = true,
+        emphasized: Bool = false
+    ) -> some View {
+        if #available(macOS 26.0, *) {
+            self
+                .background(
+                    Capsule().fill(
+                        emphasized
+                            ? LinearGradient(
+                                colors: [palette.accent.opacity(0.92), palette.iceCyan.opacity(0.78)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                            : palette.titaniumSheen
+                    )
+                )
+                .glassEffect(interactive ? .regular.interactive() : .regular, in: Capsule())
+                .overlay(
+                    Capsule().stroke(
+                        emphasized
+                            ? LinearGradient(colors: [Color.white.opacity(0.65), palette.accent.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                            : palette.titaniumBezel,
+                        lineWidth: 0.85
+                    )
+                )
+        } else {
+            self
+                .background(emphasized ? AnyShapeStyle(palette.accent) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+                .overlay(Capsule().stroke(palette.titaniumBezel, lineWidth: 0.85))
+        }
+    }
+}
+
+// MARK: - Apple Titanium & Liquid Glass ONE Brand Mark
 
 struct OneBrandMark: View {
     let palette: EarthOnePalette
     var fontSize: CGFloat = 15
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 9) {
             ZStack {
                 Circle()
                     .fill(
                         LinearGradient(
-                            colors: [
-                                palette.inkButton,
-                                palette.isDark ? Color(red: 0.20, green: 0.22, blue: 0.30) : Color(red: 0.22, green: 0.20, blue: 0.18)
-                            ],
+                            colors: palette.isDark
+                                ? [Color(red: 0.24, green: 0.30, blue: 0.42), Color(red: 0.10, green: 0.13, blue: 0.20)]
+                                : [Color.white.opacity(0.92), Color(red: 0.82, green: 0.88, blue: 0.96)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
                     )
-                    .frame(width: 22, height: 22)
+                    .frame(width: 24, height: 24)
                     .overlay(
                         Circle()
-                            .stroke(palette.champagneGold.opacity(0.75), lineWidth: 1.0)
+                            .stroke(
+                                LinearGradient(
+                                    colors: [palette.glassHighlight, palette.iceCyan.opacity(0.65), palette.glassShadowRim],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1.05
+                            )
                     )
-                    .shadow(color: palette.champagneGold.opacity(palette.isDark ? 0.28 : 0.18), radius: 5, y: 1)
+                    .shadow(color: palette.accent.opacity(palette.isDark ? 0.35 : 0.18), radius: 7, y: 2)
                 Image(systemName: "sparkles")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(palette.champagneGold)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [palette.iceCyan, palette.accent],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
             }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text("ONE")
-                    .font(.system(size: fontSize, weight: .semibold, design: .serif))
-                    .tracking(2.2)
+                    .font(.system(size: fontSize, weight: .semibold, design: .rounded))
+                    .tracking(2.0)
                     .foregroundStyle(palette.primaryText)
-                Text("ATELIER")
+                Text("GLASS")
                     .font(.system(size: 8.5, weight: .semibold, design: .rounded))
                     .tracking(1.6)
-                    .foregroundStyle(palette.champagneGold)
+                    .foregroundStyle(palette.secondaryText)
             }
         }
     }
 }
 
-// MARK: - World-Class Unified macOS Root Shell (ChatGPT Desktop + Gemini + Apple Sequoia Craft)
+// MARK: - Apple macOS 26/27 Liquid Glass Root Shell (Concentric Floating Sidebar + Translucent Crystal Stage)
 
 struct EarthOneNativeRootView: View {
     @ObservedObject var state: JarvisAppState
@@ -80,20 +167,69 @@ struct EarthOneNativeRootView: View {
     var body: some View {
         let p = store.palette
         ZStack {
-            // Native macOS Frosted Glass Window Backdrop
-            EarthOneVibrancyView(material: .sidebar, blendingMode: .behindWindow)
-                .ignoresSafeArea()
-            p.sidebar.ignoresSafeArea()
+            // 1. Live macOS Desktop Refraction Layer (real behind-window optical glass)
+            EarthOneVibrancyView(
+                material: store.isDarkMode ? .hudWindow : .underWindowBackground,
+                blendingMode: .behindWindow,
+                emphasized: true
+            )
+            .ignoresSafeArea()
 
-            HStack(spacing: 0) {
+            // 2. Subtle Cool Titanium Atmospheric Prismatic Glow (ZERO warm white / beige)
+            ZStack {
+                LinearGradient(
+                    colors: store.isDarkMode
+                        ? [
+                            Color(red: 0.06, green: 0.09, blue: 0.16).opacity(0.55),
+                            Color(red: 0.04, green: 0.05, blue: 0.09).opacity(0.45),
+                            Color(red: 0.07, green: 0.11, blue: 0.18).opacity(0.50)
+                        ]
+                        : [
+                            Color(red: 0.89, green: 0.94, blue: 1.0).opacity(0.46),
+                            Color(red: 0.94, green: 0.96, blue: 0.99).opacity(0.32),
+                            Color(red: 0.85, green: 0.91, blue: 0.98).opacity(0.42)
+                        ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+
+                // Soft liquid optical caustic reflections at top-left & bottom-right corners
+                RadialGradient(
+                    colors: [
+                        p.iceCyan.opacity(store.isDarkMode ? 0.13 : 0.14),
+                        p.accent.opacity(store.isDarkMode ? 0.06 : 0.05),
+                        Color.clear
+                    ],
+                    center: .topLeading,
+                    startRadius: 20,
+                    endRadius: 520
+                )
+
+                RadialGradient(
+                    colors: [
+                        Color(red: 0.56, green: 0.72, blue: 1.0).opacity(store.isDarkMode ? 0.10 : 0.12),
+                        Color.clear
+                    ],
+                    center: .bottomTrailing,
+                    startRadius: 20,
+                    endRadius: 460
+                )
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+
+            // 3. Concentric Floating Apple Liquid Glass Architecture
+            HStack(spacing: 10) {
                 EarthOneWorldClassSidebar(store: store, state: state, hub: hubStore)
+                    .padding(.leading, 10)
+                    .padding(.vertical, 10)
 
-                // Floating Elevated Gallery Canvas (Arc / Linear / Apple Sequoia Craft)
+                // Translucent Crystal-Titanium Main Stage
                 VStack(spacing: 0) {
                     EarthOneMinimalTopBar(store: store, state: state, hub: hubStore)
 
                     ZStack {
-                        p.canvas
+                        Color.clear
                         switch store.selectedTab {
                         case .globe:
                             OneHomeEditorialView(store: store, state: state, hub: hubStore)
@@ -123,23 +259,17 @@ struct EarthOneNativeRootView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .background(p.canvas)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(.ultraThinMaterial.opacity(store.isDarkMode ? 0.72 : 0.62), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(p.canvas, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(
-                            LinearGradient(
-                                colors: [p.glassHighlight, p.border, p.border.opacity(0.65)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 0.9
-                        )
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .stroke(p.titaniumBezel, lineWidth: 0.95)
                 )
-                .shadow(color: p.shadowColor, radius: 22, x: 0, y: 8)
-                .padding(.top, 9)
-                .padding(.trailing, 9)
-                .padding(.bottom, 9)
+                .shadow(color: p.shadowColor, radius: 24, x: 0, y: 10)
+                .padding(.top, 10)
+                .padding(.trailing, 10)
+                .padding(.bottom, 10)
             }
 
             if let activeBook = libraryStore.activeReaderBook {
@@ -214,7 +344,7 @@ struct EarthOneWorldClassSidebar: View {
             .padding(.top, 38)
             .padding(.bottom, 12)
 
-            // Primary Hero CTA: + 新对话 (ChatGPT macOS Desktop signature)
+            // Primary Hero CTA: + 新对话 (Apple Liquid Glass Capsule)
             Button {
                 store.selectedTab = .aihub
                 hub.resetMessages()
@@ -222,68 +352,69 @@ struct EarthOneWorldClassSidebar: View {
                 HStack(spacing: 8) {
                     Image(systemName: "plus")
                         .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(p.iceCyan)
                     if expanded {
                         Text("新对话")
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.system(size: 13, weight: .semibold))
                         Spacer()
                         Text("⌘N")
                             .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(p.secondaryText.opacity(0.7))
+                            .foregroundStyle(p.secondaryText.opacity(0.8))
                     }
                 }
                 .foregroundStyle(p.primaryText)
-                .padding(.horizontal, expanded ? 12 : 0)
+                .padding(.horizontal, expanded ? 14 : 0)
                 .frame(maxWidth: .infinity)
-                .frame(minHeight: EarthOnePalette.minTouchTarget)
-                .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 11))
-                .overlay(RoundedRectangle(cornerRadius: 11).stroke(p.border, lineWidth: 0.8))
-                .shadow(color: Color.black.opacity(store.isDarkMode ? 0.25 : 0.035), radius: 6, y: 2)
+                .frame(minHeight: 40)
+                .earthOneGlassCapsule(palette: p, interactive: true)
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, expanded ? 12 : 14)
+            .padding(.horizontal, expanded ? 12 : 12)
             .padding(.bottom, 14)
             .help("开启全新 AI 对话")
 
             // Clean Navigation List + Recent Sessions
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     ForEach(navItems, id: \.0.id) { tab, icon, title in
                         let active = store.selectedTab == tab
                         Button {
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                                 store.selectedTab = tab
                             }
                         } label: {
                             HStack(spacing: 10) {
-                                if expanded {
-                                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                        .fill(active ? p.champagneGold : Color.clear)
-                                        .frame(width: 2.5, height: 16)
-                                }
                                 Image(systemName: icon)
-                                    .font(.system(size: 13.5, weight: active ? .semibold : .regular))
-                                    .foregroundStyle(active ? p.primaryText : p.secondaryText)
+                                    .font(.system(size: 14, weight: active ? .semibold : .regular))
+                                    .foregroundStyle(active ? p.iceCyan : p.secondaryText)
                                     .frame(width: 20)
                                 if expanded {
                                     Text(title)
-                                        .font(.system(size: 13, weight: active ? .semibold : .regular))
+                                        .font(.system(size: 13, weight: active ? .semibold : .medium))
                                         .foregroundStyle(active ? p.primaryText : p.secondaryText)
                                         .lineLimit(1)
                                     Spacer(minLength: 0)
+                                    if active {
+                                        Circle()
+                                            .fill(p.iceCyan)
+                                            .frame(width: 5, height: 5)
+                                            .shadow(color: p.iceCyan.opacity(0.75), radius: 4)
+                                    }
                                 }
                             }
-                            .padding(.horizontal, expanded ? 10 : 0)
+                            .padding(.horizontal, expanded ? 12 : 0)
                             .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
-                            .frame(minHeight: 40)
+                            .frame(minHeight: 38)
                             .background(
-                                active ? p.surfaceElevated : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                active
+                                    ? AnyShapeStyle(p.titaniumSheen)
+                                    : AnyShapeStyle(Color.clear),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .stroke(active ? p.border : Color.clear, lineWidth: 0.75)
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(active ? p.titaniumBezel : LinearGradient(colors: [.clear], startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
                             )
-                            .shadow(color: active ? p.shadowColor.opacity(0.75) : Color.clear, radius: 8, y: 2)
                         }
                         .buttonStyle(.plain)
                         .help(title)
@@ -384,11 +515,11 @@ struct EarthOneWorldClassSidebar: View {
                     }
                 }
             }
-            .padding(.horizontal, expanded ? 10 : 14)
+            .padding(.horizontal, expanded ? 10 : 12)
             .padding(.bottom, 12)
         }
-        .frame(width: expanded ? 236 : 66)
-        .background(Color.clear)
+        .frame(width: expanded ? 232 : 68)
+        .earthOneLiquidGlass(cornerRadius: 22, palette: p, interactive: false, clearStyle: false)
     }
 }
 
@@ -428,12 +559,12 @@ struct EarthOneMinimalTopBar: View {
                     HStack(spacing: 7) {
                         ZStack {
                             Circle()
-                                .fill(p.vermilion.opacity(0.24))
+                                .fill(p.iceCyan.opacity(0.28))
                                 .frame(width: 14, height: 14)
                             Circle()
                                 .fill(
                                     LinearGradient(
-                                        colors: [p.vermilion, p.champagneGold],
+                                        colors: [p.iceCyan, p.accent],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     )
@@ -443,16 +574,14 @@ struct EarthOneMinimalTopBar: View {
                         Text("J.A.R.V.I.S.")
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                             .tracking(0.8)
-                            .foregroundStyle(p.inkButtonText)
+                            .foregroundStyle(p.primaryText)
                     }
                     .padding(.horizontal, 13)
                     .padding(.vertical, 6)
-                    .background(p.inkButton, in: Capsule())
-                    .overlay(Capsule().stroke(p.champagneGold.opacity(0.45), lineWidth: 0.8))
-                    .shadow(color: p.shadowColor, radius: 8, y: 2)
+                    .earthOneGlassCapsule(palette: p, interactive: true)
                 }
                 .buttonStyle(.plain)
-                .help("呼出极简悬浮贾维斯灵动岛（⌥ Space · 随时自主推理操控电脑）")
+                .help("呼出苹果液态玻璃贾维斯灵动岛（⌥ Space · 自主推理操控电脑）")
 
                 Button {
                     wakeEngine.toggle()
@@ -544,8 +673,8 @@ struct EarthOneMinimalTopBar: View {
             }
         }
         .padding(.horizontal, 22)
-        .frame(height: 48)
-        .background(p.canvas)
+        .frame(height: 50)
+        .background(Color.clear)
     }
 }
 
@@ -756,14 +885,13 @@ struct OneHomeEditorialView: View {
     var body: some View {
         let p = store.palette
         ZStack(alignment: .bottom) {
-            // Apple #F5F5F7 / Dark obsidian vertical canvas gradient
+            // Translucent Apple Liquid Titanium Glass atmosphere (lets macOS vibrancy breathe)
             LinearGradient(
                 colors: [
-                    p.canvas,
-                    p.canvas,
+                    Color.clear,
                     store.isDarkMode
-                        ? Color(red: 0.08, green: 0.09, blue: 0.11)
-                        : Color(red: 238.0 / 255.0, green: 238.0 / 255.0, blue: 242.0 / 255.0)
+                        ? Color(red: 0.06, green: 0.10, blue: 0.18).opacity(0.22)
+                        : Color(red: 0.82, green: 0.90, blue: 0.99).opacity(0.24)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -834,9 +962,8 @@ struct OneHomeEditorialView: View {
                 .padding(.trailing, 8)
                 .frame(minHeight: EarthOnePalette.minTouchTarget + 8)
                 .frame(maxWidth: 620)
-                .background(p.surfaceElevated.opacity(0.92), in: Capsule())
-                .overlay(Capsule().stroke(p.border.opacity(0.9), lineWidth: 0.8))
-                .shadow(color: Color.black.opacity(store.isDarkMode ? 0.28 : 0.045), radius: 18, y: 6)
+                .earthOneGlassCapsule(palette: p, interactive: true)
+                .shadow(color: p.shadowColor, radius: 22, y: 8)
 
                 Spacer().frame(height: 28)
 
@@ -891,18 +1018,24 @@ struct OneHomeEditorialView: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(p.champagneGold)
-                    .frame(width: 36, height: 36)
-                    .background(p.champagneGold.opacity(p.isDark ? 0.14 : 0.10), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [p.iceCyan, p.accent],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 38, height: 38)
+                    .background(p.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(p.champagneGold.opacity(0.24), lineWidth: 0.7)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(p.titaniumBezel, lineWidth: 0.75)
                     )
 
                 VStack(alignment: .leading, spacing: 3.5) {
                     Text(title)
-                        .font(.system(size: 14.5, weight: .semibold, design: .serif))
+                        .font(.system(size: 14.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(p.primaryText)
                     Text(subtitle)
                         .font(.system(size: 11.5))
@@ -912,24 +1045,12 @@ struct OneHomeEditorialView: View {
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.up.right")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(p.secondaryText.opacity(0.55))
+                    .foregroundStyle(p.secondaryText.opacity(0.65))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 15)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(p.surfaceElevated.opacity(0.92), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(
-                        LinearGradient(
-                            colors: [p.glassHighlight, p.border],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.85
-                    )
-            )
-            .shadow(color: p.shadowColor, radius: 14, x: 0, y: 5)
+            .earthOneLiquidGlass(cornerRadius: 18, palette: p, interactive: true)
         }
         .buttonStyle(.plain)
     }

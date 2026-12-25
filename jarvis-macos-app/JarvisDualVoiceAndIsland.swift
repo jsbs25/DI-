@@ -906,11 +906,18 @@ struct JarvisUnifiedIslandView: View {
             }
             .padding(.leading, 10)
             .padding(.trailing, 12)
-            .frame(height: 54)
+            .frame(height: 56)
             .background(
                 ZStack {
-                    EarthOneVibrancyView(material: .hudWindow, blendingMode: .behindWindow)
-                    Color.black.opacity(0.48)
+                    EarthOneVibrancyView(material: .hudWindow, blendingMode: .behindWindow, emphasized: true)
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.14, green: 0.18, blue: 0.26).opacity(0.46),
+                            Color(red: 0.05, green: 0.07, blue: 0.11).opacity(0.56)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
                 }
                 .clipShape(Capsule())
             )
@@ -918,16 +925,20 @@ struct JarvisUnifiedIslandView: View {
                 Capsule()
                     .stroke(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.24), Color.white.opacity(0.07)],
+                            colors: [
+                                Color.white.opacity(0.58),
+                                Color(red: 0.45, green: 0.80, blue: 1.0).opacity(0.28),
+                                Color.black.opacity(0.42)
+                            ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 0.9
+                        lineWidth: 1.0
                     )
             )
-            .shadow(color: Color.black.opacity(0.38), radius: 18, y: 8)
+            .shadow(color: Color.black.opacity(0.44), radius: 22, y: 10)
 
-            // 2. Optional 1-Line Keyboard Input Pill (ONLY when keyboard icon toggled)
+            // 2. Optional 1-Line Keyboard Input Pill (Apple Liquid Titanium Glass)
             if island.showKeyboardInput {
                 HStack(spacing: 8) {
                     TextField("说或输入一句话给贾维斯…", text: $island.commandInput)
@@ -940,17 +951,39 @@ struct JarvisUnifiedIslandView: View {
                     } label: {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 24, height: 24)
-                            .background(Color.white, in: Circle())
+                            .foregroundStyle(.white)
+                            .frame(width: 26, height: 26)
+                            .background(
+                                LinearGradient(
+                                    colors: [Color(red: 0.04, green: 0.52, blue: 1.0), Color(red: 0.39, green: 0.82, blue: 1.0)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                in: Circle()
+                            )
                     }
                     .buttonStyle(.plain)
                     .disabled(island.commandInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding(.horizontal, 14)
-                .frame(height: 40)
-                .background(Color.black.opacity(0.72), in: Capsule())
-                .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 0.8))
+                .padding(.horizontal, 15)
+                .frame(height: 42)
+                .background(
+                    ZStack {
+                        EarthOneVibrancyView(material: .hudWindow, blendingMode: .behindWindow, emphasized: true)
+                        Color(red: 0.08, green: 0.10, blue: 0.15).opacity(0.54)
+                    }
+                    .clipShape(Capsule())
+                )
+                .overlay(
+                    Capsule().stroke(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.45), Color.white.opacity(0.12)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.9
+                    )
+                )
             }
 
             // 3. Optional Compact High-Risk Confirm / Takeover Pill (ONLY when needed)
