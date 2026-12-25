@@ -278,6 +278,17 @@ enum JarvisUniversalRouter {
         JarvisSkydiveSafetyMonitor.shared.installGlobalMonitorIfNeeded()
         JarvisSkydiveSafetyMonitor.shared.resetForNewRun()
 
+        // Wire Skydive live screen stream (2 FPS adaptive diff) + Duplex 4-frame context window
+        DuplexOrchestrator.shared.resetSession()
+        ScreenStreamManager.shared.onFrameEmitted = { frame in
+            DuplexOrchestrator.shared.ingestFrame(frame)
+        }
+        ScreenStreamManager.shared.start(fps: 2.0)
+        defer {
+            Task { await ScreenStreamManager.shared.stopAsync() }
+            Task { @MainActor in SkydiveOverlayWindowController.shared.clear() }
+        }
+
         var executedCount = 0
         var priorFeedback: String? = nil
 
@@ -359,8 +370,28 @@ enum JarvisUniversalRouter {
                     case "click":
                         let x = (step["x"] as? Int) ?? Int((step["x"] as? Double) ?? 0)
                         let y = (step["y"] as? Int) ?? Int((step["y"] as? Double) ?? 0)
+                        let label = (step["label"] as? String) ?? "点击目标"
+                        await MainActor.run {
+                            SkydiveOverlayWindowController.shared.highlightBox(
+                                x: Double(x) - 24, y: Double(y) - 24, w: 48, h: 48,
+                                text: label, duration: 1.8
+                            )
+                        }
                         let res = engine.execute(JarvisActionRequest(type: .click, args: ["x": "\(x)", "y": "\(y)"]))
                         return (res.ok, res.summary, res.error?.contains("takeover") == true)
+
+                    case "highlight_box":
+                        let nx = (step["nx"] as? Double) ?? Double((step["nx"] as? Int) ?? 500)
+                        let ny = (step["ny"] as? Double) ?? Double((step["ny"] as? Int) ?? 500)
+                        let nw = (step["nw"] as? Double) ?? Double((step["nw"] as? Int) ?? 120)
+                        let nh = (step["nh"] as? Double) ?? Double((step["nh"] as? Int) ?? 60)
+                        let text = (step["text"] as? String) ?? "视觉引导"
+                        await MainActor.run {
+                            SkydiveOverlayWindowController.shared.highlightBoxNormalized(
+                                nx: nx, ny: ny, nw: nw, nh: nh, text: text, duration: 3.5
+                            )
+                        }
+                        return (true, "highlighted \(text)", false)
 
                     case "mac_applescript":
                         let script = (step["script"] as? String) ?? ""
@@ -410,6 +441,8 @@ enum JarvisUniversalRouter {
                 if stepResult.aborted {
                     return (false, "已立即停止（用户接管控制）")
                 }
+                DuplexOrchestrator.shared.recordStep("R\(round)S\(idx + 1): \(act) [\(stepResult.ok ? "OK" : "FAIL")]")
+                ScreenStreamManager.shared.triggerImmediateFrame()
                 if stepResult.ok {
                     executedCount += 1
                 } else {
@@ -422,7 +455,8 @@ enum JarvisUniversalRouter {
             if failedStepNote == nil {
                 break
             }
-            priorFeedback = failedStepNote
+            let folded = DuplexOrchestrator.shared.currentFoldedSummary()
+            priorFeedback = folded.isEmpty ? failedStepNote : "\(failedStepNote ?? "") | 折叠历史: \(folded)" 
         }
 
         if executedCount > 0 {
