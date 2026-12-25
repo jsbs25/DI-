@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>ONEJarvis</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.earthone.onejarvis.macos</string>
+  <key>CFBundleName</key>
+  <string>ONE JARVIS</string>
+  <key>CFBundleDisplayName</key>
+  <string>ONE JARVIS</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>2.0.0</string>
+  <key>CFBundleVersion</key>
+  <string>200</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.productivity</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSSupportsAutomaticTermination</key>
+  <false/>
+  <key>NSSupportsSuddenTermination</key>
+  <false/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.earthone.onejarvis.deeplink</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>one-jarvis</string>
+      </array>
+    </dict>
+  </array>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>ONE JARVIS uses Apple ScreenCaptureKit to observe your display in real time and verify autonomous Mac tasks.</string>
+  <key>NSAccessibilityUsageDescription</key>
+  <string>ONE JARVIS uses macOS Accessibility APIs to inspect UI controls and perform authorized mouse and keyboard actions.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>ONE JARVIS uses your microphone for native voice commands and interruptible spoken interaction.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>ONE JARVIS uses Apple Speech Recognition to transcribe natural voice objectives in real time.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>ONE JARVIS uses Apple Events to coordinate with authorized macOS applications such as Safari, Chrome, Finder, and Notes.</string>
+</dict>
+</plist>
