@@ -769,13 +769,13 @@ struct JarvisLivingOrbView: View {
             let colors: [Color] = {
                 switch phase {
                 case .speaking:
-                    return [Color(red: 0.94, green: 0.72, blue: 0.34), Color(red: 0.85, green: 0.42, blue: 0.25)]
+                    return [Color(white: 0.96), Color(white: 0.72)]
                 case .acting:
-                    return [Color(red: 0.16, green: 0.78, blue: 0.62), Color(red: 0.14, green: 0.56, blue: 0.92)]
+                    return [Color(white: 0.24), Color(white: 0.10)]
                 case .thinking:
-                    return [Color(red: 0.56, green: 0.36, blue: 0.96), Color(red: 0.30, green: 0.46, blue: 0.98)]
+                    return [Color(white: 0.36), Color(white: 0.16)]
                 default:
-                    return [Color(red: 0.22, green: 0.56, blue: 0.98), Color(red: 0.14, green: 0.80, blue: 0.88)]
+                    return [Color(white: 0.20), Color(white: 0.08)]
                 }
             }()
 
@@ -783,7 +783,7 @@ struct JarvisLivingOrbView: View {
                 Circle()
                     .fill(
                         RadialGradient(
-                            colors: [colors[0].opacity(0.45 * Double(amp)), colors[1].opacity(0.05)],
+                            colors: [Color.white.opacity(0.22 * Double(amp)), Color.clear],
                             center: .center,
                             startRadius: 4,
                             endRadius: 20 + amp * 5
@@ -794,16 +794,16 @@ struct JarvisLivingOrbView: View {
                 Circle()
                     .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
                     .frame(width: 28, height: 28)
-                    .shadow(color: colors[0].opacity(0.55), radius: 7, y: 1)
+                    .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 0.8))
 
-                // Live 3-bar harmonic voice wave inside the orb
+                // Live 3-bar monochrome harmonic wave inside the orb
                 HStack(spacing: 2.5) {
                     ForEach(0..<3, id: \.self) { idx in
                         let barPhase = abs(sin(t * 6.0 + Double(idx) * 1.1))
                         let h = 5.0 + CGFloat(barPhase) * (6.0 + CGFloat(micLevel) * 9.0)
                         Capsule()
-                            .fill(Color.white.opacity(0.95))
-                            .frame(width: 2.4, height: min(15, h))
+                            .fill(phase == .speaking ? Color.black.opacity(0.85) : Color.white.opacity(0.95))
+                            .frame(width: 2.2, height: min(14, h))
                     }
                 }
             }
@@ -909,11 +909,11 @@ struct JarvisUnifiedIslandView: View {
             .frame(height: 56)
             .background(
                 ZStack {
-                    EarthOneVibrancyView(material: .hudWindow, blendingMode: .behindWindow, emphasized: true)
+                    EarthOneVibrancyView(material: .hudWindow, blendingMode: .behindWindow, emphasized: false)
                     LinearGradient(
                         colors: [
-                            Color(red: 0.14, green: 0.18, blue: 0.26).opacity(0.46),
-                            Color(red: 0.05, green: 0.07, blue: 0.11).opacity(0.56)
+                            Color(white: 0.14).opacity(0.54),
+                            Color(white: 0.06).opacity(0.64)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -926,19 +926,19 @@ struct JarvisUnifiedIslandView: View {
                     .stroke(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(0.58),
-                                Color(red: 0.45, green: 0.80, blue: 1.0).opacity(0.28),
-                                Color.black.opacity(0.42)
+                                Color.white.opacity(0.62),
+                                Color.white.opacity(0.14),
+                                Color.black.opacity(0.35)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 1.0
+                        lineWidth: 0.95
                     )
             )
-            .shadow(color: Color.black.opacity(0.44), radius: 22, y: 10)
+            .shadow(color: Color.black.opacity(0.32), radius: 22, y: 10)
 
-            // 2. Optional 1-Line Keyboard Input Pill (Apple Liquid Titanium Glass)
+            // 2. Optional 1-Line Keyboard Input Pill (Neutral Monochrome Liquid Glass)
             if island.showKeyboardInput {
                 HStack(spacing: 8) {
                     TextField("说或输入一句话给贾维斯…", text: $island.commandInput)
@@ -951,16 +951,9 @@ struct JarvisUnifiedIslandView: View {
                     } label: {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.black)
                             .frame(width: 26, height: 26)
-                            .background(
-                                LinearGradient(
-                                    colors: [Color(red: 0.04, green: 0.52, blue: 1.0), Color(red: 0.39, green: 0.82, blue: 1.0)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                in: Circle()
-                            )
+                            .background(Color.white, in: Circle())
                     }
                     .buttonStyle(.plain)
                     .disabled(island.commandInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -969,19 +962,19 @@ struct JarvisUnifiedIslandView: View {
                 .frame(height: 42)
                 .background(
                     ZStack {
-                        EarthOneVibrancyView(material: .hudWindow, blendingMode: .behindWindow, emphasized: true)
-                        Color(red: 0.08, green: 0.10, blue: 0.15).opacity(0.54)
+                        EarthOneVibrancyView(material: .hudWindow, blendingMode: .behindWindow, emphasized: false)
+                        Color(white: 0.09).opacity(0.62)
                     }
                     .clipShape(Capsule())
                 )
                 .overlay(
                     Capsule().stroke(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.45), Color.white.opacity(0.12)],
+                            colors: [Color.white.opacity(0.48), Color.white.opacity(0.12)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 0.9
+                        lineWidth: 0.85
                     )
                 )
             }

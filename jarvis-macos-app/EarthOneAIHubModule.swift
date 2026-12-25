@@ -2361,127 +2361,98 @@ struct CompleteAIHubView: View {
     }
 
     private var emptyHeroStage: some View {
-        let chipMeta: [(icon: String, tag: String)] = [
-            ("sparkles", "深度思考"),
-            ("globe.asia.australia", "全网深研"),
-            ("camera.aperture", "光学画室"),
-            ("cpu", "架构推演")
-        ]
-        return VStack(spacing: 34) {
-            Spacer()
+        let chipIcons = ["sparkles", "globe", "camera.aperture", "cpu"]
+        return ZStack {
+            // Kinetic Monochrome Halftone Dot-Matrix Swimming Swarm (refracts cleanly through glass!)
+            HalftoneSwarmCanvasView(isDarkMode: palette.isDark, opacityScale: 0.90)
+                .frame(maxWidth: 660, maxHeight: 420)
+                .offset(x: 90, y: -78)
 
-            // Apple Liquid Glass & Titanium Prismatic Emblem
-            VStack(spacing: 18) {
-                ZStack {
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    palette.iceCyan.opacity(palette.isDark ? 0.30 : 0.22),
-                                    palette.accent.opacity(palette.isDark ? 0.16 : 0.10),
-                                    Color.clear
-                                ],
-                                center: .center,
-                                startRadius: 8,
-                                endRadius: 68
-                            )
-                        )
-                        .frame(width: 136, height: 136)
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 26)
 
-                    Circle()
-                        .fill(palette.titaniumSheen)
-                        .frame(width: 58, height: 58)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .overlay(
-                            Circle()
-                                .stroke(
-                                    LinearGradient(
-                                        colors: [palette.glassHighlight, palette.iceCyan.opacity(0.65), palette.glassShadowRim],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: 1.25
-                                )
-                        )
-                        .shadow(color: palette.accent.opacity(palette.isDark ? 0.32 : 0.16), radius: 20, y: 7)
-
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [palette.iceCyan, palette.accent],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                }
-
-                VStack(spacing: 9) {
-                    Text("ONE · LIQUID TITANIUM INTELLIGENCE")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .tracking(2.2)
-                        .foregroundStyle(palette.iceCyan)
-
-                    Text(timeAwareGreeting)
-                        .font(.system(size: 34, weight: .semibold, design: .rounded))
-                        .foregroundStyle(palette.primaryText)
-                        .tracking(-0.4)
-
-                    Text("深度推理 · 实时全网深研 · 超写实光学画室 · 全双工语音")
-                        .font(.system(size: 13.5, weight: .regular))
-                        .foregroundStyle(palette.secondaryText)
-                        .tracking(0.25)
-                }
-            }
-
-            // 4 Interactive Apple Liquid Titanium Glass Cards
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
-                ForEach(Array(EarthOneAIHubStore.starterPrompts.enumerated()), id: \.offset) { idx, prompt in
-                    let meta = chipMeta[idx % chipMeta.count]
-                    Button { hub.triggerSendPrompt(prompt) } label: {
-                        VStack(alignment: .leading, spacing: 11) {
-                            HStack(spacing: 8) {
-                                Image(systemName: meta.icon)
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(
-                                        LinearGradient(
-                                            colors: [palette.iceCyan, palette.accent],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        )
-                                    )
-                                    .frame(width: 28, height: 28)
-                                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(palette.titaniumBezel, lineWidth: 0.7))
-                                Text(meta.tag)
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                    .tracking(0.6)
-                                    .foregroundStyle(palette.secondaryText)
-                                Spacer()
-                                Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(palette.secondaryText.opacity(0.65))
-                            }
-
-                            Text(prompt)
-                                .font(.system(size: 13.5, weight: .regular))
-                                .foregroundStyle(palette.primaryText.opacity(0.94))
-                                .multilineTextAlignment(.leading)
-                                .lineSpacing(3.5)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                // Swiss-Editorial Viewfinder Focus Typography (Exact Reference Aesthetic)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        ViewfinderFocusBracket(palette: palette) {
+                            Text("AI")
+                                .font(.system(size: 46, weight: .regular, design: .serif))
+                                .foregroundStyle(palette.primaryText)
                         }
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 16)
-                        .earthOneLiquidGlass(cornerRadius: 20, palette: palette, interactive: true)
+                        Text("keep")
+                            .font(.system(size: 46, weight: .regular, design: .serif))
+                            .foregroundStyle(palette.primaryText.opacity(0.76))
+                            .blur(radius: 0.45)
                     }
-                    .buttonStyle(.plain)
-                }
-            }
-            .frame(maxWidth: 710)
+                    Text("thinking,")
+                        .font(.system(size: 46, weight: .regular, design: .serif))
+                        .italic()
+                        .foregroundStyle(palette.primaryText.opacity(0.54))
+                        .blur(radius: 0.55)
+                    Text("you keep moving.")
+                        .font(.system(size: 46, weight: .regular, design: .serif))
+                        .foregroundStyle(palette.primaryText.opacity(0.78))
+                        .blur(radius: 0.35)
 
-            Spacer()
+                    Text(timeAwareGreeting + " · 深度推理 · 全网深研 · 光学画室")
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundStyle(palette.secondaryText)
+                        .padding(.top, 10)
+                }
+
+                Spacer().frame(height: 24)
+
+                // Apple Neutral Clear Liquid Glass Grouped Sheet (Refracts Halftone Swarm Behind It!)
+                VStack(spacing: 0) {
+                    Capsule()
+                        .fill(palette.primaryText.opacity(0.20))
+                        .frame(width: 38, height: 4)
+                        .padding(.top, 9)
+                        .padding(.bottom, 10)
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(EarthOneAIHubStore.starterPrompts.enumerated()), id: \.offset) { idx, prompt in
+                            Button { hub.triggerSendPrompt(prompt) } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: chipIcons[idx % chipIcons.count])
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .foregroundStyle(palette.primaryText)
+                                        .frame(width: 22)
+                                    Text(prompt)
+                                        .font(.system(size: 13.5, weight: .regular))
+                                        .foregroundStyle(palette.primaryText)
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Image(systemName: "arrow.up.right")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundStyle(palette.secondaryText.opacity(0.6))
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12.5)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if idx < EarthOneAIHubStore.starterPrompts.count - 1 {
+                                Rectangle()
+                                    .fill(palette.border.opacity(0.75))
+                                    .frame(height: 0.5)
+                                    .padding(.leading, 50)
+                            }
+                        }
+                    }
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
+                }
+                .frame(maxWidth: 680)
+                .earthOneLiquidGlass(cornerRadius: 24, palette: palette, interactive: false, clearStyle: true)
+
+                Spacer(minLength: 16)
+            }
+            .padding(.horizontal, 44)
+            .frame(maxWidth: 780, maxHeight: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 36)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -3195,7 +3166,7 @@ struct CompleteAIHubView: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
-            .earthOneLiquidGlass(cornerRadius: 26, palette: palette, interactive: false)
+            .earthOneLiquidGlass(cornerRadius: 26, palette: palette, interactive: false, clearStyle: true)
         }
         .padding(.horizontal, 36)
         .padding(.bottom, 22)

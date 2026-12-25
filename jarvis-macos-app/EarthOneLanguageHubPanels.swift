@@ -831,35 +831,29 @@ struct EarthOneLanguageHubRootView: View {
     var body: some View {
         let p = store.palette
         VStack(spacing: 0) {
-            // Apple Liquid Titanium Glass Language Header
+            // Swiss Monochrome Editorial × Neutral Apple Liquid Glass Header
             HStack(alignment: .center, spacing: 14) {
                 HStack(spacing: 11) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .fill(p.surface)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 34, height: 34)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(p.titaniumBezel, lineWidth: 0.85)
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .stroke(p.border, lineWidth: 0.7)
                             )
-                        Image(systemName: "globe.asia.australia.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [p.iceCyan, p.accent],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("语言中心")
-                            .font(.system(size: 20, weight: .semibold, design: .rounded))
+                        Image(systemName: "globe")
+                            .font(.system(size: 15, weight: .medium))
                             .foregroundColor(p.primaryText)
-                        Text("ONE LANGUAGE · LIQUID TITANIUM STUDIO")
-                            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                            .tracking(1.4)
-                            .foregroundColor(p.iceCyan)
+                    }
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text("语言中心")
+                            .font(.system(size: 21, weight: .semibold, design: .serif))
+                            .foregroundColor(p.primaryText)
+                        Text("ONE LANGUAGE · 中阿英精修")
+                            .font(.system(size: 10, weight: .medium))
+                            .tracking(1.2)
+                            .foregroundColor(p.secondaryText)
                     }
                 }
 
@@ -868,20 +862,20 @@ struct EarthOneLanguageHubRootView: View {
                 if hub.dueSrsCards.count > 0 && hub.selectedTab != .flashcards {
                     Button(action: { hub.selectedTab = .flashcards }) {
                         HStack(spacing: 5) {
-                            Image(systemName: "rectangle.stack.fill")
+                            Image(systemName: "rectangle.stack")
                                 .font(.system(size: 10.5))
                             Text("待复习 \(hub.dueSrsCards.count)")
                         }
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .medium))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .foregroundColor(p.iceCyan)
+                        .foregroundColor(p.primaryText)
                         .earthOneGlassCapsule(palette: p, interactive: true)
                     }
                     .buttonStyle(.plain)
                 }
 
-                // Liquid Glass Language Switcher Capsule
+                // Pure Neutral Liquid Glass Language Switcher (Active = Matte Ink Black Capsule)
                 HStack(spacing: 3) {
                     ForEach([("ar", "阿拉伯语 AR"), ("en", "英语 EN")], id: \.0) { code, label in
                         let isSel = hub.targetLang == code
@@ -899,15 +893,10 @@ struct EarthOneLanguageHubRootView: View {
                         } label: {
                             Text(label)
                                 .font(.system(size: 11.5, weight: isSel ? .semibold : .medium))
-                                .foregroundColor(isSel ? Color.white : p.secondaryText)
+                                .foregroundColor(isSel ? p.inkButtonText : p.secondaryText)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
-                                .background(
-                                    isSel
-                                        ? AnyShapeStyle(LinearGradient(colors: [p.accent, p.iceCyan.opacity(0.88)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                        : AnyShapeStyle(Color.clear),
-                                    in: Capsule()
-                                )
+                                .background(isSel ? p.inkButton : Color.clear, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -920,7 +909,7 @@ struct EarthOneLanguageHubRootView: View {
             .padding(.bottom, 10)
             .background(Color.clear)
 
-            // Floating Liquid Glass Capsule Module Rail
+            // Neutral Liquid Glass Module Pill Rail
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(LanguageHubMainTab.allCases) { tab in
@@ -938,7 +927,7 @@ struct EarthOneLanguageHubRootView: View {
                             }
                             .padding(.horizontal, 13)
                             .padding(.vertical, 7)
-                            .foregroundColor(active ? Color.white : p.primaryText.opacity(0.88))
+                            .foregroundColor(active ? p.inkButtonText : p.primaryText.opacity(0.84))
                             .earthOneGlassCapsule(palette: p, interactive: true, emphasized: active)
                         }
                         .buttonStyle(.plain)
@@ -949,7 +938,7 @@ struct EarthOneLanguageHubRootView: View {
             }
             .background(Color.clear)
 
-            Rectangle().fill(p.border.opacity(0.6)).frame(height: 0.75)
+            Rectangle().fill(p.border.opacity(0.65)).frame(height: 0.5)
 
             if !hub.statusBanner.isEmpty {
                 HStack {
@@ -1639,18 +1628,18 @@ struct EarthOneLanguageHubRootView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
                 Image(systemName: icon)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(p.iceCyan)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(p.primaryText)
                 Text(title)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundColor(p.secondaryText)
             }
             Text(value)
-                .font(.system(size: 26, weight: .semibold, design: .rounded))
+                .font(.system(size: 28, weight: .semibold, design: .serif))
                 .foregroundColor(p.primaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .earthOneLiquidGlass(cornerRadius: 16, palette: p, interactive: false)
+        .earthOneLiquidGlass(cornerRadius: 18, palette: p, interactive: false, clearStyle: true)
     }
 }

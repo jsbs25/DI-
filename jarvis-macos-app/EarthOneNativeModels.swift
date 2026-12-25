@@ -193,123 +193,115 @@ struct NativeChatMessage: Identifiable {
 struct EarthOnePalette {
     let isDark: Bool
 
-    // Apple macOS 26/27 Liquid Glass & Brushed Titanium Design System (v72.0.0)
-    // ZERO warm beige/cream/yellow — Pure Crystal Ice-Titanium Glass (Light) & Smoked Black-Titanium Glass (Dark)
-    static let appleCanvasHex: String = "#eef3fa"
-    static let applePrimaryTextHex: String = "#0f1521"
-    static let appleAccentBlueHex: String = "#007aff"
+    // EARTH ONE v73.0.0 — Swiss Editorial Monochrome × Apple Neutral Liquid Glass
+    // Light: Pure Platinum Paper (#F4F4F3) + Architectural Micro-Grid + Matte Ink Black (#111111) + Neutral Clear Glass
+    // Dark:  Matte Obsidian (#101012) + Fine Grid + Chalk White (#F5F5F4) + Neutral Smoked Glass
+    static let appleCanvasHex: String = "#f4f4f3"
+    static let applePrimaryTextHex: String = "#111111"
+    static let appleAccentBlueHex: String = "#111111"
     static let minTouchTarget: CGFloat = 44.0
 
-    static let lightCanvasRGB: (Double, Double, Double) = (238.0 / 255.0, 243.0 / 255.0, 250.0 / 255.0)
-    static let lightPrimaryTextRGB: (Double, Double, Double) = (15.0 / 255.0, 21.0 / 255.0, 33.0 / 255.0)
-    static let lightAccentBlueRGB: (Double, Double, Double) = (0.0 / 255.0, 122.0 / 255.0, 255.0 / 255.0)
+    static let lightCanvasRGB: (Double, Double, Double) = (244.0 / 255.0, 244.0 / 255.0, 243.0 / 255.0) // #F4F4F3 Neutral Platinum
+    static let lightPrimaryTextRGB: (Double, Double, Double) = (17.0 / 255.0, 17.0 / 255.0, 17.0 / 255.0) // #111111 Pure Ink
+    static let lightAccentBlueRGB: (Double, Double, Double) = (17.0 / 255.0, 17.0 / 255.0, 17.0 / 255.0)
 
     var minTouchTarget: CGFloat { Self.minTouchTarget }
 
-    /// Translucent crystal glass veil over live macOS behind-window vibrancy (never opaque!)
+    /// Architectural matte paper / obsidian backdrop (ZERO beige, ZERO neon blue)
     var canvas: Color {
         isDark
-            ? Color(red: 0.045, green: 0.058, blue: 0.088).opacity(0.44)
-            : Color(red: 0.92, green: 0.95, blue: 0.99).opacity(0.36)
+            ? Color(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0) // #101012
+            : Color(red: Self.lightCanvasRGB.0, green: Self.lightCanvasRGB.1, blue: Self.lightCanvasRGB.2)
     }
     var sidebar: Color {
         isDark
-            ? Color(red: 0.06, green: 0.075, blue: 0.11).opacity(0.24)
-            : Color(red: 0.94, green: 0.97, blue: 1.0).opacity(0.20)
+            ? Color.white.opacity(0.04)
+            : Color.white.opacity(0.45)
     }
-    /// Frosted titanium glass pill / recessed control surface
+    /// Nested neutral frosted card fill (exact reference sheet inner group tone)
     var surface: Color {
         isDark
-            ? Color(red: 0.78, green: 0.86, blue: 0.98).opacity(0.085)
-            : Color.white.opacity(0.42)
+            ? Color.white.opacity(0.065)
+            : Color.black.opacity(0.045)
     }
-    /// Elevated crystal glass card surface
+    /// Elevated neutral frosted glass surface
     var surfaceElevated: Color {
         isDark
-            ? Color(red: 0.80, green: 0.88, blue: 1.0).opacity(0.115)
-            : Color.white.opacity(0.64)
+            ? Color.white.opacity(0.095)
+            : Color.white.opacity(0.72)
     }
     var border: Color {
         isDark
-            ? Color(red: 0.82, green: 0.90, blue: 1.0).opacity(0.16)
-            : Color(red: 0.14, green: 0.22, blue: 0.36).opacity(0.11)
+            ? Color.white.opacity(0.11)
+            : Color.black.opacity(0.085)
     }
-    /// Top-left Liquid Glass specular catchlight
+    /// Razor-sharp Apple Neutral Liquid Glass specular outer highlight
     var glassHighlight: Color {
         isDark
-            ? Color.white.opacity(0.40)
-            : Color.white.opacity(0.95)
+            ? Color.white.opacity(0.32)
+            : Color.white.opacity(0.94)
     }
-    /// Bottom-right machined titanium shadow edge
+    /// Subtle neutral lower rim
     var glassShadowRim: Color {
         isDark
-            ? Color.black.opacity(0.48)
-            : Color(red: 0.42, green: 0.52, blue: 0.68).opacity(0.22)
+            ? Color.black.opacity(0.45)
+            : Color.black.opacity(0.10)
     }
-    /// Brushed titanium metallic surface sheen
+    /// Pure neutral glass sheen (ZERO colored tint)
     var titaniumSheen: LinearGradient {
         LinearGradient(
             colors: isDark
-                ? [Color.white.opacity(0.14), Color(red: 0.62, green: 0.72, blue: 0.86).opacity(0.05), Color.black.opacity(0.16)]
-                : [Color.white.opacity(0.72), Color(red: 0.86, green: 0.91, blue: 0.98).opacity(0.28), Color(red: 0.74, green: 0.82, blue: 0.92).opacity(0.18)],
+                ? [Color.white.opacity(0.10), Color.white.opacity(0.03), Color.black.opacity(0.12)]
+                : [Color.white.opacity(0.68), Color.white.opacity(0.30), Color.black.opacity(0.03)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
     }
-    /// Directional optical glass bezel border
+    /// Neutral optical glass edge bezel
     var titaniumBezel: LinearGradient {
         LinearGradient(
-            colors: [glassHighlight, border, glassShadowRim],
+            colors: [glassHighlight, border.opacity(0.8), glassShadowRim],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
     }
     var primaryText: Color {
         isDark
-            ? Color(red: 0.955, green: 0.972, blue: 1.0)
+            ? Color(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 244.0 / 255.0)
             : Color(red: Self.lightPrimaryTextRGB.0, green: Self.lightPrimaryTextRGB.1, blue: Self.lightPrimaryTextRGB.2)
     }
     var secondaryText: Color {
         isDark
-            ? Color(red: 0.64, green: 0.70, blue: 0.80)
-            : Color(red: 0.31, green: 0.37, blue: 0.47)
+            ? Color(red: 146.0 / 255.0, green: 146.0 / 255.0, blue: 152.0 / 255.0)
+            : Color(red: 108.0 / 255.0, green: 108.0 / 255.0, blue: 112.0 / 255.0)
     }
+    /// Pure matte ink capsule button (matches the crisp black pill in reference video)
     var inkButton: Color {
         isDark
-            ? Color(red: 0.94, green: 0.97, blue: 1.0)
-            : Color(red: 0.08, green: 0.11, blue: 0.18)
+            ? Color(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 244.0 / 255.0)
+            : Color(red: 17.0 / 255.0, green: 17.0 / 255.0, blue: 17.0 / 255.0)
     }
     var inkButtonText: Color {
         isDark
-            ? Color(red: 0.05, green: 0.07, blue: 0.11)
-            : Color(red: 0.96, green: 0.98, blue: 1.0)
+            ? Color(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0)
+            : Color.white
     }
-    /// Apple System Blue
+    /// Pure Monochrome Architectural Ink Accent (ZERO neon blue/cyan/gold)
     var accent: Color {
         isDark
-            ? Color(red: 10.0 / 255.0, green: 132.0 / 255.0, blue: 255.0 / 255.0) // #0A84FF
-            : Color(red: Self.lightAccentBlueRGB.0, green: Self.lightAccentBlueRGB.1, blue: Self.lightAccentBlueRGB.2)
+            ? Color(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 244.0 / 255.0)
+            : Color(red: 17.0 / 255.0, green: 17.0 / 255.0, blue: 17.0 / 255.0)
     }
-    /// Apple Prismatic Ice Cyan
     var iceCyan: Color {
         isDark
-            ? Color(red: 100.0 / 255.0, green: 210.0 / 255.0, blue: 255.0 / 255.0) // #64D2FF
-            : Color(red: 36.0 / 255.0, green: 158.0 / 255.0, blue: 224.0 / 255.0)
+            ? Color(red: 224.0 / 255.0, green: 224.0 / 255.0, blue: 228.0 / 255.0)
+            : Color(red: 36.0 / 255.0, green: 36.0 / 255.0, blue: 40.0 / 255.0)
     }
-    /// Cool Machined Titanium Silver-Blue (replaces all warm gold across modules)
-    var titaniumAccent: Color {
-        isDark
-            ? Color(red: 152.0 / 255.0, green: 196.0 / 255.0, blue: 255.0 / 255.0) // Ice Platinum Titanium
-            : Color(red: 38.0 / 255.0, green: 102.0 / 255.0, blue: 196.0 / 255.0)  // Deep Titanium Sapphire
-    }
-    var champagneGold: Color { titaniumAccent }
-    var vermilion: Color {
-        isDark
-            ? Color(red: 100.0 / 255.0, green: 210.0 / 255.0, blue: 255.0 / 255.0)
-            : Color(red: 0.0 / 255.0, green: 122.0 / 255.0, blue: 255.0 / 255.0)
-    }
+    var titaniumAccent: Color { iceCyan }
+    var champagneGold: Color { iceCyan }
+    var vermilion: Color { accent }
     var shadowColor: Color {
-        isDark ? Color.black.opacity(0.50) : Color(red: 0.12, green: 0.20, blue: 0.36).opacity(0.11)
+        isDark ? Color.black.opacity(0.42) : Color.black.opacity(0.075)
     }
 }
 
@@ -317,7 +309,7 @@ struct EarthOnePalette {
 final class EarthOneAppStore: ObservableObject {
     static let shared = EarthOneAppStore()
     @Published var selectedTab: EarthOneTab = .aihub
-    @Published var isDarkMode: Bool = true
+    @Published var isDarkMode: Bool = false
     @Published var lang: String = "zh"
     @Published var sidebarExpanded: Bool = true
     @Published var now: Date = Date()
