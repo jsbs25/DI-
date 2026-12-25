@@ -151,11 +151,11 @@ struct EarthOneWorldClassSidebar: View {
     @ObservedObject var hub: EarthOneAIHubStore
 
     private let navItems: [(EarthOneTab, String, String)] = [
+        (.globe, "leaf", "庭院"),
+        (.library, "books.vertical", "书库"),
         (.aihub, "sparkles", "AI 中心"),
-        (.library, "books.vertical", "数字图书馆"),
-        (.interpreter, "character.bubble", "实时翻译"),
         (.arabicLearning, "graduationcap", "语言中心"),
-        (.globe, "square.grid.2x2", "首页概览"),
+        (.interpreter, "character.bubble", "实时翻译"),
     ]
 
     var body: some View {
@@ -210,7 +210,7 @@ struct EarthOneWorldClassSidebar: View {
                 .foregroundStyle(p.primaryText)
                 .padding(.horizontal, expanded ? 12 : 0)
                 .frame(maxWidth: .infinity)
-                .frame(height: 36)
+                .frame(minHeight: EarthOnePalette.minTouchTarget)
                 .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 11))
                 .overlay(RoundedRectangle(cornerRadius: 11).stroke(p.border, lineWidth: 0.8))
                 .shadow(color: Color.black.opacity(store.isDarkMode ? 0.25 : 0.035), radius: 6, y: 2)
@@ -245,10 +245,10 @@ struct EarthOneWorldClassSidebar: View {
                             }
                             .padding(.horizontal, expanded ? 11 : 0)
                             .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
-                            .frame(height: 34)
+                            .frame(minHeight: EarthOnePalette.minTouchTarget)
                             .background(
                                 active
-                                    ? p.primaryText.opacity(store.isDarkMode ? 0.11 : 0.065)
+                                    ? p.accent.opacity(store.isDarkMode ? 0.18 : 0.10)
                                     : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 9)
                             )
@@ -664,14 +664,14 @@ struct OneHomeEditorialView: View {
     var body: some View {
         let p = store.palette
         ZStack(alignment: .bottom) {
-            // Subtle warm Xuan-paper / moonlit slate vertical gradient
+            // Apple #F5F5F7 / Dark obsidian vertical canvas gradient
             LinearGradient(
                 colors: [
                     p.canvas,
                     p.canvas,
                     store.isDarkMode
                         ? Color(red: 0.08, green: 0.09, blue: 0.11)
-                        : Color(red: 0.955, green: 0.948, blue: 0.932)
+                        : Color(red: 238.0 / 255.0, green: 238.0 / 255.0, blue: 242.0 / 255.0)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -693,20 +693,25 @@ struct OneHomeEditorialView: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 44)
 
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
+                    Text(store.now, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+                        .font(.system(size: 56, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(p.primaryText)
+
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(Color(red: 0.78, green: 0.22, blue: 0.18))
+                            .fill(p.accent)
                             .frame(width: 6, height: 6)
-                        Text("EARTH ONE")
-                            .font(.system(size: 11, weight: .semibold, design: .serif))
-                            .tracking(3.0)
+                        Text(store.now, format: .dateTime.month().day().weekday(.wide))
+                            .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .foregroundStyle(p.secondaryText)
+                        Text("·")
+                            .foregroundStyle(p.secondaryText.opacity(0.6))
+                        Text(greetingText)
+                            .font(.system(size: 13, weight: .medium, design: .rounded))
                             .foregroundStyle(p.secondaryText)
                     }
-
-                    Text(greetingText)
-                        .font(.system(size: 34, weight: .regular, design: .serif))
-                        .foregroundStyle(p.primaryText)
                 }
 
                 Spacer().frame(height: 28)
@@ -723,16 +728,19 @@ struct OneHomeEditorialView: View {
                         .onSubmit { submitHomePrompt() }
                     Button { submitHomePrompt() } label: {
                         Image(systemName: "arrow.up")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(store.isDarkMode ? Color.black : Color.white)
-                            .frame(width: 30, height: 30)
-                            .background(p.primaryText, in: Circle())
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                            .frame(width: 34, height: 34)
+                            .background(p.accent, in: Circle())
+                            .frame(width: EarthOnePalette.minTouchTarget, height: EarthOnePalette.minTouchTarget)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(store.spiritPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
+                .padding(.leading, 18)
+                .padding(.trailing, 8)
+                .frame(minHeight: EarthOnePalette.minTouchTarget + 8)
                 .frame(maxWidth: 620)
                 .background(p.surfaceElevated.opacity(0.92), in: Capsule())
                 .overlay(Capsule().stroke(p.border.opacity(0.9), lineWidth: 0.8))
@@ -753,7 +761,7 @@ struct OneHomeEditorialView: View {
 
                     bentoCard(
                         icon: "books.vertical",
-                        title: "数字图书馆",
+                        title: "书库",
                         subtitle: "Apple 极简分页 · 词典 · 逐句朗读",
                         p: p
                     ) {
@@ -761,21 +769,21 @@ struct OneHomeEditorialView: View {
                     }
 
                     bentoCard(
-                        icon: "character.bubble",
-                        title: "实时同传",
-                        subtitle: "中英阿实时语音翻译与语言中心",
+                        icon: "graduationcap",
+                        title: "语言中心",
+                        subtitle: "中英阿词汇记忆 · 语法与实战伴读",
                         p: p
                     ) {
-                        store.selectedTab = .interpreter
+                        store.selectedTab = .arabicLearning
                     }
 
                     bentoCard(
-                        icon: "command",
-                        title: "J.A.R.V.I.S.",
-                        subtitle: "实时看屏控机 · 动鼠标或双按 Esc 即接管",
+                        icon: "character.bubble",
+                        title: "实时翻译",
+                        subtitle: "多语种低延迟同声传译与字幕流",
                         p: p
                     ) {
-                        JarvisQuickHUDController.shared.show()
+                        store.selectedTab = .interpreter
                     }
                 }
                 .frame(maxWidth: 620)

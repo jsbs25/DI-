@@ -193,18 +193,61 @@ struct NativeChatMessage: Identifiable {
 struct EarthOnePalette {
     let isDark: Bool
 
-    // Apple Design Award · Seamless Glass & Floating Gallery Design System
-    var canvas: Color { isDark ? Color(red: 0.071, green: 0.075, blue: 0.094) : Color(red: 0.996, green: 0.996, blue: 0.992) } // Warm gallery ivory / velvet obsidian #121318
-    var sidebar: Color { isDark ? Color(red: 0.047, green: 0.051, blue: 0.067).opacity(0.72) : Color(red: 0.945, green: 0.949, blue: 0.961).opacity(0.62) } // Translucent vibrancy tint
-    var surface: Color { isDark ? Color(red: 0.114, green: 0.122, blue: 0.153) : Color(red: 0.953, green: 0.957, blue: 0.969) } // Soft tactile pill
-    var surfaceElevated: Color { isDark ? Color(red: 0.133, green: 0.141, blue: 0.176) : Color.white } // Elevated floating card
-    var border: Color { isDark ? Color.white.opacity(0.085) : Color.black.opacity(0.065) }
-    var primaryText: Color { isDark ? Color(red: 0.95, green: 0.96, blue: 0.98) : Color(red: 0.075, green: 0.082, blue: 0.102) } // Crisp editorial ink
-    var secondaryText: Color { isDark ? Color.white.opacity(0.54) : Color(red: 0.42, green: 0.44, blue: 0.49) } // Calm slate
-    var inkButton: Color { isDark ? Color.white : Color(red: 0.082, green: 0.086, blue: 0.106) }
-    var inkButtonText: Color { isDark ? Color(red: 0.06, green: 0.07, blue: 0.09) : Color.white }
-    var accent: Color { isDark ? Color(red: 0.47, green: 0.59, blue: 1.0) : Color(red: 0.27, green: 0.39, blue: 0.96) } // Signature luminous sapphire-indigo
-    var shadowColor: Color { isDark ? Color.black.opacity(0.45) : Color.black.opacity(0.065) }
+    // Official Apple HIG Design Tokens (Light: #F5F5F7 / #1D1D1F / #0071E3, 44pt Touch Target)
+    static let appleCanvasHex: String = "#f5f5f7"
+    static let applePrimaryTextHex: String = "#1d1d1f"
+    static let appleAccentBlueHex: String = "#0071e3"
+    static let minTouchTarget: CGFloat = 44.0
+
+    static let lightCanvasRGB: (Double, Double, Double) = (245.0 / 255.0, 245.0 / 255.0, 247.0 / 255.0) // #F5F5F7
+    static let lightPrimaryTextRGB: (Double, Double, Double) = (29.0 / 255.0, 29.0 / 255.0, 31.0 / 255.0) // #1D1D1F
+    static let lightAccentBlueRGB: (Double, Double, Double) = (0.0 / 255.0, 113.0 / 255.0, 227.0 / 255.0) // #0071E3
+
+    var minTouchTarget: CGFloat { Self.minTouchTarget }
+
+    var canvas: Color {
+        isDark
+            ? Color(red: 0.071, green: 0.075, blue: 0.094)
+            : Color(red: Self.lightCanvasRGB.0, green: Self.lightCanvasRGB.1, blue: Self.lightCanvasRGB.2)
+    }
+    var sidebar: Color {
+        isDark
+            ? Color(red: 0.047, green: 0.051, blue: 0.067).opacity(0.76)
+            : Color(red: 239.0 / 255.0, green: 239.0 / 255.0, blue: 242.0 / 255.0).opacity(0.72)
+    }
+    var surface: Color {
+        isDark
+            ? Color(red: 0.114, green: 0.122, blue: 0.153)
+            : Color(red: 235.0 / 255.0, green: 235.0 / 255.0, blue: 240.0 / 255.0)
+    }
+    var surfaceElevated: Color { isDark ? Color(red: 0.133, green: 0.141, blue: 0.176) : Color.white }
+    var border: Color { isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.07) }
+    var primaryText: Color {
+        isDark
+            ? Color(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 247.0 / 255.0)
+            : Color(red: Self.lightPrimaryTextRGB.0, green: Self.lightPrimaryTextRGB.1, blue: Self.lightPrimaryTextRGB.2)
+    }
+    var secondaryText: Color {
+        isDark
+            ? Color.white.opacity(0.56)
+            : Color(red: 110.0 / 255.0, green: 110.0 / 255.0, blue: 115.0 / 255.0) // Apple #6E6E73
+    }
+    var inkButton: Color {
+        isDark
+            ? Color(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 247.0 / 255.0)
+            : Color(red: Self.lightPrimaryTextRGB.0, green: Self.lightPrimaryTextRGB.1, blue: Self.lightPrimaryTextRGB.2)
+    }
+    var inkButtonText: Color {
+        isDark
+            ? Color(red: Self.lightPrimaryTextRGB.0, green: Self.lightPrimaryTextRGB.1, blue: Self.lightPrimaryTextRGB.2)
+            : Color.white
+    }
+    var accent: Color {
+        isDark
+            ? Color(red: 41.0 / 255.0, green: 151.0 / 255.0, blue: 255.0 / 255.0) // Apple Dark Blue #2997FF
+            : Color(red: Self.lightAccentBlueRGB.0, green: Self.lightAccentBlueRGB.1, blue: Self.lightAccentBlueRGB.2)
+    }
+    var shadowColor: Color { isDark ? Color.black.opacity(0.45) : Color.black.opacity(0.055) }
 }
 
 @MainActor
@@ -242,7 +285,7 @@ final class EarthOneAppStore: ObservableObject {
     @Published var aiMessages: [NativeChatMessage] = [
         NativeChatMessage(
             isUser: false,
-            text: "你好，我是 EARTH ONE · J.A.R.V.I.S. 纯原生 macOS 客户端（v19.0.0，100% 纯原生 SwiftUI）。\n• 普通问题直接连接你云端 /api/ai/chat 实时回答\n• 说「打开照片 / 检查内存 / 看看屏幕」直接由本机原生控机引擎执行"
+            text: "你好，我是 EARTH ONE · J.A.R.V.I.S. 纯原生 macOS 客户端（100% 纯原生 SwiftUI · 零 WebKit）。\n• 普通问题直接连接你云端 /api/ai/chat 实时回答\n• 说「打开照片 / 检查内存 / 看看屏幕」直接由本机原生控机引擎执行"
         )
     ]
 
