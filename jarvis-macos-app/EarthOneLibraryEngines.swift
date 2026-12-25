@@ -638,3 +638,464 @@ enum LibraryAIContextManager {
         )
     }
 }
+
+
+// MARK: - 6. Native SwiftUI Reader UI Integration (v46.0.0 — Zero WebKit)
+
+final class LibrarySmartDictViewModel: ObservableObject {
+    @Published var query: String = ""
+    @Published var entry: LibraryDictionaryEntry? = nil
+    @Published var fallbackMorph: ArabicMorphologyInfo? = nil
+    @Published var favorites: Set<String> = []
+    @Published var history: [String] = []
+    @Published var didSearch: Bool = false
+
+    private var didBootstrap = false
+
+    var activeTerm: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func bootstrap(initialTerm: String) {
+        guard !didBootstrap else { return }
+        didBootstrap = true
+        let engine = LibrarySmartDictionaryEngine.shared
+        favorites = engine.favorites
+        history = engine.history
+        let seed = initialTerm.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !seed.isEmpty {
+            let firstToken = seed.count > 28
+                ? String(seed.split(whereSeparator: { $0.isWhitespace || $0.isPunctuation }).first ?? Substring(seed.prefix(20)))
+                : seed
+            query = firstToken
+            performLookup()
+        }
+    }
+
+    func performLookup() {
+        let term = activeTerm
+        guard !term.isEmpty else { return }
+        didSearch = true
+        let engine = LibrarySmartDictionaryEngine.shared
+        if let hit = engine.lookupLocal(term) {
+            entry = hit
+            fallbackMorph = nil
+        } else if LibraryBiDiHelper.containsRTL(term) {
+            entry = nil
+            fallbackMorph = engine.analyzeArabicMorphology(term)
+        } else {
+            entry = nil
+            fallbackMorph = nil
+        }
+        history = engine.history
+        favorites = engine.favorites
+    }
+
+    func toggleFavorite(_ term: String) {
+        LibrarySmartDictionaryEngine.shared.toggleFavorite(term)
+        favorites = LibrarySmartDictionaryEngine.shared.favorites
+    }
+}
+
+final class LibraryFullTextSearchViewModel: ObservableObject {
+    @Published var query: String = ""
+    @Published var results: [LibrarySearchHit] = []
+    @Published var history: [String] = []
+    @Published var didSearch: Bool = false
+
+    func refreshHistory() {
+        history = LibraryFullTextSearchEngine.shared.searchHistory
+    }
+
+    func runSearch() {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        didSearch = true
+        results = LibraryFullTextSearchEngine.shared.search(trimmed, limit: 50)
+        history = LibraryFullTextSearchEngine.shared.searchHistory
+    }
+}
+
+struct LibrarySmartDictPopoverView: View {
+    let initialTerm: String
+    let contextPassage: String
+    let onSpeak: ((String, String) -> Void)?
+    let onClose: () -> Void
+
+    @ObservedObject var vm: LibrarySmartDictViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "character.book.closed.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(Color(red: 0.45, green: 0.34, blue: 0.18))
+                Text("智能词典")
+                    .font(.system(size: 16, weight: .bold, design: .serif))
+                Spacer()
+                Button {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 8) {
+                TextField("输入英语、阿拉伯语或中文词条…", text: $vm.query)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { vm.performLookup() }
+                Button("查词") { vm.performLookup() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+            }
+
+            if !vm.history.isEmpty && vm.entry == nil && vm.fallbackMorph == nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("最近查询")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(vm.history.prefix(8), id: \.self) { term in
+                                Button(term) {
+                                    vm.query = term
+                                    vm.performLookup()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let entry = vm.entry {
+                        entryCard(entry)
+                    } else if let morph = vm.fallbackMorph {
+                        arabicMorphFallbackCard(morph)
+                    } else if vm.didSearch {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("本地离线词典暂未收录「\(vm.activeTerm)」")
+                                .font(.system(size: 13.5, weight: .semibold, design: .serif))
+                            Text("已保留极速离线查询链路；如需深度语境释义，可关闭弹窗后点击右上角「AI 点读」分析当前段落。")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.secondary.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("支持英语、阿拉伯语（含词根与十式识别）与中文即时查询。")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.secondary)
+                            if !contextPassage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text("当前选段：\(contextPassage.prefix(120))")
+                                    .font(.system(size: 11.5, design: .serif))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(3)
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.secondary.opacity(0.06))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(20)
+        .frame(width: 480, height: 460)
+        .onAppear {
+            vm.bootstrap(initialTerm: initialTerm)
+        }
+    }
+
+    @ViewBuilder
+    private func entryCard(_ item: LibraryDictionaryEntry) -> some View {
+        let isRTL = LibraryBiDiHelper.isDominantRTL(item.term)
+        let isFav = vm.favorites.contains(item.term.lowercased()) || vm.favorites.contains(item.term)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(item.term)
+                    .font(.system(size: isRTL ? 26 : 22, weight: .bold, design: .serif))
+                    .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
+                if !item.phonetic.isEmpty {
+                    Text("/\(item.phonetic)/")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let onSpeak = onSpeak {
+                    Button {
+                        let lang = item.language == "ar" ? "ar-SA" : (item.language == "zh" ? "zh-CN" : "en-US")
+                        onSpeak(item.term, lang)
+                    } label: {
+                        Image(systemName: "speaker.wave.2")
+                            .font(.system(size: 13))
+                    }
+                    .buttonStyle(.plain)
+                    .help("朗读词条")
+                }
+                Button {
+                    vm.toggleFavorite(item.term)
+                } label: {
+                    Image(systemName: isFav ? "star.fill" : "star")
+                        .font(.system(size: 14))
+                        .foregroundStyle(isFav ? Color.orange : .secondary)
+                }
+                .buttonStyle(.plain)
+                .help("收藏生词")
+            }
+
+            HStack(spacing: 8) {
+                if !item.partOfSpeech.isEmpty {
+                    Text(item.partOfSpeech)
+                        .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+                Text("\(item.source.label) · \(item.durationMs)ms")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(item.source == .localDictionary ? Color.green : Color.blue)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background((item.source == .localDictionary ? Color.green : Color.blue).opacity(0.12))
+                    .clipShape(Capsule())
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(item.definitions.enumerated()), id: \.offset) { idx, def in
+                    Text("\(idx + 1). \(def)")
+                        .font(.system(size: 13.5, design: .serif))
+                }
+            }
+
+            if let morph = item.morphology {
+                arabicMorphCard(morph)
+            }
+
+            if !item.synonyms.isEmpty {
+                Text("近义：\(item.synonyms.joined(separator: " · "))")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            if !item.antonyms.isEmpty {
+                Text("反义：\(item.antonyms.joined(separator: " · "))")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            if !item.collocations.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("常见搭配")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(item.collocations, id: \.self) { col in
+                        Text("• \(col)")
+                            .font(.system(size: 12))
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondary.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private func arabicMorphCard(_ morph: ArabicMorphologyInfo) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("阿拉伯语词根与形态分析")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(Color(red: 0.45, green: 0.34, blue: 0.18))
+            HStack(spacing: 12) {
+                if let root = morph.estimatedRoot {
+                    Text("词根：\(root)")
+                        .font(.system(size: 12.5, weight: .bold))
+                }
+                if let form = morph.verbForm {
+                    Text("动词式：\(form)")
+                        .font(.system(size: 12))
+                }
+            }
+            if let exp = morph.formExplanation {
+                Text(exp)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(red: 0.96, green: 0.91, blue: 0.74).opacity(0.35))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    @ViewBuilder
+    private func arabicMorphFallbackCard(_ morph: ArabicMorphologyInfo) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(vm.activeTerm)
+                    .font(.system(size: 24, weight: .bold, design: .serif))
+                    .environment(\.layoutDirection, .rightToLeft)
+                Spacer()
+                Text("本地形态推测")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Color.orange.opacity(0.14))
+                    .clipShape(Capsule())
+            }
+            arabicMorphCard(morph)
+            Text("该词条暂未命中内置离线释义，已返回离线词根与动词式形态推测。")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondary.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+struct LibraryFullTextSearchSheetView: View {
+    let currentBookId: String
+    let currentBookTitle: String
+    let onSelectHit: (LibrarySearchHit) -> Void
+    let onClose: () -> Void
+
+    @ObservedObject var vm: LibraryFullTextSearchViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .semibold))
+                Text("跨书全文搜索")
+                    .font(.system(size: 16, weight: .bold, design: .serif))
+                Text("（已索引 \(currentBookTitle)）")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Button {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 8) {
+                TextField("搜索章节正文、批注与划线（支持中/英/阿语）…", text: $vm.query)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { vm.runSearch() }
+                Button("搜索") { vm.runSearch() }
+                    .buttonStyle(.borderedProminent)
+            }
+
+            if !vm.history.isEmpty && !vm.didSearch {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("搜索历史")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(vm.history.prefix(8), id: \.self) { term in
+                                Button(term) {
+                                    vm.query = term
+                                    vm.runSearch()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Divider()
+
+            if vm.results.isEmpty && vm.didSearch {
+                VStack(spacing: 8) {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.system(size: 28))
+                        .foregroundStyle(.secondary)
+                    Text("未找到与「\(vm.query)」匹配的章节或批注")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(vm.results) { hit in
+                            Button {
+                                onSelectHit(hit)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 6) {
+                                        Text(hit.bookId == currentBookId ? "当前书" : hit.bookTitle)
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                            .foregroundStyle(hit.bookId == currentBookId ? Color.accentColor : Color.secondary)
+                                        Text("·")
+                                            .foregroundStyle(.secondary)
+                                        Text(hit.chapterTitle.isEmpty ? "第 \(hit.chapterIndex + 1) 章" : hit.chapterTitle)
+                                            .font(.system(size: 11.5, weight: .medium))
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                        Text(kindLabel(hit.kind))
+                                            .font(.system(size: 10))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1)
+                                            .background(Color.secondary.opacity(0.12))
+                                            .clipShape(Capsule())
+                                    }
+                                    Text(hit.snippet)
+                                        .font(.system(size: 12.5, design: .serif))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(3)
+                                        .environment(\.layoutDirection, LibraryBiDiHelper.isDominantRTL(hit.snippet) ? .rightToLeft : .leftToRight)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.secondary.opacity(0.06))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 560, height: 500)
+        .onAppear {
+            vm.refreshHistory()
+        }
+    }
+
+    private func kindLabel(_ kind: String) -> String {
+        switch kind {
+        case "highlight": return "划线"
+        case "note": return "笔记"
+        case "bookmark": return "书签"
+        default: return "正文"
+        }
+    }
+}

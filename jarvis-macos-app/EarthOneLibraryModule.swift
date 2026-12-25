@@ -292,6 +292,10 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var showAIPanel: Bool = false
     @Published var showTypographyPopover: Bool = false
     @Published var showNoteSheet: Bool = false
+    @Published var showSmartDictSheet: Bool = false
+    @Published var showFullTextSearchSheet: Bool = false
+    let smartDictVM = LibrarySmartDictViewModel()
+    let fullTextSearchVM = LibraryFullTextSearchViewModel()
     @Published var noteDraft: String = ""
     @Published var highlightDraft: String = ""
     @Published var selectedPassage: String = ""
@@ -3221,6 +3225,50 @@ struct CompleteBookReaderOverlay: View {
             .padding(22)
             .frame(width: 460)
         }
+        .sheet(isPresented: $lib.showSmartDictSheet) {
+            LibrarySmartDictPopoverView(
+                initialTerm: book.format == "PDF" ? lib.pdfSelectedText : lib.selectedPassage,
+                contextPassage: book.format == "PDF" ? lib.pdfSelectedText : lib.selectedPassage,
+                onSpeak: { text, lang in
+                    LibraryTTSQueueEngine.shared.loadAndSpeak(text: text, languageCode: lang)
+                },
+                onClose: { lib.showSmartDictSheet = false },
+                vm: lib.smartDictVM
+            )
+        }
+        .sheet(isPresented: $lib.showFullTextSearchSheet) {
+            LibraryFullTextSearchSheetView(
+                currentBookId: book.id,
+                currentBookTitle: book.title,
+                onSelectHit: { hit in
+                    if hit.bookId == book.id && book.chapters.indices.contains(hit.chapterIndex) {
+                        lib.activeChapterIndex = hit.chapterIndex
+                        lib.activePageIndex = 0
+                    }
+                    lib.showFullTextSearchSheet = false
+                },
+                onClose: { lib.showFullTextSearchSheet = false },
+                vm: lib.fullTextSearchVM
+            )
+            .onAppear {
+                let chs: [(index: Int, title: String, text: String)] = book.chapters.enumerated().map { idx, ch in
+                    (index: idx, title: ch.title, text: ch.content)
+                }
+                let bookNotes: [(id: String, kind: String, chapterIndex: Int, text: String)] = lib.annotations
+                    .filter { $0.bookId == book.id }
+                    .map { ann in
+                        let cIdx = book.chapters.firstIndex(where: { $0.id == ann.chapterId }) ?? 0
+                        let combined = [ann.selectedText, ann.note].filter { !$0.isEmpty }.joined(separator: " — ")
+                        return (id: ann.id, kind: ann.note.isEmpty ? "highlight" : "note", chapterIndex: cIdx, text: combined)
+                    }
+                LibraryFullTextSearchEngine.shared.indexBook(
+                    bookId: book.id,
+                    title: book.title,
+                    chapters: chs,
+                    notes: bookNotes
+                )
+            }
+        }
     }
 
     // MARK: - Reader Header Bar
@@ -3313,6 +3361,26 @@ struct CompleteBookReaderOverlay: View {
             }
 
             if !isFocusMode {
+                Button {
+                    lib.showFullTextSearchSheet = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(themeInk)
+                }
+                .buttonStyle(.plain)
+                .help("跨书全文搜索")
+
+                Button {
+                    lib.showSmartDictSheet = true
+                } label: {
+                    Image(systemName: "character.book.closed")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(themeInk)
+                }
+                .buttonStyle(.plain)
+                .help("智能词典")
+
                 Button {
                     lib.showAIPanel.toggle()
                 } label: {
