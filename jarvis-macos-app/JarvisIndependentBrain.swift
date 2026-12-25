@@ -632,7 +632,15 @@ final class JarvisBrowserAgent {
             }
         }
 
-        // Only open externally if no scriptable browser is running yet
+        // Explicitly launch a native macOS desktop browser (Safari/Chrome) to avoid iPhone Mirroring / Handoff prompts
+        let preferredBrowsers = ["/Applications/Google Chrome.app", "/Applications/Safari.app", "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"]
+        if let appPath = preferredBrowsers.first(where: { FileManager.default.fileExists(atPath: $0) }) {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            proc.arguments = ["-a", appPath, url.absoluteString]
+            try? proc.run()
+            return "opened_desktop_browser"
+        }
         NSWorkspace.shared.open(url)
         return "opened_fresh"
     }

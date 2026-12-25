@@ -1382,7 +1382,7 @@ final class EarthOneAIHubStore: ObservableObject {
                 self.taskMode = mode
                 self.triggerSendPrompt(prompt, forceVoiceReply: true)
             }
-            EarthOneHumanVoiceEngine.shared.speak(text: jarvisStatusLine)
+            if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: jarvisStatusLine) }
             return
 
         case .directLocalMacAction(let title, let detail, let execute):
@@ -1408,7 +1408,7 @@ final class EarthOneAIHubStore: ObservableObject {
                     detail: summary,
                     timestamp: self.currentTimeString()
                 ))
-                EarthOneHumanVoiceEngine.shared.speak(text: summary)
+                if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: summary) }
             }
             return
 
@@ -1528,7 +1528,7 @@ final class EarthOneAIHubStore: ObservableObject {
             detail: summary,
             timestamp: currentTimeString()
         ))
-        EarthOneHumanVoiceEngine.shared.speak(text: summary)
+        if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: summary) }
     }
 
     func confirmJarvisAction(approved: Bool) async {

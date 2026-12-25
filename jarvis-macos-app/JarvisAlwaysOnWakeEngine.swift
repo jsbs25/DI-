@@ -119,6 +119,9 @@ enum JarvisWakeMatcher {
 
 // MARK: - Always-On macOS Native Wake-Word Engine ("随时喊贾维斯")
 
+/// Action-only silent mode: J.A.R.V.I.S. executes commands immediately without speaking back.
+let kJarvisSilentActionOnly: Bool = true
+
 enum JarvisWakeState: String {
     case off = "已关闭"
     case standby = "随时喊「贾维斯」"
@@ -484,8 +487,8 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
                 let summary = (res["summary"] as? String) ?? (res["error"] as? String) ?? "已完成微信操作"
                 DispatchQueue.main.async {
                     self.lastActionBadge = summary
-                    EarthOneHumanVoiceEngine.shared.speak(text: summary, languageCode: "zh-CN")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+                    if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: summary, languageCode: "zh-CN") }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                         self.continueLiveConversation(delay: 0.55)
                     }
                 }
@@ -506,7 +509,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         if followUp.0 {
             lastActionBadge = followUp.1
             if !followUp.2.isEmpty {
-                EarthOneHumanVoiceEngine.shared.speak(text: followUp.2, languageCode: "zh-CN")
+                if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: followUp.2, languageCode: "zh-CN") }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                 self.continueLiveConversation(delay: 0.45)
@@ -622,28 +625,28 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             JarvisContextRouter.shared.setActive(.wechat)
             openMacApp(named: "WeChat")
             lastActionBadge = "已打开微信"
-            EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开微信", languageCode: "zh-CN")
+            if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开微信", languageCode: "zh-CN") }
             return true
         }
         if lower.contains("打开safari") || lower.contains("打开浏览器") {
             JarvisContextRouter.shared.setActive(.safari)
             openMacApp(named: "Safari")
             lastActionBadge = "已打开 Safari"
-            EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开浏览器", languageCode: "zh-CN")
+            if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开浏览器", languageCode: "zh-CN") }
             return true
         }
         if lower.contains("打开音乐") || lower.contains("打开apple music") {
             JarvisContextRouter.shared.setActive(.music)
             openMacApp(named: "Music")
             lastActionBadge = "已打开音乐"
-            EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开音乐", languageCode: "zh-CN")
+            if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开音乐", languageCode: "zh-CN") }
             return true
         }
         if lower.contains("打开备忘录") {
             JarvisContextRouter.shared.setActive(.notes)
             openMacApp(named: "Notes")
             lastActionBadge = "已打开备忘录"
-            EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开备忘录", languageCode: "zh-CN")
+            if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开备忘录", languageCode: "zh-CN") }
             return true
         }
         if lower.contains("打开访达") || lower.contains("打开finder") {
@@ -656,7 +659,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             NSApp.activate(ignoringOtherApps: true)
             NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "library"])
             lastActionBadge = "已打开图书馆"
-            EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开数字图书馆", languageCode: "zh-CN")
+            if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开数字图书馆", languageCode: "zh-CN") }
             return true
         }
         if lower.contains("打开ai中心") || lower.contains("去ai中心") {
