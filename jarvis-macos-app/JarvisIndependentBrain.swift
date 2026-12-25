@@ -43,7 +43,13 @@ enum JarvisUniversalRouter {
         let lower = goal.lowercased()
 
         // 1. J.A.R.V.I.S. explicitly commanding AI Center
-        if lower.contains("ai中心") || lower.contains("ai 中心") || lower.contains("人工智能中心") {
+        let explicitAICenterSend =
+            lower.contains("给ai中心发") || lower.contains("给ai 中心发") ||
+            lower.contains("发给ai中心") || lower.contains("发到ai中心") ||
+            lower.contains("让ai中心") || lower.contains("叫ai中心") ||
+            lower.contains("打开ai中心") || lower.contains("去ai中心") ||
+            lower.contains("用ai中心") || lower.contains("给人工智能中心发")
+        if explicitAICenterSend {
             let stripped = goal
                 .replacingOccurrences(of: "让ai中心", with: "", options: .caseInsensitive)
                 .replacingOccurrences(of: "叫ai中心", with: "", options: .caseInsensitive)

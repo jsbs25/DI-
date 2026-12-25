@@ -371,7 +371,20 @@ final class MacNativeController {
         guard (openRes["ok"] as? Bool) == true else {
             return ["ok": false, "error": "未在本机找到微信（WeChat）"]
         }
-        usleep(650_000)
+        usleep(950_000)
+        // Ensure WeChat is truly frontmost & active on macOS Sequoia/Sonoma
+        if let wcApp = NSWorkspace.shared.runningApplications.first(where: {
+            let n = ($0.localizedName ?? "").lowercased()
+            let b = ($0.bundleIdentifier ?? "").lowercased()
+            return n.contains("wechat") || n.contains("微信") || b.contains("xinwechat") || b.contains("tencent")
+        }) {
+            wcApp.activate(options: [.activateAllWindows])
+            usleep(350_000)
+        }
+
+        // Resolve saved contact alias (e.g. "老婆" -> custom WeChat remark name if configured)
+        let aliases = UserDefaults.standard.dictionary(forKey: "jarvis_wechat_contact_aliases_v1") as? [String: String] ?? [:]
+        let resolvedContact = aliases[contact] ?? contact
 
         // 2. Locate WeChat's real on-screen window bounds
         let disp = displaySize()
@@ -394,15 +407,19 @@ final class MacNativeController {
         pressHotkey("delete")
         usleep(120_000)
 
-        // 4. Paste contact name (100% immune to Chinese Pinyin IME!) and select first contact match
-        typeText(contact, pressEnter: false)
-        usleep(780_000)
+        // 4. Paste contact name (100% immune to Chinese Pinyin IME!) — works across WeChat 3.x & 4.x
+        typeText(resolvedContact, pressEnter: false)
+        usleep(920_000)
 
-        // Glide to the top contact result row & click + press Return to guarantee chat opens
+        // Reliable selection: press Down arrow + Return first, then click top result row as backup
+        pressHotkey("down")
+        usleep(160_000)
+        pressHotkey("return")
+        usleep(420_000)
         let firstMatchPt = CGPoint(x: win.minX + 152, y: win.minY + 126)
         smoothMove(to: firstMatchPt, steps: 10)
         click(at: firstMatchPt)
-        usleep(240_000)
+        usleep(220_000)
         pressHotkey("return")
         usleep(480_000)
 
