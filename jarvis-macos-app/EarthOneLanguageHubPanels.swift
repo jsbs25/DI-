@@ -137,6 +137,7 @@ final class EarthOneLanguageHubStore: ObservableObject {
     @Published var examHistory: [[String: Any]] = []
     @Published var examWrongBook: [[String: Any]] = []
     @Published var examBusy: Bool = false
+    @Published var examStartedAt: Date = Date()
 
     // Dictionary (/api/dictionary/lookup & /suggest)
     @Published var dictQuery: String = "book"
@@ -171,6 +172,7 @@ final class EarthOneLanguageHubStore: ObservableObject {
     // ULI Knowledge & Daily Language News (/api/uli/* + /api/ai/chat)
     @Published var uliStatusText: String = ""
     @Published var uliKnowledgeItems: [[String: Any]] = []
+    @Published var uliKnowledgeQuery: String = ""
     @Published var uliNewTerm: String = ""
     @Published var uliNewMeaning: String = ""
     @Published var uliNewNote: String = ""
@@ -194,8 +196,11 @@ final class EarthOneLanguageHubStore: ObservableObject {
     }
 
     private func authHeaders(req: inout URLRequest) {
+        let origin = baseURL()
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(origin, forHTTPHeaderField: "Origin")
+        req.setValue("\(origin)/", forHTTPHeaderField: "Referer")
         let token = (UserDefaults.standard.string(forKey: "one_auth_token") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -323,8 +328,27 @@ final class EarthOneLanguageHubStore: ObservableObject {
         rootBusy = true
         Task {
             defer { rootBusy = false }
-            if let res = await jsonRequest(path: "/api/uli/analyze/arabic", method: "POST", body: ["text": q, "word": q]) {
-                rootAnalysisText = extractReadable(res)
+            if let res = await jsonRequest(path: "/api/uli/analyze/arabic", method: "POST", body: ["text": q, "sourceLanguage": "auto"]) {
+                var lines: [String] = []
+                if let usir = res["usir"] as? [String: Any] {
+                    let dialect = (usir["detectedDialect"] as? String) ?? "unknown"
+                    lines.append("方言/语域：\(dialect)")
+                }
+                if let msa = res["msaContrastive"] as? [String: Any] {
+                    let norm = (msa["msaText"] as? String) ?? (msa["normalized"] as? String) ?? (msa["msa"] as? String) ?? ""
+                    if !norm.isEmpty { lines.append("MSA 标准语对照：\(norm)") }
+                }
+                if let g2p = res["g2p"] as? [[String: Any]], !g2p.isEmpty {
+                    lines.append("词根 / 词型（Wazn） / 音标（G2P）：")
+                    for item in g2p {
+                        let surf = (item["surface"] as? String) ?? ""
+                        let root = (item["root"] as? String) ?? "—"
+                        let wazn = (item["wazn"] as? String) ?? "—"
+                        let ph = (item["g2p"] as? String) ?? ""
+                        lines.append("• \(surf)  ｜ 词根: \(root)  ｜ 词型: \(wazn)  ｜ G2P: \(ph)")
+                    }
+                }
+                rootAnalysisText = lines.isEmpty ? extractReadable(res) : lines.joined(separator: "\n")
             } else {
                 await fallbackAiChat(prompt: "请分析这个阿拉伯语单词/句子的三辅音词根、词形变化、标准语与约旦方言对照、发音和3个高频例句：\(q)") { self.rootAnalysisText = $0 }
             }
@@ -383,6 +407,7 @@ final class EarthOneLanguageHubStore: ObservableObject {
         examResultText = ""
         examAnswers = [:]
         examExplanations = [:]
+        examStartedAt = Date()
         Task {
             defer { examBusy = false }
             let body: [String: Any] = ["language": "ar", "level": examLevel]
@@ -409,15 +434,17 @@ final class EarthOneLanguageHubStore: ObservableObject {
         examBusy = true
         Task {
             defer { examBusy = false }
+            let elapsed = max(1, Int(Date().timeIntervalSince(examStartedAt)))
             let body: [String: Any] = [
                 "paperId": examPaperId,
                 "answers": examAnswers,
-                "durationSec": 180
+                "durationSec": elapsed
             ]
             if let res = await jsonRequest(path: "/api/language-exam/submit", method: "POST", body: body) {
                 if let rec = res["record"] as? [String: Any] {
-                    let score = rec["score"] ?? rec["accuracy"] ?? "已提交"
-                    examResultText = "交卷完成 · 得分：\(score)"
+                    let score = rec["score"] ?? "0"
+                    let total = rec["total"] ?? "100"
+                    examResultText = "交卷完成 · 得分：\(score) / \(total)（用时 \(elapsed) 秒）"
                 } else {
                     examResultText = extractReadable(res)
                 }
@@ -606,13 +633,18 @@ final class EarthOneLanguageHubStore: ObservableObject {
         Task {
             defer { uliBusy = false }
             if let st = await jsonRequest(path: "/api/uli/status") {
-                uliStatusText = extractReadable(st)
+                let eng = (st["engine"] as? String) ?? "ONE-ULI"
+                let ver = (st["version"] as? String) ?? ""
+                let stats = (st["knowledgeStats"] as? [String: Any])
+                let total = stats?["total"] ?? stats?["approved"] ?? 0
+                uliStatusText = "引擎：\(eng) \(ver) · 已审核知识词条：\(total)"
             }
-            if let kn = await jsonRequest(path: "/api/uli/knowledge") {
-                if let items = kn["items"] as? [[String: Any]] {
+            let qEnc = uliKnowledgeQuery.trimmingCharacters(in: .whitespacesAndNewlines).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+            if let kn = await jsonRequest(path: "/api/uli/knowledge?q=\(qEnc)&limit=30") {
+                if let records = kn["records"] as? [[String: Any]] {
+                    uliKnowledgeItems = records
+                } else if let items = kn["items"] as? [[String: Any]] {
                     uliKnowledgeItems = items
-                } else if let entries = kn["entries"] as? [[String: Any]] {
-                    uliKnowledgeItems = entries
                 }
             }
         }
@@ -625,7 +657,14 @@ final class EarthOneLanguageHubStore: ObservableObject {
         uliBusy = true
         Task {
             defer { uliBusy = false }
-            let body: [String: Any] = ["term": t, "meaning": m, "note": uliNewNote, "language": targetLang]
+            let body: [String: Any] = [
+                "kind": "domain_term",
+                "sourceTerm": t,
+                "targetTerm": m,
+                "language": targetLang,
+                "targetLanguage": "zh",
+                "notes": uliNewNote
+            ]
             if await jsonRequest(path: "/api/uli/knowledge/propose", method: "POST", body: body) != nil {
                 uliNewTerm = ""
                 uliNewMeaning = ""
@@ -642,9 +681,21 @@ final class EarthOneLanguageHubStore: ObservableObject {
         uliBusy = true
         Task {
             defer { uliBusy = false }
-            let body: [String: Any] = ["text": txt, "targetLang": targetLang == "ar" ? "zh" : "en"]
+            let body: [String: Any] = [
+                "text": txt,
+                "sourceLanguage": "auto",
+                "targetLanguage": targetLang == "ar" ? "zh" : "en",
+                "taskType": "conversational",
+                "includeContrastiveAnalysis": true
+            ]
             if let res = await jsonRequest(path: "/api/uli/translate", method: "POST", body: body) {
-                uliTranslateOutput = extractReadable(res)
+                if let r = res["result"] as? [String: Any] {
+                    let main = (r["translatedText"] as? String) ?? (r["translation"] as? String) ?? (r["text"] as? String) ?? extractReadable(r)
+                    let msa = (r["msaEquivalent"] as? String) ?? ""
+                    uliTranslateOutput = msa.isEmpty ? main : "\(main)\nMSA 对照：\(msa)"
+                } else {
+                    uliTranslateOutput = extractReadable(res)
+                }
             }
         }
     }
@@ -1301,8 +1352,11 @@ struct EarthOneLanguageHubRootView: View {
                         Button("提交词条") { hub.proposeUliKnowledge() }.buttonStyle(.borderedProminent)
                     }
                     if !hub.uliKnowledgeItems.isEmpty {
-                        ForEach(Array(hub.uliKnowledgeItems.prefix(20).enumerated()), id: \.offset) { _, item in
-                            Text("• \((item["term"] as? String) ?? "\(item)") — \((item["meaning"] as? String) ?? "")")
+                        ForEach(Array(hub.uliKnowledgeItems.prefix(30).enumerated()), id: \.offset) { _, item in
+                            let src = (item["sourceTerm"] as? String) ?? (item["term"] as? String) ?? ""
+                            let tgt = (item["targetTerm"] as? String) ?? (item["meaning"] as? String) ?? ""
+                            let msa = (item["msaEquivalent"] as? String) ?? ""
+                            Text(msa.isEmpty ? "• \(src) — \(tgt)" : "• \(src) — \(tgt)  [MSA: \(msa)]")
                                 .font(.system(size: 12)).foregroundColor(p.primaryText)
                         }
                     } else if !hub.uliStatusText.isEmpty {
