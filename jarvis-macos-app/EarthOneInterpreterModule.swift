@@ -139,10 +139,13 @@ final class EarthOneInterpreterStore: ObservableObject {
     @Published var newGlossarySource: String = ""
     @Published var newGlossaryTarget: String = ""
 
-    private var audioEngine: AVAudioEngine?
-    private var rollingRestartTimer: Timer?
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var recognitionTask: SFSpeechRecognitionTask?
+    private var audioRecorder: AVAudioRecorder?
+    private var vadTimer: Timer?
+    private var currentChunkURL: URL?
+    private var chunkStartedAt: Date = Date()
+    private var lastVoiceAt: Date = .distantPast
+    private var hasSpeechInChunk: Bool = false
+    private var isUploadingChunk: Bool = false
     private var partialDebounceTask: Task<Void, Never>?
     private var finalizeTimer: Timer?
     private var lastCommittedUtterance: String = ""
@@ -509,7 +512,7 @@ final class EarthOneInterpreterStore: ObservableObject {
         statusMessage = "已切换发言方：\(currentSourceLang.nameZh) → \(currentTargetLang.nameZh)"
     }
 
-    // MARK: - Live Continuous Microphone Simultaneous Interpreting
+    // MARK: - Sovereign Continuous VAD Audio Engine (AVAudioRecorder -> /api/interpreter/sovereign/transcribe-translate)
 
     func toggleListening() {
         if isListening {
@@ -520,7 +523,7 @@ final class EarthOneInterpreterStore: ObservableObject {
     }
 
     func startListening() {
-        statusMessage = "正在请求麦克风与语音识别权限…"
+        statusMessage = "正在请求麦克风权限…"
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] micGranted in
             Task { @MainActor in
                 guard let self = self else { return }
@@ -528,158 +531,225 @@ final class EarthOneInterpreterStore: ObservableObject {
                     self.statusMessage = "请在系统设置 → 隐私与安全性 → 麦克风 中允许 EARTH ONE"
                     return
                 }
-                SFSpeechRecognizer.requestAuthorization { [weak self] auth in
-                    Task { @MainActor in
-                        guard let self = self else { return }
-                        guard auth == .authorized else {
-                            self.statusMessage = "请在系统设置 → 隐私与安全性 → 语音识别 中允许 EARTH ONE"
-                            return
-                        }
-                        self.beginAudioSession()
-                    }
-                }
+                self.isListening = true
+                Task { _ = await self.ensureActiveSession() }
+                self.startNextAudioChunk()
             }
         }
     }
 
-    private func beginAudioSession() {
-        stopListening()
-        let locale = Locale(identifier: currentSourceLang.speechLocale)
-        guard let recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(), recognizer.isAvailable else {
-            statusMessage = "当前系统语音识别暂不可用：\(currentSourceLang.nameZh)"
-            return
-        }
+    private func startNextAudioChunk() {
+        guard isListening else { return }
+        stopChunkRecorderOnly()
 
-        let engine = AVAudioEngine()
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        if #available(macOS 10.15, *) {
-            request.requiresOnDeviceRecognition = false
-        }
-        let inputNode = engine.inputNode
-        let format = inputNode.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            statusMessage = "未检测到可用麦克风输入，请检查系统声音设置"
-            return
-        }
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            request.append(buffer)
-            guard let ch = buffer.floatChannelData?[0] else { return }
-            let count = Int(buffer.frameLength)
-            if count > 0 {
-                var sum: Float = 0
-                for i in stride(from: 0, to: count, by: 4) {
-                    let s = ch[i]
-                    sum += s * s
-                }
-                let rms = sqrtf(sum / Float(max(1, count / 4)))
-                let level = min(1.0, rms * 14.0)
-                DispatchQueue.main.async {
-                    self?.audioLevel = level
-                }
-            }
-        }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("one_interp_chunk_\(UUID().uuidString).m4a")
+        currentChunkURL = url
 
-        engine.prepare()
+        let settings: [String: Any] = [
+            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+            AVSampleRateKey: 16000.0,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
+        ]
+
         do {
-            try engine.start()
+            let recorder = try AVAudioRecorder(url: url, settings: settings)
+            recorder.isMeteringEnabled = true
+            guard recorder.prepareToRecord(), recorder.record() else {
+                statusMessage = "无法启动麦克风录音，请检查输入设备"
+                isListening = false
+                return
+            }
+            self.audioRecorder = recorder
+            self.chunkStartedAt = Date()
+            self.lastVoiceAt = .distantPast
+            self.hasSpeechInChunk = false
+            self.statusMessage = "实时同传已开启（\(autoDetectSource ? "自动识别语种" : currentSourceLang.nameZh) → \(currentTargetLang.nameZh)）请直接说话…"
+            startVADTimer()
         } catch {
             statusMessage = "麦克风启动失败：\(error.localizedDescription)"
+            isListening = false
+        }
+    }
+
+    private func startVADTimer() {
+        vadTimer?.invalidate()
+        vadTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self, self.isListening, let rec = self.audioRecorder, rec.isRecording else { return }
+                rec.updateMeters()
+                let power = rec.averagePower(forChannel: 0) // -160 dB to 0 dB
+                let normalized = max(0, min(1, (power + 52.0) / 42.0))
+                self.audioLevel = Float(normalized)
+
+                let now = Date()
+                if normalized > 0.16 {
+                    self.hasSpeechInChunk = true
+                    self.lastVoiceAt = now
+                    if self.liveSourceCaption.isEmpty {
+                        self.liveSourceCaption = "正在听你说话…"
+                    }
+                }
+
+                let chunkAge = now.timeIntervalSince(self.chunkStartedAt)
+                let silenceSinceVoice = now.timeIntervalSince(self.lastVoiceAt)
+
+                // Flush immediately after a natural 0.95s pause OR every 6.5s of continuous speech
+                if self.hasSpeechInChunk && ((silenceSinceVoice >= 0.95 && chunkAge >= 1.1) || chunkAge >= 6.5) {
+                    self.flushCurrentChunkAndContinue()
+                } else if !self.hasSpeechInChunk && chunkAge >= 10.0 {
+                    // Recycle silent buffer quietly so temp files never grow
+                    self.startNextAudioChunk()
+                }
+            }
+        }
+    }
+
+    private func flushCurrentChunkAndContinue() {
+        guard let url = currentChunkURL else {
+            startNextAudioChunk()
+            return
+        }
+        let hadSpeech = hasSpeechInChunk
+        stopChunkRecorderOnly()
+        currentChunkURL = nil
+
+        // Immediately start recording the next chunk so ZERO spoken words are ever dropped!
+        if isListening {
+            startNextAudioChunk()
+        }
+
+        guard hadSpeech else {
+            try? FileManager.default.removeItem(at: url)
             return
         }
 
-        self.audioEngine = engine
-        self.recognitionRequest = request
-        self.isListening = true
-        self.lastCommittedUtterance = ""
-        self.statusMessage = "实时麦克风已就绪（\(currentSourceLang.nameZh) → \(currentTargetLang.nameZh)）请直接说话…"
-
-        Task { _ = await ensureActiveSession() }
-
-        // Rolling 40-second restart so Apple's 60-second speech cap never stops live interpreting
-        rollingRestartTimer = Timer.scheduledTimer(withTimeInterval: 40.0, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                guard let self = self, self.isListening else { return }
-                self.beginAudioSession()
-            }
-        }
-
-        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            Task { @MainActor in
-                guard let self = self, self.isListening else { return }
-                if let res = result {
-                    let transcript = res.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !transcript.isEmpty && transcript != self.lastCommittedUtterance {
-                        self.liveSourceCaption = transcript
-                        self.scheduleFastCaption(transcript)
-                        self.resetFinalizeTimer(transcript)
-                    }
-                    if res.isFinal && !transcript.isEmpty && transcript != self.lastCommittedUtterance {
-                        self.commitSpokenUtterance(transcript)
-                    }
-                }
-                if let err = error, self.isListening {
-                    self.statusMessage = "语音识别重连中：\(err.localizedDescription)"
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
-                        if self.isListening { self.beginAudioSession() }
-                    }
-                }
-            }
-        }
-    }
-
-    private func scheduleFastCaption(_ text: String) {
-        partialDebounceTask?.cancel()
-        partialDebounceTask = Task {
-            try? await Task.sleep(nanoseconds: 260_000_000)
-            guard !Task.isCancelled else { return }
-            await self.translateText(text, lane: "fast_caption", commitSegment: false, speak: false)
-        }
-    }
-
-    private func resetFinalizeTimer(_ text: String) {
-        finalizeTimer?.invalidate()
-        finalizeTimer = Timer.scheduledTimer(withTimeInterval: 1.45, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                guard let self = self, self.isListening else { return }
-                if !text.isEmpty && text != self.lastCommittedUtterance {
-                    self.commitSpokenUtterance(text)
-                }
-            }
-        }
-    }
-
-    private func commitSpokenUtterance(_ text: String) {
-        finalizeTimer?.invalidate()
-        partialDebounceTask?.cancel()
-        lastCommittedUtterance = text
         Task {
-            await translateText(text, lane: "semantic_speech", commitSegment: true, speak: true)
-            if self.isListening {
-                self.beginAudioSession()
+            await transcribeAndTranslateChunk(fileURL: url)
+        }
+    }
+
+    private func transcribeAndTranslateChunk(fileURL: URL) async {
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        guard let audioData = try? Data(contentsOf: fileURL), audioData.count >= 800 else {
+            return
+        }
+        isTranslating = true
+        statusMessage = "正在识别并同传（Sovereign 语音引擎）…"
+        defer { isTranslating = false }
+
+        let b64 = audioData.base64EncodedString()
+        let srcCode = autoDetectSource ? "auto" : currentSourceLang.code
+        let tgtCode = currentTargetLang.code
+
+        let body: [String: Any] = [
+            "audioBase64": b64,
+            "mimeType": "audio/mp4",
+            "sourceLanguage": srcCode,
+            "targetLanguage": tgtCode,
+            "mode": mode == .faceToFace ? "realtime" : mode.rawValue,
+            "tone": tone.rawValue,
+            "glossary": glossaryPayload(),
+            "speakAudio": false
+        ]
+
+        guard let (code, data) = await requestJSON(
+            path: "/api/interpreter/sovereign/transcribe-translate",
+            method: "POST",
+            jsonBody: body
+        ) else {
+            statusMessage = "语音识别请求失败（网络或证书不可达），请检查网络"
+            return
+        }
+
+        let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        guard (200..<300).contains(code) else {
+            statusMessage = "语音引擎 HTTP \(code)：\((obj["error"] as? String) ?? "识别失败")"
+            return
+        }
+
+        let transcript = ((obj["transcript"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let translated = ((obj["translatedText"] as? String) ?? (obj["translation"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let detectedLang = (obj["detectedSourceLanguage"] as? String) ?? srcCode
+        let provider = (obj["provider"] as? String) ?? "Sovereign ASR"
+        let latencyMs = (obj["latencyMs"] as? Int) ?? 0
+
+        if transcript.isEmpty && translated.isEmpty {
+            if isListening {
+                statusMessage = "未检测到清晰人声，继续聆听中…"
+            }
+            return
+        }
+
+        let item = InterpreterSegmentItem(
+            id: UUID().uuidString,
+            direction: activeSpeakerIsMe ? "A" : "B",
+            sourceLang: detectedLang,
+            targetLang: tgtCode,
+            sourceText: transcript.isEmpty ? "（语音片段）" : transcript,
+            translatedText: translated.isEmpty ? transcript : translated,
+            provider: provider,
+            timestamp: Date()
+        )
+        segments.append(item)
+        liveSourceCaption = ""
+        liveTargetCaption = ""
+        let srcLabel = InterpreterLanguageOption.find(detectedLang == "auto" ? currentSourceLang.code : detectedLang).nameZh
+        statusMessage = "\(srcLabel) → \(currentTargetLang.nameZh) · \(provider)\(latencyMs > 0 ? " · \(latencyMs)ms" : "")"
+
+        if autoSpeakTarget && !item.translatedText.isEmpty {
+            EarthOneHumanVoiceEngine.shared.speak(text: item.translatedText, languageCode: currentTargetLang.speechLocale)
+        }
+        if let sid = activeSessionId {
+            Task {
+                _ = await requestJSON(
+                    path: "/api/interpreter/sessions/\(sid)/segments",
+                    method: "POST",
+                    jsonBody: [
+                        "direction": item.direction,
+                        "sourceLanguage": item.sourceLang,
+                        "targetLanguage": item.targetLang,
+                        "sourceText": item.sourceText,
+                        "translatedText": item.translatedText,
+                        "status": "finalized",
+                        "provider": item.provider
+                    ]
+                )
             }
         }
+    }
+
+    private func stopChunkRecorderOnly() {
+        vadTimer?.invalidate()
+        vadTimer = nil
+        if let rec = audioRecorder {
+            if rec.isRecording { rec.stop() }
+        }
+        audioRecorder = nil
+        audioLevel = 0
     }
 
     func stopListening() {
-        rollingRestartTimer?.invalidate()
-        rollingRestartTimer = nil
-        audioLevel = 0
+        isListening = false
         finalizeTimer?.invalidate()
         finalizeTimer = nil
         partialDebounceTask?.cancel()
         partialDebounceTask = nil
-        if let engine = audioEngine {
-            if engine.isRunning { engine.stop() }
-            engine.inputNode.removeTap(onBus: 0)
+        let pendingURL = currentChunkURL
+        let hadSpeech = hasSpeechInChunk
+        stopChunkRecorderOnly()
+        currentChunkURL = nil
+        if let url = pendingURL {
+            if hadSpeech {
+                Task { await transcribeAndTranslateChunk(fileURL: url) }
+            } else {
+                try? FileManager.default.removeItem(at: url)
+            }
         }
-        recognitionRequest?.endAudio()
-        recognitionTask?.cancel()
-        audioEngine = nil
-        recognitionRequest = nil
-        recognitionTask = nil
-        isListening = false
+        if liveSourceCaption == "正在听你说话…" {
+            liveSourceCaption = ""
+        }
     }
 }
 
