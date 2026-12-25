@@ -386,6 +386,10 @@ final class EarthOneAIHubStore: ObservableObject {
         ("relationship", "关系")
     ]
 
+    var activeSessionTitle: String {
+        sessions.first(where: { $0.id == currentSessionId })?.title ?? "新对话"
+    }
+
     static let starterPrompts: [String] = [
         "画一幅温润宣纸水墨山水画，留白意境，远山云雾",
         "帮我用清晰的结构梳理今天最重要的三件事",
@@ -1893,47 +1897,113 @@ struct CompleteAIHubView: View {
         }
     }
 
+    private var timeAwareGreeting: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        switch hour {
+        case 5..<12: return "早上好，今天想探索什么？"
+        case 12..<18: return "下午好，今天想探索什么？"
+        default: return "晚上好，今天想探索什么？"
+        }
+    }
+
     private var emptyHeroStage: some View {
-        VStack(spacing: 30) {
+        let chipIcons = ["sparkles", "globe.asia.australia", "camera.aperture", "cpu"]
+        return VStack(spacing: 34) {
             Spacer()
-            VStack(spacing: 12) {
-                Text("你好，今天想探索什么？")
-                    .font(.system(size: 34, weight: .semibold, design: .rounded))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.28, green: 0.42, blue: 0.96),
-                                Color(red: 0.56, green: 0.35, blue: 0.95),
-                                Color(red: 0.18, green: 0.72, blue: 0.86)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
+
+            // Sculptural Luminous ONE · Emblem + Serene Editorial Greeting
+            VStack(spacing: 16) {
+                ZStack {
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    palette.accent.opacity(palette.isDark ? 0.28 : 0.16),
+                                    Color(red: 0.56, green: 0.35, blue: 0.95).opacity(0.08),
+                                    Color.clear
+                                ],
+                                center: .center,
+                                startRadius: 6,
+                                endRadius: 56
+                            )
                         )
-                    )
-                Text("ONE AI · 融合全球顶尖推理、全网深研与超写实光学画室")
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(palette.secondaryText)
+                        .frame(width: 112, height: 112)
+
+                    Circle()
+                        .fill(palette.surfaceElevated)
+                        .frame(width: 48, height: 48)
+                        .overlay(
+                            Circle()
+                                .stroke(
+                                    LinearGradient(
+                                        colors: [palette.accent.opacity(0.65), Color(red: 0.56, green: 0.35, blue: 0.95).opacity(0.35)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 1.2
+                                )
+                        )
+                        .shadow(color: palette.shadowColor, radius: 14, y: 5)
+
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [palette.accent, Color(red: 0.56, green: 0.35, blue: 0.95)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                }
+
+                VStack(spacing: 8) {
+                    Text(timeAwareGreeting)
+                        .font(.system(size: 32, weight: .medium, design: .serif))
+                        .foregroundStyle(palette.primaryText)
+                        .tracking(-0.3)
+
+                    Text("深度推理 · 实时全网深研 · 超写实光学画室")
+                        .font(.system(size: 13.5, weight: .regular))
+                        .foregroundStyle(palette.secondaryText)
+                        .tracking(0.3)
+                }
             }
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                ForEach(EarthOneAIHubStore.starterPrompts, id: \.self) { prompt in
+            // 4 Tactile Floating Prompt Cards (Museum-Grade Restraint)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                ForEach(Array(EarthOneAIHubStore.starterPrompts.enumerated()), id: \.offset) { idx, prompt in
                     Button { hub.triggerSendPrompt(prompt) } label: {
-                        Text(prompt)
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.primaryText.opacity(0.88))
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16).padding(.vertical, 13)
-                            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.border.opacity(0.85), lineWidth: 0.8))
+                        HStack(alignment: .top, spacing: 11) {
+                            Image(systemName: chipIcons[idx % chipIcons.count])
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(palette.accent.opacity(0.88))
+                                .frame(width: 26, height: 26)
+                                .background(palette.accent.opacity(palette.isDark ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                            Text(prompt)
+                                .font(.system(size: 13, weight: .regular))
+                                .foregroundStyle(palette.primaryText.opacity(0.9))
+                                .multilineTextAlignment(.leading)
+                                .lineSpacing(3)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.horizontal, 15)
+                        .padding(.vertical, 14)
+                        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .stroke(palette.border.opacity(0.85), lineWidth: 0.75)
+                        )
+                        .shadow(color: palette.shadowColor.opacity(0.65), radius: 10, x: 0, y: 3)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .frame(maxWidth: 660)
+            .frame(maxWidth: 680)
+
             Spacer()
         }
-        .padding(.horizontal, 32)
+        .padding(.horizontal, 36)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -2335,90 +2405,109 @@ struct CompleteAIHubView: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                Button { hub.attachLiveScreenCapture() } label: {
-                    Image(systemName: "eye")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(palette.secondaryText)
-                        .frame(width: 28, height: 28)
-                }
-                .buttonStyle(.plain)
-                .help("一键看当前 Mac 屏幕（支持视觉分析）")
+            VStack(spacing: 10) {
+                TextField("给 ONE 发送消息，或按 ⌥ Space 随时语音呼出…", text: $hub.promptInput, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 15))
+                    .lineLimit(1...6)
+                    .onSubmit { hub.triggerSendPrompt() }
+                    .padding(.horizontal, 4)
+                    .padding(.top, 2)
 
-                Button { hub.pickAttachments() } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(palette.secondaryText)
-                        .frame(width: 30, height: 30)
-                }
-                .buttonStyle(.plain)
-                .help("添加图片或 PDF / 文档")
+                HStack(spacing: 8) {
+                    Button { hub.pickAttachments() } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(palette.secondaryText)
+                            .frame(width: 30, height: 30)
+                            .background(palette.surface, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("添加图片、PDF 或文档")
 
-                // Discreet Task Mode Menu (Defaults to 智能自动 — Zero Clutter)
-                Menu {
-                    ForEach(SovereignTaskMode.allCases) { m in
-                        Button {
-                            hub.taskMode = m
-                        } label: {
-                            HStack {
-                                Text(m.label)
-                                if hub.taskMode == m { Image(systemName: "checkmark") }
+                    Button { hub.attachLiveScreenCapture() } label: {
+                        Image(systemName: "eye")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(palette.secondaryText)
+                            .frame(width: 30, height: 30)
+                            .background(palette.surface, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("一键看当前 Mac 屏幕（支持视觉分析）")
+
+                    Menu {
+                        ForEach(SovereignTaskMode.allCases) { m in
+                            Button {
+                                hub.taskMode = m
+                            } label: {
+                                HStack {
+                                    Text(m.label)
+                                    if hub.taskMode == m { Image(systemName: "checkmark") }
+                                }
                             }
                         }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: hub.taskMode == .draw ? "camera.aperture" : "sparkles")
+                                .font(.system(size: 10.5, weight: .medium))
+                            Text(hub.taskMode == .auto ? "智能自动" : hub.taskMode.label)
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundStyle(hub.taskMode == .auto ? palette.secondaryText : palette.accent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5.5)
+                        .background(
+                            hub.taskMode == .auto ? palette.surface : palette.accent.opacity(palette.isDark ? 0.16 : 0.10),
+                            in: Capsule()
+                        )
                     }
-                } label: {
-                    Text(hub.taskMode == .auto ? "自动" : hub.taskMode.label)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(hub.taskMode == .auto ? palette.secondaryText : palette.primaryText)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(palette.canvas, in: Capsule())
-                        .overlay(Capsule().stroke(palette.border.opacity(0.8), lineWidth: 0.7))
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("切换思考/深研/圆桌/沙盘模式")
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("切换智能自动 / 深度思考 / 全网深研 / 超写实画室 / 圆桌辩论 / 平行未来")
 
-                TextField("输入任何问题，或按 ⌥ Space 随时语音呼出...", text: $hub.promptInput)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14.5))
-                    .onSubmit { hub.triggerSendPrompt() }
+                    Spacer()
 
-                Button { hub.toggleVoiceDictation() } label: {
-                    Image(systemName: micRecognizer.isListening ? "waveform.circle.fill" : "mic")
-                        .font(.system(size: 15))
-                        .foregroundStyle(micRecognizer.isListening ? .red : palette.secondaryText)
-                        .frame(width: 30, height: 30)
-                }
-                .buttonStyle(.plain)
-                .help("语音输入")
-
-                if hub.isLoading {
-                    Button { hub.stopGenerating() } label: {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 11))
+                    Button { hub.toggleVoiceDictation() } label: {
+                        Image(systemName: micRecognizer.isListening ? "waveform.circle.fill" : "mic")
+                            .font(.system(size: 15))
+                            .foregroundStyle(micRecognizer.isListening ? .red : palette.secondaryText)
                             .frame(width: 32, height: 32)
-                            .background(palette.inkButton, in: Circle())
-                            .foregroundStyle(palette.inkButtonText)
                     }
                     .buttonStyle(.plain)
-                    .help("停止生成")
-                } else {
-                    Button { hub.triggerSendPrompt() } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 13.5, weight: .bold))
-                            .frame(width: 32, height: 32)
-                            .background(palette.inkButton, in: Circle())
-                            .foregroundStyle(palette.inkButtonText)
+                    .help("语音输入")
+
+                    if hub.isLoading {
+                        Button { hub.stopGenerating() } label: {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 11))
+                                .frame(width: 32, height: 32)
+                                .background(palette.inkButton, in: Circle())
+                                .foregroundStyle(palette.inkButtonText)
+                        }
+                        .buttonStyle(.plain)
+                        .help("停止生成")
+                    } else {
+                        let canSend = !hub.promptInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !hub.pendingAttachments.isEmpty
+                        Button { hub.triggerSendPrompt() } label: {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 13.5, weight: .bold))
+                                .frame(width: 32, height: 32)
+                                .background(canSend ? palette.inkButton : palette.surface, in: Circle())
+                                .foregroundStyle(canSend ? palette.inkButtonText : palette.secondaryText.opacity(0.6))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canSend)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(hub.promptInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && hub.pendingAttachments.isEmpty)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(palette.border, lineWidth: 1))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(palette.border.opacity(0.95), lineWidth: 0.9)
+            )
+            .shadow(color: palette.shadowColor, radius: 22, x: 0, y: 8)
         }
         .padding(.horizontal, 36)
         .padding(.bottom, 22)

@@ -603,10 +603,23 @@ struct JarvisNativeApp: App {
     @StateObject private var state = JarvisAppState()
 
     var body: some Scene {
-        Window("EARTH ONE · J.A.R.V.I.S.", id: "main") {
+        Window("EARTH ONE", id: "main") {
             EarthOneMainWindowView(state: state)
+                .onAppear {
+                    DispatchQueue.main.async {
+                        if let win = NSApplication.shared.windows.first(where: { !$0.title.contains("悬浮") && $0.canBecomeMain }) {
+                            win.titleVisibility = .hidden
+                            win.titlebarAppearsTransparent = true
+                            win.styleMask.insert(.fullSizeContentView)
+                            win.isMovableByWindowBackground = true
+                            win.backgroundColor = .clear
+                            win.isOpaque = false
+                        }
+                    }
+                }
         }
-        .defaultSize(width: 1180, height: 780)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1260, height: 820)
 
         Window("J.A.R.V.I.S. 悬浮控制条", id: "hud") {
             JarvisHUDView(state: state)

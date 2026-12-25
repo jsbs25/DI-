@@ -1,6 +1,28 @@
 import SwiftUI
 import AppKit
 
+// MARK: - Native macOS Sequoia Frosted Glass Vibrancy (Zero WebKit, Pure AppKit)
+
+struct EarthOneVibrancyView: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .sidebar
+    var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = blendingMode
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+        nsView.blendingMode = blendingMode
+        nsView.state = .active
+    }
+}
+
+
 // MARK: - World-Class ONE · Brand Mark
 
 struct OneBrandMark: View {
@@ -46,17 +68,20 @@ struct EarthOneNativeRootView: View {
     var body: some View {
         let p = store.palette
         ZStack {
+            // Native macOS Frosted Glass Window Backdrop
+            EarthOneVibrancyView(material: .sidebar, blendingMode: .behindWindow)
+                .ignoresSafeArea()
+            p.sidebar.ignoresSafeArea()
+
             HStack(spacing: 0) {
                 EarthOneWorldClassSidebar(store: store, state: state, hub: hubStore)
-                Rectangle()
-                    .fill(p.border.opacity(0.65))
-                    .frame(width: 0.75)
 
+                // Floating Elevated Gallery Canvas (Arc / Linear / Apple Sequoia Craft)
                 VStack(spacing: 0) {
                     EarthOneMinimalTopBar(store: store, state: state, hub: hubStore)
 
                     ZStack {
-                        p.canvas.ignoresSafeArea()
+                        p.canvas
                         switch store.selectedTab {
                         case .globe:
                             OneHomeEditorialView(store: store, state: state, hub: hubStore)
@@ -84,6 +109,16 @@ struct EarthOneNativeRootView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .background(p.canvas)
+                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .stroke(p.border.opacity(0.95), lineWidth: 0.75)
+                )
+                .shadow(color: p.shadowColor, radius: 14, x: 0, y: 4)
+                .padding(.top, 8)
+                .padding(.trailing, 8)
+                .padding(.bottom, 8)
             }
 
             if let activeBook = libraryStore.activeReaderBook {
@@ -92,7 +127,6 @@ struct EarthOneNativeRootView: View {
                 OpenBookSpreadReader(store: store, title: rTitle)
             }
         }
-        .background(p.canvas)
         .frame(minWidth: 1120, minHeight: 740)
         .preferredColorScheme(store.isDarkMode ? .dark : .light)
         .onReceive(NotificationCenter.default.publisher(for: .earthOneSwitchMainTab)) { note in
@@ -155,7 +189,7 @@ struct EarthOneWorldClassSidebar: View {
                 .help(expanded ? "收起侧栏" : "展开侧栏")
             }
             .padding(.horizontal, expanded ? 14 : 16)
-            .padding(.top, 14)
+            .padding(.top, 38)
             .padding(.bottom, 12)
 
             // Primary Hero CTA: + 新对话 (ChatGPT macOS Desktop signature)
@@ -324,7 +358,7 @@ struct EarthOneWorldClassSidebar: View {
             .padding(.bottom, 12)
         }
         .frame(width: expanded ? 236 : 66)
-        .background(p.sidebar)
+        .background(Color.clear)
     }
 }
 
@@ -345,13 +379,12 @@ struct EarthOneMinimalTopBar: View {
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(p.primaryText)
 
-                if store.selectedTab == .aihub {
-                    Text("旗舰免费引擎 · 自动路由")
-                        .font(.system(size: 11, weight: .medium))
+                if store.selectedTab == .aihub && !hub.messages.isEmpty {
+                    Text(hub.activeSessionTitle)
+                        .font(.system(size: 12, weight: .regular))
                         .foregroundStyle(p.secondaryText)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(p.surface, in: Capsule())
+                        .lineLimit(1)
+                        .frame(maxWidth: 260, alignment: .leading)
                 }
             }
 

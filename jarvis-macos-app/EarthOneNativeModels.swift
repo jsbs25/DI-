@@ -193,17 +193,18 @@ struct NativeChatMessage: Identifiable {
 struct EarthOnePalette {
     let isDark: Bool
 
-    // World-Class ChatGPT / Google Gemini / Apple Sequoia Design System
-    var canvas: Color { isDark ? Color(red: 0.051, green: 0.055, blue: 0.071) : Color.white } // Pure gallery white / deep obsidian #0D0E12
-    var sidebar: Color { isDark ? Color(red: 0.075, green: 0.082, blue: 0.106) : Color(red: 0.969, green: 0.973, blue: 0.980) } // #F7F8FA serene rail
-    var surface: Color { isDark ? Color(red: 0.098, green: 0.106, blue: 0.137) : Color(red: 0.957, green: 0.961, blue: 0.973) } // #F4F5F8 soft pill
-    var surfaceElevated: Color { isDark ? Color(red: 0.118, green: 0.129, blue: 0.165) : Color.white }
-    var border: Color { isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.065) }
-    var primaryText: Color { isDark ? Color.white.opacity(0.95) : Color(red: 0.067, green: 0.075, blue: 0.094) } // #111318 crisp ink
-    var secondaryText: Color { isDark ? Color.white.opacity(0.55) : Color(red: 0.408, green: 0.427, blue: 0.471) } // #686D78 calm slate
-    var inkButton: Color { isDark ? Color.white : Color(red: 0.067, green: 0.075, blue: 0.094) }
+    // Apple Design Award · Seamless Glass & Floating Gallery Design System
+    var canvas: Color { isDark ? Color(red: 0.071, green: 0.075, blue: 0.094) : Color(red: 0.996, green: 0.996, blue: 0.992) } // Warm gallery ivory / velvet obsidian #121318
+    var sidebar: Color { isDark ? Color(red: 0.047, green: 0.051, blue: 0.067).opacity(0.72) : Color(red: 0.945, green: 0.949, blue: 0.961).opacity(0.62) } // Translucent vibrancy tint
+    var surface: Color { isDark ? Color(red: 0.114, green: 0.122, blue: 0.153) : Color(red: 0.953, green: 0.957, blue: 0.969) } // Soft tactile pill
+    var surfaceElevated: Color { isDark ? Color(red: 0.133, green: 0.141, blue: 0.176) : Color.white } // Elevated floating card
+    var border: Color { isDark ? Color.white.opacity(0.085) : Color.black.opacity(0.065) }
+    var primaryText: Color { isDark ? Color(red: 0.95, green: 0.96, blue: 0.98) : Color(red: 0.075, green: 0.082, blue: 0.102) } // Crisp editorial ink
+    var secondaryText: Color { isDark ? Color.white.opacity(0.54) : Color(red: 0.42, green: 0.44, blue: 0.49) } // Calm slate
+    var inkButton: Color { isDark ? Color.white : Color(red: 0.082, green: 0.086, blue: 0.106) }
     var inkButtonText: Color { isDark ? Color(red: 0.06, green: 0.07, blue: 0.09) : Color.white }
-    var accent: Color { isDark ? Color(red: 0.44, green: 0.56, blue: 1.0) : Color(red: 0.31, green: 0.43, blue: 0.97) } // Luminous Gemini indigo
+    var accent: Color { isDark ? Color(red: 0.47, green: 0.59, blue: 1.0) : Color(red: 0.27, green: 0.39, blue: 0.96) } // Signature luminous sapphire-indigo
+    var shadowColor: Color { isDark ? Color.black.opacity(0.45) : Color.black.opacity(0.065) }
 }
 
 @MainActor
@@ -241,7 +242,7 @@ final class EarthOneAppStore: ObservableObject {
     @Published var aiMessages: [NativeChatMessage] = [
         NativeChatMessage(
             isUser: false,
-            text: "你好，我是 EARTH ONE · J.A.R.V.I.S. 纯原生 macOS 客户端（v7.1.0，零 WKWebView）。\n• 普通问题直接连接你云端 /api/ai/chat 实时回答\n• 说「打开照片 / 检查内存 / 看看屏幕」直接由本机原生控机引擎执行"
+            text: "你好，我是 EARTH ONE · J.A.R.V.I.S. 纯原生 macOS 客户端（v19.0.0，100% 纯原生 SwiftUI）。\n• 普通问题直接连接你云端 /api/ai/chat 实时回答\n• 说「打开照片 / 检查内存 / 看看屏幕」直接由本机原生控机引擎执行"
         )
     ]
 
