@@ -93,7 +93,38 @@ struct TestMain {
         let gwHealth = await ConnectionManager.shared.checkGatewayHealth()
         assertTrue(gwHealth.state == .gatewayConnected && gwHealth.bridgeAuthenticated, "Real ONE AI Gateway connected & bridge-authenticated at \(gwHealth.endpoint) (\(gwHealth.latencyMs)ms)")
 
-        print("✓ ALL 11 PHASE 2 CORE & GATEWAY UNIT ASSERTIONS PASSED")
+        // 12. Phase 4: Dynamic InferenceProfile task-aware budget selection
+        let pCode = InferenceProfile.select(for: "Fix the bug in DiagnosticLogger.swift and run tests", round: 0, recovering: false)
+        let pDoc = InferenceProfile.select(for: "Write a combined research summary markdown report", round: 0, recovering: false)
+        let pLookup = InferenceProfile.select(for: "List files in /tmp", round: 0, recovering: false)
+        assertTrue(pCode == .codeModification && pCode.localNumPredict >= 700 && pDoc == .documentCreation && pDoc.localNumPredict >= 700 && pLookup == .simpleLookup, "InferenceProfile selects task-aware budgets (code=\(pCode.localNumPredict), doc=\(pDoc.localNumPredict), lookup=\(pLookup.localNumPredict))")
+
+        // 13. Phase 4: Surgical idempotent patchDocument
+        let tmpPatch = FileManager.default.temporaryDirectory.appendingPathComponent("onejarvis-patch-\(UUID().uuidString).swift")
+        defer { try? FileManager.default.removeItem(at: tmpPatch) }
+        try? "let value = 1 + 2\n".write(to: tmpPatch, atomically: true, encoding: .utf8)
+        let patch1 = FileSystemService.shared.patchDocument(path: tmpPatch.path, target: "1 + 2", replacement: "1 - 2")
+        let patch2 = FileSystemService.shared.patchDocument(path: tmpPatch.path, target: "1 + 2", replacement: "1 - 2")
+        let patchedBody = (try? String(contentsOf: tmpPatch, encoding: .utf8)) ?? ""
+        assertTrue(patch1.ok && patch1.changed && patch2.ok && !patch2.changed && patchedBody.contains("1 - 2"), "FileSystemService.patchDocument applies surgical edit idempotently")
+
+        // 14. Phase 4: Strict tool-call schema validation rejects invalid tools & empty args
+        let badTool = TaskExecutionEngine.shared.validateToolCall(GatewayAutonomousAction(action: "invented_tool", args: [:]))
+        let badWrite = TaskExecutionEngine.shared.validateToolCall(GatewayAutonomousAction(action: "write_document", args: ["path": "/tmp/x.md", "content": ""]))
+        let goodPatch = TaskExecutionEngine.shared.validateToolCall(GatewayAutonomousAction(action: "patch_document", args: ["path": "/tmp/x.swift", "target": "a", "replacement": "b"]))
+        assertTrue(!badTool.valid && !badWrite.valid && goodPatch.valid, "TaskExecutionEngine.validateToolCall enforces strict tool schemas")
+
+        // 15. Phase 4: Reproducible Verified Skill promotion & restart persistence
+        let tmpSkills = FileManager.default.temporaryDirectory.appendingPathComponent("onejarvis-skills-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmpSkills) }
+        let sr = SkillRegistry(storageURL: tmpSkills)
+        let r1 = sr.recordVerifiedSkill(id: "repro_test", name: "Repro Test", category: "Test", description: "Safe check", examplePrompt: "check", steps: ["list_dir"], verified: true, prerequisites: ["macOS"], limitations: ["local"], requireReproducibility: true)
+        let r2 = sr.recordVerifiedSkill(id: "repro_test", name: "Repro Test", category: "Test", description: "Safe check", examplePrompt: "check", steps: ["list_dir"], verified: true, prerequisites: ["macOS"], limitations: ["local"], requireReproducibility: true)
+        let srReload = SkillRegistry(storageURL: tmpSkills)
+        let restoredSkill = srReload.allSkills().first(where: { $0.id == "repro_test" })
+        assertTrue(r1?.verified == false && r2?.verified == true && restoredSkill?.version == 2 && restoredSkill?.reproducibleRuns == 2, "SkillRegistry requires reproducibility (2 runs) & persists across restart")
+
+        print("✓ ALL 15 PHASE 2-4 CORE, GATEWAY & RELIABILITY UNIT ASSERTIONS PASSED")
     }
 }
 SWIFT

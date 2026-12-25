@@ -284,6 +284,43 @@ public final class TaskExecutionEngine {
         public let failure: FailureCategory
         public let finalOutput: String
         public let trace: [String]
+        public let apiAccepted: Bool
+        public let stateChanged: Bool
+        public let validToolCalls: Int
+        public let invalidToolCalls: Int
+        public let profileUsed: InferenceProfile
+
+        public init(
+            ok: Bool,
+            verified: Bool,
+            rounds: Int,
+            toolsUsed: [String],
+            executionMode: GatewayOperationalState,
+            modelRoute: String,
+            failure: FailureCategory,
+            finalOutput: String,
+            trace: [String],
+            apiAccepted: Bool = true,
+            stateChanged: Bool = false,
+            validToolCalls: Int = 0,
+            invalidToolCalls: Int = 0,
+            profileUsed: InferenceProfile = .multiStepPlanning
+        ) {
+            self.ok = ok
+            self.verified = verified
+            self.rounds = rounds
+            self.toolsUsed = toolsUsed
+            self.executionMode = executionMode
+            self.modelRoute = modelRoute
+            self.failure = failure
+            self.finalOutput = finalOutput
+            self.trace = trace
+            self.apiAccepted = apiAccepted
+            self.stateChanged = stateChanged
+            self.validToolCalls = validToolCalls
+            self.invalidToolCalls = invalidToolCalls
+            self.profileUsed = profileUsed
+        }
     }
 
     public static let standardToolCatalog: [String] = [
@@ -292,25 +329,120 @@ public final class TaskExecutionEngine {
         "list_dir(path) — list files and directories at path",
         "find_files(query, directory?) — search files by name on disk",
         "read_document(path) — read real text/markdown/json/code/pdf file",
-        "write_document(path, content) — create or update a file inside allowed user/workspace dirs",
+        "write_document(path, content) — create or overwrite a file inside allowed user/workspace dirs",
+        "patch_document(path, target?, startLine?, endLine?, replacement) — surgically edit an existing file by exact target OR 1-based startLine/endLine (preferred for code edits; use line numbers from read_document)",
         "reveal_in_finder(path) — open Finder window selecting file",
         "inspect_app(appName) — inspect installed macOS app bundle capabilities, version, URL schemes & document types",
         "check_app(appName) — check if a macOS app is installed",
         "open_app(appName) — launch or activate an installed macOS app",
         "browser_open(url) — open URL in Safari/Chrome",
         "observe_screen() — capture real ScreenCaptureKit display state & frontmost app",
-        "run_command(cmd, cwd?) — run safe read/build/test/git command (git, swiftc, bash, python3, grep, ls, wc, df, ps)"
+        "run_command(cmd, cwd?) — run safe read/build/test/git command (git, swiftc, bash, ./Scripts/..., python3, grep, ls, wc, df, ps)"
     ]
 
-    /// Runs ANY previously unseen natural-language objective through the real general-purpose
-    /// OBSERVE -> UNDERSTAND -> PLAN -> ACT -> OBSERVE -> VERIFY -> ADAPT loop (ZERO hardcoded task solutions!).
+    /// Strict Phase 4 tool-call schema validator (Section 3).
+    /// Rejects unknown tools, missing/empty required arguments, or disabled tools before any execution occurs.
+    public func validateToolCall(_ act: GatewayAutonomousAction, disabledTools: Set<String> = []) -> (valid: Bool, error: String?) {
+        let name = act.action.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            return (false, "SCHEMA_ERROR: Empty tool action name.")
+        }
+        if disabledTools.contains(name) {
+            return (false, "TOOL_UNAVAILABLE: '\(name)' is currently disabled/unavailable; select another available tool.")
+        }
+
+        func nonEmpty(_ keys: String...) -> Bool {
+            for k in keys {
+                if let v = act.args[k]?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
+                    return true
+                }
+            }
+            return false
+        }
+
+        switch name {
+        case "web_search", "real_browser_search":
+            return nonEmpty("query") ? (true, nil) : (false, "SCHEMA_ERROR: '\(name)' requires non-empty 'query'.")
+        case "web_fetch", "browser_open", "open_url":
+            guard let u = act.args["url"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  (u.hasPrefix("http://") || u.hasPrefix("https://")) else {
+                return (false, "SCHEMA_ERROR: '\(name)' requires valid http(s) 'url'.")
+            }
+            return (true, nil)
+        case "list_dir", "observe_screen", "wait":
+            return (true, nil)
+        case "find_files":
+            return nonEmpty("query") ? (true, nil) : (false, "SCHEMA_ERROR: 'find_files' requires non-empty 'query'.")
+        case "read_document":
+            return (nonEmpty("path") || !lastFoundFilePath.isEmpty) ? (true, nil) : (false, "SCHEMA_ERROR: 'read_document' requires non-empty 'path'.")
+        case "write_document":
+            guard nonEmpty("path") else { return (false, "SCHEMA_ERROR: 'write_document' requires non-empty 'path'.") }
+            guard let c = act.args["content"], !c.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return (false, "SCHEMA_ERROR: 'write_document' requires non-empty 'content'.")
+            }
+            return (true, nil)
+        case "patch_document":
+            guard nonEmpty("path") else { return (false, "SCHEMA_ERROR: 'patch_document' requires non-empty 'path'.") }
+            let hasTarget = !(act.args["target"]?.isEmpty ?? true)
+            let hasStartLine = Int(act.args["startLine"] ?? "") != nil
+            guard hasTarget || hasStartLine else {
+                return (false, "SCHEMA_ERROR: 'patch_document' requires either non-empty 'target' or integer 'startLine'.")
+            }
+            guard act.args["replacement"] != nil else {
+                return (false, "SCHEMA_ERROR: 'patch_document' requires 'replacement' string.")
+            }
+            return (true, nil)
+        case "reveal_in_finder", "open_file":
+            return (nonEmpty("path", "query") || !lastFoundFilePath.isEmpty) ? (true, nil) : (false, "SCHEMA_ERROR: '\(name)' requires 'path' or 'query'.")
+        case "inspect_app", "check_app", "open_app":
+            return nonEmpty("appName", "app") ? (true, nil) : (false, "SCHEMA_ERROR: '\(name)' requires non-empty 'appName'.")
+        case "run_command":
+            return nonEmpty("cmd", "command") ? (true, nil) : (false, "SCHEMA_ERROR: 'run_command' requires non-empty 'cmd'.")
+        case "mac_type":
+            return nonEmpty("text") ? (true, nil) : (false, "SCHEMA_ERROR: 'mac_type' requires non-empty 'text'.")
+        case "mac_hotkey":
+            return nonEmpty("keys") ? (true, nil) : (false, "SCHEMA_ERROR: 'mac_hotkey' requires non-empty 'keys'.")
+        case "mac_click", "mac_scroll":
+            return (true, nil)
+        default:
+            return (false, "SCHEMA_ERROR: Unknown tool '\(name)'. Select a valid tool from the catalog.")
+        }
+    }
+
+    private func persistIntermediateLoopState(
+        goal: String,
+        round: Int,
+        toolsUsed: [String],
+        history: [[String: Any]],
+        stateChanged: Bool
+    ) {
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".one-jarvis/native-tasks", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("intermediate_state.json")
+        let payload: [String: Any] = [
+            "updatedAt": ISO8601DateFormatter().string(from: Date()),
+            "goal": String(goal.prefix(300)),
+            "round": round,
+            "toolsUsed": toolsUsed,
+            "stateChanged": stateChanged,
+            "historyCount": history.count
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Runs ANY previously unseen natural-language objective through the Phase 4 structured pipeline:
+    /// UNDERSTAND -> PLAN -> VALIDATE -> EXECUTE ONE ACTION -> OBSERVE -> VERIFY -> CONTINUE (ZERO hardcoded task solutions!).
     public func runDynamicUnseenGoal(
         goal: String,
         workingDirectory: String? = nil,
-        maxRounds: Int = 5,
+        maxRounds: Int = 6,
         disabledTools: Set<String> = [],
         steerAfterRound1: String? = nil,
-        promoteSkillId: String? = nil
+        promoteSkillId: String? = nil,
+        explicitProfile: InferenceProfile? = nil
     ) async -> DynamicLoopOutcome {
         var activeGoal = goal
         var historyPayload: [[String: Any]] = []
@@ -321,6 +453,14 @@ public final class TaskExecutionEngine {
         var lastRoute = "none"
         var lastFailure: FailureCategory = .none
         var sawRecovery = false
+        var apiAccepted = false
+        var stateChanged = false
+        var validTools = 0
+        var invalidTools = 0
+        var lastProfile = explicitProfile ?? InferenceProfile.select(for: activeGoal, round: 0, recovering: false)
+        let mutatingTools: Set<String> = ["write_document", "patch_document", "open_app", "browser_open", "open_url", "reveal_in_finder", "mac_click", "mac_type", "mac_hotkey"]
+        let readOnlyTools: Set<String> = ["read_document", "list_dir", "find_files", "web_search", "web_fetch", "inspect_app", "check_app"]
+        var succeededReadSignatures: Set<String> = []
 
         let visibleCatalog = Self.standardToolCatalog.filter { entry in
             let name = entry.split(separator: "(").first.map(String.init) ?? ""
@@ -341,20 +481,25 @@ public final class TaskExecutionEngine {
             if let cwd = workingDirectory {
                 observation["workingDirectory"] = cwd
             }
-            // Strip heavy screenshot bytes from text-only tool-planning turn to keep Gateway latency crisp
             observation.removeValue(forKey: "screenshotBase64")
+
+            let hasPriorError = historyPayload.last.flatMap { ($0["ok"] as? Bool) == false } ?? false
+            lastProfile = explicitProfile ?? InferenceProfile.select(for: activeGoal, round: round, recovering: hasPriorError)
 
             VoiceInteractionService.shared.setAgentPhase(.thinking)
             let plan = await ConnectionManager.shared.requestDynamicToolStep(
                 goal: activeGoal,
                 stepIndex: round,
+                maxRounds: maxRounds,
                 history: historyPayload,
                 observation: observation,
                 availableTools: disabledTools.isEmpty ? Self.standardToolCatalog : visibleCatalog,
-                skillHints: skillHints
+                skillHints: skillHints,
+                profile: lastProfile
             )
             lastMode = plan.state
             lastRoute = plan.modelRoute
+            if plan.ok { apiAccepted = true }
             trace.append("R\(round + 1) [PLAN \(plan.modelRoute)] status=\(plan.status) thought=\(String(plan.thought.prefix(110)))")
 
             guard plan.ok else {
@@ -368,8 +513,25 @@ public final class TaskExecutionEngine {
                     modelRoute: lastRoute,
                     failure: lastFailure,
                     finalOutput: plan.errorDetail ?? "Dynamic planner error",
-                    trace: trace
+                    trace: trace,
+                    apiAccepted: apiAccepted,
+                    stateChanged: stateChanged,
+                    validToolCalls: validTools,
+                    invalidToolCalls: invalidTools,
+                    profileUsed: lastProfile
                 )
+            }
+
+            // Guard against premature round-1 'done' with zero executed tools
+            if round == 0 && plan.status == "done" && plan.actions.isEmpty && toolsUsed.isEmpty {
+                historyPayload.append([
+                    "step": 0,
+                    "action": "verifier_gate",
+                    "ok": false,
+                    "summary": "VERIFIER_GATE: No real tool has been executed yet. Call an appropriate tool from the catalog to inspect or act before concluding."
+                ])
+                trace.append("R1 [GATE] Blocked premature done without tool execution")
+                continue
             }
 
             if plan.status == "done" && plan.actions.isEmpty {
@@ -383,7 +545,9 @@ public final class TaskExecutionEngine {
                         description: String(finalText.prefix(160)),
                         examplePrompt: activeGoal,
                         steps: toolsUsed,
-                        verified: true
+                        verified: true,
+                        prerequisites: ["macOS local filesystem/tool permissions", "Free Gateway or local Ollama available"],
+                        limitations: ["Scoped to authorized workspace directories; requires post-action verification"]
                     )
                 }
                 return DynamicLoopOutcome(
@@ -395,37 +559,71 @@ public final class TaskExecutionEngine {
                     modelRoute: lastRoute,
                     failure: sawRecovery ? .none : lastFailure,
                     finalOutput: finalText,
-                    trace: trace
+                    trace: trace,
+                    apiAccepted: apiAccepted,
+                    stateChanged: stateChanged,
+                    validToolCalls: validTools,
+                    invalidToolCalls: invalidTools,
+                    profileUsed: lastProfile
                 )
             }
 
+            // EXECUTE ONE VALIDATED ATOMIC ACTION PER TURN (Phase 4 Section 3)
             VoiceInteractionService.shared.setAgentPhase(.executing)
-            for act in plan.actions.prefix(2) {
+            if let act = plan.actions.first {
+                let validation = validateToolCall(act, disabledTools: disabledTools)
+                let argSig = act.args.keys.sorted().map { "\($0)=\(act.args[$0] ?? "")" }.joined(separator: "&")
+                let callSignature = "\(act.action)|\(argSig)"
                 let res: (ok: Bool, summary: String)
-                if disabledTools.contains(act.action) {
-                    res = (false, "TOOL_UNAVAILABLE: '\(act.action)' is currently disabled/unavailable; select another available tool.")
-                    sawRecovery = true
+                if !validation.valid {
+                    invalidTools += 1
+                    ConnectionManager.shared.recordToolValidation(valid: false)
+                    let errMsg = validation.error ?? "SCHEMA_ERROR: Invalid tool call"
+                    if errMsg.hasPrefix("TOOL_UNAVAILABLE") { sawRecovery = true }
+                    res = (false, errMsg)
+                    trace.append("R\(round + 1) [VALIDATE FAIL] \(act.action) -> \(errMsg)")
+                } else if readOnlyTools.contains(act.action) && succeededReadSignatures.contains(callSignature) {
+                    res = (false, "DUPLICATE_CALL_BLOCKED: You already executed \(act.action) with identical arguments and its verbatim output is already in History above. Do NOT repeat it — proceed directly to the next required action (e.g., patch_document, write_document, run_command, or finish with status=\"done\").")
+                    trace.append("R\(round + 1) [DEDUP] Blocked duplicate \(act.action)")
                 } else {
+                    validTools += 1
+                    ConnectionManager.shared.recordToolValidation(valid: true)
                     res = await executeGatewayAction(act, defaultCwd: workingDirectory)
+                    toolsUsed.append(act.action)
+                    if res.ok && readOnlyTools.contains(act.action) {
+                        succeededReadSignatures.insert(callSignature)
+                    }
+                    if res.ok && mutatingTools.contains(act.action) {
+                        stateChanged = true
+                        // Clear read cache after a file mutation so subsequent verification read_document is allowed!
+                        succeededReadSignatures.removeAll()
+                    }
+                    trace.append("R\(round + 1) [ACT] \(act.action) -> [\(res.ok ? "OK" : "FAIL")] \(String(res.summary.prefix(180)))")
                 }
-                toolsUsed.append(act.action)
+
                 lastReport = res.summary
                 historyPayload.append([
-                    "step": toolsUsed.count,
+                    "step": historyPayload.count + 1,
                     "action": act.action,
                     "args": act.args,
                     "ok": res.ok,
-                    "summary": String(res.summary.prefix(1400))
+                    "summary": String(res.summary.prefix(2400))
                 ])
-                trace.append("R\(round + 1) [ACT] \(act.action) -> [\(res.ok ? "OK" : "FAIL")] \(String(res.summary.prefix(180)))")
+                persistIntermediateLoopState(
+                    goal: activeGoal,
+                    round: round + 1,
+                    toolsUsed: toolsUsed,
+                    history: historyPayload,
+                    stateChanged: stateChanged
+                )
                 if !res.ok && res.summary.contains("not installed") {
                     lastFailure = .missingApplication
                 }
             }
 
-            if plan.status == "done" {
+            if plan.status == "done" && !toolsUsed.isEmpty {
                 let finalText = plan.finalReport.isEmpty ? lastReport : plan.finalReport
-                if !toolsUsed.isEmpty, let skillId = promoteSkillId {
+                if let skillId = promoteSkillId {
                     _ = SkillRegistry.shared.recordVerifiedSkill(
                         id: skillId,
                         name: String(activeGoal.prefix(48)),
@@ -433,19 +631,26 @@ public final class TaskExecutionEngine {
                         description: String(finalText.prefix(160)),
                         examplePrompt: activeGoal,
                         steps: toolsUsed,
-                        verified: true
+                        verified: true,
+                        prerequisites: ["macOS local filesystem/tool permissions", "Free Gateway or local Ollama available"],
+                        limitations: ["Scoped to authorized workspace directories; requires post-action verification"]
                     )
                 }
                 return DynamicLoopOutcome(
                     ok: true,
-                    verified: !toolsUsed.isEmpty,
+                    verified: true,
                     rounds: round + 1,
                     toolsUsed: toolsUsed,
                     executionMode: lastMode,
                     modelRoute: lastRoute,
                     failure: .none,
                     finalOutput: finalText,
-                    trace: trace
+                    trace: trace,
+                    apiAccepted: apiAccepted,
+                    stateChanged: stateChanged,
+                    validToolCalls: validTools,
+                    invalidToolCalls: invalidTools,
+                    profileUsed: lastProfile
                 )
             }
         }
@@ -459,7 +664,12 @@ public final class TaskExecutionEngine {
             modelRoute: lastRoute,
             failure: lastFailure,
             finalOutput: lastReport,
-            trace: trace
+            trace: trace,
+            apiAccepted: apiAccepted,
+            stateChanged: stateChanged,
+            validToolCalls: validTools,
+            invalidToolCalls: invalidTools,
+            profileUsed: lastProfile
         )
     }
 
@@ -552,10 +762,27 @@ public final class TaskExecutionEngine {
             }
 
             VoiceInteractionService.shared.setAgentPhase(.executing)
-            for act in plan.actions.prefix(3) {
+            if let act = plan.actions.first {
                 if Task.isCancelled || cancelledTaskIDs.contains(current.id) || control.checkTakeoverStatus().triggered {
                     return (false, false, .userInterrupted, "Interrupted before action '\(act.action)'", lastReport)
                 }
+
+                let validation = validateToolCall(act)
+                if !validation.valid {
+                    ConnectionManager.shared.recordToolValidation(valid: false)
+                    let errMsg = validation.error ?? "SCHEMA_ERROR: Invalid tool arguments"
+                    historyPayload.append([
+                        "step": historyPayload.count + 1,
+                        "action": act.action,
+                        "args": act.args,
+                        "ok": false,
+                        "summary": errMsg
+                    ])
+                    appendLog(&current, "Loop R\(round + 1) [VALIDATE FAIL] \(act.action) -> \(errMsg)")
+                    onUpdate(current)
+                    continue
+                }
+                ConnectionManager.shared.recordToolValidation(valid: true)
 
                 let risk = control.classifyRisk(actionName: act.action, args: act.args)
                 if risk == .high {
@@ -586,8 +813,15 @@ public final class TaskExecutionEngine {
                     "args": act.args,
                     "ok": actResult.ok,
                     "verified": actResult.ok,
-                    "summary": String(actResult.summary.prefix(1200))
+                    "summary": String(actResult.summary.prefix(1600))
                 ])
+                persistIntermediateLoopState(
+                    goal: current.goal,
+                    round: round + 1,
+                    toolsUsed: toolsUsed,
+                    history: historyPayload,
+                    stateChanged: actResult.ok
+                )
                 appendLog(&current, "Loop R\(round + 1) [ACT] \(act.action) -> [\(actResult.ok ? "OK" : "FAIL")] \(actResult.summary)")
                 onUpdate(current)
                 try? await Task.sleep(nanoseconds: 160_000_000)
@@ -659,6 +893,15 @@ public final class TaskExecutionEngine {
             let res = control.files.writeDocument(path: path, content: content)
             return (res.ok, res.summary)
 
+        case "patch_document":
+            let path = act.args["path"] ?? ""
+            let target = act.args["target"] ?? ""
+            let replacement = act.args["replacement"] ?? ""
+            let sLine = Int(act.args["startLine"] ?? "")
+            let eLine = Int(act.args["endLine"] ?? "")
+            let res = control.files.patchDocument(path: path, target: target, replacement: replacement, startLine: sLine, endLine: eLine)
+            return (res.ok, res.summary)
+
         case "observe_screen":
             let front = control.accessibility.frontmostApplicationInfo()
             let frame = await control.screen.captureSingleFrame()
@@ -726,7 +969,12 @@ public final class TaskExecutionEngine {
             let res = control.files.readDocument(path: path, maxChars: 4500)
             if res.ok {
                 lastReadDocumentText = res.content
-                return (true, "\(res.summary)\nCONTENT:\n\(String(res.content.prefix(1600)))")
+                let numbered = res.content
+                    .components(separatedBy: "\n")
+                    .enumerated()
+                    .map { "\($0.offset + 1): \($0.element)" }
+                    .joined(separator: "\n")
+                return (true, "\(res.summary)\nCONTENT (with 1-based line numbers):\n\(String(numbered.prefix(2800)))")
             }
             return (false, res.summary)
 
@@ -861,7 +1109,7 @@ public final class TaskExecutionEngine {
             return (false, "Blocked unsafe command by P7 safety boundary: \(trimmed)")
         }
 
-        let allowedStarts = ["git ", "swiftc ", "swift ", "bash ", "./Scripts/", "python3 ", "ls", "grep ", "find ", "wc ", "cat ", "head ", "tail ", "df ", "pmset ", "ps ", "sw_vers", "uname"]
+        let allowedStarts = ["git ", "swiftc ", "swift ", "bash ", "./Scripts/", "cd ", "python3 ", "ls", "grep ", "find ", "wc ", "cat ", "head ", "tail ", "df ", "pmset ", "ps ", "sw_vers", "uname"]
         guard allowedStarts.contains(where: { trimmed.hasPrefix($0) }) else {
             return (false, "Command prefix not in safe engineering allowlist: \(trimmed)")
         }

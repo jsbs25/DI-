@@ -7,12 +7,41 @@ import ONEJarvisCore
 @MainActor
 public final class AppLifecycle: NSObject, NSApplicationDelegate {
     public func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
-        DiagnosticLogger.shared.log("ONE JARVIS native macOS app launched (PID \(ProcessInfo.processInfo.processIdentifier))", category: "lifecycle")
+        let args = CommandLine.arguments
+        let isAutomatedEval = args.contains("--run-phase4-eval") || args.contains("--run-phase4-repo-fix") || args.contains("--run-phase3-eval") || args.contains("--run-eval") || args.contains("--run-acceptance")
+        NSApp.setActivationPolicy(isAutomatedEval ? .accessory : .regular)
+        DiagnosticLogger.shared.log("ONE JARVIS native macOS app launched (PID \(ProcessInfo.processInfo.processIdentifier), mode=\(isAutomatedEval ? "eval" : "interactive"))", category: "lifecycle")
         ComputerControlService.shared.installTakeoverMonitors()
 
+        // Focused Section 4 ONE repo autonomous Swift code fix verification: `--run-phase4-repo-fix <out.json> <repoRoot>`
+        if let flagIdx = args.firstIndex(of: "--run-phase4-repo-fix") {
+            let outPath = (flagIdx + 1 < args.count) ? args[flagIdx + 1] : "/tmp/one-jarvis-phase4-repo-fix.json"
+            let repoRoot = (flagIdx + 2 < args.count) ? args[flagIdx + 2] : "/Users/mafucheng/.gemini/antigravity/scratch/EARTH-ONE"
+            Task { @MainActor in
+                let report = await EvaluationSuite.shared.runPhase4ONERepoCodeImprovementTest(engine: TaskExecutionEngine.shared, repoRoot: repoRoot)
+                if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted]) {
+                    try? data.write(to: URL(fileURLWithPath: outPath), options: .atomic)
+                }
+                NSApp.terminate(nil)
+            }
+            return
+        }
+
+        // Automated real-Mac Phase 4 validation: `--run-phase4-eval <output.json> <repoRoot>`
+        if let flagIdx = args.firstIndex(of: "--run-phase4-eval") {
+            let outPath = (flagIdx + 1 < args.count) ? args[flagIdx + 1] : "/tmp/one-jarvis-phase4-eval.json"
+            let repoRoot = (flagIdx + 2 < args.count) ? args[flagIdx + 2] : "/Users/mafucheng/.gemini/antigravity/scratch/EARTH-ONE"
+            Task { @MainActor in
+                let report = await EvaluationSuite.shared.runPhase4Validation(runtime: AgentRuntime.shared, repoRoot: repoRoot)
+                if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted]) {
+                    try? data.write(to: URL(fileURLWithPath: outPath), options: .atomic)
+                }
+                NSApp.terminate(nil)
+            }
+            return
+        }
+
         // Automated real-Mac Phase 3 20-unseen-task validation: `--run-phase3-eval <output.json> <repoRoot>`
-        let args = CommandLine.arguments
         if let flagIdx = args.firstIndex(of: "--run-phase3-eval") {
             let outPath = (flagIdx + 1 < args.count) ? args[flagIdx + 1] : "/tmp/one-jarvis-phase3-eval.json"
             let repoRoot = (flagIdx + 2 < args.count) ? args[flagIdx + 2] : "/Users/mafucheng/.gemini/antigravity/scratch/EARTH-ONE"

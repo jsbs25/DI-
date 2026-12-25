@@ -57,12 +57,17 @@ public final class ConnectionManager: ObservableObject {
     @Published public private(set) var lastLatencyMs: Int = 0
     @Published public private(set) var isSimulatedOffline: Bool = false
 
-    // Real Phase 3 Gateway Reliability Telemetry & Circuit Breaker (zero fabricated numbers)
+    // Real Phase 4 Gateway, Inference Budget & Truncation Telemetry (zero fabricated numbers)
     public private(set) var gatewayCallCount: Int = 0
     public private(set) var gatewaySuccessCount: Int = 0
     public private(set) var gatewayTimeoutCount: Int = 0
     public private(set) var localFallbackCount: Int = 0
     public private(set) var totalGatewayLatencyMs: Int = 0
+    public private(set) var totalModelTurns: Int = 0
+    public private(set) var jsonTruncationCount: Int = 0
+    public private(set) var jsonRetryRecoveredCount: Int = 0
+    public private(set) var validToolCallCount: Int = 0
+    public private(set) var invalidToolCallCount: Int = 0
     private var consecutiveGatewayTimeouts: Int = 0
     private var gatewayCircuitOpenUntil: Date = .distantPast
 
@@ -72,20 +77,39 @@ public final class ConnectionManager: ObservableObject {
         gatewayTimeoutCount = 0
         localFallbackCount = 0
         totalGatewayLatencyMs = 0
+        totalModelTurns = 0
+        jsonTruncationCount = 0
+        jsonRetryRecoveredCount = 0
+        validToolCallCount = 0
+        invalidToolCallCount = 0
         consecutiveGatewayTimeouts = 0
         gatewayCircuitOpenUntil = .distantPast
+    }
+
+    public func recordToolValidation(valid: Bool) {
+        if valid { validToolCallCount += 1 } else { invalidToolCallCount += 1 }
     }
 
     public func telemetrySummary() -> [String: Any] {
         let rate = gatewayCallCount > 0 ? Double(gatewaySuccessCount) / Double(gatewayCallCount) : 0.0
         let avgMs = gatewaySuccessCount > 0 ? totalGatewayLatencyMs / gatewaySuccessCount : 0
+        let truncRate = totalModelTurns > 0 ? Double(jsonTruncationCount) / Double(totalModelTurns) * 100.0 : 0.0
+        let totalTools = validToolCallCount + invalidToolCallCount
+        let toolValidity = totalTools > 0 ? Double(validToolCallCount) / Double(totalTools) * 100.0 : 100.0
         return [
             "gatewayCalls": gatewayCallCount,
             "gatewaySuccesses": gatewaySuccessCount,
             "gatewayTimeouts": gatewayTimeoutCount,
             "localFallbacks": localFallbackCount,
-            "gatewaySuccessRate": (rate * 1000).rounded() / 10.0,
-            "avgGatewayLatencyMs": avgMs
+            "gatewaySuccessRatePct": (rate * 1000).rounded() / 10.0,
+            "avgGatewayLatencyMs": avgMs,
+            "totalModelTurns": totalModelTurns,
+            "jsonTruncations": jsonTruncationCount,
+            "jsonTruncationRatePct": (truncRate * 10).rounded() / 10.0,
+            "jsonRetryRecoveries": jsonRetryRecoveredCount,
+            "validToolCalls": validToolCallCount,
+            "invalidToolCalls": invalidToolCallCount,
+            "toolCallValidityPct": (toolValidity * 10).rounded() / 10.0
         ]
     }
 
@@ -467,9 +491,16 @@ public final class ConnectionManager: ObservableObject {
         return first
     }
 
-    private func callLocalOllama(model: String, prompt: String, expectJSON: Bool) async -> String? {
-        guard let url = URL(string: "\(Self.localOllamaBaseURL)/api/chat") else { return nil }
-        var req = URLRequest(url: url, timeoutInterval: 45.0)
+    private func callLocalOllamaDetailed(
+        model: String,
+        prompt: String,
+        expectJSON: Bool,
+        numPredict: Int,
+        numCtx: Int,
+        timeoutSec: TimeInterval
+    ) async -> (content: String?, truncated: Bool) {
+        guard let url = URL(string: "\(Self.localOllamaBaseURL)/api/chat") else { return (nil, false) }
+        var req = URLRequest(url: url, timeoutInterval: timeoutSec)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var payload: [String: Any] = [
@@ -479,8 +510,8 @@ public final class ConnectionManager: ObservableObject {
             "keep_alive": "10m",
             "options": [
                 "temperature": 0.1,
-                "num_ctx": 2048,
-                "num_predict": 180
+                "num_ctx": numCtx,
+                "num_predict": numPredict
             ],
             "messages": [
                 ["role": "user", "content": prompt]
@@ -490,14 +521,27 @@ public final class ConnectionManager: ObservableObject {
             payload["format"] = "json"
         }
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = timeoutSec
+        cfg.timeoutIntervalForResource = timeoutSec + 10.0
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel() }
+        guard let (data, resp) = try? await session.data(for: req),
               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let msg = json["message"] as? [String: Any],
               let content = msg["content"] as? String else {
-            return nil
+            return (nil, false)
         }
-        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let doneReason = (json["done_reason"] as? String) ?? ""
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Rely on real Ollama done_reason == "length" (not naive { vs } char counts, which false-positive on regexes like `\\}` inside JSON strings!)
+        let truncated = (doneReason == "length")
+        return (trimmed, truncated)
+    }
+
+    private func callLocalOllama(model: String, prompt: String, expectJSON: Bool) async -> String? {
+        await callLocalOllamaDetailed(model: model, prompt: prompt, expectJSON: expectJSON, numPredict: 512, numCtx: 4096, timeoutSec: 45.0).content
     }
 
     private func requestLocalOllamaAutonomousStep(
@@ -538,40 +582,75 @@ public final class ConnectionManager: ObservableObject {
         return parsePlanDict(dict, state: .localExecutionMode, modelRoute: route)
     }
 
-    /// General-purpose dynamic tool-planning turn for ANY unseen real-world objective (P1/P2/P3).
-    /// Tries real ONE AI Gateway (`POST /api/ai/chat`, `stream: true`, `ONE_AI_ALLOW_PAID=0`) first,
-    /// then falls back transparently to local free Ollama (`qwen3:8b-8k`, `.localExecutionMode`) on timeout/outage.
+    /// General-purpose dynamic tool-planning turn using task-aware InferenceProfile budgets (Phase 4 Section 2).
+    /// Detects incomplete/truncated JSON (`done_reason == "length"` or malformed object), NEVER silently accepts truncated tool calls,
+    /// and executes 1 bounded targeted retry with elevated token budget before reporting failure honestly.
     public func requestDynamicToolStep(
         goal: String,
         stepIndex: Int,
+        maxRounds: Int = 6,
         history: [[String: Any]],
         observation: [String: Any],
         availableTools: [String],
-        skillHints: [String] = []
+        skillHints: [String] = [],
+        profile explicitProfile: InferenceProfile? = nil
     ) async -> GatewayAutonomousPlan {
+        totalModelTurns += 1
+        let hasFailureInHistory = history.last.flatMap { ($0["ok"] as? Bool) == false } ?? false
+        let profile = explicitProfile ?? InferenceProfile.select(for: goal, round: stepIndex, recovering: hasFailureInHistory)
+
         let obsCompact = (try? JSONSerialization.data(withJSONObject: [
             "app": observation["frontmostApp"] ?? "",
             "cwd": observation["workingDirectory"] ?? ""
         ])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        let histCompact = (try? JSONSerialization.data(withJSONObject: Array(history.suffix(3)))).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-        let toolNames = availableTools.map { String($0.split(separator: "—").first ?? Substring($0)).trimmingCharacters(in: .whitespaces) }.joined(separator: ", ")
+        // Format recent history as clean verbatim text (NOT double-JSON-escaped) so source code & regexes stay exact.
+        let histText: String = {
+            if history.isEmpty { return "(none)" }
+            let recent = Array(history.suffix(5))
+            let formatted = recent.map { entry -> String in
+                let st = entry["step"] ?? "?"
+                let act = (entry["action"] as? String) ?? "?"
+                let ok = (entry["ok"] as? Bool) ?? false
+                let sum = (entry["summary"] as? String) ?? ""
+                let cap = (act == "read_document") ? 1700 : 700
+                return "[Step \(st)] \(act) [\(ok ? "OK" : "FAIL")]:\n\(String(sum.prefix(cap)))"
+            }.joined(separator: "\n---\n")
+            return String(formatted.prefix(3200))
+        }()
+        let toolList = availableTools.joined(separator: "\n")
+        let skillHintLine = skillHints.isEmpty ? "" : "\nVerified Skills: \(skillHints.prefix(2).joined(separator: " | "))"
+        let finalRoundNote = (stepIndex >= maxRounds - 1 && !history.isEmpty)
+            ? "\nFINAL ROUND (\(stepIndex + 1)/\(maxRounds)): Do NOT repeat searches or reads. Set status=\"done\", actions=[], and write a complete, grounded finalReport citing exact facts/root causes from History."
+            : ""
 
         let prompt = """
-        JSON ONLY: {"thought":"short","status":"continue"|"done","actions":[{"action":"name","args":{}}],"finalReport":"concise grounded answer"}
-        Tools: \(toolNames)
-        Rule: Pick 1-2 needed tools; if History already has the answer/receipt, set status="done" with actions=[] and write finalReport.
+        You are ONE JARVIS (profile=\(profile.rawValue), round=\(stepIndex + 1)/\(maxRounds)).
+        Output ONLY one valid JSON object:
+        {"thought":"concise","status":"continue"|"done","actions":[{"action":"<tool>","args":{}}],"finalReport":"grounded summary citing actual tool output"}
+
+        Tools (emit AT MOST ONE atomic action per turn):
+        \(toolList)\(skillHintLine)
+
+        Strict Rules:
+        1. Emit AT MOST 1 action in "actions" per round so each step is verified before continuing.
+        2. NEVER invent tool results. If editing code/text, prefer patch_document(path,target,replacement) or write_document(path,content) with complete valid content.
+        3. Always directly answer what the Goal asked in finalReport (including exact root causes/values from History). Do NOT edit files if the Goal only asks to diagnose or explain.
+        4. Only set status="done" with actions=[] AFTER every requested artifact/file/check is verified in History.
+        5. NEVER repeat an identical read_document/list_dir/web_search call whose output is already in History; advance immediately to the next step.\(finalRoundNote)
+
         Goal: \(goal)
         Obs: \(obsCompact)
-        History: \(String(histCompact.prefix(1100)))
+        History:
+        \(histText)
         """
 
         // Tier 1: Real ONE AI Gateway streaming (`/api/ai/chat`, free-only ONE_AI_ALLOW_PAID=0)
-        // Respects circuit breaker (opens 45s after 2 consecutive timeouts so execution stays responsive)
+        // Respects circuit breaker (opens 300s after timeout so execution stays responsive)
         if effectiveOnline(),
            Date() >= gatewayCircuitOpenUntil,
            let url = URL(string: "\(gatewayBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")))/api/ai/chat") {
             gatewayCallCount += 1
-            var req = URLRequest(url: url, timeoutInterval: 10.0)
+            var req = URLRequest(url: url, timeoutInterval: 8.0)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.setValue(gatewayBaseURL, forHTTPHeaderField: "Origin")
@@ -582,15 +661,15 @@ public final class ConnectionManager: ObservableObject {
                 "modelId": preferredModelRoute,
                 "channel": "hub",
                 "stream": true,
-                "maxTokens": 500
+                "maxTokens": profile.cloudMaxTokens
             ]
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
             let start = Date()
-            let deadline = start.addingTimeInterval(6.0)
+            let deadline = start.addingTimeInterval(6.5)
             let cfg = URLSessionConfiguration.ephemeral
-            cfg.timeoutIntervalForRequest = 5.0
-            cfg.timeoutIntervalForResource = 6.5
+            cfg.timeoutIntervalForRequest = 5.5
+            cfg.timeoutIntervalForResource = 7.0
             let boundedSession = URLSession(configuration: cfg)
             defer { boundedSession.invalidateAndCancel() }
 
@@ -621,15 +700,18 @@ public final class ConnectionManager: ObservableObject {
                         if (obj["done"] as? Bool) == true { break }
                     }
                     let ms = Int(Date().timeIntervalSince(start) * 1000)
-                    if let parsed = extractJSONDict(from: accumulated) {
+                    if let parsed = extractValidPlanJSON(from: accumulated) {
                         gatewaySuccessCount += 1
                         consecutiveGatewayTimeouts = 0
                         totalGatewayLatencyMs += ms
                         gatewayState = .gatewayConnected
                         lastLatencyMs = ms
-                        let route = "ONE AI Gateway (\(modelLabel) • \(ms)ms)"
+                        let route = "ONE AI Gateway (\(modelLabel) • \(profile.rawValue) • \(ms)ms)"
                         lastModelRouteUsed = route
                         return parsePlanDict(parsed, state: .gatewayConnected, modelRoute: route)
+                    } else if !accumulated.isEmpty {
+                        jsonTruncationCount += 1
+                        DiagnosticLogger.shared.log("Rejected truncated/malformed cloud JSON plan (\(accumulated.count) chars)", category: "gateway", level: "WARN")
                     }
                 }
             } catch let err as URLError where err.code == .timedOut {
@@ -637,31 +719,57 @@ public final class ConnectionManager: ObservableObject {
                 consecutiveGatewayTimeouts += 1
                 gatewayCircuitOpenUntil = Date().addingTimeInterval(300.0)
                 gatewayState = .requestTimeout
-                DiagnosticLogger.shared.log("Gateway dynamic tool turn timed out -> local Ollama fallback", category: "gateway", level: "WARN")
+                DiagnosticLogger.shared.log("Gateway dynamic tool turn timed out -> local Ollama (\(profile.rawValue))", category: "gateway", level: "WARN")
             } catch {
                 DiagnosticLogger.shared.log("Gateway dynamic tool turn error: \(error.localizedDescription)", category: "gateway", level: "WARN")
             }
         }
 
-        // Tier 2: Local Free Ollama (`qwen3:8b-8k`, zero-cost, explicitly marked Local Execution Mode)
-        if let model = await discoverLocalOllamaModel(),
-           let raw = await callLocalOllama(model: model, prompt: prompt, expectJSON: true),
-           let parsed = extractJSONDict(from: raw) {
-            localFallbackCount += 1
-            let route = "Local Ollama (\(model))"
-            lastModelRouteUsed = route
-            return parsePlanDict(parsed, state: .localExecutionMode, modelRoute: route)
+        // Tier 2: Local Free Ollama (`qwen3:8b-8k`, zero-cost) with Task-Aware Budget + Truncation Detection + Bounded Targeted Retry!
+        if let model = await discoverLocalOllamaModel() {
+            var budget = profile.localNumPredict
+            let ctx = profile.localNumCtx
+            for attempt in 1...2 {
+                let effectivePrompt = attempt == 1
+                    ? prompt
+                    : "\(prompt)\n\nRETRY NOTICE: Previous JSON output was incomplete/truncated. Emit ONE complete, valid JSON object with AT MOST ONE atomic action."
+                let res = await callLocalOllamaDetailed(
+                    model: model,
+                    prompt: effectivePrompt,
+                    expectJSON: true,
+                    numPredict: budget,
+                    numCtx: ctx,
+                    timeoutSec: profile.localTimeoutSec
+                )
+                if res.truncated {
+                    jsonTruncationCount += 1
+                    DiagnosticLogger.shared.log("Detected truncated local JSON (attempt \(attempt), budget=\(budget)) — retrying with expanded budget", category: "inference", level: "WARN")
+                    budget = min(1536, budget + 320)
+                    continue
+                }
+                if let raw = res.content, let parsed = extractValidPlanJSON(from: raw) {
+                    localFallbackCount += 1
+                    if attempt > 1 { jsonRetryRecoveredCount += 1 }
+                    let route = "Local Ollama (\(model) • \(profile.rawValue) • budget=\(budget))"
+                    lastModelRouteUsed = route
+                    return parsePlanDict(parsed, state: .localExecutionMode, modelRoute: route)
+                }
+                jsonTruncationCount += 1
+                budget = min(1536, budget + 320)
+            }
         }
 
         return GatewayAutonomousPlan(
             ok: false,
             state: effectiveOnline() ? .modelUnavailable : .gatewayDisconnected,
             modelRoute: "none",
-            errorDetail: "Neither ONE AI Gateway nor local Ollama returned a valid JSON tool plan"
+            errorDetail: "Model output incomplete or invalid JSON after bounded retry (\(profile.rawValue))"
         )
     }
 
-    private func extractJSONDict(from raw: String) -> [String: Any]? {
+    /// Strict plan JSON validator: rejects truncated/incomplete JSON, missing `status`, or non-object action payloads.
+    /// Repairs ONLY illegal non-JSON backslash escapes (e.g. regex `\s`, `\d`, `\}` inside code patches) on brace-balanced objects.
+    private func extractValidPlanJSON(from raw: String) -> [String: Any]? {
         let cleaned = raw
             .replacingOccurrences(of: "<think>[\\s\\S]*?</think>", with: "", options: .regularExpression)
             .replacingOccurrences(of: "```json", with: "")
@@ -669,12 +777,61 @@ public final class ConnectionManager: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard let start = cleaned.firstIndex(of: "{"),
               let end = cleaned.lastIndex(of: "}"),
-              start < end,
-              let data = String(cleaned[start...end]).data(using: .utf8),
-              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+              start < end else {
             return nil
         }
+        let candidate = String(cleaned[start...end])
+        let parsedObj: [String: Any]? = {
+            if let data = candidate.data(using: .utf8),
+               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                return dict
+            }
+            let repaired = Self.repairIllegalJSONEscapes(candidate)
+            if let data = repaired.data(using: .utf8),
+               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                return dict
+            }
+            return nil
+        }()
+        guard let dict = parsedObj,
+              let status = dict["status"] as? String,
+              ["continue", "done", "need_user_action"].contains(status) else {
+            return nil
+        }
+        if let rawActions = dict["actions"] {
+            guard rawActions is [[String: Any]] else { return nil }
+        }
         return dict
+    }
+
+    /// Escapes illegal single backslashes inside JSON strings (such as regex `\s`, `\d`, `\}` in code patches)
+    /// while preserving all valid JSON escapes (`\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, `\u`).
+    private static func repairIllegalJSONEscapes(_ input: String) -> String {
+        let validEscapes: Set<Character> = ["\"", "\\", "/", "b", "f", "n", "r", "t", "u"]
+        var out = ""
+        out.reserveCapacity(input.count + 16)
+        let chars = Array(input)
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            if c == "\\" && i + 1 < chars.count {
+                let next = chars[i + 1]
+                if validEscapes.contains(next) {
+                    out.append(c)
+                    out.append(next)
+                    i += 2
+                } else {
+                    out.append("\\")
+                    out.append("\\")
+                    out.append(next)
+                    i += 2
+                }
+            } else {
+                out.append(c)
+                i += 1
+            }
+        }
+        return out
     }
 
     private func parsePlanDict(_ dict: [String: Any], state: GatewayOperationalState, modelRoute: String) -> GatewayAutonomousPlan {

@@ -42,6 +42,106 @@ public enum JarvisSidebarSection: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+// MARK: - Task-Aware Dynamic Inference Profiles (Phase 4 Section 2)
+
+public enum InferenceProfile: String, Codable, Sendable {
+    case simpleLookup = "simple_lookup"
+    case searchAndResearch = "search_and_research"
+    case multiStepPlanning = "multi_step_planning"
+    case documentCreation = "document_creation"
+    case codeModification = "code_modification"
+    case multiToolWorkflow = "multi_tool_workflow"
+    case verificationAndRecovery = "verification_and_recovery"
+
+    public var localNumPredict: Int {
+        switch self {
+        case .simpleLookup: return 280
+        case .searchAndResearch: return 480
+        case .multiStepPlanning: return 512
+        case .documentCreation: return 768
+        case .codeModification: return 720
+        case .multiToolWorkflow: return 540
+        case .verificationAndRecovery: return 420
+        }
+    }
+
+    public var localNumCtx: Int {
+        // Keep a single consistent KV-cache context size (3072) across profiles so local Ollama
+        // stays hot in Apple Silicon unified memory without triggering model reloads between turns,
+        // while easily fitting ~900-token prompts plus up to 1024-token code patches.
+        3072
+    }
+
+    public var cloudMaxTokens: Int {
+        switch self {
+        case .simpleLookup: return 320
+        case .searchAndResearch: return 560
+        case .multiStepPlanning, .multiToolWorkflow: return 640
+        case .documentCreation: return 900
+        case .codeModification: return 1200
+        case .verificationAndRecovery: return 480
+        }
+    }
+
+    public var localTimeoutSec: TimeInterval {
+        switch self {
+        case .simpleLookup: return 25
+        case .searchAndResearch, .verificationAndRecovery: return 40
+        case .multiStepPlanning, .multiToolWorkflow: return 45
+        case .documentCreation: return 60
+        case .codeModification: return 75
+        }
+    }
+
+    public static func select(for goal: String, round: Int, recovering: Bool) -> InferenceProfile {
+        if recovering { return .verificationAndRecovery }
+        let low = goal.lowercased()
+        if low.contains(".py") || low.contains(".swift") || low.contains(".ts") || low.contains("fix the bug") || low.contains("patch") || low.contains("code") || low.contains("source code") || low.contains("defect") || low.contains("refactor") || low.contains("improve ") {
+            return .codeModification
+        }
+        if low.contains("write ") || low.contains("create a ") || low.contains("summary to ") || low.contains("report to ") || low.contains("brief to ") || low.contains("json file") || low.contains("document") {
+            return .documentCreation
+        }
+        if low.contains("research") || low.contains("compare") || low.contains("web_search") || low.contains("web_fetch") || low.contains("website") {
+            return .searchAndResearch
+        }
+        if low.contains(" and ") || low.contains(" then ") || low.contains("combined") || low.contains("worktree") {
+            return .multiToolWorkflow
+        }
+        if round == 0 && low.count > 85 {
+            return .multiStepPlanning
+        }
+        return .simpleLookup
+    }
+}
+
+// MARK: - 5-Stage Independent Verification Model (Phase 4 Section 5)
+
+public struct FiveStageVerification: Codable, Sendable {
+    public let apiRequestAccepted: Bool
+    public let toolActionExecuted: Bool
+    public let stateChanged: Bool
+    public let intendedResultAchieved: Bool
+    public let independentlyVerified: Bool
+    public let evidence: String
+
+    public init(
+        apiRequestAccepted: Bool,
+        toolActionExecuted: Bool,
+        stateChanged: Bool,
+        intendedResultAchieved: Bool,
+        independentlyVerified: Bool,
+        evidence: String
+    ) {
+        self.apiRequestAccepted = apiRequestAccepted
+        self.toolActionExecuted = toolActionExecuted
+        self.stateChanged = stateChanged
+        self.intendedResultAchieved = intendedResultAchieved
+        self.independentlyVerified = independentlyVerified
+        self.evidence = evidence
+    }
+}
+
 // MARK: - Explicit 6-State Gateway Operational Model (P0)
 
 public enum GatewayOperationalState: String, Codable, Sendable {

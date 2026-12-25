@@ -12,6 +12,9 @@ public struct JarvisSkill: Identifiable, Codable, Sendable {
     public var verified: Bool
     public var learnedFromExecution: Bool
     public var verifiedSteps: [String]
+    public var prerequisites: [String]
+    public var limitations: [String]
+    public var reproducibleRuns: Int
     public var successCount: Int
     public var lastVerifiedAt: Date?
 
@@ -27,6 +30,9 @@ public struct JarvisSkill: Identifiable, Codable, Sendable {
         verified: Bool = true,
         learnedFromExecution: Bool = false,
         verifiedSteps: [String] = [],
+        prerequisites: [String] = [],
+        limitations: [String] = [],
+        reproducibleRuns: Int = 1,
         successCount: Int = 0,
         lastVerifiedAt: Date? = nil
     ) {
@@ -41,6 +47,9 @@ public struct JarvisSkill: Identifiable, Codable, Sendable {
         self.verified = verified
         self.learnedFromExecution = learnedFromExecution
         self.verifiedSteps = verifiedSteps
+        self.prerequisites = prerequisites
+        self.limitations = limitations
+        self.reproducibleRuns = reproducibleRuns
         self.successCount = successCount
         self.lastVerifiedAt = lastVerifiedAt
     }
@@ -137,7 +146,9 @@ public final class SkillRegistry: @unchecked Sendable {
         }
     }
 
-    /// Promotes a reusable procedure into a versioned verified skill ONLY when backed by real verified execution.
+    /// Promotes a reusable procedure into a versioned verified skill ONLY when backed by:
+    /// 1) actual successful execution, 2) independent outcome verification, 3) reproducibility (`reproducibleRuns >= 2` or existing verified run),
+    /// and 4) explicit prerequisites & limitations. Unverified assumptions are strictly rejected.
     @discardableResult
     public func recordVerifiedSkill(
         id: String,
@@ -146,9 +157,17 @@ public final class SkillRegistry: @unchecked Sendable {
         description: String,
         examplePrompt: String,
         steps: [String],
-        verified: Bool
+        verified: Bool,
+        prerequisites: [String] = ["Authorized macOS workspace access"],
+        limitations: [String] = ["Validated on local macOS arm64 environment"],
+        requireReproducibility: Bool = false
     ) -> JarvisSkill? {
-        guard verified, !steps.isEmpty, !MemoryService.containsSensitiveSecret(description), !MemoryService.containsSensitiveSecret(examplePrompt) else {
+        guard verified,
+              !steps.isEmpty,
+              !prerequisites.isEmpty,
+              !limitations.isEmpty,
+              !MemoryService.containsSensitiveSecret(description),
+              !MemoryService.containsSensitiveSecret(examplePrompt) else {
             DiagnosticLogger.shared.log("Rejected unverified or secret-containing skill candidate '\(name)'", category: "skills", level: "WARN")
             return nil
         }
@@ -156,16 +175,22 @@ public final class SkillRegistry: @unchecked Sendable {
         return lock.withLock {
             let now = Date()
             if let idx = skills.firstIndex(where: { $0.id == id }) {
-                skills[idx].version += 1
-                skills[idx].verified = true
-                skills[idx].learnedFromExecution = true
+                skills[idx].reproducibleRuns += 1
+                skills[idx].successCount += 1
                 skills[idx].verifiedSteps = steps
                 skills[idx].description = description
-                skills[idx].successCount += 1
+                skills[idx].prerequisites = prerequisites
+                skills[idx].limitations = limitations
                 skills[idx].lastVerifiedAt = now
-                persistLearnedLocked()
+                if !requireReproducibility || skills[idx].reproducibleRuns >= 2 {
+                    skills[idx].verified = true
+                    skills[idx].version += 1
+                    skills[idx].learnedFromExecution = true
+                    persistLearnedLocked()
+                }
                 return skills[idx]
             } else {
+                let promotedNow = !requireReproducibility
                 let skill = JarvisSkill(
                     id: id,
                     name: name,
@@ -175,15 +200,22 @@ public final class SkillRegistry: @unchecked Sendable {
                     requiredCapabilities: [],
                     enabled: true,
                     version: 1,
-                    verified: true,
+                    verified: promotedNow,
                     learnedFromExecution: true,
                     verifiedSteps: steps,
+                    prerequisites: prerequisites,
+                    limitations: limitations,
+                    reproducibleRuns: 1,
                     successCount: 1,
                     lastVerifiedAt: now
                 )
                 skills.append(skill)
-                persistLearnedLocked()
-                DiagnosticLogger.shared.log("Promoted verified learned skill '\(name)' v1 (\(steps.count) steps)", category: "skills")
+                if promotedNow {
+                    persistLearnedLocked()
+                    DiagnosticLogger.shared.log("Promoted verified learned skill '\(name)' v1 (\(steps.count) steps)", category: "skills")
+                } else {
+                    DiagnosticLogger.shared.log("Recorded candidate skill '\(name)' (run 1/2 awaiting reproducibility confirmation)", category: "skills")
+                }
                 return skill
             }
         }

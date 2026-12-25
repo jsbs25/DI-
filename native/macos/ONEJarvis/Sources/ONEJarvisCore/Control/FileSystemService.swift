@@ -117,17 +117,104 @@ public final class FileSystemService: @unchecked Sendable {
         return results
     }
 
-    /// Writes a document safely inside authorized user/workspace directories (refuses system paths).
+    /// Surgically patches an existing file inside authorized directories (idempotent; supports exact `target` match,
+    /// trimmed single-line fallback, OR 1-based `startLine`/`endLine` line-range replacement for reliable code edits).
     @discardableResult
-    public func writeDocument(path: String, content: String) -> (ok: Bool, resolvedPath: String, summary: String) {
+    public func patchDocument(
+        path: String,
+        target: String = "",
+        replacement: String,
+        startLine: Int? = nil,
+        endLine: Int? = nil
+    ) -> (ok: Bool, changed: Bool, summary: String) {
         let expanded = (path as NSString).expandingTildeInPath
         let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let tmpRoot = FileManager.default.temporaryDirectory.path
         let allowedRoots = [
             "\(home)/Documents",
             "\(home)/Desktop",
             "\(home)/Downloads",
             "\(home)/.one-jarvis",
             "\(home)/.gemini/antigravity/scratch",
+            tmpRoot,
+            "/tmp",
+            "/private/tmp"
+        ]
+        guard allowedRoots.contains(where: { expanded.hasPrefix($0) }) else {
+            return (false, false, "Blocked patch outside authorized user/workspace directories: \(expanded)")
+        }
+        guard !MemoryService.containsSensitiveSecret(replacement) else {
+            return (false, false, "Blocked patching sensitive credentials into file")
+        }
+        guard let original = try? String(contentsOfFile: expanded, encoding: .utf8) else {
+            return (false, false, "File not readable for patch: \(expanded)")
+        }
+
+        var updated: String? = nil
+
+        if let sLine = startLine, sLine >= 1 {
+            var lines = original.components(separatedBy: "\n")
+            let eLine = max(sLine, endLine ?? sLine)
+            guard sLine <= lines.count, eLine <= lines.count else {
+                return (false, false, "Line range \(sLine)-\(eLine) out of bounds (file has \(lines.count) lines)")
+            }
+            let currentSlice = lines[(sLine - 1)...(eLine - 1)].joined(separator: "\n")
+            if currentSlice == replacement {
+                return (true, false, "Line range \(sLine)-\(eLine) already matches replacement (idempotent)")
+            }
+            let repLines = replacement.components(separatedBy: "\n")
+            lines.replaceSubrange((sLine - 1)...(eLine - 1), with: repLines)
+            updated = lines.joined(separator: "\n")
+        } else if !target.isEmpty {
+            if original.contains(target) {
+                updated = original.replacingOccurrences(of: target, with: replacement)
+            } else {
+                let trimmedTarget = target.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmedTarget.contains("\n") && !trimmedTarget.isEmpty {
+                    var lines = original.components(separatedBy: "\n")
+                    if let idx = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedTarget }) {
+                        let indent = String(lines[idx].prefix(while: { $0 == " " || $0 == "\t" }))
+                        let repTrimmed = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
+                        lines[idx] = indent + repTrimmed
+                        updated = lines.joined(separator: "\n")
+                    }
+                }
+                if updated == nil {
+                    if !replacement.isEmpty && original.contains(replacement) {
+                        return (true, false, "Patch already applied (idempotent) in \((expanded as NSString).lastPathComponent)")
+                    }
+                    return (false, false, "Target snippet not found in \((expanded as NSString).lastPathComponent). Use patch_document(path, startLine, endLine, replacement) with line numbers from read_document.")
+                }
+            }
+        } else {
+            return (false, false, "patch_document requires either 'target' or 'startLine'")
+        }
+
+        guard let finalText = updated else {
+            return (false, false, "Unable to compute patched content")
+        }
+        do {
+            try finalText.write(toFile: expanded, atomically: true, encoding: .utf8)
+            DiagnosticLogger.shared.log("Patched \((expanded as NSString).lastPathComponent) (\(original.count) -> \(finalText.count) chars)", category: "files")
+            return (true, finalText != original, "Patched \((expanded as NSString).lastPathComponent) cleanly (\(original.count) -> \(finalText.count) chars)")
+        } catch {
+            return (false, false, "Failed to save patched file: \(error.localizedDescription)")
+        }
+    }
+
+    /// Writes a document safely inside authorized user/workspace directories (refuses system paths).
+    @discardableResult
+    public func writeDocument(path: String, content: String) -> (ok: Bool, resolvedPath: String, summary: String) {
+        let expanded = (path as NSString).expandingTildeInPath
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let tmpRoot = FileManager.default.temporaryDirectory.path
+        let allowedRoots = [
+            "\(home)/Documents",
+            "\(home)/Desktop",
+            "\(home)/Downloads",
+            "\(home)/.one-jarvis",
+            "\(home)/.gemini/antigravity/scratch",
+            tmpRoot,
             "/tmp",
             "/private/tmp"
         ]

@@ -10,6 +10,20 @@ public enum VoicePipelinePhase: String, Sendable {
     case speaking = "Speaking"
 }
 
+public struct VoiceInteractionEvent: Identifiable, Codable, Sendable {
+    public let id: String
+    public let timestamp: Date
+    public let eventType: String
+    public let detail: String
+
+    public init(id: String = UUID().uuidString, timestamp: Date = Date(), eventType: String, detail: String) {
+        self.id = id
+        self.timestamp = timestamp
+        self.eventType = eventType
+        self.detail = detail
+    }
+}
+
 public struct PhysicalMicrophoneProbeResult: Codable, Sendable {
     public let microphoneAuthorized: Bool
     public let speechAuthorized: Bool
@@ -21,6 +35,8 @@ public struct PhysicalMicrophoneProbeResult: Codable, Sendable {
     public let speechRecognizerAvailable: Bool
     public let ttsVoiceAvailable: Bool
     public let humanSpeechVerified: Bool
+    public let pendingHumanStep: String
+    public let eventLogPath: String
     public let notes: String
 }
 
@@ -44,6 +60,24 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
     @Published public var voiceRepliesEnabled: Bool = true
     @Published public var continuousModeEnabled: Bool = true
     @Published public private(set) var humanSpeechTestedCount: Int = 0
+    @Published public private(set) var voiceEvents: [VoiceInteractionEvent] = []
+
+    private let voiceEventLogURL: URL = {
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".one-jarvis/logs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("voice-validation-events.json")
+    }()
+
+    private func recordVoiceEvent(_ type: String, _ detail: String) {
+        let ev = VoiceInteractionEvent(eventType: type, detail: DiagnosticLogger.sanitize(detail))
+        voiceEvents.append(ev)
+        if voiceEvents.count > 120 { voiceEvents.removeFirst(voiceEvents.count - 120) }
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        if let d = try? enc.encode(voiceEvents) {
+            try? d.write(to: voiceEventLogURL, options: .atomic)
+        }
+    }
 
     public var onIncrementalTranscript: ((String) -> Void)?
     public var onCompleteUtterance: ((String) -> Void)?
@@ -79,6 +113,7 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
         let ttsReady = AVSpeechSynthesisVoice(language: "zh-CN") != nil || AVSpeechSynthesisVoice(language: "en-US") != nil
 
         guard micAuth else {
+            recordVoiceEvent("error", "Microphone TCC not authorized")
             return PhysicalMicrophoneProbeResult(
                 microphoneAuthorized: false,
                 speechAuthorized: speechAuth,
@@ -90,6 +125,8 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
                 speechRecognizerAvailable: recognizerReady,
                 ttsVoiceAvailable: ttsReady,
                 humanSpeechVerified: false,
+                pendingHumanStep: "Grant Microphone + Speech Recognition in macOS System Settings, open ONE JARVIS, click Voice, speak a natural command, correct it mid-sentence, and interrupt the spoken response.",
+                eventLogPath: voiceEventLogURL.path,
                 notes: "Microphone TCC permission not yet granted to ONE JARVIS binary; audio capture skipped honestly."
             )
         }
@@ -145,6 +182,10 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
         }
 
         let snap = stats.snapshot()
+        recordVoiceEvent("mic_sample", "buffers=\(snap.0) sampleRate=\(Int(format.sampleRate))Hz peakRMS=\(String(format: "%.5f", snap.1)) avgRMS=\(String(format: "%.5f", snap.2))")
+        let pendingStep = !speechAuth
+            ? "Approve Speech Recognition permission for ONE JARVIS in System Settings → Privacy & Security → Speech Recognition, then speak live into the Voice button to complete human speech validation."
+            : "Click Voice in ONE JARVIS, speak a natural command, test a mid-sentence correction, and interrupt the spoken reply (barge-in)."
         return PhysicalMicrophoneProbeResult(
             microphoneAuthorized: micAuth,
             speechAuthorized: speechAuth,
@@ -156,6 +197,8 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
             speechRecognizerAvailable: recognizerReady,
             ttsVoiceAvailable: ttsReady,
             humanSpeechVerified: humanSpeechTestedCount > 0,
+            pendingHumanStep: pendingStep,
+            eventLogPath: voiceEventLogURL.path,
             notes: notes
         )
     }
@@ -209,6 +252,7 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
                 self.micLevel = level
                 self.voiceActivityDetected = active
                 if active && self.isSpeaking && level > 0.22 {
+                    self.recordVoiceEvent("barge_in_interrupt", "User speech RMS=\(String(format: "%.3f", level)) interrupted TTS playback")
                     self.stopSpeaking()
                 }
             }
@@ -236,6 +280,7 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
                     let text = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !text.isEmpty else { return }
                     self.liveTranscript = text
+                    self.recordVoiceEvent(result.isFinal ? "final_transcript" : "partial_transcript", text)
                     self.onIncrementalTranscript?(text)
 
                     let low = text.lowercased()
@@ -262,6 +307,7 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
                             }
                             self.humanSpeechTestedCount += 1
                             self.pipelinePhase = .thinking
+                            self.recordVoiceEvent(finalIntent.isCorrection ? "mid_sentence_correction" : "intent_extracted", "\(finalIntent.category.rawValue): \(finalUtterance)")
                             self.stopListening(clearTranscript: false)
                             if finalIntent.isCorrection {
                                 self.onCorrectionUtterance?(finalUtterance)
@@ -311,6 +357,7 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
         utterance.rate = 0.50
         isSpeaking = true
         pipelinePhase = .speaking
+        recordVoiceEvent("spoken_response", String(clean.prefix(120)))
         synthesizer.speak(utterance)
 
         let estSeconds = max(1.4, min(10.0, Double(clean.count) * 0.11))
