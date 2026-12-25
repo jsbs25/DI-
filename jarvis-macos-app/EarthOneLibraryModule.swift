@@ -297,6 +297,7 @@ final class EarthOneLibraryStore: ObservableObject {
     let smartDictVM = LibrarySmartDictViewModel()
     let fullTextSearchVM = LibraryFullTextSearchViewModel()
     @Published var showTTSBar: Bool = false
+    @Published var showReaderMenuPopover: Bool = false
     let cbzVM = LibraryCBZViewModel()
     @Published var noteDraft: String = ""
     @Published var highlightDraft: String = ""
@@ -2151,41 +2152,26 @@ struct CompleteLibraryView: View {
 
             Spacer()
 
-            Button {
-                lib.showScholarSheet = true
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 11.5, weight: .semibold))
-                    Text("AI 馆长")
-                        .font(.system(size: 12, weight: .medium))
+            Menu {
+                Button {
+                    lib.showScholarSheet = true
+                } label: {
+                    Label("AI 馆长", systemImage: "sparkles")
                 }
-                .foregroundStyle(palette.primaryText)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(palette.surfaceElevated)
-                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-                .clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                lib.showSiriSheet = true
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "waveform.circle")
-                        .font(.system(size: 12, weight: .medium))
-                    Text("Siri")
-                        .font(.system(size: 12, weight: .medium))
+                Button {
+                    lib.showSiriSheet = true
+                } label: {
+                    Label("Siri 快捷指令", systemImage: "waveform.circle")
                 }
-                .foregroundStyle(palette.primaryText)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7)
-                .background(palette.surfaceElevated)
-                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-                .clipShape(Capsule())
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(palette.primaryText.opacity(0.82))
+                    .frame(width: 30, height: 30)
             }
-            .buttonStyle(.plain)
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("更多工具")
 
             Button {
                 lib.openImportPanel()
@@ -3227,6 +3213,72 @@ struct CompleteBookReaderOverlay: View {
                     )
                 }
             }
+
+            // Signature Apple Books Floating Bottom Pill (•••)
+            VStack {
+                Spacer()
+                HStack {
+                    Spacer()
+                    HStack(spacing: 10) {
+                        if book.format == "PDF" && lib.pdfTotalPages > 0 {
+                            Text("\(lib.pdfCurrentPage) / \(lib.pdfTotalPages)")
+                                .font(.system(size: 11, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(themeMuted)
+                            Rectangle().fill(themeInk.opacity(0.14)).frame(width: 1, height: 14)
+                        } else if !book.chapters.isEmpty {
+                            Text("第 \(lib.activeChapterIndex + 1) / \(book.chapters.count) 章")
+                                .font(.system(size: 11, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(themeMuted)
+                            Rectangle().fill(themeInk.opacity(0.14)).frame(width: 1, height: 14)
+                        }
+
+                        Button {
+                            lib.showReaderMenuPopover.toggle()
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(themeInk)
+                                .frame(width: 28, height: 24)
+                        }
+                        .buttonStyle(.plain)
+                        .help("主题、字体与阅读工具")
+                        .popover(isPresented: $lib.showReaderMenuPopover, arrowEdge: .top) {
+                            AppleBooksReaderMenuSheet(
+                                bookFormat: book.format,
+                                hasChapters: !book.chapters.isEmpty,
+                                readerSurface: $lib.readerSurface,
+                                readerFontSize: $lib.readerFontSize,
+                                readerLineSpacing: $lib.readerLineSpacing,
+                                readerFontDesign: $lib.readerFontDesign,
+                                readerTwoPage: $lib.readerTwoPage,
+                                pdfZoomFactor: $lib.pdfZoomFactor,
+                                pdfTwoUp: $lib.pdfTwoUp,
+                                pdfSearchQuery: $lib.pdfSearchQuery,
+                                pdfSearchMatchCount: lib.pdfSearchMatches.count,
+                                showTOC: $lib.showTOC,
+                                showTTSBar: $lib.showTTSBar,
+                                showAIPanel: $lib.showAIPanel,
+                                onPDFSearch: { lib.searchInsidePDF() },
+                                onOpenSearch: { lib.showFullTextSearchSheet = true },
+                                onOpenDict: { lib.showSmartDictSheet = true },
+                                onClose: { lib.showReaderMenuPopover = false }
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(themeBG.opacity(0.94))
+                    .overlay(
+                        Capsule().stroke(themeInk.opacity(0.12), lineWidth: 1)
+                    )
+                    .clipShape(Capsule())
+                    .shadow(color: Color.black.opacity(lib.readerSurface == 2 ? 0.45 : 0.12), radius: 14, y: 5)
+                    .padding(.trailing, lib.showAIPanel && !isFocusMode ? 360 : 24)
+                    .padding(.bottom, lib.showTTSBar ? 62 : 20)
+                }
+            }
         }
         .sheet(isPresented: $lib.showNoteSheet) {
             VStack(alignment: .leading, spacing: 12) {
@@ -3313,144 +3365,36 @@ struct CompleteBookReaderOverlay: View {
         }
     }
 
-    // MARK: - Reader Header Bar
+    // MARK: - Reader Header Bar (Minimal Apple Books Style)
 
     private var readerTopBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Button { lib.closeReader() } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold))
-                    Text("返回").font(.system(size: 12))
+                    Image(systemName: "chevron.left").font(.system(size: 12.5, weight: .semibold))
+                    Text("返回").font(.system(size: 12.5, weight: .medium))
                 }
-                .foregroundStyle(themeInk)
+                .foregroundStyle(themeMuted)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
 
-            if !isFocusMode && !book.chapters.isEmpty && book.format != "PDF" {
-                Button { lib.showTOC.toggle() } label: {
-                    Image(systemName: "list.bullet").font(.system(size: 13)).foregroundStyle(lib.showTOC ? themeInk : themeMuted)
-                }
-                .buttonStyle(.plain)
-                .help("目录")
-            }
+            Spacer()
+
+            Text(book.title)
+                .font(.system(size: 12.5, weight: .medium, design: .serif))
+                .foregroundStyle(themeInk.opacity(0.68))
+                .lineLimit(1)
 
             Spacer()
 
-            VStack(spacing: 1) {
-                Text(book.title)
-                    .font(.system(size: 13, weight: .semibold, design: .serif))
-                    .foregroundStyle(themeInk)
-                    .lineLimit(1)
-                Text(book.author)
-                    .font(.system(size: 10))
-                    .foregroundStyle(themeMuted)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            if book.format == "PDF" {
-                HStack(spacing: 6) {
-                    TextField("搜索 PDF…", text: $lib.pdfSearchQuery)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 120)
-                        .controlSize(.small)
-                        .onSubmit { lib.searchInsidePDF() }
-                    if !lib.pdfSearchMatches.isEmpty {
-                        Text("\(lib.pdfSearchMatches.count)处")
-                            .font(.system(size: 10))
-                            .foregroundStyle(themeMuted)
-                    }
-                    Text("\(lib.pdfCurrentPage)/\(lib.pdfTotalPages)")
-                        .font(.system(size: 11))
-                        .monospacedDigit()
-                        .foregroundStyle(themeMuted)
-                    Button("-") { lib.pdfZoomFactor = max(0.7, lib.pdfZoomFactor - 0.15) }.controlSize(.small)
-                    Button("+") { lib.pdfZoomFactor = min(2.2, lib.pdfZoomFactor + 0.15) }.controlSize(.small)
-                    Button(lib.pdfTwoUp ? "单页" : "双页") { lib.pdfTwoUp.toggle() }.controlSize(.small)
-                    if !lib.pdfSelectedText.isEmpty {
-                        Button("AI 点读选文") {
-                            lib.pointToReadParagraph(lib.pdfSelectedText, autoExplain: true)
-                        }
-                        .controlSize(.small)
-                        .buttonStyle(.borderedProminent)
-                    }
-                }
-            } else {
-                HStack(spacing: 8) {
-                    Button { lib.readerTwoPage.toggle() } label: {
-                        Image(systemName: lib.readerTwoPage ? "book" : "doc.text")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(themeInk)
-                    }
-                    .buttonStyle(.plain)
-                    .help(lib.readerTwoPage ? "切换为单页阅读" : "切换为双页展开")
-
-                    Button { lib.showTypographyPopover.toggle() } label: {
-                        Text("Aa").font(.system(size: 13, weight: .semibold, design: .serif)).foregroundStyle(themeInk)
-                    }
-                    .buttonStyle(.plain)
-                    .popover(isPresented: $lib.showTypographyPopover) {
-                        typographyPopover
-                    }
-
-                    Button(["宣纸", "羊皮", "夜间", "专注"][lib.readerSurface]) {
-                        lib.readerSurface = (lib.readerSurface + 1) % 4
-                    }
-                    .controlSize(.small)
-                }
-            }
-
-            if !isFocusMode {
-                Button {
-                    lib.showTTSBar.toggle()
-                } label: {
-                    Image(systemName: lib.showTTSBar ? "waveform.circle.fill" : "waveform")
-                        .font(.system(size: 13))
-                        .foregroundStyle(lib.showTTSBar ? Color.accentColor : themeInk)
-                }
-                .buttonStyle(.plain)
-                .help("逐句同步朗读")
-
-                Button {
-                    lib.showFullTextSearchSheet = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(themeInk)
-                }
-                .buttonStyle(.plain)
-                .help("跨书全文搜索")
-
-                Button {
-                    lib.showSmartDictSheet = true
-                } label: {
-                    Image(systemName: "character.book.closed")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(themeInk)
-                }
-                .buttonStyle(.plain)
-                .help("智能词典")
-
-                Button {
-                    lib.showAIPanel.toggle()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "sparkles").font(.system(size: 11))
-                        Text("AI 点读").font(.system(size: 11.5, weight: .medium))
-                    }
-                    .foregroundStyle(lib.showAIPanel ? Color.white : themeInk)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(lib.showAIPanel ? Color(red: 0.12, green: 0.12, blue: 0.11) : themeInk.opacity(0.08))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
+            // Balanced empty spacer keeps the title perfectly centered
+            Color.clear.frame(width: 56, height: 1)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 9)
     }
 
     // MARK: - Typography Popover (Aa)

@@ -1323,3 +1323,264 @@ struct LibraryCBZReaderView: View {
         }
     }
 }
+
+
+// MARK: - 8. Apple Books–Style Minimal Reader Control Sheet (v48.0.0 — Zero WebKit)
+
+struct AppleBooksReaderMenuSheet: View {
+    let bookFormat: String
+    let hasChapters: Bool
+    @Binding var readerSurface: Int
+    @Binding var readerFontSize: CGFloat
+    @Binding var readerLineSpacing: CGFloat
+    @Binding var readerFontDesign: Int
+    @Binding var readerTwoPage: Bool
+    @Binding var pdfZoomFactor: CGFloat
+    @Binding var pdfTwoUp: Bool
+    @Binding var pdfSearchQuery: String
+    let pdfSearchMatchCount: Int
+    @Binding var showTOC: Bool
+    @Binding var showTTSBar: Bool
+    @Binding var showAIPanel: Bool
+    let onPDFSearch: () -> Void
+    let onOpenSearch: () -> Void
+    let onOpenDict: () -> Void
+    let onClose: () -> Void
+
+    private let themeSpecs: [(id: Int, name: String, bg: Color, ink: Color)] = [
+        (0, "宣纸", Color(red: 0.988, green: 0.982, blue: 0.965), Color(red: 0.14, green: 0.12, blue: 0.10)),
+        (1, "羊皮", Color(red: 0.955, green: 0.922, blue: 0.855), Color(red: 0.22, green: 0.17, blue: 0.11)),
+        (2, "夜间", Color(red: 0.11, green: 0.11, blue: 0.11), Color.white.opacity(0.92)),
+        (3, "专注", Color(red: 0.984, green: 0.980, blue: 0.968), Color(red: 0.18, green: 0.18, blue: 0.18)),
+    ]
+
+    private let fontSpecs: [(id: Int, title: String, design: Font.Design)] = [
+        (0, "衬线", .serif),
+        (1, "无衬线", .default),
+        (2, "等宽", .monospaced),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            // Header
+            HStack {
+                Text("主题与排版")
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                Spacer()
+                Button {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            // 1. Themes (Visual Apple Books Swatches)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("风格")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    ForEach(themeSpecs, id: \.id) { spec in
+                        let selected = readerSurface == spec.id
+                        Button {
+                            readerSurface = spec.id
+                        } label: {
+                            VStack(spacing: 5) {
+                                Text("Aa")
+                                    .font(.system(size: 18, weight: .semibold, design: .serif))
+                                    .foregroundStyle(spec.ink)
+                                Text(spec.name)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(spec.ink.opacity(0.75))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(spec.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(selected ? Color.accentColor : Color.secondary.opacity(0.22), lineWidth: selected ? 2.2 : 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            // 2. Typography / PDF Zoom
+            if bookFormat == "PDF" {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("PDF 显示与搜索")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        TextField("在当前 PDF 中搜索…", text: $pdfSearchQuery)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { onPDFSearch() }
+                        Button("查找") { onPDFSearch() }
+                            .controlSize(.small)
+                    }
+                    if pdfSearchMatchCount > 0 {
+                        Text("已找到 \(pdfSearchMatchCount) 处匹配")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 10) {
+                        Button {
+                            pdfZoomFactor = max(0.7, pdfZoomFactor - 0.15)
+                        } label: {
+                            Label("缩小", systemImage: "minus.magnifyingglass")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        Button {
+                            pdfZoomFactor = min(2.2, pdfZoomFactor + 0.15)
+                        } label: {
+                            Label("放大", systemImage: "plus.magnifyingglass")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        Button {
+                            pdfTwoUp.toggle()
+                        } label: {
+                            Label(pdfTwoUp ? "单页" : "双页", systemImage: pdfTwoUp ? "doc" : "book")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Font size stepper (Apple Books style)
+                    HStack(spacing: 0) {
+                        Button {
+                            readerFontSize = max(13, readerFontSize - 1)
+                        } label: {
+                            Text("A")
+                                .font(.system(size: 13, weight: .medium))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                        }
+                        .buttonStyle(.plain)
+                        Divider().frame(height: 22)
+                        Text("\(Int(readerFontSize))")
+                            .font(.system(size: 12, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44)
+                        Divider().frame(height: 22)
+                        Button {
+                            readerFontSize = min(28, readerFontSize + 1)
+                        } label: {
+                            Text("A")
+                                .font(.system(size: 19, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .background(Color.secondary.opacity(0.09))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                    // Font family cards
+                    HStack(spacing: 8) {
+                        ForEach(fontSpecs, id: \.id) { spec in
+                            let selected = readerFontDesign == spec.id
+                            Button {
+                                readerFontDesign = spec.id
+                            } label: {
+                                Text(spec.title)
+                                    .font(.system(size: 13, weight: selected ? .semibold : .regular, design: spec.design))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(selected ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.07))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .stroke(selected ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                                    )
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    // Line spacing + Page spread
+                    HStack(spacing: 12) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "text.alignleft")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                            Slider(value: $readerLineSpacing, in: 4...18, step: 1)
+                        }
+                        Button {
+                            readerTwoPage.toggle()
+                        } label: {
+                            Label(readerTwoPage ? "双页" : "单页", systemImage: readerTwoPage ? "book" : "doc.text")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+            }
+
+            Divider()
+
+            // 3. Tools Grid (Clean Tactile Tiles)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("工具")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    if hasChapters && bookFormat != "PDF" {
+                        toolTile(title: "目录", icon: "list.bullet", active: showTOC) {
+                            showTOC.toggle()
+                            onClose()
+                        }
+                    }
+                    toolTile(title: "搜索", icon: "magnifyingglass", active: false) {
+                        onClose()
+                        onOpenSearch()
+                    }
+                    toolTile(title: "词典", icon: "character.book.closed", active: false) {
+                        onClose()
+                        onOpenDict()
+                    }
+                    toolTile(title: "朗读", icon: "waveform", active: showTTSBar) {
+                        showTTSBar.toggle()
+                        onClose()
+                    }
+                    toolTile(title: "AI 点读", icon: "sparkles", active: showAIPanel) {
+                        showAIPanel.toggle()
+                        onClose()
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 340)
+    }
+
+    @ViewBuilder
+    private func toolTile(title: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(active ? Color.white : Color.primary)
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(active ? Color.white : Color.primary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 11)
+            .background(active ? Color.accentColor : Color.secondary.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+    }
+}
