@@ -149,8 +149,87 @@ private let kLiveWorldLangPresets: [LiveWorldLangPreset] = [
         initialSuggestions: [
             LiveNextReplySuggestion(targetText: "Привет! Всё отлично, спасибо. А у тебя?", vocalizedText: "Привет! Всё отлично, спасибо. А у тебя?", romanization: "Pri-vyet! Vsyo ot-lich-no, spa-si-bo.", translationZh: "嗨！一切都很好，谢谢，你呢？", toneTagZh: "最自然接话")
         ]
+    ),
+    LiveWorldLangPreset(
+        code: "ja",
+        nameZh: "日语",
+        speechLocale: "ja-JP",
+        isRtl: false,
+        greetingText: "こんにちは！今日お話しできて嬉しいです。調子はどうですか？",
+        greetingVocalized: "こんにちは！きょう おはなし できて うれしいです。",
+        greetingRomanization: "Konnichiwa! Kyō ohanashi dekite ureshii desu.",
+        greetingZh: "你好！今天能和你聊天很开心，最近怎么样？",
+        initialSuggestions: [
+            LiveNextReplySuggestion(targetText: "こんにちは！とても元気です。よろしくお願いします。", vocalizedText: "こんにちは！とても げんき です。", romanization: "Konnichiwa! Totemo genki desu.", translationZh: "你好！我很有精神，请多关照。", toneTagZh: "最自然接话")
+        ]
+    ),
+    LiveWorldLangPreset(
+        code: "ko",
+        nameZh: "韩语",
+        speechLocale: "ko-KR",
+        isRtl: false,
+        greetingText: "안녕하세요! 오늘 같이 이야기하게 되어 반가워요. 오늘 기분 어때요?",
+        greetingVocalized: "안녕하세요! 오늘 같이 이야기하게 되어 반가워요.",
+        greetingRomanization: "Annyeonghaseyo! Oneul gachi iyagihage doeeo bangawoyo.",
+        greetingZh: "你好！很高兴今天一起聊天，你今天心情怎么样？",
+        initialSuggestions: [
+            LiveNextReplySuggestion(targetText: "안녕하세요! 아주 좋아요. 한국어 회화를 연습하고 싶어요.", vocalizedText: "안녕하세요! 아주 좋아요.", romanization: "Annyeonghaseyo! Aju joayo.", translationZh: "你好！非常好，我想练习韩语口语。", toneTagZh: "开启练习")
+        ]
+    ),
+    LiveWorldLangPreset(
+        code: "de",
+        nameZh: "德语",
+        speechLocale: "de-DE",
+        isRtl: false,
+        greetingText: "Hallo! Schön, heute mit dir zu sprechen. Wie geht es dir?",
+        greetingVocalized: "Hallo! Schön, heute mit dir zu sprechen.",
+        greetingRomanization: "Ha-lo! Shön, hoy-te mit deer tsu shpre-khen.",
+        greetingZh: "你好！很高兴今天和你聊天，你最近好吗？",
+        initialSuggestions: [
+            LiveNextReplySuggestion(targetText: "Hallo! Mir geht es sehr gut, danke. Und dir?", vocalizedText: "Hallo! Mir geht es sehr gut, danke.", romanization: "Meer gayt es zair goot, dan-ke.", translationZh: "你好！我很好，谢谢，你呢？", toneTagZh: "最自然接话")
+        ]
+    ),
+    LiveWorldLangPreset(
+        code: "it",
+        nameZh: "意大利语",
+        speechLocale: "it-IT",
+        isRtl: false,
+        greetingText: "Ciao! Che piacere parlare con te oggi. Come stai?",
+        greetingVocalized: "Ciao! Che piacere parlare con te oggi.",
+        greetingRomanization: "Chao! Ke pya-che-re par-la-re kon te od-ji.",
+        greetingZh: "嗨！今天能和你聊天真愉快，你好吗？",
+        initialSuggestions: [
+            LiveNextReplySuggestion(targetText: "Ciao! Tutto bene, grazie. E tu come stai?", vocalizedText: "Ciao! Tutto bene, grazie.", romanization: "Toot-to be-ne, grat-sye.", translationZh: "嗨！一切都好，谢谢，你呢？", toneTagZh: "最自然接话")
+        ]
+    ),
+    LiveWorldLangPreset(
+        code: "zh",
+        nameZh: "中文精修",
+        speechLocale: "zh-CN",
+        isRtl: false,
+        greetingText: "你好！今天想练习哪方面的口语表达、演讲或商务沟通呢？",
+        greetingVocalized: "你好！今天想练习哪方面的口语表达？",
+        greetingRomanization: "Nǐ hǎo! Jīntiān xiǎng liànxí nǎ fāngmiàn de kǒuyǔ biǎodá?",
+        greetingZh: "你好！我们可以进行结构化表达、即兴问答或商务沟通对练。",
+        initialSuggestions: [
+            LiveNextReplySuggestion(targetText: "我想练习更凝练、有说服力的即兴表达。", vocalizedText: "我想练习更有说服力的表达。", romanization: "Wǒ xiǎng liànxí gèng yǒu shuōfúlì de biǎodá.", translationZh: "我想练习更凝练有说服力的即兴表达。", toneTagZh: "开启练习")
+        ]
     )
 ]
+
+final class LiveTutorAudioTapFlags: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _muted = false
+    private var _liveReady = false
+    var isMuted: Bool {
+        get { lock.withLock { _muted } }
+        set { lock.withLock { _muted = newValue } }
+    }
+    var liveReady: Bool {
+        get { lock.withLock { _liveReady } }
+        set { lock.withLock { _liveReady = newValue } }
+    }
+}
 
 @MainActor
 final class LiveVoiceTutorSession: ObservableObject {
@@ -161,7 +240,9 @@ final class LiveVoiceTutorSession: ObservableObject {
     @Published var accent: String = "jordanian"
     @Published var speed: String = "normal"
     @Published var voiceName: String = "Charon"
-    @Published var isMuted: Bool = false
+    @Published var isMuted: Bool = false {
+        didSet { audioTapFlags.isMuted = isMuted }
+    }
     @Published var micLevel: Float = 0.0
     @Published var notice: String = "点击“开始语音通话”即可直连实时口语导师，支持开口即答、随时打断与带标音纠错。"
     @Published var draftReply: String = ""
@@ -171,6 +252,7 @@ final class LiveVoiceTutorSession: ObservableObject {
     @Published var isBusy: Bool = false
     @Published var suggestionsLoading: Bool = false
 
+    private let audioTapFlags = LiveTutorAudioTapFlags()
     private var wsTask: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
     private var fallbackTimerTask: Task<Void, Never>?
@@ -178,7 +260,9 @@ final class LiveVoiceTutorSession: ObservableObject {
     private var playerNode: AVAudioPlayerNode?
     private let pcm24kFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24000, channels: 1, interleaved: false)!
     private let synthesizer = AVSpeechSynthesizer()
-    private var liveReadyHandled = false
+    private var liveReadyHandled = false {
+        didSet { audioTapFlags.liveReady = liveReadyHandled }
+    }
     private var activeTurnId: String = ""
     private var accumulatedDraft: String = ""
     private var lastSentFingerprint: (text: String, at: Date)? = nil
@@ -193,6 +277,8 @@ final class LiveVoiceTutorSession: ObservableObject {
     }
 
     private func baseHTTP() -> String {
+        let b = EarthOneLibraryStore.shared.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !b.isEmpty { return b.hasSuffix("/") ? String(b.dropLast()) : b }
         let h = JarvisConfig.loadCloudHost().trimmingCharacters(in: .whitespacesAndNewlines)
         if h.hasPrefix("http://") || h.hasPrefix("https://") { return h.hasSuffix("/") ? String(h.dropLast()) : h }
         return "https://\(h)"
@@ -438,7 +524,9 @@ final class LiveVoiceTutorSession: ObservableObject {
                     gentleTipZh: (corrDict["gentleTipZh"] as? String) ?? "",
                     praiseZh: (corrDict["praiseZh"] as? String) ?? ""
                 )
-                if let lastIdx = turns.indices.last {
+                if let userIdx = turns.lastIndex(where: { $0.role == "user" }) {
+                    turns[userIdx].correction = card
+                } else if let lastIdx = turns.indices.last {
                     turns[lastIdx].correction = card
                 }
             }
@@ -532,12 +620,13 @@ final class LiveVoiceTutorSession: ObservableObject {
             if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
                 req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             }
-            let history = turns.suffix(8).map { ["role": $0.role, "content": $0.text] }
+            let history = turns.suffix(8).map { ["role": $0.role, "text": $0.text, "content": $0.text] }
             let body: [String: Any] = [
+                "userText": msg,
                 "text": msg,
-                "message": msg,
-                "scenario": scenario,
+                "targetLang": selectedLangCode,
                 "language": selectedLangCode,
+                "scenario": scenario,
                 "level": level,
                 "accent": accent,
                 "speed": speed,
@@ -547,22 +636,50 @@ final class LiveVoiceTutorSession: ObservableObject {
             if let (data, resp) = try? await URLSession.shared.data(for: req),
                let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                let reply = (json["reply"] as? String) ?? (json["assistantText"] as? String) ?? (json["text"] as? String) ?? ""
+                let turnObj = (json["turn"] as? [String: Any]) ?? json
+                let reply = (turnObj["replyAr"] as? String) ?? (turnObj["reply"] as? String) ?? (turnObj["assistantText"] as? String) ?? (turnObj["text"] as? String) ?? ""
                 let replyNorm = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let corrDict = turnObj["correction"] as? [String: Any],
+                   let userIdx = turns.lastIndex(where: { $0.role == "user" }) {
+                    turns[userIdx].correction = LiveTutorCorrectionCard(
+                        hasError: (corrDict["hasError"] as? Bool) ?? false,
+                        userSaid: (corrDict["userSaid"] as? String) ?? msg,
+                        correctedAr: (corrDict["correctedAr"] as? String) ?? "",
+                        correctedWithHarakat: (corrDict["correctedWithHarakat"] as? String) ?? "",
+                        romanization: (corrDict["romanization"] as? String) ?? "",
+                        meaningZh: (corrDict["meaningZh"] as? String) ?? "",
+                        gentleTipZh: (corrDict["gentleTipZh"] as? String) ?? "",
+                        praiseZh: (corrDict["praiseZh"] as? String) ?? ""
+                    )
+                }
                 if !replyNorm.isEmpty && turns.last?.text.trimmingCharacters(in: .whitespacesAndNewlines) != replyNorm {
                     seenAssistantReplies.insert(replyNorm)
                     turns.append(LiveTutorDialogueTurn(
                         id: UUID().uuidString,
                         role: "assistant",
                         text: reply,
-                        vocalizedText: (json["vocalizedText"] as? String) ?? "",
-                        romanization: (json["romanization"] as? String) ?? "",
-                        translationZh: (json["translationZh"] as? String) ?? (json["translation"] as? String) ?? "",
+                        vocalizedText: (turnObj["replyWithHarakat"] as? String) ?? (turnObj["vocalizedText"] as? String) ?? "",
+                        romanization: (turnObj["replyRomanization"] as? String) ?? (turnObj["romanization"] as? String) ?? "",
+                        translationZh: (turnObj["replyZh"] as? String) ?? (turnObj["translationZh"] as? String) ?? (turnObj["translation"] as? String) ?? "",
                         correction: nil,
                         timestamp: clockStr()
                     ))
                     speakLocal(reply)
-                    refreshNextReplySuggestions(lastTutorText: reply)
+                    if let arr = turnObj["nextReplySuggestions"] as? [[String: Any]], !arr.isEmpty {
+                        suggestions = arr.compactMap { s in
+                            let t = (s["targetText"] as? String) ?? (s["text"] as? String) ?? ""
+                            guard !t.isEmpty else { return nil }
+                            return LiveNextReplySuggestion(
+                                targetText: t,
+                                vocalizedText: (s["vocalizedText"] as? String) ?? "",
+                                romanization: (s["romanization"] as? String) ?? "",
+                                translationZh: (s["translationZh"] as? String) ?? (s["zh"] as? String) ?? "",
+                                toneTagZh: (s["toneTagZh"] as? String) ?? "推荐接话"
+                            )
+                        }
+                    } else {
+                        refreshNextReplySuggestions(lastTutorText: reply)
+                    }
                 }
             }
         }
@@ -582,19 +699,22 @@ final class LiveVoiceTutorSession: ObservableObject {
             return
         }
 
+        let tapFlags = self.audioTapFlags
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 512, format: hwFormat) { [weak self] buffer, _ in
             guard let self = self else { return }
+            let mutedNow = tapFlags.isMuted
+            let liveReadyNow = tapFlags.liveReady
             // RMS meter
             if let ch = buffer.floatChannelData?[0] {
                 let n = Int(buffer.frameLength)
                 var sum: Float = 0
                 for i in 0..<n { sum += ch[i] * ch[i] }
                 let rms = min(1.0, sqrt(sum / max(1, Float(n))) * 6.0)
-                Task { @MainActor in self.micLevel = self.isMuted ? 0 : rms }
+                Task { @MainActor in self.micLevel = mutedNow ? 0 : rms }
             }
 
-            guard !self.isMuted, self.liveReadyHandled else { return }
+            guard !mutedNow, liveReadyNow else { return }
             let capacity = AVAudioFrameCount(Double(buffer.frameLength) * (16000.0 / hwFormat.sampleRate)) + 16
             guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
             var err: NSError?
@@ -657,11 +777,13 @@ final class LiveVoiceTutorSession: ObservableObject {
             guard let self = self else { return }
             defer { self.suggestionsLoading = false }
             let origin = self.baseHTTP()
+            let lastUser = self.turns.last(where: { $0.role == "user" })?.text ?? ""
             let payload: [String: Any] = [
-                "assistantText": trimmed,
-                "text": trimmed,
+                "tutorDraftText": trimmed,
+                "tutorText": trimmed,
+                "lastUserText": lastUser,
+                "targetLang": self.selectedLangCode,
                 "scenario": self.scenario,
-                "language": self.selectedLangCode,
                 "level": self.level,
                 "accent": self.accent
             ]
@@ -680,7 +802,8 @@ final class LiveVoiceTutorSession: ObservableObject {
                 if let (data, resp) = try? await URLSession.shared.data(for: req),
                    let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    if let arr = (json["nextReplySuggestions"] as? [[String: Any]]) ?? (json["suggestions"] as? [[String: Any]]), !arr.isEmpty {
+                    let coach = (json["coach"] as? [String: Any]) ?? json
+                    if let arr = (coach["nextReplySuggestions"] as? [[String: Any]]) ?? (json["nextReplySuggestions"] as? [[String: Any]]) ?? (json["suggestions"] as? [[String: Any]]), !arr.isEmpty {
                         let parsed = arr.compactMap { s -> LiveNextReplySuggestion? in
                             let t = (s["targetText"] as? String) ?? (s["text"] as? String) ?? ""
                             guard !t.isEmpty else { return nil }
@@ -723,6 +846,10 @@ final class LiveVoiceTutorSession: ObservableObject {
         case "fr": return "fr-FR"
         case "es": return "es-ES"
         case "ja": return "ja-JP"
+        case "ko": return "ko-KR"
+        case "ru": return "ru-RU"
+        case "de": return "de-DE"
+        case "it": return "it-IT"
         default: return "en-US"
         }
     }
@@ -785,8 +912,9 @@ final class LiveVoiceTutorSession: ObservableObject {
         guard !clean.isEmpty else { return }
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
         let utt = AVSpeechUtterance(string: clean)
-        utt.voice = AVSpeechSynthesisVoice(language: currentPreset.speechLocale)
-        utt.rate = speed == "slow" ? 0.36 : (speed == "fast" ? 0.56 : 0.46)
+        let locale = Self.resolvedVoiceLocale(langCode: selectedLangCode, accent: accent)
+        utt.voice = AVSpeechSynthesisVoice(language: locale) ?? AVSpeechSynthesisVoice(language: currentPreset.speechLocale)
+        utt.rate = Self.resolvedSpeechRate(speed: speed)
         synthesizer.speak(utt)
     }
 }

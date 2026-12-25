@@ -81,14 +81,15 @@ final class JarvisRelayEngine: @unchecked Sendable {
             "ocuReady": true,
             "downloadsDir": (NSHomeDirectory() as NSString).appendingPathComponent("Downloads/ONE-Jarvis-Books"),
             "capabilities": [
-                "observe_computer", "screen_snapshot", "screen_capture", "check_app", "open_app",
-                "open_url", "browser_open", "browser_scroll", "browser_press_key",
-                "mac_move", "mac_drag", "mac_click", "mac_scroll", "mac_type", "mac_hotkey",
-                "batch_actions", "ax_tree", "wait"
+                "computer_use", "observe_computer", "screen_snapshot", "screen_capture", "check_app", "open_app",
+                "open_url", "browser_open", "real_browser_search", "browser_type", "browser_scroll", "browser_press_key",
+                "mac_move", "mac_drag", "mac_click", "mac_scroll", "mac_type", "mac_hotkey", "mac_applescript",
+                "system_control", "system_diagnostics", "cleanup_background_apps", "find_files", "open_file",
+                "batch_actions", "ax_tree", "list_apps", "send_wechat_message", "wait"
             ]
         ])
 
-        DispatchQueue.main.async { self.onConnectionChange?(true, "已连接 \(host)") }
+        DispatchQueue.main.async { self.onConnectionChange?(false, "正在握手 \(host)…") }
         receiveLoop(task: task)
     }
 
@@ -145,7 +146,14 @@ final class JarvisRelayEngine: @unchecked Sendable {
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = json["type"] as? String else { return }
 
+        if type == "hello_ack" {
+            let host = JarvisConfig.loadCloudHost()
+            DispatchQueue.main.async { self.onConnectionChange?(true, "已连接 \(host)") }
+            return
+        }
         if type == "ping" {
+            let host = JarvisConfig.loadCloudHost()
+            DispatchQueue.main.async { self.onConnectionChange?(true, "已连接 \(host)") }
             sendJSON(["type": "pong", "ts": Int64(Date().timeIntervalSince1970 * 1000)])
             return
         }
@@ -346,6 +354,72 @@ final class JarvisRelayEngine: @unchecked Sendable {
                 ["displayName": $0.displayName, "bundleId": $0.bundleId, "capabilities": $0.capabilities] as [String: Any]
             }
             return ["ok": true, "count": list.count, "adapters": list]
+
+        case "computer_use":
+            let sub = ((args["op"] as? String) ?? (args["action"] as? String) ?? "get_app_state").lowercased()
+            if sub == "list_apps" {
+                let res = JarvisControlEngine.shared.execute(JarvisActionRequest(type: .listApps))
+                return ["ok": res.ok, "apps": res.payload["apps"] ?? "", "count": Int(res.payload["count"] ?? "0") ?? 0, "summary": res.summary]
+            }
+            return executeAction(action: "observe_computer", args: args)
+
+        case "system_diagnostics":
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+            proc.arguments = ["-c", "vm_stat | head -n 6; echo '---'; pmset -g batt; echo '---'; df -h / | tail -n 1"]
+            let pipe = Pipe()
+            proc.standardOutput = pipe
+            try? proc.run()
+            proc.waitUntilExit()
+            let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            return ["ok": true, "summary": "本机系统诊断完成", "diagnostics": out]
+
+        case "cleanup_background_apps":
+            let keep: Set<String> = ["Finder", "Jarvis", "EARTH ONE", "Dock", "SystemUIServer", "WindowServer"]
+            var closed: [String] = []
+            for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+                let name = app.localizedName ?? ""
+                if !name.isEmpty && !keep.contains(name) && app.isHidden {
+                    if app.terminate() { closed.append(name) }
+                }
+            }
+            return ["ok": true, "closed": closed, "summary": closed.isEmpty ? "当前没有隐藏的闲置后台软件" : "已安全退出 \(closed.count) 个后台软件：\(closed.joined(separator: "、"))"]
+
+        case "real_browser_search":
+            let q = (args["query"] as? String) ?? (args["q"] as? String) ?? ""
+            if let enc = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+               let url = URL(string: "https://www.google.com/search?q=\(enc)") {
+                NSWorkspace.shared.open(url)
+                return ["ok": true, "url": url.absoluteString, "summary": "已在浏览器搜索：\(q)"]
+            }
+            return ["ok": false, "error": "缺少搜索词"]
+
+        case "browser_type":
+            let text = (args["text"] as? String) ?? ""
+            let enter = (args["pressEnter"] as? Bool) ?? true
+            ctrl.typeText(text, pressEnter: enter)
+            return ["ok": true, "summary": "已在浏览器输入：\(text)"]
+
+        case "find_files":
+            let query = (args["query"] as? String) ?? (args["name"] as? String) ?? ""
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
+            proc.arguments = ["-name", query]
+            let pipe = Pipe()
+            proc.standardOutput = pipe
+            try? proc.run()
+            proc.waitUntilExit()
+            let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let files = Array(out.components(separatedBy: .newlines).filter { !$0.isEmpty }.prefix(20))
+            return ["ok": true, "files": files, "count": files.count, "summary": "找到 \(files.count) 个匹配文件"]
+
+        case "open_file":
+            let path = (args["path"] as? String) ?? ""
+            if !path.isEmpty && FileManager.default.fileExists(atPath: path) {
+                NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                return ["ok": true, "path": path, "summary": "已打开文件：\(path)"]
+            }
+            return ["ok": false, "error": "文件不存在：\(path)"]
 
         default:
             return ["ok": false, "error": "原生客户端暂未实现该动作：\(action)"]

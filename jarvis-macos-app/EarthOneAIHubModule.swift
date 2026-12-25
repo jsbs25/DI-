@@ -14,6 +14,7 @@ enum AIHubWorkspaceTab: String, CaseIterable, Identifiable {
 
 enum SovereignTaskMode: String, CaseIterable, Identifiable {
     case auto = "auto"
+    case fast = "fast"
     case draw = "draw"
     case think = "think"
     case research = "research"
@@ -26,6 +27,7 @@ enum SovereignTaskMode: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .auto: return "智能自动"
+        case .fast: return "极速响应"
         case .draw: return "视觉绘画"
         case .think: return "深度思考"
         case .research: return "全网深研"
@@ -92,6 +94,7 @@ enum AIHubStudioPanelTab: String, CaseIterable, Identifiable {
     case skillsMcp = "skillsMcp"
     case files = "files"
     case tools = "tools"
+    case observability = "observability"
     case advanced = "advanced"
 
     var id: String { rawValue }
@@ -102,6 +105,7 @@ enum AIHubStudioPanelTab: String, CaseIterable, Identifiable {
         case .skillsMcp: return "技能 & MCP"
         case .files: return "文件"
         case .tools: return "工具"
+        case .observability: return "探针 & 轨迹"
         case .advanced: return "高级"
         }
     }
@@ -109,12 +113,13 @@ enum AIHubStudioPanelTab: String, CaseIterable, Identifiable {
 
 struct AIHubChatAttachment: Identifiable, Equatable {
     let id: String
-    let kind: String // "image" | "document"
+    let kind: String // "image" | "video" | "document"
     let filename: String
     let mimeType: String
     let rawBase64: String
     let dataURL: String
     let thumbnail: NSImage?
+    var plainTextContent: String? = nil
     static func == (lhs: AIHubChatAttachment, rhs: AIHubChatAttachment) -> Bool { lhs.id == rhs.id }
 }
 
@@ -128,6 +133,8 @@ struct AIHubCouncilTurn: Identifiable, Hashable {
     let id: String
     let speaker: String
     let text: String
+    var roleZh: String = ""
+    var stance: String = ""
 }
 
 struct AIHubFutureBranch: Identifiable, Hashable {
@@ -137,6 +144,9 @@ struct AIHubFutureBranch: Identifiable, Hashable {
     let tippingPoint: String
     let upsideScore: Int
     let riskScore: Int
+    var oneYearOutcome: String = ""
+    var fiveYearOutcome: String = ""
+    var firstMove: String = ""
 }
 
 struct AIHubPlanStep: Identifiable, Hashable {
@@ -323,6 +333,7 @@ final class EarthOneAIHubStore: ObservableObject {
 
     // Chat & Sessions
     @Published var sessions: [AIHubSessionItem] = []
+    @Published var sessionSearchQuery: String = ""
     @Published var currentSessionId: String? = nil
     @Published var messages: [AIHubChatMessage] = []
     @Published var promptInput: String = ""
@@ -361,6 +372,7 @@ final class EarthOneAIHubStore: ObservableObject {
     @Published var jarvisEvents: [JarvisStreamEventItem] = []
     @Published var jarvisTasks: [JarvisDurableTaskItem] = []
     @Published var jarvisPendingConfirmText: String? = nil
+    @Published var jarvisTakeoverMessage: String? = nil
     @Published var jarvisSteerInput: String = ""
     @Published var jarvisStatusLine: String = "就绪 · 可接管浏览器与本机 Mac 自主完成任务"
     private var jarvisStreamTask: Task<Void, Never>? = nil
@@ -387,10 +399,17 @@ final class EarthOneAIHubStore: ObservableObject {
             AIHubSlashSuggestion(id: "draw", command: "/draw ", title: "视觉绘画", subtitle: "ONE 视觉画室高清文生图 / 图生图", icon: "paintbrush.pointed.fill"),
             AIHubSlashSuggestion(id: "screen", command: "/screen ", title: "看我屏幕", subtitle: "立即捕捉当前 Mac 屏幕并深度分析", icon: "eye.fill"),
             AIHubSlashSuggestion(id: "think", command: "/think ", title: "深度推演", subtitle: "第一性原理与复杂逻辑推理", icon: "brain.head.profile"),
+            AIHubSlashSuggestion(id: "fast", command: "/fast ", title: "极速响应", subtitle: "低延迟快速直答", icon: "bolt.fill"),
             AIHubSlashSuggestion(id: "research", command: "/research ", title: "全网深研", subtitle: "多源检索与带引用的深度报告", icon: "globe.asia.australia.fill"),
+            AIHubSlashSuggestion(id: "code", command: "/code ", title: "代码工程", subtitle: "架构设计、代码实现与画布输出", icon: "chevron.left.forwardslash.chevron.right"),
+            AIHubSlashSuggestion(id: "writing", command: "/writing ", title: "深度写作", subtitle: "结构化长文、报告与润色", icon: "doc.text.fill"),
             AIHubSlashSuggestion(id: "council", command: "/council ", title: "圆桌辩论", subtitle: "多智核专家同台交锋给决策建议", icon: "person.3.fill"),
             AIHubSlashSuggestion(id: "futures", command: "/futures ", title: "平行未来", subtitle: "多分支未来情景推演与风险评估", icon: "arrow.triangle.branch"),
-            AIHubSlashSuggestion(id: "jarvis", command: "/jarvis ", title: "贾维斯接管", subtitle: "Level-4 自主操控浏览器与本机 Mac", icon: "cpu")
+            AIHubSlashSuggestion(id: "jarvis", command: "/jarvis ", title: "贾维斯接管", subtitle: "Level-4 自主操控浏览器与本机 Mac", icon: "cpu"),
+            AIHubSlashSuggestion(id: "tools", command: "/tools", title: "云端工具目录", subtitle: "打开 AI 工作室查看全部可用工具", icon: "wrench.and.screwdriver"),
+            AIHubSlashSuggestion(id: "traces", command: "/traces", title: "执行轨迹", subtitle: "查看最近推理与工具调用轨迹", icon: "list.bullet.rectangle"),
+            AIHubSlashSuggestion(id: "health", command: "/health", title: "引擎健康探针", subtitle: "实时检测云端、Ollama 与 3 级免 Key 节点", icon: "waveform.path.ecg"),
+            AIHubSlashSuggestion(id: "clear", command: "/clear", title: "清空当前对话", subtitle: "立即开启空白新对话", icon: "trash")
         ]
         for sk in sovereignSkills where sk.enabled {
             builtins.append(AIHubSlashSuggestion(
@@ -445,6 +464,16 @@ final class EarthOneAIHubStore: ObservableObject {
         UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
     }
 
+    var persistentProfileKey: String {
+        let key = "one_ai_native_profile_key"
+        if let existing = UserDefaults.standard.string(forKey: key), !existing.isEmpty {
+            return existing
+        }
+        let generated = "mac-\(UUID().uuidString.prefix(12).lowercased())"
+        UserDefaults.standard.set(generated, forKey: key)
+        return generated
+    }
+
     var localBridgeToken: String {
         let paths = [
             "/Users/\(NSUserName())/.one-jarvis/bridge-token.txt",
@@ -465,6 +494,7 @@ final class EarthOneAIHubStore: ObservableObject {
         req.timeoutInterval = 35
         req.setValue(baseURL, forHTTPHeaderField: "Origin")
         req.setValue("\(baseURL)/", forHTTPHeaderField: "Referer")
+        req.setValue(persistentProfileKey, forHTTPHeaderField: "X-One-Profile-Key")
         if !authToken.isEmpty {
             req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
         }
@@ -602,17 +632,44 @@ final class EarthOneAIHubStore: ObservableObject {
         promptInput = enhanced.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func triggerSendPrompt(_ customText: String? = nil, forceVoiceReply: Bool = false) {
+    func triggerSendPrompt(_ customText: String? = nil, forceVoiceReply: Bool = false, overrideMode: SovereignTaskMode? = nil) {
         activeChatTask?.cancel()
         activeChatTask = Task { [weak self] in
             guard let self else { return }
-            await self.sendPrompt(customText, forceVoiceReply: forceVoiceReply)
+            await self.sendPrompt(customText, forceVoiceReply: forceVoiceReply, overrideMode: overrideMode)
         }
     }
 
-    func sendPrompt(_ customText: String? = nil, forceVoiceReply: Bool = false) async {
+    func sendPrompt(_ customText: String? = nil, forceVoiceReply: Bool = false, overrideMode: SovereignTaskMode? = nil) async {
         let textToSend = (customText ?? promptInput).trimmingCharacters(in: .whitespacesAndNewlines)
         guard (!textToSend.isEmpty || !pendingAttachments.isEmpty), !isLoading else { return }
+
+        // Instant UI-only slash commands (/clear, /tools, /traces, /health)
+        let lowerTrim = textToSend.lowercased()
+        if lowerTrim == "/clear" {
+            if customText == nil { promptInput = "" }
+            resetMessages()
+            return
+        }
+        if lowerTrim == "/tools" {
+            if customText == nil { promptInput = "" }
+            studioTab = .tools
+            showStudioSheet = true
+            Task { await fetchToolsAndHealth() }
+            return
+        }
+        if lowerTrim == "/traces" || lowerTrim == "/health" {
+            if customText == nil { promptInput = "" }
+            studioTab = .observability
+            showStudioSheet = true
+            Task {
+                _ = await EarthOneDirectFreeAIRouter.shared.probeAllEngines(cloudBaseURL: baseURL, authToken: authToken)
+                await AIHubObservabilityStore.shared.fetchTraces()
+                await AIHubObservabilityStore.shared.fetchRuntimeHealth()
+                await AIHubObservabilityStore.shared.fetchRefineryAndGraph()
+            }
+            return
+        }
 
         activeWorkspace = .chat
         var attachmentsSnapshot = pendingAttachments
@@ -648,9 +705,11 @@ final class EarthOneAIHubStore: ObservableObject {
             ["role": $0.role, "content": $0.content]
         }
 
-        // Support instant slash commands (/draw, /think, /research, /council, /futures, /jarvis)
-        var effectiveMode = taskMode
+        // Support instant slash commands (/draw, /screen, /think, /fast, /research, /code, /build, /writing, /council, /futures, /jarvis, plus custom sovereignSkills)
+        var effectiveMode = overrideMode ?? taskMode
         var effectivePrompt = displayPrompt
+        var matchedSkillDirective: String? = nil
+
         if effectivePrompt.lowercased().hasPrefix("/screen") || effectivePrompt.hasPrefix("/看屏") {
             let cleaned = effectivePrompt.replacingOccurrences(of: "^/(screen|看屏)\\s*", with: "", options: [.regularExpression, .caseInsensitive])
             effectivePrompt = cleaned.isEmpty ? "请帮我看看当前 Mac 屏幕上的内容，总结重点并告诉我下一步可以做什么。" : cleaned
@@ -668,9 +727,18 @@ final class EarthOneAIHubStore: ObservableObject {
         } else if effectivePrompt.lowercased().hasPrefix("/think ") {
             effectiveMode = .think
             effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/think\\s+", with: "", options: [.regularExpression, .caseInsensitive])
+        } else if effectivePrompt.lowercased().hasPrefix("/fast ") {
+            effectiveMode = .fast
+            effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/fast\\s+", with: "", options: [.regularExpression, .caseInsensitive])
         } else if effectivePrompt.lowercased().hasPrefix("/research ") {
             effectiveMode = .research
             effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/research\\s+", with: "", options: [.regularExpression, .caseInsensitive])
+        } else if effectivePrompt.lowercased().hasPrefix("/code ") || effectivePrompt.lowercased().hasPrefix("/build ") {
+            effectiveMode = .build
+            effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/(code|build)\\s+", with: "", options: [.regularExpression, .caseInsensitive])
+        } else if effectivePrompt.lowercased().hasPrefix("/writing ") {
+            effectiveMode = .writing
+            effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/writing\\s+", with: "", options: [.regularExpression, .caseInsensitive])
         } else if effectivePrompt.lowercased().hasPrefix("/council ") {
             effectiveMode = .council
             effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/council\\s+", with: "", options: [.regularExpression, .caseInsensitive])
@@ -682,6 +750,20 @@ final class EarthOneAIHubStore: ObservableObject {
             isLoading = false
             startJarvisGoal(goal)
             return
+        } else if effectivePrompt.hasPrefix("/") {
+            for sk in sovereignSkills where sk.enabled {
+                let prefix = "/\(sk.slug)"
+                if effectivePrompt.lowercased().hasPrefix(prefix.lowercased()) {
+                    matchedSkillDirective = sk.systemDirective
+                    let stripped = String(effectivePrompt.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    effectivePrompt = stripped.isEmpty ? sk.name : stripped
+                    break
+                }
+            }
+        }
+
+        if let directive = matchedSkillDirective, !directive.isEmpty {
+            effectivePrompt = "【专属技能指令】\n\(directive)\n\n【用户请求】\n\(effectivePrompt)"
         }
 
         let wantsDrawing = (effectiveMode == .draw) || JarvisWakeMatcher.isDrawingIntent(effectivePrompt)
@@ -706,7 +788,9 @@ final class EarthOneAIHubStore: ObservableObject {
             updateAssistant(id: assistantId) { m in m.statusNote = studioNote }
         }
 
-        // Exact HubStreamRequest contract from server/ai/hubOrchestrator.ts (including imageAspectRatio & imageStyle)
+        let normalizedWebSearch = (webSearchPref == "on") ? "always" : webSearchPref
+
+        // Exact HubStreamRequest contract from server/ai/hubOrchestrator.ts (raw NDJSON)
         var streamBody: [String: Any] = [
             "prompt": outboundPrompt,
             "history": history,
@@ -714,20 +798,34 @@ final class EarthOneAIHubStore: ObservableObject {
             "mode": effectiveMode.rawValue,
             "imageAspectRatio": imageAspectRatio.rawValue,
             "imageStyle": outboundStyleKey,
-            "webSearch": webSearchPref,
-            "preferFastest": (effectiveMode == .auto),
+            "webSearch": normalizedWebSearch,
+            "preferFastest": (effectiveMode == .auto || effectiveMode == .fast),
             "preferGeminiFirst": (effectiveMode == .think || effectiveMode == .research || effectiveMode == .council || effectiveMode == .futures),
             "lang": "zh",
+            "profileKey": persistentProfileKey,
             "voiceMode": voiceOutput || forceVoiceReply
         ]
+        if let sid = currentSessionId, !sid.isEmpty {
+            streamBody["sessionId"] = sid
+        }
         if !attachmentsSnapshot.isEmpty {
-            streamBody["mediaAttachments"] = attachmentsSnapshot.map { att in
-                [
-                    "kind": att.kind,
-                    "name": att.filename,
-                    "mimeType": att.mimeType,
-                    "dataBase64": att.rawBase64
-                ]
+            let textDocs = attachmentsSnapshot.compactMap { att -> String? in
+                guard let txt = att.plainTextContent, !txt.isEmpty else { return nil }
+                return "[\(att.filename)]\n\(String(txt.prefix(18000)))"
+            }
+            if !textDocs.isEmpty {
+                streamBody["attachmentText"] = String(textDocs.joined(separator: "\n\n---\n\n").prefix(24000))
+            }
+            let binaryAtts = attachmentsSnapshot.filter { $0.plainTextContent == nil }
+            if !binaryAtts.isEmpty {
+                streamBody["mediaAttachments"] = binaryAtts.map { att in
+                    [
+                        "kind": att.kind,
+                        "name": att.filename,
+                        "mimeType": att.mimeType,
+                        "dataBase64": att.rawBase64
+                    ]
+                }
             }
         }
         if useCustomEndpoint {
@@ -752,7 +850,7 @@ final class EarthOneAIHubStore: ObservableObject {
             var req = authorizedRequest(url: streamURL, method: "POST")
             req.timeoutInterval = 180
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+            req.setValue("application/x-ndjson, text/event-stream, application/json", forHTTPHeaderField: "Accept")
             req.httpBody = try? JSONSerialization.data(withJSONObject: streamBody)
 
             do {
@@ -760,12 +858,17 @@ final class EarthOneAIHubStore: ObservableObject {
                 if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
                     var accumulated = ""
                     var thoughtAccum = ""
-                    for try await line in bytes.lines {
+                    for try await rawLine in bytes.lines {
                         if Task.isCancelled { break }
-                        guard line.hasPrefix("data:") else { continue }
-                        let payload = line.dropFirst(5).trimmingCharacters(in: .whitespacesAndNewlines)
+                        let trimmedLine = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmedLine.isEmpty else { continue }
+                        // Accept BOTH raw NDJSON (`{...}`) emitted by hubOrchestrator.ts AND optional `data: {...}` SSE lines!
+                        let payload = trimmedLine.hasPrefix("data:")
+                            ? String(trimmedLine.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
+                            : trimmedLine
                         if payload == "[DONE]" { break }
-                        guard let data = payload.data(using: .utf8),
+                        guard payload.hasPrefix("{"),
+                              let data = payload.data(using: .utf8),
                               let ev = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
 
                         if let sid = ev["sessionId"] as? String, !sid.isEmpty { currentSessionId = sid }
@@ -797,7 +900,7 @@ final class EarthOneAIHubStore: ObservableObject {
                             }
                         case "sources":
                             if let results = ev["results"] as? [[String: Any]] {
-                                let parsed: [AIHubSourceCitation] = results.prefix(6).compactMap { r in
+                                let parsed: [AIHubSourceCitation] = results.prefix(8).compactMap { r in
                                     guard let urlStr = r["url"] as? String, !urlStr.isEmpty else { return nil }
                                     let title = (r["title"] as? String) ?? urlStr
                                     return AIHubSourceCitation(id: urlStr, title: title, url: urlStr)
@@ -809,11 +912,13 @@ final class EarthOneAIHubStore: ObservableObject {
                         case "council_turn":
                             if let turn = ev["turn"] as? [String: Any] {
                                 let speaker = (turn["nameZh"] as? String) ?? (turn["citizenName"] as? String) ?? (turn["speaker"] as? String) ?? "智核专家"
-                                let text = (turn["text"] as? String) ?? (turn["content"] as? String) ?? ""
+                                let text = (turn["argument"] as? String) ?? (turn["text"] as? String) ?? (turn["content"] as? String) ?? ""
+                                let roleZh = (turn["roleZh"] as? String) ?? ""
+                                let stance = (turn["stance"] as? String) ?? ""
                                 if !text.isEmpty {
                                     streamedSuccess = true
                                     updateAssistant(id: assistantId) { m in
-                                        m.councilTurns.append(AIHubCouncilTurn(id: UUID().uuidString, speaker: speaker, text: text))
+                                        m.councilTurns.append(AIHubCouncilTurn(id: UUID().uuidString, speaker: speaker, text: text, roleZh: roleZh, stance: stance))
                                     }
                                 }
                             }
@@ -825,8 +930,11 @@ final class EarthOneAIHubStore: ObservableObject {
                                     let tipping = (b["tippingPoint"] as? String) ?? ""
                                     let up = (b["upsideScore"] as? Int) ?? 70
                                     let risk = (b["riskScore"] as? Int) ?? 30
+                                    let oneY = (b["oneYearOutcome"] as? String) ?? ""
+                                    let fiveY = (b["fiveYearOutcome"] as? String) ?? ""
+                                    let move = (b["firstMove"] as? String) ?? ""
                                     guard !headline.isEmpty else { return nil }
-                                    return AIHubFutureBranch(id: UUID().uuidString, label: label, headline: headline, tippingPoint: tipping, upsideScore: up, riskScore: risk)
+                                    return AIHubFutureBranch(id: UUID().uuidString, label: label, headline: headline, tippingPoint: tipping, upsideScore: up, riskScore: risk, oneYearOutcome: oneY, fiveYearOutcome: fiveY, firstMove: move)
                                 }
                                 if !parsed.isEmpty {
                                     streamedSuccess = true
@@ -878,9 +986,9 @@ final class EarthOneAIHubStore: ObservableObject {
                                 }
                             }
                         case "step", "tool_call":
-                            let sid = (ev["id"] as? String) ?? (ev["tool"] as? String) ?? UUID().uuidString
+                            let sid = (ev["id"] as? String) ?? (ev["name"] as? String) ?? (ev["tool"] as? String) ?? UUID().uuidString
                             let status = (ev["status"] as? String) ?? "running"
-                            let detail = (ev["detail"] as? String) ?? ""
+                            let detail = (ev["detail"] as? String) ?? (ev["label"] as? String) ?? ""
                             let mapLabel: [String: String] = [
                                 "intent": "理解意图与规划路径",
                                 "search": "全网实时检索",
@@ -907,7 +1015,7 @@ final class EarthOneAIHubStore: ObservableObject {
                                 let actType = (actionObj["type"] as? String) ?? ""
                                 if actType == "open_url", let u = actionObj["url"] as? String, let url = URL(string: u) {
                                     NSWorkspace.shared.open(url)
-                                } else if actType == "navigate", let tab = actionObj["tab"] as? String {
+                                } else if (actType == "navigate" || actType == "navigate_tab"), let tab = (actionObj["tab"] as? String) ?? (actionObj["target"] as? String) {
                                     NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": tab])
                                 }
                             }
@@ -973,7 +1081,7 @@ final class EarthOneAIHubStore: ObservableObject {
                                 updateAssistant(id: assistantId) { m in m.nexusGrade = grade }
                             }
                         case "tool_result":
-                            let tName = (ev["name"] as? String) ?? "tool"
+                            let tName = (ev["name"] as? String) ?? (ev["tool"] as? String) ?? "tool"
                             let ok = (ev["ok"] as? Bool) ?? true
                             let ms = (ev["durationMs"] as? Int) ?? 0
                             let summary = (ev["summary"] as? String) ?? ""
@@ -987,7 +1095,7 @@ final class EarthOneAIHubStore: ObservableObject {
                                 }
                             }
                         case "browser_open":
-                            if let urlStr = ev["url"] as? String, let u = URL(string: urlStr) {
+                            if let urlStr = (ev["primaryUrl"] as? String) ?? (ev["url"] as? String), let u = URL(string: urlStr) {
                                 NSWorkspace.shared.open(u)
                             }
                         case "done":
@@ -995,8 +1103,7 @@ final class EarthOneAIHubStore: ObservableObject {
                         case "error":
                             let errText = (ev["error"] as? String) ?? "云端流式响应出现异常"
                             if accumulated.isEmpty {
-                                accumulated = errText
-                                updateAssistant(id: assistantId) { m in m.content = errText; m.statusNote = nil }
+                                updateAssistant(id: assistantId) { m in m.statusNote = "云端流式异常（\(errText)），正在自动切换备用引擎…" }
                             }
                         default:
                             break
@@ -1073,56 +1180,87 @@ final class EarthOneAIHubStore: ObservableObject {
             }
         }
 
-        // Fallback to /api/ai/chat if needed (NEVER for drawing turns)
+        // Fallback to /api/ai/chat -> Tier-2 Local Ollama -> Tier-3 Zero-Key Direct Free AI Router
         if !wantsDrawing && !streamedSuccess && !Task.isCancelled {
-            guard let url = URL(string: "\(baseURL)/api/ai/chat") else { return }
-            var req = authorizedRequest(url: url, method: "POST")
-            req.timeoutInterval = 120
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            var chatBody: [String: Any] = [
-                "prompt": displayPrompt,
-                "modelId": useCustomEndpoint ? "custom" : "one-ai",
-                "model": useCustomEndpoint ? "custom" : "one-ai",
-                "mode": "general",
-                "privacyMode": privacyMode,
-                "channel": "hub",
-                "history": history
-            ]
-            if let sid = currentSessionId, !sid.isEmpty { chatBody["sessionId"] = sid }
-            if !attachmentsSnapshot.isEmpty {
-                chatBody["attachments"] = attachmentsSnapshot.filter { $0.kind == "image" }.map {
-                    ["type": "image_url", "imageUrl": $0.dataURL]
+            var fallbackSucceeded = false
+            if let url = URL(string: "\(baseURL)/api/ai/chat") {
+                var req = authorizedRequest(url: url, method: "POST")
+                req.timeoutInterval = 90
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                var chatBody: [String: Any] = [
+                    "prompt": effectivePrompt,
+                    "modelId": useCustomEndpoint ? "custom" : Self.normalizedHubModelId(selectedFreeModelId),
+                    "model": useCustomEndpoint ? "custom" : Self.normalizedHubModelId(selectedFreeModelId),
+                    "mode": effectiveMode.rawValue,
+                    "privacyMode": privacyMode,
+                    "channel": "hub",
+                    "profileKey": persistentProfileKey,
+                    "history": history
+                ]
+                if let sid = currentSessionId, !sid.isEmpty { chatBody["sessionId"] = sid }
+                if !attachmentsSnapshot.isEmpty {
+                    let imgAtts = attachmentsSnapshot.filter { $0.kind == "image" }.map {
+                        ["type": "image_url", "imageUrl": $0.dataURL]
+                    }
+                    if !imgAtts.isEmpty { chatBody["attachments"] = imgAtts }
+                    let textDocs = attachmentsSnapshot.compactMap { $0.plainTextContent }
+                    if !textDocs.isEmpty {
+                        chatBody["prompt"] = "\(effectivePrompt)\n\n【附加文档】\n\(String(textDocs.joined(separator: "\n---\n").prefix(16000)))"
+                    }
+                }
+                if useCustomEndpoint {
+                    chatBody["baseUrl"] = customBaseUrl
+                    chatBody["customModel"] = customModel
+                    if !customApiKey.isEmpty { chatBody["apiKey"] = customApiKey }
+                }
+                req.httpBody = try? JSONSerialization.data(withJSONObject: chatBody)
+                if let (data, resp) = try? await URLSession.shared.data(for: req),
+                   let http = resp as? HTTPURLResponse,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let replyText = EarthOneDirectFreeAIRouter.isValidCloudChatResponse(statusCode: http.statusCode, json: json),
+                   !replyText.isEmpty {
+                    fallbackSucceeded = true
+                    if let sid = json["sessionId"] as? String, !sid.isEmpty { currentSessionId = sid }
+                    updateAssistant(id: assistantId) { m in
+                        m.content = replyText
+                        m.statusNote = nil
+                        m.tokens = json["tokens"] as? Int
+                    }
                 }
             }
-            if useCustomEndpoint {
-                chatBody["baseUrl"] = customBaseUrl
-                chatBody["customModel"] = customModel
-                if !customApiKey.isEmpty { chatBody["apiKey"] = customApiKey }
-            }
-            req.httpBody = try? JSONSerialization.data(withJSONObject: chatBody)
-            do {
-                let (data, _) = try await URLSession.shared.data(for: req)
-                let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-                if let sid = json["sessionId"] as? String, !sid.isEmpty { currentSessionId = sid }
-                let replyText = (json["reply"] as? String) ?? (json["content"] as? String) ?? (json["error"] as? String) ?? "暂时没有收到响应，请稍后再试。"
+
+            if !fallbackSucceeded && !Task.isCancelled {
                 updateAssistant(id: assistantId) { m in
-                    m.content = replyText
-                    m.statusNote = nil
-                    m.tokens = json["tokens"] as? Int
+                    m.statusNote = "云端繁忙/未登录，正在尝试本机 Ollama 离线接管…"
                 }
-            } catch {
-                updateAssistant(id: assistantId) { m in
-                    m.statusNote = "云端不可达，正在尝试本机 Ollama 离线接管…"
-                }
-                if let localRes = await EarthOneOllamaClient.shared.chat(prompt: displayPrompt, history: history) {
+                if let localRes = await EarthOneOllamaClient.shared.chat(prompt: effectivePrompt, history: history) {
+                    fallbackSucceeded = true
                     updateAssistant(id: assistantId) { m in
                         m.model = "本地 Ollama 离线接管 · \(localRes.model)"
                         m.content = localRes.reply
-                        m.statusNote = "云端暂时不可达，已自动由本机 Ollama 离线模型完成回复"
+                        m.statusNote = nil
+                    }
+                }
+            }
+
+            if !fallbackSucceeded && !Task.isCancelled {
+                updateAssistant(id: assistantId) { m in
+                    m.statusNote = "正在切换 Mac 直连免 Key 免费大模型池（OVH / Pollinations / LLM7）…"
+                }
+                if let freeRes = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(
+                    prompt: effectivePrompt,
+                    history: history,
+                    systemPrompt: "你是 EARTH ONE 桌面端 AI 助手，请以清晰结构化的中文回答用户问题。"
+                ) {
+                    fallbackSucceeded = true
+                    updateAssistant(id: assistantId) { m in
+                        m.model = "\(freeRes.engineLabel) · \(freeRes.model)"
+                        m.content = freeRes.reply
+                        m.statusNote = nil
                     }
                 } else {
                     updateAssistant(id: assistantId) { m in
-                        m.content = "云端网络暂时不可达（\(error.localizedDescription)），且未检测到本机 Ollama 服务（127.0.0.1:11434）。书库阅读、本地词典查词与全文检索仍可 100% 离线使用；启动本机 Ollama 后即可离线对话。"
+                        m.content = "当前云端、本机 Ollama 与 3 级免 Key 免费网关均暂不可达。你可以点右上角「工作室 → 探针 & 轨迹」实时检测各引擎连通性，或启动本机 Ollama 后离线对话。"
                         m.statusNote = "离线模式"
                     }
                 }
@@ -1254,10 +1392,7 @@ final class EarthOneAIHubStore: ObservableObject {
     func deepenAnswer(for messageId: String) {
         guard !isLoading, let idx = messages.firstIndex(where: { $0.id == messageId }) else { return }
         if let prevUser = messages[..<idx].last(where: { $0.role == "user" }) {
-            let prevMode = taskMode
-            taskMode = .think
-            triggerSendPrompt(prevUser.content)
-            taskMode = prevMode
+            triggerSendPrompt(prevUser.content, overrideMode: .think)
         }
     }
 
@@ -1398,7 +1533,7 @@ final class EarthOneAIHubStore: ObservableObject {
                     id: id,
                     goal: (t["goal"] as? String) ?? "未命名任务",
                     status: (t["status"] as? String) ?? "completed",
-                    updatedAt: formatShortDate((t["updatedAt"] as? String) ?? ""),
+                    updatedAt: JarvisNexusStore.formatTimestamp(t["updatedAt"]),
                     summary: (t["summary"] as? String) ?? ""
                 )
             }
@@ -1586,15 +1721,68 @@ final class EarthOneAIHubStore: ObservableObject {
         if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: summary) }
     }
 
-    func confirmJarvisAction(approved: Bool) async {
-        guard let tid = jarvisActiveTaskId,
+    func confirmJarvisAction(taskId: String? = nil, approved: Bool) async {
+        guard let tid = taskId ?? jarvisActiveTaskId,
               let url = URL(string: "\(baseURL)/api/jarvis/tasks/\(tid)/confirm") else { return }
         var req = authorizedRequest(url: url, method: "POST", includeJarvisHeaders: true)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["approved": approved, "bridgeToken": localBridgeToken])
         jarvisPendingConfirmText = nil
+        jarvisActiveTaskId = tid
         _ = try? await URLSession.shared.data(for: req)
-        jarvisEvents.append(JarvisStreamEventItem(id: UUID().uuidString, type: "progress", title: approved ? "已批准继续" : "已拒绝操作", detail: approved ? "贾维斯继续执行。" : "已拦截高风险动作。", timestamp: currentTimeString()))
+        jarvisEvents.append(JarvisStreamEventItem(id: UUID().uuidString, type: "progress", title: approved ? "已批准继续" : "已拒绝操作", detail: approved ? "正在续接云端任务流…" : "已拦截高风险动作。", timestamp: currentTimeString()))
+        if approved {
+            await attachJarvisTaskStream(taskId: tid)
+        } else {
+            await fetchJarvisTasks()
+        }
+    }
+
+    func resumeJarvisTask(taskId: String) async {
+        guard let url = URL(string: "\(baseURL)/api/jarvis/tasks/\(taskId)/resume") else { return }
+        var req = authorizedRequest(url: url, method: "POST", includeJarvisHeaders: true)
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["bridgeToken": localBridgeToken])
+        jarvisTakeoverMessage = nil
+        jarvisActiveTaskId = taskId
+        _ = try? await URLSession.shared.data(for: req)
+        jarvisEvents.append(JarvisStreamEventItem(id: UUID().uuidString, type: "progress", title: "恢复人工接管任务", detail: "已通知云端继续执行…", timestamp: currentTimeString()))
+        await attachJarvisTaskStream(taskId: taskId)
+    }
+
+    func attachJarvisTaskStream(taskId: String) async {
+        guard let url = URL(string: "\(baseURL)/api/jarvis/tasks/\(taskId)/stream?afterSeq=0") else { return }
+        jarvisIsRunning = true
+        defer {
+            jarvisIsRunning = false
+            Task { await self.fetchJarvisTasks() }
+        }
+        var req = authorizedRequest(url: url, method: "GET", includeJarvisHeaders: true)
+        req.timeoutInterval = 300
+        req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        do {
+            let (bytes, resp) = try await URLSession.shared.bytes(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
+            for try await line in bytes.lines {
+                if Task.isCancelled { break }
+                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                let payload = trimmed.hasPrefix("data:") ? String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines) : trimmed
+                guard payload.hasPrefix("{"),
+                      let data = payload.data(using: .utf8),
+                      let ev = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                let evType = (ev["type"] as? String) ?? "progress"
+                let detail = (ev["message"] as? String) ?? (ev["summary"] as? String) ?? (ev["reason"] as? String) ?? ""
+                if evType == "confirm_required" {
+                    jarvisPendingConfirmText = detail.isEmpty ? "高风险动作需要确认" : detail
+                } else if evType == "human_takeover" {
+                    jarvisTakeoverMessage = detail.isEmpty ? "需要你手动完成当前步骤后点击恢复" : detail
+                } else if evType == "done" || evType == "completed" {
+                    jarvisStatusLine = detail.isEmpty ? "任务执行完成" : detail
+                }
+                jarvisEvents.append(JarvisStreamEventItem(id: UUID().uuidString, type: evType, title: evType, detail: detail, timestamp: currentTimeString()))
+            }
+        } catch {}
     }
 
     func steerJarvisTask() async {
@@ -1610,7 +1798,7 @@ final class EarthOneAIHubStore: ObservableObject {
         jarvisEvents.append(JarvisStreamEventItem(id: UUID().uuidString, type: "steered", title: "已注入新指示", detail: instruction, timestamp: currentTimeString()))
     }
 
-    func cancelJarvisTask() async {
+    func cancelJarvisTask(taskId: String? = nil) async {
         jarvisStreamTask?.cancel()
         ComputerActionExecutor.shared.abort(reason: "ui_cancel")
         await ScreenStreamManager.shared.stopAsync()
@@ -1618,13 +1806,15 @@ final class EarthOneAIHubStore: ObservableObject {
         DuplexOrchestrator.shared.resetSession()
         jarvisIsRunning = false
         jarvisPendingConfirmText = nil
+        jarvisTakeoverMessage = nil
         jarvisStatusLine = "已立即停止（控机队列与视觉引导已清空）"
-        guard let tid = jarvisActiveTaskId,
+        guard let tid = taskId ?? jarvisActiveTaskId,
               let url = URL(string: "\(baseURL)/api/jarvis/tasks/\(tid)/cancel") else { return }
         var req = authorizedRequest(url: url, method: "POST", includeJarvisHeaders: true)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["bridgeToken": localBridgeToken])
         _ = try? await URLSession.shared.data(for: req)
+        await fetchJarvisTasks()
     }
 
     // MARK: - Memory, Cloud Files, Tools & Ollama
@@ -1767,19 +1957,34 @@ final class EarthOneAIHubStore: ObservableObject {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
-        panel.allowedContentTypes = [.image, .png, .jpeg, .heic, .webP, .pdf, .plainText]
+        panel.allowedContentTypes = [.image, .png, .jpeg, .heic, .webP, .pdf, .plainText, .movie, .mpeg4Movie, .quickTimeMovie]
         panel.prompt = "添加到对话"
         guard panel.runModal() == .OK else { return }
         for url in panel.urls {
             if pendingAttachments.count >= 6 { break }
             let ext = url.pathExtension.lowercased()
-            if ext == "pdf" || ext == "txt" || ext == "md" {
+            if ["mp4", "mov", "m4v", "webm"].contains(ext) {
+                guard let fileData = try? Data(contentsOf: url), fileData.count <= 18_000_000 else { continue }
+                let mime = ext == "mov" ? "video/quicktime" : (ext == "webm" ? "video/webm" : "video/mp4")
+                let b64 = fileData.base64EncodedString()
+                pendingAttachments.append(AIHubChatAttachment(
+                    id: UUID().uuidString, kind: "video", filename: url.lastPathComponent,
+                    mimeType: mime, rawBase64: b64, dataURL: "data:\(mime);base64,\(b64)", thumbnail: nil
+                ))
+            } else if ext == "pdf" {
                 guard let fileData = try? Data(contentsOf: url), fileData.count <= 14_000_000 else { continue }
-                let mime = ext == "pdf" ? "application/pdf" : "text/plain"
                 let b64 = fileData.base64EncodedString()
                 pendingAttachments.append(AIHubChatAttachment(
                     id: UUID().uuidString, kind: "document", filename: url.lastPathComponent,
-                    mimeType: mime, rawBase64: b64, dataURL: "data:\(mime);base64,\(b64)", thumbnail: nil
+                    mimeType: "application/pdf", rawBase64: b64, dataURL: "data:application/pdf;base64,\(b64)", thumbnail: nil
+                ))
+            } else if ["txt", "md", "json", "csv", "swift", "ts", "tsx", "js", "py", "html", "css"].contains(ext) {
+                guard let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty else { continue }
+                let clipped = String(text.prefix(24000))
+                let b64 = Data(clipped.utf8).base64EncodedString()
+                pendingAttachments.append(AIHubChatAttachment(
+                    id: UUID().uuidString, kind: "document", filename: url.lastPathComponent,
+                    mimeType: "text/plain", rawBase64: b64, dataURL: "data:text/plain;base64,\(b64)", thumbnail: nil, plainTextContent: clipped
                 ))
             } else if let img = NSImage(contentsOf: url),
                       let jpegData = compressImage(img, maxDimension: 1440, quality: 0.82),
@@ -1912,6 +2117,15 @@ struct CompleteAIHubView: View {
         .background(palette.canvas)
         .sheet(isPresented: $hub.showStudioSheet) {
             studioSheet
+        }
+        .sheet(isPresented: Binding(
+            get: { AIHubFullDuplexLiveVoiceSession.shared.isPresented },
+            set: { newVal in
+                if !newVal { AIHubFullDuplexLiveVoiceSession.shared.disconnect(syncToHub: true) }
+                AIHubFullDuplexLiveVoiceSession.shared.isPresented = newVal
+            }
+        )) {
+            AIHubLiveVoiceOverlaySheet(palette: palette)
         }
         .sheet(item: $hub.lightboxImage) { img in
             EarthOneImageLightboxSheet(imageItem: img, hub: hub)
@@ -2059,9 +2273,17 @@ struct CompleteAIHubView: View {
             .buttonStyle(.plain)
             .padding(14)
 
+            TextField("搜索历史对话…", text: $hub.sessionSearchQuery)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11.5))
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
+
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {
-                    ForEach(hub.sessions) { s in
+                    let q = hub.sessionSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let filtered = q.isEmpty ? hub.sessions : hub.sessions.filter { $0.title.lowercased().contains(q) }
+                    ForEach(filtered) { s in
                         let active = hub.currentSessionId == s.id
                         HStack(spacing: 6) {
                             Button { Task { await hub.openSession(s) } } label: {
@@ -2275,7 +2497,18 @@ struct CompleteAIHubView: View {
                             .foregroundStyle(palette.secondaryText)
                         ForEach(msg.councilTurns) { turn in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(turn.speaker).font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.primaryText)
+                                HStack(spacing: 6) {
+                                    Text(turn.speaker).font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.primaryText)
+                                    if !turn.roleZh.isEmpty {
+                                        Text(turn.roleZh).font(.system(size: 10.5)).foregroundStyle(palette.secondaryText)
+                                    }
+                                    Spacer()
+                                    if !turn.stance.isEmpty {
+                                        Text(turn.stance).font(.system(size: 10, weight: .medium)).foregroundStyle(palette.accent)
+                                            .padding(.horizontal, 7).padding(.vertical, 2)
+                                            .background(palette.accent.opacity(0.10), in: Capsule())
+                                    }
+                                }
                                 Text(turn.text).font(.system(size: 12.5)).foregroundStyle(palette.secondaryText).textSelection(.enabled)
                             }
                             .padding(11)
@@ -2293,15 +2526,24 @@ struct CompleteAIHubView: View {
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(palette.secondaryText)
                         ForEach(msg.futureBranches) { br in
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 5) {
                                 HStack {
                                     Text(br.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.primaryText)
                                     Spacer()
                                     Text("收益 \(br.upsideScore) · 风险 \(br.riskScore)").font(.system(size: 10.5)).foregroundStyle(palette.secondaryText)
                                 }
-                                Text(br.headline).font(.system(size: 12.5)).foregroundStyle(palette.primaryText.opacity(0.9))
+                                Text(br.headline).font(.system(size: 12.5, weight: .medium)).foregroundStyle(palette.primaryText.opacity(0.92))
+                                if !br.oneYearOutcome.isEmpty {
+                                    Text("1 年展望：\(br.oneYearOutcome)").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                                }
+                                if !br.fiveYearOutcome.isEmpty {
+                                    Text("5 年展望：\(br.fiveYearOutcome)").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                                }
                                 if !br.tippingPoint.isEmpty {
                                     Text("关键拐点：\(br.tippingPoint)").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                                }
+                                if !br.firstMove.isEmpty {
+                                    Text("第一步行动：\(br.firstMove)").font(.system(size: 11.5, weight: .medium)).foregroundStyle(palette.accent)
                                 }
                             }
                             .padding(11)
@@ -2347,14 +2589,37 @@ struct CompleteAIHubView: View {
                     }
                     .padding(.vertical, 6)
                 } else if !answer.isEmpty {
-                    Text(LocalizedStringKey(answer))
-                        .font(.system(size: 14.5))
-                        .lineSpacing(6)
-                        .textSelection(.enabled)
-                        .foregroundStyle(isUser ? palette.inkButtonText : palette.primaryText)
-                        .padding(.horizontal, isUser ? 16 : 0)
-                        .padding(.vertical, isUser ? 11 : 4)
-                        .background(isUser ? palette.inkButton : Color.clear, in: RoundedRectangle(cornerRadius: 16))
+                    if isUser {
+                        Text(answer)
+                            .font(.system(size: 14.5))
+                            .lineSpacing(6)
+                            .textSelection(.enabled)
+                            .foregroundStyle(palette.inkButtonText)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 11)
+                            .background(palette.inkButton, in: RoundedRectangle(cornerRadius: 16))
+                    } else {
+                        AIHubRichMarkdownView(
+                            text: answer,
+                            sources: msg.sources,
+                            palette: palette,
+                            onSaveCodeToCanvas: { lang, code in
+                                let df = DateFormatter(); df.dateFormat = "HH:mm"
+                                let item = AIHubArtifactItem(
+                                    id: UUID().uuidString,
+                                    title: "\(lang.uppercased()) 代码作品",
+                                    language: lang,
+                                    content: code,
+                                    version: hub.artifacts.count + 1,
+                                    createdAt: df.string(from: Date())
+                                )
+                                hub.artifacts.append(item)
+                                hub.selectedArtifactId = item.id
+                                hub.showWorkbenchDrawer = true
+                            }
+                        )
+                        .padding(.vertical, 4)
+                    }
                 }
 
                 // Generated Artwork Gallery Cards (ONE 视觉画室)
@@ -2808,24 +3073,30 @@ struct CompleteAIHubView: View {
                     .help("切换智能自动 / 深度思考 / 全网深研 / 超写实画室 / 圆桌辩论 / 平行未来")
 
                     Button {
-                        hub.webSearchPref = (hub.webSearchPref == "on") ? "off" : "on"
+                        if hub.webSearchPref == "always" {
+                            hub.webSearchPref = "off"
+                        } else if hub.webSearchPref == "off" {
+                            hub.webSearchPref = "auto"
+                        } else {
+                            hub.webSearchPref = "always"
+                        }
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "globe")
                                 .font(.system(size: 10.5, weight: .medium))
-                            Text(hub.webSearchPref == "on" ? "联网开" : "联网")
+                            Text(hub.webSearchPref == "always" ? "始终联网" : (hub.webSearchPref == "off" ? "联网关" : "自动联网"))
                                 .font(.system(size: 11.5, weight: .medium))
                         }
-                        .foregroundStyle(hub.webSearchPref == "on" ? palette.accent : palette.secondaryText)
+                        .foregroundStyle(hub.webSearchPref == "always" ? palette.accent : palette.secondaryText)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5.5)
                         .background(
-                            hub.webSearchPref == "on" ? palette.accent.opacity(palette.isDark ? 0.16 : 0.10) : palette.surface,
+                            hub.webSearchPref == "always" ? palette.accent.opacity(palette.isDark ? 0.16 : 0.10) : palette.surface,
                             in: Capsule()
                         )
                     }
                     .buttonStyle(.plain)
-                    .help("一键开关实时全网检索（对标 Perplexity / Gemini Deep Research）")
+                    .help("切换自动联网 / 始终联网 / 关闭联网")
 
                     Button {
                         hub.enhanceCurrentPrompt()
@@ -2846,6 +3117,16 @@ struct CompleteAIHubView: View {
                     .help("一键将简短口语指令润色为结构化高质量提示词")
 
                     Spacer()
+
+                    Button { AIHubFullDuplexLiveVoiceSession.shared.openAndConnect() } label: {
+                        Image(systemName: "waveform.and.mic")
+                            .font(.system(size: 14.5))
+                            .foregroundStyle(palette.accent)
+                            .frame(width: 32, height: 32)
+                            .background(palette.accent.opacity(0.10), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("开启全双工实时语音通话（/ws/ai-live · 随时可打断）")
 
                     Button { hub.toggleVoiceDictation() } label: {
                         Image(systemName: micRecognizer.isListening ? "waveform.circle.fill" : "mic")
@@ -3070,13 +3351,24 @@ struct CompleteAIHubView: View {
                     case .skillsMcp: skillsMcpTab
                     case .files: filesTab
                     case .tools: toolsTab
+                    case .observability: AIHubObservabilityTabView()
                     case .advanced: advancedTab
                     }
                 }
                 .padding(20)
             }
         }
-        .frame(width: 600, height: 500)
+        .frame(width: 680, height: 540)
+        .task {
+            await hub.fetchMemories()
+            await hub.fetchWorkspaceFiles()
+            await hub.fetchToolsAndHealth()
+            await hub.fetchFreeModels()
+            await hub.fetchSovereignSkillsAndMcp()
+            await AIHubObservabilityStore.shared.fetchRuntimeHealth()
+            await AIHubObservabilityStore.shared.fetchTraces()
+            await AIHubObservabilityStore.shared.fetchRefineryAndGraph()
+        }
     }
 
     private var siriAndVoiceTab: some View {
@@ -3161,11 +3453,25 @@ struct CompleteAIHubView: View {
     private var memoryTab: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
+                TextField("搜索长期记忆…", text: $hub.memorySearchQuery)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { Task { await hub.fetchMemories() } }
+                Button("搜索") { Task { await hub.fetchMemories() } }.buttonStyle(.bordered)
+                if !hub.memories.isEmpty {
+                    Button("清空全部") { Task { await AIHubObservabilityStore.shared.clearAllMemories() } }
+                        .buttonStyle(.bordered)
+                        .foregroundStyle(.red)
+                }
+            }
+            HStack(spacing: 8) {
                 Picker("分类", selection: $hub.newMemoryCategory) {
                     ForEach(EarthOneAIHubStore.memoryCategories, id: \.id) { c in Text(c.label).tag(c.id) }
                 }.frame(width: 90)
                 TextField("记下你的长期偏好或背景...", text: $hub.newMemoryText).textFieldStyle(.roundedBorder)
                 Button("写入") { Task { await hub.addMemory() } }.buttonStyle(.borderedProminent)
+            }
+            if hub.memories.isEmpty {
+                Text("暂无长期记忆，写入后将在每次对话自动召回。").font(.system(size: 12)).foregroundStyle(.secondary)
             }
             ForEach(hub.memories) { mem in
                 HStack {
@@ -3189,7 +3495,7 @@ struct CompleteAIHubView: View {
                     Button("新增") { Task { await hub.createSovereignSkill() } }.buttonStyle(.borderedProminent)
                 }
                 if hub.sovereignSkills.isEmpty {
-                    Text("已内置 /draw、/screen、/think、/research、/council、/futures、/jarvis 七大斜杠指令；登录后可同步云端个人技能。").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Text("已内置 /draw、/screen、/think、/fast、/research、/code、/writing、/council、/futures、/jarvis 等 14 条斜杠指令；登录后可同步云端个人技能。").font(.system(size: 11.5)).foregroundStyle(.secondary)
                 } else {
                     ForEach(hub.sovereignSkills) { sk in
                         HStack {
@@ -3199,6 +3505,14 @@ struct CompleteAIHubView: View {
                                 if !sk.description.isEmpty { Text(sk.description).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
                             }
                             Spacer()
+                            Button(sk.enabled ? "已启用" : "已停用") {
+                                Task { await AIHubObservabilityStore.shared.toggleSkill(sk) }
+                            }
+                            .buttonStyle(.bordered).controlSize(.mini)
+                            Button { Task { await AIHubObservabilityStore.shared.deleteSkill(sk.id) } } label: {
+                                Image(systemName: "trash").font(.system(size: 11))
+                            }
+                            .buttonStyle(.plain)
                         }
                         .padding(8).background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
                     }
@@ -3209,8 +3523,22 @@ struct CompleteAIHubView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("MCP 外部工具扩展节点").font(.system(size: 13.5, weight: .semibold))
+                HStack(spacing: 8) {
+                    TextField("节点名称", text: Binding(
+                        get: { AIHubObservabilityStore.shared.newMcpName },
+                        set: { AIHubObservabilityStore.shared.newMcpName = $0 }
+                    )).textFieldStyle(.roundedBorder).frame(width: 130)
+                    TextField("MCP Server URL (https://...)", text: Binding(
+                        get: { AIHubObservabilityStore.shared.newMcpUrl },
+                        set: { AIHubObservabilityStore.shared.newMcpUrl = $0 }
+                    )).textFieldStyle(.roundedBorder)
+                    Button("挂载") { Task { await AIHubObservabilityStore.shared.addMcpServer() } }.buttonStyle(.borderedProminent)
+                }
+                if !AIHubObservabilityStore.shared.actionNotice.isEmpty {
+                    Text(AIHubObservabilityStore.shared.actionNotice).font(.system(size: 11)).foregroundStyle(.green)
+                }
                 if hub.sovereignMcpServers.isEmpty {
-                    Text("暂未挂载外部 MCP 节点（云端配置后将自动同步到这里）。").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Text("暂未挂载外部 MCP 节点，可在上方输入 URL 挂载并发现工具。").font(.system(size: 11.5)).foregroundStyle(.secondary)
                 } else {
                     ForEach(hub.sovereignMcpServers) { mcp in
                         HStack {
@@ -3218,6 +3546,12 @@ struct CompleteAIHubView: View {
                             Text(mcp.name).font(.system(size: 12.5, weight: .medium))
                             Spacer()
                             Text("\(mcp.toolCount) 个工具").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Button("发现工具") { Task { await AIHubObservabilityStore.shared.discoverMcpServer(mcp.id) } }
+                                .buttonStyle(.bordered).controlSize(.mini)
+                            Button { Task { await AIHubObservabilityStore.shared.deleteMcpServer(mcp.id) } } label: {
+                                Image(systemName: "trash").font(.system(size: 11))
+                            }
+                            .buttonStyle(.plain)
                         }
                         .padding(8).background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
                     }
@@ -3252,15 +3586,39 @@ struct CompleteAIHubView: View {
 
     private var toolsTab: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("云端可用工具：\(hub.toolsAvailableCount) / \(hub.toolsTotalCount) · \(hub.runtimeHealthSummary)")
-                .font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
-            ForEach(hub.toolsCatalog.prefix(30)) { t in
+            HStack {
+                Text("云端可用工具：\(hub.toolsAvailableCount) / \(hub.toolsTotalCount) · \(hub.runtimeHealthSummary)")
+                    .font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
+                Spacer()
+                TextField("筛选工具…", text: Binding(
+                    get: { AIHubObservabilityStore.shared.toolSearchQuery },
+                    set: { AIHubObservabilityStore.shared.toolSearchQuery = $0 }
+                ))
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 160)
+            }
+            let q = AIHubObservabilityStore.shared.toolSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let filtered = q.isEmpty ? hub.toolsCatalog : hub.toolsCatalog.filter {
+                $0.name.lowercased().contains(q) || $0.description.lowercased().contains(q) || $0.category.lowercased().contains(q)
+            }
+            ForEach(filtered.prefix(40)) { t in
                 HStack(alignment: .top, spacing: 8) {
                     Circle().fill(t.available ? Color.green : Color.gray).frame(width: 7, height: 7).padding(.top, 5)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(t.name).font(.system(size: 12.5, weight: .semibold))
+                        HStack(spacing: 6) {
+                            Text(t.name).font(.system(size: 12.5, weight: .semibold))
+                            Text(t.category).font(.system(size: 9.5)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(Color.secondary.opacity(0.12), in: Capsule())
+                        }
                         if !t.description.isEmpty { Text(t.description).font(.system(size: 11.5)).foregroundStyle(.secondary) }
                     }
+                    Spacer()
+                    Button("试用") {
+                        hub.showStudioSheet = false
+                        hub.promptInput = "请使用工具 \(t.name) 帮我："
+                    }
+                    .buttonStyle(.bordered).controlSize(.mini)
                 }
                 .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))

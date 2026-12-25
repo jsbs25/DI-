@@ -1,0 +1,320 @@
+import Foundation
+import Combine
+
+// MARK: - EARTH ONE Mac-Native Direct Zero-Key Free AI Router & Live Engine Prober (v69.0.0)
+// Guarantees that AI Hub, Jarvis Brain, and Library Scholar work out-of-the-box on macOS
+// with ZERO login, ZERO API key, and ZERO Ollama installation when the cloud hub is unreachable or returns 401/5xx.
+
+struct FreeEngineProbeResult: Identifiable, Sendable {
+    let id: String
+    let name: String
+    let tier: String
+    let modelId: String
+    let isReachable: Bool
+    let latencyMs: Int
+    let statusCode: Int?
+    let detail: String
+}
+
+@MainActor
+final class EarthOneDirectFreeAIRouter: ObservableObject {
+    static let shared = EarthOneDirectFreeAIRouter()
+
+    @Published var probeResults: [FreeEngineProbeResult] = []
+    @Published var isProbing: Bool = false
+    @Published var showProbePopover: Bool = false
+    @Published var lastProbeDate: Date? = nil
+    @Published var activeEngineSummary: String = "3 级免费路由待命"
+
+    private init() {}
+
+    struct DirectFreeEndpoint: Sendable {
+        let id: String
+        let label: String
+        let host: String
+        let chatPath: String
+        let probePath: String
+        let models: [String]
+    }
+
+    // Verified zero-key / anonymous OpenAI-compatible public free inference gateways
+    nonisolated static let directEndpoints: [DirectFreeEndpoint] = [
+        DirectFreeEndpoint(
+            id: "ovhcloud",
+            label: "OVHcloud 免Key直连",
+            host: "oai.endpoints.kepler.ai.cloud.ovh.net",
+            chatPath: "/v1/chat/completions",
+            probePath: "/v1/models",
+            models: ["gpt-oss-120b", "Qwen3.8-27B", "Mistral-Small-3.2-24B-Instruct-2506"]
+        ),
+        DirectFreeEndpoint(
+            id: "pollinations",
+            label: "Pollinations 免Key直连",
+            host: "text.pollinations.ai",
+            chatPath: "/openai",
+            probePath: "/models",
+            models: ["openai", "mistral"]
+        ),
+        DirectFreeEndpoint(
+            id: "llm7",
+            label: "LLM7 免Key直连",
+            host: "api.llm7.io",
+            chatPath: "/v1/chat/completions",
+            probePath: "/v1/models",
+            models: ["gpt-4o-mini", "llama-3.3-70b-instruct"]
+        )
+    ]
+
+    nonisolated static func buildEndpointURL(host: String, path: String, scheme: String = "https", port: Int? = nil) -> URL? {
+        var c = URLComponents()
+        c.scheme = scheme
+        c.host = host
+        c.port = port
+        c.path = path.hasPrefix("/") ? path : "/\(path)"
+        return c.url
+    }
+
+    nonisolated static func buildOpenAIPayload(
+        model: String,
+        prompt: String,
+        history: [[String: String]],
+        systemPrompt: String?
+    ) -> [String: Any] {
+        var messages: [[String: String]] = []
+        if let sys = systemPrompt?.trimmingCharacters(in: .whitespacesAndNewlines), !sys.isEmpty {
+            messages.append(["role": "system", "content": sys])
+        }
+        for item in history.suffix(8) {
+            let role = (item["role"] == "assistant") ? "assistant" : "user"
+            let content = (item["content"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !content.isEmpty {
+                messages.append(["role": role, "content": String(content.prefix(2400))])
+            }
+        }
+        messages.append(["role": "user", "content": prompt])
+        return [
+            "model": model,
+            "messages": messages,
+            "stream": false,
+            "temperature": 0.65
+        ]
+    }
+
+    nonisolated static func stripThinkBlocks(from text: String) -> String {
+        var out = text
+        if let regex = try? NSRegularExpression(pattern: "<think>[\\s\\S]*?</think>", options: [.caseInsensitive]) {
+            let range = NSRange(out.startIndex..<out.endIndex, in: out)
+            out = regex.stringByReplacingMatches(in: out, options: [], range: range, withTemplate: "")
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    nonisolated static func parseOpenAIReply(from data: Data) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        if json["error"] != nil {
+            return nil
+        }
+        if let choices = json["choices"] as? [[String: Any]], let first = choices.first {
+            if let msg = first["message"] as? [String: Any], let content = msg["content"] as? String {
+                let cleaned = stripThinkBlocks(from: content)
+                if !cleaned.isEmpty { return cleaned }
+            }
+            if let text = first["text"] as? String {
+                let cleaned = stripThinkBlocks(from: text)
+                if !cleaned.isEmpty { return cleaned }
+            }
+        }
+        if let direct = (json["reply"] as? String) ?? (json["content"] as? String) {
+            let cleaned = stripThinkBlocks(from: direct)
+            if !cleaned.isEmpty { return cleaned }
+        }
+        return nil
+    }
+
+    nonisolated static func isValidCloudChatResponse(statusCode: Int, json: [String: Any]) -> String? {
+        guard (200...299).contains(statusCode) else { return nil }
+        if let err = json["error"] as? String, !err.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return nil
+        }
+        if json["error"] is [String: Any] {
+            return nil
+        }
+        if let reply = (json["reply"] as? String) ?? (json["content"] as? String) {
+            let trimmed = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return nil
+    }
+
+    nonisolated static func orderedModels(for endpoint: DirectFreeEndpoint, preferredModel: String?) -> [String] {
+        guard let pref = preferredModel?.lowercased(), !pref.isEmpty else {
+            return endpoint.models
+        }
+        var matched: [String] = []
+        var rest: [String] = []
+        for m in endpoint.models {
+            let low = m.lowercased()
+            if pref.contains(low) || low.contains(pref) ||
+                (pref.contains("qwen") && low.contains("qwen")) ||
+                (pref.contains("gpt-oss") && low.contains("gpt-oss")) ||
+                (pref.contains("mistral") && low.contains("mistral")) {
+                matched.append(m)
+            } else {
+                rest.append(m)
+            }
+        }
+        return matched + rest
+    }
+
+    // MARK: - Direct Zero-Key Free Chat Execution
+
+    func chatDirectFree(
+        prompt: String,
+        history: [[String: String]] = [],
+        systemPrompt: String? = nil,
+        preferredModel: String? = nil,
+        timeout: TimeInterval = 24
+    ) async -> (reply: String, engineLabel: String, model: String)? {
+        let sys = systemPrompt ?? "你是 EARTH ONE（独一）原生桌面 AI 助手。请直接、准确、有条理地使用与用户相同的语言回答。"
+        for ep in Self.directEndpoints {
+            guard let url = Self.buildEndpointURL(host: ep.host, path: ep.chatPath) else { continue }
+            let modelsToTry = Self.orderedModels(for: ep, preferredModel: preferredModel)
+            for modelId in modelsToTry {
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.timeoutInterval = timeout
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue("EARTH-ONE-macOS/69.0", forHTTPHeaderField: "User-Agent")
+                let payload = Self.buildOpenAIPayload(model: modelId, prompt: prompt, history: history, systemPrompt: sys)
+                req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+                do {
+                    let (data, resp) = try await URLSession.shared.data(for: req)
+                    guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                        continue
+                    }
+                    if let reply = Self.parseOpenAIReply(from: data) {
+                        self.activeEngineSummary = "\(ep.label) · \(modelId)"
+                        return (reply, ep.label, modelId)
+                    }
+                } catch {
+                    continue
+                }
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Live Real-Time Connectivity Probe (Zero Mock)
+
+    func probeAllEngines(cloudBaseURL: String, authToken: String) async -> [FreeEngineProbeResult] {
+        if isProbing { return probeResults }
+        isProbing = true
+        defer {
+            isProbing = false
+            lastProbeDate = Date()
+        }
+
+        let results = await withTaskGroup(of: FreeEngineProbeResult.self) { group in
+            // 1. Cloud Sovereign Hub
+            group.addTask {
+                await Self.probeURL(
+                    id: "cloud-hub",
+                    name: "云端 ONE AI 网关",
+                    tier: "一级云端",
+                    modelId: "one-ai / gemini-3.8-flash",
+                    url: URL(string: "\(cloudBaseURL)/api/ai/models"),
+                    authToken: authToken,
+                    timeout: 6
+                )
+            }
+            // 2. Local Ollama
+            group.addTask {
+                await Self.probeURL(
+                    id: "local-ollama",
+                    name: "本机 Ollama 离线引擎",
+                    tier: "二级本机",
+                    modelId: "qwen3 (127.0.0.1:11434)",
+                    url: Self.buildEndpointURL(host: "127.0.0.1", path: "/api/tags", scheme: "http", port: 11434),
+                    authToken: "",
+                    timeout: 2.5
+                )
+            }
+            // 3-5. Direct Zero-Key Free Gateways
+            for ep in Self.directEndpoints {
+                group.addTask {
+                    await Self.probeURL(
+                        id: ep.id,
+                        name: ep.label,
+                        tier: "三级免Key直连",
+                        modelId: ep.models.first ?? "auto",
+                        url: Self.buildEndpointURL(host: ep.host, path: ep.probePath),
+                        authToken: "",
+                        timeout: 7
+                    )
+                }
+            }
+
+            var collected: [FreeEngineProbeResult] = []
+            for await item in group {
+                collected.append(item)
+            }
+            return collected
+        }
+
+        let order = ["cloud-hub", "local-ollama", "ovhcloud", "pollinations", "llm7"]
+        let sorted = results.sorted { a, b in
+            (order.firstIndex(of: a.id) ?? 99) < (order.firstIndex(of: b.id) ?? 99)
+        }
+        self.probeResults = sorted
+        let liveCount = sorted.filter(\.isReachable).count
+        if liveCount > 0 {
+            self.activeEngineSummary = "\(liveCount)/\(sorted.count) 引擎实测可用"
+        } else {
+            self.activeEngineSummary = "当前离线（请检查网络）"
+        }
+        return sorted
+    }
+
+    private nonisolated static func probeURL(
+        id: String,
+        name: String,
+        tier: String,
+        modelId: String,
+        url: URL?,
+        authToken: String,
+        timeout: TimeInterval
+    ) async -> FreeEngineProbeResult {
+        guard let url else {
+            return FreeEngineProbeResult(id: id, name: name, tier: tier, modelId: modelId, isReachable: false, latencyMs: 0, statusCode: nil, detail: "地址无效")
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = timeout
+        req.setValue("EARTH-ONE-macOS/69.0", forHTTPHeaderField: "User-Agent")
+        if !authToken.isEmpty {
+            req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        }
+        let start = CFAbsoluteTimeGetCurrent()
+        do {
+            let (_, resp) = try await URLSession.shared.data(for: req)
+            let ms = max(1, Int((CFAbsoluteTimeGetCurrent() - start) * 1000))
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let ok = (200...299).contains(code)
+            let detail: String
+            if ok {
+                detail = "可用 · \(ms)ms"
+            } else if code == 401 || code == 403 {
+                detail = "需登录 (HTTP \(code))"
+            } else {
+                detail = "HTTP \(code) · \(ms)ms"
+            }
+            return FreeEngineProbeResult(id: id, name: name, tier: tier, modelId: modelId, isReachable: ok, latencyMs: ms, statusCode: code, detail: detail)
+        } catch {
+            let ms = max(1, Int((CFAbsoluteTimeGetCurrent() - start) * 1000))
+            let shortErr = id == "local-ollama" ? "未安装/未启动" : "不可达"
+            return FreeEngineProbeResult(id: id, name: name, tier: tier, modelId: modelId, isReachable: false, latencyMs: ms, statusCode: nil, detail: shortErr)
+        }
+    }
+}

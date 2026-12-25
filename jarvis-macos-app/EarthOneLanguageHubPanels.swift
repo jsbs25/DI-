@@ -93,9 +93,22 @@ struct HubDictEntry: Identifiable {
 struct ExamQuestionItem: Identifiable {
     let id: String
     let prompt: String
+    let promptAr: String
+    let passageAr: String
+    let audioTextAr: String
+    let questionType: String
     let options: [String]
     let answer: String
     let explanationZh: String
+}
+
+struct BasicsStructuredCard: Identifiable {
+    let id = UUID()
+    let targetText: String
+    let vocalizedText: String
+    let romanization: String
+    let translationZh: String
+    let noteZh: String
 }
 
 @MainActor
@@ -355,6 +368,10 @@ final class EarthOneLanguageHubStore: ObservableObject {
         }
     }
 
+    @Published var basicsSelectedId: String = ""
+    @Published var basicsStructuredCards: [BasicsStructuredCard] = []
+    @Published var srsShowAllMode: Bool = false
+
     // MARK: - 3. Language Basics (/api/learning/basics/*)
     func loadBasicsCatalog() {
         basicsBusy = true
@@ -377,13 +394,37 @@ final class EarthOneLanguageHubStore: ObservableObject {
 
     func openBasicsUnit(_ unit: [String: Any]) {
         let id = (unit["id"] as? String) ?? (unit["unitId"] as? String) ?? ""
-        let title = (unit["title"] as? String) ?? (unit["name"] as? String) ?? id
+        let title = (unit["titleZh"] as? String) ?? (unit["title"] as? String) ?? (unit["name"] as? String) ?? id
+        basicsSelectedId = id
         basicsSelectedTitle = title
+        basicsStructuredCards = []
+        basicsUnitContent = ""
+        if id == "ar-letters" || id == "en-letters" {
+            return
+        }
         basicsBusy = true
         Task {
             defer { basicsBusy = false }
             if let res = await jsonRequest(path: "/api/learning/basics/unit", method: "POST", body: ["unitId": id, "id": id, "lang": targetLang, "title": title]) {
-                basicsUnitContent = extractReadable(res)
+                let u = (res["unit"] as? [String: Any]) ?? res
+                if let intro = (u["introZh"] as? String) ?? (u["summaryZh"] as? String), !intro.isEmpty {
+                    basicsUnitContent = intro
+                }
+                if let items = u["items"] as? [[String: Any]], !items.isEmpty {
+                    basicsStructuredCards = items.compactMap { row in
+                        let tgt = (row["targetText"] as? String) ?? (row["text"] as? String) ?? ""
+                        guard !tgt.isEmpty else { return nil }
+                        return BasicsStructuredCard(
+                            targetText: tgt,
+                            vocalizedText: (row["vocalizedText"] as? String) ?? "",
+                            romanization: (row["romanization"] as? String) ?? "",
+                            translationZh: (row["translationZh"] as? String) ?? (row["meaningZh"] as? String) ?? "",
+                            noteZh: (row["noteZh"] as? String) ?? ""
+                        )
+                    }
+                } else if basicsUnitContent.isEmpty {
+                    basicsUnitContent = extractReadable(u)
+                }
             }
         }
     }
@@ -416,11 +457,24 @@ final class EarthOneLanguageHubStore: ObservableObject {
                 examPaperId = (paper["id"] as? String) ?? (paper["paperId"] as? String) ?? UUID().uuidString
                 if let qs = paper["questions"] as? [[String: Any]] {
                     examQuestions = qs.enumerated().map { idx, q in
-                        ExamQuestionItem(
+                        let pZh = (q["promptZh"] as? String) ?? (q["prompt"] as? String) ?? (q["question"] as? String) ?? ""
+                        let pAr = (q["promptAr"] as? String) ?? ""
+                        let passage = (q["passageAr"] as? String) ?? ""
+                        let audio = (q["audioTextAr"] as? String) ?? ""
+                        let qType = (q["type"] as? String) ?? (((q["options"] as? [String])?.isEmpty == false) ? "choice" : "fill")
+                        let ansStr: String = {
+                            if let idxNum = q["answerIndex"] as? Int { return "\(idxNum)" }
+                            return (q["answer"] as? String) ?? (q["correctAnswer"] as? String) ?? ""
+                        }()
+                        return ExamQuestionItem(
                             id: (q["id"] as? String) ?? "\(idx)",
-                            prompt: (q["prompt"] as? String) ?? (q["question"] as? String) ?? "",
+                            prompt: pZh.isEmpty ? pAr : pZh,
+                            promptAr: pAr,
+                            passageAr: passage,
+                            audioTextAr: audio,
+                            questionType: qType,
                             options: (q["options"] as? [String]) ?? [],
-                            answer: (q["answer"] as? String) ?? (q["correctAnswer"] as? String) ?? "",
+                            answer: ansStr,
                             explanationZh: (q["explanationZh"] as? String) ?? ""
                         )
                     }
@@ -460,7 +514,10 @@ final class EarthOneLanguageHubStore: ObservableObject {
             let body: [String: Any] = [
                 "question": [
                     "id": q.id,
+                    "promptZh": q.prompt,
+                    "promptAr": q.promptAr,
                     "prompt": q.prompt,
+                    "type": q.questionType,
                     "options": q.options,
                     "answer": q.answer,
                     "explanationZh": q.explanationZh
@@ -483,27 +540,53 @@ final class EarthOneLanguageHubStore: ObservableObject {
             let enc = term.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? term
             if let res = await jsonRequest(path: "/api/dictionary/lookup?word=\(enc)") {
                 let entryObj = (res["entry"] as? [String: Any]) ?? res
-                let defs: [String]
-                if let senses = entryObj["senses"] as? [[String: Any]] {
-                    defs = senses.compactMap { ($0["definition"] as? String) ?? ($0["meaning"] as? String) ?? ($0["zh"] as? String) }
+                var defs: [String] = []
+                var exs: [String] = []
+                var posLabel = (entryObj["partOfSpeech"] as? String) ?? (entryObj["pos"] as? String) ?? ""
+                if let senses = entryObj["senses"] as? [[String: Any]], !senses.isEmpty {
+                    for s in senses {
+                        if posLabel.isEmpty, let sp = s["partOfSpeech"] as? String, !sp.isEmpty { posLabel = sp }
+                        let dZh = (s["definitionZh"] as? String) ?? (s["zh"] as? String) ?? ""
+                        let dEn = (s["definitionEn"] as? String) ?? (s["definition"] as? String) ?? (s["meaning"] as? String) ?? ""
+                        let combined = [dZh, dEn].filter { !$0.isEmpty }.joined(separator: " — ")
+                        if !combined.isEmpty { defs.append(combined) }
+                        if let sEx = s["examples"] as? [[String: Any]] {
+                            for ex in sEx {
+                                let en = (ex["en"] as? String) ?? (ex["ar"] as? String) ?? (ex["text"] as? String) ?? ""
+                                let zh = (ex["zh"] as? String) ?? ""
+                                let line = [en, zh].filter { !$0.isEmpty }.joined(separator: " ｜ ")
+                                if !line.isEmpty { exs.append(line) }
+                            }
+                        }
+                    }
                 } else if let rawDefs = entryObj["definitions"] as? [String] {
                     defs = rawDefs
-                } else {
-                    defs = [extractReadable(entryObj)].filter { !$0.isEmpty }
                 }
-                let exs: [String]
-                if let rawEx = entryObj["examples"] as? [[String: Any]] {
-                    exs = rawEx.compactMap { ($0["text"] as? String) ?? ($0["sentence"] as? String) ?? ($0["ar"] as? String) ?? ($0["en"] as? String) }
-                } else if let strEx = entryObj["examples"] as? [String] {
-                    exs = strEx
-                } else {
-                    exs = []
+                if defs.isEmpty {
+                    let fb = extractReadable(entryObj)
+                    if !fb.isEmpty { defs = [fb] }
                 }
-                let colls: [String] = (entryObj["collocations"] as? [[String: Any]])?.compactMap { ($0["phrase"] as? String) ?? ($0["text"] as? String) } ?? []
+                if exs.isEmpty {
+                    if let rawEx = entryObj["examples"] as? [[String: Any]] {
+                        exs = rawEx.compactMap { ($0["text"] as? String) ?? ($0["sentence"] as? String) ?? ($0["ar"] as? String) ?? ($0["en"] as? String) }
+                    } else if let strEx = entryObj["examples"] as? [String] {
+                        exs = strEx
+                    }
+                }
+                let usP = (entryObj["usPhonetic"] as? String) ?? ""
+                let ukP = (entryObj["ukPhonetic"] as? String) ?? ""
+                let reading = (entryObj["reading"] as? String) ?? ""
+                let phoneticMerged = [
+                    !usP.isEmpty ? "US \(usP)" : "",
+                    !ukP.isEmpty ? "UK \(ukP)" : "",
+                    reading,
+                    (entryObj["phonetic"] as? String) ?? (entryObj["ipa"] as? String) ?? ""
+                ].filter { !$0.isEmpty }.prefix(2).joined(separator: "  ")
+                let colls: [String] = (entryObj["collocations"] as? [[String: Any]])?.compactMap { ($0["phrase"] as? String) ?? ($0["text"] as? String) } ?? (entryObj["collocations"] as? [String]) ?? []
                 let entry = HubDictEntry(
                     word: (entryObj["word"] as? String) ?? term,
-                    phonetic: (entryObj["phonetic"] as? String) ?? (entryObj["ipa"] as? String) ?? "",
-                    partOfSpeech: (entryObj["partOfSpeech"] as? String) ?? (entryObj["pos"] as? String) ?? "",
+                    phonetic: phoneticMerged,
+                    partOfSpeech: posLabel,
                     definitions: defs,
                     examples: exs,
                     collocations: colls,
@@ -590,7 +673,15 @@ final class EarthOneLanguageHubStore: ObservableObject {
             defer { englishBusy = false }
             let enc = englishTopic.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Technology"
             if let res = await jsonRequest(path: "/api/learning/english/reading?topic=\(enc)") {
-                englishReadingText = extractReadable(res)
+                if let art = res["article"] as? [String: Any] {
+                    let title = (art["title"] as? String) ?? englishTopic
+                    let desc = (art["description"] as? String) ?? ""
+                    let extract = (art["extract"] as? String) ?? ""
+                    let src = (art["sourceUrl"] as? String) ?? ""
+                    englishReadingText = ["【\(title)】", desc, extract, src.isEmpty ? "" : "来源：\(src)"].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                } else {
+                    englishReadingText = extractReadable(res)
+                }
             } else {
                 await fallbackAiChat(prompt: "Write a crisp 180-word B2-C1 English reading article on '\(englishTopic)' followed by 5 key vocabulary glosses in Chinese and 2 comprehension questions.") { self.englishReadingText = $0 }
             }
@@ -761,6 +852,15 @@ struct EarthOneLanguageHubRootView: View {
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 190)
+                .onChange(of: hub.targetLang) { _, newLang in
+                    EarthOneLanguageCenterStore.shared.switchLanguage(newLang)
+                    hub.basicsCatalog = []
+                    hub.basicsSelectedId = ""
+                    hub.basicsSelectedTitle = ""
+                    hub.basicsStructuredCards = []
+                    hub.basicsUnitContent = ""
+                    if hub.selectedTab == .basics { hub.loadBasicsCatalog() }
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -974,6 +1074,12 @@ struct EarthOneLanguageHubRootView: View {
                         .background(p.surfaceElevated)
                         .cornerRadius(10)
                 }
+
+                Divider().opacity(0.25)
+
+                ArabicRootMatrixCardView(palette: p) { text in
+                    hub.speak(text, langCode: "ar-SA")
+                }
             }
             .padding(16)
         }
@@ -995,7 +1101,7 @@ struct EarthOneLanguageHubRootView: View {
                                 .font(.system(size: 12)).foregroundColor(p.secondaryText).padding(.top, 8)
                         }
                         ForEach(Array(hub.basicsCatalog.enumerated()), id: \.offset) { _, unit in
-                            let title = (unit["title"] as? String) ?? (unit["name"] as? String) ?? "单元"
+                            let title = (unit["titleZh"] as? String) ?? (unit["title"] as? String) ?? (unit["name"] as? String) ?? "基础单元"
                             Button(action: { hub.openBasicsUnit(unit) }) {
                                 HStack {
                                     Text(title).font(.system(size: 12.5)).foregroundColor(p.primaryText)
@@ -1015,21 +1121,56 @@ struct EarthOneLanguageHubRootView: View {
             Divider().opacity(0.25)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text(hub.basicsSelectedTitle.isEmpty ? "选择一个基础单元开始学习" : hub.basicsSelectedTitle)
+                        Text(hub.basicsSelectedTitle.isEmpty ? "选择一个基础单元开始学习（内置 28 阿拉伯语 / 26 英语互动字母表）" : hub.basicsSelectedTitle)
                             .font(.system(size: 15, weight: .semibold)).foregroundColor(p.primaryText)
                         Spacer()
-                        if !hub.basicsUnitContent.isEmpty {
-                            Button("朗读") { hub.speak(hub.basicsUnitContent) }.buttonStyle(.bordered)
-                        }
+                        Button("28 阿拉伯语字母表") {
+                            hub.basicsSelectedId = "ar-letters"
+                            hub.basicsSelectedTitle = "阿拉伯语 28 字母四形精学"
+                        }.buttonStyle(.bordered).controlSize(.small)
+                        Button("26 英语音标字母表") {
+                            hub.basicsSelectedId = "en-letters"
+                            hub.basicsSelectedTitle = "英语 26 字母与音标"
+                        }.buttonStyle(.bordered).controlSize(.small)
                     }
-                    if hub.basicsBusy {
+                    if hub.basicsSelectedId == "ar-letters" || (hub.basicsSelectedId.isEmpty && hub.targetLang == "ar") {
+                        InteractiveArabicAlphabetView(palette: p) { txt in hub.speak(txt, langCode: "ar-SA") }
+                    } else if hub.basicsSelectedId == "en-letters" || (hub.basicsSelectedId.isEmpty && hub.targetLang == "en") {
+                        InteractiveEnglishAlphabetView(palette: p) { txt in hub.speak(txt, langCode: "en-US") }
+                    } else if hub.basicsBusy {
                         ProgressView("正在加载单元内容…")
-                    } else if !hub.basicsUnitContent.isEmpty {
-                        Text(hub.basicsUnitContent).font(.system(size: 13.5)).textSelection(.enabled)
-                            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        if !hub.basicsUnitContent.isEmpty {
+                            Text(hub.basicsUnitContent).font(.system(size: 13.5)).textSelection(.enabled)
+                                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(p.surfaceElevated).cornerRadius(10)
+                        }
+                        ForEach(hub.basicsStructuredCards) { item in
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack {
+                                    Text(item.vocalizedText.isEmpty ? item.targetText : item.vocalizedText)
+                                        .font(.system(size: 18, weight: .bold))
+                                        .foregroundColor(p.primaryText)
+                                    Spacer()
+                                    Button { hub.speak(item.targetText) } label: {
+                                        Image(systemName: "speaker.wave.2.fill")
+                                    }.buttonStyle(.bordered).controlSize(.mini)
+                                }
+                                if !item.romanization.isEmpty {
+                                    Text(item.romanization).font(.system(size: 12, design: .monospaced)).foregroundColor(p.accent)
+                                }
+                                if !item.translationZh.isEmpty {
+                                    Text(item.translationZh).font(.system(size: 13)).foregroundColor(p.primaryText)
+                                }
+                                if !item.noteZh.isEmpty {
+                                    Text(item.noteZh).font(.system(size: 11.5)).foregroundColor(p.secondaryText)
+                                }
+                            }
+                            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                             .background(p.surfaceElevated).cornerRadius(10)
+                        }
                     }
                 }
                 .padding(16)
@@ -1064,18 +1205,49 @@ struct EarthOneLanguageHubRootView: View {
                 }
 
                 ForEach(hub.examQuestions) { q in
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(q.prompt).font(.system(size: 13.5, weight: .semibold)).foregroundColor(p.primaryText)
-                        ForEach(q.options, id: \.self) { opt in
-                            Button(action: { hub.examAnswers[q.id] = opt }) {
-                                HStack {
-                                    Image(systemName: hub.examAnswers[q.id] == opt ? "largecircle.fill.circle" : "circle")
-                                        .foregroundColor(hub.examAnswers[q.id] == opt ? p.accent : p.secondaryText)
-                                    Text(opt).font(.system(size: 12.5)).foregroundColor(p.primaryText)
-                                    Spacer()
-                                }
-                                .padding(6).background(p.surfaceElevated.opacity(0.6)).cornerRadius(6)
-                            }.buttonStyle(.plain)
+                        if !q.passageAr.isEmpty {
+                            Text(q.passageAr)
+                                .font(.system(size: 15))
+                                .foregroundColor(p.primaryText)
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+                                .environment(\.layoutDirection, .rightToLeft)
+                        }
+                        if !q.promptAr.isEmpty && q.promptAr != q.prompt {
+                            Text(q.promptAr)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundColor(p.primaryText)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .environment(\.layoutDirection, .rightToLeft)
+                        }
+                        if !q.audioTextAr.isEmpty {
+                            Button { hub.speak(q.audioTextAr, langCode: "ar-SA") } label: {
+                                Label("播放听力原声", systemImage: "speaker.wave.2.fill")
+                            }
+                            .buttonStyle(.bordered).controlSize(.small)
+                        }
+                        if !q.options.isEmpty {
+                            ForEach(Array(q.options.enumerated()), id: \.offset) { optIdx, opt in
+                                let key = "\(optIdx)"
+                                Button(action: { hub.examAnswers[q.id] = key }) {
+                                    HStack {
+                                        Image(systemName: hub.examAnswers[q.id] == key ? "largecircle.fill.circle" : "circle")
+                                            .foregroundColor(hub.examAnswers[q.id] == key ? p.accent : p.secondaryText)
+                                        Text(opt).font(.system(size: 12.5)).foregroundColor(p.primaryText)
+                                        Spacer()
+                                    }
+                                    .padding(6).background(p.surfaceElevated.opacity(0.6)).cornerRadius(6)
+                                }.buttonStyle(.plain)
+                            }
+                        } else {
+                            TextField("请输入你的作答（填空 / 改错 / 翻译 / 写作）…", text: Binding(
+                                get: { hub.examAnswers[q.id] ?? "" },
+                                set: { hub.examAnswers[q.id] = $0 }
+                            ))
+                            .textFieldStyle(.roundedBorder)
                         }
                         HStack {
                             Button("AI 题目解析") { hub.explainExamQuestion(q) }.font(.system(size: 11.5)).buttonStyle(.bordered)
@@ -1088,10 +1260,24 @@ struct EarthOneLanguageHubRootView: View {
                     .padding(12).background(p.surfaceElevated).cornerRadius(10)
                 }
 
+                if !hub.examHistory.isEmpty {
+                    Text("历史成绩记录（\(hub.examHistory.count) 次）").font(.system(size: 13, weight: .semibold))
+                    ForEach(Array(hub.examHistory.prefix(6).enumerated()), id: \.offset) { _, rec in
+                        let sc = rec["score"] ?? 0
+                        let tot = rec["total"] ?? 100
+                        let lvl = (rec["level"] as? String) ?? ""
+                        let dt = String(((rec["createdAt"] as? String) ?? "").prefix(16)).replacingOccurrences(of: "T", with: " ")
+                        Text("• [\(lvl)] 得分 \(sc)/\(tot) · \(dt)")
+                            .font(.system(size: 12)).foregroundColor(p.secondaryText)
+                    }
+                }
+
                 if !hub.examWrongBook.isEmpty {
                     Text("错题本（\(hub.examWrongBook.count) 条）").font(.system(size: 13, weight: .semibold))
                     ForEach(Array(hub.examWrongBook.prefix(10).enumerated()), id: \.offset) { _, item in
-                        Text("• \((item["prompt"] as? String) ?? (item["question"] as? String) ?? "\(item)")")
+                        let qObj = item["question"] as? [String: Any]
+                        let txt = (qObj?["promptZh"] as? String) ?? (qObj?["promptAr"] as? String) ?? (item["prompt"] as? String) ?? "错题条目"
+                        Text("• \(txt)")
                             .font(.system(size: 12)).foregroundColor(p.secondaryText)
                     }
                 }
@@ -1142,8 +1328,11 @@ struct EarthOneLanguageHubRootView: View {
                             }
                             Spacer()
                             Button("朗读") { hub.speak(e.word) }.buttonStyle(.bordered)
-                            Button("加入闪卡") {
+                            Button("加入闪卡 & FSRS") {
                                 hub.addSrsCard(front: e.word, back: e.definitions.joined(separator: "；"), example: e.examples.first ?? "")
+                                EarthOneLanguageCenterStore.shared.newWord = e.word
+                                EarthOneLanguageCenterStore.shared.newDefinition = e.definitions.joined(separator: "；")
+                                Task { await EarthOneLanguageCenterStore.shared.saveNewWord() }
                             }.buttonStyle(.borderedProminent)
                         }
                         ForEach(e.definitions, id: \.self) { d in
@@ -1169,13 +1358,23 @@ struct EarthOneLanguageHubRootView: View {
 
     // MARK: - 6. Smart SRS Flashcards View
     private func flashcardsView(_ p: EarthOnePalette) -> some View {
-        ScrollView {
+        let activeDeck = hub.srsShowAllMode ? hub.srsCards : hub.dueSrsCards
+        return ScrollView {
             VStack(spacing: 14) {
-                if !hub.srsCards.isEmpty {
-                    let card = hub.srsCards[hub.srsCurrentIndex % hub.srsCards.count]
+                HStack {
+                    Picker("队列", selection: $hub.srsShowAllMode) {
+                        Text("今日到期 (\(hub.dueSrsCards.count))").tag(false)
+                        Text("全部词卡 (\(hub.srsCards.count))").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 260)
+                    Spacer()
+                }
+                if !activeDeck.isEmpty {
+                    let card = activeDeck[hub.srsCurrentIndex % activeDeck.count]
                     VStack(spacing: 14) {
                         HStack {
-                            Text("卡片 \(hub.srsCurrentIndex % hub.srsCards.count + 1) / \(hub.srsCards.count) · 待复习 \(hub.dueSrsCards.count)")
+                            Text("卡片 \(hub.srsCurrentIndex % activeDeck.count + 1) / \(activeDeck.count) · 待复习 \(hub.dueSrsCards.count)")
                                 .font(.system(size: 12)).foregroundColor(p.secondaryText)
                             Spacer()
                             Button("朗读") { hub.speak(card.front, langCode: card.language == "ar" ? "ar-SA" : "en-US") }.buttonStyle(.bordered)
@@ -1260,14 +1459,23 @@ struct EarthOneLanguageHubRootView: View {
         }
     }
 
-    // MARK: - 8. Multi-language Immersion Courses View
+    // MARK: - 8. Multi-language Immersion Courses View (Gamified 7-Lang Challenges + AI Custom Lesson)
     private func duolingoView(_ p: EarthOnePalette) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 16) {
+                NativeGamifiedCourseView(palette: p) { text, locale in
+                    hub.speak(text, langCode: locale)
+                }
+
+                Divider().opacity(0.3)
+
+                Text("AI 定制情景闯关课").font(.system(size: 14, weight: .semibold)).foregroundColor(p.primaryText)
                 HStack(spacing: 10) {
                     Picker("语种", selection: $hub.courseLang) {
                         Text("阿拉伯语 AR").tag("ar")
                         Text("英语 EN").tag("en")
+                        Text("日语 JA").tag("ja")
+                        Text("韩语 KO").tag("ko")
                         Text("西班牙语 ES").tag("es")
                         Text("法语 FR").tag("fr")
                         Text("俄语 RU").tag("ru")

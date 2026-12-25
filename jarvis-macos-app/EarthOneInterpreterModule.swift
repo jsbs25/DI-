@@ -16,7 +16,9 @@ struct InterpreterLanguageOption: Identifiable, Hashable {
     var id: String { code }
 
     static let catalog: [InterpreterLanguageOption] = [
-        .init(code: "zh", nameZh: "中文", nameNative: "中文", speechLocale: "zh-CN", isRTL: false),
+        .init(code: "zh", nameZh: "中文（普通话）", nameNative: "中文", speechLocale: "zh-CN", isRTL: false),
+        .init(code: "zh-HK", nameZh: "粤语", nameNative: "粵語", speechLocale: "zh-HK", isRTL: false),
+        .init(code: "zh-TW", nameZh: "繁体中文", nameNative: "繁體中文", speechLocale: "zh-TW", isRTL: false),
         .init(code: "ar", nameZh: "阿拉伯语", nameNative: "العربية", speechLocale: "ar-SA", isRTL: true),
         .init(code: "en", nameZh: "英语", nameNative: "English", speechLocale: "en-US", isRTL: false),
         .init(code: "es", nameZh: "西班牙语", nameNative: "Español", speechLocale: "es-ES", isRTL: false),
@@ -35,7 +37,59 @@ struct InterpreterLanguageOption: Identifiable, Hashable {
         .init(code: "fa", nameZh: "波斯语", nameNative: "فارسی", speechLocale: "fa-IR", isRTL: true),
         .init(code: "he", nameZh: "希伯来语", nameNative: "עברית", speechLocale: "he-IL", isRTL: true),
         .init(code: "ur", nameZh: "乌尔都语", nameNative: "اردو", speechLocale: "ur-PK", isRTL: true),
-        .init(code: "ms", nameZh: "马来语", nameNative: "Bahasa Melayu", speechLocale: "ms-MY", isRTL: false)
+        .init(code: "ms", nameZh: "马来语", nameNative: "Bahasa Melayu", speechLocale: "ms-MY", isRTL: false),
+        .init(code: "nl", nameZh: "荷兰语", nameNative: "Nederlands", speechLocale: "nl-NL", isRTL: false),
+        .init(code: "pl", nameZh: "波兰语", nameNative: "Polski", speechLocale: "pl-PL", isRTL: false),
+        .init(code: "uk", nameZh: "乌克兰语", nameNative: "Українська", speechLocale: "uk-UA", isRTL: false),
+        .init(code: "sv", nameZh: "瑞典语", nameNative: "Svenska", speechLocale: "sv-SE", isRTL: false),
+        .init(code: "no", nameZh: "挪威语", nameNative: "Norsk", speechLocale: "nb-NO", isRTL: false),
+        .init(code: "da", nameZh: "丹麦语", nameNative: "Dansk", speechLocale: "da-DK", isRTL: false),
+        .init(code: "fi", nameZh: "芬兰语", nameNative: "Suomi", speechLocale: "fi-FI", isRTL: false),
+        .init(code: "el", nameZh: "希腊语", nameNative: "Ελληνικά", speechLocale: "el-GR", isRTL: false),
+        .init(code: "cs", nameZh: "捷克语", nameNative: "Čeština", speechLocale: "cs-CZ", isRTL: false),
+        .init(code: "ro", nameZh: "罗马尼亚语", nameNative: "Română", speechLocale: "ro-RO", isRTL: false),
+        .init(code: "hu", nameZh: "匈牙利语", nameNative: "Magyar", speechLocale: "hu-HU", isRTL: false),
+        .init(code: "bg", nameZh: "保加利亚语", nameNative: "Български", speechLocale: "bg-BG", isRTL: false),
+        .init(code: "hr", nameZh: "克罗地亚语", nameNative: "Hrvatski", speechLocale: "hr-HR", isRTL: false),
+        .init(code: "sr", nameZh: "塞尔维亚语", nameNative: "Српски", speechLocale: "sr-RS", isRTL: false),
+        .init(code: "sk", nameZh: "斯洛伐克语", nameNative: "Slovenčina", speechLocale: "sk-SK", isRTL: false),
+        .init(code: "sl", nameZh: "斯洛文尼亚语", nameNative: "Slovenščina", speechLocale: "sl-SI", isRTL: false),
+        .init(code: "lt", nameZh: "立陶宛语", nameNative: "Lietuvių", speechLocale: "lt-LT", isRTL: false),
+        .init(code: "lv", nameZh: "拉脱维亚语", nameNative: "Latviešu", speechLocale: "lv-LV", isRTL: false),
+        .init(code: "et", nameZh: "爱沙尼亚语", nameNative: "Eesti", speechLocale: "et-EE", isRTL: false),
+        .init(code: "bn", nameZh: "孟加拉语", nameNative: "বাংলা", speechLocale: "bn-BD", isRTL: false),
+        .init(code: "ta", nameZh: "泰米尔语", nameNative: "தமிழ்", speechLocale: "ta-IN", isRTL: false),
+        .init(code: "te", nameZh: "泰卢固语", nameNative: "తెలుగు", speechLocale: "te-IN", isRTL: false),
+        .init(code: "mr", nameZh: "马拉地语", nameNative: "मराठी", speechLocale: "mr-IN", isRTL: false),
+        .init(code: "gu", nameZh: "古吉拉特语", nameNative: "ગુજરાતી", speechLocale: "gu-IN", isRTL: false),
+        .init(code: "kn", nameZh: "卡纳达语", nameNative: "ಕನ್ನಡ", speechLocale: "kn-IN", isRTL: false),
+        .init(code: "ml", nameZh: "马拉雅拉姆语", nameNative: "മലയാളം", speechLocale: "ml-IN", isRTL: false),
+        .init(code: "pa", nameZh: "旁遮普语", nameNative: "ਪੰਜਾਬੀ", speechLocale: "pa-IN", isRTL: false),
+        .init(code: "tl", nameZh: "菲律宾语", nameNative: "Filipino", speechLocale: "fil-PH", isRTL: false),
+        .init(code: "my", nameZh: "缅甸语", nameNative: "မြန်မာ", speechLocale: "my-MM", isRTL: false),
+        .init(code: "km", nameZh: "高棉语", nameNative: "ខ្មែរ", speechLocale: "km-KH", isRTL: false),
+        .init(code: "lo", nameZh: "老挝语", nameNative: "ລາວ", speechLocale: "lo-LA", isRTL: false),
+        .init(code: "ne", nameZh: "尼泊尔语", nameNative: "नेपाली", speechLocale: "ne-NP", isRTL: false),
+        .init(code: "si", nameZh: "僧伽罗语", nameNative: "සිංහල", speechLocale: "si-LK", isRTL: false),
+        .init(code: "sw", nameZh: "斯瓦希里语", nameNative: "Kiswahili", speechLocale: "sw-KE", isRTL: false),
+        .init(code: "am", nameZh: "阿姆哈拉语", nameNative: "አማርኛ", speechLocale: "am-ET", isRTL: false),
+        .init(code: "af", nameZh: "南非荷兰语", nameNative: "Afrikaans", speechLocale: "af-ZA", isRTL: false),
+        .init(code: "az", nameZh: "阿塞拜疆语", nameNative: "Azərbaycan", speechLocale: "az-AZ", isRTL: false),
+        .init(code: "kk", nameZh: "哈萨克语", nameNative: "Қазақ", speechLocale: "kk-KZ", isRTL: false),
+        .init(code: "uz", nameZh: "乌兹别克语", nameNative: "Oʻzbek", speechLocale: "uz-UZ", isRTL: false),
+        .init(code: "ka", nameZh: "格鲁吉亚语", nameNative: "ქართული", speechLocale: "ka-GE", isRTL: false),
+        .init(code: "hy", nameZh: "亚美尼亚语", nameNative: "Հայերեն", speechLocale: "hy-AM", isRTL: false),
+        .init(code: "mn", nameZh: "蒙古语", nameNative: "Монгол", speechLocale: "mn-MN", isRTL: false),
+        .init(code: "ca", nameZh: "加泰罗尼亚语", nameNative: "Català", speechLocale: "ca-ES", isRTL: false),
+        .init(code: "gl", nameZh: "加利西亚语", nameNative: "Galego", speechLocale: "gl-ES", isRTL: false),
+        .init(code: "eu", nameZh: "巴斯克语", nameNative: "Euskara", speechLocale: "eu-ES", isRTL: false),
+        .init(code: "is", nameZh: "冰岛语", nameNative: "Íslenska", speechLocale: "is-IS", isRTL: false),
+        .init(code: "ga", nameZh: "爱尔兰语", nameNative: "Gaeilge", speechLocale: "ga-IE", isRTL: false),
+        .init(code: "cy", nameZh: "威尔士语", nameNative: "Cymraeg", speechLocale: "cy-GB", isRTL: false),
+        .init(code: "sq", nameZh: "阿尔巴尼亚语", nameNative: "Shqip", speechLocale: "sq-AL", isRTL: false),
+        .init(code: "mk", nameZh: "马其顿语", nameNative: "Македонски", speechLocale: "mk-MK", isRTL: false),
+        .init(code: "ps", nameZh: "普什图语", nameNative: "پښتو", speechLocale: "ps-AF", isRTL: true),
+        .init(code: "ku", nameZh: "库尔德语", nameNative: "کوردی", speechLocale: "ku-IQ", isRTL: true)
     ]
 
     static func find(_ code: String) -> InterpreterLanguageOption {
@@ -342,8 +396,14 @@ final class EarthOneInterpreterStore: ObservableObject {
     private var liveAudioEngine: AVAudioEngine?
     private var audioConverter: AVAudioConverter?
     private var targetPCMFormat: AVAudioFormat?
+    @Published var historySearchQuery: String = ""
+    @Published var isSpeakingTTS: Bool = false
     private var pcmAccumulator = Data()
-    private var wsBinaryHeaderByte: UInt8 { activeSpeakerIsMe ? 0x02 : 0x03 } // BIN_UP_A=0x02, BIN_UP_B=0x03
+    // BIN_UP_AUTO=0x01 when autoDetectSource is active; otherwise BIN_UP_A=0x02 / BIN_UP_B=0x03
+    private var wsBinaryHeaderByte: UInt8 {
+        if autoDetectSource { return 0x01 }
+        return activeSpeakerIsMe ? 0x02 : 0x03
+    }
 
     private init() {
         Task {
@@ -392,12 +452,14 @@ final class EarthOneInterpreterStore: ObservableObject {
 
     func ensureActiveSession() async -> String? {
         if let existing = activeSessionId { return existing }
+        let serverMode = (mode == .realtime) ? "face_to_face" : mode.rawValue
         let body: [String: Any] = [
-            "mode": mode.rawValue,
+            "mode": serverMode,
             "myLanguage": myLangCode,
             "otherLanguage": otherLangCode,
             "sourceLanguage": autoDetectSource ? "auto" : currentSourceLang.code,
             "targetLanguage": currentTargetLang.code,
+            "arabicDialect": EarthOneInterpreterCognitiveStore.shared.arabicDialect.rawValue,
             "bidirectional": true
         ]
         guard let (code, data) = await requestJSON(path: "/api/interpreter/sessions", method: "POST", jsonBody: body),
@@ -410,6 +472,38 @@ final class EarthOneInterpreterStore: ObservableObject {
         activeSessionId = sid
         await loadSessions()
         return sid
+    }
+
+    func openHistorySession(id: String) async {
+        stopListening()
+        guard let (code, data) = await requestJSON(path: "/api/interpreter/sessions/\(id)"),
+              (200..<300).contains(code),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            statusMessage = "加载历史会话失败"
+            return
+        }
+        let sess = (obj["session"] as? [String: Any]) ?? obj
+        activeSessionId = id
+        if let ml = sess["myLanguage"] as? String, !ml.isEmpty { myLangCode = ml }
+        if let ol = sess["otherLanguage"] as? String, !ol.isEmpty { otherLangCode = ol }
+        let rawSegs = (obj["segments"] as? [[String: Any]]) ?? (sess["segments"] as? [[String: Any]]) ?? []
+        segments = rawSegs.compactMap { row in
+            let sText = (row["sourceText"] as? String) ?? ""
+            let tText = (row["translatedText"] as? String) ?? ""
+            guard !sText.isEmpty || !tText.isEmpty else { return nil }
+            return InterpreterSegmentItem(
+                id: (row["id"] as? String) ?? UUID().uuidString,
+                direction: (row["direction"] as? String) ?? "A",
+                sourceLang: (row["sourceLanguage"] as? String) ?? myLangCode,
+                targetLang: (row["targetLanguage"] as? String) ?? otherLangCode,
+                sourceText: sText,
+                translatedText: tText,
+                provider: (row["provider"] as? String) ?? "archive",
+                timestamp: Date()
+            )
+        }
+        showHistoryDrawer = false
+        statusMessage = "已载入历史会话（\(segments.count) 条双语记录）"
     }
 
     func startNewSession() async {
@@ -744,27 +838,10 @@ final class EarthOneInterpreterStore: ObservableObject {
                 self.hasReceivedAuthoritativeOutputForTurn = false
                 self.fastCaptionLastDispatched = ""
                 self.fastCaptionPendingText = ""
-                // Frame-0 instant connection & capture — NEVER block on ensureActiveSession()!
-                self.startLiveWebSocketEngine(sessionId: self.activeSessionId)
-                if self.activeSessionId == nil {
-                    Task {
-                        if let sid = await self.ensureActiveSession() {
-                            await MainActor.run {
-                                if self.isListening && self.wsConnected && !self.wsUsingFallback {
-                                    let upd: [String: Any] = [
-                                        "type": "session.update",
-                                        "sessionId": sid,
-                                        "channel": self.activeSpeakerIsMe ? "A" : "B",
-                                        "sourceLanguage": self.autoDetectSource ? "auto" : self.currentSourceLang.code,
-                                        "targetLanguage": self.currentTargetLang.code,
-                                        "engineMode": "v3"
-                                    ]
-                                    self.sendWsJSON(upd)
-                                }
-                            }
-                        }
-                    }
-                }
+                // Ensure a valid sessionId BEFORE sending session.init (server wsBridge.ts strictly requires sessionId!)
+                let sid = await self.ensureActiveSession() ?? "local-\(UUID().uuidString.prefix(8))"
+                guard self.isListening else { return }
+                self.startLiveWebSocketEngine(sessionId: sid)
             }
         }
     }
@@ -799,24 +876,33 @@ final class EarthOneInterpreterStore: ObservableObject {
         self.wsReady = false
         task.resume()
 
-        // Send session.init immediately matching server/interpreter/wsBridge.ts protocol
-        var initPayload: [String: Any] = [
-            "type": "session.init",
-            "channel": activeSpeakerIsMe ? "A" : "B",
-            "sourceLanguage": autoDetectSource ? "auto" : currentSourceLang.code,
-            "targetLanguage": currentTargetLang.code,
-            "tone": tone.rawValue,
-            "glossary": glossaryPayload(),
-            "engineMode": "v3",
-            "binaryAudio": false
-        ]
-        if let sid = sessionId, !sid.isEmpty {
-            initPayload["sessionId"] = sid
+        // Initialize BOTH Channel A (myLang -> otherLang) AND Channel B (otherLang -> myLang)
+        // so swapSpeakers() and BIN_UP_AUTO (0x01) work seamlessly without dropping Channel B frames!
+        let cog = EarthOneInterpreterCognitiveStore.shared
+        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        for (ch, src, tgt) in [("A", myLangCode, otherLangCode), ("B", otherLangCode, myLangCode)] {
+            var initPayload: [String: Any] = [
+                "type": "session.init",
+                "channel": ch,
+                "sourceLanguage": src,
+                "targetLanguage": tgt,
+                "myLanguage": myLangCode,
+                "otherLanguage": otherLangCode,
+                "arabicDialect": cog.arabicDialect.rawValue,
+                "tone": tone.rawValue,
+                "glossary": glossaryPayload(),
+                "engineMode": cog.engineMode,
+                "preferProvider": cog.preferProvider,
+                "binaryAudio": false
+            ]
+            if let sid = sessionId, !sid.isEmpty {
+                initPayload["sessionId"] = sid
+            }
+            if !token.isEmpty {
+                initPayload["authToken"] = token
+            }
+            sendWsJSON(initPayload)
         }
-        if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
-            initPayload["authToken"] = token
-        }
-        sendWsJSON(initPayload)
         // Send 20ms warm-up primer frame so upstream VAD wakes immediately on the very first syllable
         var primer = Data([wsBinaryHeaderByte])
         primer.append(Data(count: 640))
@@ -947,6 +1033,12 @@ final class EarthOneInterpreterStore: ObservableObject {
             let rawBytes = Data(bytes: chData, count: sampleCount * 2)
             Task { @MainActor in
                 guard self.isListening, self.wsConnected, !self.wsUsingFallback else { return }
+                // Speaker Anti-Echo Gate: pause mic uplink while TTS is actively speaking over speakers
+                if EarthOneInterpreterCognitiveStore.shared.speakerAntiEcho && self.isSpeakingTTS {
+                    self.audioLevel = 0
+                    self.pcmAccumulator.removeAll(keepingCapacity: true)
+                    return
+                }
                 self.audioLevel = level
                 if level > 0.04 {
                     if self.turnAudioFirstDetectedAt == nil {
@@ -1078,15 +1170,16 @@ final class EarthOneInterpreterStore: ObservableObject {
                     self.fastCaptionLastDispatched = ""
                     self.fastCaptionPendingText = ""
                     if self.autoSpeakTarget && !translatedText.isEmpty {
-                        EarthOneHumanVoiceEngine.shared.speak(
-                            text: translatedText,
-                            languageCode: InterpreterLanguageOption.find(tgtLang).speechLocale
-                        )
+                        self.speakTargetWithAntiEcho(text: translatedText, langCode: tgtLang)
                     }
                 }
                 let srcLabel = InterpreterLanguageOption.find(srcLang == "auto" ? self.currentSourceLang.code : srcLang).nameZh
                 let tgtLabel = InterpreterLanguageOption.find(tgtLang).nameZh
                 self.statusMessage = "\(srcLabel) → \(tgtLabel) · \(provider)"
+
+            case "companion.presence":
+                let count = (obj["guestCount"] as? Int) ?? (obj["count"] as? Int) ?? ((obj["guests"] as? [[String: Any]])?.count ?? 0)
+                self.companionGuestCount = count
 
             case "session.segment.update":
                 let segId = (obj["segmentId"] as? String) ?? ""
@@ -1486,7 +1579,11 @@ final class EarthOneInterpreterStore: ObservableObject {
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let dossier = obj["dossier"] as? [String: Any] {
                 dossierTitle = (dossier["title"] as? String) ?? "同传智能纪要"
-                dossierSummary = (dossier["executiveSummary"] as? String) ?? (dossier["summary"] as? String) ?? ""
+                if let arr = dossier["executiveSummary"] as? [String] {
+                    dossierSummary = arr.joined(separator: "\n• ")
+                } else {
+                    dossierSummary = (dossier["executiveSummary"] as? String) ?? (dossier["summary"] as? String) ?? ""
+                }
                 var highlights: [String] = []
                 if let mm = dossier["mindMap"] as? [String: Any],
                    let branches = mm["branches"] as? [[String: Any]] {
@@ -1498,14 +1595,29 @@ final class EarthOneInterpreterStore: ObservableObject {
                         }
                     }
                 }
-                if highlights.isEmpty, let hs = dossier["highlights"] as? [String] {
+                if highlights.isEmpty, let hs = (dossier["coreTakeaways"] as? [String]) ?? (dossier["highlights"] as? [String]) {
                     highlights = hs
                 }
                 dossierHighlights = highlights
                 if let terms = dossier["glossary"] as? [[String: Any]] {
                     dossierTerms = terms.compactMap { row in
-                        guard let s = row["source"] as? String, let t = row["target"] as? String else { return nil }
+                        let s = (row["term"] as? String) ?? (row["source"] as? String) ?? ""
+                        let t = (row["translation"] as? String) ?? (row["target"] as? String) ?? ""
+                        guard !s.isEmpty && !t.isEmpty else { return nil }
                         return "\(s) → \(t)"
+                    }
+                }
+                if let qas = dossier["qaPairs"] as? [[String: Any]] {
+                    EarthOneInterpreterCognitiveStore.shared.dossierQA = qas.compactMap { row in
+                        let q = (row["question"] as? String) ?? (row["q"] as? String) ?? ""
+                        let a = (row["answer"] as? String) ?? (row["a"] as? String) ?? ""
+                        guard !q.isEmpty else { return nil }
+                        return (q: q, a: a)
+                    }
+                }
+                if let acts = dossier["actionTimeline"] as? [[String: Any]] {
+                    EarthOneInterpreterCognitiveStore.shared.dossierActions = acts.compactMap { row in
+                        (row["action"] as? String) ?? (row["title"] as? String) ?? (row["text"] as? String)
                     }
                 }
                 statusMessage = "AI 纪要整理完成（云端引擎）"
@@ -1647,6 +1759,25 @@ final class EarthOneInterpreterStore: ObservableObject {
         return FileManager.default.fileExists(atPath: url.path)
     }
 
+    func speakTargetWithAntiEcho(text: String, langCode: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        isSpeakingTTS = true
+        let locale = InterpreterLanguageOption.find(langCode).speechLocale
+        EarthOneHumanVoiceEngine.shared.speak(
+            text: trimmed,
+            languageCode: locale,
+            rate: 0.48,
+            apiOrigin: EarthOneAppStore.shared.baseURL,
+            authToken: UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        )
+        let estSeconds = max(1.4, min(14.0, Double(trimmed.count) * 0.14))
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(estSeconds * 1_000_000_000))
+            await MainActor.run { self?.isSpeakingTTS = false }
+        }
+    }
+
     func askSessionCopilot() async {
         let q = copilotQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
@@ -1722,7 +1853,13 @@ struct EarthOneInterpreterStudioView: View {
                 }
             }
 
-            if interp.showAIDossierDrawer {
+            if EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer {
+                InterpreterCognitiveDrawerView(palette: p)
+                    .transition(.move(edge: .trailing))
+            } else if EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer {
+                InterpreterSettingsDrawerView(palette: p)
+                    .transition(.move(edge: .trailing))
+            } else if interp.showAIDossierDrawer {
                 aiDossierDrawer(p)
                     .transition(.move(edge: .trailing))
             } else if interp.showCompanionDrawer {
@@ -1794,8 +1931,12 @@ struct EarthOneInterpreterStudioView: View {
     private func aetherFaceToFace180Stage(_ p: EarthOnePalette) -> some View {
         let partnerLang = InterpreterLanguageOption.find(interp.otherLangCode)
         let myLang = InterpreterLanguageOption.find(interp.myLangCode)
-        let activeSource = !interp.liveSourceCaption.isEmpty ? interp.liveSourceCaption : (interp.segments.last?.sourceText ?? "")
-        let activeTarget = !interp.liveTargetCaption.isEmpty ? interp.liveTargetCaption : (interp.segments.last?.translatedText ?? "")
+        let rawSource = !interp.liveSourceCaption.isEmpty ? interp.liveSourceCaption : (interp.segments.last?.sourceText ?? "")
+        let rawTarget = !interp.liveTargetCaption.isEmpty ? interp.liveTargetCaption : (interp.segments.last?.translatedText ?? "")
+        // Respect activeSpeakerIsMe so partner ALWAYS reads partnerLang upright and I ALWAYS read myLang upright!
+        let partnerDisplay = interp.activeSpeakerIsMe ? rawTarget : rawSource
+        let myDisplay = interp.activeSpeakerIsMe ? rawSource : rawTarget
+        let mySubDisplay = interp.activeSpeakerIsMe ? rawTarget : rawSource
 
         return VStack(spacing: 0) {
             // Top half: Partner side rotated 180° so opposite person reads upright
@@ -1807,9 +1948,9 @@ struct EarthOneInterpreterStudioView: View {
                         .foregroundStyle(p.secondaryText)
                 }
                 Spacer(minLength: 8)
-                Text(activeTarget.isEmpty ? "تحدث الآن — 面对面实时同传已就绪" : activeTarget)
+                Text(partnerDisplay.isEmpty ? "تحدث الآن — 面对面实时同传已就绪" : partnerDisplay)
                     .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(activeTarget.isEmpty ? p.secondaryText.opacity(0.55) : p.primaryText)
+                    .foregroundStyle(partnerDisplay.isEmpty ? p.secondaryText.opacity(0.55) : p.primaryText)
                     .multilineTextAlignment(.center)
                     .lineSpacing(6)
                     .textSelection(.enabled)
@@ -1853,16 +1994,16 @@ struct EarthOneInterpreterStudioView: View {
                         .foregroundStyle(p.secondaryText)
                 }
                 Spacer(minLength: 8)
-                Text(activeSource.isEmpty ? "按下麦克风开始说话，边说边译" : activeSource)
+                Text(myDisplay.isEmpty ? "按下麦克风开始说话，边说边译" : myDisplay)
                     .font(.system(size: 26, weight: .medium))
-                    .foregroundStyle(activeSource.isEmpty ? p.secondaryText.opacity(0.55) : p.primaryText)
+                    .foregroundStyle(myDisplay.isEmpty ? p.secondaryText.opacity(0.55) : p.primaryText)
                     .multilineTextAlignment(.center)
                     .lineSpacing(6)
                     .textSelection(.enabled)
                     .environment(\.layoutDirection, myLang.isRTL ? .rightToLeft : .leftToRight)
                     .padding(.horizontal, 36)
-                if !activeTarget.isEmpty {
-                    Text(activeTarget)
+                if !mySubDisplay.isEmpty && mySubDisplay != myDisplay {
+                    Text(mySubDisplay)
                         .font(.system(size: 16, weight: .regular))
                         .foregroundStyle(p.secondaryText)
                         .multilineTextAlignment(.center)
@@ -1944,11 +2085,29 @@ struct EarthOneInterpreterStudioView: View {
                 ScrollView(.vertical, showsIndicators: true) {
                     LazyVStack(alignment: tgtLang.isRTL ? .trailing : .leading, spacing: 14) {
                         ForEach(interp.segments) { seg in
-                            Text(seg.translatedText)
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(p.primaryText)
-                                .frame(maxWidth: .infinity, alignment: tgtLang.isRTL ? .trailing : .leading)
-                                .textSelection(.enabled)
+                            let segRTL = InterpreterLanguageOption.find(seg.targetLang).isRTL
+                            VStack(alignment: segRTL ? .trailing : .leading, spacing: 4) {
+                                Text(seg.translatedText)
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(p.primaryText)
+                                    .frame(maxWidth: .infinity, alignment: segRTL ? .trailing : .leading)
+                                    .environment(\.layoutDirection, segRTL ? .rightToLeft : .leftToRight)
+                                    .textSelection(.enabled)
+                                HStack(spacing: 8) {
+                                    Button { interp.speakTargetWithAntiEcho(text: seg.translatedText, langCode: seg.targetLang) } label: {
+                                        Image(systemName: "speaker.wave.2").font(.system(size: 10.5))
+                                    }.buttonStyle(.plain).foregroundStyle(p.secondaryText).help("朗读译文")
+                                    Button { Task { await EarthOneInterpreterCognitiveStore.shared.addBookmark(segment: seg, kind: "highlight") } } label: {
+                                        Image(systemName: "bookmark").font(.system(size: 10.5))
+                                    }.buttonStyle(.plain).foregroundStyle(p.secondaryText).help("加入书签")
+                                    Button { Task { await EarthOneInterpreterCognitiveStore.shared.saveSegmentToVocab(seg) } } label: {
+                                        Image(systemName: "text.badge.plus").font(.system(size: 10.5))
+                                    }.buttonStyle(.plain).foregroundStyle(p.secondaryText).help("存入生词本")
+                                    Button { Task { await EarthOneInterpreterCognitiveStore.shared.retranslateSegment(seg) } } label: {
+                                        Image(systemName: "arrow.clockwise").font(.system(size: 10.5))
+                                    }.buttonStyle(.plain).foregroundStyle(p.secondaryText).help("重新精译")
+                                }
+                            }
                         }
                         if !interp.liveTargetCaption.isEmpty {
                             Text(interp.liveTargetCaption)
@@ -2104,13 +2263,25 @@ struct EarthOneInterpreterStudioView: View {
                 topIconBtn(interp.autoSpeakTarget ? "speaker.wave.2.fill" : "speaker.slash", active: interp.autoSpeakTarget, help: "自动语音播报", p: p) {
                     interp.autoSpeakTarget.toggle()
                 }
+                topIconBtn("brain.head.profile", active: EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer, help: "认知工作区（实时笔记 / 导图 / L3核验 / 书签）", p: p) {
+                    interp.showAIDossierDrawer = false
+                    interp.showCompanionDrawer = false
+                    interp.showGlossaryDrawer = false
+                    interp.showHistoryDrawer = false
+                    EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
+                    EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer.toggle()
+                }
                 topIconBtn("sparkles", active: interp.showAIDossierDrawer, help: "AI 整理纪要与导出 PDF", p: p) {
+                    EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
+                    EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
                     interp.showCompanionDrawer = false
                     interp.showGlossaryDrawer = false
                     interp.showHistoryDrawer = false
                     interp.showAIDossierDrawer.toggle()
                 }
                 topIconBtn("qrcode", active: interp.showCompanionDrawer, help: "同伴扫码共享房间", p: p) {
+                    EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
+                    EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
                     interp.showAIDossierDrawer = false
                     interp.showGlossaryDrawer = false
                     interp.showHistoryDrawer = false
@@ -2120,14 +2291,26 @@ struct EarthOneInterpreterStudioView: View {
                     }
                 }
                 topIconBtn("book.closed", active: interp.showGlossaryDrawer, help: "术语库记忆", p: p) {
+                    EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
+                    EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
                     interp.showCompanionDrawer = false
                     interp.showHistoryDrawer = false
                     interp.showGlossaryDrawer.toggle()
                 }
                 topIconBtn("clock.arrow.circlepath", active: interp.showHistoryDrawer, help: "历史记录", p: p) {
+                    EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
+                    EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
                     interp.showCompanionDrawer = false
                     interp.showGlossaryDrawer = false
                     interp.showHistoryDrawer.toggle()
+                }
+                topIconBtn("slider.horizontal.3", active: EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer, help: "方言、防回声、引擎与术语提取设置", p: p) {
+                    EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
+                    interp.showAIDossierDrawer = false
+                    interp.showCompanionDrawer = false
+                    interp.showGlossaryDrawer = false
+                    interp.showHistoryDrawer = false
+                    EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer.toggle()
                 }
                 topIconBtn("plus", active: false, help: "新会话", p: p) {
                     Task { await interp.startNewSession() }
@@ -2421,27 +2604,38 @@ struct EarthOneInterpreterStudioView: View {
                 }
                 .buttonStyle(.plain)
             }
+            TextField("搜索历史会话…", text: $interp.historySearchQuery)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11.5))
             ScrollView {
                 VStack(spacing: 8) {
-                    ForEach(interp.sessions) { sess in
+                    let q = interp.historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let filtered = q.isEmpty ? interp.sessions : interp.sessions.filter { $0.title.lowercased().contains(q) }
+                    ForEach(filtered) { sess in
                         HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(sess.title)
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(p.primaryText)
-                                    .lineLimit(1)
-                                Text("\(sess.myLanguage) ⇄ \(sess.otherLanguage) · \(sess.updatedAt)")
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(p.secondaryText)
+                            Button {
+                                Task { await interp.openHistorySession(id: sess.id) }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(sess.title)
+                                        .font(.system(size: 12.5, weight: sess.id == interp.activeSessionId ? .bold : .medium))
+                                        .foregroundStyle(p.primaryText)
+                                        .lineLimit(1)
+                                    Text("\(sess.myLanguage) ⇄ \(sess.otherLanguage) · \(sess.updatedAt)")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(p.secondaryText)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
-                            Spacer()
+                            .buttonStyle(.plain)
                             Button { Task { await interp.deleteSession(id: sess.id) } } label: {
                                 Image(systemName: "trash").font(.system(size: 11)).foregroundStyle(p.secondaryText)
                             }
                             .buttonStyle(.plain)
                         }
                         .padding(10)
-                        .background(p.surface, in: RoundedRectangle(cornerRadius: 10))
+                        .background(sess.id == interp.activeSessionId ? p.accent.opacity(0.12) : p.surface, in: RoundedRectangle(cornerRadius: 10))
                     }
                 }
             }
@@ -2513,7 +2707,7 @@ struct EarthOneInterpreterStudioView: View {
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
                     .frame(maxWidth: .infinity, alignment: .center)
 
-                Text("对方用手机扫码即可实时同步双语字幕，无需安装 App")
+                Text("对方用手机扫码即可实时同步双语字幕，无需安装 App（当前在线同伴：\(interp.companionGuestCount) 人）")
                     .font(.system(size: 11.5))
                     .foregroundStyle(p.secondaryText)
                     .multilineTextAlignment(.center)
@@ -2589,6 +2783,15 @@ struct EarthOneInterpreterStudioView: View {
                 .buttonStyle(.bordered)
                 .disabled(interp.pdfBusy || interp.segments.isEmpty)
             }
+
+            Button {
+                Task { await EarthOneInterpreterCognitiveStore.shared.importDossierFlashcards() }
+            } label: {
+                Label(EarthOneInterpreterCognitiveStore.shared.isImportingFlashcards ? "正在导入…" : "一键导入术语到 FSRS 闪卡", systemImage: "rectangle.stack.badge.plus")
+                    .font(.system(size: 11.5))
+            }
+            .buttonStyle(.bordered)
+            .disabled(EarthOneInterpreterCognitiveStore.shared.isImportingFlashcards || interp.activeSessionId == nil)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {

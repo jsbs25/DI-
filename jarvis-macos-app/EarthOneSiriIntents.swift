@@ -137,7 +137,8 @@ final class LibraryVoiceRecognizer: ObservableObject {
 @MainActor
 enum EarthOneDeepLinkRouter {
     static func handle(_ url: URL) {
-        guard url.scheme?.lowercased() == "earthone" else { return }
+        let scheme = (url.scheme ?? "").lowercased()
+        guard scheme == "earthone" || scheme == "earthone-jarvis" else { return }
         let host = (url.host ?? "").lowercased()
         let path = url.path.lowercased()
         let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -145,15 +146,41 @@ enum EarthOneDeepLinkRouter {
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         NSApp.activate(ignoringOtherApps: true)
+
+        // Handle earthone-jarvis://connect?token=...&origin=... pairing deep link
+        if scheme == "earthone-jarvis" {
+            if let token = comps?.queryItems?.first(where: { $0.name == "token" })?.value, token.count >= 16 {
+                let dir = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis")
+                try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+                let path = (dir as NSString).appendingPathComponent("bridge-token.txt")
+                try? token.write(toFile: path, atomically: true, encoding: .utf8)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+            }
+            EarthOneAppStore.shared.selectedTab = .macConsole
+            JarvisRelayEngine.shared.stop()
+            JarvisRelayEngine.shared.start()
+            return
+        }
+
         let goalParam = comps?.queryItems?.first(where: { $0.name == "goal" || $0.name == "q" || $0.name == "query" || $0.name == "text" })?.value?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
-        if host == "jarvis" || path.contains("jarvis") {
-            EarthOneAppStore.shared.selectedTab = .aihub
+        if host == "jarvis" || host == "console" || host == "mac-console" || path.contains("jarvis") {
+            EarthOneAppStore.shared.selectedTab = .macConsole
             EarthOneAIHubStore.shared.activeWorkspace = .jarvis
             if !goalParam.isEmpty {
                 EarthOneAIHubStore.shared.startJarvisGoal(goalParam)
             }
+            return
+        }
+
+        if host == "interpreter" || host == "translate" {
+            EarthOneAppStore.shared.selectedTab = .interpreter
+            return
+        }
+
+        if host == "language" || host == "arabic-learning" {
+            EarthOneAppStore.shared.selectedTab = .arabicLearning
             return
         }
 

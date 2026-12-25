@@ -211,10 +211,15 @@ final class MacNativeController {
     }
 
     func typeText(_ text: String, pressEnter: Bool = false) {
-        DispatchQueue.main.sync {
+        let writePasteboard = {
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(text, forType: .string)
+        }
+        if Thread.isMainThread {
+            writePasteboard()
+        } else {
+            DispatchQueue.main.sync(execute: writePasteboard)
         }
         usleep(40000)
         pressHotkey("cmd+v")

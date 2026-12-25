@@ -295,15 +295,25 @@ struct EarthOneImageLightboxSheet: View {
                     .padding(.leading, 6)
             }
 
-            AsyncImage(url: URL(string: imageItem.url)) { phase in
-                switch phase {
-                case .success(let img):
-                    img.resizable().scaledToFit()
+            Group {
+                if let fileURL = URL(string: imageItem.url), fileURL.isFileURL,
+                   let nsImg = NSImage(contentsOf: fileURL) {
+                    Image(nsImage: nsImg)
+                        .resizable()
+                        .scaledToFit()
                         .clipShape(RoundedRectangle(cornerRadius: 14))
-                case .empty:
-                    ProgressView("正在加载高清原图…").frame(maxWidth: .infinity, maxHeight: .infinity)
-                default:
-                    Text("图片加载失败").foregroundStyle(.secondary)
+                } else {
+                    AsyncImage(url: URL(string: imageItem.url)) { phase in
+                        switch phase {
+                        case .success(let img):
+                            img.resizable().scaledToFit()
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                        case .empty:
+                            ProgressView("正在加载高清原图…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                        default:
+                            Text("图片加载失败").foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

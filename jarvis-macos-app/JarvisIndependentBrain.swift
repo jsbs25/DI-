@@ -422,15 +422,15 @@ enum JarvisUniversalRouter {
                         return (res.ok, res.summary, res.error?.contains("takeover") == true)
 
                     case "ax_press":
-                        let target = (step["target"] as? String) ?? ""
+                        let target = (step["target"] as? String) ?? (step["query"] as? String) ?? ""
                         guard !target.isEmpty else { return (false, "missing target", false) }
-                        let res = engine.execute(JarvisActionRequest(type: .axPress, args: ["target": target]))
+                        let res = engine.execute(JarvisActionRequest(type: .axPress, args: ["query": target, "target": target]))
                         return (res.ok, res.summary, res.error?.contains("takeover") == true)
 
                     case "ax_set_value":
-                        let target = (step["target"] as? String) ?? ""
+                        let target = (step["target"] as? String) ?? (step["query"] as? String) ?? ""
                         let value = (step["value"] as? String) ?? ""
-                        let res = engine.execute(JarvisActionRequest(type: .axSetValue, args: ["target": target, "value": value]))
+                        let res = engine.execute(JarvisActionRequest(type: .axSetValue, args: ["query": target, "target": target, "value": value]))
                         return (res.ok, res.summary, res.error?.contains("takeover") == true)
 
                     case "click":
@@ -456,7 +456,9 @@ enum JarvisUniversalRouter {
                                 text: finalLabel, duration: 1.8
                             )
                         }
-                        let res = engine.execute(JarvisActionRequest(type: .click, args: ["x": "\(x)", "y": "\(y)"]))
+                        let xPct = max(0.0, min(100.0, (Double(finalX) / max(1.0, Double(bounds.width))) * 100.0))
+                        let yPct = max(0.0, min(100.0, (Double(finalY) / max(1.0, Double(bounds.height))) * 100.0))
+                        let res = engine.execute(JarvisActionRequest(type: .click, args: ["xPct": String(format: "%.2f", xPct), "yPct": String(format: "%.2f", yPct), "x": "\(finalX)", "y": "\(finalY)"]))
                         return (res.ok, res.summary, res.error?.contains("takeover") == true)
 
                     case "highlight_box":
@@ -503,8 +505,11 @@ enum JarvisUniversalRouter {
                         return (res.ok, res.summary, res.error?.contains("takeover") == true)
 
                     case "system_control":
-                        let cmd = (step["command"] as? String) ?? ""
-                        let res = engine.execute(JarvisActionRequest(type: .systemControl, args: ["command": cmd]))
+                        let cmd = (step["command"] as? String) ?? (step["action"] as? String) ?? ""
+                        let val = (step["value"] as? String) ?? ""
+                        var sysArgs: [String: String] = ["action": cmd, "command": cmd]
+                        if !val.isEmpty { sysArgs["value"] = val }
+                        let res = engine.execute(JarvisActionRequest(type: .systemControl, args: sysArgs))
                         return (res.ok, res.summary, res.error?.contains("takeover") == true)
 
                     case "wait":

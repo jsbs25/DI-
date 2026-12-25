@@ -677,6 +677,24 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             lastActionBadge = "已打开 AI 中心"
             return true
         }
+        if lower.contains("打开实时翻译") || lower.contains("去翻译") || lower.contains("打开同传") || lower.contains("开始同传") {
+            NSApp.activate(ignoringOtherApps: true)
+            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "interpreter"])
+            lastActionBadge = "已打开实时翻译"
+            return true
+        }
+        if lower.contains("打开语言中心") || lower.contains("学阿拉伯语") || lower.contains("学英语") || lower.contains("练口语") {
+            NSApp.activate(ignoringOtherApps: true)
+            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "arabic-learning"])
+            lastActionBadge = "已打开语言中心"
+            return true
+        }
+        if lower.contains("打开控机台") || lower.contains("打开贾维斯") || lower.contains("nexus") {
+            NSApp.activate(ignoringOtherApps: true)
+            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "mac-console"])
+            lastActionBadge = "已打开贾维斯控机台"
+            return true
+        }
         if lower.contains("回首页") || lower.contains("打开首页") {
             NSApp.activate(ignoringOtherApps: true)
             NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "globe"])

@@ -424,7 +424,7 @@ final class JarvisControlEngine {
 
         case .axPress:
             channel = .accessibility
-            let q = req.args["query"] ?? ""
+            let q = req.args["query"] ?? req.args["target"] ?? ""
             let res = ctrl.axPress(titleQuery: q, roleFilter: req.args["role"])
             ok = (res["ok"] as? Bool) ?? false
             summary = ok ? "AX 点击：\(q)" : "AX 未找到控件：\(q)"
@@ -432,7 +432,7 @@ final class JarvisControlEngine {
 
         case .axSetValue:
             channel = .accessibility
-            let q = req.args["query"] ?? ""
+            let q = req.args["query"] ?? req.args["target"] ?? ""
             let val = req.args["value"] ?? ""
             let res = ctrl.axSetValue(val, titleQuery: q)
             ok = (res["ok"] as? Bool) ?? false
@@ -443,8 +443,16 @@ final class JarvisControlEngine {
             channel = .browserDOM
             if let raw = req.args["url"], let url = URL(string: raw) {
                 let host = url.host
-                DispatchQueue.main.sync {
-                    _ = JarvisBrowserAgent.shared.navigateInPlace(to: url, hostHint: host)
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated {
+                        _ = JarvisBrowserAgent.shared.navigateInPlace(to: url, hostHint: host)
+                    }
+                } else {
+                    DispatchQueue.main.sync {
+                        MainActor.assumeIsolated {
+                            _ = JarvisBrowserAgent.shared.navigateInPlace(to: url, hostHint: host)
+                        }
+                    }
                 }
                 ok = true
                 summary = "已打开网页：\(raw)"
@@ -615,7 +623,8 @@ final class JarvisControlEngine {
 
         case .systemControl:
             channel = .scriptOrIntent
-            let res = ctrl.systemControl(action: req.args["action"] ?? "", value: req.args["value"])
+            let act = req.args["action"] ?? req.args["command"] ?? ""
+            let res = ctrl.systemControl(action: act, value: req.args["value"])
             ok = (res["ok"] as? Bool) ?? false
             summary = (res["summary"] as? String) ?? ""
             error = ok ? nil : (res["error"] as? String)

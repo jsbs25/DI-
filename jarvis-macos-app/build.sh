@@ -27,9 +27,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>68.0.0</string>
+  <string>69.0.0</string>
   <key>CFBundleVersion</key>
-  <string>6800</string>
+  <string>6900</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -42,6 +42,7 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
       <key>CFBundleURLSchemes</key>
       <array>
         <string>earthone</string>
+        <string>earthone-jarvis</string>
       </array>
     </dict>
   </array>
@@ -82,6 +83,7 @@ PLIST
   "$SCRIPT_DIR/ScreenEyes.swift" \
   "$SCRIPT_DIR/EarthOneNativeModels.swift" \
   "$SCRIPT_DIR/EarthOneOllamaClient.swift" \
+  "$SCRIPT_DIR/EarthOneDirectFreeAIRouter.swift" \
   "$SCRIPT_DIR/EarthOneHumanVoice.swift" \
   "$SCRIPT_DIR/EarthOneSiriIntents.swift" \
   "$SCRIPT_DIR/JarvisAlwaysOnWakeEngine.swift" \
@@ -89,8 +91,11 @@ PLIST
   "$SCRIPT_DIR/EarthOneLibraryEngines.swift" \
   "$SCRIPT_DIR/EarthOneWorkbenchAndSkills.swift" \
   "$SCRIPT_DIR/EarthOnePhotorealisticStudio.swift" \
+  "$SCRIPT_DIR/EarthOneAIHubRichPanels.swift" \
   "$SCRIPT_DIR/EarthOneAIHubModule.swift" \
+  "$SCRIPT_DIR/EarthOneInterpreterExtras.swift" \
   "$SCRIPT_DIR/EarthOneInterpreterModule.swift" \
+  "$SCRIPT_DIR/EarthOneLanguageExtras.swift" \
   "$SCRIPT_DIR/EarthOneLanguageCenterModule.swift" \
   "$SCRIPT_DIR/EarthOneLanguageHubPanels.swift" \
   "$SCRIPT_DIR/EarthOneLiveVoiceTutor.swift" \
@@ -98,6 +103,7 @@ PLIST
   "$SCRIPT_DIR/JarvisControlEngine.swift" \
   "$SCRIPT_DIR/JarvisRuntimeAndMemory.swift" \
   "$SCRIPT_DIR/JarvisSkydiveArchitecture.swift" \
+  "$SCRIPT_DIR/JarvisNexusModule.swift" \
   "$SCRIPT_DIR/EarthOneNativeUI.swift" \
   "$SCRIPT_DIR/RelayAndApp.swift" \
   -o "$APP_OUT/Contents/MacOS/Jarvis"

@@ -168,6 +168,7 @@ final class EarthOneLanguageCenterStore: ObservableObject {
     @Published var pathBusy: Bool = false
 
     // Placement
+    @Published var placementSessionId: String = ""
     @Published var placementQuestions: [LangIntelPlacementQuestion] = []
     @Published var placementAnswers: [String: Int] = [:]
     @Published var placementResult: String = ""
@@ -281,12 +282,12 @@ final class EarthOneLanguageCenterStore: ObservableObject {
               (200..<300).contains(code),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         let prof = (obj["profile"] as? [String: Any]) ?? obj
-        if prof.isEmpty || prof["level"] == nil && prof["cefrLevel"] == nil && prof["skillScores"] == nil {
+        if prof.isEmpty || (prof["internalLevel"] == nil && prof["level"] == nil && prof["cefrLevel"] == nil && prof["skillScores"] == nil) {
             hasProfile = false
             return
         }
         hasProfile = true
-        levelLabel = (prof["level"] as? String) ?? (prof["cefrLevel"] as? String) ?? "学习中"
+        levelLabel = (prof["internalLevel"] as? String) ?? (prof["level"] as? String) ?? (prof["cefrLevel"] as? String) ?? "学习中"
         dailyGoalMinutes = (prof["dailyGoalMinutes"] as? Int) ?? (prof["dailyMinutes"] as? Int) ?? 20
         streakDays = (prof["streakDays"] as? Int) ?? (prof["streak"] as? Int) ?? 0
         if let sc = (prof["skillScores"] as? [String: Any]) ?? (obj["skillScores"] as? [String: Any]) {
@@ -367,16 +368,24 @@ final class EarthOneLanguageCenterStore: ObservableObject {
         defer { placementBusy = false }
         guard let (code, data) = await requestJSON(path: "/api/language-intel/placement/start", method: "POST", jsonBody: ["lang": targetLang]),
               (200..<300).contains(code),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let qs = (obj["questions"] as? [[String: Any]]) ?? ((obj["test"] as? [String: Any])?["questions"] as? [[String: Any]]) else {
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             statusMessage = "定级测试启动失败，请检查网络"
+            return
+        }
+        let paper = (obj["paper"] as? [String: Any]) ?? (obj["test"] as? [String: Any]) ?? obj
+        placementSessionId = (paper["id"] as? String) ?? (obj["sessionId"] as? String) ?? UUID().uuidString
+        guard let qs = (paper["questions"] as? [[String: Any]]) ?? (obj["questions"] as? [[String: Any]]) else {
+            statusMessage = "定级试卷解析失败，请重试"
             return
         }
         placementQuestions = qs.compactMap { q in
             guard let id = q["id"] as? String else { return nil }
-            let prompt = (q["prompt"] as? String) ?? (q["question"] as? String) ?? ""
+            let pZh = (q["promptZh"] as? String) ?? ""
+            let pTgt = (q["promptTarget"] as? String) ?? ""
+            let fallback = (q["prompt"] as? String) ?? (q["question"] as? String) ?? ""
+            let combined = [pZh, pTgt].filter { !$0.isEmpty }.joined(separator: "\n")
             let opts = (q["options"] as? [String]) ?? []
-            return LangIntelPlacementQuestion(id: id, prompt: prompt, options: opts)
+            return LangIntelPlacementQuestion(id: id, prompt: combined.isEmpty ? fallback : combined, options: opts)
         }
         placementAnswers.removeAll()
         statusMessage = "定级测试已开始，请作答后提交"
@@ -385,13 +394,20 @@ final class EarthOneLanguageCenterStore: ObservableObject {
     func submitPlacement() async {
         placementBusy = true
         defer { placementBusy = false }
-        let answers = placementQuestions.map { ["id": $0.id, "answerIndex": placementAnswers[$0.id] ?? 0] }
+        var answerMap: [String: String] = [:]
+        for q in placementQuestions {
+            let idx = placementAnswers[q.id] ?? 0
+            answerMap[q.id] = idx < q.options.count ? q.options[idx] : "\(idx)"
+        }
         if let (code, data) = await requestJSON(path: "/api/language-intel/placement/submit", method: "POST", jsonBody: [
             "lang": targetLang,
-            "answers": answers
+            "sessionId": placementSessionId,
+            "paperId": placementSessionId,
+            "answers": answerMap
         ]), (200..<300).contains(code),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let lvl = (obj["level"] as? String) ?? (obj["estimatedLevel"] as? String) ?? "已评定"
+            let result = (obj["result"] as? [String: Any]) ?? obj
+            let lvl = (result["internalLevel"] as? String) ?? (result["level"] as? String) ?? (obj["level"] as? String) ?? (obj["estimatedLevel"] as? String) ?? "已评定"
             placementResult = "定级完成：\(lvl)"
             await loadProfile(targetLang)
             statusMessage = placementResult
@@ -428,17 +444,20 @@ final class EarthOneLanguageCenterStore: ObservableObject {
     }
 
     func checkDictation() async {
-        guard let mat = activeListening, let target = mat.sentences.first?.text, !dictationInput.isEmpty else { return }
+        guard let mat = activeListening, !dictationInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         listeningBusy = true
         defer { listeningBusy = false }
+        let target = mat.sentences.map(\.text).joined(separator: " ")
         if let (code, data) = await requestJSON(path: "/api/language-intel/listening/dictation", method: "POST", jsonBody: [
             "lang": targetLang,
+            "materialId": mat.id,
+            "dictation": dictationInput,
             "expected": target,
             "userText": dictationInput
         ]), (200..<300).contains(code),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let score = (obj["score"] as? Int) ?? 0
-            let fb = (obj["feedback"] as? String) ?? ""
+            let score = (obj["score"] as? Int) ?? (obj["accuracy"] as? Int) ?? 0
+            let fb = (obj["feedback"] as? String) ?? (obj["feedbackZh"] as? String) ?? ""
             dictationFeedback = "听写得分：\(score) 分 \(fb)"
         } else {
             dictationFeedback = "听写批改失败，请稍后重试"
@@ -452,9 +471,24 @@ final class EarthOneLanguageCenterStore: ObservableObject {
             "lang": targetLang,
             "topic": readingTopic.isEmpty ? "文化与生活" : readingTopic
         ]), (200..<300).contains(code),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let matObj = (obj["material"] as? [String: Any]) ?? (obj["passage"] as? [String: Any]) {
-            activeReading = parseMaterial(matObj)
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let matObj = (obj["material"] as? [String: Any]) ?? (obj["reading"] as? [String: Any]) ?? obj
+            if let parsed = parseMaterial(matObj), !parsed.sentences.isEmpty {
+                activeReading = parsed
+            } else if let passage = (matObj["passage"] as? String) ?? (obj["passage"] as? String), !passage.isEmpty {
+                let title = (matObj["title"] as? String) ?? (obj["title"] as? String) ?? "分级精读"
+                let translit = (matObj["translit"] as? String) ?? (obj["translit"] as? String) ?? ""
+                let transZh = (matObj["translationZh"] as? String) ?? (obj["translationZh"] as? String) ?? ""
+                let lines = passage.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                let sents = lines.enumerated().map { idx, line in
+                    LangIntelSentence(
+                        text: line,
+                        translation: idx == 0 ? transZh : "",
+                        transliteration: idx == 0 ? translit : ""
+                    )
+                }
+                activeReading = LangIntelMaterial(id: UUID().uuidString, title: title, level: levelLabel, sentences: sents)
+            }
             statusMessage = "已生成分层精读短文"
         } else {
             statusMessage = "阅读短文生成失败，请重试"
@@ -471,10 +505,19 @@ final class EarthOneLanguageCenterStore: ObservableObject {
             "text": q
         ]), (200..<300).contains(code),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let tr = (obj["translation"] as? String) ?? ""
-            let gr = (obj["grammar"] as? String) ?? ""
-            let def = (obj["definition"] as? String) ?? ""
-            analyzeResult = [tr, def, gr].filter { !$0.isEmpty }.joined(separator: "\n")
+            let tr = (obj["translationZh"] as? String) ?? (obj["translation"] as? String) ?? ""
+            let exp = (obj["explanationZh"] as? String) ?? (obj["definition"] as? String) ?? ""
+            let tl = (obj["translit"] as? String) ?? ""
+            let dn = (obj["dialectNote"] as? String) ?? ""
+            var parts: [String] = []
+            if !tr.isEmpty { parts.append("中文释义：\(tr)") }
+            if !tl.isEmpty { parts.append("音译：\(tl)") }
+            if !exp.isEmpty { parts.append("解析：\(exp)") }
+            if let gps = obj["grammarPoints"] as? [String], !gps.isEmpty {
+                parts.append("语法要点：\n• " + gps.joined(separator: "\n• "))
+            }
+            if !dn.isEmpty { parts.append("方言提示：\(dn)") }
+            analyzeResult = parts.isEmpty ? "已完成精析。" : parts.joined(separator: "\n")
         } else {
             analyzeResult = "精析失败，请重试"
         }
@@ -526,8 +569,28 @@ final class EarthOneLanguageCenterStore: ObservableObject {
         ]), (200..<300).contains(code),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             let res = (obj["result"] as? [String: Any]) ?? obj
-            writingFeedback = (res["summary"] as? String) ?? (res["feedback"] as? String) ?? "已完成逐句精批。"
-            writingRevised = (res["revisedText"] as? String) ?? ""
+            var lines: [String] = []
+            if let s = res["summary"] as? String, !s.isEmpty { lines.append(s) }
+            if let fbStr = res["feedback"] as? String, !fbStr.isEmpty {
+                lines.append(fbStr)
+            } else if let fbObj = res["feedback"] as? [String: Any] {
+                if let ov = (fbObj["overallZh"] as? String) ?? (fbObj["summaryZh"] as? String), !ov.isEmpty { lines.append(ov) }
+                if let scores = fbObj["scores"] as? [String: Any] {
+                    let scoreSummary = scores.map { "\($0.key): \($0.value)" }.sorted().joined(separator: " · ")
+                    if !scoreSummary.isEmpty { lines.append("维度评分：\(scoreSummary)") }
+                }
+                if let issues = fbObj["issues"] as? [[String: Any]], !issues.isEmpty {
+                    let issText = issues.prefix(6).compactMap { row -> String? in
+                        let orig = (row["original"] as? String) ?? ""
+                        let sug = (row["suggestion"] as? String) ?? (row["corrected"] as? String) ?? ""
+                        let reason = (row["reasonZh"] as? String) ?? (row["explanationZh"] as? String) ?? ""
+                        return "• \(orig) → \(sug) \(reason)"
+                    }
+                    lines.append(contentsOf: issText)
+                }
+            }
+            writingFeedback = lines.isEmpty ? "已完成逐句精批。" : lines.joined(separator: "\n")
+            writingRevised = (res["revisedText"] as? String) ?? ((res["feedback"] as? [String: Any])?["revisedText"] as? String) ?? ""
             await loadWritingRecords(targetLang)
         } else {
             writingFeedback = "写作批改失败，请检查网络或登录"
@@ -544,9 +607,15 @@ final class EarthOneLanguageCenterStore: ObservableObject {
             "recognizedText": pronSpokenText
         ]), (200..<300).contains(code),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let score = (obj["matchScore"] as? Int) ?? 0
-            let fb = (obj["feedback"] as? String) ?? ""
-            pronFeedback = "识别匹配度：\(score)%  \(fb)"
+            let score = (obj["matchScore"] as? Int) ?? (obj["score"] as? Int) ?? 0
+            let sug = (obj["suggestionZh"] as? String) ?? (obj["feedback"] as? String) ?? ""
+            let tips = (obj["tipsZh"] as? [String])?.joined(separator: "；") ?? ""
+            let missing = (obj["missingWords"] as? [String]) ?? []
+            var parts = ["识别匹配度：\(score)%"]
+            if !sug.isEmpty { parts.append(sug) }
+            if !tips.isEmpty { parts.append("提示：\(tips)") }
+            if !missing.isEmpty { parts.append("漏读词：\(missing.joined(separator: "、"))") }
+            pronFeedback = parts.joined(separator: "\n")
         } else {
             pronFeedback = "发音校对失败，请重试"
         }
@@ -563,7 +632,18 @@ final class EarthOneLanguageCenterStore: ObservableObject {
             "text": q
         ]), (200..<300).contains(code),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            teacherReply = (obj["explanation"] as? String) ?? (obj["reply"] as? String) ?? (obj["answer"] as? String) ?? "已完成讲解。"
+            var parts: [String] = []
+            if let title = obj["titleZh"] as? String, !title.isEmpty { parts.append("【\(title)】") }
+            if let exp = (obj["explanationZh"] as? String) ?? (obj["explanation"] as? String) ?? (obj["reply"] as? String) ?? (obj["answer"] as? String), !exp.isEmpty {
+                parts.append(exp)
+            }
+            if let kps = obj["keyPointsZh"] as? [String], !kps.isEmpty {
+                parts.append("要点：\n• " + kps.joined(separator: "\n• "))
+            }
+            if let dn = obj["dialectNote"] as? String, !dn.isEmpty {
+                parts.append("方言提示：\(dn)")
+            }
+            teacherReply = parts.isEmpty ? "已完成讲解。" : parts.joined(separator: "\n\n")
         } else {
             teacherReply = "暂未连上 AI 导师，请检查网络"
         }
@@ -576,12 +656,15 @@ final class EarthOneLanguageCenterStore: ObservableObject {
               let list = (obj["topics"] as? [[String: Any]]) ?? (obj["items"] as? [[String: Any]]) else { return }
         grammarTopics = list.compactMap { row in
             guard let id = row["id"] as? String else { return nil }
+            let tZh = (row["titleZh"] as? String) ?? (row["title"] as? String) ?? id
+            let tTgt = (row["titleTarget"] as? String) ?? ""
+            let fullTitle = tTgt.isEmpty ? tZh : "\(tZh) · \(tTgt)"
             return LangIntelGrammarTopic(
                 id: id,
-                title: (row["title"] as? String) ?? id,
-                register: (row["register"] as? String) ?? "general",
+                title: fullTitle,
+                register: (row["register"] as? String) ?? "MSA / 口语",
                 level: (row["level"] as? String) ?? "",
-                summary: (row["summary"] as? String) ?? ""
+                summary: (row["summaryZh"] as? String) ?? (row["summary"] as? String) ?? (row["msaNoteZh"] as? String) ?? ""
             )
         }
     }
@@ -592,11 +675,12 @@ final class EarthOneLanguageCenterStore: ObservableObject {
         defer { grammarBusy = false }
         if let (code, data) = await requestJSON(path: "/api/language-intel/grammar/explain", method: "POST", jsonBody: [
             "lang": targetLang,
-            "topicId": topic.id
+            "topicId": topic.id,
+            "topic": topic.title
         ]), (200..<300).contains(code),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             let res = (obj["result"] as? [String: Any]) ?? obj
-            grammarExplainText = (res["explanation"] as? String) ?? topic.summary
+            grammarExplainText = (res["explanationZh"] as? String) ?? (res["explanation"] as? String) ?? topic.summary
         } else {
             grammarExplainText = "语法讲解加载失败"
         }
@@ -607,12 +691,13 @@ final class EarthOneLanguageCenterStore: ObservableObject {
         defer { grammarBusy = false }
         if let (code, data) = await requestJSON(path: "/api/language-intel/grammar/exercise", method: "POST", jsonBody: [
             "lang": targetLang,
-            "topicId": topic.id
+            "topicId": topic.id,
+            "topic": topic.title
         ]), (200..<300).contains(code),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let qs = (obj["questions"] as? [[String: Any]]) {
+           let qs = (obj["exercises"] as? [[String: Any]]) ?? (obj["questions"] as? [[String: Any]]) {
             grammarExerciseText = qs.enumerated().map { idx, q in
-                let p = (q["promptZh"] as? String) ?? (q["promptTarget"] as? String) ?? ""
+                let p = (q["promptZh"] as? String) ?? (q["promptTarget"] as? String) ?? (q["prompt"] as? String) ?? ""
                 let opts = (q["options"] as? [String])?.joined(separator: "  /  ") ?? ""
                 return "\(idx + 1). \(p)\n   \(opts)"
             }.joined(separator: "\n\n")
@@ -688,10 +773,22 @@ final class EarthOneLanguageCenterStore: ObservableObject {
         }
     }
 
+    private static func ratingToFsrsQuality(_ rating: String) -> Int {
+        switch rating.lowercased() {
+        case "again": return 1
+        case "hard": return 3
+        case "good": return 4
+        case "easy": return 5
+        default: return 4
+        }
+    }
+
     func reviewVocab(_ cardId: String, rating: String) async {
+        let quality = Self.ratingToFsrsQuality(rating)
         _ = await requestJSON(path: "/api/language-intel/vocabulary/review", method: "POST", jsonBody: [
             "lang": targetLang,
             "cardId": cardId,
+            "quality": quality,
             "rating": rating
         ])
         dueCards.removeAll(where: { $0.id == cardId })
@@ -710,7 +807,8 @@ final class EarthOneLanguageCenterStore: ObservableObject {
         guard let (code, data) = await requestJSON(path: "/api/language-intel/review/today?lang=\(lang)"),
               (200..<300).contains(code),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        if let errs = obj["errors"] as? [[String: Any]] {
+        let queue = (obj["queue"] as? [String: Any]) ?? obj
+        if let errs = (queue["errors"] as? [[String: Any]]) ?? (obj["errors"] as? [[String: Any]]) {
             dueErrors = errs.compactMap { e in
                 guard let id = e["id"] as? String else { return nil }
                 return LangIntelErrorItem(
@@ -718,7 +816,7 @@ final class EarthOneLanguageCenterStore: ObservableObject {
                     skill: (e["skill"] as? String) ?? "",
                     original: (e["original"] as? String) ?? "",
                     corrected: (e["corrected"] as? String) ?? "",
-                    explanation: (e["explanation"] as? String) ?? ""
+                    explanation: (e["explanationZh"] as? String) ?? (e["explanation"] as? String) ?? ""
                 )
             }
             errorDueCount = dueErrors.count
@@ -726,9 +824,11 @@ final class EarthOneLanguageCenterStore: ObservableObject {
     }
 
     func reviewError(_ errorId: String, rating: String) async {
+        let quality = Self.ratingToFsrsQuality(rating)
         _ = await requestJSON(path: "/api/language-intel/review/error", method: "POST", jsonBody: [
             "lang": targetLang,
             "errorId": errorId,
+            "quality": quality,
             "rating": rating
         ])
         dueErrors.removeAll(where: { $0.id == errorId })
@@ -739,13 +839,15 @@ final class EarthOneLanguageCenterStore: ObservableObject {
     func loadAssessmentOverview(_ lang: String) async {
         guard let (code, data) = await requestJSON(path: "/api/language-intel/assessment/overview?lang=\(lang)"),
               (200..<300).contains(code),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let list = (obj["records"] as? [[String: Any]]) ?? (obj["assessments"] as? [[String: Any]]) else { return }
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        let overview = (obj["overview"] as? [String: Any]) ?? obj
+        guard let list = (overview["assessmentHistory"] as? [[String: Any]]) ?? (obj["records"] as? [[String: Any]]) ?? (obj["assessments"] as? [[String: Any]]) else { return }
         assessments = list.compactMap { r in
             guard let id = r["id"] as? String else { return nil }
-            let kind = (r["kind"] as? String) ?? "assessment"
+            let kind = (r["kind"] as? String) ?? (r["type"] as? String) ?? "assessment"
             let date = String(((r["createdAt"] as? String) ?? "").prefix(16)).replacingOccurrences(of: "T", with: " ")
-            return LangIntelAssessmentRecord(id: id, kind: kind, createdAt: date, summary: "已归档能力快照")
+            let summary = (r["summaryZh"] as? String) ?? (r["level"] as? String) ?? "已归档能力快照"
+            return LangIntelAssessmentRecord(id: id, kind: kind, createdAt: date, summary: summary)
         }
     }
 }

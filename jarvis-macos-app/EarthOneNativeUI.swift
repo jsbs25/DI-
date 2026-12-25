@@ -87,8 +87,10 @@ struct EarthOneNativeRootView: View {
                         switch store.selectedTab {
                         case .globe:
                             OneHomeEditorialView(store: store, state: state, hub: hubStore)
-                        case .aihub, .macConsole:
+                        case .aihub:
                             CompleteAIHubView(hub: hubStore, palette: p)
+                        case .macConsole:
+                            JarvisUnifiedConsoleView(hub: hubStore, state: state, palette: p)
                         case .library:
                             CompleteLibraryView(lib: libraryStore, palette: p)
                         case .arabicLearning:
@@ -135,9 +137,11 @@ struct EarthOneNativeRootView: View {
             if let t = note.userInfo?["tab"] as? String {
                 switch t {
                 case "aihub": store.selectedTab = .aihub
-                case "jarvis", "mac-console": JarvisQuickHUDController.shared.show()
+                case "jarvis", "mac-console", "console": store.selectedTab = .macConsole
                 case "library": store.selectedTab = .library
-                case "globe": store.selectedTab = .globe
+                case "arabic-learning", "language": store.selectedTab = .arabicLearning
+                case "interpreter", "translate": store.selectedTab = .interpreter
+                case "globe", "home": store.selectedTab = .globe
                 default: break
                 }
             }
@@ -156,6 +160,7 @@ struct EarthOneWorldClassSidebar: View {
         (.globe, "leaf", "庭院"),
         (.library, "books.vertical", "书库"),
         (.aihub, "sparkles", "AI 中心"),
+        (.macConsole, "cpu", "贾维斯"),
         (.arabicLearning, "graduationcap", "语言中心"),
         (.interpreter, "character.bubble", "实时翻译"),
     ]
@@ -439,7 +444,60 @@ struct EarthOneMinimalTopBar: View {
 
                 if store.selectedTab == .aihub {
                     Button {
-                        hub.studioTab = .memory
+                        withAnimation(.easeInOut(duration: 0.18)) { hub.showSessionsSidebar.toggle() }
+                    } label: {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(hub.showSessionsSidebar ? p.accent : p.secondaryText)
+                            .frame(width: 28, height: 28)
+                            .background(hub.showSessionsSidebar ? p.accent.opacity(0.12) : p.surface, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("历史对话侧栏（支持搜索与删除）")
+
+                    Button {
+                        AIHubFullDuplexLiveVoiceSession.shared.openAndConnect()
+                    } label: {
+                        Image(systemName: "waveform.and.mic")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(p.accent)
+                            .frame(width: 28, height: 28)
+                            .background(p.accent.opacity(0.10), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("全双工实时语音通话")
+
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { hub.showWorkbenchDrawer.toggle() }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "rectangle.stack").font(.system(size: 11.5))
+                            if !hub.artifacts.isEmpty {
+                                Text("\(hub.artifacts.count)").font(.system(size: 10.5, weight: .semibold))
+                            }
+                        }
+                        .foregroundStyle(hub.showWorkbenchDrawer ? p.accent : p.secondaryText)
+                        .padding(.horizontal, 8)
+                        .frame(height: 28)
+                        .background(hub.showWorkbenchDrawer ? p.accent.opacity(0.12) : p.surface, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("打开/收起右侧作品画布")
+
+                    Button {
+                        hub.voiceOutput.toggle()
+                        if !hub.voiceOutput { EarthOneHumanVoiceEngine.shared.stop() }
+                    } label: {
+                        Image(systemName: hub.voiceOutput ? "speaker.wave.2.fill" : "speaker.slash")
+                            .font(.system(size: 12))
+                            .foregroundStyle(hub.voiceOutput ? p.accent : p.secondaryText)
+                            .frame(width: 28, height: 28)
+                            .background(hub.voiceOutput ? p.accent.opacity(0.12) : p.surface, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(hub.voiceOutput ? "自动语音播报已开启" : "开启自动语音播报")
+
+                    Button {
                         hub.showStudioSheet = true
                     } label: {
                         Image(systemName: "slider.horizontal.3")
@@ -449,7 +507,7 @@ struct EarthOneMinimalTopBar: View {
                             .background(p.surface, in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("记忆、技能与模型配置")
+                    .help("AI 工作室：记忆、技能、MCP、探针与模型配置")
                 }
             }
         }
