@@ -100,45 +100,15 @@ struct ViewfinderFocusBracket<Content: View>: View {
     }
 }
 
-/// EARTH ONE Museum-Grade Real Halftone Arabian Horse Centerpiece (v75.0.0 — Zero Domes, Zero Clutter, Pure Art)
-private enum NobleHorseAssetCache {
-    static let lightImage: NSImage? = {
-        guard let url = Bundle.main.url(forResource: "horse_halftone_light", withExtension: "png") else { return nil }
-        return NSImage(contentsOf: url)
-    }()
-    static let darkImage: NSImage? = {
-        guard let url = Bundle.main.url(forResource: "horse_halftone_dark", withExtension: "png") else { return nil }
-        return NSImage(contentsOf: url)
-    }()
-}
-
+/// EARTH ONE Native 60fps Apple SceneKit + Metal Living 3D Galloping Horse (v76.0.0)
 struct IslamicCavalryDotMatrixView: View {
     let isDarkMode: Bool
     var opacityScale: Double = 1.0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            // Subtle, noble gallery breathing + slow horizontal patrol drift (never cartoonish!)
-            let driftX = CGFloat(sin(t * 0.28)) * 34.0
-            let breatheY = CGFloat(sin(t * 1.15)) * 4.5
-            let scalePulse = 1.0 + CGFloat(sin(t * 0.65)) * 0.012
-
-            ZStack {
-                if let img = isDarkMode ? NobleHorseAssetCache.darkImage : NobleHorseAssetCache.lightImage {
-                    Image(nsImage: img)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: 420, maxHeight: 460)
-                        .scaleEffect(scalePulse)
-                        .offset(x: driftX, y: breatheY)
-                        .opacity(0.94 * opacityScale)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .allowsHitTesting(false)
+        EarthOneLiving3DHorseView(isDarkMode: isDarkMode)
+            .opacity(opacityScale)
+            .allowsHitTesting(false)
     }
 }
 
