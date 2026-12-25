@@ -469,6 +469,22 @@ final class EarthOneAIHubStore: ObservableObject {
     func stopGenerating() {
         activeChatTask?.cancel()
         isLoading = false
+        EarthOneHumanVoiceEngine.shared.stop()
+        if let idx = messages.indices.last, messages[idx].role == "assistant",
+           messages[idx].content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            messages[idx].content = "已停止生成。"
+        }
+    }
+
+    func regenerateLastResponse() {
+        guard !isLoading,
+              let lastUser = messages.last(where: { $0.role == "user" && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            return
+        }
+        if let last = messages.last, last.role == "assistant" {
+            messages.removeLast()
+        }
+        triggerSendPrompt(lastUser.content, forceVoiceReply: false)
     }
 
     func bootstrap() async {
@@ -1556,9 +1572,13 @@ final class EarthOneAIHubStore: ObservableObject {
 
     func cancelJarvisTask() async {
         jarvisStreamTask?.cancel()
+        ComputerActionExecutor.shared.abort(reason: "ui_cancel")
+        await ScreenStreamManager.shared.stopAsync()
+        SkydiveOverlayWindowController.shared.clear()
+        DuplexOrchestrator.shared.resetSession()
         jarvisIsRunning = false
         jarvisPendingConfirmText = nil
-        jarvisStatusLine = "已停止当前任务"
+        jarvisStatusLine = "已立即停止（控机队列与视觉引导已清空）"
         guard let tid = jarvisActiveTaskId,
               let url = URL(string: "\(baseURL)/api/jarvis/tasks/\(tid)/cancel") else { return }
         var req = authorizedRequest(url: url, method: "POST", includeJarvisHeaders: true)
@@ -1872,9 +1892,10 @@ struct CompleteAIHubView: View {
                 withAnimation(.easeInOut(duration: 0.2)) { hub.showSessionsSidebar.toggle() }
             } label: {
                 Image(systemName: "sidebar.left")
-                    .font(.system(size: 13.5))
+                    .font(.system(size: 14))
                     .foregroundStyle(palette.secondaryText)
-                    .padding(7)
+                    .frame(minWidth: EarthOnePalette.minTouchTarget, minHeight: EarthOnePalette.minTouchTarget)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("历史记录")
@@ -1947,9 +1968,10 @@ struct CompleteAIHubView: View {
                 if !hub.voiceOutput { voiceEngine.stop() }
             } label: {
                 Image(systemName: hub.voiceOutput ? "waveform.circle.fill" : "waveform")
-                    .font(.system(size: 15))
-                    .foregroundStyle(hub.voiceOutput ? palette.primaryText : palette.secondaryText)
-                    .padding(7)
+                    .font(.system(size: 16))
+                    .foregroundStyle(hub.voiceOutput ? palette.accent : palette.secondaryText)
+                    .frame(minWidth: EarthOnePalette.minTouchTarget, minHeight: EarthOnePalette.minTouchTarget)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(hub.voiceOutput ? "自动真人语音播报已开启" : "开启自动真人语音播报")
@@ -2044,7 +2066,7 @@ struct CompleteAIHubView: View {
                         .frame(maxWidth: 780)
                         .frame(maxWidth: .infinity)
                     }
-                    .onChange(of: hub.messages.count) { _ in
+                    .onChange(of: hub.messages.count) { _, _ in
                         if let last = hub.messages.last {
                             withAnimation(.easeOut(duration: 0.22)) {
                                 proxy.scrollTo(last.id, anchor: .bottom)
