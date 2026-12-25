@@ -181,6 +181,8 @@ final class LiveVoiceTutorSession: ObservableObject {
     private var liveReadyHandled = false
     private var activeTurnId: String = ""
     private var accumulatedDraft: String = ""
+    private var lastSentFingerprint: (text: String, at: Date)? = nil
+    private var seenAssistantReplies: Set<String> = []
 
     var currentPreset: LiveWorldLangPreset {
         kLiveWorldLangPresets.first(where: { $0.code == selectedLangCode }) ?? kLiveWorldLangPresets[0]
@@ -479,7 +481,21 @@ final class LiveVoiceTutorSession: ObservableObject {
     func sendTextTurn(_ overrideText: String? = nil) {
         let msg = (overrideText ?? textInput).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !msg.isEmpty else { return }
+        // Instant double-tap / duplicate send guard (within 1.5s)
+        let now = Date()
+        if let prev = lastSentFingerprint, prev.text == msg, now.timeIntervalSince(prev.at) < 1.5 {
+            return
+        }
+        lastSentFingerprint = (msg, now)
         if overrideText == nil { textInput = "" }
+        // Immediately refresh context-matched suggestions so user never sees stale repeated chips
+        suggestions = Self.contextualSuggestions(
+            lastAssistantText: turns.last(where: { $0.role == "assistant" })?.text ?? "",
+            userText: msg,
+            langCode: selectedLangCode,
+            level: level,
+            usedTexts: Set(turns.filter { $0.role == "user" }.map { $0.text } + [msg])
+        )
 
         turns.append(LiveTutorDialogueTurn(
             id: UUID().uuidString,
@@ -532,7 +548,9 @@ final class LiveVoiceTutorSession: ObservableObject {
                let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 let reply = (json["reply"] as? String) ?? (json["assistantText"] as? String) ?? (json["text"] as? String) ?? ""
-                if !reply.isEmpty {
+                let replyNorm = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !replyNorm.isEmpty && turns.last?.text.trimmingCharacters(in: .whitespacesAndNewlines) != replyNorm {
+                    seenAssistantReplies.insert(replyNorm)
                     turns.append(LiveTutorDialogueTurn(
                         id: UUID().uuidString,
                         role: "assistant",
@@ -687,6 +705,79 @@ final class LiveVoiceTutorSession: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Maps accent + language code to a real macOS AVSpeechSynthesisVoice BCP-47 identifier.
+    static func resolvedVoiceLocale(langCode: String, accent: String) -> String {
+        let acc = accent.lowercased()
+        switch langCode.lowercased() {
+        case "ar":
+            if acc.contains("egypt") { return "ar-EG" }
+            return "ar-SA"
+        case "en":
+            if acc.contains("uk") || acc.contains("brit") { return "en-GB" }
+            if acc.contains("au") { return "en-AU" }
+            return "en-US"
+        case "zh":
+            return acc.contains("tw") ? "zh-TW" : "zh-CN"
+        case "fr": return "fr-FR"
+        case "es": return "es-ES"
+        case "ja": return "ja-JP"
+        default: return "en-US"
+        }
+    }
+
+    /// Maps user speed preference to native AVSpeechUtterance rate.
+    static func resolvedSpeechRate(speed: String) -> Float {
+        switch speed.lowercased() {
+        case "slow": return 0.38
+        case "fast": return 0.58
+        default: return 0.48
+        }
+    }
+
+    /// Generates context-matched, non-repeating next reply suggestions tailored to active conversation & proficiency level.
+    static func contextualSuggestions(
+        lastAssistantText: String,
+        userText: String,
+        langCode: String,
+        level: String,
+        usedTexts: Set<String>
+    ) -> [LiveNextReplySuggestion] {
+        let ctx = (lastAssistantText + " " + userText).lowercased()
+        let isAr = langCode.lowercased() == "ar"
+        let isAdvanced = level.lowercased() == "advanced" || level.lowercased() == "intermediate"
+
+        var pool: [LiveNextReplySuggestion] = []
+        if isAr {
+            if ctx.contains("قهوة") || ctx.contains("مطعم") || ctx.contains("أكل") || ctx.contains("咖啡") || ctx.contains("吃") {
+                pool = [
+                    LiveNextReplySuggestion(targetText: isAdvanced ? "ممكن قهوة سادة بدون سكر لو سمحت؟" : "بدي قهوة بدون سكر", vocalizedText: "مُمْكِن قَهْوَة سَادَة بِدُون سُكَّر؟", romanization: "mumkin qahwa sada bidun sukkar?", translationZh: "请问可以来一杯不加糖的黑咖啡吗？", toneTagZh: "自然点单"),
+                    LiveNextReplySuggestion(targetText: "كم الحساب من فضلك؟", vocalizedText: "كَمْ الْحِسَاب مِنْ فَضْلَك؟", romanization: "kam il-hisab min fadlak?", translationZh: "请问一共多少钱？", toneTagZh: "礼貌结账"),
+                    LiveNextReplySuggestion(targetText: "الأكل كثير زاكي، يسلمو إيديك", vocalizedText: "الْأَكْل كْتِير زَاكِي", romanization: "il-akl ktir zaki, yislamu idek", translationZh: "饭菜非常好吃，辛苦了", toneTagZh: "地道夸赞")
+                ]
+            } else if ctx.contains("طريق") || ctx.contains("فين") || ctx.contains("وين") || ctx.contains("路") || ctx.contains("去") {
+                pool = [
+                    LiveNextReplySuggestion(targetText: "وين أقرب محطة أو تاكسي من هون؟", vocalizedText: "وِين أَقْرَب مَحَطَّة؟", romanization: "wen aqrab mahatta min hon?", translationZh: "请问离这里最近的车站或出租车在哪？", toneTagZh: "问路出行"),
+                    LiveNextReplySuggestion(targetText: "كم دقيقة مشي من هون؟", vocalizedText: "كَم دَقِيقَة مَشِي؟", romanization: "kam daqiqa mashi min hon?", translationZh: "从这里走过去要几分钟？", toneTagZh: "确认距离"),
+                    LiveNextReplySuggestion(targetText: "شكراً كثير على المساعدة", vocalizedText: "شُكْراً كْتِير عَلَى الْمُسَاعَدَة", romanization: "shukran ktir ala il-musaada", translationZh: "非常感谢你的帮忙", toneTagZh: "礼貌致谢")
+                ]
+            } else {
+                pool = [
+                    LiveNextReplySuggestion(targetText: isAdvanced ? "ممكن تشرحلي هذه النقطة بمثال من الحياة اليومية؟" : "ممكن مثال بسيط؟", vocalizedText: "مُمْكِن مِثَال بَسِيط؟", romanization: "mumkin mithal basit?", translationZh: "可以给我举个日常例子吗？", toneTagZh: "追问例句"),
+                    LiveNextReplySuggestion(targetText: "كيف بقولها باللهجة الأردنية الطبيعية؟", vocalizedText: "كِيف بَقُولْهَا بِاللَّهْجَة الْأُرْدُنِيَّة؟", romanization: "kif baqulha bil-lahja il-urduniyya?", translationZh: "这句话用自然的约旦口语怎么说？", toneTagZh: "约旦变体"),
+                    LiveNextReplySuggestion(targetText: "تمام فهمت، خلينا نكمل الموضوع", vocalizedText: "تَمَام فِهِمْت، خَلِّينَا نْكَمِّل", romanization: "tamam fihimt, khallina nkammil", translationZh: "明白啦，我们继续聊这个话题", toneTagZh: "推进对话")
+                ]
+            }
+        } else {
+            pool = [
+                LiveNextReplySuggestion(targetText: isAdvanced ? "Could you give me a more idiomatic phrasing for that?" : "Can you say that more simply?", vocalizedText: "", romanization: "", translationZh: isAdvanced ? "能给我一个更地道的表达吗？" : "能用更简单的话说一遍吗？", toneTagZh: "地道表达"),
+                LiveNextReplySuggestion(targetText: "Let's practice a follow-up question on this topic.", vocalizedText: "", romanization: "", translationZh: "我们接着这个话题再练一轮追问吧。", toneTagZh: "深入追问"),
+                LiveNextReplySuggestion(targetText: "How would a native speaker reply in this situation?", vocalizedText: "", romanization: "", translationZh: "母语者在这种场景下通常会怎么回？", toneTagZh: "母语视角")
+            ]
+        }
+        let filtered = pool.filter { !usedTexts.contains($0.targetText) }
+        return filtered.isEmpty ? pool : filtered
     }
 
     func speakLocal(_ text: String) {

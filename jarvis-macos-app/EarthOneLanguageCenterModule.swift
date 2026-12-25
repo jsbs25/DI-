@@ -883,7 +883,7 @@ struct EarthOneLanguageCenterStudioView: View {
                 quotaCard("待复习生词", "\(lc.vocabDueCount)", "FSRS-5 排期", p) { lc.view = .vocabulary }
                 quotaCard("待复习错题", "\(lc.errorDueCount)", "错题清零", p) { lc.view = .review }
                 quotaCard("累计词库", "\(lc.totalVocabCount)", "语境词卡", p) { lc.view = .vocabulary }
-                quotaCard("每日配额", "\(lc.dailyGoalMinutes)m", "自适应计划", p) { lc.view = .path }
+                quotaCard("今日计划", "\(lc.dailyGoalMinutes)m", "无额度限制 · 自由学", p) { lc.view = .path }
             }
 
             // 7-Dimension Skill Progress Bars
