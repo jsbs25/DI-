@@ -377,6 +377,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         playWakeChime()
         JarvisFloatingWakeHUDController.shared.show()
 
+        JarvisSpeculativeExecutor.shared.resetUtterance()
         if hit.trailingCommand.count >= 2 {
             // One-breath execution! e.g. "贾维斯，帮我画一幅水墨山水"
             liveHeardText = hit.trailingCommand
@@ -402,10 +403,15 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         let effective = cleaned.isEmpty ? transcript : cleaned
         liveHeardText = effective
 
+        // Real-time speculative execution: start opening YouTube / WeChat / Apps WHILE the user is STILL speaking!
+        if let badge = JarvisSpeculativeExecutor.shared.preExecutePartial(effective) {
+            lastActionBadge = badge
+        }
+
         if isFinal {
             executeSpokenCommand(effective)
         } else {
-            resetCommandSilenceTimer(seconds: 1.65)
+            resetCommandSilenceTimer(seconds: 0.85)
         }
     }
 

@@ -66,6 +66,24 @@ enum JarvisUniversalRouter {
             return .delegateToAICenter(prompt: stripped, mode: mode, openTabOnly: false)
         }
 
+        // 1.5. Instant WeChat Moments autonomous workflow ("打开微信发个朋友圈")
+        if lower.contains("朋友圈") {
+            let topic = JarvisMomentsComposer.extractTopic(from: goal)
+            let caption = JarvisMomentsComposer.composeCaption(topic: topic)
+            return .directLocalMacAction(
+                title: "全机接管 · 微信朋友圈文案已就绪",
+                detail: caption,
+                execute: {
+                    _ = MacNativeController.shared.openApp(named: "WeChat")
+                    DispatchQueue.main.async {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(caption, forType: .string)
+                    }
+                    return (true, "已打开微信并为你写好朋友圈文案（已复制到剪贴板）：\(caption)")
+                }
+            )
+        }
+
         // 2. Direct WeChat visible mouse-glide send
         if let wc = JarvisWakeMatcher.matchWeChatSendIntent(goal) {
             return .directLocalMacAction(
@@ -446,5 +464,104 @@ struct JarvisQuickPillHUDView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .frame(width: 600)
+    }
+}
+
+
+// MARK: - Speculative Real-Time Executor ("边说边干 · 零等待瞬时执行")
+
+@MainActor
+final class JarvisSpeculativeExecutor {
+    static let shared = JarvisSpeculativeExecutor()
+    private var firedKeysForUtterance: Set<String> = []
+
+    func resetUtterance() {
+        firedKeysForUtterance.removeAll()
+    }
+
+    private func makeHTTPSURL(host: String, path: String = "") -> URL? {
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = host
+        c.path = path
+        return c.url
+    }
+
+    /// Runs synchronously on every partial speech transcript while the user is STILL talking.
+    /// Returns a short instant feedback badge if a speculative action fired.
+    func preExecutePartial(_ rawTranscript: String) -> String? {
+        let lower = rawTranscript.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard lower.count >= 3 else { return nil }
+
+        // 1. Instant Web Targets (mid-sentence launch — zero wait!)
+        let webRules: [(key: String, triggers: [String], host: String, label: String)] = [
+            ("web_youtube", ["youtube", "油管", "打个you", "打开you"], "www.youtube.com", "YouTube"),
+            ("web_bilibili", ["b站", "bilibili", "哔哩哔哩"], "www.bilibili.com", "B站"),
+            ("web_google", ["打开google", "打开谷歌", "上谷歌"], "www.google.com", "Google"),
+            ("web_github", ["打开github", "上github"], "github.com", "GitHub")
+        ]
+        for rule in webRules {
+            if !firedKeysForUtterance.contains(rule.key),
+               rule.triggers.contains(where: { lower.contains($0) }),
+               let url = makeHTTPSURL(host: rule.host) {
+                firedKeysForUtterance.insert(rule.key)
+                NSWorkspace.shared.open(url)
+                return "⚡ 已立即打开 \(rule.label)"
+            }
+        }
+
+        // 2. Instant App Pre-Launch (e.g., opens WeChat WHILE user is still saying "给我老婆发个消息...")
+        let appRules: [(key: String, triggers: [String], appName: String, displayName: String)] = [
+            ("app_wechat", ["打开微信", "开微信", "打个微信", "微信"], "WeChat", "微信"),
+            ("app_safari", ["打开safari", "打开浏览器", "开浏览器"], "Safari", "Safari 浏览器"),
+            ("app_chrome", ["打开chrome", "谷歌浏览器"], "Google Chrome", "Chrome 浏览器"),
+            ("app_notes", ["打开备忘录", "开备忘录", "记个笔记"], "Notes", "备忘录"),
+            ("app_music", ["打开音乐", "放首歌", "放点音乐"], "Music", "音乐"),
+            ("app_calc", ["打开计算器"], "Calculator", "计算器"),
+            ("app_cal", ["打开日历"], "Calendar", "日历"),
+            ("app_settings", ["打开设置", "打开系统设置"], "System Settings", "系统设置"),
+            ("app_terminal", ["打开终端"], "Terminal", "终端"),
+            ("app_finder", ["打开访达"], "Finder", "访达")
+        ]
+        for rule in appRules {
+            if !firedKeysForUtterance.contains(rule.key),
+               rule.triggers.contains(where: { lower.contains($0) }) {
+                firedKeysForUtterance.insert(rule.key)
+                DispatchQueue.global(qos: .userInteractive).async {
+                    _ = MacNativeController.shared.openApp(named: rule.appName)
+                }
+                return "⚡ 已先为你打开 \(rule.displayName)，继续听你说…"
+            }
+        }
+
+        return nil
+    }
+}
+
+enum JarvisMomentsComposer {
+    static func extractTopic(from goal: String) -> String? {
+        let lower = goal.lowercased()
+        guard lower.contains("朋友圈") else { return nil }
+        var cleaned = goal
+        for phrase in ["帮我打开微信", "打开微信", "给我", "帮我", "发个朋友圈", "发朋友圈", "发一条朋友圈", "编一套", "写一段", "写个", "说", "文案", "文字", "然后", "，", ",", "。"] {
+            cleaned = cleaned.replacingOccurrences(of: phrase, with: " ")
+        }
+        let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func composeCaption(topic: String?) -> String {
+        if let t = topic, !t.isEmpty {
+            return "\(t)。愿今天的每一份小确幸，都被温柔记录下来 ✨"
+        }
+        let hour = Calendar.current.component(.hour, from: Date())
+        switch hour {
+        case 5..<11:
+            return "早安新的一天。阳光刚好，心情明朗，愿一切美好都如期而至 ☀️"
+        case 11..<18:
+            return "忙里偷闲的一刻，抬头看看天，慢下来感受生活里的光与风 🌿"
+        default:
+            return "夜色温柔，把今天的琐碎放下，给明天留一点期待。晚安 ✨"
+        }
     }
 }
