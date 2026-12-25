@@ -361,13 +361,19 @@ final class EarthOneInterpreterStore: ObservableObject {
         var translated: String? = nil
         var detectedSrc = srcCode
         var providerLabel = "ONE Sovereign"
+        var lastError = ""
 
-        if let (code, data) = await requestJSON(path: "/api/interpreter/sovereign/translate", method: "POST", jsonBody: sovBody),
-           (200..<300).contains(code),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            translated = (obj["translatedText"] as? String) ?? (obj["translation"] as? String)
-            detectedSrc = (obj["detectedSourceLanguage"] as? String) ?? detectedSrc
-            providerLabel = (obj["provider"] as? String) ?? (obj["engine"] as? String) ?? providerLabel
+        if let (code, data) = await requestJSON(path: "/api/interpreter/sovereign/translate", method: "POST", jsonBody: sovBody) {
+            let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            if (200..<300).contains(code) {
+                translated = (obj["translatedText"] as? String) ?? (obj["translation"] as? String)
+                detectedSrc = (obj["detectedSourceLanguage"] as? String) ?? detectedSrc
+                providerLabel = (obj["provider"] as? String) ?? (obj["engine"] as? String) ?? providerLabel
+            } else {
+                lastError = "Sovereign HTTP \(code): \((obj["error"] as? String) ?? "rejected")"
+            }
+        } else {
+            lastError = "Sovereign 网络不可达"
         }
 
         // 2. Fallback: Universal Interpreter Translate (/api/interpreter/translate-text)
@@ -380,28 +386,33 @@ final class EarthOneInterpreterStore: ObservableObject {
                 "saveSegment": commitSegment
             ]
             if let sid = activeSessionId { uniBody["sessionId"] = sid }
-            if let (code, data) = await requestJSON(path: "/api/interpreter/translate-text", method: "POST", jsonBody: uniBody),
-               (200..<300).contains(code),
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                translated = (obj["translatedText"] as? String) ?? (obj["translation"] as? String)
-                detectedSrc = (obj["detectedSourceLanguage"] as? String) ?? detectedSrc
-                providerLabel = (obj["provider"] as? String) ?? "ONE Universal"
+            if let (code, data) = await requestJSON(path: "/api/interpreter/translate-text", method: "POST", jsonBody: uniBody) {
+                let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+                if (200..<300).contains(code) {
+                    translated = (obj["translatedText"] as? String) ?? (obj["translation"] as? String)
+                    detectedSrc = (obj["detectedSourceLanguage"] as? String) ?? detectedSrc
+                    providerLabel = (obj["provider"] as? String) ?? "ONE Universal"
+                } else {
+                    lastError = "Universal HTTP \(code): \((obj["error"] as? String) ?? "rejected")"
+                }
             }
         }
 
         // 3. Legacy Fallback: /api/ai/translate
         if translated == nil || translated?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
-            if let (code, data) = await requestJSON(path: "/api/ai/translate", method: "POST", jsonBody: ["text": text, "targetLang": tgtNameZh]),
-               (200..<300).contains(code),
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let tr = obj["translation"] as? String {
-                translated = tr
-                providerLabel = "ONE AI"
+            if let (code, data) = await requestJSON(path: "/api/ai/translate", method: "POST", jsonBody: ["text": text, "targetLang": tgtNameZh]) {
+                let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+                if (200..<300).contains(code), let tr = obj["translation"] as? String {
+                    translated = tr
+                    providerLabel = "ONE AI"
+                } else {
+                    lastError = "AI HTTP \(code): \((obj["error"] as? String) ?? "rejected")"
+                }
             }
         }
 
         guard let finalText = translated?.trimmingCharacters(in: .whitespacesAndNewlines), !finalText.isEmpty else {
-            statusMessage = "翻译服务暂未返回（已依次尝试 Sovereign / Universal / AI 三个真实接口，请检查登录与网络）"
+            statusMessage = lastError.isEmpty ? "翻译接口未返回内容" : lastError
             return
         }
 
@@ -582,7 +593,7 @@ final class EarthOneInterpreterStore: ObservableObject {
     private func scheduleFastCaption(_ text: String) {
         partialDebounceTask?.cancel()
         partialDebounceTask = Task {
-            try? await Task.sleep(nanoseconds: 420_000_000)
+            try? await Task.sleep(nanoseconds: 260_000_000)
             guard !Task.isCancelled else { return }
             await self.translateText(text, lane: "fast_caption", commitSegment: false, speak: false)
         }
@@ -633,7 +644,7 @@ final class EarthOneInterpreterStore: ObservableObject {
     }
 }
 
-// MARK: - Museum-Grade Native SwiftUI ONE INTERPRETER View
+// MARK: - Museum-Grade Minimal Centered Live Subtitle Stage (Parity with MinimalCenteredSubtitleStage.tsx)
 
 struct EarthOneInterpreterStudioView: View {
     @ObservedObject var store: EarthOneAppStore
@@ -642,49 +653,83 @@ struct EarthOneInterpreterStudioView: View {
     var body: some View {
         let p = store.palette
         ZStack(alignment: .trailing) {
-            VStack(spacing: 0) {
-                topControlBar(p)
-
-                Divider().opacity(0.25)
-
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(spacing: 14) {
-                            if interp.segments.isEmpty && interp.liveSourceCaption.isEmpty {
-                                emptyHero(p)
-                            } else {
-                                ForEach(interp.segments) { seg in
-                                    segmentCard(seg, p: p)
-                                        .id(seg.id)
-                                }
-                                if !interp.liveSourceCaption.isEmpty {
-                                    liveCaptionCard(p)
-                                        .id("live_caption")
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 28)
-                        .padding(.vertical, 20)
-                        .frame(maxWidth: 820)
-                        .frame(maxWidth: .infinity)
-                    }
-                    .onChange(of: interp.segments.count) { _ in
-                        if let last = interp.segments.last {
-                            withAnimation(.easeOut(duration: 0.22)) {
-                                proxy.scrollTo(last.id, anchor: .bottom)
-                            }
-                        }
-                    }
+            ZStack {
+                // Soft ambient glow behind the centered subtitle when listening
+                if interp.isListening {
+                    RadialGradient(
+                        colors: [
+                            p.accent.opacity(p.isDark ? 0.16 : 0.08),
+                            .clear
+                        ],
+                        center: .center,
+                        startRadius: 20,
+                        endRadius: 340 + CGFloat(interp.audioLevel) * 140
+                    )
+                    .allowsHitTesting(false)
+                    .animation(.easeOut(duration: 0.18), value: interp.audioLevel)
                 }
 
-                if !interp.statusMessage.isEmpty {
-                    Text(interp.statusMessage)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(p.secondaryText)
-                        .padding(.bottom, 6)
-                }
+                VStack(spacing: 0) {
+                    floatingTopBar(p)
 
-                bottomComposerBar(p)
+                    // Center stage: quiet history above + monumental centered active subtitle
+                    ScrollViewReader { proxy in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(spacing: 28) {
+                                if interp.segments.isEmpty && interp.liveSourceCaption.isEmpty {
+                                    minimalWelcomeStage(p)
+                                } else {
+                                    // Quiet prior turns
+                                    if interp.segments.count > 1 || !interp.liveSourceCaption.isEmpty {
+                                        let history = interp.liveSourceCaption.isEmpty ? Array(interp.segments.dropLast()) : interp.segments
+                                        VStack(spacing: 20) {
+                                            ForEach(history) { seg in
+                                                quietHistoryRow(seg, p: p)
+                                                    .id(seg.id)
+                                            }
+                                        }
+                                        .padding(.top, 28)
+                                        .opacity(0.68)
+                                    }
+
+                                    // Hero Active Turn (Centered, Monumental Typography)
+                                    if !interp.liveSourceCaption.isEmpty {
+                                        heroLiveSubtitle(p)
+                                            .id("hero_active")
+                                    } else if let latest = interp.segments.last {
+                                        heroCommittedSubtitle(latest, p: p)
+                                            .id("hero_active")
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 44)
+                            .padding(.bottom, 32)
+                            .frame(maxWidth: 860)
+                            .frame(maxWidth: .infinity)
+                        }
+                        .onChange(of: interp.segments.count) { _ in
+                            withAnimation(.easeOut(duration: 0.28)) {
+                                proxy.scrollTo("hero_active", anchor: .center)
+                            }
+                        }
+                        .onChange(of: interp.liveTargetCaption) { _ in
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                proxy.scrollTo("hero_active", anchor: .center)
+                            }
+                        }
+                    }
+
+                    if !interp.statusMessage.isEmpty {
+                        Text(interp.statusMessage)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(p.secondaryText.opacity(0.85))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 4)
+                            .lineLimit(1)
+                    }
+
+                    floatingGlassControlDock(p)
+                }
             }
 
             if interp.showCompanionDrawer {
@@ -698,237 +743,241 @@ struct EarthOneInterpreterStudioView: View {
                     .transition(.move(edge: .trailing))
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: interp.showGlossaryDrawer)
-        .animation(.easeInOut(duration: 0.22), value: interp.showHistoryDrawer)
+        .animation(.spring(response: 0.30, dampingFraction: 0.86), value: interp.showGlossaryDrawer)
+        .animation(.spring(response: 0.30, dampingFraction: 0.86), value: interp.showHistoryDrawer)
+        .animation(.spring(response: 0.30, dampingFraction: 0.86), value: interp.showCompanionDrawer)
     }
 
-    private func topControlBar(_ p: EarthOnePalette) -> some View {
-        HStack(spacing: 10) {
+    // MARK: - Top Minimal Capsule Bar (No clunky OS Picker boxes!)
+
+    private func floatingTopBar(_ p: EarthOnePalette) -> some View {
+        HStack(spacing: 12) {
             // Mode pills
             HStack(spacing: 2) {
                 ForEach(InterpreterMode.allCases) { m in
-                    Button {
-                        interp.mode = m
-                    } label: {
+                    Button { interp.mode = m } label: {
                         Text(m.label)
                             .font(.system(size: 12, weight: interp.mode == m ? .semibold : .regular))
                             .foregroundStyle(interp.mode == m ? p.primaryText : p.secondaryText)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5.5)
                             .background(interp.mode == m ? p.surfaceElevated : .clear, in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(3)
-            .background(p.surface, in: Capsule())
+            .background(p.surface.opacity(0.85), in: Capsule())
 
             Spacer()
 
-            // Language pair switcher
+            // Sleek borderless language pair capsule
             HStack(spacing: 6) {
-                Picker("", selection: $interp.myLangCode) {
+                Menu {
                     ForEach(InterpreterLanguageOption.catalog) { l in
-                        Text(l.nameZh).tag(l.code)
+                        Button("\(l.nameZh) · \(l.nameNative)") { interp.myLangCode = l.code }
                     }
+                } label: {
+                    Text(InterpreterLanguageOption.find(interp.myLangCode).nameZh)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(p.primaryText)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
                 }
-                .labelsHidden()
-                .frame(width: 92)
+                .menuStyle(.borderlessButton)
+                .fixedSize()
 
                 Button { interp.swapSpeakers() } label: {
                     Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(p.primaryText)
-                        .frame(width: 26, height: 26)
-                        .background(p.surface, in: Circle())
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(p.accent)
+                        .frame(width: 24, height: 24)
+                        .background(p.accent.opacity(p.isDark ? 0.16 : 0.10), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("切换双方发言语种")
+                .help("一键切换双方发言语种")
 
-                Picker("", selection: $interp.otherLangCode) {
+                Menu {
                     ForEach(InterpreterLanguageOption.catalog) { l in
-                        Text(l.nameZh).tag(l.code)
+                        Button("\(l.nameZh) · \(l.nameNative)") { interp.otherLangCode = l.code }
+                    }
+                } label: {
+                    Text(InterpreterLanguageOption.find(interp.otherLangCode).nameZh)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(p.primaryText)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .background(p.surfaceElevated.opacity(0.9), in: Capsule())
+            .overlay(Capsule().stroke(p.border.opacity(0.65), lineWidth: 1))
+
+            Spacer()
+
+            // Subtle utility icons
+            HStack(spacing: 6) {
+                Menu {
+                    ForEach(InterpreterTone.allCases) { t in
+                        Button(t.label) { interp.tone = t }
+                    }
+                } label: {
+                    Text(interp.tone.label)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(p.secondaryText)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(p.surface.opacity(0.85), in: Capsule())
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+
+                topIconBtn(interp.autoSpeakTarget ? "speaker.wave.2.fill" : "speaker.slash", active: interp.autoSpeakTarget, help: "自动语音播报", p: p) {
+                    interp.autoSpeakTarget.toggle()
+                }
+                topIconBtn("qrcode", active: interp.showCompanionDrawer, help: "同伴扫码共享房间", p: p) {
+                    interp.showGlossaryDrawer = false
+                    interp.showHistoryDrawer = false
+                    interp.showCompanionDrawer.toggle()
+                    if interp.showCompanionDrawer && interp.companionShareURL.isEmpty {
+                        Task { await interp.createOrRefreshCompanionRoom() }
                     }
                 }
-                .labelsHidden()
-                .frame(width: 92)
-            }
-
-            // Tone menu
-            Menu {
-                ForEach(InterpreterTone.allCases) { t in
-                    Button(t.label) { interp.tone = t }
+                topIconBtn("book.closed", active: interp.showGlossaryDrawer, help: "术语库记忆", p: p) {
+                    interp.showCompanionDrawer = false
+                    interp.showHistoryDrawer = false
+                    interp.showGlossaryDrawer.toggle()
                 }
-            } label: {
-                Text(interp.tone.label)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(p.secondaryText)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(p.surface, in: Capsule())
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-
-            Button { interp.autoSpeakTarget.toggle() } label: {
-                Image(systemName: interp.autoSpeakTarget ? "speaker.wave.2.fill" : "speaker.slash")
-                    .font(.system(size: 12))
-                    .foregroundStyle(interp.autoSpeakTarget ? p.accent : p.secondaryText)
-                    .frame(width: 28, height: 28)
-                    .background(p.surface, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .help("自动播报译文")
-
-            Button {
-                interp.showGlossaryDrawer = false
-                interp.showHistoryDrawer = false
-                interp.showCompanionDrawer.toggle()
-                if interp.showCompanionDrawer && interp.companionShareURL.isEmpty {
-                    Task { await interp.createOrRefreshCompanionRoom() }
+                topIconBtn("clock.arrow.circlepath", active: interp.showHistoryDrawer, help: "历史记录", p: p) {
+                    interp.showCompanionDrawer = false
+                    interp.showGlossaryDrawer = false
+                    interp.showHistoryDrawer.toggle()
                 }
-            } label: {
-                Image(systemName: "qrcode")
-                    .font(.system(size: 12))
-                    .foregroundStyle(interp.showCompanionDrawer ? p.accent : p.secondaryText)
-                    .frame(width: 28, height: 28)
-                    .background(p.surface, in: Circle())
+                topIconBtn("plus", active: false, help: "新会话", p: p) {
+                    Task { await interp.startNewSession() }
+                }
             }
-            .buttonStyle(.plain)
-            .help("同伴扫码共享房间")
-
-            Button {
-                interp.showHistoryDrawer = false
-                interp.showCompanionDrawer = false
-                interp.showGlossaryDrawer.toggle()
-            } label: {
-                Image(systemName: "book.closed")
-                    .font(.system(size: 12))
-                    .foregroundStyle(interp.showGlossaryDrawer ? p.accent : p.secondaryText)
-                    .frame(width: 28, height: 28)
-                    .background(p.surface, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .help("术语库记忆")
-
-            Button {
-                interp.showGlossaryDrawer = false
-                interp.showHistoryDrawer.toggle()
-            } label: {
-                Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 12))
-                    .foregroundStyle(interp.showHistoryDrawer ? p.accent : p.secondaryText)
-                    .frame(width: 28, height: 28)
-                    .background(p.surface, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .help("会话历史")
-
-            Button { Task { await interp.startNewSession() } } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(p.secondaryText)
-                    .frame(width: 28, height: 28)
-                    .background(p.surface, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .help("新建同传会话")
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 26)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
     }
 
-    private func emptyHero(_ p: EarthOnePalette) -> some View {
-        VStack(spacing: 14) {
-            Spacer().frame(height: 70)
-            Image(systemName: "waveform.and.mic")
-                .font(.system(size: 38, weight: .light))
-                .foregroundStyle(p.secondaryText.opacity(0.65))
-            Text("ONE 实时同声传译")
-                .font(.system(size: 34, weight: .regular, design: .serif))
-                .foregroundStyle(p.primaryText)
-            Text("已接入双速引擎（极速字幕 + 语义精译）、20 国语言、RTL 阿语/波斯语/希伯来语排版、个人术语库与会话归档")
-                .font(.system(size: 13))
-                .foregroundStyle(p.secondaryText)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 520)
-            Text("点击底部红色麦克风开始实时口译，或直接输入文字翻译")
+    private func topIconBtn(_ symbol: String, active: Bool, help: String, p: EarthOnePalette, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
                 .font(.system(size: 12))
-                .foregroundStyle(p.secondaryText.opacity(0.75))
-                .padding(.top, 4)
+                .foregroundStyle(active ? p.accent : p.secondaryText)
+                .frame(width: 28, height: 28)
+                .background(active ? p.accent.opacity(p.isDark ? 0.16 : 0.10) : p.surface.opacity(0.85), in: Circle())
         }
+        .buttonStyle(.plain)
+        .help(help)
     }
 
-    private func liveCaptionCard(_ p: EarthOnePalette) -> some View {
-        let srcRTL = interp.currentSourceLang.isRTL
-        let tgtRTL = interp.currentTargetLang.isRTL
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Circle().fill(.red).frame(width: 7, height: 7)
-                Text("实时同传中…")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.red)
-                Spacer()
-            }
-            Text(interp.liveSourceCaption)
-                .font(.system(size: 14))
-                .foregroundStyle(p.secondaryText)
-                .frame(maxWidth: .infinity, alignment: srcRTL ? .trailing : .leading)
-                .environment(\.layoutDirection, srcRTL ? .rightToLeft : .leftToRight)
-            if !interp.liveTargetCaption.isEmpty {
-                Text(interp.liveTargetCaption)
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(p.primaryText)
-                    .frame(maxWidth: .infinity, alignment: tgtRTL ? .trailing : .leading)
-                    .environment(\.layoutDirection, tgtRTL ? .rightToLeft : .leftToRight)
-            }
-        }
-        .padding(18)
-        .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.red.opacity(0.35), lineWidth: 1))
-    }
+    // MARK: - Centered Monumental Stage
 
-    private func segmentCard(_ seg: InterpreterSegmentItem, p: EarthOnePalette) -> some View {
-        let srcOpt = InterpreterLanguageOption.find(seg.sourceLang)
-        let tgtOpt = InterpreterLanguageOption.find(seg.targetLang)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(seg.direction == "A" ? "我方" : "对方")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(seg.direction == "A" ? p.accent : p.secondaryText)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2.5)
-                    .background(p.surface, in: Capsule())
-                Text("\(srcOpt.nameZh) → \(tgtOpt.nameZh)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(p.secondaryText)
-                Spacer()
-                Text(seg.provider)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(p.secondaryText.opacity(0.7))
+    private func minimalWelcomeStage(_ p: EarthOnePalette) -> some View {
+        VStack(spacing: 20) {
+            Spacer().frame(height: 110)
+
+            ZStack {
+                Circle()
+                    .fill(p.accent.opacity(p.isDark ? 0.14 : 0.08))
+                    .frame(width: 84, height: 84)
+                Circle()
+                    .stroke(p.accent.opacity(0.28), lineWidth: 1)
+                    .frame(width: 84, height: 84)
+                Image(systemName: "waveform")
+                    .font(.system(size: 30, weight: .light))
+                    .foregroundStyle(p.accent)
             }
 
-            Text(seg.sourceText)
+            Text("静听，即译")
+                .font(.system(size: 42, weight: .regular, design: .serif))
+                .foregroundStyle(p.primaryText)
+
+            Text("\(InterpreterLanguageOption.find(interp.myLangCode).nameZh)  ⇄  \(InterpreterLanguageOption.find(interp.otherLangCode).nameZh) · 20 国语种 · 双速引擎")
                 .font(.system(size: 13.5))
                 .foregroundStyle(p.secondaryText)
+
+            Text("轻点下方光球开始实时同传，或在输入框打字回车即译")
+                .font(.system(size: 12.5))
+                .foregroundStyle(p.secondaryText.opacity(0.7))
+                .padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func heroLiveSubtitle(_ p: EarthOnePalette) -> some View {
+        let srcRTL = interp.currentSourceLang.isRTL
+        let tgtRTL = interp.currentTargetLang.isRTL
+        return VStack(spacing: 16) {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(.red)
+                    .frame(width: 7, height: 7)
+                Text("正在实时同传")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.red.opacity(0.9))
+            }
+
+            Text(interp.liveSourceCaption)
+                .font(.system(size: 17, weight: .regular))
+                .foregroundStyle(p.secondaryText)
+                .multilineTextAlignment(.center)
+                .environment(\.layoutDirection, srcRTL ? .rightToLeft : .leftToRight)
+                .frame(maxWidth: 740)
+
+            Text(interp.liveTargetCaption.isEmpty ? "正在生成译文…" : interp.liveTargetCaption)
+                .font(.system(size: 34, weight: .medium))
+                .foregroundStyle(interp.liveTargetCaption.isEmpty ? p.secondaryText.opacity(0.45) : p.primaryText)
+                .multilineTextAlignment(.center)
+                .lineSpacing(8)
                 .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: srcOpt.isRTL ? .trailing : .leading)
+                .environment(\.layoutDirection, tgtRTL ? .rightToLeft : .leftToRight)
+                .frame(maxWidth: 780)
+                .animation(.easeOut(duration: 0.16), value: interp.liveTargetCaption)
+        }
+        .padding(.vertical, 36)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func heroCommittedSubtitle(_ seg: InterpreterSegmentItem, p: EarthOnePalette) -> some View {
+        let srcOpt = InterpreterLanguageOption.find(seg.sourceLang)
+        let tgtOpt = InterpreterLanguageOption.find(seg.targetLang)
+        return VStack(spacing: 16) {
+            Text("\(seg.direction == "A" ? "我方" : "对方") · \(srcOpt.nameZh) → \(tgtOpt.nameZh)")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(p.secondaryText.opacity(0.75))
+
+            Text(seg.sourceText)
+                .font(.system(size: 16.5, weight: .regular))
+                .foregroundStyle(p.secondaryText)
+                .multilineTextAlignment(.center)
+                .textSelection(.enabled)
                 .environment(\.layoutDirection, srcOpt.isRTL ? .rightToLeft : .leftToRight)
+                .frame(maxWidth: 740)
 
             Text(seg.translatedText)
-                .font(.system(size: 18, weight: .regular))
+                .font(.system(size: 36, weight: .medium))
                 .foregroundStyle(p.primaryText)
+                .multilineTextAlignment(.center)
+                .lineSpacing(8)
                 .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: tgtOpt.isRTL ? .trailing : .leading)
                 .environment(\.layoutDirection, tgtOpt.isRTL ? .rightToLeft : .leftToRight)
+                .frame(maxWidth: 780)
 
-            HStack(spacing: 12) {
-                Spacer()
+            HStack(spacing: 18) {
                 Button {
                     EarthOneHumanVoiceEngine.shared.speak(text: seg.translatedText, languageCode: tgtOpt.speechLocale)
                 } label: {
                     Label("朗读", systemImage: "speaker.wave.2")
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundStyle(p.secondaryText)
                 }
                 .buttonStyle(.plain)
@@ -939,70 +988,89 @@ struct EarthOneInterpreterStudioView: View {
                     interp.statusMessage = "已复制译文"
                 } label: {
                     Label("复制", systemImage: "doc.on.doc")
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundStyle(p.secondaryText)
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.top, 4)
         }
-        .padding(18)
-        .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(p.border, lineWidth: 1))
+        .padding(.vertical, 32)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity)
     }
 
-    private func bottomComposerBar(_ p: EarthOnePalette) -> some View {
-        HStack(spacing: 10) {
+    private func quietHistoryRow(_ seg: InterpreterSegmentItem, p: EarthOnePalette) -> some View {
+        let tgtOpt = InterpreterLanguageOption.find(seg.targetLang)
+        return VStack(spacing: 6) {
+            Text(seg.sourceText)
+                .font(.system(size: 13))
+                .foregroundStyle(p.secondaryText.opacity(0.8))
+                .multilineTextAlignment(.center)
+            Text(seg.translatedText)
+                .font(.system(size: 19, weight: .regular))
+                .foregroundStyle(p.primaryText.opacity(0.86))
+                .multilineTextAlignment(.center)
+                .textSelection(.enabled)
+                .environment(\.layoutDirection, tgtOpt.isRTL ? .rightToLeft : .leftToRight)
+        }
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Bottom Breathing Orb + Floating Glass Dock
+
+    private func floatingGlassControlDock(_ p: EarthOnePalette) -> some View {
+        HStack(spacing: 12) {
             Button { interp.toggleListening() } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: interp.isListening ? "stop.circle.fill" : "mic.fill")
-                        .font(.system(size: 13.5))
-                    Text(interp.isListening ? "停止" : "同传")
-                        .font(.system(size: 12, weight: .semibold))
-                    if interp.isListening {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(Color.white.opacity(0.9))
-                            .frame(width: max(3, CGFloat(interp.audioLevel) * 18), height: 4)
-                            .animation(.linear(duration: 0.08), value: interp.audioLevel)
-                    }
+                ZStack {
+                    Circle()
+                        .fill(interp.isListening ? Color.red : p.accent)
+                        .frame(width: 44, height: 44)
+                        .scaleEffect(interp.isListening ? (1.0 + CGFloat(interp.audioLevel) * 0.22) : 1.0)
+                        .shadow(color: (interp.isListening ? Color.red : p.accent).opacity(0.35), radius: interp.isListening ? 12 : 6, y: 2)
+                        .animation(.easeOut(duration: 0.09), value: interp.audioLevel)
+                    Image(systemName: interp.isListening ? "stop.fill" : "mic.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8.5)
-                .background(interp.isListening ? Color.red : p.accent, in: Capsule())
             }
             .buttonStyle(.plain)
+            .help(interp.isListening ? "停止实时同传" : "开启实时同传")
 
-            TextField("输入\(interp.currentSourceLang.nameZh)或任意语言，回车即译成\(interp.currentTargetLang.nameZh)…", text: $interp.textInput)
+            TextField("直接说话，或输入文字回车即译成\(interp.currentTargetLang.nameZh)…", text: $interp.textInput)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13.5))
+                .font(.system(size: 14))
                 .foregroundStyle(p.primaryText)
                 .onSubmit { interp.sendTypedText() }
 
             Button { interp.sendTypedText() } label: {
                 if interp.isTranslating {
-                    ProgressView().controlSize(.small).frame(width: 58)
+                    ProgressView().controlSize(.small).frame(width: 40)
                 } else {
-                    Text("翻译")
-                        .font(.system(size: 12.5, weight: .medium))
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(p.inkButtonText)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(p.inkButton, in: Capsule())
+                        .frame(width: 34, height: 34)
+                        .background(p.inkButton, in: Circle())
                 }
             }
             .buttonStyle(.plain)
-            .disabled(interp.isTranslating)
+            .disabled(interp.isTranslating || interp.textInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .padding(.leading, 7)
-        .padding(.trailing, 7)
-        .padding(.vertical, 7)
-        .frame(maxWidth: 740)
-        .background(p.surfaceElevated, in: Capsule())
-        .overlay(Capsule().stroke(p.border, lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.06), radius: 14, y: 4)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 22)
+        .padding(.leading, 8)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 680)
+        .background(p.surfaceElevated.opacity(0.95), in: Capsule())
+        .overlay(Capsule().stroke(p.border.opacity(0.8), lineWidth: 1))
+        .shadow(color: Color.black.opacity(p.isDark ? 0.28 : 0.07), radius: 22, y: 8)
+        .padding(.horizontal, 28)
+        .padding(.top, 6)
+        .padding(.bottom, 26)
     }
+
+    // MARK: - Slide-Over Drawers (Glossary / History / Native CoreImage QR Companion)
 
     private func glossaryDrawer(_ p: EarthOnePalette) -> some View {
         VStack(alignment: .leading, spacing: 12) {
