@@ -231,42 +231,69 @@ enum JarvisUniversalRouter {
 
         User command: \(goal)
         """
-        req.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "prompt": plannerPrompt,
-            "modelId": "one-ai",
-            "mode": "reasoning",
-            "channel": "hub"
-        ])
+        // Aligned with GitHub jarvisAutonomousPlanner.ts & jarvisSuperBrain.ts candidate chain
+        let cloudCandidates: [(modelId: String, mode: String)] = [
+            ("gemini-helium", "reasoning"),
+            ("gemini-3.5-flash-lite", "fast"),
+            ("one-ai", "fast")
+        ]
 
-        var responseTuple = try? await URLSession.shared.data(for: req)
-        if let (_, resp) = responseTuple, let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+        for candidate in cloudCandidates {
             req.httpBody = try? JSONSerialization.data(withJSONObject: [
                 "prompt": plannerPrompt,
-                "modelId": "one-ai",
-                "mode": "fast",
+                "modelId": candidate.modelId,
+                "mode": candidate.mode,
                 "channel": "hub"
             ])
-            responseTuple = try? await URLSession.shared.data(for: req)
-        }
-        guard let (data, resp) = responseTuple,
-              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return (false, [], "连不上规划服务")
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let rawText = ((json["reply"] as? String) ?? (json["text"] as? String) ?? (json["content"] as? String) ?? "")
+                if let steps = Self.extractActionPlan(from: rawText) {
+                    return (true, steps, nil)
+                }
+            }
         }
 
-        let rawText = ((json["reply"] as? String) ?? (json["text"] as? String) ?? (json["content"] as? String) ?? "")
-        guard let startIdx = rawText.firstIndex(of: "["),
-              let endIdx = rawText.lastIndex(of: "]"),
-              startIdx < endIdx else {
-            return (false, [], "指令太模糊，请直接说要做什么")
+        // Offline / Cloud-Unavailable Fallback: Local Ollama (qwen3 / installed local model)
+        if let localRes = await EarthOneOllamaClient.shared.chat(
+            prompt: plannerPrompt,
+            history: [],
+            systemPrompt: "You are J.A.R.V.I.S. macOS action planner. Output ONLY a valid JSON array of executable Mac actions.",
+            timeout: 30
+        ), let localSteps = Self.extractActionPlan(from: localRes.reply) {
+            return (true, localSteps, nil)
         }
-        let jsonSlice = String(rawText[startIdx...endIdx])
+
+        return (false, [], "云端规划通道与本机 Ollama 均暂不可用，请检查网络或启动本机 Ollama")
+    }
+
+    /// Deterministically parses a Jarvis JSON action array from cloud or local Ollama (qwen3/deepseek-r1) replies,
+    /// stripping <think>...</think> blocks and markdown fences safely.
+    static func extractActionPlan(from rawText: String) -> [[String: Any]]? {
+        var cleaned = rawText
+        // Strip <think>...</think> reasoning blocks emitted by qwen3 / deepseek-r1
+        cleaned = cleaned.replacingOccurrences(
+            of: "<think>[\\s\\S]*?</think>",
+            with: "",
+            options: .regularExpression
+        )
+        cleaned = cleaned.replacingOccurrences(of: "```json", with: "")
+            .replacingOccurrences(of: "```", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard let startIdx = cleaned.firstIndex(of: "["),
+              let endIdx = cleaned.lastIndex(of: "]"),
+              startIdx < endIdx else {
+            return nil
+        }
+        let jsonSlice = String(cleaned[startIdx...endIdx])
         guard let arrData = jsonSlice.data(using: .utf8),
               let steps = try? JSONSerialization.jsonObject(with: arrData) as? [[String: Any]],
               !steps.isEmpty else {
-            return (false, [], "动作解析失败")
+            return nil
         }
-        return (true, steps, nil)
+        return steps
     }
 
     /// Evaluates a local Jarvis step against ActionSafetyGuardrail before execution.

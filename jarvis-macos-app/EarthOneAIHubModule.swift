@@ -265,20 +265,32 @@ final class EarthOneAIHubStore: ObservableObject {
     // Unified Free Auto-Routing (Zero Model Clutter on Main Canvas)
     @Published var taskMode: SovereignTaskMode = .auto
     @Published var selectedFreeModelId: String = "one-ai"
+    // Canonical model registry synchronized 1:1 with GitHub server/oneAi/db.ts & hubOrchestrator.ts
     @Published var freeModels: [AIHubFreeModelInfo] = [
         AIHubFreeModelInfo(id: "one-ai", name: "ONE AI 自动免费路由（推荐）", provider: "智能调度全部免费池", isFree: true),
-        AIHubFreeModelInfo(id: "google/gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", provider: "Google 免费池", isFree: true),
-        AIHubFreeModelInfo(id: "google/gemini-4-hydrogen", name: "Gemini 4 Hydrogen", provider: "Google 旗舰免费池", isFree: true),
-        AIHubFreeModelInfo(id: "deepseek/deepseek-v3", name: "DeepSeek V3", provider: "DeepSeek 免费池", isFree: true),
-        AIHubFreeModelInfo(id: "deepseek/deepseek-r1", name: "DeepSeek R1 深度思考", provider: "DeepSeek 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite（极速直连）", provider: "Google 直连通道", isFree: true),
+        AIHubFreeModelInfo(id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen（旗舰深度）", provider: "Google 旗舰通道", isFree: true),
+        AIHubFreeModelInfo(id: "gemini-helium", name: "Gemini Helium（规划推演）", provider: "Google 推演通道", isFree: true),
+        AIHubFreeModelInfo(id: "deepseek/deepseek-v3", name: "DeepSeek-V3", provider: "DeepSeek 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "deepseek/deepseek-r1", name: "DeepSeek-R1 深度思考", provider: "DeepSeek 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "qwen/qwen3-32b", name: "通义千问 Qwen3 32B", provider: "Qwen / ONE AI 路由", isFree: true),
+        AIHubFreeModelInfo(id: "meta/llama-3.3-70b-instruct", name: "Meta Llama 3.3 70B（Groq/Cerebras）", provider: "Groq / Cerebras", isFree: true),
+        AIHubFreeModelInfo(id: "zhipu/glm-4-flash", name: "智谱 GLM-4-Flash", provider: "Zhipu 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "mistral/mistral-small", name: "Mistral Small", provider: "Mistral 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "nvidia/nemotron-3.5-super-vl", name: "NVIDIA Nemotron 3.5 Super VL", provider: "NVIDIA 视觉免费档", isFree: true),
+        AIHubFreeModelInfo(id: "nvidia/nemotron-3-ultra-550b-a55b", name: "NVIDIA Nemotron 3 Ultra 550B", provider: "NVIDIA 旗舰免费档", isFree: true),
         AIHubFreeModelInfo(id: "openrouter/free", name: "OpenRouter Free 自动池", provider: "OpenRouter", isFree: true),
-        AIHubFreeModelInfo(id: "kilo-auto/free", name: "Kilo Auto Free 共享池", provider: "Kilo Gateway", isFree: true),
-        AIHubFreeModelInfo(id: "groq/llama-3.3-70b", name: "Groq Llama 3.3 70B 极速", provider: "Groq", isFree: true),
-        AIHubFreeModelInfo(id: "cerebras/llama-3.3-70b", name: "Cerebras 超高速推理", provider: "Cerebras", isFree: true),
-        AIHubFreeModelInfo(id: "qwen/qwen-2.5-72b", name: "通义千问 Qwen 免费池", provider: "Qwen / SiliconFlow", isFree: true),
-        AIHubFreeModelInfo(id: "zhipu/glm-4-flash", name: "智谱 GLM-4 Flash", provider: "Zhipu 免费池", isFree: true),
-        AIHubFreeModelInfo(id: "nvidia/nemotron-free", name: "NVIDIA NIM 免费档", provider: "NVIDIA", isFree: true)
+        AIHubFreeModelInfo(id: "kilo-auto/free", name: "Kilo Auto Free 共享池", provider: "Kilo Gateway", isFree: true)
     ]
+
+    nonisolated static func normalizedHubModelId(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "one-ai" }
+        if trimmed.lowercased().hasPrefix("google/gemini-") {
+            return String(trimmed.dropFirst("google/".count))
+        }
+        return trimmed
+    }
     @Published var imageAspectRatio: HubImageAspectRatio = .portrait
     @Published var imageStyle: HubImageStylePreset = .photoreal
     @Published var imageLighting: HubImageLightingPreset = .windowDaylight
@@ -292,7 +304,7 @@ final class EarthOneAIHubStore: ObservableObject {
     @Published var customBaseUrl: String = UserDefaults.standard.string(forKey: "one_ai_custom_base") ?? "http://localhost:11434/v1" {
         didSet { UserDefaults.standard.set(customBaseUrl, forKey: "one_ai_custom_base") }
     }
-    @Published var customModel: String = UserDefaults.standard.string(forKey: "one_ai_custom_model") ?? "llama3" {
+    @Published var customModel: String = UserDefaults.standard.string(forKey: "one_ai_custom_model") ?? "qwen3" {
         didSet { UserDefaults.standard.set(customModel, forKey: "one_ai_custom_model") }
     }
     @Published var customApiKey: String = ""
@@ -693,7 +705,7 @@ final class EarthOneAIHubStore: ObservableObject {
         var streamBody: [String: Any] = [
             "prompt": outboundPrompt,
             "history": history,
-            "modelId": useCustomEndpoint ? "custom" : selectedFreeModelId,
+            "modelId": useCustomEndpoint ? "custom" : Self.normalizedHubModelId(selectedFreeModelId),
             "mode": effectiveMode.rawValue,
             "imageAspectRatio": imageAspectRatio.rawValue,
             "imageStyle": outboundStyleKey,
