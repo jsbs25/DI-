@@ -214,18 +214,48 @@ final class LibrarySmartDictionaryEngine {
         return URL(fileURLWithPath: (dir as NSString).appendingPathComponent("dictionary_state.json"))
     }
 
+    static let maxCacheEntries: Int = 500
+
+    func pruneCacheIfNeeded(maxEntries: Int = LibrarySmartDictionaryEngine.maxCacheEntries) {
+        guard cache.count > maxEntries else { return }
+        // Keep favorites and most recent history keys first, evict oldest overflow
+        let priorityKeys = Set(history.prefix(maxEntries / 2).map { LibraryBiDiHelper.normalizeArabic($0.lowercased()) })
+            .union(favorites.map { LibraryBiDiHelper.normalizeArabic($0.lowercased()) })
+        var kept: [String: LibraryDictionaryEntry] = [:]
+        for key in priorityKeys {
+            if let val = cache[key] { kept[key] = val }
+        }
+        for (k, v) in cache where kept.count < maxEntries {
+            if kept[k] == nil { kept[k] = v }
+        }
+        cache = kept
+    }
+
+    func reloadPersistedState() {
+        loadState()
+    }
+
+    var cachedEntryCount: Int { cache.count }
+
     private func loadState() {
         guard let data = try? Data(contentsOf: stateFileURL()),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         history = (json["history"] as? [String]) ?? []
         favorites = Set((json["favorites"] as? [String]) ?? [])
-        if let cacheData = (json["cache"] as? Data),
+        if let b64 = json["cache"] as? String,
+           let cacheData = Data(base64Encoded: b64),
            let decoded = try? JSONDecoder().decode([String: LibraryDictionaryEntry].self, from: cacheData) {
             cache = decoded
+            pruneCacheIfNeeded()
+        } else if let cacheData = (json["cache"] as? Data),
+                  let decoded = try? JSONDecoder().decode([String: LibraryDictionaryEntry].self, from: cacheData) {
+            cache = decoded
+            pruneCacheIfNeeded()
         }
     }
 
     private func saveState() {
+        pruneCacheIfNeeded()
         var obj: [String: Any] = ["history": Array(history.prefix(100)), "favorites": Array(favorites)]
         if let cacheData = try? JSONEncoder().encode(cache) {
             obj["cache"] = cacheData.base64EncodedString()
@@ -496,10 +526,23 @@ final class LibraryFullTextSearchEngine {
         }
     }
 
+    static let maxIndexedCharsPerChapter: Int = 120_000
+
     private func persist() {
         if let data = try? JSONEncoder().encode(docs) {
-            try? data.write(to: indexURL(), options: .atomic)
+            let url = indexURL()
+            try? data.write(to: url, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         }
+    }
+
+    func removeBook(bookId: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        loadIfNeeded()
+        let before = docs.count
+        docs.removeAll { $0.bookId == bookId }
+        if docs.count != before { persist() }
     }
 
     /// Incrementally replaces index entries for a single book (chapters + annotations).
@@ -513,11 +556,14 @@ final class LibraryFullTextSearchEngine {
         for ch in chapters where !ch.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let docId = "\(bookId):ch:\(ch.index)"
             guard seen.insert(docId).inserted else { continue }
+            let boundedText = ch.text.count > Self.maxIndexedCharsPerChapter
+                ? String(ch.text.prefix(Self.maxIndexedCharsPerChapter))
+                : ch.text
             docs.append(LibrarySearchDocument(
                 id: docId, bookId: bookId, bookTitle: title,
                 chapterIndex: ch.index, chapterTitle: ch.title,
-                kind: "chapter", text: ch.text,
-                normalizedText: LibraryBiDiHelper.normalizeArabic(ch.text).lowercased()
+                kind: "chapter", text: boundedText,
+                normalizedText: LibraryBiDiHelper.normalizeArabic(boundedText).lowercased()
             ))
         }
         for n in notes where !n.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -533,7 +579,7 @@ final class LibraryFullTextSearchEngine {
         persist()
     }
 
-    func search(_ rawQuery: String, limit: Int = 50) -> [LibrarySearchHit] {
+    func search(_ rawQuery: String, bookId: String? = nil, limit: Int = 50) -> [LibrarySearchHit] {
         let q = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
         let normQ = LibraryBiDiHelper.normalizeArabic(q).lowercased()
@@ -547,13 +593,14 @@ final class LibraryFullTextSearchEngine {
 
         var hits: [LibrarySearchHit] = []
         for doc in docs {
+            if let targetBookId = bookId, doc.bookId != targetBookId { continue }
             if let range = doc.normalizedText.range(of: normQ) {
                 let offset = doc.normalizedText.distance(from: doc.normalizedText.startIndex, to: range.lowerBound)
                 let textChars = doc.text
-                let startOffset = max(0, offset - 32)
-                let endOffset = min(textChars.count, offset + q.count + 48)
-                let sIdx = textChars.index(textChars.startIndex, offsetBy: min(startOffset, textChars.count))
-                let eIdx = textChars.index(textChars.startIndex, offsetBy: min(endOffset, textChars.count))
+                let safeStart = max(0, min(textChars.count, offset - 32))
+                let safeEnd = max(safeStart, min(textChars.count, offset + q.count + 48))
+                let sIdx = textChars.index(textChars.startIndex, offsetBy: safeStart)
+                let eIdx = textChars.index(textChars.startIndex, offsetBy: safeEnd)
                 let snippet = String(textChars[sIdx..<eIdx]).replacingOccurrences(of: "\n", with: " ")
                 hits.append(LibrarySearchHit(
                     id: doc.id, bookId: doc.bookId, bookTitle: doc.bookTitle,
