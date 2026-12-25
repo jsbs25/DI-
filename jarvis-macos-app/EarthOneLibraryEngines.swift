@@ -720,6 +720,7 @@ struct LibrarySmartDictPopoverView: View {
     let initialTerm: String
     let contextPassage: String
     let onSpeak: ((String, String) -> Void)?
+    let onAnalyzeWithAI: ((String) -> Void)?
     let onClose: () -> Void
 
     @ObservedObject var vm: LibrarySmartDictViewModel
@@ -784,9 +785,18 @@ struct LibrarySmartDictPopoverView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("本地离线词典暂未收录「\(vm.activeTerm)」")
                                 .font(.system(size: 13.5, weight: .semibold, design: .serif))
-                            Text("已保留极速离线查询链路；如需深度语境释义，可关闭弹窗后点击右上角「AI 点读」分析当前段落。")
+                            Text("已保留极速离线查询链路；如需深度语境释义，可点击下方按钮调用 AI 结合当前段落分析。")
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
+                            if let onAnalyzeWithAI = onAnalyzeWithAI {
+                                Button {
+                                    onAnalyzeWithAI(vm.activeTerm)
+                                } label: {
+                                    Label("用 AI 深度分析「\(vm.activeTerm)」", systemImage: "sparkles")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                            }
                         }
                         .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1096,6 +1106,220 @@ struct LibraryFullTextSearchSheetView: View {
         case "note": return "笔记"
         case "bookmark": return "书签"
         default: return "正文"
+        }
+    }
+}
+
+
+// MARK: - 7. Native TTS Sync Playback Bar & CBZ Comic Reader (v47.0.0 — Zero WebKit)
+
+struct LibraryTTSPlaybackBarView: View {
+    @ObservedObject var tts: LibraryTTSQueueEngine
+    let textToRead: String
+    let themeInk: Color
+    let themeMuted: Color
+    let onClose: () -> Void
+
+    private var currentSentence: String {
+        guard tts.sentences.indices.contains(tts.currentSentenceIndex) else {
+            return "点击播放按钮开始逐句朗读当前章节"
+        }
+        return tts.sentences[tts.currentSentenceIndex]
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button {
+                if tts.currentSentenceIndex > 0 {
+                    tts.jump(to: tts.currentSentenceIndex - 1)
+                }
+            } label: {
+                Image(systemName: "backward.fill").font(.system(size: 12))
+            }
+            .buttonStyle(.plain)
+            .disabled(tts.sentences.isEmpty || tts.currentSentenceIndex <= 0)
+            .help("上一句")
+
+            Button {
+                if tts.isPlaying {
+                    tts.pause()
+                } else if tts.isPaused {
+                    tts.resume()
+                } else {
+                    let clean = textToRead.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !clean.isEmpty else { return }
+                    let lang = LibraryBiDiHelper.isDominantRTL(clean) ? "ar-SA" : "zh-CN"
+                    tts.loadAndSpeak(text: clean, languageCode: lang)
+                }
+            } label: {
+                Image(systemName: tts.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                    .font(.system(size: 24))
+                    .foregroundStyle(themeInk)
+            }
+            .buttonStyle(.plain)
+            .help(tts.isPlaying ? "暂停朗读" : "开始/继续朗读")
+
+            Button {
+                if tts.currentSentenceIndex + 1 < tts.sentences.count {
+                    tts.jump(to: tts.currentSentenceIndex + 1)
+                }
+            } label: {
+                Image(systemName: "forward.fill").font(.system(size: 12))
+            }
+            .buttonStyle(.plain)
+            .disabled(tts.sentences.isEmpty || tts.currentSentenceIndex + 1 >= tts.sentences.count)
+            .help("下一句")
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(currentSentence)
+                    .font(.system(size: 12, design: .serif))
+                    .foregroundStyle(themeInk)
+                    .lineLimit(1)
+                    .environment(\.layoutDirection, LibraryBiDiHelper.isDominantRTL(currentSentence) ? .rightToLeft : .leftToRight)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !tts.sentences.isEmpty {
+                    Text("逐句同步 · 第 \(tts.currentSentenceIndex + 1) / \(tts.sentences.count) 句")
+                        .font(.system(size: 10))
+                        .monospacedDigit()
+                        .foregroundStyle(themeMuted)
+                }
+            }
+
+            HStack(spacing: 4) {
+                Image(systemName: "tortoise").font(.system(size: 10)).foregroundStyle(themeMuted)
+                Slider(value: $tts.rate, in: 0.35...0.65, step: 0.02)
+                    .frame(width: 72)
+                Image(systemName: "hare").font(.system(size: 10)).foregroundStyle(themeMuted)
+            }
+
+            Button {
+                tts.stop()
+                onClose()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 15))
+                    .foregroundStyle(themeMuted)
+            }
+            .buttonStyle(.plain)
+            .help("停止并关闭朗读条")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(themeInk.opacity(0.05))
+    }
+}
+
+final class LibraryCBZViewModel: ObservableObject {
+    @Published var pages: [String] = []
+    @Published var currentIndex: Int = 0
+    @Published var currentImage: NSImage? = nil
+    @Published var zoom: Double = 1.0
+    @Published var errorMessage: String? = nil
+
+    private var activeURL: URL? = nil
+
+    func load(path: String?) {
+        guard let path = path, !path.isEmpty else {
+            pages = []
+            currentImage = nil
+            errorMessage = "未找到本地 CBZ 漫画文件路径。"
+            return
+        }
+        let url = URL(fileURLWithPath: path)
+        if activeURL == url && !pages.isEmpty { return }
+        activeURL = url
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            pages = []
+            currentImage = nil
+            errorMessage = "文件不存在：\(url.lastPathComponent)"
+            return
+        }
+        let found = LibraryCBZParser.listImagePages(at: url)
+        if found.isEmpty {
+            pages = []
+            currentImage = nil
+            errorMessage = "该 CBZ 压缩包内未发现可显示的图片页。"
+            return
+        }
+        errorMessage = nil
+        pages = found
+        currentIndex = 0
+        renderCurrent()
+    }
+
+    func go(to idx: Int) {
+        guard pages.indices.contains(idx) else { return }
+        currentIndex = idx
+        renderCurrent()
+    }
+
+    private func renderCurrent() {
+        guard let url = activeURL, pages.indices.contains(currentIndex) else { return }
+        currentImage = LibraryCBZParser.loadPageImage(at: url, entryName: pages[currentIndex])
+    }
+}
+
+struct LibraryCBZReaderView: View {
+    let localPath: String?
+    @ObservedObject var vm: LibraryCBZViewModel
+    let themeInk: Color
+    let themeMuted: Color
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let err = vm.errorMessage {
+                VStack(spacing: 10) {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: 36))
+                        .foregroundStyle(themeMuted)
+                    Text(err)
+                        .font(.system(size: 13))
+                        .foregroundStyle(themeMuted)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView([.horizontal, .vertical]) {
+                    if let img = vm.currentImage {
+                        Image(nsImage: img)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: max(320, 760 * vm.zoom))
+                            .padding(20)
+                    } else {
+                        ProgressView()
+                            .padding(40)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if !vm.pages.isEmpty {
+                    HStack(spacing: 12) {
+                        Button("上一页") { vm.go(to: vm.currentIndex - 1) }
+                            .disabled(vm.currentIndex <= 0)
+                            .controlSize(.small)
+                        Text("\(vm.currentIndex + 1) / \(vm.pages.count)")
+                            .font(.system(size: 11.5))
+                            .monospacedDigit()
+                            .foregroundStyle(themeInk)
+                        Button("下一页") { vm.go(to: vm.currentIndex + 1) }
+                            .disabled(vm.currentIndex + 1 >= vm.pages.count)
+                            .controlSize(.small)
+                        Spacer()
+                        Button("-") { vm.zoom = max(0.5, vm.zoom - 0.15) }.controlSize(.small)
+                        Text("\(Int(vm.zoom * 100))%")
+                            .font(.system(size: 11))
+                            .monospacedDigit()
+                            .foregroundStyle(themeMuted)
+                        Button("+") { vm.zoom = min(2.5, vm.zoom + 0.15) }.controlSize(.small)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .background(themeInk.opacity(0.05))
+                }
+            }
+        }
+        .onAppear {
+            vm.load(path: localPath)
         }
     }
 }

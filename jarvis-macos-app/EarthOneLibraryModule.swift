@@ -296,6 +296,8 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var showFullTextSearchSheet: Bool = false
     let smartDictVM = LibrarySmartDictViewModel()
     let fullTextSearchVM = LibraryFullTextSearchViewModel()
+    @Published var showTTSBar: Bool = false
+    let cbzVM = LibraryCBZViewModel()
     @Published var noteDraft: String = ""
     @Published var highlightDraft: String = ""
     @Published var selectedPassage: String = ""
@@ -3184,9 +3186,16 @@ struct CompleteBookReaderOverlay: View {
                         Rectangle().fill(themeInk.opacity(0.08)).frame(width: 1)
                     }
 
-                    // Center Canvas: Native PDFKit OR Flagship Text/EPUB Reader
+                    // Center Canvas: Native PDFKit, Native CBZ Comic Reader, OR Flagship Text/EPUB Reader
                     if book.format == "PDF" {
                         pdfReaderCanvas
+                    } else if book.format.uppercased() == "CBZ" {
+                        LibraryCBZReaderView(
+                            localPath: book.localPDFPath,
+                            vm: lib.cbzVM,
+                            themeInk: themeInk,
+                            themeMuted: themeMuted
+                        )
                     } else {
                         textReaderCanvas
                     }
@@ -3196,6 +3205,26 @@ struct CompleteBookReaderOverlay: View {
                         Rectangle().fill(themeInk.opacity(0.08)).frame(width: 1)
                         aiPointToReadSidebar
                     }
+                }
+
+                if lib.showTTSBar {
+                    Rectangle().fill(themeInk.opacity(0.08)).frame(height: 1)
+                    LibraryTTSPlaybackBarView(
+                        tts: LibraryTTSQueueEngine.shared,
+                        textToRead: {
+                            let sel = book.format == "PDF" ? lib.pdfSelectedText : lib.selectedPassage
+                            if !sel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                return sel
+                            }
+                            if book.chapters.indices.contains(lib.activeChapterIndex) {
+                                return book.chapters[lib.activeChapterIndex].content
+                            }
+                            return book.fullContent
+                        }(),
+                        themeInk: themeInk,
+                        themeMuted: themeMuted,
+                        onClose: { lib.showTTSBar = false }
+                    )
                 }
             }
         }
@@ -3231,6 +3260,19 @@ struct CompleteBookReaderOverlay: View {
                 contextPassage: book.format == "PDF" ? lib.pdfSelectedText : lib.selectedPassage,
                 onSpeak: { text, lang in
                     LibraryTTSQueueEngine.shared.loadAndSpeak(text: text, languageCode: lang)
+                },
+                onAnalyzeWithAI: { term in
+                    let sel = book.format == "PDF" ? lib.pdfSelectedText : lib.selectedPassage
+                    let chTitle = book.chapters.indices.contains(lib.activeChapterIndex) ? book.chapters[lib.activeChapterIndex].title : nil
+                    let packet = LibraryAIContextManager.buildPacket(
+                        bookTitle: book.title,
+                        scope: .selection,
+                        chapterTitle: chTitle,
+                        excerpt: sel.isEmpty ? term : sel,
+                        taskInstruction: "请结合原文语境解释「\(term)」的含义、词性/词根（如为阿语）及句法作用。"
+                    )
+                    lib.showSmartDictSheet = false
+                    lib.pointToReadParagraph(packet.groundedPrompt, autoExplain: true)
                 },
                 onClose: { lib.showSmartDictSheet = false },
                 vm: lib.smartDictVM
@@ -3361,6 +3403,16 @@ struct CompleteBookReaderOverlay: View {
             }
 
             if !isFocusMode {
+                Button {
+                    lib.showTTSBar.toggle()
+                } label: {
+                    Image(systemName: lib.showTTSBar ? "waveform.circle.fill" : "waveform")
+                        .font(.system(size: 13))
+                        .foregroundStyle(lib.showTTSBar ? Color.accentColor : themeInk)
+                }
+                .buttonStyle(.plain)
+                .help("逐句同步朗读")
+
                 Button {
                     lib.showFullTextSearchSheet = true
                 } label: {
