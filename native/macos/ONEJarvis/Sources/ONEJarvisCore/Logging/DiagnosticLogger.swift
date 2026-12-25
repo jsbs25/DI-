@@ -31,6 +31,7 @@ public final class DiagnosticLogger: @unchecked Sendable {
         var text = raw
         let redactionPatterns: [(String, String)] = [
             ("(?i)(bearer\\s+)[A-Za-z0-9._\\-]{8,}", "$1[REDACTED]"),
+            ("(?i)(\"(?:api[_-]?key|token|secret|password|passwd|pwd)\"\\s*:\\s*)\"[^\"]+\"", "$1\"[REDACTED]\""),
             ("(?i)(api[_-]?key|token|secret|password|passwd|pwd)\\s*[:=]\\s*[^\\s,;\"']+", "$1=[REDACTED]"),
             ("sk-[A-Za-z0-9]{12,}", "sk-[REDACTED]"),
             ("ghp_[A-Za-z0-9]{12,}", "ghp_[REDACTED]"),

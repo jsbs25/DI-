@@ -467,11 +467,23 @@ public final class ConnectionManager: ObservableObject {
         return first
     }
 
-    private func callLocalOllama(model: String, prompt: String, expectJSON: Bool) async -> String? {
+    private func callLocalOllama(model: String, prompt: String, expectJSON: Bool, maxTokens: Int? = nil) async -> String? {
         guard let url = URL(string: "\(Self.localOllamaBaseURL)/api/chat") else { return nil }
         var req = URLRequest(url: url, timeoutInterval: 45.0)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let lower = prompt.lowercased()
+        let needsLongOutput = !expectJSON
+            || lower.contains("write_document")
+            || lower.contains("run_command")
+            || lower.contains("report")
+            || lower.contains("script")
+            || lower.contains("code")
+            || lower.contains("summary")
+            || lower.contains("代码")
+            || lower.contains("报告")
+            || lower.contains("写")
+        let tokenBudget = maxTokens ?? (needsLongOutput ? 768 : 320)
         var payload: [String: Any] = [
             "model": model,
             "think": false,
@@ -479,8 +491,8 @@ public final class ConnectionManager: ObservableObject {
             "keep_alive": "10m",
             "options": [
                 "temperature": 0.1,
-                "num_ctx": 2048,
-                "num_predict": 180
+                "num_ctx": 4096,
+                "num_predict": tokenBudget
             ],
             "messages": [
                 ["role": "user", "content": prompt]

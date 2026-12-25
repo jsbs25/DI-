@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import AVFoundation
 import ApplicationServices
+import ONEJarvisCore
 
 // MARK: - Native macOS Sequoia Frosted Glass Vibrancy (Zero WebKit, Pure AppKit)
 
@@ -239,7 +240,7 @@ struct EarthOneNativeRootView: View {
                         case .aihub:
                             CompleteAIHubView(hub: hubStore, palette: p)
                         case .macConsole:
-                            JarvisUnifiedConsoleView(hub: hubStore, state: state, palette: p)
+                            EarthOneUnifiedJarvisStudioView(hub: hubStore, state: state, palette: p)
                         case .library:
                             CompleteLibraryView(lib: libraryStore, palette: p)
                         case .arabicLearning:
@@ -288,7 +289,7 @@ struct EarthOneNativeRootView: View {
                 switch t {
                 case "aihub": store.selectedTab = .aihub
                 case "jarvis", "mac-console", "console":
-                    JarvisUnifiedIslandController.shared.show(startVoice: false, showInput: true, expandPower: false)
+                    store.selectedTab = .macConsole
                 case "library": store.selectedTab = .library
                 case "arabic-learning", "language": store.selectedTab = .arabicLearning
                 case "interpreter", "translate": store.selectedTab = .interpreter
@@ -311,6 +312,7 @@ struct EarthOneWorldClassSidebar: View {
         (.globe, "leaf", "庭院"),
         (.library, "books.vertical", "书库"),
         (.aihub, "sparkles", "AI 中心"),
+        (.macConsole, "cpu.fill", "贾维斯"),
         (.arabicLearning, "graduationcap", "语言中心"),
         (.interpreter, "character.bubble", "实时翻译"),
     ]
@@ -1117,8 +1119,8 @@ struct OneHomeEditorialView: View {
                             store.selectedTab = .library
                         }
                         Divider().overlay(p.border)
-                        atelierMatrixCell(icon: "desktopcomputer", title: "贾维斯控机", subtitle: "自主推理操控你的 Mac", p: p) {
-                            JarvisUnifiedIslandController.shared.toggle(startVoice: false)
+                        atelierMatrixCell(icon: "desktopcomputer", title: "贾维斯控机", subtitle: "ONE JARVIS 自主控机台 + 灵动岛", p: p) {
+                            store.selectedTab = .macConsole
                         }
                         Divider().overlay(p.border)
                         atelierMatrixCell(icon: "crown", title: "我的专属 AI", subtitle: "定制品牌、专属分身与项目空间", p: p) {
@@ -2534,6 +2536,67 @@ struct ProfileEditorialView: View {
                 }
                 .padding(26).frame(width: 340).background(p.surfaceElevated)
                 .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 18))
+            }
+        }
+    }
+}
+
+// MARK: - Unified ONE JARVIS (Phase 1-3) + Classic EARTH ONE Jarvis Studio (v87.0.0)
+
+@MainActor
+final class EarthOneUnifiedJarvisStudioState: ObservableObject {
+    static let shared = EarthOneUnifiedJarvisStudioState()
+    @Published var workspaceMode: Int = 0 // 0 = ONE JARVIS Phase 3 (8-Tab Autonomous), 1 = Classic EARTH ONE Console
+    let oneJarvisVM = MainWindowViewModel()
+}
+
+struct EarthOneUnifiedJarvisStudioView: View {
+    @ObservedObject var hub: EarthOneAIHubStore
+    @ObservedObject var state: JarvisAppState
+    let palette: EarthOnePalette
+
+    @ObservedObject private var runtime = AgentRuntime.shared
+    @ObservedObject private var studio = EarthOneUnifiedJarvisStudioState.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Slim Unified Switcher Bar: preserves 100% of BOTH ONE JARVIS Phase 3 AND Classic EARTH ONE Jarvis
+            HStack(spacing: 12) {
+                Picker("", selection: $studio.workspaceMode) {
+                    Text("ONE JARVIS 自主控机台 (Phase 3 · 8 模块)").tag(0)
+                    Text("经典控机台 & 实时屏幕流").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 440)
+
+                Spacer()
+
+                Button {
+                    JarvisUnifiedIslandController.shared.toggle(startVoice: true)
+                } label: {
+                    Label("呼出 Siri 液态玻璃灵动岛", systemImage: "sparkles")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(palette.primaryText)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .earthOneGlassCapsule(palette: palette, interactive: true)
+                }
+                .buttonStyle(.plain)
+                .help("同时保留 Apple Intelligence 液态玻璃极光灵动岛与免动手语音唤醒")
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .background(palette.surfaceElevated.opacity(0.65))
+
+            Divider().overlay(palette.border.opacity(0.6))
+
+            if studio.workspaceMode == 0 {
+                MainWindow(runtime: runtime, vm: studio.oneJarvisVM)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                JarvisUnifiedConsoleView(hub: hub, state: state, palette: palette)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }

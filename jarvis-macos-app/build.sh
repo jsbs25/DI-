@@ -2,10 +2,14 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ONE_JARVIS_DIR="$REPO_ROOT/native/macos/ONEJarvis"
 APP_OUT="${1:-$HOME/.one-jarvis/Jarvis.app}"
+MOD_DIR="/tmp/earthone_onejarvis_core_mod"
 
-rm -rf "$APP_OUT"
-mkdir -p "$APP_OUT/Contents/MacOS" "$APP_OUT/Contents/Resources"
+rm -rf "$APP_OUT" "$MOD_DIR"
+mkdir -p "$APP_OUT/Contents/MacOS" "$APP_OUT/Contents/Resources" "$APP_OUT/Contents/Frameworks" "$MOD_DIR"
+
 if [ -f "$SCRIPT_DIR/Resources/AppIcon.icns" ]; then cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$APP_OUT/Contents/Resources/AppIcon.icns"; fi
 if [ -f "$SCRIPT_DIR/Resources/logo.svg" ]; then cp "$SCRIPT_DIR/Resources/logo.svg" "$APP_OUT/Contents/Resources/logo.svg"; fi
 if [ -f "$SCRIPT_DIR/Resources/horse_halftone_atlas.bin" ]; then cp "$SCRIPT_DIR/Resources/horse_halftone_atlas.bin" "$APP_OUT/Contents/Resources/horse_halftone_atlas.bin"; fi
@@ -30,13 +34,15 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>86.0.0</string>
+  <string>87.0.0</string>
   <key>CFBundleVersion</key>
-  <string>8600</string>
+  <string>8700</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSUserNotificationAlertStyle</key>
+  <string>alert</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
@@ -65,8 +71,41 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
 </plist>
 PLIST
 
+echo "▶ Compiling ONEJarvisCore (Phase 1-3 Autonomous Engine)..."
+CORE_SOURCES=()
+while IFS= read -r f; do
+  CORE_SOURCES+=("$f")
+done < <(find "$ONE_JARVIS_DIR/Sources/ONEJarvisCore" -name '*.swift' | sort)
+
 /usr/bin/swiftc -O \
+  -target arm64-apple-macosx14.0 \
+  -emit-library -emit-module \
+  -module-name ONEJarvisCore \
+  -emit-module-path "$MOD_DIR/ONEJarvisCore.swiftmodule" \
+  -Xlinker -install_name -Xlinker "@executable_path/../Frameworks/libONEJarvisCore.dylib" \
+  -framework AppKit \
+  -framework ScreenCaptureKit \
+  -framework ApplicationServices \
+  -framework CoreGraphics \
+  -framework CoreVideo \
+  -framework CoreMedia \
+  -framework CoreImage \
+  -framework AVFoundation \
+  -framework Speech \
+  -framework Network \
+  -framework UserNotifications \
+  -framework CryptoKit \
+  "${CORE_SOURCES[@]}" \
+  -o "$APP_OUT/Contents/Frameworks/libONEJarvisCore.dylib"
+
+echo "▶ Compiling EARTH ONE v87.0.0 Unified Native App..."
+/usr/bin/swiftc -O \
+  -target arm64-apple-macosx14.0 \
   -parse-as-library \
+  -I "$MOD_DIR" \
+  -L "$APP_OUT/Contents/Frameworks" \
+  -lONEJarvisCore \
+  -Xlinker -rpath -Xlinker "@executable_path/../Frameworks" \
   -framework SwiftUI \
   -framework AppKit \
   -framework AVFoundation \
@@ -84,6 +123,9 @@ PLIST
   -framework ApplicationServices \
   -framework Carbon \
   -framework CryptoKit \
+  -framework Network \
+  -framework UserNotifications \
+  "$ONE_JARVIS_DIR/Sources/ONEJarvisApp/MainWindow.swift" \
   "$SCRIPT_DIR/MacControl.swift" \
   "$SCRIPT_DIR/ScreenEyes.swift" \
   "$SCRIPT_DIR/EarthOneNativeModels.swift" \
@@ -119,5 +161,7 @@ PLIST
   "$SCRIPT_DIR/RelayAndApp.swift" \
   -o "$APP_OUT/Contents/MacOS/Jarvis"
 
+codesign --force --sign - "$APP_OUT/Contents/Frameworks/libONEJarvisCore.dylib"
 codesign --force --deep --sign - "$APP_OUT"
-echo "✓ Built native macOS app at: $APP_OUT"
+rm -rf "$MOD_DIR"
+echo "✓ Built unified native macOS app (EARTH ONE v87.0.0 + ONE JARVIS Phase 3) at: $APP_OUT"
