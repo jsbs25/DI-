@@ -720,7 +720,18 @@ final class EarthOneAIHubStore: ObservableObject {
         }
 
         var streamedSuccess = false
-        if !useCustomEndpoint, let streamURL = URL(string: "\(baseURL)/api/ai/hub-stream") {
+        if !wantsDrawing && !useCustomEndpoint && EarthOneOllamaClient.shared.preferLocalOllama {
+            updateAssistant(id: assistantId) { m in m.statusNote = "正在调用本机 Ollama 离线模型…" }
+            if let localRes = await EarthOneOllamaClient.shared.chat(prompt: effectivePrompt, history: history) {
+                streamedSuccess = true
+                updateAssistant(id: assistantId) { m in
+                    m.model = "本地 Ollama · \(localRes.model)"
+                    m.content = localRes.reply
+                    m.statusNote = nil
+                }
+            }
+        }
+        if !streamedSuccess, !useCustomEndpoint, let streamURL = URL(string: "\(baseURL)/api/ai/hub-stream") {
             var req = authorizedRequest(url: streamURL, method: "POST")
             req.timeoutInterval = 180
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1084,8 +1095,19 @@ final class EarthOneAIHubStore: ObservableObject {
                 }
             } catch {
                 updateAssistant(id: assistantId) { m in
-                    m.content = "网络连接暂时中断：\(error.localizedDescription)"
-                    m.statusNote = nil
+                    m.statusNote = "云端不可达，正在尝试本机 Ollama 离线接管…"
+                }
+                if let localRes = await EarthOneOllamaClient.shared.chat(prompt: displayPrompt, history: history) {
+                    updateAssistant(id: assistantId) { m in
+                        m.model = "本地 Ollama 离线接管 · \(localRes.model)"
+                        m.content = localRes.reply
+                        m.statusNote = "云端暂时不可达，已自动由本机 Ollama 离线模型完成回复"
+                    }
+                } else {
+                    updateAssistant(id: assistantId) { m in
+                        m.content = "云端网络暂时不可达（\(error.localizedDescription)），且未检测到本机 Ollama 服务（127.0.0.1:11434）。书库阅读、本地词典查词与全文检索仍可 100% 离线使用；启动本机 Ollama 后即可离线对话。"
+                        m.statusNote = "离线模式"
+                    }
                 }
             }
         }

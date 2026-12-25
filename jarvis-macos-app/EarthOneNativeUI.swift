@@ -1,5 +1,7 @@
 import SwiftUI
 import AppKit
+import AVFoundation
+import ApplicationServices
 
 // MARK: - Native macOS Sequoia Frosted Glass Vibrancy (Zero WebKit, Pure AppKit)
 
@@ -1787,13 +1789,103 @@ struct MessagesEditorialView: View {
     }
 }
 
+@MainActor
+final class EarthOneSecondaryViewModel: ObservableObject {
+    static let shared = EarthOneSecondaryViewModel()
+    @Published var selectedKnowledgeNodeId: String? = nil
+    @Published var localBookHits: [LibrarySearchHit] = []
+    @Published var localDictEntry: LibraryDictionaryEntry? = nil
+    @Published var hasSearched: Bool = false
+
+    func runLocalUnifiedSearch(query raw: String) {
+        let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        hasSearched = !q.isEmpty
+        if q.isEmpty {
+            localBookHits = []
+            localDictEntry = nil
+            return
+        }
+        localBookHits = LibraryFullTextSearchEngine.shared.search(q, bookId: nil, limit: 20)
+        localDictEntry = LibrarySmartDictionaryEngine.shared.lookupLocal(q)
+    }
+}
+
 struct KnowledgeEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
+    @ObservedObject private var telemetry = SkydiveLiveTelemetry.shared
+    @ObservedObject private var secondary = EarthOneSecondaryViewModel.shared
+
     var body: some View {
         let p = store.palette
+        let nodes = store.filteredKnowledgeNodes
+        let indexedBooks = LibraryFullTextSearchEngine.shared.indexedDocumentCount
+        let cachedWords = LibrarySmartDictionaryEngine.shared.cachedEntryCount
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("知识星图").font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("知识星图").font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
+                        Text("纯原生 SwiftUI Canvas 星图 · 融合本地书库索引、离线词典与云端知识节点")
+                            .font(.system(size: 12.5)).foregroundStyle(p.secondaryText)
+                    }
+                    Spacer()
+                    HStack(spacing: 8) {
+                        Label("\(indexedBooks) 书库索引", systemImage: "books.vertical")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(p.surfaceElevated).clipShape(Capsule())
+                            .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                        Label("\(cachedWords) 离线词条", systemImage: "character.book.closed")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(p.surfaceElevated).clipShape(Capsule())
+                            .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                    }
+                }
+
+                // Native Canvas Knowledge Constellation
+                ZStack(alignment: .bottomLeading) {
+                    Canvas { ctx, size in
+                        let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+                        let radius = min(size.width, size.height) * 0.36
+                        let displayTitles: [String] = nodes.isEmpty
+                            ? ["庭院", "本地书库 (\(indexedBooks))", "离线词典 (\(cachedWords))", "AI 中心", "语言中心", "实时翻译"]
+                            : nodes.prefix(10).map { $0.title }
+                        let count = max(1, displayTitles.count)
+
+                        for i in 0..<count {
+                            let angle = (Double(i) / Double(count)) * Double.pi * 2.0 - Double.pi / 2.0
+                            let pt = CGPoint(x: center.x + CGFloat(cos(angle)) * radius,
+                                             y: center.y + CGFloat(sin(angle)) * radius)
+                            var linePath = Path()
+                            linePath.move(to: center)
+                            linePath.addLine(to: pt)
+                            ctx.stroke(linePath, with: .color(Color(red: 0, green: 0.443, blue: 0.890).opacity(0.28)), lineWidth: 1.2)
+
+                            let dotRect = CGRect(x: pt.x - 6, y: pt.y - 6, width: 12, height: 12)
+                            ctx.fill(Path(ellipseIn: dotRect), with: .color(Color(red: 0, green: 0.443, blue: 0.890)))
+
+                            let label = Text(String(displayTitles[i].prefix(12)))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(p.primaryText)
+                            ctx.draw(label, at: CGPoint(x: pt.x, y: pt.y + 16), anchor: .center)
+                        }
+
+                        let coreRect = CGRect(x: center.x - 10, y: center.y - 10, width: 20, height: 20)
+                        ctx.fill(Path(ellipseIn: coreRect), with: .color(p.primaryText))
+                    }
+                    .frame(height: 220)
+                    .frame(maxWidth: .infinity)
+                    .background(p.surfaceElevated)
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(p.border, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+
+                    Text(nodes.isEmpty ? "当前展示本地核心知识枢纽（联网同步后自动映射全部云端节点）" : "已映射 \(nodes.count) 个知识节点 · Skydive 安全拦截 \(telemetry.guardrailBlockedCount) 次")
+                        .font(.system(size: 11))
+                        .foregroundStyle(p.secondaryText)
+                        .padding(12)
+                }
+
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(EarthOneAppStore.knowledgeTypes, id: \.self) { t in
@@ -1805,15 +1897,28 @@ struct KnowledgeEditorialView: View {
                         }
                     }
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
-                    ForEach(store.filteredKnowledgeNodes) { n in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(n.category).font(.system(size: 10.5)).foregroundStyle(p.secondaryText)
-                            Text(n.title).font(.system(size: 14.5, weight: .semibold, design: .serif)).foregroundStyle(p.primaryText)
-                            Text(n.summary).font(.system(size: 12)).foregroundStyle(p.secondaryText).lineLimit(3)
+
+                if nodes.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("暂无云端星图节点").font(.system(size: 14, weight: .semibold)).foregroundStyle(p.primaryText)
+                        Text("你可以前往书库导入本地书籍或使用查词功能，本地知识索引将实时汇聚于此。").font(.system(size: 12.5)).foregroundStyle(p.secondaryText)
+                    }
+                    .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 14))
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
+                        ForEach(nodes) { n in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(n.category).font(.system(size: 10.5)).foregroundStyle(p.secondaryText)
+                                Text(n.title).font(.system(size: 14.5, weight: .semibold, design: .serif)).foregroundStyle(p.primaryText)
+                                Text(n.summary).font(.system(size: 12)).foregroundStyle(p.secondaryText).lineLimit(secondary.selectedKnowledgeNodeId == n.id ? 10 : 3)
+                            }
+                            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(p.surfaceElevated)
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(secondary.selectedKnowledgeNodeId == n.id ? Color(red: 0, green: 0.443, blue: 0.890) : p.border, lineWidth: secondary.selectedKnowledgeNodeId == n.id ? 1.5 : 1))
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .onTapGesture { secondary.selectedKnowledgeNodeId = (secondary.selectedKnowledgeNodeId == n.id ? nil : n.id) }
                         }
-                        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 14))
                     }
                 }
             }.padding(30)
@@ -1824,21 +1929,98 @@ struct KnowledgeEditorialView: View {
 struct SearchEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
+    @ObservedObject private var secondary = EarthOneSecondaryViewModel.shared
+
+    private func executeUnifiedSearch() {
+        secondary.runLocalUnifiedSearch(query: store.searchQuery)
+        Task { await store.runGlobalSearch() }
+    }
+
     var body: some View {
         let p = store.palette
-        VStack(alignment: .leading, spacing: 16) {
-            Text("全球搜索").font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
-            HStack {
-                TextField("搜索用户、书籍、文章与动态...", text: $store.searchQuery).textFieldStyle(.plain)
-                    .onSubmit { Task { await store.runGlobalSearch() } }
-                Button("搜索") { Task { await store.runGlobalSearch() } }
-                    .foregroundStyle(p.inkButtonText).padding(.horizontal, 16).padding(.vertical, 7)
-                    .background(p.inkButton).clipShape(Capsule()).buttonStyle(.plain)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 8).background(p.surfaceElevated)
-            .overlay(Capsule().stroke(p.border, lineWidth: 1)).clipShape(Capsule())
-            Spacer()
-        }.padding(34).frame(maxWidth: 780)
+        let q = store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let matchedNodes = q.isEmpty ? [] : store.filteredKnowledgeNodes.filter {
+            $0.title.lowercased().contains(q) || $0.summary.lowercased().contains(q) || $0.category.lowercased().contains(q)
+        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("全球与本地聚合搜索").font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
+                    Text("毫秒级检索本地书库全文、Apple 原生离线词典与知识星图节点").font(.system(size: 12.5)).foregroundStyle(p.secondaryText)
+                }
+
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(p.secondaryText)
+                    TextField("输入关键词，即时检索书库全文、词典释义与知识节点...", text: $store.searchQuery)
+                        .textFieldStyle(.plain)
+                        .onSubmit { executeUnifiedSearch() }
+                    Button("搜索") { executeUnifiedSearch() }
+                        .foregroundStyle(p.inkButtonText).padding(.horizontal, 16).padding(.vertical, 8)
+                        .frame(minHeight: 36)
+                        .background(p.inkButton).clipShape(Capsule()).buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8).background(p.surfaceElevated)
+                .overlay(Capsule().stroke(p.border, lineWidth: 1)).clipShape(Capsule())
+
+                if let entry = secondary.localDictEntry {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label("本地词典即时命中", systemImage: "character.book.closed.fill")
+                                .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Color(red: 0, green: 0.443, blue: 0.890))
+                            Spacer()
+                            Text("\(entry.source.rawValue) · \(entry.durationMs)ms")
+                                .font(.system(size: 11)).foregroundStyle(p.secondaryText)
+                        }
+                        Text("\(entry.term) \(entry.phonetic)").font(.system(size: 17, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
+                        ForEach(Array(entry.definitions.prefix(3).enumerated()), id: \.offset) { idx, def in
+                            Text("\(idx + 1). \(def)").font(.system(size: 13)).foregroundStyle(p.primaryText)
+                        }
+                    }
+                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+
+                if !secondary.localBookHits.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("本地书库全文命中（\(secondary.localBookHits.count)）").font(.system(size: 14, weight: .semibold)).foregroundStyle(p.primaryText)
+                            Spacer()
+                            Button("打开书库 →") {
+                                NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "library"])
+                            }
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(Color(red: 0, green: 0.443, blue: 0.890)).buttonStyle(.plain)
+                        }
+                        ForEach(secondary.localBookHits.prefix(10)) { hit in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(hit.bookTitle) · \(hit.chapterTitle)").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
+                                Text(hit.snippet).font(.system(size: 12)).foregroundStyle(p.secondaryText).lineLimit(3)
+                            }
+                            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 12).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
+                }
+
+                if !matchedNodes.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("知识星图命中（\(matchedNodes.count)）").font(.system(size: 14, weight: .semibold)).foregroundStyle(p.primaryText)
+                        ForEach(matchedNodes.prefix(8)) { node in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(node.title) · \(node.category)").font(.system(size: 13, weight: .semibold)).foregroundStyle(p.primaryText)
+                                Text(node.summary).font(.system(size: 12)).foregroundStyle(p.secondaryText).lineLimit(2)
+                            }
+                            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 12).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
+                }
+
+                if secondary.hasSearched && secondary.localDictEntry == nil && secondary.localBookHits.isEmpty && matchedNodes.isEmpty {
+                    Text("未在本地书库、离线词典或知识星图中找到匹配项。你可以尝试更换关键词，或前往书库导入更多本地文档。")
+                        .font(.system(size: 13)).foregroundStyle(p.secondaryText).padding(.top, 8)
+                }
+            }.padding(34).frame(maxWidth: 820, alignment: .leading)
+        }
     }
 }
 
@@ -1849,10 +2031,12 @@ struct CallEditorialView: View {
         let p = store.palette
         VStack(spacing: 14) {
             Text("实时通话").font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
-            Text(state.cloudConnected ? "云端控机信令已连接" : "正在连接云端信令...").foregroundStyle(p.secondaryText)
-            Button("前往控机台") { store.selectedTab = .macConsole }
-                .foregroundStyle(p.inkButtonText).padding(.horizontal, 20).padding(.vertical, 9)
-                .background(p.inkButton).clipShape(Capsule()).buttonStyle(.plain)
+            Text("前往「实时翻译」或「AI 中心」可启用纯原生中阿双向语音与 Skydive 语音打断。").font(.system(size: 13)).foregroundStyle(p.secondaryText)
+            Button("前往实时翻译") {
+                NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "interpreter"])
+            }
+            .foregroundStyle(p.inkButtonText).padding(.horizontal, 18).padding(.vertical, 10)
+            .background(p.inkButton).clipShape(Capsule()).buttonStyle(.plain)
         }
     }
 }
@@ -1860,21 +2044,112 @@ struct CallEditorialView: View {
 struct SettingsEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
+    @ObservedObject private var ollama = EarthOneOllamaClient.shared
+
+    private var appVersionLabel: String {
+        let shortVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "66.0.0"
+        let buildVer = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "6600"
+        return "v\(shortVer) (Build \(buildVer))"
+    }
+
+    private var micStatusText: String {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return "已授权"
+        case .denied, .restricted: return "未授权（需在系统设置中开启）"
+        case .notDetermined: return "待首次使用请求"
+        @unknown default: return "未知"
+        }
+    }
+
+    private var accessibilityTrusted: Bool {
+        AXIsProcessTrusted()
+    }
+
     var body: some View {
         let p = store.palette
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 Text("设置").font(.system(size: 28, weight: .bold, design: .serif)).foregroundStyle(p.primaryText)
-                Toggle("深色模式（默认暖米白宣纸与网页一致）", isOn: $store.isDarkMode)
-                    .padding(16).background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 14))
+
+                // Appearance
+                Toggle("深色模式（默认 Apple 浅灰 #F5F5F7 与纯原生视觉规范）", isOn: $store.isDarkMode)
+                    .padding(16).background(p.surfaceElevated)
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+
+                // Local Ollama Offline LLM Card
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Label("本地 Ollama 离线大模型", systemImage: "desktopcomputer.and.macbook")
+                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(p.primaryText)
+                        Spacer()
+                        Circle()
+                            .fill(ollama.isAvailable ? Color.green : Color.orange)
+                            .frame(width: 8, height: 8)
+                        Text(ollama.isAvailable ? "本机在线" : "未检测到")
+                            .font(.system(size: 11.5, weight: .medium)).foregroundStyle(p.secondaryText)
+                    }
+                    Text(ollama.statusSummary).font(.system(size: 12)).foregroundStyle(p.secondaryText)
+
+                    Toggle("优先使用本机 Ollama 回复（关闭时仅在云端不可达时自动离线接管）", isOn: $ollama.preferLocalOllama)
+                        .font(.system(size: 12.5))
+
+                    if !ollama.installedModels.isEmpty {
+                        Picker("本机模型", selection: $ollama.selectedModel) {
+                            ForEach(ollama.installedModels, id: \.self) { m in
+                                Text(m).tag(m)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+
+                    HStack(spacing: 10) {
+                        Button(ollama.isProbing ? "正在检测…" : "重新检测本机 Ollama") {
+                            Task { await ollama.probeInstalledModels() }
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(p.inkButtonText)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(p.inkButton).clipShape(Capsule()).buttonStyle(.plain)
+                        .disabled(ollama.isProbing)
+                    }
+                }
+                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 14))
+
+                // macOS Native Permissions & Local Diagnostics
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("macOS 原生权限与离线能力体检", systemImage: "checkmark.shield")
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(p.primaryText)
+                    HStack {
+                        Text("麦克风权限（实时翻译 / 语言中心 / 语音打断）：").font(.system(size: 12)).foregroundStyle(p.secondaryText)
+                        Text(micStatusText).font(.system(size: 12, weight: .semibold)).foregroundStyle(p.primaryText)
+                    }
+                    HStack {
+                        Text("辅助功能权限（Jarvis AX 控机与磁吸点击）：").font(.system(size: 12)).foregroundStyle(p.secondaryText)
+                        Text(accessibilityTrusted ? "已授权" : "未授权").font(.system(size: 12, weight: .semibold)).foregroundStyle(accessibilityTrusted ? Color.green : Color.orange)
+                    }
+                    HStack {
+                        Text("本地书库全文索引文档数：").font(.system(size: 12)).foregroundStyle(p.secondaryText)
+                        Text("\(LibraryFullTextSearchEngine.shared.indexedDocumentCount) 篇 · 离线词典缓存 \(LibrarySmartDictionaryEngine.shared.cachedEntryCount) 条")
+                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(p.primaryText)
+                    }
+                }
+                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 14))
+
+                // Dynamic Version & Architecture Card
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("EARTH ONE · v9.1.0 纯原生 SwiftUI 客户端").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(p.primaryText)
-                    Text("零 WKWebView / 零 WebKit · 与网页端共用云端接口与本地自动配对控机台").font(.system(size: 12)).foregroundStyle(p.secondaryText)
+                    Text("EARTH ONE · \(appVersionLabel) 纯原生 SwiftUI 客户端").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(p.primaryText)
+                    Text("零 WKWebView / 零 WebKit · 纯原生 SwiftUI + AppKit + AVSpeechSynthesizer + 本地 Ollama 离线兜底").font(.system(size: 12)).foregroundStyle(p.secondaryText)
                     Text("云端地址：\(store.baseURL)").font(.system(size: 12)).foregroundStyle(p.secondaryText)
                 }
                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 .background(p.surfaceElevated).overlay(RoundedRectangle(cornerRadius: 14).stroke(p.border, lineWidth: 1)).clipShape(RoundedRectangle(cornerRadius: 14))
-            }.padding(34).frame(maxWidth: 700)
+            }.padding(34).frame(maxWidth: 740, alignment: .leading)
+        }
+        .onAppear {
+            Task { await ollama.probeInstalledModels() }
         }
     }
 }

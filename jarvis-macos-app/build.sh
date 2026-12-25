@@ -27,9 +27,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>65.0.0</string>
+  <string>66.0.0</string>
   <key>CFBundleVersion</key>
-  <string>6500</string>
+  <string>6600</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -81,6 +81,7 @@ PLIST
   "$SCRIPT_DIR/MacControl.swift" \
   "$SCRIPT_DIR/ScreenEyes.swift" \
   "$SCRIPT_DIR/EarthOneNativeModels.swift" \
+  "$SCRIPT_DIR/EarthOneOllamaClient.swift" \
   "$SCRIPT_DIR/EarthOneHumanVoice.swift" \
   "$SCRIPT_DIR/EarthOneSiriIntents.swift" \
   "$SCRIPT_DIR/JarvisAlwaysOnWakeEngine.swift" \

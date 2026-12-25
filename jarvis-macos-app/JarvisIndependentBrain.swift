@@ -420,10 +420,13 @@ enum JarvisUniversalRouter {
                             y = Int(phys.y.rounded())
                             label = "AX精准对齐: \(matched.label)"
                         }
+                        let finalX = x
+                        let finalY = y
+                        let finalLabel = label
                         await MainActor.run {
                             SkydiveOverlayWindowController.shared.highlightBox(
-                                x: Double(x) - 24, y: Double(y) - 24, w: 48, h: 48,
-                                text: label, duration: 1.8
+                                x: Double(finalX) - 24, y: Double(finalY) - 24, w: 48, h: 48,
+                                text: finalLabel, duration: 1.8
                             )
                         }
                         let res = engine.execute(JarvisActionRequest(type: .click, args: ["x": "\(x)", "y": "\(y)"]))

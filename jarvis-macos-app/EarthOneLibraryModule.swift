@@ -2093,15 +2093,16 @@ struct CompleteLibraryView: View {
         }
         .onDrop(of: [.fileURL], isTargeted: $lib.isDropTargeted) { providers in
             var urls: [URL] = []
+            let urlLock = NSLock()
             let group = DispatchGroup()
             for provider in providers {
                 group.enter()
-                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
                     defer { group.leave() }
-                    if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
+                    if let url {
+                        urlLock.lock()
                         urls.append(url)
-                    } else if let url = item as? URL {
-                        urls.append(url)
+                        urlLock.unlock()
                     }
                 }
             }
