@@ -329,6 +329,24 @@ final class JarvisRelayEngine: @unchecked Sendable {
             }
             return ["ok": false, "error": "缺少点击坐标"]
 
+        case "list_apps":
+            let res = JarvisControlEngine.shared.execute(JarvisActionRequest(type: .listApps))
+            return [
+                "ok": res.ok,
+                "summary": res.summary,
+                "count": Int(res.payload["count"] ?? "0") ?? 0,
+                "apps": res.payload["apps"] ?? ""
+            ]
+
+        case "jarvis_telemetry":
+            return ["ok": true, "telemetry": JarvisTelemetry.shared.snapshot()]
+
+        case "jarvis_adapters":
+            let list = JarvisAppAdapterRegistry.shared.builtInAdapters.map {
+                ["displayName": $0.displayName, "bundleId": $0.bundleId, "capabilities": $0.capabilities] as [String: Any]
+            }
+            return ["ok": true, "count": list.count, "adapters": list]
+
         default:
             return ["ok": false, "error": "原生客户端暂未实现该动作：\(action)"]
         }

@@ -90,45 +90,50 @@ enum JarvisUniversalRouter {
             )
         }
 
-        // 2. Direct WeChat visible mouse-glide send
+        // 2. Direct WeChat visible mouse-glide send (routed through unified JarvisControlEngine)
         if let wc = JarvisWakeMatcher.matchWeChatSendIntent(goal) {
             return .directLocalMacAction(
                 title: "全机接管 · 微信直达",
                 detail: "联系人：\(wc.contact) ｜ 消息：\(wc.message.isEmpty ? "打开聊天窗口" : wc.message)",
                 execute: {
-                    let res = MacNativeController.shared.sendWeChatMessage(
-                        contact: wc.contact,
-                        message: wc.message,
-                        autoSend: wc.autoSend
+                    let res = JarvisControlEngine.shared.execute(JarvisActionRequest(
+                        type: .sendMessage,
+                        targetApp: "WeChat",
+                        args: ["contact": wc.contact, "message": wc.message],
+                        userConfirmed: true
+                    ))
+                    JarvisMemoryStore.shared.save(
+                        userId: "default",
+                        domain: res.ok ? .taskHistory : .failureLesson,
+                        key: "wechat_\(wc.contact)",
+                        value: "\(res.summary) (\(res.durationMs)ms)"
                     )
-                    let ok = (res["ok"] as? Bool) ?? false
-                    let msg = (res["summary"] as? String) ?? (res["error"] as? String) ?? "已完成微信操控"
-                    return (ok, msg)
+                    return (res.ok, res.summary)
                 }
             )
         }
 
-        // 3. Direct system volume / mute / lock / desktop / downloads / screenshot
+        // 3. Direct system volume / mute via unified JarvisControlEngine
         if lower.contains("调高音量") || lower.contains("音量大一点") || lower.contains("声音大一点") {
             return .directLocalMacAction(title: "系统控制 · 调高音量", detail: goal, execute: {
-                _ = MacNativeController.shared.systemControl(action: "volume_up")
-                return (true, "已为你调高 Mac 系统音量。")
+                let res = JarvisControlEngine.shared.execute(JarvisActionRequest(type: .systemControl, args: ["action": "volume_up"]))
+                return (res.ok, res.ok ? "已调高音量" : res.summary)
             })
         }
         if lower.contains("调低音量") || lower.contains("音量小一点") || lower.contains("声音小一点") {
             return .directLocalMacAction(title: "系统控制 · 调低音量", detail: goal, execute: {
-                _ = MacNativeController.shared.systemControl(action: "volume_down")
-                return (true, "已为你调低 Mac 系统音量。")
+                let res = JarvisControlEngine.shared.execute(JarvisActionRequest(type: .systemControl, args: ["action": "volume_down"]))
+                return (res.ok, res.ok ? "已调低音量" : res.summary)
             })
         }
         if lower == "静音" || lower.contains("电脑静音") || lower.contains("系统静音") {
             return .directLocalMacAction(title: "系统控制 · 静音", detail: goal, execute: {
-                _ = MacNativeController.shared.systemControl(action: "volume_mute")
-                return (true, "已将 Mac 设为静音。")
+                let res = JarvisControlEngine.shared.execute(JarvisActionRequest(type: .systemControl, args: ["action": "volume_mute"]))
+                return (res.ok, res.ok ? "已静音" : res.summary)
             })
         }
 
-        // 4. Direct simple "打开某某软件" (only when no multi-step task follows)
+        // 4. Direct simple "打开某某软件" via unified JarvisControlEngine
         let isSimpleOpenOnly = (lower.hasPrefix("打开") || lower.hasPrefix("启动"))
             && !lower.contains("搜") && !lower.contains("查") && !lower.contains("发")
             && !lower.contains("写") && !lower.contains("新建") && !lower.contains("播放")
@@ -139,12 +144,8 @@ enum JarvisUniversalRouter {
                     let appName = entry.appName
                     let display = entry.displayName
                     return .directLocalMacAction(title: "启动应用 · \(display)", detail: "正在打开 \(appName)", execute: {
-                        let p = Process()
-                        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                        p.arguments = ["-a", appName]
-                        try? p.run()
-                        p.waitUntilExit()
-                        return (p.terminationStatus == 0, p.terminationStatus == 0 ? "已为你打开 \(display)。" : "未在本机找到 \(display)。")
+                        let res = JarvisControlEngine.shared.execute(JarvisActionRequest(type: .openApp, targetApp: appName, args: ["app": appName]))
+                        return (res.ok, res.ok ? "已打开 \(display)" : "未在本机找到 \(display)")
                     })
                 }
             }
