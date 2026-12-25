@@ -725,6 +725,9 @@ const ADAPTER_REGISTRY: Record<ProviderAdapterType, IAiProviderAdapter> = {
   huggingface: new OpenAiStandardAdapter('huggingface'),
   nvidia: new OpenAiStandardAdapter('nvidia'),
   mistral: new OpenAiStandardAdapter('mistral'),
+  sambanova: new OpenAiStandardAdapter('sambanova'),
+  github_models: new OpenAiStandardAdapter('github_models'),
+  ovhcloud: new OpenAiStandardAdapter('ovhcloud'),
 };
 
 export function getProviderAdapter(type: ProviderAdapterType): IAiProviderAdapter {

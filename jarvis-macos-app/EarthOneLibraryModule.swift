@@ -1103,6 +1103,7 @@ final class EarthOneLibraryStore: ObservableObject {
         saveLocalState()
         activeReaderBook = nil
         pdfDocument = nil
+        clearPaginationCache()
     }
 
     private func startReadingTimer() {
@@ -1133,13 +1134,81 @@ final class EarthOneLibraryStore: ObservableObject {
         return book.fullContent.isEmpty ? book.summary : book.fullContent
     }
 
+    // Bounded LRU pagination cache so 1-second reading timer ticks and page flips are O(1) instant hits
+    private var paginationCache: [String: [String]] = [:]
+    private var paginationCacheOrder: [String] = []
+    private static let maxPaginationCacheEntries = 24
+
+    var paginationCacheCount: Int { paginationCache.count }
+
+    func clearPaginationCache() {
+        paginationCache.removeAll(keepingCapacity: false)
+        paginationCacheOrder.removeAll(keepingCapacity: false)
+    }
+
+    nonisolated static func splitOversizedParagraph(_ paragraph: String, maxChars: Int) -> [String] {
+        guard paragraph.count > maxChars, maxChars >= 80 else { return [paragraph] }
+        let boundaryChars: Set<Character> = ["。", "！", "？", "；", ".", "!", "?", "؛", "؟"]
+        var chunks: [String] = []
+        var current = ""
+        var sentenceBuf = ""
+
+        for ch in paragraph {
+            sentenceBuf.append(ch)
+            if boundaryChars.contains(ch) {
+                if !current.isEmpty && current.count + sentenceBuf.count > maxChars {
+                    chunks.append(current.trimmingCharacters(in: .whitespaces))
+                    current = sentenceBuf
+                } else {
+                    current += sentenceBuf
+                }
+                sentenceBuf = ""
+            } else if sentenceBuf.count >= maxChars {
+                if !current.isEmpty {
+                    chunks.append(current.trimmingCharacters(in: .whitespaces))
+                    current = ""
+                }
+                chunks.append(sentenceBuf.trimmingCharacters(in: .whitespaces))
+                sentenceBuf = ""
+            }
+        }
+        if !sentenceBuf.isEmpty {
+            if !current.isEmpty && current.count + sentenceBuf.count > maxChars {
+                chunks.append(current.trimmingCharacters(in: .whitespaces))
+                chunks.append(sentenceBuf.trimmingCharacters(in: .whitespaces))
+            } else {
+                current += sentenceBuf
+                chunks.append(current.trimmingCharacters(in: .whitespaces))
+            }
+        } else if !current.isEmpty {
+            chunks.append(current.trimmingCharacters(in: .whitespaces))
+        }
+        return chunks.filter { !$0.isEmpty }
+    }
+
     func pages(for text: String, charsPerPage: Int = 380) -> [String] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return ["本书暂无可离线预览正文，可点击外部来源查看或导入本地 PDF / EPUB / TXT。"] }
-        let paragraphs = trimmed.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+
+        let cacheKey = "\(charsPerPage):\(trimmed.count):\(trimmed.prefix(32).hashValue):\(trimmed.suffix(32).hashValue)"
+        if let cached = paginationCache[cacheKey] {
+            return cached
+        }
+
+        let rawParagraphs = trimmed.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        var normalizedParagraphs: [String] = []
+        normalizedParagraphs.reserveCapacity(rawParagraphs.count)
+        for p in rawParagraphs {
+            if p.count > charsPerPage {
+                normalizedParagraphs.append(contentsOf: Self.splitOversizedParagraph(p, maxChars: charsPerPage))
+            } else {
+                normalizedParagraphs.append(p)
+            }
+        }
+
         var out: [String] = []
         var buf = ""
-        for p in paragraphs {
+        for p in normalizedParagraphs {
             if !buf.isEmpty && buf.count + p.count > charsPerPage {
                 out.append(buf)
                 buf = p
@@ -1148,7 +1217,15 @@ final class EarthOneLibraryStore: ObservableObject {
             }
         }
         if !buf.isEmpty { out.append(buf) }
-        return out.isEmpty ? [trimmed] : out
+        let result = out.isEmpty ? [trimmed] : out
+
+        paginationCache[cacheKey] = result
+        paginationCacheOrder.append(cacheKey)
+        if paginationCacheOrder.count > Self.maxPaginationCacheEntries {
+            let evictKey = paginationCacheOrder.removeFirst()
+            paginationCache.removeValue(forKey: evictKey)
+        }
+        return result
     }
 
     func updateProgress(bookId: String, page: Int, total: Int) {
@@ -1606,13 +1683,26 @@ final class EarthOneLibraryStore: ObservableObject {
     }
 
     private func callAIGateway(prompt: String) async -> String {
-        if let req = makeRequest(path: "/api/ai/chat", method: "POST", jsonBody: ["prompt": prompt]),
+        if let req = makeRequest(path: "/api/ai/chat", method: "POST", jsonBody: [
+            "prompt": prompt,
+            "modelId": "gemini-3.5-flash-lite",
+            "mode": "fast",
+            "channel": "library"
+        ]),
            let (data, _) = try? await URLSession.shared.data(for: req),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let reply = (json["reply"] as? String) ?? (json["content"] as? String), !reply.isEmpty {
             return reply
         }
-        return "未能连接 AI 服务，请确认已登录 EARTH ONE 账号并保持网络畅通。"
+        if let localRes = await EarthOneOllamaClient.shared.chat(
+            prompt: prompt,
+            history: [],
+            systemPrompt: "你是 EARTH ONE 图书馆本地离线伴读馆长，请用清晰、准确、简洁的语言解答用户的阅读与选书问题。",
+            timeout: 30
+        ) {
+            return "[本地 Ollama 离线伴读 · \(localRes.model)]\n\(localRes.reply)"
+        }
+        return "云端 AI 伴读暂不可达，且未检测到本机 Ollama（127.0.0.1:11434）。本地阅读、词典查词与全文检索仍可完全离线使用。"
     }
 
     func saveTurnAsPrivateKnowledgeNote(_ turn: LibraryAIChatTurn) async {

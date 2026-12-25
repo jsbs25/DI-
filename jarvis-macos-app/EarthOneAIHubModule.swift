@@ -265,22 +265,27 @@ final class EarthOneAIHubStore: ObservableObject {
     // Unified Free Auto-Routing (Zero Model Clutter on Main Canvas)
     @Published var taskMode: SovereignTaskMode = .auto
     @Published var selectedFreeModelId: String = "one-ai"
-    // Canonical model registry synchronized 1:1 with GitHub server/oneAi/db.ts & hubOrchestrator.ts
+    // Canonical Dec-2026 world-top free model registry synchronized 1:1 with server/oneAi/db.ts & hubOrchestrator.ts
     @Published var freeModels: [AIHubFreeModelInfo] = [
-        AIHubFreeModelInfo(id: "one-ai", name: "ONE AI 自动免费路由（推荐）", provider: "智能调度全部免费池", isFree: true),
-        AIHubFreeModelInfo(id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite（极速直连）", provider: "Google 直连通道", isFree: true),
-        AIHubFreeModelInfo(id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen（旗舰深度）", provider: "Google 旗舰通道", isFree: true),
+        AIHubFreeModelInfo(id: "one-ai", name: "ONE AI 智能免费总控（推荐）", provider: "多引擎自动调度全部免费池", isFree: true),
+        AIHubFreeModelInfo(id: "gemini-3.8-flash", name: "Gemini 3.8 Flash（最新极速旗舰）", provider: "Google AI Studio 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite（超低延迟）", provider: "Google 直连通道", isFree: true),
+        AIHubFreeModelInfo(id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen（深度旗舰）", provider: "Google 旗舰通道", isFree: true),
         AIHubFreeModelInfo(id: "gemini-helium", name: "Gemini Helium（规划推演）", provider: "Google 推演通道", isFree: true),
-        AIHubFreeModelInfo(id: "deepseek/deepseek-v3", name: "DeepSeek-V3", provider: "DeepSeek 免费池", isFree: true),
-        AIHubFreeModelInfo(id: "deepseek/deepseek-r1", name: "DeepSeek-R1 深度思考", provider: "DeepSeek 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "openai/gpt-oss-120b", name: "GPT-OSS 120B（Groq/Cerebras/SambaNova）", provider: "120B 开源旗舰免费池", isFree: true),
+        AIHubFreeModelInfo(id: "qwen/qwen3.8-27b", name: "通义千问 Qwen 3.8 27B（300 RPM 超高速）", provider: "Cerebras / Groq / CF 免费池", isFree: true),
         AIHubFreeModelInfo(id: "qwen/qwen3-32b", name: "通义千问 Qwen3 32B", provider: "Qwen / ONE AI 路由", isFree: true),
-        AIHubFreeModelInfo(id: "meta/llama-3.3-70b-instruct", name: "Meta Llama 3.3 70B（Groq/Cerebras）", provider: "Groq / Cerebras", isFree: true),
-        AIHubFreeModelInfo(id: "zhipu/glm-4-flash", name: "智谱 GLM-4-Flash", provider: "Zhipu 免费池", isFree: true),
-        AIHubFreeModelInfo(id: "mistral/mistral-small", name: "Mistral Small", provider: "Mistral 免费池", isFree: true),
-        AIHubFreeModelInfo(id: "nvidia/nemotron-3.5-super-vl", name: "NVIDIA Nemotron 3.5 Super VL", provider: "NVIDIA 视觉免费档", isFree: true),
-        AIHubFreeModelInfo(id: "nvidia/nemotron-3-ultra-550b-a55b", name: "NVIDIA Nemotron 3 Ultra 550B", provider: "NVIDIA 旗舰免费档", isFree: true),
-        AIHubFreeModelInfo(id: "openrouter/free", name: "OpenRouter Free 自动池", provider: "OpenRouter", isFree: true),
-        AIHubFreeModelInfo(id: "kilo-auto/free", name: "Kilo Auto Free 共享池", provider: "Kilo Gateway", isFree: true)
+        AIHubFreeModelInfo(id: "deepseek/deepseek-r1", name: "DeepSeek-R1 深度思考", provider: "DeepSeek 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "deepseek/deepseek-v3", name: "DeepSeek-V3", provider: "DeepSeek 免费池", isFree: true),
+        AIHubFreeModelInfo(id: "moonshotai/kimi-k3.1-pro", name: "Kimi K3.1 Pro（长文旗舰）", provider: "NVIDIA NIM 免费 40 RPM", isFree: true),
+        AIHubFreeModelInfo(id: "mistralai/mistral-large-4-1t-a52b", name: "Mistral Large 4 1T（超大规模）", provider: "NVIDIA NIM 免费 40 RPM", isFree: true),
+        AIHubFreeModelInfo(id: "nvidia/nemotron-3-ultra-550b-a55b", name: "NVIDIA Nemotron 3 Ultra 550B", provider: "NVIDIA / OpenRouter 免费档", isFree: true),
+        AIHubFreeModelInfo(id: "nvidia/nemotron-3.5-super-vl", name: "NVIDIA Nemotron 3.5 Super VL", provider: "NVIDIA 视觉多模态免费档", isFree: true),
+        AIHubFreeModelInfo(id: "zhipu/glm-4.7-flash", name: "智谱 GLM-4.7-Flash（全免费）", provider: "Z.ai / 智谱永久免费池", isFree: true),
+        AIHubFreeModelInfo(id: "google/gemma-4-31b-it", name: "Gemma 4 31B Instruct", provider: "SambaNova / OpenRouter 免费", isFree: true),
+        AIHubFreeModelInfo(id: "github/gpt-4.1", name: "GPT-4.1（GitHub Models）", provider: "GitHub 免费 150 RPD", isFree: true),
+        AIHubFreeModelInfo(id: "openrouter/free", name: "OpenRouter Free 自动池", provider: "OpenRouter 20+ 免费模型", isFree: true),
+        AIHubFreeModelInfo(id: "kilo-auto/free", name: "Kilo Auto Free 匿名共享池", provider: "免账号免费兜底", isFree: true)
     ]
 
     nonisolated static func normalizedHubModelId(_ raw: String) -> String {

@@ -53,7 +53,10 @@ export type ProviderAdapterType =
   | 'workers_ai'
   | 'huggingface'
   | 'nvidia'
-  | 'mistral';
+  | 'mistral'
+  | 'sambanova'
+  | 'github_models'
+  | 'ovhcloud';
 
 export type ErrorCategory =
   | 'auth_invalid'
