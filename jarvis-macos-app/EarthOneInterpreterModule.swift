@@ -150,6 +150,20 @@ final class EarthOneInterpreterStore: ObservableObject {
     private var finalizeTimer: Timer?
     private var lastCommittedUtterance: String = ""
 
+    // Primary WebSocket V3 Live Streaming Engine (/ws/interpreter -> gemini-4-live-translate + gemini-3.5-transcribe-live)
+    private var wsTask: URLSessionWebSocketTask?
+    private var wsReceiveTask: Task<Void, Never>?
+    private var wsPingTimer: Timer?
+    private var wsConnected: Bool = false
+    private var wsReady: Bool = false
+    private var wsUsingFallback: Bool = false
+    private var wsFallbackCheckTask: Task<Void, Never>?
+    private var liveAudioEngine: AVAudioEngine?
+    private var audioConverter: AVAudioConverter?
+    private var targetPCMFormat: AVAudioFormat?
+    private var pcmAccumulator = Data()
+    private var wsBinaryHeaderByte: UInt8 { activeSpeakerIsMe ? 0x02 : 0x03 } // BIN_UP_A=0x02, BIN_UP_B=0x03
+
     private init() {
         Task {
             await loadGlossary()
@@ -506,13 +520,18 @@ final class EarthOneInterpreterStore: ObservableObject {
     func swapSpeakers() {
         activeSpeakerIsMe.toggle()
         if isListening {
-            stopListening()
-            startListening()
+            if wsConnected && !wsUsingFallback {
+                sendWsSessionUpdate()
+            } else {
+                stopListening()
+                startListening()
+            }
         }
         statusMessage = "已切换发言方：\(currentSourceLang.nameZh) → \(currentTargetLang.nameZh)"
     }
 
-    // MARK: - Sovereign Continuous VAD Audio Engine (AVAudioRecorder -> /api/interpreter/sovereign/transcribe-translate)
+    // MARK: - Flagship Real-Time Streaming Engine (/ws/interpreter V3 -> gemini-4-live-translate + gemini-3.5-transcribe-live)
+    //         with Automatic Sovereign Audio Chunk Fallback (AVAudioRecorder -> /api/interpreter/sovereign/transcribe-translate)
 
     func toggleListening() {
         if isListening {
@@ -532,10 +551,360 @@ final class EarthOneInterpreterStore: ObservableObject {
                     return
                 }
                 self.isListening = true
-                Task { _ = await self.ensureActiveSession() }
-                self.startNextAudioChunk()
+                self.wsUsingFallback = false
+                self.wsReady = false
+                self.statusMessage = "正在直连 ONE V3 实时同传引擎…"
+                Task {
+                    let sid = await self.ensureActiveSession()
+                    await MainActor.run {
+                        guard self.isListening else { return }
+                        self.startLiveWebSocketEngine(sessionId: sid)
+                    }
+                }
             }
         }
+    }
+
+    private func buildInterpreterWebSocketURL() -> URL? {
+        let base = EarthOneAppStore.shared.baseURL
+        guard var comps = URLComponents(string: base) else { return nil }
+        comps.scheme = (comps.scheme == "http") ? "ws" : "wss"
+        comps.path = "/ws/interpreter"
+        comps.query = nil
+        return comps.url
+    }
+
+    private func startLiveWebSocketEngine(sessionId: String?) {
+        stopLiveWebSocketEngineOnly()
+        guard let wsURL = buildInterpreterWebSocketURL() else {
+            fallbackToSovereignChunkEngine(reason: "WebSocket 地址无效，已切换云端分段同传")
+            return
+        }
+
+        let base = EarthOneAppStore.shared.baseURL
+        var req = URLRequest(url: wsURL)
+        req.timeoutInterval = 10
+        req.setValue(base, forHTTPHeaderField: "Origin")
+        if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+
+        let task = URLSession.shared.webSocketTask(with: req)
+        self.wsTask = task
+        self.wsConnected = true
+        self.wsReady = false
+        task.resume()
+
+        // Send session.init immediately matching server/interpreter/wsBridge.ts protocol
+        var initPayload: [String: Any] = [
+            "type": "session.init",
+            "channel": activeSpeakerIsMe ? "A" : "B",
+            "sourceLanguage": autoDetectSource ? "auto" : currentSourceLang.code,
+            "targetLanguage": currentTargetLang.code,
+            "tone": tone.rawValue,
+            "glossary": glossaryPayload(),
+            "engineMode": "v3",
+            "binaryAudio": false
+        ]
+        if let sid = sessionId, !sid.isEmpty {
+            initPayload["sessionId"] = sid
+        }
+        if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+            initPayload["authToken"] = token
+        }
+        sendWsJSON(initPayload)
+
+        // Start ping keepalive every 20s
+        wsPingTimer?.invalidate()
+        wsPingTimer = Timer.scheduledTimer(withTimeInterval: 20.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self, self.wsConnected else { return }
+                self.sendWsJSON(["type": "ping"])
+            }
+        }
+
+        // Start live receive loop
+        wsReceiveTask = Task { [weak self] in
+            await self?.runWsReceiveLoop(task: task)
+        }
+
+        // Start live 16kHz PCM16 LE microphone streaming
+        startPCM16AudioCapture()
+
+        // Fallback safety guard: if WS fails to confirm readiness within 4.5s, fall back cleanly
+        wsFallbackCheckTask?.cancel()
+        wsFallbackCheckTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_500_000_000)
+            await MainActor.run {
+                guard let self = self, self.isListening, !self.wsReady, !self.wsUsingFallback else { return }
+                if !self.wsConnected {
+                    self.fallbackToSovereignChunkEngine(reason: "实时流未连通，已自动切换云端分段同传")
+                }
+            }
+        }
+    }
+
+    private func sendWsJSON(_ obj: [String: Any]) {
+        guard let task = wsTask,
+              let data = try? JSONSerialization.data(withJSONObject: obj),
+              let text = String(data: data, encoding: .utf8) else { return }
+        task.send(.string(text)) { _ in }
+    }
+
+    private func sendWsSessionUpdate() {
+        var payload: [String: Any] = [
+            "type": "session.update",
+            "channel": activeSpeakerIsMe ? "A" : "B",
+            "sourceLanguage": autoDetectSource ? "auto" : currentSourceLang.code,
+            "targetLanguage": currentTargetLang.code,
+            "tone": tone.rawValue,
+            "glossary": glossaryPayload(),
+            "engineMode": "v3"
+        ]
+        if let sid = activeSessionId {
+            payload["sessionId"] = sid
+        }
+        sendWsJSON(payload)
+    }
+
+    private func startPCM16AudioCapture() {
+        stopPCM16AudioCapture()
+        let engine = AVAudioEngine()
+        let inputNode = engine.inputNode
+        let inputFormat = inputNode.outputFormat(forBus: 0)
+
+        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0,
+              let targetFmt = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true),
+              let converter = AVAudioConverter(from: inputFormat, to: targetFmt) else {
+            fallbackToSovereignChunkEngine(reason: "音频转换器不可用，已切换云端分段同传")
+            return
+        }
+
+        self.liveAudioEngine = engine
+        self.targetPCMFormat = targetFmt
+        self.audioConverter = converter
+        self.pcmAccumulator = Data()
+
+        let ratio = 16000.0 / inputFormat.sampleRate
+        inputNode.removeTap(onBus: 0)
+        inputNode.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) { [weak self] buffer, _ in
+            guard let self = self else { return }
+            let outCapacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 32)
+            guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetFmt, frameCapacity: outCapacity) else { return }
+            var err: NSError?
+            var fed = false
+            converter.convert(to: outBuf, error: &err) { _, outStatus in
+                if fed {
+                    outStatus.pointee = .noDataNow
+                    return nil
+                }
+                fed = true
+                outStatus.pointee = .haveData
+                return buffer
+            }
+            guard err == nil, outBuf.frameLength > 0,
+                  let chData = outBuf.int16ChannelData?[0] else { return }
+
+            let sampleCount = Int(outBuf.frameLength)
+            var sumSq: Double = 0
+            for i in 0..<sampleCount {
+                let s = Double(chData[i]) / 32768.0
+                sumSq += s * s
+            }
+            let rms = sqrt(sumSq / max(1.0, Double(sampleCount)))
+            let level = Float(max(0, min(1, rms * 6.5)))
+
+            let rawBytes = Data(bytes: chData, count: sampleCount * 2)
+            Task { @MainActor in
+                guard self.isListening, self.wsConnected, !self.wsUsingFallback else { return }
+                self.audioLevel = level
+                self.pcmAccumulator.append(rawBytes)
+                // Send ~100ms chunks (1600 samples * 2B = 3200B) matching wsBridge.ts binary wire protocol
+                if self.pcmAccumulator.count >= 3200 {
+                    var frame = Data([self.wsBinaryHeaderByte])
+                    frame.append(self.pcmAccumulator)
+                    self.pcmAccumulator.removeAll(keepingCapacity: true)
+                    self.wsTask?.send(.data(frame)) { _ in }
+                }
+            }
+        }
+
+        do {
+            engine.prepare()
+            try engine.start()
+            statusMessage = "ONE V3 实时流已开启（\(autoDetectSource ? "自动识别" : currentSourceLang.nameZh) → \(currentTargetLang.nameZh)）请直接说话…"
+        } catch {
+            fallbackToSovereignChunkEngine(reason: "实时音频引擎启动失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func runWsReceiveLoop(task: URLSessionWebSocketTask) async {
+        while !Task.isCancelled && isListening && wsTask === task {
+            do {
+                let message = try await task.receive()
+                switch message {
+                case .string(let text):
+                    await handleWsServerJSON(text)
+                case .data:
+                    break
+                @unknown default:
+                    break
+                }
+            } catch {
+                await MainActor.run {
+                    if self.isListening && self.wsTask === task && !self.wsUsingFallback {
+                        self.wsConnected = false
+                        self.fallbackToSovereignChunkEngine(reason: "实时流断开（\(error.localizedDescription)），已切换云端分段同传")
+                    }
+                }
+                return
+            }
+        }
+    }
+
+    private func handleWsServerJSON(_ text: String) async {
+        guard let data = text.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = obj["type"] as? String else { return }
+
+        await MainActor.run {
+            switch type {
+            case "session.ready", "session.updated":
+                self.wsReady = true
+                let provider = (obj["provider"] as? String) ?? "ONE V3 Live"
+                self.statusMessage = "已连接 \(provider)（\(self.autoDetectSource ? "自动识别" : self.currentSourceLang.nameZh) → \(self.currentTargetLang.nameZh)）"
+
+            case "session.input_transcript.delta":
+                let full = ((obj["fullText"] as? String) ?? (obj["previewSourceText"] as? String) ?? (obj["delta"] as? String) ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !full.isEmpty {
+                    self.liveSourceCaption = full
+                }
+
+            case "session.output_transcript.delta":
+                let full = ((obj["fullText"] as? String) ?? (obj["delta"] as? String) ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !full.isEmpty {
+                    self.liveTargetCaption = full
+                    self.wsReady = true
+                }
+                if let src = (obj["sourceText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !src.isEmpty {
+                    self.liveSourceCaption = src
+                }
+
+            case "session.segment.finalized":
+                self.wsReady = true
+                let segObj = (obj["segment"] as? [String: Any]) ?? obj
+                let sourceText = ((segObj["sourceText"] as? String) ?? self.liveSourceCaption).trimmingCharacters(in: .whitespacesAndNewlines)
+                let translatedText = ((segObj["translatedText"] as? String) ?? self.liveTargetCaption).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !sourceText.isEmpty || !translatedText.isEmpty else { return }
+                let segId = (segObj["id"] as? String) ?? UUID().uuidString
+                let dir = (segObj["direction"] as? String) ?? (self.activeSpeakerIsMe ? "A" : "B")
+                let srcLang = (segObj["sourceLanguage"] as? String) ?? self.currentSourceLang.code
+                let tgtLang = (segObj["targetLanguage"] as? String) ?? self.currentTargetLang.code
+                let provider = (segObj["provider"] as? String) ?? "ONE V3 Live"
+                let isRevision = (obj["isRevision"] as? Bool) ?? false
+
+                if isRevision, let idx = self.segments.firstIndex(where: { $0.id == segId }) {
+                    self.segments[idx] = InterpreterSegmentItem(
+                        id: segId,
+                        direction: dir,
+                        sourceLang: srcLang,
+                        targetLang: tgtLang,
+                        sourceText: sourceText,
+                        translatedText: translatedText,
+                        provider: provider,
+                        timestamp: self.segments[idx].timestamp
+                    )
+                } else {
+                    self.segments.append(InterpreterSegmentItem(
+                        id: segId,
+                        direction: dir,
+                        sourceLang: srcLang,
+                        targetLang: tgtLang,
+                        sourceText: sourceText.isEmpty ? "（语音）" : sourceText,
+                        translatedText: translatedText.isEmpty ? sourceText : translatedText,
+                        provider: provider,
+                        timestamp: Date()
+                    ))
+                    self.liveSourceCaption = ""
+                    self.liveTargetCaption = ""
+                    if self.autoSpeakTarget && !translatedText.isEmpty {
+                        EarthOneHumanVoiceEngine.shared.speak(
+                            text: translatedText,
+                            languageCode: InterpreterLanguageOption.find(tgtLang).speechLocale
+                        )
+                    }
+                }
+                let srcLabel = InterpreterLanguageOption.find(srcLang == "auto" ? self.currentSourceLang.code : srcLang).nameZh
+                let tgtLabel = InterpreterLanguageOption.find(tgtLang).nameZh
+                self.statusMessage = "\(srcLabel) → \(tgtLabel) · \(provider)"
+
+            case "session.segment.update":
+                let segId = (obj["segmentId"] as? String) ?? ""
+                let sourceText = ((obj["sourceText"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let translatedText = ((obj["translatedText"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if let idx = self.segments.firstIndex(where: { $0.id == segId }), !translatedText.isEmpty {
+                    let old = self.segments[idx]
+                    self.segments[idx] = InterpreterSegmentItem(
+                        id: old.id,
+                        direction: old.direction,
+                        sourceLang: (obj["sourceLanguage"] as? String) ?? old.sourceLang,
+                        targetLang: (obj["targetLanguage"] as? String) ?? old.targetLang,
+                        sourceText: sourceText.isEmpty ? old.sourceText : sourceText,
+                        translatedText: translatedText,
+                        provider: (obj["provider"] as? String) ?? old.provider,
+                        timestamp: old.timestamp
+                    )
+                }
+
+            case "session.error":
+                let msg = (obj["message"] as? String) ?? (obj["code"] as? String) ?? "未知错误"
+                self.statusMessage = "V3 实时流提示：\(msg)"
+                if !self.wsUsingFallback {
+                    self.fallbackToSovereignChunkEngine(reason: "实时流异常（\(msg)），已切换云端分段同传")
+                }
+
+            default:
+                break
+            }
+        }
+    }
+
+    private func fallbackToSovereignChunkEngine(reason: String) {
+        guard isListening else { return }
+        wsUsingFallback = true
+        stopLiveWebSocketEngineOnly()
+        statusMessage = reason
+        startNextAudioChunk()
+    }
+
+    private func stopPCM16AudioCapture() {
+        if let engine = liveAudioEngine {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+        }
+        liveAudioEngine = nil
+        audioConverter = nil
+        targetPCMFormat = nil
+        pcmAccumulator.removeAll(keepingCapacity: false)
+    }
+
+    private func stopLiveWebSocketEngineOnly() {
+        wsFallbackCheckTask?.cancel()
+        wsFallbackCheckTask = nil
+        wsPingTimer?.invalidate()
+        wsPingTimer = nil
+        wsReceiveTask?.cancel()
+        wsReceiveTask = nil
+        stopPCM16AudioCapture()
+        if let task = wsTask {
+            sendWsJSON(["type": "session.close"])
+            task.cancel(with: .normalClosure, reason: nil)
+        }
+        wsTask = nil
+        wsConnected = false
+        wsReady = false
     }
 
     private func startNextAudioChunk() {
@@ -732,6 +1101,8 @@ final class EarthOneInterpreterStore: ObservableObject {
 
     func stopListening() {
         isListening = false
+        wsUsingFallback = false
+        stopLiveWebSocketEngineOnly()
         finalizeTimer?.invalidate()
         finalizeTimer = nil
         partialDebounceTask?.cancel()
