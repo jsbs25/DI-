@@ -1,7 +1,8 @@
 import SwiftUI
 import AppKit
+import ONEJarvisCore
 
-// MARK: - Nexus Sovereign Control Plane + Unified J.A.R.V.I.S. Mac Console (Zero WebKit)
+// MARK: - Nexus Sovereign Control Plane + Unified J.A.R.V.I.S. (ONE JARVIS Phase 3 × EARTH ONE 深度合一)
 
 struct NexusStatusSnapshot {
     var version: String = "1.0.0-nexus-gen1"
@@ -68,10 +69,13 @@ final class JarvisNexusStore: ObservableObject {
     @Published var pairingExpiresAt: Date? = nil
     @Published var pairingStatus: String = ""
 
-    // Local 7-Domain Memory Viewer
-    @Published var selectedMemoryDomain: String = "preferences"
-    @Published var memoryEntries: [(id: String, summary: String)] = []
-    @Published var newLocalMemoryText: String = ""
+    // Unified App Filter & Credential-Safe 7-Domain Memory Form
+    @Published var appSearchText: String = ""
+    @Published var newMemoryDomain: MemoryDomain = .preference
+    @Published var newMemoryKey: String = ""
+    @Published var newMemoryValue: String = ""
+    @Published var memoryNotice: String = ""
+    @Published var unifiedFeedbackBanner: String = ""
 
     static let autonomyLevels: [(code: String, title: String, desc: String)] = [
         ("L0", "L0 观察", "只读观测，禁止任何执行"),
@@ -81,19 +85,7 @@ final class JarvisNexusStore: ObservableObject {
         ("L4", "L4 全自治", "全链路自主闭环执行")
     ]
 
-    static let memoryDomains: [(id: String, label: String)] = [
-        ("preferences", "偏好"),
-        ("contacts", "联系人"),
-        ("workflows", "工作流"),
-        ("apps", "常用应用"),
-        ("facts", "事实"),
-        ("goals", "长期目标"),
-        ("safety", "安全规则")
-    ]
-
-    private init() {
-        reloadLocalMemories()
-    }
+    private init() {}
 
     private func authorizedRequest(path: String, method: String = "GET") -> URLRequest? {
         let hub = EarthOneAIHubStore.shared
@@ -186,19 +178,24 @@ final class JarvisNexusStore: ObservableObject {
 
     func toggleEmergencyStop() async {
         let next = !status.emergencyStopped
-        guard var req = authorizedRequest(path: "/api/nexus/emergency-stop", method: "POST") else { return }
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["stopped": next, "enabled": next])
         if next {
+            AgentRuntime.shared.stopActiveTaskImmediately()
             await EarthOneAIHubStore.shared.cancelJarvisTask()
         }
+        guard var req = authorizedRequest(path: "/api/nexus/emergency-stop", method: "POST") else {
+            status.emergencyStopped = next
+            submitNotice = next ? "已触发本机全局急停：所有自主执行已立刻冻结" : "已解除急停，恢复受控执行"
+            return
+        }
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["stopped": next, "enabled": next])
         if let (_, resp) = try? await URLSession.shared.data(for: req),
            let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
             status.emergencyStopped = next
-            submitNotice = next ? "已触发全局一键急停：所有写操作已冻结" : "已解除全局急停，恢复受控执行"
+            submitNotice = next ? "已触发全局一键急停：所有写操作与自主控机已冻结" : "已解除全局急停，恢复受控执行"
         } else {
             status.emergencyStopped = next
-            submitNotice = next ? "已触发本机急停（云端同步需 Boss 登录）" : "已解除本机急停"
+            submitNotice = next ? "已触发本机急停（所有本机任务已终止）" : "已解除本机急停"
         }
     }
 
@@ -263,7 +260,7 @@ final class JarvisNexusStore: ObservableObject {
             let ocuReady = (json["ocuReady"] as? Bool) ?? false
             finalReport.cloudRelayStatus = connected ? (ocuReady ? "云端中继在线 · OCU 就绪" : "云端中继在线") : "云端中继离线"
         } else {
-            finalReport.cloudRelayStatus = "本地独立模式（无云端中继）"
+            finalReport.cloudRelayStatus = "本地独立模式（零付费离线可用）"
         }
         ocuReport = finalReport
     }
@@ -292,39 +289,24 @@ final class JarvisNexusStore: ObservableObject {
         }
     }
 
-    func reloadLocalMemories() {
-        let dir = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis/memory")
-        let file = (dir as NSString).appendingPathComponent("\(selectedMemoryDomain).json")
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: file)),
-              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            memoryEntries = []
+    /// Unified single entry point for ALL Jarvis commands:
+    /// 1) Music commands -> JarvisMusicEngine (Apple Music / Spotify / iTunes + AVPlayer)
+    /// 2) Autonomous Mac & web/file/shell tasks -> ONEJarvisCore AgentRuntime (Phase 3 23-module engine)
+    func dispatchUnifiedObjective(_ rawGoal: String) {
+        let clean = rawGoal.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, !status.emergencyStopped else { return }
+        unifiedFeedbackBanner = ""
+
+        if let musicIntent = JarvisMusicIntentParser.parse(clean) {
+            unifiedFeedbackBanner = "🎵 正在通过贾维斯全能听歌引擎处理：\(clean)"
+            Task {
+                let (_, msg) = await JarvisMusicEngine.shared.execute(intent: musicIntent)
+                unifiedFeedbackBanner = msg
+            }
             return
         }
-        memoryEntries = arr.compactMap { row in
-            let id = (row["id"] as? String) ?? UUID().uuidString
-            let text = (row["content"] as? String) ?? (row["summary"] as? String) ?? (row["value"] as? String) ?? ""
-            guard !text.isEmpty else { return nil }
-            return (id: id, summary: text)
-        }
-    }
 
-    func addLocalMemoryEntry() {
-        let txt = newLocalMemoryText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !txt.isEmpty else { return }
-        let dir = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis/memory")
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        let file = (dir as NSString).appendingPathComponent("\(selectedMemoryDomain).json")
-        var arr: [[String: Any]] = []
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: file)),
-           let existing = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-            arr = existing
-        }
-        arr.insert(["id": UUID().uuidString, "content": txt, "createdAt": ISO8601DateFormatter().string(from: Date())], at: 0)
-        if let out = try? JSONSerialization.data(withJSONObject: arr, options: [.prettyPrinted]) {
-            try? out.write(to: URL(fileURLWithPath: file))
-        }
-        newLocalMemoryText = ""
-        reloadLocalMemories()
+        AgentRuntime.shared.submitObjective(clean, source: "earth-one-unified-jarvis")
     }
 
     static func formatTimestamp(_ raw: Any?) -> String {
@@ -345,44 +327,54 @@ final class JarvisNexusStore: ObservableObject {
     }
 }
 
-// MARK: - Unified Flagship J.A.R.V.I.S. Console View (Mac Console + Durable Tasks + Nexus + Memory)
+// MARK: - Unified 5-Tab Navigation (100% Organic EARTH ONE Liquid Glass Style)
 
 enum JarvisConsoleSubTab: String, CaseIterable, Identifiable {
     case console = "console"
+    case apps = "apps"
     case tasks = "tasks"
-    case nexus = "nexus"
     case memory = "memory"
+    case diagnostics = "diagnostics"
 
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .console: return "自主控机台"
-        case .tasks: return "持久任务队列"
-        case .nexus: return "Nexus 主权工厂"
-        case .memory: return "记忆 · 配对 · 遥测"
+        case .console: return "自主控机"
+        case .apps: return "应用与窗口"
+        case .tasks: return "任务队列"
+        case .memory: return "记忆与技能"
+        case .diagnostics: return "安全与体检"
         }
     }
     var icon: String {
         switch self {
-        case .console: return "cpu"
+        case .console: return "sparkles"
+        case .apps: return "square.grid.2x2"
         case .tasks: return "checklist"
-        case .nexus: return "shield.lefthalf.filled"
         case .memory: return "brain.head.profile"
+        case .diagnostics: return "checkmark.shield"
         }
     }
 }
 
+// MARK: - Unified J.A.R.V.I.S. View (ONE JARVIS Phase 3 × EARTH ONE × Music × Siri Island)
+
 struct JarvisUnifiedConsoleView: View {
     @ObservedObject var hub: EarthOneAIHubStore
     @ObservedObject var state: JarvisAppState
+    @ObservedObject private var runtime = AgentRuntime.shared
+    @ObservedObject private var connection = ConnectionManager.shared
+    @ObservedObject private var permissions = PermissionManager.shared
+    @ObservedObject private var voice = VoiceInteractionService.shared
     @ObservedObject private var nexus = JarvisNexusStore.shared
     @ObservedObject private var skydive = SkydiveLiveTelemetry.shared
     @ObservedObject private var wake = JarvisAlwaysOnWakeEngine.shared
+    @ObservedObject private var music = JarvisMusicEngine.shared
     let palette: EarthOnePalette
 
     var body: some View {
         VStack(spacing: 0) {
-            // Top Sub-Navigation & Emergency Stop Banner
+            // Global Emergency Stop Banner
             if nexus.status.emergencyStopped {
                 HStack(spacing: 10) {
                     Image(systemName: "hand.raised.fill").foregroundStyle(.white)
@@ -394,19 +386,56 @@ struct JarvisUnifiedConsoleView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 22)
                 .padding(.vertical, 9)
                 .background(Color.red)
             }
 
-            HStack(spacing: 12) {
+            // Unified P7 High-Risk Confirmation Gate (across all sub-tabs!)
+            if let pending = runtime.pendingConfirmation {
+                HStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.shield.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("高风险操作等待批准 · \(pending.riskLevel.rawValue)")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(palette.primaryText)
+                        Text("\(pending.summary) — \(pending.detail)")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(palette.secondaryText)
+                            .lineLimit(2)
+                    }
+                    Spacer()
+                    Button("批准执行") { runtime.resolveConfirmation(approved: true) }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                    Button("拒绝拦截") { runtime.resolveConfirmation(approved: false) }
+                        .buttonStyle(.bordered)
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 10)
+                .background(Color.orange.opacity(0.14))
+                Divider().overlay(Color.orange.opacity(0.35))
+            }
+
+            // Organic EARTH ONE Floating Glass Sub-Navigation Bar
+            HStack(spacing: 10) {
                 HStack(spacing: 6) {
                     ForEach(JarvisConsoleSubTab.allCases) { tab in
                         let active = nexus.activeSubTab == tab
                         Button {
-                            withAnimation(.easeOut(duration: 0.14)) { nexus.activeSubTab = tab }
-                            if tab == .nexus { Task { await nexus.fetchNexusStatusAndTraces() } }
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                nexus.activeSubTab = tab
+                            }
+                            if tab == .apps { runtime.refreshApplicationsAndWindows() }
                             if tab == .tasks { Task { await hub.fetchJarvisTasks() } }
+                            if tab == .memory { runtime.refreshMemoriesAndSkills() }
+                            if tab == .diagnostics {
+                                runtime.refreshLogs()
+                                permissions.refreshAll()
+                                Task { await nexus.fetchNexusStatusAndTraces() }
+                            }
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: tab.icon).font(.system(size: 11.5))
@@ -414,9 +443,8 @@ struct JarvisUnifiedConsoleView: View {
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
-                            .background(active ? palette.inkButton : palette.surfaceElevated, in: Capsule())
                             .foregroundStyle(active ? palette.inkButtonText : palette.primaryText)
-                            .overlay(Capsule().stroke(palette.border, lineWidth: active ? 0 : 0.8))
+                            .earthOneGlassCapsule(palette: palette, interactive: true, emphasized: active)
                         }
                         .buttonStyle(.plain)
                     }
@@ -424,523 +452,736 @@ struct JarvisUnifiedConsoleView: View {
 
                 Spacer()
 
-                // Quick Live Status & One-Button Emergency Stop
+                // Right: Live Gateway Pill + Siri Island + Emergency Stop
                 HStack(spacing: 8) {
                     HStack(spacing: 5) {
-                        Circle().fill(state.cloudConnected ? Color.green : Color.orange).frame(width: 7, height: 7)
-                        Text(state.cloudConnected ? "云端已连" : "本机自主")
+                        Circle().fill(gatewayColor(connection.gatewayState)).frame(width: 7, height: 7)
+                        Text(gatewayShortLabel(connection.gatewayState))
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(palette.secondaryText)
+                            .foregroundStyle(palette.primaryText)
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(palette.surfaceElevated, in: Capsule())
+                    .padding(.vertical, 6)
+                    .earthOneGlassCapsule(palette: palette, interactive: false)
+                    .help(connection.lastHealthSummary)
+
+                    Button {
+                        JarvisUnifiedIslandController.shared.toggle(startVoice: true)
+                    } label: {
+                        Label("灵动岛", systemImage: "waveform.circle")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(palette.primaryText)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .earthOneGlassCapsule(palette: palette, interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .help("呼出 Apple Intelligence 液态玻璃极光灵动岛（⌥ Space）")
 
                     Button {
                         Task { await nexus.toggleEmergencyStop() }
                     } label: {
-                        Label(nexus.status.emergencyStopped ? "解除急停" : "一键急停", systemImage: "stop.circle.fill")
+                        Label(nexus.status.emergencyStopped ? "解除急停" : "急停", systemImage: "octagon.fill")
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 11)
-                            .padding(.vertical, 5.5)
+                            .padding(.vertical, 6)
                             .background(nexus.status.emergencyStopped ? Color.orange : Color.red.opacity(0.88), in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .help("立即冻结所有自主操控与写操作（⌘.）")
                 }
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 26)
             .padding(.vertical, 12)
-            .background(palette.canvas)
 
-            Divider().overlay(palette.border.opacity(0.75))
+            Divider().overlay(palette.border.opacity(0.55))
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     switch nexus.activeSubTab {
                     case .console:
-                        consoleMainPanel
+                        unifiedAutonomousConsolePanel
+                    case .apps:
+                        applicationsAndWindowsPanel
                     case .tasks:
-                        durableTasksPanel
-                    case .nexus:
-                        nexusControlPanel
+                        unifiedTasksQueuePanel
                     case .memory:
-                        memoryPairingPanel
+                        memorySkillsPairingPanel
+                    case .diagnostics:
+                        securityAndDiagnosticsPanel
                     }
                 }
-                .padding(.horizontal, 32)
-                .padding(.vertical, 22)
-                .frame(maxWidth: 960, alignment: .leading)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 20)
+                .frame(maxWidth: 1020, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
         }
-        .background(palette.canvas)
+        .background(Color.clear)
         .task {
+            runtime.refreshApplicationsAndWindows()
+            runtime.refreshMemoriesAndSkills()
             await hub.fetchJarvisTasks()
             await nexus.fetchNexusStatusAndTraces()
         }
     }
 
-    // MARK: - 1. Autonomous Mac Console Panel
+    // MARK: - 1. Unified Autonomous Console (ONE JARVIS Phase 3 + Live Screen + Music + Voice)
 
-    private var consoleMainPanel: some View {
+    private var unifiedAutonomousConsolePanel: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Permission & Real OCU Diagnostic Bar
-            HStack(spacing: 8) {
-                Button(state.hasScreenPerm ? "✓ 屏幕录制已授" : "开启屏幕录制") {
-                    state.openScreenRecordingSettings()
+            // Editorial Header
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("J.A.R.V.I.S.")
+                        .font(.system(size: 28, weight: .regular, design: .serif))
+                        .tracking(1.6)
+                        .foregroundStyle(palette.primaryText)
+                    Text("自主规划 · 实时观屏 · 文件读写 · 联网检索 · 全能听歌 · 零付费本机与云端双引擎")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(palette.secondaryText)
                 }
-                .font(.system(size: 11.5, weight: .medium))
-                .padding(.horizontal, 11).padding(.vertical, 6)
-                .background(palette.surfaceElevated, in: Capsule())
-                .overlay(Capsule().stroke(state.hasScreenPerm ? Color.green.opacity(0.45) : Color.orange.opacity(0.6), lineWidth: 1))
-                .buttonStyle(.plain)
+                Spacer()
+                if voice.isListening {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(voice.voiceActivityDetected ? Color.green : Color.purple)
+                            .frame(width: 7, height: 7)
+                        Text(voice.liveTranscript.isEmpty ? voice.statusLabel : voice.liveTranscript)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.primaryText)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .earthOneGlassCapsule(palette: palette, interactive: false)
+                }
+            }
 
-                Button(state.hasAxPerm ? "✓ 辅助功能已授" : "开启辅助功能") {
-                    state.openAccessibilitySettings()
-                }
-                .font(.system(size: 11.5, weight: .medium))
-                .padding(.horizontal, 11).padding(.vertical, 6)
-                .background(palette.surfaceElevated, in: Capsule())
-                .overlay(Capsule().stroke(state.hasAxPerm ? Color.green.opacity(0.45) : Color.orange.opacity(0.6), lineWidth: 1))
-                .buttonStyle(.plain)
+            // Unified Liquid Glass Command Pill with Live Luminous Orb
+            HStack(spacing: 12) {
+                EarthOneLuminousOrb(
+                    phase: voice.pipelinePhase,
+                    micLevel: voice.micLevel,
+                    isSpeaking: voice.isSpeaking
+                )
+
+                TextField("说一句话或输入任意目标（例：放一首周杰伦 / 找桌面 README 并总结 / 打开 Safari 查最新天气）…", text: $runtime.taskInput)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                    .foregroundStyle(palette.primaryText)
+                    .onSubmit {
+                        let q = runtime.taskInput
+                        runtime.taskInput = ""
+                        nexus.dispatchUnifiedObjective(q)
+                    }
 
                 Button {
-                    Task { await nexus.runOCUDiagnostics() }
+                    if voice.isListening { voice.stopListening() } else { voice.startListening() }
                 } label: {
-                    HStack(spacing: 5) {
-                        if nexus.isRunningOCU { ProgressView().controlSize(.mini) }
-                        Image(systemName: "checkmark.shield")
-                        Text("验证真实 OCU 链路")
-                    }
-                    .font(.system(size: 11.5, weight: .medium))
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(palette.surfaceElevated, in: Capsule())
-                    .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                    Image(systemName: voice.isListening ? "mic.fill" : "mic")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(voice.isListening ? .purple : palette.secondaryText)
+                        .frame(width: 30, height: 30)
                 }
                 .buttonStyle(.plain)
+                .help(voice.isListening ? "停止语音监听" : "开始原生语音指令")
 
-                Spacer()
-
-                Picker("速度", selection: $hub.jarvisSpeedMode) {
-                    ForEach(JarvisSpeedMode.allCases) { m in Text(m.label).tag(m) }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 175)
-            }
-
-            // OCU Diagnostic Receipt Card
-            if let rep = nexus.ocuReport {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Image(systemName: rep.ok ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(rep.ok ? Color.green : Color.orange)
-                        Text("OCU 实机诊断回执 · \(rep.checkedAt)")
+                if let active = runtime.activeTask, active.state.isActive {
+                    Button {
+                        runtime.stopActiveTaskImmediately()
+                    } label: {
+                        Text("停止")
                             .font(.system(size: 12.5, weight: .semibold))
-                        Spacer()
-                        Text(rep.cloudRelayStatus)
-                            .font(.system(size: 11))
-                            .foregroundStyle(palette.secondaryText)
-                    }
-                    Text(rep.summary).font(.system(size: 12)).foregroundStyle(palette.secondaryText)
-                    if !rep.sampleApps.isEmpty {
-                        Text("已识别运行中应用（\(rep.runningAppCount)）：\(rep.sampleApps.joined(separator: "、"))")
-                            .font(.system(size: 11))
-                            .foregroundStyle(palette.secondaryText)
-                    }
-                }
-                .padding(12)
-                .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(rep.ok ? Color.green.opacity(0.35) : Color.orange.opacity(0.45), lineWidth: 1))
-            }
-
-            // One-Sentence Autonomous Goal Input
-            HStack(spacing: 10) {
-                Image(systemName: "terminal.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.accent)
-                TextField("输入一句话让贾维斯接管整台 Mac（例：打开微信给老婆发消息 / 检查内存与缓存 / 看看我屏幕）", text: $hub.jarvisGoalInput)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(palette.primaryText)
-                    .onSubmit { hub.startJarvisGoal() }
-
-                if hub.jarvisIsRunning {
-                    Button("停止") { Task { await hub.cancelJarvisTask() } }
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16).padding(.vertical, 8)
-                        .background(Color.red, in: Capsule())
-                        .buttonStyle(.plain)
-                } else {
-                    Button { hub.startJarvisGoal() } label: {
-                        HStack(spacing: 4) { Text("执行"); Image(systemName: "arrow.right") }
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(palette.inkButtonText)
-                            .padding(.horizontal, 16).padding(.vertical, 8)
-                            .background(palette.inkButton, in: Capsule())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(Color.red, in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .disabled(hub.jarvisGoalInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || nexus.status.emergencyStopped)
+                } else {
+                    Button {
+                        let q = runtime.taskInput
+                        runtime.taskInput = ""
+                        nexus.dispatchUnifiedObjective(q)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("执行")
+                            Image(systemName: "arrow.right")
+                        }
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(palette.inkButtonText)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .earthOneGlassCapsule(palette: palette, interactive: true, emphasized: true)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(runtime.taskInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || nexus.status.emergencyStopped)
                 }
             }
-            .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
-            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.border, lineWidth: 1))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .earthOneLiquidGlass(cornerRadius: 18, palette: palette, interactive: true)
 
-            // Quick Presets
+            // Instant Feedback Banner (e.g. Music Engine)
+            if !nexus.unifiedFeedbackBanner.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "music.note").foregroundStyle(palette.accent)
+                    Text(nexus.unifiedFeedbackBanner)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(palette.primaryText)
+                    Spacer()
+                    Button { nexus.unifiedFeedbackBanner = "" } label: {
+                        Image(systemName: "xmark").font(.system(size: 10.5)).foregroundStyle(palette.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .earthOneLiquidGlass(cornerRadius: 12, palette: palette)
+            }
+
+            // Mid-Task Live Steering Bar (when an autonomous task is running)
+            if let active = runtime.activeTask, active.state.isActive {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.triangle.branch").foregroundStyle(palette.accent)
+                    TextField("执行中实时纠偏或追加要求（动态重规划）…", text: $runtime.steerInput)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.primaryText)
+                        .onSubmit { runtime.steerActiveTask(newObjective: runtime.steerInput) }
+                    Button("实时纠偏") { runtime.steerActiveTask(newObjective: runtime.steerInput) }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.inkButtonText)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .earthOneGlassCapsule(palette: palette, interactive: true, emphasized: true)
+                        .buttonStyle(.plain)
+                        .disabled(runtime.steerInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .earthOneLiquidGlass(cornerRadius: 14, palette: palette)
+            }
+
+            // Quick Action Chips (Fusing Mac Control + Music + Autonomous Search)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(EarthOneQuickCommand.presets) { preset in
-                        Button {
-                            hub.startJarvisGoal(preset.cmd)
-                        } label: {
-                            Label(preset.labelZH, systemImage: preset.icon)
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(palette.primaryText)
-                                .padding(.horizontal, 11).padding(.vertical, 6)
-                                .background(palette.surfaceElevated, in: Capsule())
-                                .overlay(Capsule().stroke(palette.border, lineWidth: 0.8))
+                    quickUnifiedChip("放一首放松的轻音乐", icon: "music.note")
+                    quickUnifiedChip("帮我检查电脑内存和磁盘空间", icon: "cpu")
+                    quickUnifiedChip("打开系统设置并查看当前窗口", icon: "gearshape")
+                    quickUnifiedChip("在访达中查找 README.md", icon: "folder")
+                    quickUnifiedChip("搜索 Apple ScreenCaptureKit 文档", icon: "safari")
+                    ForEach(EarthOneQuickCommand.presets.prefix(3)) { preset in
+                        quickUnifiedChip(preset.cmd, title: preset.labelZH, icon: preset.icon)
+                    }
+                }
+            }
+
+            // Unified Dual-Column Workspace: Live Screen Eyes (Left) + Active Autonomous Task & Verification (Right)
+            HStack(alignment: .top, spacing: 14) {
+                // Left: ScreenCaptureKit Live Screen
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Label("实时屏幕视觉", systemImage: "display")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.primaryText)
+                        Spacer()
+                        Button(runtime.screenStreamActive ? "暂停视觉流" : "开启视觉流") {
+                            runtime.toggleLiveScreenObservation()
                         }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(palette.primaryText)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .earthOneGlassCapsule(palette: palette, interactive: true)
+                        .buttonStyle(.plain)
+
+                        Button("抓帧") {
+                            Task { _ = await ScreenObservationService.shared.captureSingleFrame() }
+                        }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(palette.primaryText)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .earthOneGlassCapsule(palette: palette, interactive: true)
                         .buttonStyle(.plain)
                     }
-                }
-            }
 
-            // High-Risk Confirm Banner
-            if let confirmText = hub.jarvisPendingConfirmText {
-                HStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.shield.fill").foregroundStyle(.orange).font(.system(size: 18))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("高风险操作等待确认").font(.system(size: 12.5, weight: .bold))
-                        Text(confirmText).font(.system(size: 12)).foregroundStyle(palette.secondaryText)
-                    }
-                    Spacer()
-                    Button("批准并继续") { Task { await hub.confirmJarvisAction(approved: true) } }
-                        .buttonStyle(.borderedProminent)
-                    Button("拒绝拦截") { Task { await hub.confirmJarvisAction(approved: false) } }
-                        .buttonStyle(.bordered)
-                }
-                .padding(14)
-                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.orange.opacity(0.45), lineWidth: 1))
-            }
-
-            // Human Takeover Resume Banner
-            if let takeover = hub.jarvisTakeoverMessage {
-                HStack(spacing: 12) {
-                    Image(systemName: "person.fill.checkmark").foregroundStyle(palette.accent).font(.system(size: 18))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("人工接管检查点").font(.system(size: 12.5, weight: .bold))
-                        Text(takeover).font(.system(size: 12)).foregroundStyle(palette.secondaryText)
-                    }
-                    Spacer()
-                    if let tid = hub.jarvisActiveTaskId {
-                        Button("我已处理完毕，恢复执行") {
-                            Task { await hub.resumeJarvisTask(taskId: tid) }
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                }
-                .padding(14)
-                .background(palette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.accent.opacity(0.45), lineWidth: 1))
-            }
-
-            // Mid-Flight Steer Bar (while running)
-            if hub.jarvisIsRunning, hub.jarvisActiveTaskId != nil {
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.triangle.turn.up.right.circle.fill").foregroundStyle(palette.accent)
-                    TextField("执行中实时纠偏（例：改点第二个结果 / 先别发送）…", text: $hub.jarvisSteerInput)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12.5))
-                        .onSubmit { Task { await hub.steerJarvisTask() } }
-                    Button("实时注入") { Task { await hub.steerJarvisTask() } }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.accent.opacity(0.35), lineWidth: 1))
-            }
-
-            // Live ScreenCaptureKit Preview + Skydive Telemetry
-            HStack(alignment: .top, spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(palette.surfaceElevated)
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border, lineWidth: 1))
-                        .frame(height: 230)
-                    if let img = state.previewImage {
-                        Image(nsImage: img)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(height: 214)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                    } else {
-                        VStack(spacing: 8) {
-                            Image(systemName: "display").font(.system(size: 24, weight: .light)).foregroundStyle(palette.secondaryText)
-                            Text("点击刷新开启 ScreenCaptureKit 实时画面").font(.system(size: 12)).foregroundStyle(palette.secondaryText)
-                            Button("启动屏幕视觉流") { state.restartLiveEyes() }
-                                .buttonStyle(.bordered).controlSize(.small)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(palette.surface.opacity(0.65))
+                            .frame(height: 250)
+                        if let img = runtime.liveScreenImage ?? state.previewImage {
+                            Image(nsImage: img)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(height: 238)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        } else {
+                            VStack(spacing: 8) {
+                                Image(systemName: "eye")
+                                    .font(.system(size: 26, weight: .light))
+                                    .foregroundStyle(palette.secondaryText)
+                                Text("点击「开启视觉流」实时观看你的 Mac 屏幕")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(palette.secondaryText)
+                            }
                         }
                     }
-                }
-                .overlay(alignment: .topLeading) {
-                    Text(state.screenActive ? "LIVE · \(state.frameCount) 帧 · AX 拦截 \(skydive.guardrailBlockedCount)" : "视觉待命")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .padding(.horizontal, 9).padding(.vertical, 4)
-                        .background(palette.surface.opacity(0.92), in: Capsule())
-                        .padding(10)
-                }
+                    .overlay(alignment: .topLeading) {
+                        Text(runtime.screenStreamActive ? "LIVE · ScreenCaptureKit" : (state.screenActive ? "LIVE · \(state.frameCount) 帧" : "待命"))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(palette.primaryText)
+                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .background(palette.surfaceElevated.opacity(0.9), in: Capsule())
+                            .padding(10)
+                    }
 
-                // Live Step Timeline
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("执行时间线").font(.system(size: 12.5, weight: .semibold))
+                    HStack(spacing: 8) {
+                        Text("路由：\(connection.lastModelRouteUsed)")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(palette.secondaryText)
+                            .lineLimit(1)
                         Spacer()
-                        Text(hub.jarvisStatusLine).font(.system(size: 11)).foregroundStyle(palette.secondaryText).lineLimit(1)
+                        Text("队列：\(runtime.queuedTaskIds.count)")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(palette.secondaryText)
                     }
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 6) {
-                            if hub.jarvisEvents.isEmpty {
-                                Text("等待指令… 在上方输入一句话，或直接喊「贾维斯」。")
-                                    .font(.system(size: 12)).foregroundStyle(palette.secondaryText)
-                            } else {
-                                ForEach(hub.jarvisEvents.reversed()) { ev in
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack {
-                                            Text(ev.title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(palette.primaryText)
-                                            Spacer()
-                                            Text(ev.timestamp).font(.system(size: 10, design: .monospaced)).foregroundStyle(palette.secondaryText)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity)
+                .earthOneLiquidGlass(cornerRadius: 18, palette: palette)
+
+                // Right: Live Autonomous Execution Plan, Output & Verification
+                VStack(alignment: .leading, spacing: 10) {
+                    if let task = runtime.activeTask {
+                        HStack(alignment: .center, spacing: 8) {
+                            taskStateBadge(task.state)
+                            Text(task.goal)
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(palette.primaryText)
+                                .lineLimit(1)
+                            Spacer()
+                            if task.state == .paused || task.state == .waitingUserTakeover {
+                                Button("继续") { runtime.resumeTask(id: task.id) }
+                                    .buttonStyle(.borderedProminent).controlSize(.mini)
+                            } else if task.state.isActive {
+                                Button("暂停") { runtime.pauseActiveTask() }
+                                    .buttonStyle(.bordered).controlSize(.mini)
+                                Button("接管") { runtime.triggerUserTakeover() }
+                                    .buttonStyle(.bordered).tint(.orange).controlSize(.mini)
+                            }
+                        }
+
+                        if !task.finalOutput.isEmpty {
+                            Text(task.finalOutput)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(palette.primaryText)
+                                .textSelection(.enabled)
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(palette.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        }
+
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(Array(task.steps.enumerated()), id: \.element.id) { idx, step in
+                                    let isCurrent = (idx == task.currentStepIndex && task.state == .running)
+                                    HStack(alignment: .top, spacing: 8) {
+                                        Image(systemName: isCurrent ? "arrow.triangle.2.circlepath.circle.fill" : (step.completed ? ((step.succeeded == true) ? "checkmark.circle.fill" : "exclamationmark.circle.fill") : "circle"))
+                                            .foregroundStyle(isCurrent ? .cyan : (step.completed ? ((step.succeeded == true) ? .green : .orange) : palette.secondaryText))
+                                            .font(.system(size: 12))
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text("\(idx + 1). \(step.title)")
+                                                .font(.system(size: 12, weight: .medium))
+                                                .foregroundStyle(palette.primaryText)
+                                            if !step.resultSummary.isEmpty {
+                                                Text(step.resultSummary)
+                                                    .font(.system(size: 11))
+                                                    .foregroundStyle(palette.secondaryText)
+                                                    .lineLimit(2)
+                                            }
                                         }
-                                        if !ev.detail.isEmpty {
-                                            Text(ev.detail).font(.system(size: 11)).foregroundStyle(palette.secondaryText).lineLimit(3)
-                                        }
+                                        Spacer()
+                                    }
+                                    .padding(8)
+                                    .background(palette.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+                                }
+
+                                if let v = task.verification {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: v.verified ? "checkmark.seal.fill" : "xmark.octagon.fill")
+                                            .foregroundStyle(v.verified ? .green : .red)
+                                        Text("\(v.verified ? "结果已实机核验" : "核验未通过") · 置信度 \(Int(v.confidence * 100))% · AX \(v.axElementCount)")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(v.verified ? .green : .red)
                                     }
                                     .padding(8)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
+                                    .background((v.verified ? Color.green : Color.red).opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                                 }
                             }
                         }
+                        .frame(height: 220)
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("贾维斯已就绪", systemImage: "sparkles")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(palette.primaryText)
+                            Text("在上方输入一句话，或点击快捷指令、或直接喊「贾维斯」。支持多步自主控机、网页检索、读写文档、终端命令与全能听歌。")
+                                .font(.system(size: 12.5))
+                                .lineSpacing(4)
+                                .foregroundStyle(palette.secondaryText)
+                            Spacer()
+                            if music.isPlaying, let track = music.currentTrack {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "waveform").foregroundStyle(palette.accent)
+                                    Text("正在播放：\(track.title) · \(track.artist)")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(palette.primaryText)
+                                        .lineLimit(1)
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(palette.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+                        .frame(height: 274)
                     }
-                    .frame(height: 192)
                 }
-                .padding(12)
-                .frame(width: 340)
-                .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border, lineWidth: 1))
+                .padding(16)
+                .frame(width: 430)
+                .earthOneLiquidGlass(cornerRadius: 18, palette: palette)
             }
         }
     }
 
-    // MARK: - 2. Durable Tasks Queue Panel
+    private func quickUnifiedChip(_ cmd: String, title: String? = nil, icon: String) -> some View {
+        Button {
+            nexus.dispatchUnifiedObjective(cmd)
+        } label: {
+            Label(title ?? cmd, systemImage: icon)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(palette.primaryText)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .earthOneGlassCapsule(palette: palette, interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
 
-    private var durableTasksPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    // MARK: - 2. Applications & Visible Windows (Native Discovery & Control)
+
+    private var applicationsAndWindowsPanel: some View {
+        let q = nexus.appSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let apps = q.isEmpty ? runtime.discoveredApps : runtime.discoveredApps.filter {
+            $0.name.lowercased().contains(q) || $0.bundleIdentifier.lowercased().contains(q)
+        }
+
+        return VStack(alignment: .leading, spacing: 16) {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("持久任务队列（Durable Tasks）").font(.system(size: 16, weight: .bold))
-                    Text("支持跨断线恢复、高风险人工审批、人工接管继续与实时中止").font(.system(size: 12)).foregroundStyle(palette.secondaryText)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("本机应用与可见窗口")
+                        .font(.system(size: 20, weight: .semibold, design: .serif))
+                        .foregroundStyle(palette.primaryText)
+                    Text("已发现 \(runtime.discoveredApps.count) 个应用 · \(runtime.discoveredApps.filter(\.isRunning).count) 个运行中 · \(runtime.visibleWindows.count) 个桌面窗口")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.secondaryText)
                 }
                 Spacer()
-                Button("刷新列表") { Task { await hub.fetchJarvisTasks() } }
-                    .buttonStyle(.bordered)
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(palette.secondaryText).font(.system(size: 12))
+                    TextField("搜索本机应用…", text: $nexus.appSearchText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                        .frame(width: 170)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .earthOneGlassCapsule(palette: palette, interactive: false)
+
+                Button("刷新") { runtime.refreshApplicationsAndWindows() }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(palette.primaryText)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .earthOneGlassCapsule(palette: palette, interactive: true)
+                    .buttonStyle(.plain)
             }
 
-            if hub.jarvisTasks.isEmpty {
-                Text("暂无云端持久任务记录。执行自主控机任务后将自动同步到这里。")
-                    .font(.system(size: 12.5)).foregroundStyle(palette.secondaryText)
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
-            } else {
-                ForEach(hub.jarvisTasks) { t in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            Text(t.status.uppercased())
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 7).padding(.vertical, 3)
-                                .background(statusColor(t.status).opacity(0.16), in: Capsule())
-                                .foregroundStyle(statusColor(t.status))
-                            Text(t.goal).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(palette.primaryText)
-                            Spacer()
-                            if !t.updatedAt.isEmpty {
-                                Text(t.updatedAt).font(.system(size: 11, design: .monospaced)).foregroundStyle(palette.secondaryText)
+            // Running & Visible Windows
+            if !runtime.visibleWindows.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("当前桌面窗口")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.secondaryText)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 10)], spacing: 10) {
+                        ForEach(runtime.visibleWindows.prefix(12)) { win in
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(win.ownerName).font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.primaryText)
+                                    Text(win.title.isEmpty ? "（无标题窗口）" : win.title)
+                                        .font(.system(size: 11.5)).foregroundStyle(palette.secondaryText).lineLimit(1)
+                                }
+                                Spacer()
+                                Button("聚焦") {
+                                    _ = WindowManagementService.shared.focusWindow(ownerName: win.ownerName, titleContains: win.title)
+                                }
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(palette.inkButtonText)
+                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .earthOneGlassCapsule(palette: palette, interactive: true, emphasized: true)
+                                .buttonStyle(.plain)
                             }
-                        }
-                        if !t.summary.isEmpty {
-                            Text(t.summary).font(.system(size: 12)).foregroundStyle(palette.secondaryText)
-                        }
-                        HStack(spacing: 8) {
-                            if t.status.contains("confirm") || t.status.contains("awaiting") {
-                                Button("批准继续") { Task { await hub.confirmJarvisAction(taskId: t.id, approved: true) } }
-                                    .buttonStyle(.borderedProminent).controlSize(.small)
-                                Button("拒绝") { Task { await hub.confirmJarvisAction(taskId: t.id, approved: false) } }
-                                    .buttonStyle(.bordered).controlSize(.small)
-                            }
-                            if t.status.contains("takeover") || t.status.contains("paused") {
-                                Button("恢复执行") { Task { await hub.resumeJarvisTask(taskId: t.id) } }
-                                    .buttonStyle(.borderedProminent).controlSize(.small)
-                            }
-                            if t.status == "running" || t.status.contains("awaiting") || t.status.contains("paused") {
-                                Button("中止任务") { Task { await hub.cancelJarvisTask(taskId: t.id) } }
-                                    .buttonStyle(.bordered).foregroundStyle(.red).controlSize(.small)
-                            }
+                            .padding(12)
+                            .earthOneLiquidGlass(cornerRadius: 14, palette: palette)
                         }
                     }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.border, lineWidth: 0.8))
+                }
+            }
+
+            // Installed Applications
+            VStack(alignment: .leading, spacing: 8) {
+                Text("已安装应用（\(apps.count)）")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.secondaryText)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 10)], spacing: 10) {
+                    ForEach(apps.prefix(48)) { app in
+                        HStack(spacing: 10) {
+                            Circle()
+                                .fill(app.isActive ? Color.green : (app.isRunning ? Color.cyan : palette.secondaryText.opacity(0.3)))
+                                .frame(width: 8, height: 8)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(app.name).font(.system(size: 13, weight: .medium)).foregroundStyle(palette.primaryText).lineLimit(1)
+                                Text(app.bundleIdentifier.isEmpty ? app.path : app.bundleIdentifier)
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(palette.secondaryText)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Button(app.isRunning ? "切换" : "启动") {
+                                _ = ApplicationDiscoveryService.shared.launchOrActivate(appName: app.name)
+                                runtime.refreshApplicationsAndWindows()
+                            }
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(palette.primaryText)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .earthOneGlassCapsule(palette: palette, interactive: true)
+                            .buttonStyle(.plain)
+                        }
+                        .padding(11)
+                        .earthOneLiquidGlass(cornerRadius: 14, palette: palette)
+                    }
                 }
             }
         }
     }
 
-    private func statusColor(_ st: String) -> Color {
-        let s = st.lowercased()
-        if s.contains("complete") || s.contains("done") { return .green }
-        if s.contains("confirm") || s.contains("takeover") || s.contains("pause") { return .orange }
-        if s.contains("fail") || s.contains("error") || s.contains("cancel") { return .red }
-        return .blue
-    }
+    // MARK: - 3. Unified Persistent Task History & Cloud Queue
 
-    // MARK: - 3. Nexus Sovereign Control Plane Panel
-
-    private var nexusControlPanel: some View {
+    private var unifiedTasksQueuePanel: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Nexus 零信任主权工厂 · \(nexus.status.version)").font(.system(size: 16, weight: .bold))
-                    Text("6 阶段净污精炼（防注入 / 信任锚定 / Prompt DNA / 异家议会 / 契约铸造 / HMAC 封签）")
-                        .font(.system(size: 12)).foregroundStyle(palette.secondaryText)
+                    Text("持久任务队列与历史记录")
+                        .font(.system(size: 20, weight: .semibold, design: .serif))
+                        .foregroundStyle(palette.primaryText)
+                    Text("本机原子持久化（重启可续跑）与云端持久任务统一管理")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.secondaryText)
                 }
                 Spacer()
-                Button(nexus.isLoadingNexus ? "同步中…" : "刷新状态") {
-                    Task { await nexus.fetchNexusStatusAndTraces() }
-                }
-                .buttonStyle(.bordered)
+                Button("刷新") { Task { await hub.fetchJarvisTasks() } }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(palette.primaryText)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .earthOneGlassCapsule(palette: palette, interactive: true)
+                    .buttonStyle(.plain)
             }
 
-            // 4-KPI Strip
-            HStack(spacing: 10) {
-                kpiCard(title: "总处理信封", value: "\(nexus.status.totalEnvelopes)", color: palette.accent)
-                kpiCard(title: "注入拦截", value: "\(nexus.status.injectionsDetected)", color: .orange)
-                kpiCard(title: "工厂拒签", value: "\(nexus.status.rejectedAtFactory)", color: .red)
-                kpiCard(title: "已验执行", value: "\(nexus.status.verifiedExecutions)", color: .green)
-            }
+            if runtime.tasks.isEmpty && hub.jarvisTasks.isEmpty {
+                Text("暂无任务记录。前往「自主控机」输入指令即可开始。")
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.secondaryText)
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .earthOneLiquidGlass(cornerRadius: 16, palette: palette)
+            } else {
+                ForEach(runtime.tasks) { task in
+                    HStack(spacing: 12) {
+                        taskStateBadge(task.state)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(task.goal).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(palette.primaryText)
+                            Text("\(task.executionMode.rawValue) · 步骤 \(task.steps.filter(\.completed).count)/\(task.steps.count) · \(task.updatedAt.formatted(date: .omitted, time: .standard))")
+                                .font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                        }
+                        Spacer()
+                        Button("查看") {
+                            runtime.activeTaskId = task.id
+                            nexus.activeSubTab = .console
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
 
-            // L0-L4 Autonomy Dial
-            VStack(alignment: .leading, spacing: 8) {
-                Text("自治度等级旋钮（当前：\(nexus.status.autonomyLevel)）").font(.system(size: 13, weight: .semibold))
-                HStack(spacing: 8) {
-                    ForEach(JarvisNexusStore.autonomyLevels, id: \.code) { lv in
-                        let selected = nexus.status.autonomyLevel == lv.code
-                        Button {
-                            Task { await nexus.setAutonomyLevel(lv.code) }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(lv.title).font(.system(size: 12, weight: .semibold))
-                                Text(lv.desc).font(.system(size: 10)).lineLimit(2)
+                        if task.state == .paused || task.state == .waitingNetwork || task.state == .waitingUserTakeover {
+                            Button("继续执行") {
+                                runtime.resumeTask(id: task.id)
+                                nexus.activeSubTab = .console
                             }
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(selected ? palette.inkButton : palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 10))
-                            .foregroundStyle(selected ? palette.inkButtonText : palette.primaryText)
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.border, lineWidth: selected ? 0 : 0.8))
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                        }
+                    }
+                    .padding(14)
+                    .earthOneLiquidGlass(cornerRadius: 14, palette: palette)
+                }
+
+                ForEach(hub.jarvisTasks) { t in
+                    HStack(spacing: 12) {
+                        Text(t.status.uppercased())
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Color.blue.opacity(0.14), in: Capsule())
+                            .foregroundStyle(.blue)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t.goal).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(palette.primaryText)
+                            if !t.summary.isEmpty {
+                                Text(t.summary).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText).lineLimit(2)
+                            }
+                        }
+                        Spacer()
+                        if t.status.contains("paused") || t.status.contains("takeover") {
+                            Button("恢复") { Task { await hub.resumeJarvisTask(taskId: t.id) } }
+                                .buttonStyle(.borderedProminent).controlSize(.small)
+                        }
+                    }
+                    .padding(14)
+                    .earthOneLiquidGlass(cornerRadius: 14, palette: palette)
+                }
+            }
+        }
+    }
+
+    // MARK: - 4. Unified Memory, Skills, Voice Wake & Mac Pairing
+
+    private var memorySkillsPairingPanel: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            // Voice Wake + Spoken Progress
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("语音唤醒与播报", systemImage: "waveform")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(palette.primaryText)
+                    Spacer()
+                }
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("随时喊「贾维斯」免动手唤醒").font(.system(size: 13, weight: .medium)).foregroundStyle(palette.primaryText)
+                        Text("当前状态：\(wake.wakeState.rawValue) · 支持直接喊「贾维斯，放一首周杰伦」或「贾维斯，检查内存」")
+                            .font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { wake.isEnabled },
+                        set: { on in if on { wake.startAlwaysOn() } else { wake.stopAlwaysOn() } }
+                    )).labelsHidden()
+                }
+                Divider().overlay(palette.border.opacity(0.5))
+                HStack {
+                    Text("自主任务语音播报进度与结果").font(.system(size: 13, weight: .medium)).foregroundStyle(palette.primaryText)
+                    Spacer()
+                    Toggle("", isOn: $voice.voiceRepliesEnabled).labelsHidden()
+                }
+            }
+            .padding(16)
+            .earthOneLiquidGlass(cornerRadius: 16, palette: palette)
+
+            // Native Skills Registry
+            VStack(alignment: .leading, spacing: 10) {
+                Text("内置原生技能（\(runtime.skills.count)）")
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(palette.primaryText)
+                ForEach(runtime.skills) { skill in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 8) {
+                                Text(skill.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(palette.primaryText)
+                                Text(skill.category)
+                                    .font(.system(size: 10.5))
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(palette.accent.opacity(0.14), in: Capsule())
+                                    .foregroundStyle(palette.accent)
+                            }
+                            Text(skill.description).font(.system(size: 12)).foregroundStyle(palette.secondaryText)
+                        }
+                        Spacer()
+                        Button("运行") {
+                            nexus.activeSubTab = .console
+                            runtime.submitObjective(skill.examplePrompt)
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
+                        Toggle("", isOn: Binding(
+                            get: { skill.enabled },
+                            set: { runtime.toggleSkill(id: skill.id, enabled: $0) }
+                        )).labelsHidden()
+                    }
+                    .padding(12)
+                    .background(palette.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+            .padding(16)
+            .earthOneLiquidGlass(cornerRadius: 16, palette: palette)
+
+            // 7-Domain Credential-Safe Memory
+            VStack(alignment: .leading, spacing: 10) {
+                Text("7 域长期记忆（自动拦截密码与 API Key 防泄密）")
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(palette.primaryText)
+
+                HStack(spacing: 8) {
+                    Picker("域", selection: $nexus.newMemoryDomain) {
+                        ForEach(MemoryDomain.allCases) { d in Text(d.rawValue).tag(d) }
+                    }
+                    .frame(width: 140)
+                    TextField("标题 / 键", text: $nexus.newMemoryKey).textFieldStyle(.roundedBorder).frame(width: 140)
+                    TextField("内容（自动拦截敏感密钥与密码）", text: $nexus.newMemoryValue).textFieldStyle(.roundedBorder)
+                    Button("保存") {
+                        let ok = runtime.addMemory(domain: nexus.newMemoryDomain, key: nexus.newMemoryKey, value: nexus.newMemoryValue)
+                        nexus.memoryNotice = ok ? "已安全写入长期记忆" : "已自动拦截：检测到敏感密钥或密码"
+                        if ok { nexus.newMemoryKey = ""; nexus.newMemoryValue = "" }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(nexus.newMemoryKey.isEmpty || nexus.newMemoryValue.isEmpty)
+                }
+
+                if !nexus.memoryNotice.isEmpty {
+                    Text(nexus.memoryNotice)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(nexus.memoryNotice.contains("拦截") ? .red : .green)
+                }
+
+                ForEach(runtime.memories) { item in
+                    HStack(spacing: 10) {
+                        Text(item.domain.rawValue)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(palette.surface, in: Capsule())
+                        Text(item.key).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(palette.primaryText)
+                        Text(item.value).font(.system(size: 12)).foregroundStyle(palette.secondaryText).lineLimit(1)
+                        Spacer()
+                        Button(role: .destructive) { runtime.deleteMemory(id: item.id) } label: {
+                            Image(systemName: "trash").font(.system(size: 12))
                         }
                         .buttonStyle(.plain)
                     }
+                    .padding(10)
+                    .background(palette.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
                 }
             }
+            .padding(16)
+            .earthOneLiquidGlass(cornerRadius: 16, palette: palette)
 
-            // Submit to Nexus Refinery
-            HStack(spacing: 8) {
-                TextField("向 Nexus 精炼工厂提交零信任指令进行 6 阶段审计裁决…", text: $nexus.submitInput)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { Task { await nexus.submitNexusEnvelope() } }
-                Button(nexus.isSubmitting ? "精炼中…" : "提交审计") {
-                    Task { await nexus.submitNexusEnvelope() }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(nexus.isSubmitting || nexus.submitInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            if !nexus.submitNotice.isEmpty {
-                Text(nexus.submitNotice).font(.system(size: 12)).foregroundStyle(palette.accent)
-            }
-
-            // 6-Stage Refinery Audit Trace Replay
-            VStack(alignment: .leading, spacing: 8) {
-                Text("精炼审计轨迹回放（最新 12 条）").font(.system(size: 13.5, weight: .semibold))
-                if nexus.traces.isEmpty {
-                    Text("暂无 Nexus 审计轨迹（登录后或提交指令后将自动展示 6 阶段精炼封签）。")
-                        .font(.system(size: 12)).foregroundStyle(palette.secondaryText)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 10))
-                } else {
-                    ForEach(nexus.traces) { tr in
-                        let expanded = nexus.expandedTraceIds.contains(tr.id)
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 8) {
-                                Text(tr.grade)
-                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                    .padding(.horizontal, 8).padding(.vertical, 3)
-                                    .background((tr.grade == "REJECT" ? Color.red : Color.green).opacity(0.16), in: Capsule())
-                                    .foregroundStyle(tr.grade == "REJECT" ? .red : .green)
-                                Text(tr.input).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-                                Spacer()
-                                if tr.injectionDetected {
-                                    Text("⚠ 注入拦截").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.red)
-                                }
-                                Text("\(tr.verdict) · \(tr.qualityScore)分").font(.system(size: 11)).foregroundStyle(palette.secondaryText)
-                                Button(expanded ? "收起" : "详情") {
-                                    if expanded { nexus.expandedTraceIds.remove(tr.id) } else { nexus.expandedTraceIds.insert(tr.id) }
-                                }
-                                .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(palette.accent)
-                            }
-                            if expanded && !tr.stages.isEmpty {
-                                ForEach(tr.stages) { st in
-                                    HStack(spacing: 6) {
-                                        Circle().fill(st.status == "reject" ? Color.red : Color.green).frame(width: 6, height: 6)
-                                        Text(st.stage).font(.system(size: 11, weight: .semibold))
-                                        Text(st.detail).font(.system(size: 11)).foregroundStyle(palette.secondaryText)
-                                    }
-                                    .padding(.leading, 8)
-                                }
-                            }
-                        }
-                        .padding(11)
-                        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.border, lineWidth: 0.8))
-                    }
-                }
-            }
-        }
-    }
-
-    private func kpiCard(title: String, value: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 11)).foregroundStyle(palette.secondaryText)
-            Text(value).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(color)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.border, lineWidth: 0.8))
-    }
-
-    // MARK: - 4. 7-Domain Local Memory + Mac Pairing + Telemetry
-
-    private var memoryPairingPanel: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            // Pairing Ticket
+            // Mac Pairing Ticket
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label("Mac 配对票据与手机遥控连接", systemImage: "link.badge.plus")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(palette.primaryText)
                     Spacer()
                     Button("生成 10 分钟加密配对") { Task { await nexus.createPairingSession() } }
                         .buttonStyle(.borderedProminent).controlSize(.small)
@@ -958,75 +1199,253 @@ struct JarvisUnifiedConsoleView: View {
                         }
                         .buttonStyle(.bordered).controlSize(.mini)
                     }
-                    .padding(8).background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
-                }
-                if !nexus.pairingPhoneLink.isEmpty {
-                    HStack {
-                        Text("手机遥控链接：\(nexus.pairingPhoneLink)").font(.system(size: 11, design: .monospaced)).lineLimit(1)
-                        Spacer()
-                        Button("复制链接") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(nexus.pairingPhoneLink, forType: .string)
-                        }
-                        .buttonStyle(.bordered).controlSize(.mini)
-                    }
-                    .padding(8).background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
+                    .padding(8).background(palette.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
                 }
             }
-            .padding(14)
-            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.border, lineWidth: 0.8))
+            .padding(16)
+            .earthOneLiquidGlass(cornerRadius: 16, palette: palette)
+        }
+    }
 
-            // 7-Domain Local Memory Ledger
+    // MARK: - 5. Security, TCC Permissions, Gateway Diagnostics, 14-Scenario Eval & Nexus
+
+    private var securityAndDiagnosticsPanel: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            // macOS System Permissions
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("贾维斯本机 7 域长期记忆（~/.one-jarvis/memory/）", systemImage: "brain")
-                        .font(.system(size: 14, weight: .semibold))
+                    Label("macOS 系统权限体检（Apple TCC）", systemImage: "checkmark.shield")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(palette.primaryText)
                     Spacer()
-                    Picker("记忆域", selection: $nexus.selectedMemoryDomain) {
-                        ForEach(JarvisNexusStore.memoryDomains, id: \.id) { d in Text(d.label).tag(d.id) }
+                    Button("重新检测") { permissions.refreshAll() }
+                        .buttonStyle(.bordered).controlSize(.small)
+                }
+                ForEach(permissions.statuses) { item in
+                    HStack(spacing: 12) {
+                        Image(systemName: item.isGranted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+                            .foregroundStyle(item.isGranted ? .green : .orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(item.capability.rawValue) · \(item.state.rawValue)")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(palette.primaryText)
+                            Text(item.capability.purpose)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                        Spacer()
+                        Button(item.isGranted ? "系统设置" : "去授权") {
+                            if item.isGranted { permissions.openSystemSettings(for: item.capability) }
+                            else { permissions.requestCapability(item.capability) }
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
                     }
-                    .frame(width: 130)
-                    .onChange(of: nexus.selectedMemoryDomain) { _, _ in nexus.reloadLocalMemories() }
+                    .padding(10)
+                    .background(palette.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
                 }
-                HStack(spacing: 8) {
-                    TextField("写入一条贾维斯本机记忆（例：微信联系人别名、常用工作流）…", text: $nexus.newLocalMemoryText)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { nexus.addLocalMemoryEntry() }
-                    Button("保存记忆") { nexus.addLocalMemoryEntry() }.buttonStyle(.borderedProminent)
+            }
+            .padding(16)
+            .earthOneLiquidGlass(cornerRadius: 16, palette: palette)
+
+            // Gateway Telemetry + OCU + 14-Scenario Evaluation
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("ONE AI 网关诊断与 14 项真机验收")
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundStyle(palette.primaryText)
+                        Text("状态：\(connection.gatewayState.rawValue) · 本地 Ollama：\(connection.localOllamaModel ?? "未检测") · Skydive 拦截 \(skydive.guardrailBlockedCount) 次")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    Spacer()
+                    Button("测网关") { Task { _ = await connection.checkGatewayHealth() } }
+                        .buttonStyle(.bordered).controlSize(.small)
+                    Button(nexus.isRunningOCU ? "检测中…" : "OCU 链路检测") {
+                        Task { await nexus.runOCUDiagnostics() }
+                    }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    Button(runtime.isRunningAcceptanceSuite ? "验收中…" : "运行 14 项验收") {
+                        Task { _ = await runtime.runEvaluationSuite() }
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.small)
+                    .disabled(runtime.isRunningAcceptanceSuite)
                 }
-                if nexus.memoryEntries.isEmpty {
-                    Text("当前记忆域暂无条目。").font(.system(size: 12)).foregroundStyle(palette.secondaryText)
-                } else {
-                    ForEach(nexus.memoryEntries.prefix(15), id: \.id) { item in
-                        Text("• \(item.summary)").font(.system(size: 12)).foregroundStyle(palette.primaryText)
-                            .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
+
+                if let rep = nexus.ocuReport {
+                    Text("\(rep.ok ? "✓" : "⚠") [\(rep.checkedAt)] \(rep.summary)（\(rep.cloudRelayStatus)）")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.primaryText)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+                }
+
+                if !runtime.acceptanceResults.isEmpty {
+                    let passedCount = runtime.acceptanceResults.filter(\.passed).count
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("14 项真机验收结果（\(passedCount)/\(runtime.acceptanceResults.count) 通过）")
+                            .font(.system(size: 12.5, weight: .semibold))
+                        ForEach(runtime.acceptanceResults) { res in
+                            HStack(spacing: 8) {
+                                Image(systemName: res.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                    .foregroundStyle(res.passed ? .green : .red)
+                                Text("#\(res.id) \(res.name)").font(.system(size: 12, weight: .medium))
+                                Spacer()
+                                Text("\(res.durationMs)ms").font(.system(size: 11, design: .monospaced)).foregroundStyle(palette.secondaryText)
+                            }
+                            .padding(8)
+                            .background(palette.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+                        }
                     }
                 }
             }
-            .padding(14)
-            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.border, lineWidth: 0.8))
+            .padding(16)
+            .earthOneLiquidGlass(cornerRadius: 16, palette: palette)
 
-            // Always-On Wake & Local Telemetry
+            // Nexus Sovereign Control Plane (L0-L4 Autonomy + Audit Traces)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Nexus 零信任主权工厂 · 自治等级 \(nexus.status.autonomyLevel)")
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundStyle(palette.primaryText)
+                        Text("总信封 \(nexus.status.totalEnvelopes) · 注入拦截 \(nexus.status.injectionsDetected) · 已验执行 \(nexus.status.verifiedExecutions)")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    Spacer()
+                    Button("刷新") { Task { await nexus.fetchNexusStatusAndTraces() } }
+                        .buttonStyle(.bordered).controlSize(.small)
+                }
+
+                HStack(spacing: 8) {
+                    ForEach(JarvisNexusStore.autonomyLevels, id: \.code) { lv in
+                        let selected = nexus.status.autonomyLevel == lv.code
+                        Button {
+                            Task { await nexus.setAutonomyLevel(lv.code) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(lv.title).font(.system(size: 12, weight: .semibold))
+                                Text(lv.desc).font(.system(size: 10)).lineLimit(2)
+                            }
+                            .padding(9)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(selected ? palette.inkButton : palette.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+                            .foregroundStyle(selected ? palette.inkButtonText : palette.primaryText)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(16)
+            .earthOneLiquidGlass(cornerRadius: 16, palette: palette)
+
+            // Sanitized Diagnostic Logs
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label("随时喊「贾维斯」常驻语音唤醒", systemImage: "waveform")
-                        .font(.system(size: 14, weight: .semibold))
+                    Text("脱敏诊断日志（自动隐藏密钥与令牌）")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(palette.primaryText)
                     Spacer()
-                    Toggle("", isOn: Binding(
-                        get: { wake.isEnabled },
-                        set: { on in if on { wake.startAlwaysOn() } else { wake.stopAlwaysOn() } }
-                    ))
-                    .labelsHidden()
+                    Button("刷新日志") { runtime.refreshLogs() }
+                        .buttonStyle(.bordered).controlSize(.small)
                 }
-                Text("状态：\(wake.wakeState.rawValue) · Skydive 安全护栏拦截：\(skydive.guardrailBlockedCount) 次 · 支持一气呵成指令（如「贾维斯，打开实时翻译」或「贾维斯，帮我检查电脑内存」）。")
-                    .font(.system(size: 12)).foregroundStyle(palette.secondaryText)
+                ForEach(runtime.logs.suffix(15).reversed()) { entry in
+                    Text("[\(entry.timestamp.formatted(date: .omitted, time: .standard))] [\(entry.level)] [\(entry.category)] \(entry.message)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(palette.secondaryText)
+                        .textSelection(.enabled)
+                }
             }
-            .padding(14)
-            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.border, lineWidth: 0.8))
+            .padding(16)
+            .earthOneLiquidGlass(cornerRadius: 16, palette: palette)
         }
+    }
+
+    // MARK: - Helpers
+
+    private func gatewayColor(_ st: GatewayOperationalState) -> Color {
+        switch st {
+        case .gatewayConnected: return .green
+        case .localExecutionMode: return .cyan
+        case .modelUnavailable, .requestTimeout: return .orange
+        case .gatewayDisconnected, .authenticationFailure: return .red
+        }
+    }
+
+    private func gatewayShortLabel(_ st: GatewayOperationalState) -> String {
+        switch st {
+        case .gatewayConnected: return "云端网关在线 (\(connection.lastLatencyMs)ms)"
+        case .localExecutionMode: return "本机离线模式"
+        case .requestTimeout: return "网关超时"
+        case .modelUnavailable: return "模型暂不可用"
+        case .authenticationFailure: return "鉴权失败"
+        case .gatewayDisconnected: return "本机自主模式"
+        }
+    }
+
+    private func taskStateBadge(_ st: TaskLifecycleState) -> some View {
+        let color: Color = {
+            switch st {
+            case .completed: return .green
+            case .running, .planning, .verifying: return .cyan
+            case .paused, .waitingNetwork, .waitingUserTakeover, .waitingConfirmation: return .orange
+            case .failed, .cancelled: return .red
+            case .queued: return .secondary
+            }
+        }()
+        return Text(st.displayLabel)
+            .font(.system(size: 10.5, weight: .semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.16), in: Capsule())
+            .foregroundStyle(color)
+    }
+}
+
+/// Native Luminous Orb bound to real Agent voice & execution phase, styled seamlessly for EARTH ONE Liquid Glass.
+struct EarthOneLuminousOrb: View {
+    let phase: VoicePipelinePhase
+    let micLevel: Float
+    let isSpeaking: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            let mic = Double(min(1.0, max(0.0, micLevel)))
+            let speed: Double = (phase == .executing || phase == .thinking) ? 2.2 : (isSpeaking ? 1.8 : 0.75)
+            let angle = Angle(degrees: (t * 75.0 * speed).truncatingRemainder(dividingBy: 360.0))
+            let scale = 1.0 + mic * 0.22 + (isSpeaking ? abs(sin(t * 9.0)) * 0.14 : 0.0)
+            let colors: [Color] = {
+                switch phase {
+                case .listening:
+                    return [Color(red: 0.28, green: 0.92, blue: 0.78), Color(red: 0.36, green: 0.64, blue: 1.0), Color(red: 0.74, green: 0.51, blue: 0.95), Color(red: 0.28, green: 0.92, blue: 0.78)]
+                case .thinking:
+                    return [Color(red: 0.74, green: 0.51, blue: 0.95), Color(red: 0.96, green: 0.68, blue: 0.92), Color(red: 0.42, green: 0.62, blue: 1.0), Color(red: 0.74, green: 0.51, blue: 0.95)]
+                case .executing:
+                    return [Color(red: 1.0, green: 0.68, blue: 0.34), Color(red: 1.0, green: 0.40, blue: 0.47), Color(red: 0.74, green: 0.51, blue: 0.95), Color(red: 1.0, green: 0.68, blue: 0.34)]
+                case .speaking:
+                    return [Color(red: 0.29, green: 0.87, blue: 0.95), Color(red: 0.62, green: 0.52, blue: 1.0), Color(red: 1.0, green: 0.52, blue: 0.78), Color(red: 0.29, green: 0.87, blue: 0.95)]
+                case .idle:
+                    return [Color(red: 0.74, green: 0.51, blue: 0.95), Color(red: 0.29, green: 0.87, blue: 0.95), Color(red: 1.0, green: 0.40, blue: 0.47), Color(red: 0.74, green: 0.51, blue: 0.95)]
+                }
+            }()
+
+            ZStack {
+                Circle()
+                    .fill(AngularGradient(colors: colors, center: .center, angle: angle))
+                    .frame(width: 22, height: 22)
+                    .blur(radius: 4 + CGFloat(mic * 4))
+                    .opacity(phase == .idle ? 0.45 : 0.85)
+                Circle()
+                    .fill(AngularGradient(colors: colors, center: .center, angle: -angle))
+                    .frame(width: 18, height: 18)
+                    .overlay(Circle().stroke(Color.white.opacity(0.65), lineWidth: 0.8))
+            }
+            .scaleEffect(scale)
+        }
+        .frame(width: 24, height: 24)
+        .help("贾维斯实时状态：\(phase.rawValue)")
     }
 }

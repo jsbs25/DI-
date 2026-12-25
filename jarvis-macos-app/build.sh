@@ -34,9 +34,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>87.0.0</string>
+  <string>88.0.0</string>
   <key>CFBundleVersion</key>
-  <string>8700</string>
+  <string>8800</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -98,7 +98,7 @@ done < <(find "$ONE_JARVIS_DIR/Sources/ONEJarvisCore" -name '*.swift' | sort)
   "${CORE_SOURCES[@]}" \
   -o "$APP_OUT/Contents/Frameworks/libONEJarvisCore.dylib"
 
-echo "▶ Compiling EARTH ONE v87.0.0 Unified Native App..."
+echo "▶ Compiling EARTH ONE v88.0.0 Organically Fused Native App..."
 /usr/bin/swiftc -O \
   -target arm64-apple-macosx14.0 \
   -parse-as-library \
@@ -125,7 +125,6 @@ echo "▶ Compiling EARTH ONE v87.0.0 Unified Native App..."
   -framework CryptoKit \
   -framework Network \
   -framework UserNotifications \
-  "$ONE_JARVIS_DIR/Sources/ONEJarvisApp/MainWindow.swift" \
   "$SCRIPT_DIR/MacControl.swift" \
   "$SCRIPT_DIR/ScreenEyes.swift" \
   "$SCRIPT_DIR/EarthOneNativeModels.swift" \
