@@ -8,6 +8,8 @@ rm -rf "$APP_OUT"
 mkdir -p "$APP_OUT/Contents/MacOS" "$APP_OUT/Contents/Resources"
 if [ -f "$SCRIPT_DIR/Resources/AppIcon.icns" ]; then cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$APP_OUT/Contents/Resources/AppIcon.icns"; fi
 if [ -f "$SCRIPT_DIR/Resources/logo.svg" ]; then cp "$SCRIPT_DIR/Resources/logo.svg" "$APP_OUT/Contents/Resources/logo.svg"; fi
+if [ -f "$SCRIPT_DIR/Resources/horse_halftone_light.png" ]; then cp "$SCRIPT_DIR/Resources/horse_halftone_light.png" "$APP_OUT/Contents/Resources/horse_halftone_light.png"; fi
+if [ -f "$SCRIPT_DIR/Resources/horse_halftone_dark.png" ]; then cp "$SCRIPT_DIR/Resources/horse_halftone_dark.png" "$APP_OUT/Contents/Resources/horse_halftone_dark.png"; fi
 
 cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
@@ -27,9 +29,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>74.0.0</string>
+  <string>75.0.0</string>
   <key>CFBundleVersion</key>
-  <string>7400</string>
+  <string>7500</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>

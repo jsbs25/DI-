@@ -100,7 +100,18 @@ struct ViewfinderFocusBracket<Content: View>: View {
     }
 }
 
-/// EARTH ONE Original Signature Artwork: Monochrome Halftone Islamic Golden Age Cavalry & Sahaba Battlefield
+/// EARTH ONE Museum-Grade Real Halftone Arabian Horse Centerpiece (v75.0.0 — Zero Domes, Zero Clutter, Pure Art)
+private enum NobleHorseAssetCache {
+    static let lightImage: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "horse_halftone_light", withExtension: "png") else { return nil }
+        return NSImage(contentsOf: url)
+    }()
+    static let darkImage: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "horse_halftone_dark", withExtension: "png") else { return nil }
+        return NSImage(contentsOf: url)
+    }()
+}
+
 struct IslamicCavalryDotMatrixView: View {
     let isDarkMode: Bool
     var opacityScale: Double = 1.0
@@ -108,294 +119,26 @@ struct IslamicCavalryDotMatrixView: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
-            Canvas { context, size in
-                guard size.width > 120, size.height > 100 else { return }
-                let ink = isDarkMode
-                    ? Color(red: 0.92, green: 0.92, blue: 0.94)
-                    : Color(red: 0.11, green: 0.11, blue: 0.12)
-                let dotPitch: CGFloat = 3.8
-                let groundY = size.height * 0.74
+            // Subtle, noble gallery breathing + slow horizontal patrol drift (never cartoonish!)
+            let driftX = CGFloat(sin(t * 0.28)) * 34.0
+            let breatheY = CGFloat(sin(t * 1.15)) * 4.5
+            let scalePulse = 1.0 + CGFloat(sin(t * 0.65)) * 0.012
 
-                // 1. Subtle distant desert dunes + Islamic dome & twin minarets silhouette in fine halftone
-                drawHorizonMosqueAndDunes(
-                    context: &context,
-                    size: size,
-                    groundY: groundY,
-                    dotPitch: 5.5,
-                    ink: ink,
-                    alpha: 0.20 * opacityScale
-                )
-
-                // 2. Distant companion cavalryman patrolling slowly in background (opposite phase)
-                let farCycle = (t * 0.055 + 0.45).truncatingRemainder(dividingBy: 2.0)
-                let farFacingRight = farCycle < 1.0
-                let farProgress = farFacingRight ? farCycle : (2.0 - farCycle)
-                let farX = size.width * (0.14 + 0.72 * CGFloat(farProgress))
-                drawHalftoneMountedKnight(
-                    context: &context,
-                    origin: CGPoint(x: farX, y: groundY - 34),
-                    scale: 0.56,
-                    facingRight: farFacingRight,
-                    phase: t * 5.2 + 1.7,
-                    dotPitch: 4.4,
-                    ink: ink,
-                    alpha: 0.34 * opacityScale,
-                    hasBanner: false
-                )
-
-                // 3. Heroic Lead Sahaba Knight & Arabian Warhorse patrolling gracefully back and forth
-                let heroCycle = (t * 0.085).truncatingRemainder(dividingBy: 2.0)
-                let facingRight = heroCycle < 1.0
-                let progress = facingRight ? heroCycle : (2.0 - heroCycle)
-                // Smooth ease at turnarounds so the horse decelerates and turns nobly
-                let eased = 0.5 - 0.5 * cos(progress * .pi)
-                let heroX = size.width * (0.16 + 0.68 * CGFloat(eased))
-                drawHalftoneMountedKnight(
-                    context: &context,
-                    origin: CGPoint(x: heroX, y: groundY),
-                    scale: min(1.22, max(0.88, size.width / 820.0)),
-                    facingRight: facingRight,
-                    phase: t * 7.4,
-                    dotPitch: dotPitch,
-                    ink: ink,
-                    alpha: 0.90 * opacityScale,
-                    hasBanner: true
-                )
-
-                // 4. Subtle halftone hoof-kicked desert dust motes trailing behind the lead warhorse
-                let dirSign: CGFloat = facingRight ? -1.0 : 1.0
-                for i in 0..<18 {
-                    let seed = Double(i) * 1.37
-                    let life = (t * 1.6 + seed).truncatingRemainder(dividingBy: 1.0)
-                    let dx = dirSign * CGFloat(24.0 + life * 115.0 + sin(seed * 3.1) * 18.0)
-                    let dy = -CGFloat(life * 26.0 + abs(cos(seed * 2.3)) * 12.0)
-                    let gx = ((heroX + dx) / dotPitch).rounded() * dotPitch
-                    let gy = ((groundY + dy) / dotPitch).rounded() * dotPitch
-                    let dSize: CGFloat = CGFloat(2.4 * (1.0 - life * 0.65))
-                    let dustAlpha = (1.0 - life) * 0.36 * opacityScale
-                    context.fill(
-                        Path(CGRect(x: gx - dSize * 0.5, y: gy - dSize * 0.5, width: dSize, height: dSize)),
-                        with: .color(ink.opacity(dustAlpha))
-                    )
+            ZStack {
+                if let img = isDarkMode ? NobleHorseAssetCache.darkImage : NobleHorseAssetCache.lightImage {
+                    Image(nsImage: img)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: 420, maxHeight: 460)
+                        .scaleEffect(scalePulse)
+                        .offset(x: driftX, y: breatheY)
+                        .opacity(0.94 * opacityScale)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .allowsHitTesting(false)
-    }
-
-    private func stampHalftoneSegment(
-        context: inout GraphicsContext,
-        from p0: CGPoint,
-        to p1: CGPoint,
-        radiusStart: CGFloat,
-        radiusEnd: CGFloat,
-        pitch: CGFloat,
-        ink: Color,
-        alpha: Double
-    ) {
-        let dx = p1.x - p0.x
-        let dy = p1.y - p0.y
-        let length = max(1.0, hypot(dx, dy))
-        let nx = -dy / length
-        let ny = dx / length
-        let alongSteps = max(1, Int(ceil(length / (pitch * 0.85))))
-        for s in 0...alongSteps {
-            let u = CGFloat(s) / CGFloat(alongSteps)
-            let cx = p0.x + dx * u
-            let cy = p0.y + dy * u
-            let r = radiusStart + (radiusEnd - radiusStart) * u
-            let acrossSteps = Int(ceil(r / pitch))
-            for k in -acrossSteps...acrossSteps {
-                let off = CGFloat(k) * pitch
-                if abs(off) > r { continue }
-                let gx = ((cx + nx * off) / pitch).rounded() * pitch
-                let gy = ((cy + ny * off) / pitch).rounded() * pitch
-                let edge = abs(off) / max(1.0, r)
-                let dSize = max(1.3, (1.0 - edge * 0.38) * (pitch * 0.72))
-                let a = alpha * (1.0 - Double(edge) * 0.35)
-                context.fill(
-                    Path(CGRect(x: gx - dSize * 0.5, y: gy - dSize * 0.5, width: dSize, height: dSize)),
-                    with: .color(ink.opacity(a))
-                )
-            }
-        }
-    }
-
-    private func drawHorizonMosqueAndDunes(
-        context: inout GraphicsContext,
-        size: CGSize,
-        groundY: CGFloat,
-        dotPitch: CGFloat,
-        ink: Color,
-        alpha: Double
-    ) {
-        // Gentle rolling battlefield dunes line
-        var x: CGFloat = 0
-        while x < size.width {
-            let duneH = sin(Double(x) * 0.0065) * 14.0 + cos(Double(x) * 0.013) * 7.0
-            let baseY = groundY + 4 + CGFloat(duneH) * 0.35
-            let gx = (x / dotPitch).rounded() * dotPitch
-            let gy = (baseY / dotPitch).rounded() * dotPitch
-            context.fill(Path(CGRect(x: gx, y: gy, width: 2.0, height: 2.0)), with: .color(ink.opacity(alpha * 1.15)))
-            x += dotPitch * 1.4
-        }
-
-        // Distant Islamic Dome + Twin Minarets centered softly on the horizon
-        let midX = size.width * 0.50
-        let domeR: CGFloat = min(54, size.width * 0.065)
-        let baseH = groundY - 8
-        // Pointed Islamic dome
-        var dx: CGFloat = -domeR
-        while dx <= domeR {
-            let norm = abs(dx) / domeR
-            let archH = sqrt(max(0, 1.0 - norm * norm)) * domeR * 1.12
-            let spireBoost = max(0, (1.0 - norm * 3.5)) * 10.0
-            var y: CGFloat = 0
-            while y < archH + spireBoost {
-                let gx = ((midX + dx) / dotPitch).rounded() * dotPitch
-                let gy = ((baseH - y) / dotPitch).rounded() * dotPitch
-                context.fill(Path(CGRect(x: gx, y: gy, width: 2.1, height: 2.1)), with: .color(ink.opacity(alpha)))
-                y += dotPitch
-            }
-            dx += dotPitch
-        }
-        // Twin slender minarets flanking the dome
-        for sign in [-1.0, 1.0] {
-            let mx = midX + CGFloat(sign) * (domeR * 1.75)
-            stampHalftoneSegment(
-                context: &context,
-                from: CGPoint(x: mx, y: baseH),
-                to: CGPoint(x: mx, y: baseH - domeR * 1.95),
-                radiusStart: 5.5,
-                radiusEnd: 2.5,
-                pitch: dotPitch,
-                ink: ink,
-                alpha: alpha * 1.1
-            )
-        }
-    }
-
-    private func drawHalftoneMountedKnight(
-        context: inout GraphicsContext,
-        origin: CGPoint,
-        scale s: CGFloat,
-        facingRight: Bool,
-        phase: Double,
-        dotPitch: CGFloat,
-        ink: Color,
-        alpha: Double,
-        hasBanner: Bool
-    ) {
-        let dir: CGFloat = facingRight ? 1.0 : -1.0
-        func pt(_ rx: CGFloat, _ ry: CGFloat) -> CGPoint {
-            CGPoint(x: origin.x + rx * dir * s, y: origin.y + ry * s)
-        }
-
-        // Natural rhythmic vertical gallop bounce
-        let bounce = CGFloat(sin(phase * 2.0)) * 3.6
-        let torsoY: CGFloat = -56 + bounce
-
-        // 1. Arabian Warhorse Barrel / Chest / Croup
-        let croup = pt(-28, torsoY + 1)
-        let chest = pt(26, torsoY - 3)
-        stampHalftoneSegment(context: &context, from: croup, to: chest, radiusStart: 15.5 * s, radiusEnd: 16.5 * s, pitch: dotPitch, ink: ink, alpha: alpha)
-
-        // 2. Proud Arched Arabian Neck & Head
-        let neckMid = pt(41, torsoY - 22)
-        let headPoll = pt(49, torsoY - 40)
-        let muzzle = pt(63, torsoY - 28)
-        stampHalftoneSegment(context: &context, from: chest, to: neckMid, radiusStart: 12.5 * s, radiusEnd: 8.5 * s, pitch: dotPitch, ink: ink, alpha: alpha)
-        stampHalftoneSegment(context: &context, from: neckMid, to: headPoll, radiusStart: 8.5 * s, radiusEnd: 6.5 * s, pitch: dotPitch, ink: ink, alpha: alpha)
-        stampHalftoneSegment(context: &context, from: headPoll, to: muzzle, radiusStart: 6.2 * s, radiusEnd: 3.4 * s, pitch: dotPitch, ink: ink, alpha: alpha)
-
-        // Dynamic Wind-Swept Mane & Flowing Arabian Tail
-        for m in 0..<4 {
-            let u = CGFloat(m) / 3.0
-            let mBase = pt(28 + u * 18, torsoY - 10 - u * 28)
-            let wave = CGFloat(sin(phase * 1.4 - Double(m) * 0.9)) * 4.0
-            let mTip = pt(16 + u * 15, torsoY - 6 - u * 26 + wave)
-            stampHalftoneSegment(context: &context, from: mBase, to: mTip, radiusStart: 3.6 * s, radiusEnd: 1.5 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.78)
-        }
-        let tailMid = pt(-46, torsoY + 5 + CGFloat(sin(phase * 1.3)) * 5.5)
-        let tailTip = pt(-66, torsoY + 17 + CGFloat(cos(phase * 1.3)) * 8.5)
-        stampHalftoneSegment(context: &context, from: croup, to: tailMid, radiusStart: 5.5 * s, radiusEnd: 3.8 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.85)
-        stampHalftoneSegment(context: &context, from: tailMid, to: tailTip, radiusStart: 3.6 * s, radiusEnd: 1.6 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.65)
-
-        // 3. Four Articulated Galloping Legs (4-beat Arabian gallop cycle)
-        let legSpecs: [(hipX: CGFloat, phaseOff: Double, isFront: Bool, shade: Double)] = [
-            (-26, 0.0, false, 0.92),
-            (-18, 1.35, false, 0.62),
-            (22, 3.15, true, 0.95),
-            (15, 4.45, true, 0.64)
-        ]
-        for leg in legSpecs {
-            let swing = sin(phase + leg.phaseOff)
-            let bend = max(0, cos(phase + leg.phaseOff))
-            let hip = pt(leg.hipX, torsoY + 10)
-            let kneeX = leg.hipX + CGFloat(swing) * (leg.isFront ? 18.0 : 16.0)
-            let kneeY = torsoY + 34 - CGFloat(bend) * 8.0
-            let hoofX = kneeX + CGFloat(swing) * 14.0 - (leg.isFront ? CGFloat(bend) * 10.0 : -CGFloat(bend) * 6.0)
-            let hoofY = min(0, torsoY + 56 - CGFloat(bend) * 14.0)
-            let knee = pt(kneeX, kneeY)
-            let hoof = pt(hoofX, hoofY)
-            stampHalftoneSegment(context: &context, from: hip, to: knee, radiusStart: 6.2 * s, radiusEnd: 3.8 * s, pitch: dotPitch, ink: ink, alpha: alpha * leg.shade)
-            stampHalftoneSegment(context: &context, from: knee, to: hoof, radiusStart: 3.6 * s, radiusEnd: 2.3 * s, pitch: dotPitch, ink: ink, alpha: alpha * leg.shade)
-        }
-
-        // 4. Noble Mounted Sahaba Warrior-Scholar Rider
-        let saddle = pt(-4, torsoY - 14)
-        let shoulder = pt(0, torsoY - 46)
-        let headCenter = pt(2, torsoY - 60)
-        // Rider torso + seated leg
-        stampHalftoneSegment(context: &context, from: saddle, to: shoulder, radiusStart: 9.0 * s, radiusEnd: 10.5 * s, pitch: dotPitch, ink: ink, alpha: alpha)
-        stampHalftoneSegment(context: &context, from: saddle, to: pt(5, torsoY + 11), radiusStart: 6.0 * s, radiusEnd: 3.8 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.92)
-        // Traditional Wrapped Turban (Imamah) + Flowing Tail Ribbons
-        stampHalftoneSegment(context: &context, from: pt(-4, torsoY - 61), to: pt(7, torsoY - 62), radiusStart: 7.5 * s, radiusEnd: 7.0 * s, pitch: dotPitch, ink: ink, alpha: alpha)
-        let ribbonEnd = pt(-20, torsoY - 52 + CGFloat(sin(phase * 1.6)) * 4.5)
-        stampHalftoneSegment(context: &context, from: pt(-6, torsoY - 58), to: ribbonEnd, radiusStart: 3.0 * s, radiusEnd: 1.5 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.80)
-
-        // Billowing Warrior Cloak / Cape streaming dramatically behind the rider
-        let cloakMid = pt(-28, torsoY - 34 + CGFloat(sin(phase * 1.5)) * 5.0)
-        let cloakTail = pt(-58, torsoY - 22 + CGFloat(cos(phase * 1.5 + 0.8)) * 9.0)
-        stampHalftoneSegment(context: &context, from: shoulder, to: cloakMid, radiusStart: 9.5 * s, radiusEnd: 7.5 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.86)
-        stampHalftoneSegment(context: &context, from: cloakMid, to: cloakTail, radiusStart: 7.0 * s, radiusEnd: 2.5 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.68)
-
-        // 5. Raised Lance / War Standard with Rippling Islamic Pennant Banner (or Curved Shamshir)
-        let hand = pt(16, torsoY - 40)
-        stampHalftoneSegment(context: &context, from: shoulder, to: hand, radiusStart: 4.5 * s, radiusEnd: 3.4 * s, pitch: dotPitch, ink: ink, alpha: alpha)
-
-        if hasBanner {
-            let lanceBase = pt(10, torsoY - 8)
-            let lanceTip = pt(26, torsoY - 122)
-            stampHalftoneSegment(context: &context, from: lanceBase, to: lanceTip, radiusStart: 2.2 * s, radiusEnd: 1.7 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.95)
-
-            // Rippling Halftone War Banner / Standard flowing from lance tip
-            let bannerSegs = 12
-            for b in 0..<bannerSegs {
-                let u = CGFloat(b) / CGFloat(bannerSegs - 1)
-                let wave = CGFloat(sin(phase * 1.8 - Double(u) * 4.2)) * (2.5 + u * 9.0)
-                let bx = 25 - u * 54
-                let byTop = torsoY - 118 + wave
-                let bHeight = (1.0 - u * 0.48) * 20.0
-                stampHalftoneSegment(
-                    context: &context,
-                    from: pt(bx, byTop),
-                    to: pt(bx, byTop + bHeight),
-                    radiusStart: 2.4 * s,
-                    radiusEnd: 2.4 * s,
-                    pitch: dotPitch,
-                    ink: ink,
-                    alpha: alpha * (0.92 - Double(u) * 0.35)
-                )
-            }
-        } else {
-            // Raised curved Shamshir sword silhouette
-            let swordMid = pt(28, torsoY - 58)
-            let swordTip = pt(20, torsoY - 78)
-            stampHalftoneSegment(context: &context, from: hand, to: swordMid, radiusStart: 2.4 * s, radiusEnd: 2.0 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.9)
-            stampHalftoneSegment(context: &context, from: swordMid, to: swordTip, radiusStart: 2.0 * s, radiusEnd: 1.3 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.85)
-        }
-        _ = headCenter
     }
 }
 
