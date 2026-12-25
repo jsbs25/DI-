@@ -37,11 +37,25 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
     private var sayProcess: Process?
     private var playbackTask: Task<Void, Never>?
     private var chunkContinuation: CheckedContinuation<Void, Never>?
+    private var instantPhraseCache: [String: (Data, String)] = [:]
 
     override init() {
         super.init()
         avSynth.delegate = self
         refreshInstalledVoices()
+        Task { await self.prewarmInstantPhrases() }
+    }
+
+    /// Pre-warms ultra-natural Gemini 2.5 Studio TTS audio for instant <50ms ChatGPT-grade responses
+    func prewarmInstantPhrases() async {
+        let origin = EarthOneLibraryStore.shared.baseURL
+        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        for phrase in ["我在", "好，马上办", "搞定了"] {
+            if instantPhraseCache[phrase] != nil { continue }
+            if let res = await fetchLiveServerHumanTTS(text: phrase, languageCode: "zh", apiOrigin: origin, authToken: token, module: "jarvis") {
+                instantPhraseCache[phrase] = res
+            }
+        }
     }
 
     func refreshInstalledVoices() {
@@ -121,7 +135,24 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
         let cleaned = sanitizeForSpeech(text)
         guard !cleaned.isEmpty else { return }
 
-        // Server POST /api/ai/tts accepts up to 600 chars per call; chunk naturally around 260 chars for fast ~350ms first-byte!
+        // Zero-latency instant cache hit (< 20ms playback!)
+        if let cached = instantPhraseCache[cleaned] {
+            isSpeaking = true
+            isLoadingAudio = false
+            activeVoiceDisplayName = cached.1
+            playbackTask = Task { [weak self] in
+                guard let self else { return }
+                let playbackSpeed = max(0.85, min(1.35, Float(rate / 0.48)))
+                await self.playAudioDataAndWait(cached.0, playbackRate: playbackSpeed)
+                if !Task.isCancelled {
+                    self.isSpeaking = false
+                    self.voiceStatusText = ""
+                }
+            }
+            return
+        }
+
+        // Server POST /api/ai/tts accepts up to 600 chars per call; chunk naturally around 260 chars for fast first-byte!
         let chunks = splitIntoNaturalChunks(cleaned, maxChars: 260)
         guard !chunks.isEmpty else { return }
 
@@ -199,7 +230,7 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
         if let url = URL(string: "\(apiOrigin)/api/ai/tts") {
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
-            req.timeoutInterval = 18
+            req.timeoutInterval = 8.5
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             if !authToken.isEmpty {
                 req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")

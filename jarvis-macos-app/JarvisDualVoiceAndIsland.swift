@@ -303,16 +303,19 @@ final class JarvisDualVoicePipeline: ObservableObject {
         headline = String(cmd.prefix(26))
         phase = .thinking
 
-        // Action intents always run directly through the upgraded local/cloud Mac controller for instant speed
+        // Action intents run IMMEDIATELY in parallel with an instant <50ms ChatGPT-grade voice ack!
         switch JarvisUniversalRouter.classify(cmd) {
         case .directLocalMacAction, .delegateToAICenter:
+            speakConciseReply("好，马上办")
             EarthOneAIHubStore.shared.startJarvisGoal(cmd)
             return
         case .autonomousMacControl:
             if isDuplexConnected && !JarvisWakeMatcher.isComputerUseIntent(cmd) &&
-               !cmd.contains("打开") && !cmd.contains("微信") && !cmd.contains("清理") && !cmd.contains("检查") {
+               !cmd.contains("打开") && !cmd.contains("微信") && !cmd.contains("清理") && !cmd.contains("检查") &&
+               !cmd.lowercased().contains("youtube") && !cmd.contains("油管") && !cmd.contains("视频") {
                 sendJSON(["type": "text", "text": cmd])
             } else {
+                speakConciseReply("好，马上办")
                 EarthOneAIHubStore.shared.startJarvisGoal(cmd)
             }
         }

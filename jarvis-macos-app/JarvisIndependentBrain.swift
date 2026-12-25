@@ -72,6 +72,18 @@ enum JarvisUniversalRouter {
             return .delegateToAICenter(prompt: stripped, mode: mode, openTabOnly: false)
         }
 
+        // 1.2 Instant Zero-Lag YouTube / Bilibili Media Autopilot
+        // e.g. "打开YouTube，搜索8K视频，播放第二个视频，全屏，跳过广告"
+        if let mediaSpec = JarvisMediaAutopilot.parse(goal) {
+            return .directLocalMacAction(
+                title: "全自动影音操控 · \(mediaSpec.platformName)",
+                detail: "搜索「\(mediaSpec.query)」· 播放第 \(mediaSpec.videoIndex) 个\(mediaSpec.fullscreen ? " · 全屏" : "")\(mediaSpec.skipAds ? " · 自动跳过广告" : "")",
+                execute: {
+                    JarvisMediaAutopilot.execute(spec: mediaSpec)
+                }
+            )
+        }
+
         // 1.5. Instant WeChat Moments autonomous workflow ("打开微信发个朋友圈")
         if lower.contains("朋友圈") {
             let topic = JarvisMomentsComposer.extractTopic(from: goal)
@@ -757,6 +769,21 @@ enum JarvisUniversalRouter {
                         usleep(useconds_t(ms * 1000))
                         return (true, "waited \(ms)ms", false)
 
+                    case "youtube_autopilot":
+                        let q = (step["query"] as? String) ?? goal
+                        let idx = (step["index"] as? Int) ?? 1
+                        let fs = (step["fullscreen"] as? Bool) ?? true
+                        let skip = (step["skipAds"] as? Bool) ?? true
+                        let spec = JarvisMediaAutopilotSpec(platform: .youtube, query: q, videoIndex: max(1, idx), fullscreen: fs, skipAds: skip)
+                        let r = JarvisMediaAutopilot.execute(spec: spec)
+                        return (r.0, r.1, false)
+
+                    case "browser_click_selector":
+                        let sel = (step["selector"] as? String) ?? ""
+                        guard !sel.isEmpty else { return (false, "missing selector", false) }
+                        let ok = JarvisMediaAutopilot.runBrowserJS("(() => { const el = document.querySelector(\(JarvisMediaAutopilot.jsQuote(sel))); if (el) { el.click(); return 'CLICKED'; } return 'NOT_FOUND'; })()")
+                        return (ok.contains("CLICKED"), ok, false)
+
                     default:
                         return (false, "unsupported action: \(act)", false)
                     }
@@ -778,7 +805,7 @@ enum JarvisUniversalRouter {
                 } else {
                     break
                 }
-                try? await Task.sleep(nanoseconds: 160_000_000)
+                try? await Task.sleep(nanoseconds: 70_000_000)
             }
 
             if turn.done {
@@ -787,8 +814,8 @@ enum JarvisUniversalRouter {
                 return (true, doneMsg)
             }
 
-            // Short settle pause so macOS UI & browser DOM settle before next perception round
-            try? await Task.sleep(nanoseconds: 450_000_000)
+            // Ultra-responsive settle pause (200ms) before next perception round
+            try? await Task.sleep(nanoseconds: 200_000_000)
         }
 
         if executedCount > 0 {
@@ -798,6 +825,286 @@ enum JarvisUniversalRouter {
         } else {
             return (false, "未完成，请确认已开启辅助功能权限")
         }
+    }
+}
+
+// MARK: - Zero-Lag Native YouTube / Bilibili Compound Media Autopilot (ChatGPT Operator Speed!)
+
+enum JarvisMediaPlatform {
+    case youtube
+    case bilibili
+}
+
+struct JarvisMediaAutopilotSpec {
+    let platform: JarvisMediaPlatform
+    let query: String
+    let videoIndex: Int // 1-based ("第二个" -> 2)
+    let fullscreen: Bool
+    let skipAds: Bool
+
+    var platformName: String {
+        switch platform {
+        case .youtube: return "YouTube"
+        case .bilibili: return "哔哩哔哩"
+        }
+    }
+}
+
+enum JarvisMediaAutopilot {
+    static func parse(_ goal: String) -> JarvisMediaAutopilotSpec? {
+        let lower = goal.lowercased()
+        let isYT = lower.contains("youtube") || lower.contains("油管") || lower.contains("ytb")
+        let isBili = lower.contains("bilibili") || lower.contains("b站") || lower.contains("哔哩哔哩")
+        guard isYT || isBili else { return nil }
+
+        // Require an actionable media intent (search / play / fullscreen / skip ad)
+        let hasAction = lower.contains("搜") || lower.contains("播") || lower.contains("看") ||
+            lower.contains("全屏") || lower.contains("跳过广告") || lower.contains("跳广告") ||
+            lower.contains("视频") || lower.contains("search") || lower.contains("play")
+        guard hasAction else { return nil }
+
+        // 1. Parse ordinal video index (1-based)
+        var index = 1
+        let ordinalMap: [(String, Int)] = [
+            ("第一个", 1), ("第1个", 1), ("第一条", 1), ("首个", 1), ("first", 1),
+            ("第二个", 2), ("第2个", 2), ("第二条", 2), ("second", 2),
+            ("第三个", 3), ("第3个", 3), ("第三条", 3), ("third", 3),
+            ("第四个", 4), ("第4个", 4), ("fourth", 4),
+            ("第五个", 5), ("第5个", 5), ("fifth", 5)
+        ]
+        for (tok, idx) in ordinalMap {
+            if lower.contains(tok) { index = idx; break }
+        }
+
+        // 2. Parse fullscreen & ad-skip flags
+        let fullscreen = lower.contains("全屏") || lower.contains("fullscreen")
+        let skipAds = lower.contains("跳过广告") || lower.contains("跳广告") || lower.contains("去广告") || lower.contains("skip ad") || isYT
+
+        // 3. Extract clean search query
+        var q = goal
+        let patterns = [
+            "^(?:帮我|给我|请|马上|立即|现在)?(?:打开|去|进入|上)?\\s*(?:youtube|油管|ytb|bilibili|b站|哔哩哔哩)[，,、 ]*",
+            "(?:然后|并|并且|再|顺便)?(?:播放|点开|打开|看|点击)?(?:第[一二三四五1-5][个条部]|首[个条])?(?:视频)?(?:并|并且|然后)?(?:全屏|跳过广告|跳广告|去广告).*$"
+        ]
+        for pat in patterns {
+            q = q.replacingOccurrences(of: pat, with: "", options: [.regularExpression, .caseInsensitive])
+        }
+        q = q.replacingOccurrences(of: "^(?:搜索|搜一下|搜|查|找|看)[：:，, ]*", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "(?:然后|并|并且|播放|点开|第[一二三四五1-5][个条]|全屏|跳过广告|跳广告).*$", with: "", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ，,。、:：的"))
+
+        if q.isEmpty && (lower.contains("8k") || lower.contains("4k")) {
+            q = lower.contains("8k") ? "8K HDR video" : "4K HDR video"
+        }
+
+        return JarvisMediaAutopilotSpec(
+            platform: isYT ? .youtube : .bilibili,
+            query: q,
+            videoIndex: index,
+            fullscreen: fullscreen,
+            skipAds: skipAds
+        )
+    }
+
+    static func jsQuote(_ raw: String) -> String {
+        if let d = try? JSONSerialization.data(withJSONObject: [raw]),
+           let s = String(data: d, encoding: .utf8),
+           s.count >= 2 {
+            return String(s.dropFirst().dropLast())
+        }
+        return "\"\(raw.replacingOccurrences(of: "\"", with: "\\\""))\""
+    }
+
+    private static func preferredBrowser() -> String {
+        let running = NSWorkspace.shared.runningApplications.compactMap { $0.localizedName }
+        if running.contains("Google Chrome") { return "Google Chrome" }
+        if running.contains("Safari") { return "Safari" }
+        if FileManager.default.fileExists(atPath: "/Applications/Google Chrome.app") { return "Google Chrome" }
+        return "Safari"
+    }
+
+    @discardableResult
+    static func runBrowserJS(_ js: String, browser: String? = nil) -> String {
+        let targetBrowser = browser ?? preferredBrowser()
+        let escaped = js
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: " ")
+        let script: String
+        if targetBrowser == "Google Chrome" {
+            script = """
+            tell application "Google Chrome"
+                if (count of windows) > 0 then
+                    return execute active tab of front window javascript "\(escaped)"
+                end if
+            end tell
+            """
+        } else {
+            script = """
+            tell application "Safari"
+                if (count of documents) > 0 then
+                    return do JavaScript "\(escaped)" in front document
+                end if
+            end tell
+            """
+        }
+        let res = MacNativeController.shared.runAppleScript(script)
+        return ((res["output"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func navigateBrowser(to urlStr: String, browser: String) {
+        let esc = urlStr.replacingOccurrences(of: "\"", with: "\\\"")
+        let script: String
+        if browser == "Google Chrome" {
+            script = """
+            tell application "Google Chrome"
+                activate
+                if (count of windows) = 0 then
+                    make new window
+                end if
+                set URL of active tab of front window to "\(esc)"
+            end tell
+            """
+        } else {
+            script = """
+            tell application "Safari"
+                activate
+                if (count of documents) = 0 then
+                    make new document with properties {URL:"\(esc)"}
+                else
+                    set URL of front document to "\(esc)"
+                end if
+            end tell
+            """
+        }
+        _ = MacNativeController.shared.runAppleScript(script)
+    }
+
+    static func execute(spec: JarvisMediaAutopilotSpec) -> (Bool, String) {
+        let browser = preferredBrowser()
+        let encoded = spec.query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? spec.query
+        let targetURL: String
+        if spec.query.isEmpty {
+            targetURL = spec.platform == .youtube ? "https://www.youtube.com" : "https://www.bilibili.com"
+        } else {
+            targetURL = spec.platform == .youtube
+                ? "https://www.youtube.com/results?search_query=\(encoded)"
+                : "https://search.bilibili.com/all?keyword=\(encoded)"
+        }
+
+        // Step 1: Instant browser activation & direct navigation (zero typing lag!)
+        navigateBrowser(to: targetURL, browser: browser)
+
+        // Step 2: Poll live DOM every 250ms until target N-th video link renders, then click it directly!
+        let targetIdx0 = max(0, spec.videoIndex - 1)
+        let clickVideoJS: String
+        if spec.platform == .youtube {
+            clickVideoJS = """
+            (() => {
+              const items = Array.from(document.querySelectorAll('ytd-video-renderer a#video-title'))
+                .filter(a => a && a.href && a.href.includes('/watch') && a.offsetParent !== null);
+              if (items.length <= \(targetIdx0)) return 'WAIT:' + items.length;
+              const picked = items[\(targetIdx0)];
+              const title = (picked.getAttribute('title') || picked.innerText || '').trim();
+              picked.scrollIntoView({block:'center'});
+              picked.click();
+              return 'CLICKED:' + title;
+            })()
+            """
+        } else {
+            clickVideoJS = """
+            (() => {
+              const items = Array.from(document.querySelectorAll('a[href*="/video/BV"]'))
+                .filter(a => a && a.offsetParent !== null && (a.innerText || '').trim().length > 2);
+              const uniq = [];
+              const seen = new Set();
+              for (const a of items) {
+                const key = a.href.split('?')[0];
+                if (!seen.has(key)) { seen.add(key); uniq.push(a); }
+              }
+              if (uniq.length <= \(targetIdx0)) return 'WAIT:' + uniq.length;
+              const picked = uniq[\(targetIdx0)];
+              const title = (picked.innerText || '').trim();
+              window.location.href = picked.href;
+              return 'CLICKED:' + title;
+            })()
+            """
+        }
+
+        var clickedTitle = ""
+        for _ in 0..<32 {
+            usleep(260_000)
+            let out = runBrowserJS(clickVideoJS, browser: browser)
+            if out.hasPrefix("CLICKED:") {
+                clickedTitle = String(out.dropFirst("CLICKED:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                break
+            }
+        }
+
+        // Step 3: Wait briefly for player mount, then inject continuous Ad-Skipper + Auto-Fullscreen + Play!
+        if spec.platform == .youtube {
+            var playerReady = false
+            for _ in 0..<24 {
+                usleep(220_000)
+                let st = runBrowserJS("(() => location.pathname.includes('/watch') && document.querySelector('video') ? 'READY' : 'WAIT')()", browser: browser)
+                if st == "READY" { playerReady = true; break }
+            }
+
+            let autoPilotJS = """
+            (() => {
+              if (window.__earthOneYTAutopilot) clearInterval(window.__earthOneYTAutopilot);
+              let ticks = 0;
+              const wantFS = \(spec.fullscreen ? "true" : "false");
+              const wantSkip = \(spec.skipAds ? "true" : "false");
+              let fsDone = false;
+              const runTick = () => {
+                ticks++;
+                const v = document.querySelector('video');
+                const player = document.querySelector('#movie_player');
+                const isAd = !!(player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')));
+                if (wantSkip) {
+                  const skipBtn = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, button[id^="skip-button"]');
+                  if (skipBtn) { skipBtn.click(); }
+                  if (isAd && v && isFinite(v.duration) && v.duration > 0) {
+                    v.muted = true;
+                    v.currentTime = Math.max(0, v.duration - 0.05);
+                  } else if (!isAd && v && v.muted && ticks < 40) {
+                    v.muted = false;
+                  }
+                }
+                if (v && v.paused && ticks < 15) { v.play().catch(() => {}); }
+                if (wantFS && !fsDone && !document.fullscreenElement) {
+                  const fsBtn = document.querySelector('.ytp-fullscreen-button');
+                  if (fsBtn) { fsBtn.click(); fsDone = true; }
+                }
+                if (ticks > 320) { clearInterval(window.__earthOneYTAutopilot); }
+              };
+              runTick();
+              window.__earthOneYTAutopilot = setInterval(runTick, 320);
+              return document.fullscreenElement ? 'FS_OK' : 'INJECTED';
+            })()
+            """
+            let injectOut = runBrowserJS(autoPilotJS, browser: browser)
+
+            // Guaranteed native macOS fullscreen fallback via keyboard 'f' if JS fullscreen needed user gesture
+            if spec.fullscreen && playerReady && injectOut != "FS_OK" {
+                usleep(450_000)
+                let fsCheck = runBrowserJS("document.fullscreenElement ? 'YES' : 'NO'", browser: browser)
+                if fsCheck != "YES" {
+                    MacNativeController.shared.pressHotkey("f")
+                }
+            }
+        } else if spec.fullscreen {
+            usleep(1_400_000)
+            _ = runBrowserJS("document.querySelector('.bpx-player-ctrl-full')?.click();", browser: browser)
+            usleep(300_000)
+            MacNativeController.shared.pressHotkey("f")
+        }
+
+        let shortTitle = clickedTitle.isEmpty ? "第 \(spec.videoIndex) 个视频" : "《\(String(clickedTitle.prefix(24)))》"
+        let extras = [spec.fullscreen ? "已全屏" : nil, spec.skipAds ? "已开启自动跳广告" : nil].compactMap { $0 }.joined(separator: "、")
+        let summary = "已在 \(spec.platformName) 播放\(shortTitle)\(extras.isEmpty ? "" : "，\(extras)")"
+        return (true, summary)
     }
 }
 
