@@ -169,6 +169,7 @@ final class LiveVoiceTutorSession: ObservableObject {
     @Published var turns: [LiveTutorDialogueTurn] = []
     @Published var suggestions: [LiveNextReplySuggestion] = []
     @Published var isBusy: Bool = false
+    @Published var suggestionsLoading: Bool = false
 
     private var wsTask: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
@@ -417,6 +418,7 @@ final class LiveVoiceTutorSession: ObservableObject {
                     correction: nil,
                     timestamp: clockStr()
                 ))
+                refreshNextReplySuggestions(lastTutorText: final)
             }
             isBusy = false
             return
@@ -542,6 +544,7 @@ final class LiveVoiceTutorSession: ObservableObject {
                         timestamp: clockStr()
                     ))
                     speakLocal(reply)
+                    refreshNextReplySuggestions(lastTutorText: reply)
                 }
             }
         }
@@ -562,7 +565,7 @@ final class LiveVoiceTutorSession: ObservableObject {
         }
 
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: hwFormat) { [weak self] buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 512, format: hwFormat) { [weak self] buffer, _ in
             guard let self = self else { return }
             // RMS meter
             if let ch = buffer.floatChannelData?[0] {
@@ -625,6 +628,65 @@ final class LiveVoiceTutorSession: ObservableObject {
             }
         }
         player.scheduleBuffer(buf, completionHandler: nil)
+    }
+
+    // MARK: - Instant Parallel Next-Reply Rhythm Scheduler (fast-next-instant + coach)
+    func refreshNextReplySuggestions(lastTutorText: String) {
+        let trimmed = lastTutorText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        suggestionsLoading = true
+        Task { [weak self] in
+            guard let self = self else { return }
+            defer { self.suggestionsLoading = false }
+            let origin = self.baseHTTP()
+            let payload: [String: Any] = [
+                "assistantText": trimmed,
+                "text": trimmed,
+                "scenario": self.scenario,
+                "language": self.selectedLangCode,
+                "level": self.level,
+                "accent": self.accent
+            ]
+            let endpoints = ["/api/learning/world-live/fast-next-instant", "/api/learning/world-live/coach"]
+            for ep in endpoints {
+                guard let url = URL(string: "\(origin)\(ep)") else { continue }
+                var req = URLRequest(url: url, timeoutInterval: 10)
+                req.httpMethod = "POST"
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue(origin, forHTTPHeaderField: "Origin")
+                req.setValue("\(origin)/", forHTTPHeaderField: "Referer")
+                if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+                    req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                }
+                req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+                if let (data, resp) = try? await URLSession.shared.data(for: req),
+                   let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    if let arr = (json["nextReplySuggestions"] as? [[String: Any]]) ?? (json["suggestions"] as? [[String: Any]]), !arr.isEmpty {
+                        let parsed = arr.compactMap { s -> LiveNextReplySuggestion? in
+                            let t = (s["targetText"] as? String) ?? (s["text"] as? String) ?? ""
+                            guard !t.isEmpty else { return nil }
+                            return LiveNextReplySuggestion(
+                                targetText: t,
+                                vocalizedText: (s["vocalizedText"] as? String) ?? "",
+                                romanization: (s["romanization"] as? String) ?? "",
+                                translationZh: (s["translationZh"] as? String) ?? (s["zh"] as? String) ?? "",
+                                toneTagZh: (s["toneTagZh"] as? String) ?? "推荐接话"
+                            )
+                        }
+                        if !parsed.isEmpty {
+                            self.suggestions = parsed
+                            break
+                        }
+                    } else if let strArr = (json["options"] as? [String]) ?? (json["suggestions"] as? [String]), !strArr.isEmpty {
+                        self.suggestions = strArr.map {
+                            LiveNextReplySuggestion(targetText: $0, vocalizedText: $0, romanization: "", translationZh: "", toneTagZh: "实时接话")
+                        }
+                        break
+                    }
+                }
+            }
+        }
     }
 
     func speakLocal(_ text: String) {
@@ -815,7 +877,7 @@ struct EarthOneLiveVoiceTutorView: View {
             // Dynamic Next-Reply Suggestions (tap to send & speak immediately)
             if !session.suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("下一句你可以这样说（点击直接接话）：")
+                    Text(session.suggestionsLoading ? "正在同步下一句推荐（紧跟对话节奏）…" : "下一句你可以这样说（点击直接接话）：")
                         .font(.system(size: 11)).foregroundColor(p.secondaryText)
                         .padding(.horizontal, 16)
                     ScrollView(.horizontal, showsIndicators: false) {

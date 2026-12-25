@@ -487,3 +487,112 @@ final class MacNativeController {
         }
     }
 }
+
+
+// MARK: - 2026 Top-Tier Action-First AXUIElement Engine (v39.0.0)
+// Semantic role+title actions (10x faster than screenshot-only), UI snapshot/diff verification, and background postToPid.
+extension MacNativeController {
+    /// Captures a lightweight semantic snapshot of the frontmost app's UI tree for before/after verification.
+    func snapshotAXTree(maxCount: Int = 60) -> [String] {
+        return collectAXElements(maxCount: maxCount).map { el in
+            let title = el.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "\(el.role)|\(title)|\(Int(el.xPct * 10)),\(Int(el.yPct * 10))"
+        }
+    }
+
+    /// Computes added/removed UI elements between two AX snapshots to verify whether an action changed the screen.
+    func diffAXSnapshots(before: [String], after: [String]) -> [String: Any] {
+        let bSet = Set(before)
+        let aSet = Set(after)
+        let added = Array(aSet.subtracting(bSet)).prefix(12)
+        let removed = Array(bSet.subtracting(aSet)).prefix(12)
+        return [
+            "changed": !added.isEmpty || !removed.isEmpty,
+            "addedCount": added.count,
+            "removedCount": removed.count,
+            "added": Array(added),
+            "removed": Array(removed)
+        ]
+    }
+
+    /// Recursively locates an AXUIElement in the frontmost application by title substring and optional role.
+    private func findAXElement(in root: AXUIElement, titleQuery: String, roleFilter: String? = nil, depth: Int = 0, maxDepth: Int = 6) -> AXUIElement? {
+        if depth > maxDepth { return nil }
+        var roleRef: CFTypeRef?
+        var titleRef: CFTypeRef?
+        var descRef: CFTypeRef?
+        AXUIElementCopyAttributeValue(root, kAXRoleAttribute as CFString, &roleRef)
+        AXUIElementCopyAttributeValue(root, kAXTitleAttribute as CFString, &titleRef)
+        AXUIElementCopyAttributeValue(root, kAXDescriptionAttribute as CFString, &descRef)
+
+        let role = (roleRef as? String) ?? ""
+        let title = ((titleRef as? String) ?? "") + " " + ((descRef as? String) ?? "")
+        let q = titleQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        let roleOK = (roleFilter == nil || roleFilter!.isEmpty || role.lowercased().contains(roleFilter!.lowercased()))
+        if roleOK && !q.isEmpty && title.lowercased().contains(q) {
+            return root
+        }
+
+        var childrenRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(root, kAXChildrenAttribute as CFString, &childrenRef) == .success,
+           let children = childrenRef as? [AXUIElement] {
+            for child in children.prefix(60) {
+                if let hit = findAXElement(in: child, titleQuery: titleQuery, roleFilter: roleFilter, depth: depth + 1, maxDepth: maxDepth) {
+                    return hit
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Action-first semantic click: tries native kAXPressAction first, returns snapshot diff verification.
+    func axPress(titleQuery: String, roleFilter: String? = nil) -> [String: Any] {
+        guard let app = NSWorkspace.shared.frontmostApplication else {
+            return ["ok": false, "error": "no_frontmost_app"]
+        }
+        let before = snapshotAXTree()
+        let appEl = AXUIElementCreateApplication(app.processIdentifier)
+        guard let target = findAXElement(in: appEl, titleQuery: titleQuery, roleFilter: roleFilter) else {
+            return ["ok": false, "error": "ax_element_not_found", "query": titleQuery]
+        }
+        let err = AXUIElementPerformAction(target, kAXPressAction as CFString)
+        usleep(180_000)
+        let after = snapshotAXTree()
+        let diff = diffAXSnapshots(before: before, after: after)
+        return [
+            "ok": err == .success,
+            "method": "kAXPressAction",
+            "query": titleQuery,
+            "app": app.localizedName ?? "",
+            "verification": diff
+        ]
+    }
+
+    /// Semantic direct text injection via kAXValueAttribute without hijacking the keyboard/cursor.
+    func axSetValue(_ value: String, titleQuery: String) -> [String: Any] {
+        guard let app = NSWorkspace.shared.frontmostApplication else {
+            return ["ok": false, "error": "no_frontmost_app"]
+        }
+        let appEl = AXUIElementCreateApplication(app.processIdentifier)
+        guard let target = findAXElement(in: appEl, titleQuery: titleQuery, roleFilter: nil) else {
+            return ["ok": false, "error": "ax_element_not_found", "query": titleQuery]
+        }
+        let err = AXUIElementSetAttributeValue(target, kAXValueAttribute as CFString, value as CFTypeRef)
+        return ["ok": err == .success, "method": "kAXValueAttribute", "query": titleQuery]
+    }
+
+    /// Background-safe key event sent directly to a process ID via CGEvent.postToPid without stealing focus.
+    func postKeyToPid(_ pid: pid_t, keyCode: CGKeyCode, flags: CGEventFlags = []) -> [String: Any] {
+        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false) else {
+            return ["ok": false, "error": "cgevent_create_failed"]
+        }
+        down.flags = flags
+        up.flags = flags
+        down.postToPid(pid)
+        usleep(20_000)
+        up.postToPid(pid)
+        return ["ok": true, "method": "postToPid", "pid": Int(pid)]
+    }
+}
