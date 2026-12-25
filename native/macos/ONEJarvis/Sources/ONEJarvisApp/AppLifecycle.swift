@@ -11,8 +11,22 @@ public final class AppLifecycle: NSObject, NSApplicationDelegate {
         DiagnosticLogger.shared.log("ONE JARVIS native macOS app launched (PID \(ProcessInfo.processInfo.processIdentifier))", category: "lifecycle")
         ComputerControlService.shared.installTakeoverMonitors()
 
-        // Automated real-Mac Phase 2 evaluation runner: `--run-eval <output.json>`
+        // Automated real-Mac Phase 3 20-unseen-task validation: `--run-phase3-eval <output.json> <repoRoot>`
         let args = CommandLine.arguments
+        if let flagIdx = args.firstIndex(of: "--run-phase3-eval") {
+            let outPath = (flagIdx + 1 < args.count) ? args[flagIdx + 1] : "/tmp/one-jarvis-phase3-eval.json"
+            let repoRoot = (flagIdx + 2 < args.count) ? args[flagIdx + 2] : "/Users/mafucheng/.gemini/antigravity/scratch/EARTH-ONE"
+            Task { @MainActor in
+                let report = await EvaluationSuite.shared.runPhase3RealWorldValidation(runtime: AgentRuntime.shared, repoRoot: repoRoot)
+                if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted]) {
+                    try? data.write(to: URL(fileURLWithPath: outPath), options: .atomic)
+                }
+                NSApp.terminate(nil)
+            }
+            return
+        }
+
+        // Automated real-Mac Phase 2 evaluation runner: `--run-eval <output.json>`
         if let flagIdx = args.firstIndex(of: "--run-eval") ?? args.firstIndex(of: "--run-acceptance") {
             let outPath = (flagIdx + 1 < args.count) ? args[flagIdx + 1] : "/tmp/one-jarvis-phase2-eval.json"
             Task { @MainActor in

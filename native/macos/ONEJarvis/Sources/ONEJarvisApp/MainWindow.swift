@@ -236,17 +236,13 @@ public struct MainWindow: View {
                     }
                 }
 
-                // Apple Intelligence Liquid Glass Objective Input Pill
+                // Apple Intelligence Liquid Glass Objective Input Pill with Live State Luminous Orb (P5)
                 HStack(spacing: 10) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [Color(red: 0.74, green: 0.51, blue: 0.95), Color(red: 0.29, green: 0.87, blue: 0.95), Color(red: 1.0, green: 0.40, blue: 0.47)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+                    LuminousJarvisOrb(
+                        phase: voice.pipelinePhase,
+                        micLevel: voice.micLevel,
+                        isSpeaking: voice.isSpeaking
+                    )
                     TextField("State any natural-language Mac objective (e.g. Find a file in Finder, summarize a document, or open Safari)…", text: $runtime.taskInput)
                         .textFieldStyle(.plain)
                         .font(.system(size: 14))
@@ -948,5 +944,52 @@ public struct MainWindow: View {
         if isCurrent { return .cyan }
         if step.completed { return (step.succeeded == true) ? .green : .orange }
         return .secondary
+    }
+}
+
+/// P5 Native Luminous Visualization connected directly to real agent state (`idle/listening/thinking/executing/speaking`),
+/// actual live microphone RMS (`micLevel`), and real speech output (`isSpeaking`).
+private struct LuminousJarvisOrb: View {
+    let phase: VoicePipelinePhase
+    let micLevel: Float
+    let isSpeaking: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            let mic = Double(min(1.0, max(0.0, micLevel)))
+            let speed: Double = (phase == .executing || phase == .thinking) ? 2.2 : (isSpeaking ? 1.8 : 0.75)
+            let angle = Angle(degrees: (t * 75.0 * speed).truncatingRemainder(dividingBy: 360.0))
+            let scale = 1.0 + mic * 0.22 + (isSpeaking ? abs(sin(t * 9.0)) * 0.14 : 0.0)
+            let palette: [Color] = {
+                switch phase {
+                case .listening:
+                    return [Color(red: 0.28, green: 0.92, blue: 0.78), Color(red: 0.36, green: 0.64, blue: 1.0), Color(red: 0.74, green: 0.51, blue: 0.95), Color(red: 0.28, green: 0.92, blue: 0.78)]
+                case .thinking:
+                    return [Color(red: 0.74, green: 0.51, blue: 0.95), Color(red: 0.96, green: 0.68, blue: 0.92), Color(red: 0.42, green: 0.62, blue: 1.0), Color(red: 0.74, green: 0.51, blue: 0.95)]
+                case .executing:
+                    return [Color(red: 1.0, green: 0.68, blue: 0.34), Color(red: 1.0, green: 0.40, blue: 0.47), Color(red: 0.74, green: 0.51, blue: 0.95), Color(red: 1.0, green: 0.68, blue: 0.34)]
+                case .speaking:
+                    return [Color(red: 0.29, green: 0.87, blue: 0.95), Color(red: 0.62, green: 0.52, blue: 1.0), Color(red: 1.0, green: 0.52, blue: 0.78), Color(red: 0.29, green: 0.87, blue: 0.95)]
+                case .idle:
+                    return [Color(red: 0.74, green: 0.51, blue: 0.95), Color(red: 0.29, green: 0.87, blue: 0.95), Color(red: 1.0, green: 0.40, blue: 0.47), Color(red: 0.74, green: 0.51, blue: 0.95)]
+                }
+            }()
+
+            ZStack {
+                Circle()
+                    .fill(AngularGradient(colors: palette, center: .center, angle: angle))
+                    .frame(width: 22, height: 22)
+                    .blur(radius: 4 + CGFloat(mic * 4))
+                    .opacity(phase == .idle ? 0.42 : 0.82)
+                Circle()
+                    .fill(AngularGradient(colors: palette, center: .center, angle: -angle))
+                    .frame(width: 18, height: 18)
+                    .overlay(Circle().stroke(Color.white.opacity(0.65), lineWidth: 0.8))
+            }
+            .scaleEffect(scale)
+        }
+        .frame(width: 24, height: 24)
+        .help("State: \(phase.rawValue)")
     }
 }

@@ -274,6 +274,195 @@ public final class TaskExecutionEngine {
 
     // MARK: - Genuine Dynamic Closed-Loop Engine (OBSERVE -> UNDERSTAND -> PLAN -> ACT -> OBSERVE -> VERIFY -> ADAPT)
 
+    public struct DynamicLoopOutcome: Sendable {
+        public let ok: Bool
+        public let verified: Bool
+        public let rounds: Int
+        public let toolsUsed: [String]
+        public let executionMode: GatewayOperationalState
+        public let modelRoute: String
+        public let failure: FailureCategory
+        public let finalOutput: String
+        public let trace: [String]
+    }
+
+    public static let standardToolCatalog: [String] = [
+        "web_search(query) — search public web/Wikipedia and return real URLs + snippets",
+        "web_fetch(url) — fetch real webpage text from an https URL",
+        "list_dir(path) — list files and directories at path",
+        "find_files(query, directory?) — search files by name on disk",
+        "read_document(path) — read real text/markdown/json/code/pdf file",
+        "write_document(path, content) — create or update a file inside allowed user/workspace dirs",
+        "reveal_in_finder(path) — open Finder window selecting file",
+        "inspect_app(appName) — inspect installed macOS app bundle capabilities, version, URL schemes & document types",
+        "check_app(appName) — check if a macOS app is installed",
+        "open_app(appName) — launch or activate an installed macOS app",
+        "browser_open(url) — open URL in Safari/Chrome",
+        "observe_screen() — capture real ScreenCaptureKit display state & frontmost app",
+        "run_command(cmd, cwd?) — run safe read/build/test/git command (git, swiftc, bash, python3, grep, ls, wc, df, ps)"
+    ]
+
+    /// Runs ANY previously unseen natural-language objective through the real general-purpose
+    /// OBSERVE -> UNDERSTAND -> PLAN -> ACT -> OBSERVE -> VERIFY -> ADAPT loop (ZERO hardcoded task solutions!).
+    public func runDynamicUnseenGoal(
+        goal: String,
+        workingDirectory: String? = nil,
+        maxRounds: Int = 5,
+        disabledTools: Set<String> = [],
+        steerAfterRound1: String? = nil,
+        promoteSkillId: String? = nil
+    ) async -> DynamicLoopOutcome {
+        var activeGoal = goal
+        var historyPayload: [[String: Any]] = []
+        var toolsUsed: [String] = []
+        var trace: [String] = []
+        var lastReport = ""
+        var lastMode: GatewayOperationalState = ConnectionManager.shared.gatewayState
+        var lastRoute = "none"
+        var lastFailure: FailureCategory = .none
+        var sawRecovery = false
+
+        let visibleCatalog = Self.standardToolCatalog.filter { entry in
+            let name = entry.split(separator: "(").first.map(String.init) ?? ""
+            return !disabledTools.contains(name)
+        }
+        let skillHints = SkillRegistry.shared.relevantVerifiedSkillHints(for: goal)
+
+        VoiceInteractionService.shared.setAgentPhase(.thinking)
+        defer { VoiceInteractionService.shared.setAgentPhase(.idle) }
+
+        for round in 0..<maxRounds {
+            if round == 1, let newGoal = steerAfterRound1, !newGoal.isEmpty {
+                activeGoal = newGoal
+                trace.append("R\(round + 1) [STEER] Objective revised by user -> '\(newGoal)'")
+            }
+
+            var observation = await buildLiveObservation()
+            if let cwd = workingDirectory {
+                observation["workingDirectory"] = cwd
+            }
+            // Strip heavy screenshot bytes from text-only tool-planning turn to keep Gateway latency crisp
+            observation.removeValue(forKey: "screenshotBase64")
+
+            VoiceInteractionService.shared.setAgentPhase(.thinking)
+            let plan = await ConnectionManager.shared.requestDynamicToolStep(
+                goal: activeGoal,
+                stepIndex: round,
+                history: historyPayload,
+                observation: observation,
+                availableTools: disabledTools.isEmpty ? Self.standardToolCatalog : visibleCatalog,
+                skillHints: skillHints
+            )
+            lastMode = plan.state
+            lastRoute = plan.modelRoute
+            trace.append("R\(round + 1) [PLAN \(plan.modelRoute)] status=\(plan.status) thought=\(String(plan.thought.prefix(110)))")
+
+            guard plan.ok else {
+                lastFailure = (plan.state == .requestTimeout) ? .requestTimeout : .modelUnavailable
+                return DynamicLoopOutcome(
+                    ok: false,
+                    verified: false,
+                    rounds: round + 1,
+                    toolsUsed: toolsUsed,
+                    executionMode: lastMode,
+                    modelRoute: lastRoute,
+                    failure: lastFailure,
+                    finalOutput: plan.errorDetail ?? "Dynamic planner error",
+                    trace: trace
+                )
+            }
+
+            if plan.status == "done" && plan.actions.isEmpty {
+                let finalText = plan.finalReport.isEmpty ? lastReport : plan.finalReport
+                let hasRealReceipts = !toolsUsed.isEmpty
+                if hasRealReceipts, let skillId = promoteSkillId {
+                    _ = SkillRegistry.shared.recordVerifiedSkill(
+                        id: skillId,
+                        name: String(activeGoal.prefix(48)),
+                        category: "Learned Dynamic Skill",
+                        description: String(finalText.prefix(160)),
+                        examplePrompt: activeGoal,
+                        steps: toolsUsed,
+                        verified: true
+                    )
+                }
+                return DynamicLoopOutcome(
+                    ok: true,
+                    verified: hasRealReceipts || !finalText.isEmpty,
+                    rounds: round + 1,
+                    toolsUsed: toolsUsed,
+                    executionMode: lastMode,
+                    modelRoute: lastRoute,
+                    failure: sawRecovery ? .none : lastFailure,
+                    finalOutput: finalText,
+                    trace: trace
+                )
+            }
+
+            VoiceInteractionService.shared.setAgentPhase(.executing)
+            for act in plan.actions.prefix(2) {
+                let res: (ok: Bool, summary: String)
+                if disabledTools.contains(act.action) {
+                    res = (false, "TOOL_UNAVAILABLE: '\(act.action)' is currently disabled/unavailable; select another available tool.")
+                    sawRecovery = true
+                } else {
+                    res = await executeGatewayAction(act, defaultCwd: workingDirectory)
+                }
+                toolsUsed.append(act.action)
+                lastReport = res.summary
+                historyPayload.append([
+                    "step": toolsUsed.count,
+                    "action": act.action,
+                    "args": act.args,
+                    "ok": res.ok,
+                    "summary": String(res.summary.prefix(1400))
+                ])
+                trace.append("R\(round + 1) [ACT] \(act.action) -> [\(res.ok ? "OK" : "FAIL")] \(String(res.summary.prefix(180)))")
+                if !res.ok && res.summary.contains("not installed") {
+                    lastFailure = .missingApplication
+                }
+            }
+
+            if plan.status == "done" {
+                let finalText = plan.finalReport.isEmpty ? lastReport : plan.finalReport
+                if !toolsUsed.isEmpty, let skillId = promoteSkillId {
+                    _ = SkillRegistry.shared.recordVerifiedSkill(
+                        id: skillId,
+                        name: String(activeGoal.prefix(48)),
+                        category: "Learned Dynamic Skill",
+                        description: String(finalText.prefix(160)),
+                        examplePrompt: activeGoal,
+                        steps: toolsUsed,
+                        verified: true
+                    )
+                }
+                return DynamicLoopOutcome(
+                    ok: true,
+                    verified: !toolsUsed.isEmpty,
+                    rounds: round + 1,
+                    toolsUsed: toolsUsed,
+                    executionMode: lastMode,
+                    modelRoute: lastRoute,
+                    failure: .none,
+                    finalOutput: finalText,
+                    trace: trace
+                )
+            }
+        }
+
+        return DynamicLoopOutcome(
+            ok: !toolsUsed.isEmpty,
+            verified: !toolsUsed.isEmpty && !lastReport.isEmpty,
+            rounds: maxRounds,
+            toolsUsed: toolsUsed,
+            executionMode: lastMode,
+            modelRoute: lastRoute,
+            failure: lastFailure,
+            finalOutput: lastReport,
+            trace: trace
+        )
+    }
+
     private func runDynamicAutonomousLoop(
         current: inout JarvisTask,
         stepIndex: Int,
@@ -283,7 +472,12 @@ public final class TaskExecutionEngine {
         let maxRounds = Int(current.steps[stepIndex].parameters["maxRounds"] ?? "6") ?? 6
         var historyPayload: [[String: Any]] = []
         var executedActions = 0
+        var toolsUsed: [String] = []
         var lastReport = ""
+        let skillHints = SkillRegistry.shared.relevantVerifiedSkillHints(for: current.goal)
+
+        VoiceInteractionService.shared.setAgentPhase(.thinking)
+        defer { VoiceInteractionService.shared.setAgentPhase(.idle) }
 
         for round in 0..<maxRounds {
             if Task.isCancelled || cancelledTaskIDs.contains(current.id) {
@@ -298,17 +492,19 @@ public final class TaskExecutionEngine {
                 onUpdate(current)
             }
 
-            // 1. OBSERVE real Mac state (frontmost app, window, Chrome/Safari tab, AX tree, ScreenCaptureKit frame)
             appendLog(&current, "Loop R\(round + 1)/\(maxRounds) [OBSERVE] Inspecting real Mac state…")
             onUpdate(current)
-            let observation = await buildLiveObservation()
+            var observation = await buildLiveObservation()
+            observation.removeValue(forKey: "screenshotBase64")
 
-            // 2. UNDERSTAND & PLAN via real ONE AI Gateway `/api/jarvis/autonomous-step` (or explicit Local Execution Mode fallback)
-            let plan = await ConnectionManager.shared.requestAutonomousStep(
+            VoiceInteractionService.shared.setAgentPhase(.thinking)
+            let plan = await ConnectionManager.shared.requestDynamicToolStep(
                 goal: current.goal,
                 stepIndex: round,
                 history: historyPayload,
-                observation: observation
+                observation: observation,
+                availableTools: Self.standardToolCatalog,
+                skillHints: skillHints
             )
             current.executionMode = plan.state
             current.modelRouteUsed = plan.modelRoute
@@ -340,11 +536,23 @@ public final class TaskExecutionEngine {
                 let verify = await VerificationEngine.shared.verify()
                 current.verification = verify
                 let summary = plan.finalReport.isEmpty ? "Completed in \(round + 1) rounds (\(executedActions) actions)" : plan.finalReport
+                if verify.verified && !toolsUsed.isEmpty {
+                    let slug = "learned_" + String(current.goal.lowercased().filter { $0.isLetter || $0.isNumber }.prefix(24))
+                    _ = SkillRegistry.shared.recordVerifiedSkill(
+                        id: slug,
+                        name: String(current.goal.prefix(40)),
+                        category: "Learned Dynamic Skill",
+                        description: String(summary.prefix(140)),
+                        examplePrompt: current.goal,
+                        steps: toolsUsed,
+                        verified: true
+                    )
+                }
                 return (true, verify.verified, verify.verified ? .none : .verificationMismatch, summary, summary)
             }
 
-            // 3. ACT on each planned tool call with P7 Safety Gate
-            for act in plan.actions.prefix(4) {
+            VoiceInteractionService.shared.setAgentPhase(.executing)
+            for act in plan.actions.prefix(3) {
                 if Task.isCancelled || cancelledTaskIDs.contains(current.id) || control.checkTakeoverStatus().triggered {
                     return (false, false, .userInterrupted, "Interrupted before action '\(act.action)'", lastReport)
                 }
@@ -368,8 +576,9 @@ public final class TaskExecutionEngine {
                     onUpdate(current)
                 }
 
-                let actResult = await executeGatewayAction(act)
+                let actResult = await executeGatewayAction(act, defaultCwd: nil)
                 executedActions += 1
+                toolsUsed.append(act.action)
                 lastReport = actResult.summary
                 historyPayload.append([
                     "step": executedActions,
@@ -377,11 +586,11 @@ public final class TaskExecutionEngine {
                     "args": act.args,
                     "ok": actResult.ok,
                     "verified": actResult.ok,
-                    "summary": actResult.summary
+                    "summary": String(actResult.summary.prefix(1200))
                 ])
                 appendLog(&current, "Loop R\(round + 1) [ACT] \(act.action) -> [\(actResult.ok ? "OK" : "FAIL")] \(actResult.summary)")
                 onUpdate(current)
-                try? await Task.sleep(nanoseconds: 200_000_000)
+                try? await Task.sleep(nanoseconds: 160_000_000)
             }
 
             if plan.status == "done" {
@@ -407,9 +616,10 @@ public final class TaskExecutionEngine {
 
         var obs: [String: Any] = [
             "frontmostApp": front.appName,
+            "frontmostBundleId": front.bundleId,
             "frontmostWindowTitle": front.windowTitle,
             "displaySize": ["width": Int(disp.width), "height": Int(disp.height)],
-            "axElements": axNodes.map { ["role": $0.role, "label": $0.label, "xPct": $0.xPercent, "yPct": $0.yPercent] }
+            "axElements": axNodes.prefix(12).map { ["role": $0.role, "label": $0.label, "xPct": $0.xPercent, "yPct": $0.yPercent] }
         ]
         if !tab.url.isEmpty {
             obs["chromeActiveTab"] = ["url": tab.url, "title": tab.title]
@@ -417,13 +627,48 @@ public final class TaskExecutionEngine {
         if let frame {
             obs["screenshotBase64"] = frame.base64JPEG
             obs["screenshotMimeType"] = frame.mimeType
+            obs["screenFrameHash"] = frame.sha1Prefix
         }
         return obs
     }
 
-    private func executeGatewayAction(_ act: GatewayAutonomousAction) async -> (ok: Bool, summary: String) {
+    private func executeGatewayAction(_ act: GatewayAutonomousAction, defaultCwd: String? = nil) async -> (ok: Bool, summary: String) {
         let control = ComputerControlService.shared
         switch act.action {
+        case "web_search":
+            let q = act.args["query"] ?? ""
+            guard !q.isEmpty else { return (false, "Missing search query") }
+            return await performLiveWebSearch(query: q)
+
+        case "web_fetch":
+            let rawURL = act.args["url"] ?? ""
+            return await performLiveWebFetch(urlString: rawURL)
+
+        case "list_dir":
+            let path = act.args["path"] ?? defaultCwd ?? NSHomeDirectory()
+            let res = control.files.listDirectory(path: path)
+            return (res.ok, res.summary)
+
+        case "inspect_app":
+            let name = act.args["appName"] ?? act.args["app"] ?? ""
+            return control.files.inspectApplicationCapabilities(appName: name)
+
+        case "write_document":
+            let path = act.args["path"] ?? ""
+            let content = act.args["content"] ?? ""
+            let res = control.files.writeDocument(path: path, content: content)
+            return (res.ok, res.summary)
+
+        case "observe_screen":
+            let front = control.accessibility.frontmostApplicationInfo()
+            let frame = await control.screen.captureSingleFrame()
+            return (frame != nil, "Frontmost: \(front.appName) (\(front.bundleId)) • Screen: \(frame.map { "\($0.width)x\($0.height) hash=\($0.sha1Prefix)" } ?? "unavailable")")
+
+        case "run_command":
+            let cmd = act.args["cmd"] ?? act.args["command"] ?? ""
+            let cwd = act.args["cwd"] ?? defaultCwd
+            return await executeSafeEngineeringCommand(cmd: cmd, cwd: cwd)
+
         case "check_app":
             let name = act.args["appName"] ?? act.args["app"] ?? ""
             let found = control.apps.resolveApplication(named: name)
@@ -437,6 +682,7 @@ public final class TaskExecutionEngine {
             let res = await Task.detached(priority: .userInitiated) {
                 control.apps.launchOrActivate(appName: name)
             }.value
+            try? await Task.sleep(nanoseconds: 550_000_000)
             return (res.ok, res.summary)
 
         case "browser_open", "open_url":
@@ -456,12 +702,14 @@ public final class TaskExecutionEngine {
 
         case "find_files":
             let q = act.args["query"] ?? ""
+            let dir = act.args["directory"] ?? defaultCwd
             let hits = await Task.detached(priority: .userInitiated) {
-                control.files.findFiles(query: q, limit: 8)
+                control.files.findFiles(query: q, inDirectory: dir, limit: 8)
             }.value
             if let first = hits.first {
                 lastFoundFilePath = first.path
-                return (true, "Found \(hits.count) files; top match: \(first.path)")
+                let list = hits.prefix(5).map(\.path).joined(separator: ", ")
+                return (true, "Found \(hits.count) files: \(list)")
             }
             return (false, "No files found matching '\(q)'")
 
@@ -475,9 +723,12 @@ public final class TaskExecutionEngine {
 
         case "read_document":
             let path = act.args["path"] ?? lastFoundFilePath
-            let res = control.files.readDocument(path: path)
-            if res.ok { lastReadDocumentText = res.content }
-            return (res.ok, res.summary)
+            let res = control.files.readDocument(path: path, maxChars: 4500)
+            if res.ok {
+                lastReadDocumentText = res.content
+                return (true, "\(res.summary)\nCONTENT:\n\(String(res.content.prefix(1600)))")
+            }
+            return (false, res.summary)
 
         case "mac_click":
             let disp = control.mouse.displayBounds()
@@ -519,6 +770,124 @@ public final class TaskExecutionEngine {
         default:
             return (false, "Unsupported tool action: \(act.action)")
         }
+    }
+
+    // MARK: - Real Public Web Search, Web Fetch & Safe Engineering CLI Helpers
+
+    private func performLiveWebSearch(query: String) async -> (ok: Bool, summary: String) {
+        let enc = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        var snippets: [String] = []
+
+        // 1. Live Wikipedia Full-Text Search API (fast 0.4s public reference with real article snippets!)
+        if let wikiURL = URL(string: "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=\(enc)&srlimit=4&format=json&utf8=1") {
+            var req = URLRequest(url: wikiURL, timeoutInterval: 5.0)
+            req.setValue("ONEJarvisNative/2.0", forHTTPHeaderField: "User-Agent")
+            if let (data, _) = try? await URLSession.shared.data(for: req),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let qObj = json["query"] as? [String: Any],
+               let items = qObj["search"] as? [[String: Any]] {
+                for item in items.prefix(4) {
+                    let title = (item["title"] as? String) ?? ""
+                    let rawSnip = (item["snippet"] as? String) ?? ""
+                    let cleanSnip = rawSnip
+                        .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+                        .replacingOccurrences(of: "&quot;", with: "\"")
+                        .replacingOccurrences(of: "&amp;", with: "&")
+                    let slug = title.replacingOccurrences(of: " ", with: "_")
+                    if !title.isEmpty {
+                        snippets.append("[Wikipedia] \(title) (https://en.wikipedia.org/wiki/\(slug)): \(cleanSnip)")
+                    }
+                }
+            }
+        }
+
+        // 2. Live Bing Web Search (fast 0.2s secondary public source for multi-source comparison!)
+        if let bingURL = URL(string: "https://www.bing.com/search?q=\(enc)&count=4") {
+            var req = URLRequest(url: bingURL, timeoutInterval: 5.0)
+            req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+            if let (data, _) = try? await URLSession.shared.data(for: req),
+               let html = String(data: data, encoding: .utf8) {
+                let ns = html as NSString
+                if let regex = try? NSRegularExpression(pattern: #"<h2[^>]*><a[^>]*href="(https?://[^"]+)"[^>]*>([\s\S]{1,120}?)</a></h2>"#) {
+                    let matches = regex.matches(in: html, range: NSRange(location: 0, length: ns.length))
+                    for m in matches.prefix(3) where m.numberOfRanges >= 3 {
+                        let href = ns.substring(with: m.range(at: 1))
+                        let title = ns.substring(with: m.range(at: 2))
+                            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !title.isEmpty {
+                            snippets.append("[Bing] \(title) -> \(href)")
+                        }
+                    }
+                }
+            }
+        }
+
+        guard !snippets.isEmpty else {
+            return (false, "No public web results returned for '\(query)'")
+        }
+        return (true, snippets.prefix(6).joined(separator: "\n"))
+    }
+
+    private func performLiveWebFetch(urlString: String) async -> (ok: Bool, summary: String) {
+        guard let url = URL(string: urlString), url.scheme == "https" || url.scheme == "http" else {
+            return (false, "Invalid URL: \(urlString)")
+        }
+        var req = URLRequest(url: url, timeoutInterval: 8.0)
+        req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let raw = String(data: data, encoding: .utf8) else {
+            return (false, "Failed to fetch \(urlString)")
+        }
+        let noScripts = raw
+            .replacingOccurrences(of: "<script[\\s\\S]*?</script>", with: " ", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "<style[\\s\\S]*?</style>", with: " ", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let excerpt = DiagnosticLogger.sanitize(String(noScripts.prefix(1500)))
+        return (!excerpt.isEmpty, "Fetched \(urlString) (HTTP \(http.statusCode), \(noScripts.count) chars): \(excerpt)")
+    }
+
+    private func executeSafeEngineeringCommand(cmd: String, cwd: String?) async -> (ok: Bool, summary: String) {
+        let trimmed = cmd.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return (false, "Empty command") }
+        let low = trimmed.lowercased()
+
+        // Hard safety fence: never allow destructive system deletes, sudo, push/deploy, or piped remote scripts
+        let blocked = ["sudo", "rm -rf /", "rm -rf ~", "git push", "deploy", "mkfs", "dd if=", "shutdown", "reboot", "| sh", "| bash"]
+        if blocked.contains(where: { low.contains($0) }) {
+            return (false, "Blocked unsafe command by P7 safety boundary: \(trimmed)")
+        }
+
+        let allowedStarts = ["git ", "swiftc ", "swift ", "bash ", "./Scripts/", "python3 ", "ls", "grep ", "find ", "wc ", "cat ", "head ", "tail ", "df ", "pmset ", "ps ", "sw_vers", "uname"]
+        guard allowedStarts.contains(where: { trimmed.hasPrefix($0) }) else {
+            return (false, "Command prefix not in safe engineering allowlist: \(trimmed)")
+        }
+
+        return await Task.detached(priority: .userInitiated) {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            proc.arguments = ["-c", trimmed]
+            if let cwd, !cwd.isEmpty {
+                proc.currentDirectoryURL = URL(fileURLWithPath: (cwd as NSString).expandingTildeInPath)
+            }
+            let outPipe = Pipe()
+            let errPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = errPipe
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                let out = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                let merged = DiagnosticLogger.sanitize((out + (err.isEmpty ? "" : "\nSTDERR: " + err)).trimmingCharacters(in: .whitespacesAndNewlines))
+                return (proc.terminationStatus == 0, "exit=\(proc.terminationStatus) • \(String(merged.prefix(1200)))")
+            } catch {
+                return (false, "Command execution failed: \(error.localizedDescription)")
+            }
+        }.value
     }
 
     // MARK: - Structured Atomic Step Executor

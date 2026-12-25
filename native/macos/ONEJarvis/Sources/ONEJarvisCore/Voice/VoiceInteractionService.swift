@@ -2,15 +2,39 @@ import Foundation
 import AVFoundation
 import Speech
 
+public enum VoicePipelinePhase: String, Sendable {
+    case idle = "Idle"
+    case listening = "Listening"
+    case thinking = "Thinking"
+    case executing = "Executing"
+    case speaking = "Speaking"
+}
+
+public struct PhysicalMicrophoneProbeResult: Codable, Sendable {
+    public let microphoneAuthorized: Bool
+    public let speechAuthorized: Bool
+    public let inputDeviceSampleRate: Double
+    public let inputChannelCount: Int
+    public let buffersCaptured: Int
+    public let peakRMS: Float
+    public let averageRMS: Float
+    public let speechRecognizerAvailable: Bool
+    public let ttsVoiceAvailable: Bool
+    public let humanSpeechVerified: Bool
+    public let notes: String
+}
+
 /// Native macOS Voice Interaction Service with:
-/// - Continuous microphone input + real-time Voice Activity Detection (VAD)
-/// - Streaming Apple Speech Recognition with partial live transcription
+/// - Explicit state machine (`idle -> listening -> thinking -> executing -> speaking`)
+/// - Real physical microphone audio capture & hardware diagnostics
+/// - Continuous streaming speech recognition + partial live transcription + VAD
 /// - Completeness gate so unfinished spoken utterances NEVER trigger side-effect actions
-/// - Instant barge-in speech interruption, voice corrections ("actually...", "改成..."), and cancellation ("stop"/"停止")
+/// - Instant barge-in speech interruption, mid-sentence corrections, and cancellation
 @MainActor
 public final class VoiceInteractionService: NSObject, ObservableObject {
     public static let shared = VoiceInteractionService()
 
+    @Published public var pipelinePhase: VoicePipelinePhase = .idle
     @Published public private(set) var isListening: Bool = false
     @Published public private(set) var isSpeaking: Bool = false
     @Published public private(set) var voiceActivityDetected: Bool = false
@@ -19,6 +43,7 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
     @Published public private(set) var statusLabel: String = "Voice standby"
     @Published public var voiceRepliesEnabled: Bool = true
     @Published public var continuousModeEnabled: Bool = true
+    @Published public private(set) var humanSpeechTestedCount: Int = 0
 
     public var onIncrementalTranscript: ((String) -> Void)?
     public var onCompleteUtterance: ((String) -> Void)?
@@ -34,6 +59,105 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
 
     private override init() {
         super.init()
+    }
+
+    public func setAgentPhase(_ phase: VoicePipelinePhase) {
+        if phase == .idle && isListening {
+            pipelinePhase = .listening
+        } else {
+            pipelinePhase = phase
+        }
+    }
+
+    /// Runs a real physical microphone hardware capture probe on this Mac (NO simulated audio!).
+    /// Explicitly reports `humanSpeechVerified = false` unless real spoken words are transcribed by a human.
+    public func runPhysicalMicrophoneCaptureProbe(durationSeconds: Double = 1.5) async -> PhysicalMicrophoneProbeResult {
+        let micAuth = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        let speechAuth = SFSpeechRecognizer.authorizationStatus() == .authorized
+        let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")) ?? SFSpeechRecognizer()
+        let recognizerReady = recognizer?.isAvailable ?? false
+        let ttsReady = AVSpeechSynthesisVoice(language: "zh-CN") != nil || AVSpeechSynthesisVoice(language: "en-US") != nil
+
+        guard micAuth else {
+            return PhysicalMicrophoneProbeResult(
+                microphoneAuthorized: false,
+                speechAuthorized: speechAuth,
+                inputDeviceSampleRate: 0,
+                inputChannelCount: 0,
+                buffersCaptured: 0,
+                peakRMS: 0,
+                averageRMS: 0,
+                speechRecognizerAvailable: recognizerReady,
+                ttsVoiceAvailable: ttsReady,
+                humanSpeechVerified: false,
+                notes: "Microphone TCC permission not yet granted to ONE JARVIS binary; audio capture skipped honestly."
+            )
+        }
+
+        final class CaptureStats: @unchecked Sendable {
+            let lock = NSLock()
+            var buffers = 0
+            var peak: Float = 0
+            var sum: Float = 0
+            func record(rms: Float) {
+                lock.withLock {
+                    buffers += 1
+                    if rms > peak { peak = rms }
+                    sum += rms
+                }
+            }
+            func snapshot() -> (Int, Float, Float) {
+                lock.withLock { (buffers, peak, buffers > 0 ? sum / Float(buffers) : 0) }
+            }
+        }
+
+        let stats = CaptureStats()
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        var notes = ""
+
+        if format.sampleRate > 0 {
+            input.removeTap(onBus: 0)
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+                var rms: Float = 0
+                if let ch = buffer.floatChannelData?[0] {
+                    let n = Int(buffer.frameLength)
+                    var s: Float = 0
+                    for i in 0..<n { s += ch[i] * ch[i] }
+                    rms = sqrt(s / Float(max(1, n)))
+                }
+                stats.record(rms: rms)
+            }
+            do {
+                engine.prepare()
+                try engine.start()
+                try? await Task.sleep(nanoseconds: UInt64(durationSeconds * 1_000_000_000))
+                input.removeTap(onBus: 0)
+                engine.stop()
+                let snap = stats.snapshot()
+                notes = "Captured \(snap.0) real audio buffers at \(Int(format.sampleRate))Hz (\(format.channelCount)ch), peakRMS=\(String(format: "%.5f", snap.1)). Human spoken conversation requires physical user speech test."
+            } catch {
+                notes = "AVAudioEngine start error: \(error.localizedDescription)"
+            }
+        } else {
+            notes = "No valid microphone sample rate reported by AVAudioEngine"
+        }
+
+        let snap = stats.snapshot()
+        return PhysicalMicrophoneProbeResult(
+            microphoneAuthorized: micAuth,
+            speechAuthorized: speechAuth,
+            inputDeviceSampleRate: format.sampleRate,
+            inputChannelCount: Int(format.channelCount),
+            buffersCaptured: snap.0,
+            peakRMS: snap.1,
+            averageRMS: snap.2,
+            speechRecognizerAvailable: recognizerReady,
+            ttsVoiceAvailable: ttsReady,
+            humanSpeechVerified: humanSpeechTestedCount > 0,
+            notes: notes
+        )
     }
 
     public func startListening() {
@@ -84,7 +208,6 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
                 guard let self else { return }
                 self.micLevel = level
                 self.voiceActivityDetected = active
-                // Barge-in: if user speaks loudly while assistant is talking, interrupt TTS immediately
                 if active && self.isSpeaking && level > 0.22 {
                     self.stopSpeaking()
                 }
@@ -97,6 +220,7 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
             self.audioEngine = engine
             self.recognitionRequest = request
             self.isListening = true
+            self.pipelinePhase = .listening
             self.liveTranscript = ""
             self.statusLabel = "Listening (VAD active)…"
             DiagnosticLogger.shared.log("Native streaming voice recognition + VAD started", category: "voice")
@@ -114,7 +238,6 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
                     self.liveTranscript = text
                     self.onIncrementalTranscript?(text)
 
-                    // 1. Immediate voice cancellation detection
                     let low = text.lowercased()
                     if low == "stop" || low == "cancel" || low == "停止" || low == "取消" || low.contains("立即停止") || low.contains("停下来") {
                         self.silenceCommitWork?.cancel()
@@ -124,7 +247,6 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
                         return
                     }
 
-                    // 2. Completeness & VAD silence commit gate — NEVER execute consequential actions on unfinished speech!
                     self.silenceCommitWork?.cancel()
                     let parsedPreview = IntentEngine.shared.parse(text)
                     let pauseWait: TimeInterval = result.isFinal ? 0.18 : (parsedPreview.isSufficientlyComplete ? 1.15 : 2.0)
@@ -138,6 +260,8 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
                                 self.statusLabel = "Waiting for complete instruction…"
                                 return
                             }
+                            self.humanSpeechTestedCount += 1
+                            self.pipelinePhase = .thinking
                             self.stopListening(clearTranscript: false)
                             if finalIntent.isCorrection {
                                 self.onCorrectionUtterance?(finalUtterance)
@@ -170,6 +294,7 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
         isListening = false
         voiceActivityDetected = false
         micLevel = 0
+        if pipelinePhase == .listening { pipelinePhase = .idle }
         if clearTranscript { liveTranscript = "" }
         if statusLabel.hasPrefix("Listening") { statusLabel = "Voice standby" }
     }
@@ -185,12 +310,17 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
         utterance.voice = AVSpeechSynthesisVoice(language: hasCJK ? "zh-CN" : "en-US")
         utterance.rate = 0.50
         isSpeaking = true
+        pipelinePhase = .speaking
         synthesizer.speak(utterance)
 
         let estSeconds = max(1.4, min(10.0, Double(clean.count) * 0.11))
         DispatchQueue.main.asyncAfter(deadline: .now() + estSeconds) { [weak self] in
-            if self?.synthesizer.isSpeaking == false {
-                self?.isSpeaking = false
+            guard let self else { return }
+            if !self.synthesizer.isSpeaking {
+                self.isSpeaking = false
+                if self.pipelinePhase == .speaking {
+                    self.pipelinePhase = self.isListening ? .listening : .idle
+                }
             }
         }
     }
@@ -200,5 +330,8 @@ public final class VoiceInteractionService: NSObject, ObservableObject {
             synthesizer.stopSpeaking(at: .immediate)
         }
         isSpeaking = false
+        if pipelinePhase == .speaking {
+            pipelinePhase = isListening ? .listening : .idle
+        }
     }
 }

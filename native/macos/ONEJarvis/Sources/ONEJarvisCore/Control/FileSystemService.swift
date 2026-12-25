@@ -2,16 +2,31 @@ import Foundation
 import AppKit
 import PDFKit
 
-/// Native macOS file discovery, Finder integration, and document reading service.
-/// Supports Spotlight (`mdfind`) + FileManager directory traversal, Finder reveal,
-/// and sanitized text/Markdown/JSON/PDF reading. Never deletes files without explicit user confirmation.
+/// Native macOS file discovery, directory listing, safe document creation, Finder integration,
+/// document reading (Text/Markdown/JSON/RTF/PDF), and installed app bundle capability inspection.
 public final class FileSystemService: @unchecked Sendable {
     public static let shared = FileSystemService()
 
     private init() {}
 
-    /// Searches for files by name across user directories (Desktop, Documents, Downloads, and Spotlight fallback).
-    public func findFiles(query: String, limit: Int = 15) -> [DiscoveredFileItem] {
+    /// Lists files and subdirectories at a path safely.
+    public func listDirectory(path: String, limit: Int = 35) -> (ok: Bool, entries: [String], summary: String) {
+        let expanded = (path as NSString).expandingTildeInPath
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: expanded, isDirectory: &isDir), isDir.boolValue else {
+            return (false, [], "Directory not found: \(expanded)")
+        }
+        guard let items = try? fm.contentsOfDirectory(atPath: expanded) else {
+            return (false, [], "Unable to read directory: \(expanded)")
+        }
+        let sorted = items.filter { !$0.hasPrefix(".") }.sorted()
+        let capped = Array(sorted.prefix(limit))
+        return (true, capped, "Listed \(capped.count)/\(sorted.count) entries in \(expanded): \(capped.joined(separator: ", "))")
+    }
+
+    /// Searches for files by name across user directories (optional custom root, Desktop, Documents, Downloads, and Spotlight).
+    public func findFiles(query: String, inDirectory directory: String? = nil, limit: Int = 15) -> [DiscoveredFileItem] {
         let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return [] }
         let lower = clean.lowercased()
@@ -34,15 +49,19 @@ public final class FileSystemService: @unchecked Sendable {
             results.append(DiscoveredFileItem(name: url.lastPathComponent, path: path, sizeBytes: size, modifiedAt: mod))
         }
 
-        // Direct path match first
         let expanded = (clean as NSString).expandingTildeInPath
         if fm.fileExists(atPath: expanded) {
             appendIfValid(URL(fileURLWithPath: expanded))
         }
 
-        // 1. Instant top-level check in Desktop, Documents, Downloads (never starved by deep subfolders!)
-        let quickDirs = ["Desktop", "Documents", "Downloads"].map { home.appendingPathComponent($0, isDirectory: true) }
-        for dir in quickDirs {
+        var searchRoots: [URL] = []
+        if let directory, !directory.isEmpty {
+            searchRoots.append(URL(fileURLWithPath: (directory as NSString).expandingTildeInPath, isDirectory: true))
+        }
+        searchRoots.append(contentsOf: ["Documents", "Desktop", "Downloads"].map { home.appendingPathComponent($0, isDirectory: true) })
+
+        // 1. Instant top-level check in each root (never starved by nested subfolders!)
+        for dir in searchRoots {
             if let topItems = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) {
                 for fileURL in topItems where fileURL.lastPathComponent.lowercased().contains(lower) {
                     appendIfValid(fileURL)
@@ -51,9 +70,9 @@ public final class FileSystemService: @unchecked Sendable {
             }
         }
 
-        // 2. Bounded subfolder traversal skipping heavy dev caches
+        // 2. Bounded subfolder traversal skipping heavy build/vendor caches
         if results.count < limit {
-            for dir in quickDirs {
+            for dir in searchRoots {
                 guard let enumerator = fm.enumerator(
                     at: dir,
                     includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey],
@@ -62,12 +81,12 @@ public final class FileSystemService: @unchecked Sendable {
                 var scanned = 0
                 for case let fileURL as URL in enumerator {
                     let name = fileURL.lastPathComponent
-                    if name == "node_modules" || name == ".git" || name == ".build" || name == "DerivedData" {
+                    if name == "node_modules" || name == ".git" || name == ".build" || name == "DerivedData" || name == "build" {
                         enumerator.skipDescendants()
                         continue
                     }
                     scanned += 1
-                    if scanned > 1500 || results.count >= limit { break }
+                    if scanned > 1800 || results.count >= limit { break }
                     if name.lowercased().contains(lower) {
                         appendIfValid(fileURL)
                     }
@@ -75,7 +94,7 @@ public final class FileSystemService: @unchecked Sendable {
             }
         }
 
-        // Spotlight (mdfind) fallback for broader macOS search
+        // 3. Spotlight fallback
         if results.count < limit {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
@@ -98,7 +117,39 @@ public final class FileSystemService: @unchecked Sendable {
         return results
     }
 
-    /// Opens Finder and selects the target file on macOS via LaunchServices (`open -R`) so a real Finder window opens & focuses.
+    /// Writes a document safely inside authorized user/workspace directories (refuses system paths).
+    @discardableResult
+    public func writeDocument(path: String, content: String) -> (ok: Bool, resolvedPath: String, summary: String) {
+        let expanded = (path as NSString).expandingTildeInPath
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let allowedRoots = [
+            "\(home)/Documents",
+            "\(home)/Desktop",
+            "\(home)/Downloads",
+            "\(home)/.one-jarvis",
+            "\(home)/.gemini/antigravity/scratch",
+            "/tmp",
+            "/private/tmp"
+        ]
+        guard allowedRoots.contains(where: { expanded.hasPrefix($0) }) else {
+            return (false, expanded, "Blocked write outside authorized user/workspace directories: \(expanded)")
+        }
+        guard !MemoryService.containsSensitiveSecret(content) else {
+            return (false, expanded, "Blocked writing sensitive credentials to file")
+        }
+
+        let url = URL(fileURLWithPath: expanded)
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try content.write(to: url, atomically: true, encoding: .utf8)
+            DiagnosticLogger.shared.log("Wrote \(content.count) chars to \(url.path)", category: "files")
+            return (true, url.path, "Wrote \(content.count) chars to \(url.lastPathComponent)")
+        } catch {
+            return (false, expanded, "Write failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Opens Finder and selects the target file on macOS via LaunchServices (`open -R`).
     @discardableResult
     public func revealInFinder(path: String) -> (ok: Bool, summary: String) {
         let expanded = (path as NSString).expandingTildeInPath
@@ -125,7 +176,6 @@ public final class FileSystemService: @unchecked Sendable {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             }
         }
-        DiagnosticLogger.shared.log("Revealed \(url.lastPathComponent) in Finder", category: "files")
         return (true, "Revealed \(url.lastPathComponent) in Finder")
     }
 
@@ -164,5 +214,27 @@ public final class FileSystemService: @unchecked Sendable {
 
         let sanitized = DiagnosticLogger.sanitize(String(extracted.prefix(maxChars)))
         return (true, sanitized, "Read \(sanitized.count) chars from \(url.lastPathComponent)")
+    }
+
+    /// Inspects an unfamiliar macOS application's real Info.plist capabilities (URL schemes, document types, version, running state).
+    public func inspectApplicationCapabilities(appName: String) -> (ok: Bool, summary: String) {
+        guard let app = ApplicationDiscoveryService.shared.resolveApplication(named: appName) else {
+            return (false, "Application '\(appName)' is not installed on this Mac")
+        }
+        let bundle = Bundle(url: URL(fileURLWithPath: app.path))
+        let version = (bundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "unknown"
+        let urlTypes = (bundle?.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]) ?? []
+        let schemes = urlTypes.flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] }
+        let docTypes = (bundle?.object(forInfoDictionaryKey: "CFBundleDocumentTypes") as? [[String: Any]]) ?? []
+        let docExts = docTypes.flatMap { ($0["CFBundleTypeExtensions"] as? [String]) ?? [] }.prefix(12)
+
+        let parts = [
+            "App: \(app.name) (\(app.bundleIdentifier)) v\(version)",
+            "Path: \(app.path)",
+            "Running: \(app.isRunning)",
+            "URL Schemes: \(schemes.isEmpty ? "none" : schemes.joined(separator: ", "))",
+            "Document Types: \(docExts.isEmpty ? "\(docTypes.count) declared UTIs" : docExts.joined(separator: ", "))"
+        ]
+        return (true, parts.joined(separator: " | "))
     }
 }

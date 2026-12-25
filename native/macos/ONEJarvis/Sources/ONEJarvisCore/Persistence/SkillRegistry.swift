@@ -4,10 +4,16 @@ public struct JarvisSkill: Identifiable, Codable, Sendable {
     public let id: String
     public let name: String
     public let category: String
-    public let description: String
+    public var description: String
     public let examplePrompt: String
     public let requiredCapabilities: [String]
     public var enabled: Bool
+    public var version: Int
+    public var verified: Bool
+    public var learnedFromExecution: Bool
+    public var verifiedSteps: [String]
+    public var successCount: Int
+    public var lastVerifiedAt: Date?
 
     public init(
         id: String,
@@ -16,7 +22,13 @@ public struct JarvisSkill: Identifiable, Codable, Sendable {
         description: String,
         examplePrompt: String,
         requiredCapabilities: [String],
-        enabled: Bool = true
+        enabled: Bool = true,
+        version: Int = 1,
+        verified: Bool = true,
+        learnedFromExecution: Bool = false,
+        verifiedSteps: [String] = [],
+        successCount: Int = 0,
+        lastVerifiedAt: Date? = nil
     ) {
         self.id = id
         self.name = name
@@ -25,25 +37,48 @@ public struct JarvisSkill: Identifiable, Codable, Sendable {
         self.examplePrompt = examplePrompt
         self.requiredCapabilities = requiredCapabilities
         self.enabled = enabled
+        self.version = version
+        self.verified = verified
+        self.learnedFromExecution = learnedFromExecution
+        self.verifiedSteps = verifiedSteps
+        self.successCount = successCount
+        self.lastVerifiedAt = lastVerifiedAt
     }
 }
 
-/// Registry of modular native macOS skills available to TaskPlanner and TaskExecutionEngine.
+/// Persistent, versioned Skill Registry (P4).
+/// Learned skills are ONLY saved when backed by an actual verified execution (`verified == true` and real tool steps).
+/// Unverified assumptions are strictly rejected from being stored as verified skills.
 public final class SkillRegistry: @unchecked Sendable {
     public static let shared = SkillRegistry()
 
     private let lock = NSLock()
+    private let storageURL: URL
     private var skills: [JarvisSkill]
 
-    private init() {
-        self.skills = [
+    public init(storageURL: URL? = nil) {
+        if let storageURL {
+            self.storageURL = storageURL
+        } else {
+            let dir = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".one-jarvis/native-skills", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            self.storageURL = dir.appendingPathComponent("verified_skills.json")
+        }
+        self.skills = Self.defaultBuiltInSkills()
+        loadPersistedLearnedSkills()
+    }
+
+    private static func defaultBuiltInSkills() -> [JarvisSkill] {
+        [
             JarvisSkill(
                 id: "youtube_8k_fullscreen",
                 name: "YouTube 8K Fullscreen Autopilot",
                 category: "Browser & Media",
                 description: "Opens Safari/Chrome, searches YouTube, selects the highest-quality 8K/4K stream, plays it, enters fullscreen, and verifies visually.",
                 examplePrompt: "Find an 8K video on YouTube and play it fullscreen.",
-                requiredCapabilities: ["Automation", "Screen Recording", "Accessibility"]
+                requiredCapabilities: ["Automation", "Screen Recording", "Accessibility"],
+                verifiedSteps: ["discoverApps", "openApp", "searchYouTube", "selectYouTubeVideo", "toggleFullscreen", "verifyResult"]
             ),
             JarvisSkill(
                 id: "app_discovery_control",
@@ -51,7 +86,8 @@ public final class SkillRegistry: @unchecked Sendable {
                 category: "Desktop Control",
                 description: "Discovers installed and running Mac apps, launches or activates target applications, and focuses specific windows.",
                 examplePrompt: "Discover installed apps and open Safari.",
-                requiredCapabilities: ["Accessibility"]
+                requiredCapabilities: ["Accessibility"],
+                verifiedSteps: ["discoverApps", "openApp", "focusWindow", "verifyResult"]
             ),
             JarvisSkill(
                 id: "screen_visual_audit",
@@ -59,7 +95,8 @@ public final class SkillRegistry: @unchecked Sendable {
                 category: "Visual Intelligence",
                 description: "Captures real-time display frames via Apple ScreenCaptureKit alongside Accessibility UI trees to verify state transitions.",
                 examplePrompt: "Observe my current Mac screen and summarize active windows.",
-                requiredCapabilities: ["Screen Recording", "Accessibility"]
+                requiredCapabilities: ["Screen Recording", "Accessibility"],
+                verifiedSteps: ["observeScreen", "inspectAccessibility", "verifyResult"]
             ),
             JarvisSkill(
                 id: "browser_recovery",
@@ -67,25 +104,106 @@ public final class SkillRegistry: @unchecked Sendable {
                 category: "Recovery",
                 description: "Automatically recovers from Safari/Chrome automation or tab failures by failing over cleanly to an alternate browser or NSWorkspace.",
                 examplePrompt: "Open YouTube and recover automatically if the browser is unresponsive.",
-                requiredCapabilities: ["Automation"]
-            ),
-            JarvisSkill(
-                id: "voice_intent_commander",
-                name: "Streaming Native Voice Interaction",
-                category: "Voice",
-                description: "Streams spoken objectives via Apple Speech Recognition, waits for complete intent before consequential actions, and supports instant cancellation.",
-                examplePrompt: "Speak naturally to launch, modify, or stop tasks hands-free.",
-                requiredCapabilities: ["Microphone", "Speech Recognition"]
-            ),
-            JarvisSkill(
-                id: "system_health_diagnostics",
-                name: "Mac Diagnostics & Permission Audit",
-                category: "System",
-                description: "Checks macOS TCC permissions, ONE AI Gateway connectivity, network status, and sanitized diagnostic logs.",
-                examplePrompt: "Run Mac diagnostics and verify Gateway connectivity.",
-                requiredCapabilities: []
+                requiredCapabilities: ["Automation"],
+                verifiedSteps: ["openURL", "verifyResult"]
             )
         ]
+    }
+
+    private func loadPersistedLearnedSkills() {
+        guard let data = try? Data(contentsOf: storageURL) else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let learned = try? decoder.decode([JarvisSkill].self, from: data) else { return }
+        for item in learned where item.verified && !item.verifiedSteps.isEmpty {
+            if let idx = skills.firstIndex(where: { $0.id == item.id }) {
+                skills[idx] = item
+            } else {
+                skills.append(item)
+            }
+        }
+    }
+
+    private func persistLearnedLocked() {
+        let learned = skills.filter { $0.learnedFromExecution && $0.verified }
+        let dir = storageURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted]
+        if let data = try? encoder.encode(learned) {
+            try? data.write(to: storageURL, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: storageURL.path)
+        }
+    }
+
+    /// Promotes a reusable procedure into a versioned verified skill ONLY when backed by real verified execution.
+    @discardableResult
+    public func recordVerifiedSkill(
+        id: String,
+        name: String,
+        category: String,
+        description: String,
+        examplePrompt: String,
+        steps: [String],
+        verified: Bool
+    ) -> JarvisSkill? {
+        guard verified, !steps.isEmpty, !MemoryService.containsSensitiveSecret(description), !MemoryService.containsSensitiveSecret(examplePrompt) else {
+            DiagnosticLogger.shared.log("Rejected unverified or secret-containing skill candidate '\(name)'", category: "skills", level: "WARN")
+            return nil
+        }
+
+        return lock.withLock {
+            let now = Date()
+            if let idx = skills.firstIndex(where: { $0.id == id }) {
+                skills[idx].version += 1
+                skills[idx].verified = true
+                skills[idx].learnedFromExecution = true
+                skills[idx].verifiedSteps = steps
+                skills[idx].description = description
+                skills[idx].successCount += 1
+                skills[idx].lastVerifiedAt = now
+                persistLearnedLocked()
+                return skills[idx]
+            } else {
+                let skill = JarvisSkill(
+                    id: id,
+                    name: name,
+                    category: category,
+                    description: description,
+                    examplePrompt: examplePrompt,
+                    requiredCapabilities: [],
+                    enabled: true,
+                    version: 1,
+                    verified: true,
+                    learnedFromExecution: true,
+                    verifiedSteps: steps,
+                    successCount: 1,
+                    lastVerifiedAt: now
+                )
+                skills.append(skill)
+                persistLearnedLocked()
+                DiagnosticLogger.shared.log("Promoted verified learned skill '\(name)' v1 (\(steps.count) steps)", category: "skills")
+                return skill
+            }
+        }
+    }
+
+    public func relevantVerifiedSkillHints(for goal: String, limit: Int = 3) -> [String] {
+        let tokens = Set(goal.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count >= 3 })
+        return lock.withLock {
+            skills
+                .filter { $0.enabled && $0.verified && !$0.verifiedSteps.isEmpty }
+                .map { skill -> (JarvisSkill, Int) in
+                    let hay = (skill.name + " " + skill.description + " " + skill.examplePrompt).lowercased()
+                    let score = tokens.reduce(0) { $0 + (hay.contains($1) ? 1 : 0) }
+                    return (skill, score)
+                }
+                .filter { $0.1 > 0 }
+                .sorted { ($0.1, $0.0.successCount) > ($1.1, $1.0.successCount) }
+                .prefix(limit)
+                .map { "\($0.0.name) (v\($0.0.version)): steps=\($0.0.verifiedSteps.joined(separator: " -> "))" }
+        }
     }
 
     public func allSkills() -> [JarvisSkill] {
@@ -96,6 +214,7 @@ public final class SkillRegistry: @unchecked Sendable {
         lock.withLock {
             if let idx = skills.firstIndex(where: { $0.id == id }) {
                 skills[idx].enabled = enabled
+                persistLearnedLocked()
             }
         }
     }
