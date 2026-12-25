@@ -286,6 +286,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
     }
 
     func triggerManualWake() {
+        JarvisMusicEngine.shared.duckForVoice()
         playWakeChime()
         JarvisUnifiedIslandController.shared.show(startVoice: true)
     }
@@ -294,6 +295,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         commandSilenceTimer?.invalidate()
         isContinuousLiveMode = false
         isPausedForDuplex = false
+        JarvisMusicEngine.shared.restoreAfterVoice()
         JarvisUnifiedIslandController.shared.hide()
         liveHeardText = ""
         if isEnabled {
@@ -494,6 +496,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         }
 
         lastTriggerTime = Date()
+        JarvisMusicEngine.shared.duckForVoice()
         playWakeChime()
 
         JarvisSpeculativeExecutor.shared.resetUtterance()
@@ -712,6 +715,19 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
     private func handleInstantLocalCommand(_ cmd: String) -> Bool {
         let lower = cmd.lowercased()
+        // 0. J.A.R.V.I.S. Universal Music Engine (natural song/mood search, multi-player, volume, repeat, now-playing)
+        if let musicIntent = JarvisMusicIntentParser.parse(cmd) {
+            lastActionBadge = "贾维斯音乐引擎执行中…"
+            Task { @MainActor in
+                let (_, summary) = await JarvisMusicEngine.shared.execute(intent: musicIntent)
+                self.lastActionBadge = summary
+                JarvisDualVoicePipeline.shared.headline = summary
+                if !kJarvisSilentActionOnly && !summary.isEmpty {
+                    EarthOneHumanVoiceEngine.shared.speak(text: summary, languageCode: "zh-CN")
+                }
+            }
+            return true
+        }
         if lower.contains("调高音量") || lower.contains("声音大一点") || lower.contains("音量大一点") {
             _ = MacNativeController.shared.systemControl(action: "volume_up")
             lastActionBadge = "已调高系统音量"
@@ -744,13 +760,6 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             openMacApp(named: "Safari")
             lastActionBadge = "已打开 Safari"
             if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开浏览器", languageCode: "zh-CN") }
-            return true
-        }
-        if lower.contains("打开音乐") || lower.contains("打开apple music") {
-            JarvisContextRouter.shared.setActive(.music)
-            openMacApp(named: "Music")
-            lastActionBadge = "已打开音乐"
-            if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开音乐", languageCode: "zh-CN") }
             return true
         }
         if lower.contains("打开备忘录") {
@@ -800,26 +809,6 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             _ = MacNativeController.shared.runAppleScript("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode")
             lastActionBadge = "已切换外观模式"
             JarvisDualVoicePipeline.shared.speakConciseReply("已为你切换系统外观模式")
-            return true
-        }
-        if lower.contains("暂停音乐") || lower == "暂停" {
-            _ = MacNativeController.shared.runAppleScript("tell application \"Music\" to pause")
-            lastActionBadge = "已暂停播放"
-            return true
-        }
-        if lower.contains("播放音乐") || lower.contains("继续播放") {
-            _ = MacNativeController.shared.runAppleScript("tell application \"Music\" to play")
-            lastActionBadge = "已继续播放"
-            return true
-        }
-        if lower.contains("下一首") || lower.contains("切歌") {
-            _ = MacNativeController.shared.runAppleScript("tell application \"Music\" to next track")
-            lastActionBadge = "已切到下一首"
-            return true
-        }
-        if lower.contains("上一首") {
-            _ = MacNativeController.shared.runAppleScript("tell application \"Music\" to previous track")
-            lastActionBadge = "已切到上一首"
             return true
         }
         if lower.contains("回首页") || lower.contains("打开首页") {

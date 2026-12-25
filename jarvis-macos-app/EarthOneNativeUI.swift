@@ -275,6 +275,12 @@ struct EarthOneNativeRootView: View {
                 OpenBookSpreadReader(store: store, title: rTitle)
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            JarvisMiniMusicBar(palette: p)
+                .padding(.trailing, 20)
+                .padding(.bottom, 18)
+                .animation(.spring(response: 0.32, dampingFraction: 0.85), value: JarvisMusicEngine.shared.isBarVisible)
+        }
         .frame(minWidth: 1120, minHeight: 740)
         .preferredColorScheme(store.isDarkMode ? .dark : .light)
         .onReceive(NotificationCenter.default.publisher(for: .earthOneSwitchMainTab)) { note in

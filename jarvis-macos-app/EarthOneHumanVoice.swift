@@ -113,6 +113,7 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
         isSpeaking = false
         isLoadingAudio = false
         voiceStatusText = ""
+        JarvisMusicEngine.shared.restoreAfterVoice()
     }
 
     func testVoice(languageCode: String = "zh", rate: Float = 0.48, apiOrigin: String = "", authToken: String = "") {
@@ -134,6 +135,7 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
         stop()
         let cleaned = sanitizeForSpeech(text)
         guard !cleaned.isEmpty else { return }
+        JarvisMusicEngine.shared.duckForVoice()
 
         // Zero-latency instant cache hit (< 20ms playback!)
         if let cached = instantPhraseCache[cleaned] {
@@ -147,6 +149,7 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
                 if !Task.isCancelled {
                     self.isSpeaking = false
                     self.voiceStatusText = ""
+                    JarvisMusicEngine.shared.restoreAfterVoice()
                 }
             }
             return
@@ -216,6 +219,7 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
                 self.isSpeaking = false
                 self.isLoadingAudio = false
                 self.voiceStatusText = ""
+                JarvisMusicEngine.shared.restoreAfterVoice()
             }
         }
     }

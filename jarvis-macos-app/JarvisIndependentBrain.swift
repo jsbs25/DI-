@@ -229,17 +229,16 @@ enum JarvisUniversalRouter {
             })
         }
 
-        if lower.contains("暂停音乐") || lower.contains("停止音乐") || lower.contains("播放音乐") || lower.contains("继续播放") || lower.contains("下一首歌") || lower.contains("下一首") || lower.contains("上一首歌") || lower.contains("上一首") {
-            let cmd: String
-            let label: String
-            if lower.contains("下一首") { cmd = "next track"; label = "已切换到下一首" }
-            else if lower.contains("上一首") { cmd = "previous track"; label = "已切换到上一首" }
-            else if lower.contains("暂停") || lower.contains("停止") { cmd = "pause"; label = "已暂停音乐播放" }
-            else { cmd = "play"; label = "已开始播放音乐" }
-            return .directLocalMacAction(title: "音乐控制 · \(label)", detail: goal, execute: {
-                let script = "tell application \"Music\" to \(cmd)"
-                let res = MacNativeController.shared.runAppleScript(script)
-                return ((res["ok"] as? Bool) ?? true, label)
+        if let musicIntent = JarvisMusicIntentParser.parse(goal) {
+            return .directLocalMacAction(title: "贾维斯全能音乐引擎", detail: goal, execute: {
+                let sem = DispatchSemaphore(value: 0)
+                var result: (Bool, String) = (false, "音乐控制超时")
+                Task { @MainActor in
+                    result = await JarvisMusicEngine.shared.execute(intent: musicIntent)
+                    sem.signal()
+                }
+                _ = sem.wait(timeout: .now() + 9.0)
+                return result
             })
         }
 
@@ -2252,7 +2251,7 @@ final class JarvisSpeculativeExecutor {
             ("app_safari", ["打开safari", "打开浏览器", "开浏览器"], "Safari", "Safari 浏览器"),
             ("app_chrome", ["打开chrome", "谷歌浏览器"], "Google Chrome", "Chrome 浏览器"),
             ("app_notes", ["打开备忘录", "开备忘录", "记个笔记"], "Notes", "备忘录"),
-            ("app_music", ["打开音乐", "放首歌", "放点音乐"], "Music", "音乐"),
+            ("app_music", ["打开音乐", "打开apple music"], "Music", "音乐"),
             ("app_calc", ["打开计算器"], "Calculator", "计算器"),
             ("app_cal", ["打开日历"], "Calendar", "日历"),
             ("app_settings", ["打开设置", "打开系统设置"], "System Settings", "系统设置"),
