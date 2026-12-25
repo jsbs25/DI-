@@ -94,9 +94,9 @@ final class ScreenStreamManager: NSObject, SCStreamOutput, SCStreamDelegate, @un
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 guard let display = content.displays.first else { return }
-                lock.lock()
-                activeDisplayBounds = CGRect(x: 0, y: 0, width: display.width, height: display.height)
-                lock.unlock()
+                lock.withLock {
+                    activeDisplayBounds = CGRect(x: 0, y: 0, width: display.width, height: display.height)
+                }
 
                 let myPid = ProcessInfo.processInfo.processIdentifier
                 let ownWindows = content.windows.filter { $0.owningApplication?.processID == myPid }
@@ -114,9 +114,9 @@ final class ScreenStreamManager: NSObject, SCStreamOutput, SCStreamDelegate, @un
                 let queue = DispatchQueue(label: "com.earthone.skydive.screenstream", qos: .userInitiated)
                 try scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
                 try await scStream.startCapture()
-                lock.lock()
-                self.stream = scStream
-                lock.unlock()
+                lock.withLock {
+                    self.stream = scStream
+                }
             } catch {
                 // ScreenCaptureKit permission or headless error; handled gracefully
             }
@@ -124,10 +124,11 @@ final class ScreenStreamManager: NSObject, SCStreamOutput, SCStreamDelegate, @un
     }
 
     func stopAsync() async {
-        lock.lock()
-        let existing = stream
-        stream = nil
-        lock.unlock()
+        let existing: SCStream? = lock.withLock {
+            let cur = stream
+            stream = nil
+            return cur
+        }
         if let s = existing {
             try? await s.stopCapture()
         }
@@ -292,16 +293,17 @@ final class ComputerActionExecutor: @unchecked Sendable {
         var completed = 0
 
         while true {
-            lock.lock()
-            if isAborted || queue.isEmpty {
-                let abortedNow = isAborted
-                isProcessing = false
-                lock.unlock()
-                return (completed, abortedNow)
+            let popped: (task: SkydiveQueuedTask?, abortedNow: Bool) = lock.withLock {
+                if isAborted || queue.isEmpty {
+                    isProcessing = false
+                    return (nil, isAborted)
+                }
+                isProcessing = true
+                return (queue.removeFirst(), false)
             }
-            isProcessing = true
-            let next = queue.removeFirst()
-            lock.unlock()
+            guard let next = popped.task else {
+                return (completed, popped.abortedNow)
+            }
 
             // Safety Guardrail check before executing high-risk operations
             if guardrail.requiresConfirmation(intentText: next.intentLabel, action: next.action) {
@@ -320,10 +322,10 @@ final class ComputerActionExecutor: @unchecked Sendable {
                 ScreenStreamManager.shared.triggerImmediateFrame()
             }
 
-            lock.lock()
-            executedLog.append("OK:\(next.action.descriptionText)")
-            let abortedAfter = isAborted
-            lock.unlock()
+            let abortedAfter: Bool = lock.withLock {
+                executedLog.append("OK:\(next.action.descriptionText)")
+                return isAborted
+            }
 
             completed += 1
             if abortedAfter { return (completed, true) }
