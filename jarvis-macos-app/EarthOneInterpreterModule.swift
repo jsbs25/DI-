@@ -3,6 +3,7 @@ import SwiftUI
 import AppKit
 import AVFoundation
 import Speech
+import CoreImage.CIFilterBuiltins
 
 // MARK: - Language Registry (Parity with server/interpreter/languages.ts)
 
@@ -129,10 +130,17 @@ final class EarthOneInterpreterStore: ObservableObject {
 
     @Published var showGlossaryDrawer: Bool = false
     @Published var showHistoryDrawer: Bool = false
+    @Published var showCompanionDrawer: Bool = false
+    @Published var companionShareURL: String = ""
+    @Published var companionRoomMode: String = "pair_bidirectional"
+    @Published var companionGuestCount: Int = 0
+    @Published var companionBusy: Bool = false
+    @Published var audioLevel: Float = 0.0
     @Published var newGlossarySource: String = ""
     @Published var newGlossaryTarget: String = ""
 
     private var audioEngine: AVAudioEngine?
+    private var rollingRestartTimer: Timer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var partialDebounceTask: Task<Void, Never>?
@@ -163,6 +171,8 @@ final class EarthOneInterpreterStore: ObservableObject {
         req.httpMethod = method
         req.timeoutInterval = 25
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(base, forHTTPHeaderField: "Origin")
+        req.setValue("\(base)/", forHTTPHeaderField: "Referer")
         if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -235,6 +245,50 @@ final class EarthOneInterpreterStore: ObservableObject {
         _ = await requestJSON(path: "/api/interpreter/sessions/\(id)", method: "DELETE")
         sessions.removeAll(where: { $0.id == id })
         if activeSessionId == id { activeSessionId = nil }
+    }
+
+    // MARK: - Cross-Device QR Companion Share Room
+
+    func createOrRefreshCompanionRoom(roomMode: String? = nil) async {
+        companionBusy = true
+        defer { companionBusy = false }
+        let targetMode = roomMode ?? companionRoomMode
+        companionRoomMode = targetMode
+        guard let sid = await ensureActiveSession() else {
+            statusMessage = "请先登录或检查网络后再开启同伴扫码房间"
+            return
+        }
+        guard let (code, data) = await requestJSON(
+            path: "/api/interpreter/sessions/\(sid)/companion-token",
+            method: "POST",
+            jsonBody: ["roomMode": targetMode]
+        ) else {
+            statusMessage = "网络异常，无法生成同伴扫码链接"
+            return
+        }
+        let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        guard (200..<300).contains(code), let sharePath = obj["sharePath"] as? String else {
+            statusMessage = (obj["error"] as? String) ?? "开启同伴房间失败（HTTP \(code)）"
+            return
+        }
+        let base = EarthOneAppStore.shared.baseURL
+        companionShareURL = sharePath.hasPrefix("http") ? sharePath : "\(base)\(sharePath)"
+        companionGuestCount = (obj["guestCount"] as? Int) ?? 0
+        statusMessage = "同伴扫码房间已就绪（\(targetMode == "broadcast_multilingual" ? "多语广播" : "双向对讲")）"
+    }
+
+    func switchCompanionMode(_ nextMode: String) async {
+        companionRoomMode = nextMode
+        guard let sid = activeSessionId else {
+            await createOrRefreshCompanionRoom(roomMode: nextMode)
+            return
+        }
+        _ = await requestJSON(
+            path: "/api/interpreter/sessions/\(sid)/companion-mode",
+            method: "PATCH",
+            jsonBody: ["roomMode": nextMode]
+        )
+        statusMessage = "已切换房间模式：\(nextMode == "broadcast_multilingual" ? "多语广播" : "双向对讲")"
     }
 
     // MARK: - Glossary Memory
@@ -347,7 +401,7 @@ final class EarthOneInterpreterStore: ObservableObject {
         }
 
         guard let finalText = translated?.trimmingCharacters(in: .whitespacesAndNewlines), !finalText.isEmpty else {
-            statusMessage = "翻译请求未返回结果，请检查网络连接"
+            statusMessage = "翻译服务暂未返回（已依次尝试 Sovereign / Universal / AI 三个真实接口，请检查登录与网络）"
             return
         }
 
@@ -421,14 +475,23 @@ final class EarthOneInterpreterStore: ObservableObject {
     }
 
     func startListening() {
-        SFSpeechRecognizer.requestAuthorization { [weak self] auth in
+        AVCaptureDevice.requestAccess(for: .audio) { [weak self] micGranted in
             Task { @MainActor in
                 guard let self = self else { return }
-                guard auth == .authorized else {
-                    self.statusMessage = "请在系统设置中授权语音识别权限"
+                guard micGranted else {
+                    self.statusMessage = "请在系统设置 → 隐私与安全性 → 麦克风 中允许 EARTH ONE"
                     return
                 }
-                self.beginAudioSession()
+                SFSpeechRecognizer.requestAuthorization { [weak self] auth in
+                    Task { @MainActor in
+                        guard let self = self else { return }
+                        guard auth == .authorized else {
+                            self.statusMessage = "请在系统设置 → 隐私与安全性 → 语音识别 中允许 EARTH ONE"
+                            return
+                        }
+                        self.beginAudioSession()
+                    }
+                }
             }
         }
     }
@@ -436,8 +499,8 @@ final class EarthOneInterpreterStore: ObservableObject {
     private func beginAudioSession() {
         stopListening()
         let locale = Locale(identifier: currentSourceLang.speechLocale)
-        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
-            statusMessage = "当前语种语音识别暂不可用：\(currentSourceLang.nameZh)"
+        guard let recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(), recognizer.isAvailable else {
+            statusMessage = "当前系统语音识别暂不可用：\(currentSourceLang.nameZh)"
             return
         }
 
@@ -446,9 +509,27 @@ final class EarthOneInterpreterStore: ObservableObject {
         request.shouldReportPartialResults = true
         let inputNode = engine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            statusMessage = "未检测到可用麦克风输入，请检查系统声音设置"
+            return
+        }
         inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             request.append(buffer)
+            guard let ch = buffer.floatChannelData?[0] else { return }
+            let count = Int(buffer.frameLength)
+            if count > 0 {
+                var sum: Float = 0
+                for i in stride(from: 0, to: count, by: 4) {
+                    let s = ch[i]
+                    sum += s * s
+                }
+                let rms = sqrtf(sum / Float(max(1, count / 4)))
+                let level = min(1.0, rms * 14.0)
+                DispatchQueue.main.async {
+                    self?.audioLevel = level
+                }
+            }
         }
 
         engine.prepare()
@@ -463,9 +544,17 @@ final class EarthOneInterpreterStore: ObservableObject {
         self.recognitionRequest = request
         self.isListening = true
         self.lastCommittedUtterance = ""
-        self.statusMessage = "正在同声传译（\(currentSourceLang.nameZh) → \(currentTargetLang.nameZh)）…"
+        self.statusMessage = "实时麦克风已就绪（\(currentSourceLang.nameZh) → \(currentTargetLang.nameZh)）请直接说话…"
 
         Task { _ = await ensureActiveSession() }
+
+        // Rolling 40-second restart so Apple's 60-second speech cap never stops live interpreting
+        rollingRestartTimer = Timer.scheduledTimer(withTimeInterval: 40.0, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self, self.isListening else { return }
+                self.beginAudioSession()
+            }
+        }
 
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor in
@@ -481,8 +570,10 @@ final class EarthOneInterpreterStore: ObservableObject {
                         self.commitSpokenUtterance(transcript)
                     }
                 }
-                if error != nil {
-                    self.isListening = false
+                if error != nil && self.isListening {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        if self.isListening { self.beginAudioSession() }
+                    }
                 }
             }
         }
@@ -522,6 +613,9 @@ final class EarthOneInterpreterStore: ObservableObject {
     }
 
     func stopListening() {
+        rollingRestartTimer?.invalidate()
+        rollingRestartTimer = nil
+        audioLevel = 0
         finalizeTimer?.invalidate()
         finalizeTimer = nil
         partialDebounceTask?.cancel()
@@ -593,7 +687,10 @@ struct EarthOneInterpreterStudioView: View {
                 bottomComposerBar(p)
             }
 
-            if interp.showGlossaryDrawer {
+            if interp.showCompanionDrawer {
+                companionDrawer(p)
+                    .transition(.move(edge: .trailing))
+            } else if interp.showGlossaryDrawer {
                 glossaryDrawer(p)
                     .transition(.move(edge: .trailing))
             } else if interp.showHistoryDrawer {
@@ -684,7 +781,25 @@ struct EarthOneInterpreterStudioView: View {
             .help("自动播报译文")
 
             Button {
+                interp.showGlossaryDrawer = false
                 interp.showHistoryDrawer = false
+                interp.showCompanionDrawer.toggle()
+                if interp.showCompanionDrawer && interp.companionShareURL.isEmpty {
+                    Task { await interp.createOrRefreshCompanionRoom() }
+                }
+            } label: {
+                Image(systemName: "qrcode")
+                    .font(.system(size: 12))
+                    .foregroundStyle(interp.showCompanionDrawer ? p.accent : p.secondaryText)
+                    .frame(width: 28, height: 28)
+                    .background(p.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help("同伴扫码共享房间")
+
+            Button {
+                interp.showHistoryDrawer = false
+                interp.showCompanionDrawer = false
                 interp.showGlossaryDrawer.toggle()
             } label: {
                 Image(systemName: "book.closed")
@@ -843,6 +958,12 @@ struct EarthOneInterpreterStudioView: View {
                         .font(.system(size: 13.5))
                     Text(interp.isListening ? "停止" : "同传")
                         .font(.system(size: 12, weight: .semibold))
+                    if interp.isListening {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color.white.opacity(0.9))
+                            .frame(width: max(3, CGFloat(interp.audioLevel) * 18), height: 4)
+                            .animation(.linear(duration: 0.08), value: interp.audioLevel)
+                    }
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
@@ -962,6 +1083,104 @@ struct EarthOneInterpreterStudioView: View {
                     }
                 }
             }
+        }
+        .padding(18)
+        .frame(width: 290)
+        .frame(maxHeight: .infinity)
+        .background(p.surfaceElevated)
+        .overlay(Rectangle().frame(width: 1).foregroundStyle(p.border), alignment: .leading)
+    }
+
+    private func makeQRImage(_ text: String) -> NSImage? {
+        guard !text.isEmpty, let data = text.data(using: .utf8) else { return nil }
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = data
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+        let rep = NSCIImageRep(ciImage: scaled)
+        let nsImage = NSImage(size: rep.size)
+        nsImage.addRepresentation(rep)
+        return nsImage
+    }
+
+    private func companionDrawer(_ p: EarthOnePalette) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("同伴扫码共享房间")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(p.primaryText)
+                Spacer()
+                Button { interp.showCompanionDrawer = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 12))
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 6) {
+                Button("双向对讲") {
+                    Task { await interp.switchCompanionMode("pair_bidirectional") }
+                }
+                .font(.system(size: 11.5, weight: interp.companionRoomMode == "pair_bidirectional" ? .semibold : .regular))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(interp.companionRoomMode == "pair_bidirectional" ? p.accent.opacity(0.18) : p.surface, in: Capsule())
+                .buttonStyle(.plain)
+
+                Button("多语广播") {
+                    Task { await interp.switchCompanionMode("broadcast_multilingual") }
+                }
+                .font(.system(size: 11.5, weight: interp.companionRoomMode == "broadcast_multilingual" ? .semibold : .regular))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(interp.companionRoomMode == "broadcast_multilingual" ? p.accent.opacity(0.18) : p.surface, in: Capsule())
+                .buttonStyle(.plain)
+            }
+
+            if interp.companionBusy {
+                ProgressView("正在生成安全扫码房间…")
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 32)
+            } else if let qr = makeQRImage(interp.companionShareURL) {
+                Image(nsImage: qr)
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 196, height: 196)
+                    .padding(10)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+                    .frame(maxWidth: .infinity, alignment: .center)
+
+                Text("对方用手机扫码即可实时同步双语字幕，无需安装 App")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(p.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+
+                HStack(spacing: 8) {
+                    Button("复制链接") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(interp.companionShareURL, forType: .string)
+                        interp.statusMessage = "已复制同伴扫码链接"
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button("刷新") {
+                        Task { await interp.createOrRefreshCompanionRoom() }
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+            } else {
+                Text("点击下方按钮生成同伴扫码房间二维码")
+                    .font(.system(size: 12))
+                    .foregroundStyle(p.secondaryText)
+                Button("生成扫码房间") {
+                    Task { await interp.createOrRefreshCompanionRoom() }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+
+            Spacer()
         }
         .padding(18)
         .frame(width: 290)
