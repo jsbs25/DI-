@@ -179,14 +179,18 @@ final class JarvisRelayEngine: @unchecked Sendable {
             execQueue.async {
                 var strArgs: [String: String] = [:]
                 for (k, v) in args { strArgs[k] = "\(v)" }
-                let cat = ExecutionGovernanceEngine.classify(actionName: action, args: strArgs)
-                let gov = ExecutionGovernanceEngine.shared.evaluate(
-                    actionName: action,
-                    category: cat,
-                    taskId: reqId,
-                    entryPoint: "desktop-relay",
-                    engine: "JarvisRelayEngine"
-                )
+                let gov = DispatchQueue.main.sync {
+                    MainActor.assumeIsolated {
+                        let cat = ExecutionGovernanceEngine.classify(actionName: action, args: strArgs)
+                        return ExecutionGovernanceEngine.shared.evaluate(
+                            actionName: action,
+                            category: cat,
+                            taskId: reqId,
+                            entryPoint: "desktop-relay",
+                            engine: "JarvisRelayEngine"
+                        )
+                    }
+                }
                 let result: [String: Any]
                 if gov.decision == .allow {
                     result = self.executeAction(action: action, args: args)

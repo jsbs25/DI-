@@ -3,6 +3,7 @@ import SwiftUI
 import AppKit
 import AVFoundation
 import Speech
+import ONEJarvisCore
 
 // MARK: - J.A.R.V.I.S. Dual Voice Pipeline + Unified Minimal Dynamic Island (Zero WebKit, Zero @State)
 //
@@ -17,13 +18,56 @@ import Speech
 //   Default state = ultra-clean 388x60 frosted capsule: animated holographic orb + strictly 1 concise line + 4 minimal icons.
 //   Zero walls of text on pop-up; optional 1-line text input & expandable full Power/Nexus Console on demand.
 
-enum JarvisIslandPhase: String {
+/// Phase 6D: Full 12-state adaptive Dynamic Island state machine driven exclusively by real runtime events.
+enum JarvisIslandPhase: String, CaseIterable {
     case hidden
+    case idle
     case listening
+    case understanding
     case thinking
-    case acting
+    case planning
+    case executing
+    case acting // backward-compatible alias for executing
+    case observing
+    case verifying
     case speaking
-    case done
+    case music
+    case error
+    case completed
+    case done // backward-compatible alias for completed
+
+    var displayBadge: String {
+        switch self {
+        case .hidden, .idle: return "待命"
+        case .listening: return "听音"
+        case .understanding: return "理解"
+        case .thinking: return "思考"
+        case .planning: return "规划"
+        case .executing, .acting: return "执行"
+        case .observing: return "观察"
+        case .verifying: return "验证"
+        case .speaking: return "播报"
+        case .music: return "音乐"
+        case .error: return "异常"
+        case .completed, .done: return "完成"
+        }
+    }
+
+    var badgeColor: Color {
+        switch self {
+        case .hidden, .idle: return Color.white.opacity(0.45)
+        case .listening: return Color(red: 0.29, green: 0.87, blue: 0.95)
+        case .understanding, .thinking: return Color(red: 0.74, green: 0.51, blue: 0.95)
+        case .planning: return Color(red: 0.55, green: 0.60, blue: 1.00)
+        case .executing, .acting: return Color(red: 0.32, green: 0.72, blue: 1.00)
+        case .observing: return Color(red: 0.30, green: 0.94, blue: 0.86)
+        case .verifying: return Color(red: 0.45, green: 0.90, blue: 0.58)
+        case .speaking: return Color(red: 0.96, green: 0.73, blue: 0.92)
+        case .music: return Color(red: 1.00, green: 0.73, blue: 0.44)
+        case .error: return Color(red: 1.00, green: 0.40, blue: 0.47)
+        case .completed, .done: return Color(red: 0.38, green: 0.88, blue: 0.56)
+        }
+    }
 }
 
 final class JarvisDuplexAudioFlags: @unchecked Sendable {
@@ -802,16 +846,45 @@ final class JarvisUnifiedIslandController: ObservableObject {
     @Published var showKeyboardInput: Bool = false {
         didSet { updatePanelGeometry(animated: true) }
     }
+    @Published var showContextualDrawer: Bool = false {
+        didSet { updatePanelGeometry(animated: true) }
+    }
     @Published var showPowerConsole: Bool = false {
         didSet { updatePanelGeometry(animated: true) }
     }
     @Published var commandInput: String = ""
+    @Published var liveRuntimePhase: JarvisIslandPhase = .idle
+    @Published var liveTargetApp: String = ""
+    @Published var liveRuntimeDetail: String = ""
 
     private var panel: NSPanel? = nil
     private var appStateRef: JarvisAppState? = nil
     private var autoHideWork: DispatchWorkItem? = nil
 
-    private init() {}
+    private init() {
+        bindRealRuntimeEvents()
+    }
+
+    /// Binds the Dynamic Island directly to real JarvisDesktopControlRuntime events (zero fake timers).
+    func bindRealRuntimeEvents() {
+        JarvisDesktopControlRuntime.shared.onRuntimeEvent = { [weak self] ev in
+            Task { @MainActor in
+                guard let self else { return }
+                self.liveTargetApp = ev.targetApp
+                self.liveRuntimeDetail = ev.detail
+                switch ev.phase {
+                case .idle: self.liveRuntimePhase = .idle
+                case .observing: self.liveRuntimePhase = .observing
+                case .understanding: self.liveRuntimePhase = .understanding
+                case .targeting: self.liveRuntimePhase = .planning
+                case .executing: self.liveRuntimePhase = .executing
+                case .verifying: self.liveRuntimePhase = .verifying
+                case .completed: self.liveRuntimePhase = .completed
+                case .blocked, .failed: self.liveRuntimePhase = .error
+                }
+            }
+        }
+    }
 
     func attachAppState(_ state: JarvisAppState) {
         self.appStateRef = state
@@ -902,8 +975,9 @@ final class JarvisUnifiedIslandController: ObservableObject {
         guard let p = panel, let screen = NSScreen.main else { return }
         let hub = EarthOneAIHubStore.shared
         let hasActionBanner = (hub.jarvisPendingConfirmText != nil || hub.jarvisTakeoverMessage != nil)
-        let targetWidth: CGFloat = showPowerConsole ? 836 : 444
+        let targetWidth: CGFloat = showPowerConsole ? 836 : 464
         var targetHeight: CGFloat = 100
+        if showContextualDrawer && !showPowerConsole { targetHeight += 116 }
         if hasActionBanner { targetHeight += 54 }
         if showPowerConsole { targetHeight += 488 }
 
@@ -1028,14 +1102,41 @@ struct JarvisUnifiedIslandView: View {
     @ObservedObject var hub: EarthOneAIHubStore
     @ObservedObject var wake: JarvisAlwaysOnWakeEngine
     @ObservedObject var state: JarvisAppState
+    @ObservedObject private var music = JarvisMusicEngine.shared
+    @ObservedObject private var governance = ExecutionGovernanceEngine.shared
+
+    /// Real-time 12-state resolution from actual runtime, desktop controller, music engine, and voice pipeline.
+    private var resolvedAdaptivePhase: JarvisIslandPhase {
+        if governance.emergencyStopActive { return .error }
+        if island.liveRuntimePhase == .observing || island.liveRuntimePhase == .verifying || island.liveRuntimePhase == .planning || island.liveRuntimePhase == .executing {
+            return island.liveRuntimePhase
+        }
+        if hub.jarvisIsRunning { return .executing }
+        if voice.phase == .speaking { return .speaking }
+        if voice.phase == .listening { return .listening }
+        if voice.phase == .thinking || voice.phase == .understanding { return voice.phase }
+        if music.isPlaying && music.currentTrack != nil { return .music }
+        if island.liveRuntimePhase == .error { return .error }
+        if island.liveRuntimePhase == .completed || voice.phase == .done || voice.phase == .completed { return .completed }
+        return .idle
+    }
 
     private var crispSingleLine: String {
+        if governance.emergencyStopActive {
+            return "紧急制动已生效 · 点击展开恢复"
+        }
         if wake.wakeState == .permissionNeeded {
             return "需要麦克风与语音识别权限"
+        }
+        if !island.liveRuntimeDetail.isEmpty && (resolvedAdaptivePhase == .observing || resolvedAdaptivePhase == .verifying || resolvedAdaptivePhase == .executing) {
+            return island.liveRuntimeDetail
         }
         if hub.jarvisIsRunning {
             let s = hub.jarvisStatusLine.trimmingCharacters(in: .whitespacesAndNewlines)
             return s.isEmpty ? "正在为你操控 Mac…" : s
+        }
+        if resolvedAdaptivePhase == .music, let track = music.currentTrack {
+            return "\(track.title)\(track.artist.isEmpty ? "" : " · \(track.artist)")"
         }
         if !wake.liveHeardText.isEmpty && (voice.phase == .listening || voice.isUsingLocalFallbackVoice) {
             return wake.liveHeardText
@@ -1115,8 +1216,26 @@ struct JarvisUnifiedIslandView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
-                    // Right: Minimalist Apple Glass Controls (Stop when acting, Keyboard/Send, More, Close)
+                    // Right: Phase 6D Adaptive State Badge + Minimalist Apple Glass Controls
                     HStack(spacing: 4) {
+                        Button {
+                            island.showContextualDrawer.toggle()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(resolvedAdaptivePhase.badgeColor)
+                                    .frame(width: 6, height: 6)
+                                Text(resolvedAdaptivePhase.displayBadge)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.92))
+                            }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
+                            .background(Color.white.opacity(0.10), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help("展开上下文控制抽屉（音乐 / 自主任务 / 语音状态）")
+
                         if hub.jarvisIsRunning {
                             islandIconButton("stop.fill", tint: Color(red: 1.0, green: 0.42, blue: 0.44), help: "停止执行") {
                                 JarvisUnifiedDispatcher.shared.cancelActiveTask(reason: "灵动岛停止")
@@ -1213,6 +1332,11 @@ struct JarvisUnifiedIslandView: View {
             .padding(.horizontal, 16)
             .padding(.top, 14)
 
+            // 1.5 Phase 6D Contextual Adaptive Drawer (Music / Autonomous Task / Voice — driven by real runtime state)
+            if island.showContextualDrawer && !island.showPowerConsole {
+                contextualAdaptiveDrawer
+            }
+
             // 2. Optional Compact High-Risk Confirm / Takeover Pill (ONLY when needed)
             if let confirmText = hub.jarvisPendingConfirmText {
                 HStack(spacing: 8) {
@@ -1289,6 +1413,81 @@ struct JarvisUnifiedIslandView: View {
         .padding(.bottom, 12)
         .onChange(of: hub.jarvisPendingConfirmText) { _, _ in island.updatePanelGeometry(animated: true) }
         .onChange(of: hub.jarvisTakeoverMessage) { _, _ in island.updatePanelGeometry(animated: true) }
+    }
+
+    @ViewBuilder
+    private var contextualAdaptiveDrawer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if resolvedAdaptivePhase == .music || music.currentTrack != nil {
+                HStack(spacing: 10) {
+                    Image(systemName: "waveform.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Color(red: 1.0, green: 0.73, blue: 0.44))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(music.currentTrack?.title ?? "未播放曲目")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(music.activeLyricLine.isEmpty ? (music.currentTrack?.artist ?? "原生音乐引擎") : music.activeLyricLine)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.72))
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    islandIconButton("backward.fill", tint: .white.opacity(0.85), help: "上一首") { music.previousTrack() }
+                    islandIconButton(music.isPlaying ? "pause.fill" : "play.fill", tint: .white, help: "播放/暂停") { music.togglePlayPause() }
+                    islandIconButton("forward.fill", tint: .white.opacity(0.85), help: "下一首") { music.nextTrack() }
+                }
+                HStack(spacing: 8) {
+                    Text(music.isUsingLocalLosslessCore ? "AVAudioEngine · 10段EQ" : "系统音乐控制")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.65))
+                    Spacer()
+                    Text("EQ: \(music.eqPreset.rawValue)")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.cyan.opacity(0.85))
+                }
+            } else if hub.jarvisIsRunning || !island.liveTargetApp.isEmpty {
+                HStack(spacing: 8) {
+                    Circle().fill(resolvedAdaptivePhase.badgeColor).frame(width: 8, height: 8)
+                    Text("阶段：\(resolvedAdaptivePhase.displayBadge)\(island.liveTargetApp.isEmpty ? "" : " · 目标：\(island.liveTargetApp)")")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("暂停") { JarvisUnifiedDispatcher.shared.pauseActiveTask() }
+                        .buttonStyle(.bordered).controlSize(.mini)
+                    Button("急停") { JarvisUnifiedDispatcher.shared.triggerEmergencyStop(reason: "灵动岛急停", source: "DynamicIsland") }
+                        .buttonStyle(.borderedProminent).tint(.red).controlSize(.mini)
+                }
+                Text(island.liveRuntimeDetail.isEmpty ? hub.jarvisStatusLine : island.liveRuntimeDetail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.76))
+                    .lineLimit(2)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "mic.fill").foregroundStyle(.cyan)
+                    Text("语音管线：\(voice.pipelineBadge) · 治理等级：\(governance.autonomyLevel.rawValue)")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .lineLimit(1)
+                    Spacer()
+                    Button(governance.emergencyStopActive ? "解除急停" : "全能台") {
+                        if governance.emergencyStopActive {
+                            JarvisUnifiedDispatcher.shared.resumeFromEmergencyStop(authorizedBy: "DynamicIsland")
+                        } else {
+                            island.showPowerConsole = true
+                        }
+                    }
+                    .buttonStyle(.bordered).controlSize(.mini)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color(red: 0.08, green: 0.08, blue: 0.12).opacity(0.90), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 1))
+        .padding(.horizontal, 16)
     }
 
     private func islandIconButton(_ symbol: String, tint: Color, help: String, action: @escaping () -> Void) -> some View {

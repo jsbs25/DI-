@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import AppKit
 import AVFoundation
+import ONEJarvisCore
 
 // MARK: - EARTH ONE v86.0.0 J.A.R.V.I.S. Universal Music Engine (100% Pure Native Swift / AVFoundation / Zero WebKit)
 
@@ -359,10 +360,17 @@ final class JarvisMusicEngine: ObservableObject {
     @Published var isBarVisible: Bool = false
     @Published var activeSource: JarvisMusicSource = .earthOneAudio
     @Published var statusMessage: String = ""
+    @Published var eqPreset: EqualizerPreset = .flat
+    @Published var activeLyricLine: String = ""
+    @Published var currentLyrics: [TimedLyricLine] = []
+    @Published var isUsingLocalLosslessCore: Bool = false
+    @Published var playbackProgress: Double = 0.0
+    @Published var durationSeconds: Double = 0.0
 
     private var avPlayer: AVPlayer?
     private var endObserver: NSObjectProtocol?
     private var preDuckVolume: Float? = nil
+    private var manualVolumeOverrideDuringDuck: Float? = nil
     private var preDuckAppleMusicVol: Int? = nil
     private var preDuckSpotifyVol: Int? = nil
 
@@ -660,8 +668,14 @@ final class JarvisMusicEngine: ObservableObject {
     func setMusicVolumePercent(_ percent: Int) -> (Bool, String) {
         let clamped = max(0, min(100, percent))
         volume = Float(clamped) / 100.0
-        if activeSource == .earthOneAudio {
-            avPlayer?.volume = effectiveAVVolume()
+        if isDucked {
+            // Preserve manual user volume adjustment made during voice interruption (zero volume drift)
+            manualVolumeOverrideDuringDuck = volume
+        }
+        if isUsingLocalLosslessCore {
+            NativeAudioPlaybackCore.shared.setVolume(volume)
+        } else if activeSource == .earthOneAudio {
+            avPlayer?.volume = isDucked ? volume : effectiveAVVolume()
         } else if activeSource == .appleMusic || isAppRunning("Music") {
             _ = runAppleScript("tell application \"Music\" to set sound volume to \(clamped)")
         } else if activeSource == .spotify || isAppRunning("Spotify") {
@@ -669,6 +683,62 @@ final class JarvisMusicEngine: ObservableObject {
         }
         statusMessage = "音乐音量 \(clamped)%"
         return (true, "已将音乐音量调至 \(clamped)%")
+    }
+
+    // MARK: - Phase 6C Native High-Resolution Local Core Integration (FLAC/ALAC/WAV/MP3 + 10-Band EQ + Lyrics)
+
+    @discardableResult
+    func playLocalNativeTrack(_ track: NativeMusicTrack, queue nativeQueue: [NativeMusicTrack]? = nil) -> (Bool, String) {
+        stopAVPlayer()
+        pauseExternalPlayersSilently()
+        let res = NativeAudioPlaybackCore.shared.playTrack(track, queue: nativeQueue)
+        guard res.ok else {
+            statusMessage = res.detail
+            return res
+        }
+        isUsingLocalLosslessCore = true
+        activeSource = .earthOneAudio
+        currentTrack = JarvisMusicTrack(
+            id: track.id,
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            previewURL: track.filePath,
+            storeURL: nil,
+            artworkURL: nil,
+            source: .earthOneAudio
+        )
+        durationSeconds = track.durationSeconds
+        playbackProgress = 0
+        currentLyrics = LyricsService.shared.loadLyrics(for: track)
+        activeLyricLine = currentLyrics.first?.text ?? ""
+        isPlaying = true
+        isBarVisible = true
+        statusMessage = "\(track.formatName) · \(Int(track.sampleRateHz))Hz"
+        return res
+    }
+
+    func applyEQPreset(_ preset: EqualizerPreset) {
+        eqPreset = preset
+        NativeAudioPlaybackCore.shared.applyEQPreset(preset)
+        statusMessage = "EQ · \(preset.rawValue)"
+    }
+
+    func seekTo(seconds: Double) {
+        if isUsingLocalLosslessCore {
+            _ = NativeAudioPlaybackCore.shared.seek(toSeconds: seconds)
+            if durationSeconds > 0 { playbackProgress = min(1.0, max(0.0, seconds / durationSeconds)) }
+            if let idx = LyricsService.shared.activeLineIndex(in: currentLyrics, at: seconds) {
+                activeLyricLine = currentLyrics[idx].text
+            }
+        } else if let player = avPlayer {
+            player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
+        }
+    }
+
+    @discardableResult
+    func indexLocalMusicFolder(_ folderURL: URL) -> Int {
+        MusicLibraryService.shared.indexFolder(at: folderURL)
     }
 
     @discardableResult
@@ -747,8 +817,11 @@ final class JarvisMusicEngine: ObservableObject {
         guard !isDucked else { return }
         isDucked = true
         preDuckVolume = volume
+        manualVolumeOverrideDuringDuck = nil
 
-        if activeSource == .earthOneAudio, let player = avPlayer, isPlaying {
+        if isUsingLocalLosslessCore {
+            NativeAudioPlaybackCore.shared.duckForVoice()
+        } else if activeSource == .earthOneAudio, let player = avPlayer, isPlaying {
             player.volume = max(0.06, volume * 0.20)
         }
         if isAppRunning("Music") && activeSource == .appleMusic {
@@ -770,22 +843,28 @@ final class JarvisMusicEngine: ObservableObject {
     func restoreAfterVoice() {
         guard isDucked else { return }
         isDucked = false
-        let restoredVol = preDuckVolume ?? volume
+        let restoredVol = manualVolumeOverrideDuringDuck ?? preDuckVolume ?? volume
+        volume = restoredVol
         preDuckVolume = nil
+        manualVolumeOverrideDuringDuck = nil
 
-        if activeSource == .earthOneAudio, let player = avPlayer {
+        if isUsingLocalLosslessCore {
+            NativeAudioPlaybackCore.shared.restoreAfterVoice()
+        } else if activeSource == .earthOneAudio, let player = avPlayer {
             player.volume = restoredVol
         }
         if let amVol = preDuckAppleMusicVol {
             preDuckAppleMusicVol = nil
             if isAppRunning("Music") {
-                _ = runAppleScript("tell application \"Music\" to set sound volume to \(amVol)")
+                let target = Int((restoredVol * 100).rounded())
+                _ = runAppleScript("tell application \"Music\" to set sound volume to \(target > 0 ? target : amVol)")
             }
         }
         if let spVol = preDuckSpotifyVol {
             preDuckSpotifyVol = nil
             if isAppRunning("Spotify") {
-                _ = runAppleScript("tell application \"Spotify\" to set sound volume to \(spVol)")
+                let target = Int((restoredVol * 100).rounded())
+                _ = runAppleScript("tell application \"Spotify\" to set sound volume to \(target > 0 ? target : spVol)")
             }
         }
     }
