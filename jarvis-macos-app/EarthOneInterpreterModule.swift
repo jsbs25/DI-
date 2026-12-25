@@ -60,6 +60,28 @@ enum InterpreterMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum AetherViewLayout: String, CaseIterable, Identifiable {
+    case immersive = "immersive"
+    case faceToFace = "face_to_face"
+    case dualColumn = "dual_column"
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .immersive: return "沉浸"
+        case .faceToFace: return "面对面 180°"
+        case .dualColumn: return "对照双栏"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .immersive: return "sparkles.rectangle.stack"
+        case .faceToFace: return "person.2.wave.2"
+        case .dualColumn: return "rectangle.split.2x1"
+        }
+    }
+}
+
 enum InterpreterTone: String, CaseIterable, Identifiable {
     case natural = "natural"
     case formal = "formal"
@@ -109,6 +131,17 @@ final class EarthOneInterpreterStore: ObservableObject {
     static let shared = EarthOneInterpreterStore()
 
     @Published var mode: InterpreterMode = .realtime
+    @Published var aetherLayout: AetherViewLayout = {
+        if let raw = UserDefaults.standard.string(forKey: "earth_one_aether_layout"),
+           let parsed = AetherViewLayout(rawValue: raw) {
+            return parsed
+        }
+        return .immersive
+    }() {
+        didSet {
+            UserDefaults.standard.set(aetherLayout.rawValue, forKey: "earth_one_aether_layout")
+        }
+    }
     @Published var tone: InterpreterTone = .natural
     @Published var myLangCode: String = "zh"
     @Published var otherLangCode: String = "ar"
@@ -158,6 +191,43 @@ final class EarthOneInterpreterStore: ObservableObject {
 
     // Single-in-flight trailing-dirty fast caption scheduler (zero self-abort, instant while speaking)
     private var fastCaptionInFlight: Bool = false
+
+    func selectMode(_ newMode: InterpreterMode) {
+        mode = newMode
+        if newMode == .faceToFace {
+            aetherLayout = .faceToFace
+        } else if aetherLayout == .faceToFace {
+            aetherLayout = .immersive
+        }
+    }
+
+    func applyZhArBidirectionalPreset() {
+        myLangCode = "zh"
+        otherLangCode = "ar"
+        autoDetectSource = true
+        activeSpeakerIsMe = true
+        statusMessage = "已就绪：中 ⇄ 阿双向自动识别边说边译"
+        if isListening && wsConnected && !wsUsingFallback {
+            var upd: [String: Any] = [
+                "type": "session.update",
+                "channel": "A",
+                "sourceLanguage": "auto",
+                "targetLanguage": "ar",
+                "engineMode": "v3"
+            ]
+            if let sid = activeSessionId { upd["sessionId"] = sid }
+            sendWsJSON(upd)
+        }
+    }
+
+    static func microphonePermissionStatusDescription(_ status: AVAuthorizationStatus) -> String {
+        switch status {
+        case .authorized: return "麦克风已授权，实时语音可用"
+        case .notDetermined: return "正在请求麦克风权限…"
+        case .denied, .restricted: return "未获得麦克风权限，请在 系统设置 → 隐私与安全性 → 麦克风 中允许 EARTH ONE"
+        @unknown default: return "麦克风状态未知"
+        }
+    }
     private var fastCaptionPendingText: String = ""
     private var fastCaptionLastDispatched: String = ""
     private var fastCaptionLastTime: Date = .distantPast
@@ -681,7 +751,7 @@ final class EarthOneInterpreterStore: ObservableObject {
                         if let sid = await self.ensureActiveSession() {
                             await MainActor.run {
                                 if self.isListening && self.wsConnected && !self.wsUsingFallback {
-                                    var upd: [String: Any] = [
+                                    let upd: [String: Any] = [
                                         "type": "session.update",
                                         "sessionId": sid,
                                         "channel": self.activeSpeakerIsMe ? "A" : "B",
@@ -807,6 +877,28 @@ final class EarthOneInterpreterStore: ObservableObject {
 
     private func startPCM16AudioCapture() {
         stopPCM16AudioCapture()
+        let micStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        if micStatus == .denied || micStatus == .restricted {
+            self.isListening = false
+            self.statusMessage = Self.microphonePermissionStatusDescription(micStatus)
+            return
+        }
+        if micStatus == .notDetermined {
+            self.statusMessage = Self.microphonePermissionStatusDescription(micStatus)
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                Task { @MainActor in
+                    guard let self = self else { return }
+                    if granted {
+                        self.statusMessage = Self.microphonePermissionStatusDescription(.authorized)
+                        if self.isListening { self.startPCM16AudioCapture() }
+                    } else {
+                        self.isListening = false
+                        self.statusMessage = Self.microphonePermissionStatusDescription(.denied)
+                    }
+                }
+            }
+            return
+        }
         let engine = AVAudioEngine()
         let inputNode = engine.inputNode
         let inputFormat = inputNode.outputFormat(forBus: 0)
@@ -1605,50 +1697,15 @@ struct EarthOneInterpreterStudioView: View {
                 VStack(spacing: 0) {
                     floatingTopBar(p)
 
-                    // Center stage: quiet history above + monumental centered active subtitle
-                    ScrollViewReader { proxy in
-                        ScrollView(.vertical, showsIndicators: false) {
-                            VStack(spacing: 28) {
-                                if interp.segments.isEmpty && interp.liveSourceCaption.isEmpty {
-                                    minimalWelcomeStage(p)
-                                } else {
-                                    // Quiet prior turns
-                                    if interp.segments.count > 1 || !interp.liveSourceCaption.isEmpty {
-                                        let history = interp.liveSourceCaption.isEmpty ? Array(interp.segments.dropLast()) : interp.segments
-                                        VStack(spacing: 20) {
-                                            ForEach(history) { seg in
-                                                quietHistoryRow(seg, p: p)
-                                                    .id(seg.id)
-                                            }
-                                        }
-                                        .padding(.top, 28)
-                                        .opacity(0.68)
-                                    }
-
-                                    // Hero Active Turn (Centered, Monumental Typography)
-                                    if !interp.liveSourceCaption.isEmpty {
-                                        heroLiveSubtitle(p)
-                                            .id("hero_active")
-                                    } else if let latest = interp.segments.last {
-                                        heroCommittedSubtitle(latest, p: p)
-                                            .id("hero_active")
-                                    }
-                                }
-                            }
-                            .padding(.horizontal, 44)
-                            .padding(.bottom, 32)
-                            .frame(maxWidth: 860)
-                            .frame(maxWidth: .infinity)
-                        }
-                        .onChange(of: interp.segments.count) { _ in
-                            withAnimation(.easeOut(duration: 0.28)) {
-                                proxy.scrollTo("hero_active", anchor: .center)
-                            }
-                        }
-                        .onChange(of: interp.liveTargetCaption) { _ in
-                            withAnimation(.easeOut(duration: 0.18)) {
-                                proxy.scrollTo("hero_active", anchor: .center)
-                            }
+                    // Center stage: AETHER 3-view layout (沉浸 / 面对面 180° / 对照双栏)
+                    Group {
+                        switch interp.aetherLayout {
+                        case .immersive:
+                            aetherImmersiveStage(p)
+                        case .faceToFace:
+                            aetherFaceToFace180Stage(p)
+                        case .dualColumn:
+                            aetherDualColumnStage(p)
                         }
                     }
 
@@ -1686,6 +1743,238 @@ struct EarthOneInterpreterStudioView: View {
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: interp.showCompanionDrawer)
     }
 
+    // MARK: - AETHER 3-View Stages (沉浸 / 面对面 180° / 对照双栏)
+
+    private func aetherImmersiveStage(_ p: EarthOnePalette) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 28) {
+                    if interp.segments.isEmpty && interp.liveSourceCaption.isEmpty {
+                        minimalWelcomeStage(p)
+                    } else {
+                        if interp.segments.count > 1 || !interp.liveSourceCaption.isEmpty {
+                            let history = interp.liveSourceCaption.isEmpty ? Array(interp.segments.dropLast()) : interp.segments
+                            VStack(spacing: 20) {
+                                ForEach(history) { seg in
+                                    quietHistoryRow(seg, p: p)
+                                        .id(seg.id)
+                                }
+                            }
+                            .padding(.top, 28)
+                            .opacity(0.68)
+                        }
+
+                        if !interp.liveSourceCaption.isEmpty {
+                            heroLiveSubtitle(p)
+                                .id("hero_active")
+                        } else if let latest = interp.segments.last {
+                            heroCommittedSubtitle(latest, p: p)
+                                .id("hero_active")
+                        }
+                    }
+                }
+                .padding(.horizontal, 44)
+                .padding(.bottom, 32)
+                .frame(maxWidth: 860)
+                .frame(maxWidth: .infinity)
+            }
+            .onChange(of: interp.segments.count) {
+                withAnimation(.easeOut(duration: 0.28)) {
+                    proxy.scrollTo("hero_active", anchor: .center)
+                }
+            }
+            .onChange(of: interp.liveTargetCaption) {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    proxy.scrollTo("hero_active", anchor: .center)
+                }
+            }
+        }
+    }
+
+    private func aetherFaceToFace180Stage(_ p: EarthOnePalette) -> some View {
+        let partnerLang = InterpreterLanguageOption.find(interp.otherLangCode)
+        let myLang = InterpreterLanguageOption.find(interp.myLangCode)
+        let activeSource = !interp.liveSourceCaption.isEmpty ? interp.liveSourceCaption : (interp.segments.last?.sourceText ?? "")
+        let activeTarget = !interp.liveTargetCaption.isEmpty ? interp.liveTargetCaption : (interp.segments.last?.translatedText ?? "")
+
+        return VStack(spacing: 0) {
+            // Top half: Partner side rotated 180° so opposite person reads upright
+            VStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    Circle().fill(p.accent).frame(width: 7, height: 7)
+                    Text("对方视角 · \(partnerLang.nameNative) (180°)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(p.secondaryText)
+                }
+                Spacer(minLength: 8)
+                Text(activeTarget.isEmpty ? "تحدث الآن — 面对面实时同传已就绪" : activeTarget)
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(activeTarget.isEmpty ? p.secondaryText.opacity(0.55) : p.primaryText)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(6)
+                    .textSelection(.enabled)
+                    .environment(\.layoutDirection, partnerLang.isRTL ? .rightToLeft : .leftToRight)
+                    .padding(.horizontal, 36)
+                Spacer(minLength: 8)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.vertical, 20)
+            .background(p.surface.opacity(0.55))
+            .rotationEffect(.degrees(180))
+
+            // Center interactive divider
+            HStack(spacing: 12) {
+                Rectangle().fill(p.border.opacity(0.7)).frame(height: 1)
+                Button { interp.swapSpeakers() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.up.arrow.down")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("\(myLang.nameZh) ⇄ \(partnerLang.nameZh)")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundStyle(p.accent)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 34)
+                    .background(p.surfaceElevated, in: Capsule())
+                    .overlay(Capsule().stroke(p.border.opacity(0.8), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                Rectangle().fill(p.border.opacity(0.7)).frame(height: 1)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 6)
+
+            // Bottom half: My upright side
+            VStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    Circle().fill(interp.isListening ? Color.green : p.secondaryText.opacity(0.5)).frame(width: 7, height: 7)
+                    Text("我方视角 · \(myLang.nameZh)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(p.secondaryText)
+                }
+                Spacer(minLength: 8)
+                Text(activeSource.isEmpty ? "按下麦克风开始说话，边说边译" : activeSource)
+                    .font(.system(size: 26, weight: .medium))
+                    .foregroundStyle(activeSource.isEmpty ? p.secondaryText.opacity(0.55) : p.primaryText)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(6)
+                    .textSelection(.enabled)
+                    .environment(\.layoutDirection, myLang.isRTL ? .rightToLeft : .leftToRight)
+                    .padding(.horizontal, 36)
+                if !activeTarget.isEmpty {
+                    Text(activeTarget)
+                        .font(.system(size: 16, weight: .regular))
+                        .foregroundStyle(p.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 36)
+                }
+                Spacer(minLength: 8)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.vertical, 20)
+        }
+    }
+
+    private func aetherDualColumnStage(_ p: EarthOnePalette) -> some View {
+        let srcLang = InterpreterLanguageOption.find(interp.myLangCode)
+        let tgtLang = InterpreterLanguageOption.find(interp.otherLangCode)
+
+        return HStack(spacing: 16) {
+            // Left Column: Source transcript
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("原声 · \(srcLang.nameZh)")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(p.secondaryText)
+                    Spacer()
+                    if interp.autoDetectSource {
+                        Text("自动识别")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(p.accent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(p.accent.opacity(0.10), in: Capsule())
+                    }
+                }
+                Divider()
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(alignment: srcLang.isRTL ? .trailing : .leading, spacing: 14) {
+                        ForEach(interp.segments) { seg in
+                            Text(seg.sourceText)
+                                .font(.system(size: 15, weight: .regular))
+                                .foregroundStyle(p.primaryText.opacity(0.88))
+                                .frame(maxWidth: .infinity, alignment: srcLang.isRTL ? .trailing : .leading)
+                                .textSelection(.enabled)
+                        }
+                        if !interp.liveSourceCaption.isEmpty {
+                            Text(interp.liveSourceCaption)
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(p.primaryText)
+                                .frame(maxWidth: .infinity, alignment: srcLang.isRTL ? .trailing : .leading)
+                        } else if interp.segments.isEmpty {
+                            Text("开始说话或输入文字，左侧实时呈现原声记录")
+                                .font(.system(size: 14))
+                                .foregroundStyle(p.secondaryText.opacity(0.6))
+                                .padding(.top, 20)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+                .environment(\.layoutDirection, srcLang.isRTL ? .rightToLeft : .leftToRight)
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(p.surfaceElevated.opacity(0.85), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.border.opacity(0.65), lineWidth: 1))
+
+            // Right Column: Target translation
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("实时译文 · \(tgtLang.nameZh) (\(tgtLang.nameNative))")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(p.accent)
+                    Spacer()
+                    if interp.lastLatencyMs > 0 {
+                        Text("\(interp.lastLatencyMs) ms")
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(p.secondaryText)
+                    }
+                }
+                Divider()
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(alignment: tgtLang.isRTL ? .trailing : .leading, spacing: 14) {
+                        ForEach(interp.segments) { seg in
+                            Text(seg.translatedText)
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(p.primaryText)
+                                .frame(maxWidth: .infinity, alignment: tgtLang.isRTL ? .trailing : .leading)
+                                .textSelection(.enabled)
+                        }
+                        if !interp.liveTargetCaption.isEmpty {
+                            Text(interp.liveTargetCaption)
+                                .font(.system(size: 19, weight: .semibold))
+                                .foregroundStyle(p.accent)
+                                .frame(maxWidth: .infinity, alignment: tgtLang.isRTL ? .trailing : .leading)
+                        } else if interp.segments.isEmpty {
+                            Text(tgtLang.isRTL ? "ستظهر الترجمة الفورية هنا لحظة بلحظة" : "右侧实时对照显示流畅译文")
+                                .font(.system(size: 15))
+                                .foregroundStyle(p.secondaryText.opacity(0.6))
+                                .padding(.top, 20)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+                .environment(\.layoutDirection, tgtLang.isRTL ? .rightToLeft : .leftToRight)
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(p.surfaceElevated.opacity(0.92), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.accent.opacity(0.28), lineWidth: 1))
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 14)
+    }
+
     // MARK: - Top Minimal Capsule Bar (No clunky OS Picker boxes!)
 
     private func floatingTopBar(_ p: EarthOnePalette) -> some View {
@@ -1693,13 +1982,38 @@ struct EarthOneInterpreterStudioView: View {
             // Mode pills
             HStack(spacing: 2) {
                 ForEach(InterpreterMode.allCases) { m in
-                    Button { interp.mode = m } label: {
+                    Button { interp.selectMode(m) } label: {
                         Text(m.label)
                             .font(.system(size: 12, weight: interp.mode == m ? .semibold : .regular))
                             .foregroundStyle(interp.mode == m ? p.primaryText : p.secondaryText)
                             .padding(.horizontal, 11)
-                            .padding(.vertical, 5.5)
+                            .frame(minHeight: 34)
                             .background(interp.mode == m ? p.surfaceElevated : .clear, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(3)
+            .background(p.surface.opacity(0.85), in: Capsule())
+
+            // AETHER 3-view switcher (沉浸 / 面对面 180° / 对照双栏)
+            HStack(spacing: 2) {
+                ForEach(AetherViewLayout.allCases) { layout in
+                    Button {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            interp.aetherLayout = layout
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: layout.icon)
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text(layout.label)
+                                .font(.system(size: 11.5, weight: interp.aetherLayout == layout ? .semibold : .regular))
+                        }
+                        .foregroundStyle(interp.aetherLayout == layout ? Color.white : p.secondaryText)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 34)
+                        .background(interp.aetherLayout == layout ? p.accent : .clear, in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -1753,6 +2067,20 @@ struct EarthOneInterpreterStudioView: View {
             .padding(.vertical, 2)
             .background(p.surfaceElevated.opacity(0.9), in: Capsule())
             .overlay(Capsule().stroke(p.border.opacity(0.65), lineWidth: 1))
+
+            Button {
+                interp.applyZhArBidirectionalPreset()
+            } label: {
+                let isZhAr = (interp.myLangCode == "zh" && interp.otherLangCode == "ar") || (interp.myLangCode == "ar" && interp.otherLangCode == "zh")
+                Text("中 ⇄ 阿")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(isZhAr && interp.autoDetectSource ? Color.white : p.accent)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 34)
+                    .background((isZhAr && interp.autoDetectSource ? p.accent : p.accent.opacity(0.10)), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("一键切换中阿双向自动识别边说边译")
 
             Spacer()
 
@@ -1897,10 +2225,7 @@ struct EarthOneInterpreterStudioView: View {
                     Text("正在生成译文…")
                         .foregroundStyle(p.secondaryText.opacity(0.42))
                 } else {
-                    (Text(interp.stableTargetPrefix)
-                        .foregroundColor(p.primaryText)
-                     + Text(interp.provisionalTargetSuffix)
-                        .foregroundColor(p.primaryText.opacity(0.56)))
+                    Text("\(Text(interp.stableTargetPrefix).foregroundColor(p.primaryText))\(Text(interp.provisionalTargetSuffix).foregroundColor(p.primaryText.opacity(0.56)))")
                 }
             }
             .font(.system(size: 34, weight: .medium))
