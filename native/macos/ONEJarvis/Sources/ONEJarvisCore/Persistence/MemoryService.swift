@@ -13,6 +13,51 @@ public enum MemoryDomain: String, Codable, CaseIterable, Identifiable, Sendable 
     public var id: String { rawValue }
 }
 
+/// Ultimate Evolution Section 8: 7 Logical Long-Term Memory Categories.
+public enum CognitiveMemoryCategory: String, Codable, CaseIterable, Identifiable, Sendable {
+    case personalContext = "Personal Context"
+    case episodic = "Episodic Memory"
+    case semantic = "Semantic Memory"
+    case procedural = "Procedural Memory"
+    case working = "Working Memory"
+    case research = "Research Memory"
+    case skill = "Skill Memory"
+
+    public var id: String { rawValue }
+
+    public var defaultDomain: MemoryDomain {
+        switch self {
+        case .personalContext: return .preference
+        case .episodic: return .taskHistory
+        case .semantic: return .project
+        case .procedural: return .workflow
+        case .working: return .appEnvironment
+        case .research: return .project
+        case .skill: return .toolUsage
+        }
+    }
+
+    public static func from(domain: MemoryDomain, categoryHint: String = "") -> CognitiveMemoryCategory {
+        let low = categoryHint.lowercased()
+        if low.contains("research") { return .research }
+        if low.contains("skill") { return .skill }
+        if low.contains("working") { return .working }
+        if low.contains("semantic") { return .semantic }
+        if low.contains("episodic") { return .episodic }
+        if low.contains("procedural") { return .procedural }
+        if low.contains("personal") { return .personalContext }
+        switch domain {
+        case .preference: return .personalContext
+        case .project: return .semantic
+        case .appEnvironment: return .working
+        case .taskHistory: return .episodic
+        case .toolUsage: return .skill
+        case .failureLesson: return .episodic
+        case .workflow: return .procedural
+        }
+    }
+}
+
 public struct MemoryItem: Identifiable, Codable, Sendable, Equatable {
     public let id: String
     public let domain: MemoryDomain
@@ -24,9 +69,15 @@ public struct MemoryItem: Identifiable, Codable, Sendable, Equatable {
     public var source: String
     public var category: String
     public var userScope: String
+    // Ultimate Evolution Section 8: Cognitive Category, Provenance, Confidence & Temporal Relevance
+    public var cognitiveCategory: CognitiveMemoryCategory
+    public var confidence: Double
+    public var provenance: String
+    public var expiresAt: Date?
 
     enum CodingKeys: String, CodingKey {
         case id, domain, key, value, createdAt, updatedAt, source, category, userScope
+        case cognitiveCategory, confidence, provenance, expiresAt
     }
 
     public init(
@@ -38,7 +89,11 @@ public struct MemoryItem: Identifiable, Codable, Sendable, Equatable {
         updatedAt: Date = Date(),
         source: String = "native-core",
         category: String = "",
-        userScope: String = "default"
+        userScope: String = "default",
+        cognitiveCategory: CognitiveMemoryCategory? = nil,
+        confidence: Double = 0.85,
+        provenance: String = "",
+        expiresAt: Date? = nil
     ) {
         self.id = id
         self.domain = domain
@@ -49,6 +104,10 @@ public struct MemoryItem: Identifiable, Codable, Sendable, Equatable {
         self.source = source
         self.category = category
         self.userScope = userScope
+        self.cognitiveCategory = cognitiveCategory ?? CognitiveMemoryCategory.from(domain: domain, categoryHint: category)
+        self.confidence = min(1.0, max(0.0, confidence))
+        self.provenance = provenance.isEmpty ? source : provenance
+        self.expiresAt = expiresAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -62,6 +121,11 @@ public struct MemoryItem: Identifiable, Codable, Sendable, Equatable {
         self.source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? "native-core"
         self.category = (try? c.decodeIfPresent(String.self, forKey: .category)) ?? ""
         self.userScope = (try? c.decodeIfPresent(String.self, forKey: .userScope)) ?? "default"
+        self.cognitiveCategory = (try? c.decodeIfPresent(CognitiveMemoryCategory.self, forKey: .cognitiveCategory))
+            ?? CognitiveMemoryCategory.from(domain: self.domain, categoryHint: self.category)
+        self.confidence = (try? c.decodeIfPresent(Double.self, forKey: .confidence)) ?? 0.85
+        self.provenance = (try? c.decodeIfPresent(String.self, forKey: .provenance)) ?? self.source
+        self.expiresAt = try? c.decodeIfPresent(Date.self, forKey: .expiresAt)
     }
 }
 
@@ -331,5 +395,141 @@ public final class MemoryService: @unchecked Sendable {
         guard let data = try? Data(contentsOf: fileURL) else { return "" }
         let digest = SHA256.hash(data: data)
         return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    // MARK: - Ultimate Evolution Section 8: 7-Category Cognitive Memory, Controlled Forgetting & Backup/Recovery
+
+    @discardableResult
+    public func rememberCognitive(
+        category: CognitiveMemoryCategory,
+        key: String,
+        value: String,
+        provenance: String,
+        confidence: Double = 0.85,
+        userScope: String = "default",
+        ttlSeconds: TimeInterval? = nil
+    ) -> Bool {
+        let cleanKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanVal = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanScope = userScope.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "default" : userScope
+        let cleanProv = provenance.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanKey.isEmpty, !cleanVal.isEmpty, !cleanProv.isEmpty else { return false }
+        guard !Self.containsSensitiveSecret(cleanKey), !Self.containsSensitiveSecret(cleanVal) else {
+            DiagnosticLogger.shared.log("Blocked sensitive secret from cognitive memory (cat=\(category.rawValue))", category: "memory", level: "WARN")
+            return false
+        }
+
+        let now = Date()
+        let expiry = ttlSeconds.map { now.addingTimeInterval($0) }
+        let domain = category.defaultDomain
+
+        lock.withLock {
+            if let idx = items.firstIndex(where: {
+                $0.cognitiveCategory == category &&
+                $0.userScope.caseInsensitiveCompare(cleanScope) == .orderedSame &&
+                $0.key.caseInsensitiveCompare(cleanKey) == .orderedSame
+            }) {
+                items[idx].value = cleanVal
+                items[idx].updatedAt = now
+                items[idx].confidence = min(1.0, max(0.0, confidence))
+                items[idx].provenance = cleanProv
+                items[idx].source = cleanProv
+                items[idx].expiresAt = expiry
+            } else {
+                items.insert(
+                    MemoryItem(
+                        domain: domain,
+                        key: cleanKey,
+                        value: cleanVal,
+                        createdAt: now,
+                        updatedAt: now,
+                        source: cleanProv,
+                        category: category.rawValue,
+                        userScope: cleanScope,
+                        cognitiveCategory: category,
+                        confidence: confidence,
+                        provenance: cleanProv,
+                        expiresAt: expiry
+                    ),
+                    at: 0
+                )
+            }
+            if items.count > 600 {
+                items = Array(items.prefix(600))
+            }
+            persistLocked()
+        }
+        return true
+    }
+
+    /// Scope-strict cognitive retrieval with temporal expiration filtering and confidence threshold.
+    public func queryCognitive(
+        category: CognitiveMemoryCategory? = nil,
+        query: String = "",
+        userScope: String,
+        minConfidence: Double = 0.0,
+        includeExpired: Bool = false
+    ) -> [MemoryItem] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanScope = userScope.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "default" : userScope
+        let now = Date()
+        return lock.withLock {
+            items.filter { item in
+                guard item.userScope.caseInsensitiveCompare(cleanScope) == .orderedSame else { return false }
+                if let category, item.cognitiveCategory != category { return false }
+                if item.confidence < minConfidence { return false }
+                if !includeExpired, let exp = item.expiresAt, exp < now { return false }
+                if !q.isEmpty {
+                    let hay = (item.key + " " + item.value + " " + item.provenance + " " + item.category).lowercased()
+                    if !hay.contains(q) { return false }
+                }
+                return true
+            }
+        }
+    }
+
+    /// Controlled forgetting: removes expired items and entries below `minConfidence` (excluding high-trust personal context).
+    @discardableResult
+    public func pruneExpiredOrLowConfidence(minConfidence: Double = 0.25) -> Int {
+        let now = Date()
+        return lock.withLock {
+            let before = items.count
+            items.removeAll { item in
+                if let exp = item.expiresAt, exp < now { return true }
+                if item.cognitiveCategory != .personalContext && item.confidence < minConfidence { return true }
+                return false
+            }
+            let removed = before - items.count
+            if removed > 0 { persistLocked() }
+            return removed
+        }
+    }
+
+    /// Exports an atomic JSON backup of the canonical memory store (0o600 permissions).
+    @discardableResult
+    public func exportBackup(to backupURL: URL) -> Bool {
+        lock.withLock {
+            let dir = backupURL.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            guard let data = try? JSONEncoder().encode(items) else { return false }
+            do {
+                try data.write(to: backupURL, options: .atomic)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backupURL.path)
+                return true
+            } catch {
+                return false
+            }
+        }
+    }
+
+    /// Restores memory items from a verified backup without leaking secrets or merging separate user scopes.
+    @discardableResult
+    public func restoreBackup(from backupURL: URL) -> Int {
+        guard let data = try? Data(contentsOf: backupURL),
+              let decoded = try? JSONDecoder().decode([MemoryItem].self, from: data) else {
+            return 0
+        }
+        let report = migrateExternalItems(decoded, sourceName: "backup-restore")
+        return report.importedCount + report.conflictsResolved
     }
 }

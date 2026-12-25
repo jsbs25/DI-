@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 ONE_JARVIS_DIR="$REPO_ROOT/native/macos/ONEJarvis"
 APP_OUT="${1:-$HOME/.one-jarvis/Jarvis.app}"
-MOD_DIR="/tmp/earthone_onejarvis_core_mod"
+MOD_DIR="/tmp/earthone_onejarvis_core_mod_$$"
 
 rm -rf "$APP_OUT" "$MOD_DIR"
 mkdir -p "$APP_OUT/Contents/MacOS" "$APP_OUT/Contents/Resources" "$APP_OUT/Contents/Frameworks" "$MOD_DIR"

@@ -15,7 +15,10 @@ public final class IntentEngine: Sendable {
         // 0. Guard against incomplete spoken fragments before consequential execution
         let incompleteTrailing: Set<String> = [
             "打开", "帮我", "我想", "我要", "去", "在", "帮我找", "帮我搜",
-            "open", "find", "play", "search", "please", "can you", "could you", "hey jarvis", "jarvis", "贾维斯"
+            "帮我打开", "请帮我", "我想看",
+            "open", "find", "play", "search", "please", "can you", "could you",
+            "please open", "open the", "find the", "search for",
+            "hey jarvis", "jarvis", "贾维斯"
         ]
         if trimmed.count < 3 || incompleteTrailing.contains(lower) || lower.hasSuffix("...") || lower.hasSuffix("…") {
             return ParsedIntent(

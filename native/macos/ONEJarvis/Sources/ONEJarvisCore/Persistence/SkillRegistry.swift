@@ -14,6 +14,24 @@ public struct JarvisSkill: Identifiable, Codable, Sendable {
     public var verifiedSteps: [String]
     public var successCount: Int
     public var lastVerifiedAt: Date?
+    // Ultimate Evolution Section 5: Rich Skill Contract Metadata (backward-compatible)
+    public var purpose: String
+    public var inputSchema: [String: String]
+    public var outputSchema: [String: String]
+    public var executionBoundaries: [String]
+    public var testCases: [String]
+    public var evaluationScore: Double
+    public var versionHistory: [String]
+    public var knownLimitations: [String]
+    public var prerequisites: [String]
+    public var reproducibleRuns: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, category, description, examplePrompt, requiredCapabilities
+        case enabled, version, verified, learnedFromExecution, verifiedSteps, successCount, lastVerifiedAt
+        case purpose, inputSchema, outputSchema, executionBoundaries, testCases
+        case evaluationScore, versionHistory, knownLimitations, prerequisites, reproducibleRuns
+    }
 
     public init(
         id: String,
@@ -28,7 +46,17 @@ public struct JarvisSkill: Identifiable, Codable, Sendable {
         learnedFromExecution: Bool = false,
         verifiedSteps: [String] = [],
         successCount: Int = 0,
-        lastVerifiedAt: Date? = nil
+        lastVerifiedAt: Date? = nil,
+        purpose: String = "",
+        inputSchema: [String: String] = [:],
+        outputSchema: [String: String] = [:],
+        executionBoundaries: [String] = ["Authorized local macOS sandbox"],
+        testCases: [String] = [],
+        evaluationScore: Double = 1.0,
+        versionHistory: [String] = [],
+        knownLimitations: [String] = [],
+        prerequisites: [String] = [],
+        reproducibleRuns: Int = 1
     ) {
         self.id = id
         self.name = name
@@ -43,6 +71,43 @@ public struct JarvisSkill: Identifiable, Codable, Sendable {
         self.verifiedSteps = verifiedSteps
         self.successCount = successCount
         self.lastVerifiedAt = lastVerifiedAt
+        self.purpose = purpose.isEmpty ? description : purpose
+        self.inputSchema = inputSchema
+        self.outputSchema = outputSchema
+        self.executionBoundaries = executionBoundaries
+        self.testCases = testCases
+        self.evaluationScore = min(1.0, max(0.0, evaluationScore))
+        self.versionHistory = versionHistory.isEmpty ? ["v\(version): initial verified registration"] : versionHistory
+        self.knownLimitations = knownLimitations
+        self.prerequisites = prerequisites
+        self.reproducibleRuns = reproducibleRuns
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.category = try c.decode(String.self, forKey: .category)
+        self.description = try c.decode(String.self, forKey: .description)
+        self.examplePrompt = try c.decode(String.self, forKey: .examplePrompt)
+        self.requiredCapabilities = (try? c.decodeIfPresent([String].self, forKey: .requiredCapabilities)) ?? []
+        self.enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
+        self.version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
+        self.verified = (try? c.decodeIfPresent(Bool.self, forKey: .verified)) ?? false
+        self.learnedFromExecution = (try? c.decodeIfPresent(Bool.self, forKey: .learnedFromExecution)) ?? false
+        self.verifiedSteps = (try? c.decodeIfPresent([String].self, forKey: .verifiedSteps)) ?? []
+        self.successCount = (try? c.decodeIfPresent(Int.self, forKey: .successCount)) ?? 0
+        self.lastVerifiedAt = try? c.decodeIfPresent(Date.self, forKey: .lastVerifiedAt)
+        self.purpose = (try? c.decodeIfPresent(String.self, forKey: .purpose)) ?? self.description
+        self.inputSchema = (try? c.decodeIfPresent([String: String].self, forKey: .inputSchema)) ?? [:]
+        self.outputSchema = (try? c.decodeIfPresent([String: String].self, forKey: .outputSchema)) ?? [:]
+        self.executionBoundaries = (try? c.decodeIfPresent([String].self, forKey: .executionBoundaries)) ?? ["Authorized local macOS sandbox"]
+        self.testCases = (try? c.decodeIfPresent([String].self, forKey: .testCases)) ?? []
+        self.evaluationScore = (try? c.decodeIfPresent(Double.self, forKey: .evaluationScore)) ?? 1.0
+        self.versionHistory = (try? c.decodeIfPresent([String].self, forKey: .versionHistory)) ?? ["v\(self.version): loaded"]
+        self.knownLimitations = (try? c.decodeIfPresent([String].self, forKey: .knownLimitations)) ?? []
+        self.prerequisites = (try? c.decodeIfPresent([String].self, forKey: .prerequisites)) ?? []
+        self.reproducibleRuns = (try? c.decodeIfPresent(Int.self, forKey: .reproducibleRuns)) ?? 1
     }
 }
 
@@ -215,6 +280,94 @@ public final class SkillRegistry: @unchecked Sendable {
             if let idx = skills.firstIndex(where: { $0.id == id }) {
                 skills[idx].enabled = enabled
                 persistLearnedLocked()
+            }
+        }
+    }
+
+    /// Ultimate Evolution Section 5: Promotes a discovered, security-checked, sandbox-tested tool adapter
+    /// into a fully specified versioned skill (requires purpose, schemas, permissions, boundaries, tests & limitations).
+    @discardableResult
+    public func promoteVerifiedToolSkill(
+        id: String,
+        name: String,
+        category: String,
+        purpose: String,
+        inputSchema: [String: String],
+        outputSchema: [String: String],
+        requiredCapabilities: [String],
+        executionBoundaries: [String],
+        testCases: [String],
+        evaluationScore: Double,
+        knownLimitations: [String],
+        steps: [String],
+        verified: Bool
+    ) -> JarvisSkill? {
+        guard verified,
+              !purpose.isEmpty,
+              !inputSchema.isEmpty,
+              !outputSchema.isEmpty,
+              !executionBoundaries.isEmpty,
+              !testCases.isEmpty,
+              !knownLimitations.isEmpty,
+              !steps.isEmpty,
+              evaluationScore >= 0.7,
+              !MemoryService.containsSensitiveSecret(purpose) else {
+            DiagnosticLogger.shared.log("Rejected incomplete or unverified tool skill '\(name)' (score=\(evaluationScore))", category: "skills", level: "WARN")
+            return nil
+        }
+
+        return lock.withLock {
+            let now = Date()
+            if let idx = skills.firstIndex(where: { $0.id == id }) {
+                let nextVer = skills[idx].version + 1
+                skills[idx].version = nextVer
+                skills[idx].verified = true
+                skills[idx].learnedFromExecution = true
+                skills[idx].purpose = purpose
+                skills[idx].description = purpose
+                skills[idx].inputSchema = inputSchema
+                skills[idx].outputSchema = outputSchema
+                skills[idx].executionBoundaries = executionBoundaries
+                skills[idx].testCases = testCases
+                skills[idx].evaluationScore = evaluationScore
+                skills[idx].knownLimitations = knownLimitations
+                skills[idx].verifiedSteps = steps
+                skills[idx].reproducibleRuns += 1
+                skills[idx].successCount += 1
+                skills[idx].lastVerifiedAt = now
+                skills[idx].versionHistory.append("v\(nextVer) (\(ISO8601DateFormatter().string(from: now))): score=\(String(format: "%.2f", evaluationScore))")
+                persistLearnedLocked()
+                return skills[idx]
+            } else {
+                let skill = JarvisSkill(
+                    id: id,
+                    name: name,
+                    category: category,
+                    description: purpose,
+                    examplePrompt: "Use \(name) (\(purpose))",
+                    requiredCapabilities: requiredCapabilities,
+                    enabled: true,
+                    version: 1,
+                    verified: true,
+                    learnedFromExecution: true,
+                    verifiedSteps: steps,
+                    successCount: 1,
+                    lastVerifiedAt: now,
+                    purpose: purpose,
+                    inputSchema: inputSchema,
+                    outputSchema: outputSchema,
+                    executionBoundaries: executionBoundaries,
+                    testCases: testCases,
+                    evaluationScore: evaluationScore,
+                    versionHistory: ["v1 (\(ISO8601DateFormatter().string(from: now))): promoted after verified evaluation score=\(String(format: "%.2f", evaluationScore))"],
+                    knownLimitations: knownLimitations,
+                    prerequisites: requiredCapabilities,
+                    reproducibleRuns: 1
+                )
+                skills.append(skill)
+                persistLearnedLocked()
+                DiagnosticLogger.shared.log("Promoted full-contract tool skill '\(name)' v1 (tests=\(testCases.count), score=\(String(format: "%.2f", evaluationScore)))", category: "skills")
+                return skill
             }
         }
     }
