@@ -168,7 +168,149 @@ final class EarthOneDirectFreeAIRouter: ObservableObject {
         return matched + rest
     }
 
-    // MARK: - Direct Zero-Key Free Chat Execution
+    // MARK: - Direct Zero-Key Real-Time SSE Streaming Chat Execution (ChatGPT-Speed Token-by-Token)
+
+    struct DirectStreamOutcome: Sendable {
+        let fullText: String
+        let thoughtText: String
+        let engineLabel: String
+        let model: String
+        let thinkingSeconds: Double
+        let tokensPerSecond: Double
+    }
+
+    func streamDirectFree(
+        prompt: String,
+        history: [[String: String]] = [],
+        systemPrompt: String? = nil,
+        preferredModel: String? = nil,
+        timeout: TimeInterval = 36,
+        onThoughtDelta: @escaping @MainActor (String) -> Void,
+        onTextDelta: @escaping @MainActor (String) -> Void
+    ) async -> DirectStreamOutcome? {
+        let sys = systemPrompt ?? "你是 EARTH ONE（独一）原生桌面 AI 助手。请直接、准确、有条理地使用与用户相同的语言回答。"
+        for ep in Self.directEndpoints {
+            guard let url = Self.buildEndpointURL(host: ep.host, path: ep.chatPath) else { continue }
+            let modelsToTry = Self.orderedModels(for: ep, preferredModel: preferredModel)
+            for modelId in modelsToTry {
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.timeoutInterval = timeout
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+                req.setValue("EARTH-ONE-macOS/78.0", forHTTPHeaderField: "User-Agent")
+                var payload = Self.buildOpenAIPayload(model: modelId, prompt: prompt, history: history, systemPrompt: sys)
+                payload["stream"] = true
+                req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+
+                let startTime = CFAbsoluteTimeGetCurrent()
+                var firstTokenTime: CFAbsoluteTime? = nil
+                var accumulated = ""
+                var thoughtAccum = ""
+                var inThinkTag = false
+
+                do {
+                    let (bytes, resp) = try await URLSession.shared.bytes(for: req)
+                    guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                        continue
+                    }
+
+                    for try await rawLine in bytes.lines {
+                        if Task.isCancelled { break }
+                        let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !line.isEmpty else { continue }
+                        let dataStr: String
+                        if line.hasPrefix("data:") {
+                            dataStr = String(line.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
+                        } else if line.hasPrefix("{") {
+                            dataStr = line
+                        } else {
+                            continue
+                        }
+                        if dataStr == "[DONE]" { break }
+                        guard let jsonData = dataStr.data(using: .utf8),
+                              let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+                              let choices = json["choices"] as? [[String: Any]],
+                              let first = choices.first else { continue }
+
+                        // Handle reasoning_content (DeepSeek / Qwen / GPT-OSS reasoning streams)
+                        if let delta = first["delta"] as? [String: Any] {
+                            if let reasoning = (delta["reasoning_content"] as? String) ?? (delta["reasoning"] as? String), !reasoning.isEmpty {
+                                thoughtAccum += reasoning
+                                onThoughtDelta(reasoning)
+                            }
+                            if let content = delta["content"] as? String, !content.isEmpty {
+                                if firstTokenTime == nil { firstTokenTime = CFAbsoluteTimeGetCurrent() }
+                                // Split inline <think>...</think> tags cleanly during streaming
+                                var remaining = content
+                                while !remaining.isEmpty {
+                                    if inThinkTag {
+                                        if let endRange = remaining.range(of: "</think>", options: .caseInsensitive) {
+                                            let part = String(remaining[..<endRange.lowerBound])
+                                            if !part.isEmpty {
+                                                thoughtAccum += part
+                                                onThoughtDelta(part)
+                                            }
+                                            inThinkTag = false
+                                            remaining = String(remaining[endRange.upperBound...])
+                                        } else {
+                                            thoughtAccum += remaining
+                                            onThoughtDelta(remaining)
+                                            remaining = ""
+                                        }
+                                    } else {
+                                        if let startRange = remaining.range(of: "<think>", options: .caseInsensitive) {
+                                            let before = String(remaining[..<startRange.lowerBound])
+                                            if !before.isEmpty {
+                                                accumulated += before
+                                                onTextDelta(before)
+                                            }
+                                            inThinkTag = true
+                                            remaining = String(remaining[startRange.upperBound...])
+                                        } else {
+                                            accumulated += remaining
+                                            onTextDelta(remaining)
+                                            remaining = ""
+                                        }
+                                    }
+                                }
+                            }
+                        } else if let msg = first["message"] as? [String: Any], let fullContent = msg["content"] as? String, !fullContent.isEmpty {
+                            // Some gateways ignore stream:true and return a single full JSON message
+                            let cleaned = Self.stripThinkBlocks(from: fullContent)
+                            if !cleaned.isEmpty {
+                                if firstTokenTime == nil { firstTokenTime = CFAbsoluteTimeGetCurrent() }
+                                accumulated += cleaned
+                                onTextDelta(cleaned)
+                            }
+                        }
+                    }
+
+                    let cleanedFinal = accumulated.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !cleanedFinal.isEmpty {
+                        let totalSec = max(0.15, CFAbsoluteTimeGetCurrent() - startTime)
+                        let thinkSec = max(0.1, (firstTokenTime ?? CFAbsoluteTimeGetCurrent()) - startTime)
+                        let estTokens = Double(max(1, cleanedFinal.count)) / 1.8
+                        let tps = (estTokens / totalSec).rounded()
+                        self.activeEngineSummary = "\(ep.label) · \(modelId) (\(Int(tps)) tok/s)"
+                        return DirectStreamOutcome(
+                            fullText: cleanedFinal,
+                            thoughtText: thoughtAccum.trimmingCharacters(in: .whitespacesAndNewlines),
+                            engineLabel: ep.label,
+                            model: modelId,
+                            thinkingSeconds: (thinkSec * 10).rounded() / 10,
+                            tokensPerSecond: tps
+                        )
+                    }
+                } catch {
+                    continue
+                }
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Direct Zero-Key Free Chat Execution (Non-Streaming Fallback)
 
     func chatDirectFree(
         prompt: String,

@@ -8,7 +8,7 @@ struct AIHubArtifactItem: Identifiable, Hashable {
     let id: String
     let title: String
     let language: String // "html" | "swift" | "python" | "typescript" | "markdown" | "code"
-    let content: String
+    var content: String
     let version: Int
     let createdAt: String
 
@@ -103,10 +103,11 @@ enum AIHubArtifactExtractor {
     }
 }
 
-// MARK: - Native Editorial Artifact Workbench Drawer (Zero WebKit, Safari Preview for HTML)
+// MARK: - Native Interactive Canvas & Code Interpreter Workbench (ChatGPT Canvas + Claude Artifacts Benchmark, Zero WebKit)
 
 struct EarthOneArtifactWorkbenchDrawer: View {
     @ObservedObject var hub: EarthOneAIHubStore
+    @ObservedObject private var codeRunner = EarthOneCodeInterpreter.shared
     let palette: EarthOnePalette
 
     var activeArtifact: AIHubArtifactItem? {
@@ -122,7 +123,7 @@ struct EarthOneArtifactWorkbenchDrawer: View {
                 Image(systemName: "rectangle.stack.fill")
                     .font(.system(size: 13))
                     .foregroundStyle(palette.primaryText)
-                Text("作品工作台")
+                Text("互动作品画布")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(palette.primaryText)
                 if !hub.artifacts.isEmpty {
@@ -133,6 +134,18 @@ struct EarthOneArtifactWorkbenchDrawer: View {
                         .foregroundStyle(palette.secondaryText)
                 }
                 Spacer()
+                if activeArtifact != nil {
+                    Button {
+                        hub.workbenchEditMode.toggle()
+                    } label: {
+                        Label(hub.workbenchEditMode ? "阅读高亮" : "直接编辑", systemImage: hub.workbenchEditMode ? "eye" : "pencil")
+                            .font(.system(size: 11, weight: .medium))
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(hub.workbenchEditMode ? palette.inkButton : palette.surfaceElevated, in: Capsule())
+                            .foregroundStyle(hub.workbenchEditMode ? palette.inkButtonText : palette.primaryText)
+                    }
+                    .buttonStyle(.plain)
+                }
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { hub.showWorkbenchDrawer = false }
                 } label: {
@@ -154,10 +167,10 @@ struct EarthOneArtifactWorkbenchDrawer: View {
                     Image(systemName: "sparkles.rectangle.stack")
                         .font(.system(size: 28))
                         .foregroundStyle(palette.secondaryText.opacity(0.6))
-                    Text("暂无生成作品")
+                    Text("互动作品画布待命")
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(palette.primaryText)
-                    Text("让 ONE AI 写网页、脚本、Swift/Python 代码时，会自动归档到这里并支持一键导出与迭代。")
+                    Text("让 AI 写网页、Python 数据分析、Swift/JS 代码或长篇方案时，会自动归档到这里；支持在线编辑、一键本机沙盒运行与图表直出。")
                         .font(.system(size: 12))
                         .foregroundStyle(palette.secondaryText)
                         .multilineTextAlignment(.center)
@@ -190,8 +203,13 @@ struct EarthOneArtifactWorkbenchDrawer: View {
                 Divider().overlay(palette.border.opacity(0.5))
 
                 if let art = activeArtifact {
+                    let runKey = "canvas_\(art.id)"
+                    let runnable = EarthOneCodeInterpreter.isRunnable(language: art.language)
+                    let isRunning = codeRunner.runningKey == runKey
+                    let runResult = codeRunner.resultsByKey[runKey]
+
                     // Action Toolbar
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         Text(art.language.uppercased())
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                             .padding(.horizontal, 7).padding(.vertical, 3)
@@ -200,12 +218,34 @@ struct EarthOneArtifactWorkbenchDrawer: View {
 
                         Spacer()
 
+                        if runnable {
+                            Button {
+                                Task { _ = await codeRunner.execute(key: runKey, language: art.language, code: art.content) }
+                            } label: {
+                                Label(isRunning ? "运行中" : "运行", systemImage: "play.fill").font(.system(size: 11, weight: .semibold))
+                            }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                            .disabled(isRunning)
+                        }
+
                         if art.isWebPreviewable {
                             Button { hub.previewArtifactInSafari(art) } label: {
-                                Label("浏览器预览", systemImage: "safari").font(.system(size: 11))
+                                Label("预览", systemImage: "safari").font(.system(size: 11))
                             }
                             .buttonStyle(.bordered).controlSize(.small)
                         }
+
+                        Button {
+                            let brand = EarthOneSovereignVault.shared.effectiveBrandName
+                            if let url = EarthOneDeliverableExporter.exportMarkdownToDesktopPDF(title: art.title, body: art.content, brandName: brand) {
+                                hub.workbenchBanner = "已导出出版级 PDF：\(url.lastPathComponent)"
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { hub.workbenchBanner = "" }
+                            }
+                        } label: {
+                            Label("PDF", systemImage: "doc.richtext").font(.system(size: 11))
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
+                        .help("导出为出版级 A4 矢量 PDF 交付物")
 
                         Button { hub.copyArtifact(art) } label: {
                             Label("复制", systemImage: "doc.on.doc").font(.system(size: 11))
@@ -213,7 +253,7 @@ struct EarthOneArtifactWorkbenchDrawer: View {
                         .buttonStyle(.bordered).controlSize(.small)
 
                         Button { hub.exportArtifactToDesktop(art) } label: {
-                            Label("存桌面", systemImage: "square.and.arrow.down").font(.system(size: 11))
+                            Label("导出", systemImage: "square.and.arrow.down").font(.system(size: 11))
                         }
                         .buttonStyle(.bordered).controlSize(.small)
                     }
@@ -228,39 +268,110 @@ struct EarthOneArtifactWorkbenchDrawer: View {
                             .padding(.bottom, 6)
                     }
 
-                    ScrollView {
-                        Text(art.content)
-                            .font(.system(size: 12, design: .monospaced))
-                            .lineSpacing(4)
-                            .textSelection(.enabled)
-                            .foregroundStyle(palette.primaryText)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
+                    // Main Canvas Body: Live Editor OR Rich Markdown Preview (for docs) OR Syntax-Highlighted Code
+                    if hub.workbenchEditMode {
+                        TextEditor(text: Binding(
+                            get: { art.content },
+                            set: { newVal in hub.updateArtifactContent(id: art.id, newContent: newVal) }
+                        ))
+                        .font(.system(size: 12, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .padding(10)
+                        .background(palette.surfaceElevated.opacity(0.6))
+                    } else if art.language.lowercased() == "markdown" || art.language.lowercased() == "md" {
+                        ScrollView {
+                            AIHubRichMarkdownView(text: art.content, sources: [], palette: palette)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(16)
+                        }
+                        .background(palette.surfaceElevated.opacity(0.55))
+                    } else {
+                        ScrollView {
+                            Text(AIHubSyntaxHighlighter.highlight(code: art.content, language: art.language, isDark: palette.isDark))
+                                .font(.system(size: 12, design: .monospaced))
+                                .lineSpacing(4)
+                                .textSelection(.enabled)
+                                .foregroundStyle(palette.primaryText)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                        }
+                        .background(palette.surfaceElevated.opacity(0.55))
                     }
-                    .background(palette.surfaceElevated.opacity(0.55))
+
+                    // Live Sandbox Output Console inside Workbench
+                    if let res = runResult {
+                        Divider().overlay(palette.border.opacity(0.6))
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Label(res.succeeded ? "沙盒输出 · \(res.durationMs)ms" : "运行出错 (\(res.exitCode))", systemImage: res.succeeded ? "terminal.fill" : "exclamationmark.triangle.fill")
+                                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(res.succeeded ? .green : .orange)
+                                    Spacer()
+                                    if !res.succeeded {
+                                        Button("让 AI 修复") {
+                                            hub.triggerSendPrompt("请修复画布 v\(art.version)「\(art.title)」运行时的错误并输出完整修正代码：\n错误信息：\n\(res.stderr.isEmpty ? res.stdout : res.stderr)")
+                                        }
+                                        .buttonStyle(.bordered).controlSize(.mini)
+                                    }
+                                }
+                                if !res.stdout.isEmpty {
+                                    Text(res.stdout).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                                }
+                                if !res.stderr.isEmpty {
+                                    Text(res.stderr).font(.system(size: 11, design: .monospaced)).foregroundStyle(.orange).textSelection(.enabled)
+                                }
+                                ForEach(res.generatedImagePaths, id: \.self) { p in
+                                    if let img = NSImage(contentsOfFile: p) {
+                                        Image(nsImage: img).resizable().scaledToFit().frame(maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: 8))
+                                    }
+                                }
+                            }
+                            .padding(12)
+                        }
+                        .frame(maxHeight: 190)
+                        .background(palette.canvas.opacity(0.85))
+                    }
 
                     Divider().overlay(palette.border.opacity(0.5))
 
-                    HStack {
-                        Button {
-                            hub.promptInput = "请基于刚才的 v\(art.version)「\(art.title)」继续优化："
-                        } label: {
-                            Label("继续迭代此作品", systemImage: "wand.and.stars")
-                                .font(.system(size: 12, weight: .medium))
+                    // ChatGPT Canvas-style 1-Click Quick Transform Pills
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            canvasQuickAction("优化重构", icon: "wand.and.stars") {
+                                hub.triggerSendPrompt("请对当前画布 v\(art.version)「\(art.title)」进行深度重构与性能优化，直接输出完整升级版代码。")
+                            }
+                            canvasQuickAction("排查 Bug", icon: "ladybug") {
+                                hub.triggerSendPrompt("请逐行审计画布 v\(art.version)「\(art.title)」的边界缺陷与潜在 Bug，给出修复后的完整版本。")
+                            }
+                            canvasQuickAction("添加注释", icon: "text.bubble") {
+                                hub.triggerSendPrompt("请为画布 v\(art.version)「\(art.title)」补充清晰简洁的中文工程注释，保持代码完整可运行。")
+                            }
+                            canvasQuickAction("精简润色", icon: "sparkles") {
+                                hub.triggerSendPrompt("请将画布 v\(art.version)「\(art.title)」打磨得更优雅、精炼、专业。")
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(palette.primaryText)
-                        Spacer()
-                        Text(art.createdAt)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(palette.secondaryText)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
                 }
             }
         }
         .background(palette.canvas)
+    }
+
+    private func canvasQuickAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 10))
+                Text(title).font(.system(size: 11, weight: .medium))
+            }
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(palette.surfaceElevated, in: Capsule())
+            .overlay(Capsule().stroke(palette.border.opacity(0.7), lineWidth: 0.7))
+            .foregroundStyle(palette.primaryText)
+        }
+        .buttonStyle(.plain)
     }
 }
 

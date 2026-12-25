@@ -100,14 +100,13 @@ struct ViewfinderFocusBracket<Content: View>: View {
     }
 }
 
-/// EARTH ONE Native 60fps Apple SceneKit + Metal Living 3D Galloping Horse (v76.0.0)
+/// Lightweight placeholder retained for legacy call sites (cinema backdrop now renders full-bleed at root window!)
 struct IslamicCavalryDotMatrixView: View {
     let isDarkMode: Bool
     var opacityScale: Double = 1.0
 
     var body: some View {
-        EarthOneLiving3DHorseView(isDarkMode: isDarkMode)
-            .opacity(opacityScale)
+        Color.clear
             .allowsHitTesting(false)
     }
 }
@@ -180,21 +179,15 @@ struct OneBrandMark: View {
     var fontSize: CGFloat = 17
 
     var body: some View {
-        HStack(spacing: 8) {
-            ZStack {
-                Circle()
-                    .fill(palette.surface)
-                    .frame(width: 24, height: 24)
-                    .overlay(Circle().stroke(palette.border, lineWidth: 0.8))
-                Image(systemName: "circle.dotted.and.circle")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(palette.primaryText)
-            }
-            Text("Earth One")
-                .font(.system(size: fontSize, weight: .bold, design: .serif))
-                .italic()
-                .tracking(-0.3)
+        HStack(spacing: 5) {
+            Text("ONE")
+                .font(.system(size: fontSize, weight: .regular, design: .serif))
+                .tracking(2.4)
                 .foregroundStyle(palette.primaryText)
+            Circle()
+                .fill(Color(red: 0.76, green: 0.24, blue: 0.20))
+                .frame(width: 5, height: 5)
+                .offset(y: 1)
         }
     }
 }
@@ -206,9 +199,13 @@ struct EarthOneNativeRootView: View {
     @ObservedObject private var store = EarthOneAppStore.shared
     @ObservedObject private var libraryStore = EarthOneLibraryStore.shared
     @ObservedObject private var hubStore = EarthOneAIHubStore.shared
+    @ObservedObject private var interpStore = EarthOneInterpreterStore.shared
 
     var body: some View {
         let p = store.palette
+        let isOpenHeroStage = (store.selectedTab == .globe)
+            || (store.selectedTab == .aihub && hubStore.messages.isEmpty)
+            || (store.selectedTab == .interpreter && interpStore.segments.isEmpty && interpStore.liveSourceCaption.isEmpty && interpStore.aetherLayout == .immersive)
         ZStack {
             // 1. Live macOS Behind-Window Glass Base
             EarthOneVibrancyView(
@@ -218,12 +215,12 @@ struct EarthOneNativeRootView: View {
             )
             .ignoresSafeArea()
 
-            // 2. Neutral Platinum Paper / Matte Obsidian Canvas + Architectural Micro-Grid
-            p.canvas.opacity(0.84)
-                .ignoresSafeArea()
-
-            ArchitecturalMicroGridView(isDark: store.isDarkMode, spacing: 14)
-                .ignoresSafeArea()
+            // 2. Full-Bleed Real HD Cinema Backdrop (Morning Meadow Galloping Horses / White Stallion / Micro-Grid)
+            //    Apple's native `.glassEffect` sidebar, top capsules & composer live-refract this real film!
+            EarthOneCinemaWindowBackdrop(
+                isDarkMode: store.isDarkMode,
+                needsLegibilityVeil: !isOpenHeroStage
+            )
 
             // 3. Concentric Floating Neutral Liquid Glass Sidebar + Edge-to-Edge Open Canvas
             HStack(spacing: 10) {
@@ -510,7 +507,12 @@ struct EarthOneWorldClassSidebar: View {
             .padding(.bottom, 12)
         }
         .frame(width: expanded ? 232 : 68)
-        .earthOneLiquidGlass(cornerRadius: 22, palette: p, interactive: false, clearStyle: false)
+        .background(p.sidebar, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(p.border.opacity(0.9), lineWidth: 0.9)
+        )
+        .shadow(color: Color.black.opacity(p.isDark ? 0.24 : 0.03), radius: 12, x: 0, y: 4)
     }
 }
 
@@ -520,23 +522,125 @@ struct EarthOneMinimalTopBar: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
     @ObservedObject var hub: EarthOneAIHubStore
+    @ObservedObject private var vault = EarthOneSovereignVault.shared
     @ObservedObject private var wakeEngine = JarvisAlwaysOnWakeEngine.shared
 
     var body: some View {
         let p = store.palette
         HStack(spacing: 12) {
-            // Left: Serene Page Identity
+            // Left: Sovereign Model & Persona Picker (ChatGPT / Gemini Benchmark) on AI Hub, Serene Title Elsewhere
             HStack(spacing: 8) {
-                Text(store.selectedTab == .aihub ? "ONE AI" : store.selectedTab.titleZH)
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(p.primaryText)
+                if store.selectedTab == .aihub {
+                    Menu {
+                        Section("切换旗舰推理引擎") {
+                            ForEach(SovereignTaskMode.allCases) { mode in
+                                Button {
+                                    hub.taskMode = mode
+                                } label: {
+                                    HStack {
+                                        Text("\(vault.effectiveBrandName)-\(mode.shortCodename) · \(mode.label)")
+                                        if hub.taskMode == mode { Image(systemName: "checkmark") }
+                                    }
+                                }
+                            }
+                        }
 
-                if store.selectedTab == .aihub && !hub.messages.isEmpty {
-                    Text(hub.activeSessionTitle)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(p.secondaryText)
-                        .lineLimit(1)
-                        .frame(maxWidth: 260, alignment: .leading)
+                        Section("切换我的专属 AI 分身（Gems）") {
+                            ForEach(vault.personas) { persona in
+                                Button {
+                                    hub.applyPersona(persona)
+                                } label: {
+                                    HStack {
+                                        Text("\(persona.name) · \(persona.roleTag)")
+                                        if vault.activePersonaId == persona.id { Image(systemName: "checkmark") }
+                                    }
+                                }
+                            }
+                        }
+
+                        if !vault.projects.isEmpty {
+                            Section("项目工作空间（Projects）") {
+                                Button {
+                                    vault.activeProjectId = nil
+                                } label: {
+                                    HStack {
+                                        Text("全部对话（无项目隔离）")
+                                        if vault.activeProjectId == nil { Image(systemName: "checkmark") }
+                                    }
+                                }
+                                ForEach(vault.projects) { proj in
+                                    Button {
+                                        vault.activeProjectId = proj.id
+                                    } label: {
+                                        HStack {
+                                            Text("项目：\(proj.name)")
+                                            if vault.activeProjectId == proj.id { Image(systemName: "checkmark") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Divider()
+
+                        Button {
+                            hub.studioTab = .sovereign
+                            hub.showStudioSheet = true
+                        } label: {
+                            Label("定制我的专属 AI 品牌、分身与项目…", systemImage: "crown.fill")
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(vault.effectiveBrandName)
+                                .font(.system(size: 14, weight: .bold, design: .rounded))
+                                .foregroundStyle(p.primaryText)
+                            Text(hub.taskMode.shortCodename)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(p.accent)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(p.accent.opacity(p.isDark ? 0.16 : 0.10), in: Capsule())
+                            if vault.activePersonaId != "one-apex" {
+                                Text("· \(vault.activePersona.name)")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(p.secondaryText)
+                                    .lineLimit(1)
+                            }
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(p.secondaryText)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .earthOneGlassCapsule(palette: p, interactive: true)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("点击切换旗舰推理模式、我的专属分身（Gems）、项目空间或定制专属品牌")
+
+                    if !hub.messages.isEmpty {
+                        Button {
+                            hub.resetMessages()
+                        } label: {
+                            Image(systemName: "square.and.pencil")
+                                .font(.system(size: 12))
+                                .foregroundStyle(p.secondaryText)
+                                .frame(width: 26, height: 26)
+                                .background(p.surface, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("开启全新对话")
+
+                        Text(hub.activeSessionTitle)
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(p.secondaryText)
+                            .lineLimit(1)
+                            .frame(maxWidth: 220, alignment: .leading)
+                    }
+                } else {
+                    Text(store.selectedTab.titleZH)
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(p.primaryText)
                 }
             }
 
@@ -544,113 +648,128 @@ struct EarthOneMinimalTopBar: View {
 
             // Right: Ultra-Minimal Floating J.A.R.V.I.S. Pill + Live Voice + Quick Search
             HStack(spacing: 8) {
+                // Minimalist Live Backdrop Switcher (Sharkode Halftone Fish / Minimal Grid / Custom Video)
+                Menu {
+                    ForEach(EarthOneBackdropStyle.allCases) { st in
+                        Button {
+                            EarthOneBackdropStore.shared.style = st
+                        } label: {
+                            HStack {
+                                Text(st.label)
+                                if EarthOneBackdropStore.shared.style == st { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                    Divider()
+                    Button {
+                        EarthOneBackdropStore.shared.pickCustomCinemaVideo()
+                    } label: {
+                        Label("导入自定义动态视频 (.mp4)...", systemImage: "film.stack")
+                    }
+                    if !EarthOneBackdropStore.shared.customVideoPath.isEmpty {
+                        Button {
+                            EarthOneBackdropStore.shared.resetDefaultBackdrop()
+                        } label: {
+                            Label("恢复点阵奔马背景", systemImage: "arrow.counterclockwise")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "square.grid.3x3.middle.filled")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(p.primaryText)
+                        .frame(width: 28, height: 28)
+                        .earthOneGlassCapsule(palette: p, interactive: true)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("切换点阵奔马 / 点阵游鱼 / 微网格背景")
+
                 Button {
                     JarvisUnifiedIslandController.shared.toggle(startVoice: true)
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "laptopcomputer")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(p.primaryText)
-                        Text("Mac · 贾维斯")
+                        Circle()
+                            .fill(wakeEngine.isEnabled ? Color.green : p.primaryText.opacity(0.35))
+                            .frame(width: 6, height: 6)
+                        Text("贾维斯")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(p.primaryText)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(p.secondaryText)
                     }
                     .padding(.horizontal, 13)
                     .padding(.vertical, 6)
                     .earthOneGlassCapsule(palette: p, interactive: true)
                 }
                 .buttonStyle(.plain)
-                .help("呼出苹果液态玻璃贾维斯灵动岛（⌥ Space · 自主推理操控 Mac）")
-
-                Button {
-                    wakeEngine.toggle()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: wakeEngine.isEnabled ? "waveform" : "mic")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(wakeEngine.isEnabled ? p.accent : p.secondaryText)
-                        if wakeEngine.isEnabled {
-                            Text("语音待命")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(p.accent)
-                        }
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5.5)
-                    .background(wakeEngine.isEnabled ? p.accent.opacity(0.10) : p.surface, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .help(wakeEngine.isEnabled ? "随时喊「贾维斯」已开启" : "开启免动手语音唤醒")
+                .help("呼出贾维斯 Level-5 灵动岛（⌥ Space · 16 轮自主推理操控整台 Mac）")
 
                 if store.selectedTab == .aihub {
+                    // Hidden keyboard shortcuts (⌘K Command Palette & ⌘N New Chat) — zero visual clutter!
+                    Button("") { withAnimation(.easeInOut(duration: 0.16)) { hub.showCommandPalette.toggle() } }
+                        .keyboardShortcut("k", modifiers: [.command])
+                        .frame(width: 0, height: 0).opacity(0)
+                    Button("") { hub.resetMessages() }
+                        .keyboardShortcut("n", modifiers: [.command])
+                        .frame(width: 0, height: 0).opacity(0)
+
                     Button {
                         withAnimation(.easeInOut(duration: 0.18)) { hub.showSessionsSidebar.toggle() }
                     } label: {
-                        Image(systemName: "clock.arrow.circlepath")
+                        Image(systemName: "sidebar.left")
                             .font(.system(size: 12.5))
                             .foregroundStyle(hub.showSessionsSidebar ? p.accent : p.secondaryText)
                             .frame(width: 28, height: 28)
                             .background(hub.showSessionsSidebar ? p.accent.opacity(0.12) : p.surface, in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("历史对话侧栏（支持搜索与删除）")
+                    .help("历史对话与项目空间")
 
-                    Button {
-                        AIHubFullDuplexLiveVoiceSession.shared.openAndConnect()
-                    } label: {
-                        Image(systemName: "waveform.and.mic")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(p.accent)
-                            .frame(width: 28, height: 28)
-                            .background(p.accent.opacity(0.10), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("全双工实时语音通话")
-
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.18)) { hub.showWorkbenchDrawer.toggle() }
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "rectangle.stack").font(.system(size: 11.5))
-                            if !hub.artifacts.isEmpty {
-                                Text("\(hub.artifacts.count)").font(.system(size: 10.5, weight: .semibold))
-                            }
+                    Menu {
+                        Button { hub.resetMessages() } label: {
+                            Label("开启新对话（⌘N）", systemImage: "square.and.pencil")
                         }
-                        .foregroundStyle(hub.showWorkbenchDrawer ? p.accent : p.secondaryText)
-                        .padding(.horizontal, 8)
-                        .frame(height: 28)
-                        .background(hub.showWorkbenchDrawer ? p.accent.opacity(0.12) : p.surface, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help("打开/收起右侧作品画布")
-
-                    Button {
-                        hub.voiceOutput.toggle()
-                        if !hub.voiceOutput { EarthOneHumanVoiceEngine.shared.stop() }
+                        Button { withAnimation(.easeInOut(duration: 0.16)) { hub.showCommandPalette.toggle() } } label: {
+                            Label("快速指令面板（⌘K）", systemImage: "magnifyingglass")
+                        }
+                        Button { withAnimation(.easeInOut(duration: 0.18)) { hub.showWorkbenchDrawer.toggle() } } label: {
+                            Label(hub.artifacts.isEmpty ? "互动作品画布" : "互动作品画布（\(hub.artifacts.count)）", systemImage: "rectangle.stack")
+                        }
+                        Divider()
+                        Button { AIHubFullDuplexLiveVoiceSession.shared.openAndConnect() } label: {
+                            Label("全双工实时语音通话", systemImage: "waveform.and.mic")
+                        }
+                        Button {
+                            wakeEngine.toggle()
+                        } label: {
+                            Label(wakeEngine.isEnabled ? "✓ 随时喊「贾维斯」免动手唤醒" : "开启「贾维斯」语音唤醒", systemImage: "mic")
+                        }
+                        Button {
+                            hub.voiceOutput.toggle()
+                            if !hub.voiceOutput { EarthOneHumanVoiceEngine.shared.stop() }
+                        } label: {
+                            Label(hub.voiceOutput ? "✓ 自动语音播报回答" : "开启自动语音播报", systemImage: "speaker.wave.2")
+                        }
+                        Button {
+                            hub.rollsRoyceRefineEnabled.toggle()
+                        } label: {
+                            Label(hub.rollsRoyceRefineEnabled ? "✓ 劳斯莱斯红队自检精炼" : "开启劳斯莱斯红队精炼", systemImage: "crown.fill")
+                        }
+                        Divider()
+                        Button {
+                            hub.studioTab = .sovereign
+                            hub.showStudioSheet = true
+                        } label: {
+                            Label("我的专属 AI · 品牌 / 分身 / 项目 / 知识库…", systemImage: "slider.horizontal.3")
+                        }
                     } label: {
-                        Image(systemName: hub.voiceOutput ? "speaker.wave.2.fill" : "speaker.slash")
-                            .font(.system(size: 12))
-                            .foregroundStyle(hub.voiceOutput ? p.accent : p.secondaryText)
-                            .frame(width: 28, height: 28)
-                            .background(hub.voiceOutput ? p.accent.opacity(0.12) : p.surface, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(hub.voiceOutput ? "自动语音播报已开启" : "开启自动语音播报")
-
-                    Button {
-                        hub.showStudioSheet = true
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 12.5))
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(p.secondaryText)
                             .frame(width: 28, height: 28)
                             .background(p.surface, in: Circle())
                     }
-                    .buttonStyle(.plain)
-                    .help("AI 工作室：记忆、技能、MCP、探针与模型配置")
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("更多功能、画布、语音唤醒与主权 AI 工作室")
                 }
             }
         }
@@ -660,69 +779,76 @@ struct EarthOneMinimalTopBar: View {
     }
 }
 
-// MARK: - 1. World-Class Eastern Minimalist Home + Live Sumi-e Ink-Wash Koi Pond (v51.0.0)
+// MARK: - 1. ONE · 独一 Atelier Edition — Living Sumi-e Ink-Wash Koi Pond (v78.0.0)
 
 struct SumiInkKoiPondView: View {
     let isDarkMode: Bool
+    var activityLevel: CGFloat = 0.0
+    var opacityScale: Double = 1.0
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
+            let pulse = Double(min(1.0, max(0.0, activityLevel)))
             Canvas { context, size in
                 guard size.width > 40, size.height > 40 else { return }
 
-                // Soft misty ink-water horizon fade at the bottom
-                let waterColor = isDarkMode
-                    ? Color(red: 0.72, green: 0.78, blue: 0.84)
-                    : Color(red: 0.14, green: 0.15, blue: 0.17)
+                let waterInk = isDarkMode
+                    ? Color(red: 0.78, green: 0.80, blue: 0.84)
+                    : Color(red: 0.14, green: 0.14, blue: 0.13)
 
-                // Subtle expanding ink ripples
-                for i in 0..<3 {
-                    let phase = (t * 0.22 + Double(i) * 0.33).truncatingRemainder(dividingBy: 1.0)
-                    let rx = size.width * (0.22 + Double(i) * 0.28) + sin(t * 0.3 + Double(i)) * 28
-                    let ry = size.height * (0.56 + (i == 1 ? 0.12 : -0.06))
-                    let radius = 12 + phase * 64
-                    let alpha = (1.0 - phase) * (isDarkMode ? 0.11 : 0.08)
-                    let rect = CGRect(x: rx - radius, y: ry - radius * 0.45, width: radius * 2, height: radius * 0.9)
+                let rippleCount = pulse > 0.05 ? 4 : 3
+                for i in 0..<rippleCount {
+                    let speed = 0.20 + pulse * 0.16
+                    let phase = (t * speed + Double(i) * (1.0 / Double(rippleCount))).truncatingRemainder(dividingBy: 1.0)
+                    let rx = size.width * (0.24 + Double(i) * 0.22) + sin(t * 0.26 + Double(i) * 1.4) * 26
+                    let ry = size.height * (0.54 + (i % 2 == 0 ? 0.08 : -0.06))
+                    let radius = 14 + phase * (72 + pulse * 36)
+                    let alpha = (1.0 - phase) * (isDarkMode ? (0.11 + pulse * 0.08) : (0.075 + pulse * 0.06))
+                    let rect = CGRect(x: rx - radius, y: ry - radius * 0.42, width: radius * 2, height: radius * 0.84)
                     context.stroke(
                         Path(ellipseIn: rect),
-                        with: .color(waterColor.opacity(alpha)),
-                        lineWidth: 0.9
+                        with: .color(waterInk.opacity(alpha)),
+                        lineWidth: 0.85
                     )
                 }
 
-                // Draw companion misty gray ink fish (slower, deeper layer)
-                drawInkKoi(
+                // Companion smaller misty ink koi (silky lighter sumi wash)
+                drawSumiKoi(
                     context: &context,
                     size: size,
-                    t: t * 0.34 + 2.4,
-                    centerYRatio: 0.64,
-                    ampXRatio: 0.36,
+                    t: t * (0.31 + pulse * 0.08) + 2.85,
+                    centerYRatio: 0.62,
+                    ampXRatio: 0.34,
                     ampYRatio: 0.18,
-                    scale: 0.76,
-                    inkBase: isDarkMode ? Color.white.opacity(0.24) : Color(red: 0.24, green: 0.25, blue: 0.28).opacity(0.32),
+                    scale: 0.72,
+                    inkBase: isDarkMode
+                        ? Color(red: 0.82, green: 0.83, blue: 0.85).opacity(0.36)
+                        : Color(red: 0.16, green: 0.16, blue: 0.15).opacity(0.46),
                     hasVermilionCrown: false
                 )
 
-                // Draw primary Sumi-e ink-wash koi fish (rich calligraphy black ink + vermilion seal spot)
-                drawInkKoi(
+                // Lead Sumi-e ink-wash koi (deep pine-soot calligraphy body + feathered veil fins + vermilion dot)
+                drawSumiKoi(
                     context: &context,
                     size: size,
-                    t: t * 0.42,
-                    centerYRatio: 0.54,
-                    ampXRatio: 0.40,
-                    ampYRatio: 0.22,
-                    scale: 1.0,
-                    inkBase: isDarkMode ? Color(red: 0.86, green: 0.88, blue: 0.92).opacity(0.58) : Color(red: 0.10, green: 0.11, blue: 0.13).opacity(0.76),
+                    t: t * (0.38 + pulse * 0.10),
+                    centerYRatio: 0.50,
+                    ampXRatio: 0.38,
+                    ampYRatio: 0.20,
+                    scale: 1.08,
+                    inkBase: isDarkMode
+                        ? Color(red: 0.90, green: 0.90, blue: 0.88).opacity(0.72)
+                        : Color(red: 0.08, green: 0.08, blue: 0.08).opacity(0.86),
                     hasVermilionCrown: true
                 )
             }
         }
+        .opacity(opacityScale)
         .allowsHitTesting(false)
     }
 
     private func koiPathPoint(t: Double, size: CGSize, centerYRatio: Double, ampXRatio: Double, ampYRatio: Double) -> CGPoint {
-        // Smooth Lissajous figure-8 glide across the bottom pond
         let cx = size.width * 0.5
         let cy = size.height * centerYRatio
         let x = cx + CGFloat(sin(t)) * (size.width * ampXRatio)
@@ -730,7 +856,7 @@ struct SumiInkKoiPondView: View {
         return CGPoint(x: x, y: y)
     }
 
-    private func drawInkKoi(
+    private func drawSumiKoi(
         context: inout GraphicsContext,
         size: CGSize,
         t: Double,
@@ -741,8 +867,8 @@ struct SumiInkKoiPondView: View {
         inkBase: Color,
         hasVermilionCrown: Bool
     ) {
-        let segments = 15
-        let dt = 0.042
+        let segments = 18
+        let dt = 0.036
         var spine: [CGPoint] = []
         spine.reserveCapacity(segments)
 
@@ -755,97 +881,120 @@ struct SumiInkKoiPondView: View {
             let len = max(0.001, hypot(dx, dy))
             let nx = -dy / len
             let ny = dx / len
-            // Natural sinusoidal tail undulation growing toward tail
             let ratio = Double(i) / Double(segments - 1)
-            let sway = CGFloat(sin(t * 7.2 - Double(i) * 0.65)) * (1.2 + CGFloat(ratio * ratio) * 9.5) * scale
+            let sway = CGFloat(sin(t * 6.4 - Double(i) * 0.55)) * (1.0 + CGFloat(ratio * ratio) * 11.0) * scale
             spine.append(CGPoint(x: base.x + nx * sway, y: base.y + ny * sway))
         }
 
-        // 1. Faint calligraphic ink wake trail behind the tail
-        var wake = Path()
-        for idx in 0..<spine.count {
-            if idx == 0 { wake.move(to: spine[idx]) }
-            else { wake.addLine(to: spine[idx]) }
+        // 1. Soft wet-on-wet Xuan paper ink mist halo around the fish
+        if spine.count > 4 {
+            let mid = spine[3]
+            let haloR = 38 * scale
+            let haloRect = CGRect(x: mid.x - haloR, y: mid.y - haloR * 0.65, width: haloR * 2, height: haloR * 1.3)
+            context.fill(
+                Path(ellipseIn: haloRect),
+                with: .radialGradient(
+                    Gradient(colors: [inkBase.opacity(0.09), Color.clear]),
+                    center: mid,
+                    startRadius: 2,
+                    endRadius: haloR
+                )
+            )
         }
-        context.stroke(
-            wake,
-            with: .color(inkBase.opacity(0.14)),
-            style: StrokeStyle(lineWidth: 10 * scale, lineCap: .round, lineJoin: .round)
-        )
 
-        // 2. Flowing translucent pectoral fins near segment 3
-        if spine.count > 5 {
+        // 2. Silky wide translucent veil pectoral fins
+        if spine.count > 6 {
             let pHead = spine[1]
-            let pBody = spine[3]
+            let pBody = spine[4]
             let angle = atan2(pHead.y - pBody.y, pHead.x - pBody.x)
             for side in [-1.0, 1.0] {
-                let finAngle = angle + side * (2.25 + sin(t * 5.0) * 0.14)
-                let tip = CGPoint(
-                    x: pBody.x + CGFloat(cos(finAngle)) * 18 * scale,
-                    y: pBody.y + CGFloat(sin(finAngle)) * 18 * scale
-                )
-                let ctrl = CGPoint(
-                    x: pBody.x + CGFloat(cos(finAngle - side * 0.45)) * 13 * scale,
-                    y: pBody.y + CGFloat(sin(finAngle - side * 0.45)) * 13 * scale
-                )
-                var fin = Path()
-                fin.move(to: pBody)
-                fin.addQuadCurve(to: tip, control: ctrl)
-                fin.addQuadCurve(to: spine[4], control: pBody)
-                fin.closeSubpath()
-                context.fill(fin, with: .color(inkBase.opacity(0.32)))
+                for layer in 0..<2 {
+                    let spread = layer == 0 ? 1.0 : 0.72
+                    let finAngle = angle + side * (2.15 + sin(t * 4.4) * 0.16)
+                    let tip = CGPoint(
+                        x: pBody.x + CGFloat(cos(finAngle)) * 26 * scale * spread,
+                        y: pBody.y + CGFloat(sin(finAngle)) * 26 * scale * spread
+                    )
+                    let ctrl1 = CGPoint(
+                        x: pBody.x + CGFloat(cos(finAngle - side * 0.52)) * 18 * scale * spread,
+                        y: pBody.y + CGFloat(sin(finAngle - side * 0.52)) * 18 * scale * spread
+                    )
+                    let ctrl2 = CGPoint(
+                        x: pBody.x + CGFloat(cos(finAngle + side * 0.25)) * 16 * scale * spread,
+                        y: pBody.y + CGFloat(sin(finAngle + side * 0.25)) * 16 * scale * spread
+                    )
+                    var fin = Path()
+                    fin.move(to: pBody)
+                    fin.addQuadCurve(to: tip, control: ctrl1)
+                    fin.addQuadCurve(to: spine[6], control: ctrl2)
+                    fin.closeSubpath()
+                    context.fill(fin, with: .color(inkBase.opacity(layer == 0 ? 0.16 : 0.24)))
+                }
             }
         }
 
-        // 3. Soft forked sumi-e ink tail fin
+        // 3. Long flowing silk-veil forked tail fin
         if spine.count >= segments {
-            let tailBase = spine[segments - 3]
+            let tailBase = spine[segments - 4]
             let tailEnd = spine[segments - 1]
             let tailAngle = atan2(tailEnd.y - tailBase.y, tailEnd.x - tailBase.x)
             for lobe in [-1.0, 1.0] {
-                let a = tailAngle + lobe * (0.42 + sin(t * 7.2) * 0.08)
+                let flutter = sin(t * 6.4 + lobe * 0.6) * 0.12
+                let a = tailAngle + lobe * 0.44 + flutter
                 let tip = CGPoint(
-                    x: tailEnd.x + CGFloat(cos(a)) * 19 * scale,
-                    y: tailEnd.y + CGFloat(sin(a)) * 19 * scale
+                    x: tailEnd.x + CGFloat(cos(a)) * 30 * scale,
+                    y: tailEnd.y + CGFloat(sin(a)) * 30 * scale
                 )
-                let mid = CGPoint(
-                    x: tailEnd.x + CGFloat(cos(a - lobe * 0.18)) * 11 * scale,
-                    y: tailEnd.y + CGFloat(sin(a - lobe * 0.18)) * 11 * scale
+                let outerCtrl = CGPoint(
+                    x: tailEnd.x + CGFloat(cos(a + lobe * 0.22)) * 18 * scale,
+                    y: tailEnd.y + CGFloat(sin(a + lobe * 0.22)) * 18 * scale
+                )
+                let innerCtrl = CGPoint(
+                    x: tailEnd.x + CGFloat(cos(a - lobe * 0.26)) * 15 * scale,
+                    y: tailEnd.y + CGFloat(sin(a - lobe * 0.26)) * 15 * scale
                 )
                 var tailPath = Path()
                 tailPath.move(to: tailBase)
-                tailPath.addQuadCurve(to: tip, control: mid)
-                tailPath.addLine(to: tailEnd)
+                tailPath.addQuadCurve(to: tip, control: outerCtrl)
+                tailPath.addQuadCurve(to: tailEnd, control: innerCtrl)
                 tailPath.closeSubpath()
-                context.fill(tailPath, with: .color(inkBase.opacity(0.38)))
+                context.fill(tailPath, with: .color(inkBase.opacity(0.26)))
             }
         }
 
-        // 4. Layered calligraphic brush body droplets along spine
+        // 4. Layered pine-soot brush body droplets along spine + subtle dorsal sheen
         for i in 0..<spine.count {
             let u = CGFloat(i) / CGFloat(spine.count - 1)
-            // Classic koi silhouette: full head/shoulders tapering smoothly to tail
             let widthProfile: CGFloat
-            if u < 0.22 {
-                widthProfile = 0.58 + (u / 0.22) * 0.42
+            if u < 0.20 {
+                widthProfile = 0.56 + (u / 0.20) * 0.44
             } else {
-                widthProfile = max(0.14, 1.0 - pow((u - 0.22) / 0.78, 1.25) * 0.86)
+                widthProfile = max(0.11, 1.0 - pow((u - 0.20) / 0.80, 1.28) * 0.89)
             }
-            let r = 8.4 * scale * widthProfile
+            let r = 9.2 * scale * widthProfile
             let pt = spine[i]
             let circle = Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
-            let segAlpha = Double(1.0 - u * 0.42)
+            let segAlpha = Double(1.0 - u * 0.48)
             context.fill(circle, with: .color(inkBase.opacity(segAlpha)))
+
+            if u > 0.10 && u < 0.62 {
+                let hr = r * 0.36
+                let hRect = CGRect(x: pt.x - hr, y: pt.y - hr * 1.1, width: hr * 2, height: hr * 1.8)
+                context.fill(
+                    Path(ellipseIn: hRect),
+                    with: .color((isDarkMode ? Color.black : Color.white).opacity(0.16))
+                )
+            }
         }
 
-        // 5. Traditional Chinese vermilion crown mark (丹顶朱砂印) on lead koi
+        // 5. Traditional Chinese vermilion seal crown mark (丹顶朱砂点)
         if hasVermilionCrown, let head = spine.first, spine.count > 2 {
             let crownPt = CGPoint(x: (head.x + spine[1].x) * 0.5, y: (head.y + spine[1].y) * 0.5)
-            let cr: CGFloat = 4.2 * scale
+            let cr: CGFloat = 3.6 * scale
             let vermilion = Color(red: 0.78, green: 0.22, blue: 0.18)
             context.fill(
                 Path(ellipseIn: CGRect(x: crownPt.x - cr, y: crownPt.y - cr, width: cr * 2, height: cr * 2)),
-                with: .color(vermilion.opacity(isDarkMode ? 0.85 : 0.78))
+                with: .color(vermilion.opacity(isDarkMode ? 0.90 : 0.84))
             )
         }
     }
@@ -855,98 +1004,172 @@ struct OneHomeEditorialView: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var state: JarvisAppState
     @ObservedObject var hub: EarthOneAIHubStore
+    @ObservedObject private var vault = EarthOneSovereignVault.shared
 
-    private var greetingText: String {
-        let hour = Calendar.current.component(.hour, from: store.now)
-        if hour < 6 { return "夜深了，静候差遣" }
-        if hour < 12 { return "早安，今日想创造什么" }
-        if hour < 18 { return "午后安好，随时开始" }
-        return "晚安，今日想探索什么"
+    private var clockHM: String {
+        let df = DateFormatter(); df.dateFormat = "HH:mm"
+        return df.string(from: store.now)
+    }
+
+    private var clockSec: String {
+        let df = DateFormatter(); df.dateFormat = ":ss"
+        return df.string(from: store.now)
+    }
+
+    private var dateLine: String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "zh_CN")
+        df.dateFormat = "yyyy年M月d日 EEEE"
+        return df.string(from: store.now)
     }
 
     var body: some View {
         let p = store.palette
-        ZStack {
-            // EARTH ONE Original Signature Backdrop: Patrolling Sahaba Warrior-Scholar & Arabian Warhorse Battlefield
-            IslamicCavalryDotMatrixView(isDarkMode: store.isDarkMode, opacityScale: 0.96)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .offset(y: -48)
+        ZStack(alignment: .bottom) {
+            // Serene Sumi-e Ink Koi Pond swimming gracefully at the bottom (exact Atelier reference!)
+            SumiInkKoiPondView(isDarkMode: store.isDarkMode, opacityScale: 0.96)
+                .frame(height: 178)
+                .frame(maxWidth: .infinity)
 
-            // Zero Redundant Text — Pure Open Space + Floating Apple Neutral Liquid Glass Command & Dock
             VStack(spacing: 0) {
-                Spacer()
+                Spacer(minLength: 24)
 
+                // Monumental Refined Serif Clock
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(clockHM)
+                        .font(.system(size: 62, weight: .light, design: .serif))
+                        .tracking(2)
+                        .foregroundStyle(p.primaryText)
+                    Text(clockSec)
+                        .font(.system(size: 20, weight: .light, design: .monospaced))
+                        .foregroundStyle(p.secondaryText.opacity(0.68))
+                }
+
+                Text(dateLine)
+                    .font(.system(size: 13.5, weight: .regular))
+                    .foregroundStyle(p.secondaryText)
+                    .padding(.top, 6)
+
+                Spacer().frame(height: 26)
+
+                // Crisp Atelier Command Bar with Ink-Black "发问 →" Pill
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 13.5, weight: .regular))
-                        .foregroundStyle(p.secondaryText)
-                    TextField("输入指令，交给 ONE AI 或贾维斯…", text: $store.spiritPrompt)
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(p.secondaryText.opacity(0.75))
+                    TextField("向 \(vault.effectiveBrandName) 提问，或检索书库、启动同声传译与贾维斯…", text: $store.spiritPrompt)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 14))
+                        .font(.system(size: 14.5))
                         .foregroundStyle(p.primaryText)
                         .onSubmit { submitHomePrompt() }
                     Button { submitHomePrompt() } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(p.inkButtonText)
-                            .frame(width: 34, height: 34)
-                            .background(p.inkButton, in: Circle())
+                        HStack(spacing: 5) {
+                            Text("发问")
+                                .font(.system(size: 13, weight: .medium))
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(p.inkButtonText)
+                        .padding(.horizontal, 16)
+                        .frame(height: 36)
+                        .background(p.inkButton, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .disabled(store.spiritPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding(.leading, 18)
+                .padding(.leading, 16)
                 .padding(.trailing, 7)
-                .frame(height: 48)
-                .frame(maxWidth: 620)
-                .earthOneGlassCapsule(palette: p, interactive: false)
+                .frame(height: 50)
+                .frame(maxWidth: 640)
+                .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(p.border, lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(p.isDark ? 0.25 : 0.03), radius: 14, y: 4)
 
-                Spacer().frame(height: 16)
+                Spacer().frame(height: 20)
 
-                // Apple Neutral Liquid Glass Dock (Zero text walls!)
-                HStack(spacing: 10) {
-                    bentoCard(icon: "sparkles", title: "AI 中心", subtitle: "", p: p) {
-                        store.selectedTab = .aihub
+                // Hairline-Bordered 2x3 Editorial Bento Matrix (exact 1-home.jpg architecture!)
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        atelierMatrixCell(icon: "cpu", title: "AI 中心", subtitle: "旗舰对话、沙盒代码与多模合议", p: p) {
+                            store.selectedTab = .aihub
+                        }
+                        Divider().overlay(p.border)
+                        atelierMatrixCell(icon: "character.bubble", title: "实时翻译", subtitle: "双语同声传译与面对面 180°", p: p) {
+                            store.selectedTab = .interpreter
+                        }
+                        Divider().overlay(p.border)
+                        atelierMatrixCell(icon: "graduationcap", title: "语言中心", subtitle: "阿语学习与 FSRS 词库复习", p: p) {
+                            store.selectedTab = .arabicLearning
+                        }
                     }
-                    bentoCard(icon: "books.vertical", title: "书库", subtitle: "", p: p) {
-                        store.selectedTab = .library
-                    }
-                    bentoCard(icon: "graduationcap", title: "语言中心", subtitle: "", p: p) {
-                        store.selectedTab = .arabicLearning
-                    }
-                    bentoCard(icon: "character.bubble", title: "实时翻译", subtitle: "", p: p) {
-                        store.selectedTab = .interpreter
+                    Divider().overlay(p.border)
+                    HStack(spacing: 0) {
+                        atelierMatrixCell(icon: "book", title: "数字图书馆", subtitle: "本地典籍书架与 AI 伴读", p: p) {
+                            store.selectedTab = .library
+                        }
+                        Divider().overlay(p.border)
+                        atelierMatrixCell(icon: "desktopcomputer", title: "贾维斯控机", subtitle: "自主推理操控你的 Mac", p: p) {
+                            JarvisUnifiedIslandController.shared.toggle(startVoice: false)
+                        }
+                        Divider().overlay(p.border)
+                        atelierMatrixCell(icon: "crown", title: "我的专属 AI", subtitle: "定制品牌、专属分身与项目空间", p: p) {
+                            store.selectedTab = .aihub
+                            hub.studioTab = .sovereign
+                            hub.showStudioSheet = true
+                        }
                     }
                 }
-                .padding(10)
-                .frame(maxWidth: 620)
-                .earthOneLiquidGlass(cornerRadius: 22, palette: p, interactive: false, clearStyle: true)
-                .padding(.bottom, 28)
+                .frame(maxWidth: 640)
+                .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(p.border, lineWidth: 1)
+                )
+
+                Spacer().frame(height: 24)
+
+                HStack(spacing: 14) {
+                    Text("الْحِكْمَةُ تَنْبُعُ مِنْ تَأَمُّلِ الْكَلِمَاتِ")
+                        .font(.system(size: 16.5, weight: .regular, design: .serif))
+                        .foregroundStyle(p.primaryText.opacity(0.86))
+                    Text("·")
+                        .foregroundStyle(p.secondaryText.opacity(0.5))
+                    Text("智慧源于对文字的深思。")
+                        .font(.system(size: 13.5, weight: .regular))
+                        .foregroundStyle(p.secondaryText)
+                }
+
+                Spacer(minLength: 120)
             }
             .padding(.horizontal, 36)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private func bentoCard(icon: String, title: String, subtitle: String, p: EarthOnePalette, action: @escaping () -> Void) -> some View {
+    private func atelierMatrixCell(icon: String, title: String, subtitle: String, p: EarthOnePalette, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 Image(systemName: icon)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(p.primaryText)
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(p.secondaryText)
+                    .frame(width: 28, height: 28)
+                    .background(p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                Spacer().frame(height: 2)
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(p.primaryText)
+                Text(subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(p.secondaryText.opacity(0.82))
                     .lineLimit(1)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 11)
-            .frame(maxWidth: .infinity)
-            .background(p.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(p.border.opacity(0.6), lineWidth: 0.6)
-            )
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

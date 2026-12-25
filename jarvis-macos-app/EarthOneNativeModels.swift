@@ -193,66 +193,66 @@ struct NativeChatMessage: Identifiable {
 struct EarthOnePalette {
     let isDark: Bool
 
-    // EARTH ONE v73.0.0 — Swiss Editorial Monochrome × Apple Neutral Liquid Glass
-    // Light: Pure Platinum Paper (#F4F4F3) + Architectural Micro-Grid + Matte Ink Black (#111111) + Neutral Clear Glass
-    // Dark:  Matte Obsidian (#101012) + Fine Grid + Chalk White (#F5F5F4) + Neutral Smoked Glass
-    static let appleCanvasHex: String = "#f4f4f3"
+    // EARTH ONE v79.0.0 — Swiss Platinum Liquid Glass × Sharkode Halftone Kinetic Edition
+    // Light: Cool Neutral Architectural Platinum (#F3F4F6) + Frosted Neutral Glass + Pure Matte Ink (#111111) (ZERO warm yellow!)
+    // Dark:  Deep Neutral Graphite Obsidian (#0C0D10) + Smoked Translucent Glass + Pure Platinum White (#F5F5F7)
+    static let appleCanvasHex: String = "#f3f4f6"
     static let applePrimaryTextHex: String = "#111111"
     static let appleAccentBlueHex: String = "#111111"
     static let minTouchTarget: CGFloat = 44.0
 
-    static let lightCanvasRGB: (Double, Double, Double) = (244.0 / 255.0, 244.0 / 255.0, 243.0 / 255.0) // #F4F4F3 Neutral Platinum
-    static let lightPrimaryTextRGB: (Double, Double, Double) = (17.0 / 255.0, 17.0 / 255.0, 17.0 / 255.0) // #111111 Pure Ink
-    static let lightAccentBlueRGB: (Double, Double, Double) = (17.0 / 255.0, 17.0 / 255.0, 17.0 / 255.0)
+    static let lightCanvasRGB: (Double, Double, Double) = (243.0 / 255.0, 244.0 / 255.0, 246.0 / 255.0) // #F3F4F6 Cool Platinum
+    static let lightPrimaryTextRGB: (Double, Double, Double) = (17.0 / 255.0, 17.0 / 255.0, 19.0 / 255.0) // #111113 Pure Matte Ink
+    static let lightAccentBlueRGB: (Double, Double, Double) = (17.0 / 255.0, 17.0 / 255.0, 19.0 / 255.0)
 
     var minTouchTarget: CGFloat { Self.minTouchTarget }
 
-    /// Architectural matte paper / obsidian backdrop (ZERO beige, ZERO neon blue)
+    /// Cool neutral architectural platinum / deep graphite obsidian canvas
     var canvas: Color {
         isDark
-            ? Color(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0) // #101012
+            ? Color(red: 12.0 / 255.0, green: 13.0 / 255.0, blue: 16.0 / 255.0) // #0C0D10
             : Color(red: Self.lightCanvasRGB.0, green: Self.lightCanvasRGB.1, blue: Self.lightCanvasRGB.2)
     }
     var sidebar: Color {
         isDark
-            ? Color.white.opacity(0.04)
-            : Color.white.opacity(0.45)
+            ? Color.white.opacity(0.055)
+            : Color.white.opacity(0.58)
     }
-    /// Nested neutral frosted card fill (exact reference sheet inner group tone)
+    /// Neutral frosted glass pill fill (cool silver tint in light, smoked crystal in dark)
     var surface: Color {
         isDark
-            ? Color.white.opacity(0.065)
+            ? Color.white.opacity(0.075)
             : Color.black.opacity(0.045)
     }
-    /// Elevated neutral frosted glass surface
+    /// Crisp elevated Liquid Glass surface
     var surfaceElevated: Color {
         isDark
-            ? Color.white.opacity(0.095)
-            : Color.white.opacity(0.72)
+            ? Color(red: 24.0 / 255.0, green: 25.0 / 255.0, blue: 30.0 / 255.0).opacity(0.86)
+            : Color.white.opacity(0.76)
     }
     var border: Color {
         isDark
-            ? Color.white.opacity(0.11)
+            ? Color.white.opacity(0.12)
             : Color.black.opacity(0.085)
     }
-    /// Razor-sharp Apple Neutral Liquid Glass specular outer highlight
+    /// Crisp Apple Liquid Glass specular top highlight
     var glassHighlight: Color {
         isDark
-            ? Color.white.opacity(0.32)
-            : Color.white.opacity(0.94)
+            ? Color.white.opacity(0.24)
+            : Color.white.opacity(0.95)
     }
-    /// Subtle neutral lower rim
+    /// Subtle lower rim
     var glassShadowRim: Color {
         isDark
-            ? Color.black.opacity(0.45)
-            : Color.black.opacity(0.10)
+            ? Color.black.opacity(0.52)
+            : Color.black.opacity(0.08)
     }
-    /// Pure neutral glass sheen (ZERO colored tint)
+    /// Cool optical Liquid Glass sheen (ZERO warm tint)
     var titaniumSheen: LinearGradient {
         LinearGradient(
             colors: isDark
-                ? [Color.white.opacity(0.10), Color.white.opacity(0.03), Color.black.opacity(0.12)]
-                : [Color.white.opacity(0.68), Color.white.opacity(0.30), Color.black.opacity(0.03)],
+                ? [Color.white.opacity(0.11), Color.white.opacity(0.03)]
+                : [Color.white.opacity(0.86), Color(red: 238.0 / 255.0, green: 240.0 / 255.0, blue: 244.0 / 255.0).opacity(0.68)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )

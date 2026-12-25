@@ -72,12 +72,16 @@ enum JarvisUniversalRouter {
             return .delegateToAICenter(prompt: stripped, mode: mode, openTabOnly: false)
         }
 
-        // 1.2 Instant Zero-Lag YouTube / Bilibili Media Autopilot
-        // e.g. "打开YouTube，搜索8K视频，播放第二个视频，全屏，跳过广告"
+        // 1.2 Instant Zero-Lag YouTube / Bilibili Media Autopilot (Zero-Permission Direct Resolver!)
+        // e.g. "我想在YouTube看8K视频" -> opens search & caches real video IDs
+        // e.g. "打开YouTube，搜索8K视频，播放第二个视频，全屏" -> opens exact 2nd video directly!
         if let mediaSpec = JarvisMediaAutopilot.parse(goal) {
+            let detailText: String = mediaSpec.videoIndex > 0
+                ? "搜索「\(mediaSpec.query)」· 直达第 \(mediaSpec.videoIndex) 个\(mediaSpec.fullscreen ? " · 全屏" : "")"
+                : "搜索「\(mediaSpec.query)」· 已缓存直达列表，想看第几个直接说"
             return .directLocalMacAction(
                 title: "全自动影音操控 · \(mediaSpec.platformName)",
-                detail: "搜索「\(mediaSpec.query)」· 播放第 \(mediaSpec.videoIndex) 个\(mediaSpec.fullscreen ? " · 全屏" : "")\(mediaSpec.skipAds ? " · 自动跳过广告" : "")",
+                detail: detailText,
                 execute: {
                     JarvisMediaAutopilot.execute(spec: mediaSpec)
                 }
@@ -198,6 +202,145 @@ enum JarvisUniversalRouter {
             }
         }
 
+        // 3.6 Level-5 Native Mac Super-Skills (Zero-Latency Instant Hardware, Reminders, Media, Desktop Organizer, Timer, Quick Web)
+        if lower.contains("暗黑模式") || lower.contains("深色模式") || lower.contains("浅色模式") || lower.contains("明亮模式") {
+            let wantDark = lower.contains("暗黑") || lower.contains("深色")
+            let toggleOnly = lower.contains("切换") && !lower.contains("浅色") && !lower.contains("明亮") && !lower.contains("开启暗黑") && !lower.contains("开启深色")
+            return .directLocalMacAction(title: "系统外观 · 暗黑/浅色切换", detail: goal, execute: {
+                let script = toggleOnly
+                    ? "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode"
+                    : "tell application \"System Events\" to tell appearance preferences to set dark mode to \(wantDark ? "true" : "false")"
+                let res = MacNativeController.shared.runAppleScript(script)
+                return ((res["ok"] as? Bool) ?? true, toggleOnly ? "已切换 macOS 系统深浅色模式" : (wantDark ? "已切换为 macOS 深色模式" : "已切换为 macOS 浅色模式"))
+            })
+        }
+
+        if lower.contains("截个图") || lower.contains("截个屏") || lower == "截图" || lower == "截屏" {
+            return .directLocalMacAction(title: "Retina 高清截屏", detail: "保存到桌面", execute: {
+                let df = DateFormatter(); df.dateFormat = "yyyyMMdd_HHmmss"
+                let name = "EARTH_ONE_截屏_\(df.string(from: Date())).png"
+                let dst = (NSHomeDirectory() as NSString).appendingPathComponent("Desktop/\(name)")
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                p.arguments = ["-x", dst]
+                try? p.run(); p.waitUntilExit()
+                let ok = FileManager.default.fileExists(atPath: dst)
+                return (ok, ok ? "已高清截屏并保存到桌面：\(name)" : "截屏失败，请检查屏幕录制权限")
+            })
+        }
+
+        if lower.contains("暂停音乐") || lower.contains("停止音乐") || lower.contains("播放音乐") || lower.contains("继续播放") || lower.contains("下一首歌") || lower.contains("下一首") || lower.contains("上一首歌") || lower.contains("上一首") {
+            let cmd: String
+            let label: String
+            if lower.contains("下一首") { cmd = "next track"; label = "已切换到下一首" }
+            else if lower.contains("上一首") { cmd = "previous track"; label = "已切换到上一首" }
+            else if lower.contains("暂停") || lower.contains("停止") { cmd = "pause"; label = "已暂停音乐播放" }
+            else { cmd = "play"; label = "已开始播放音乐" }
+            return .directLocalMacAction(title: "音乐控制 · \(label)", detail: goal, execute: {
+                let script = "tell application \"Music\" to \(cmd)"
+                let res = MacNativeController.shared.runAppleScript(script)
+                return ((res["ok"] as? Bool) ?? true, label)
+            })
+        }
+
+        if lower.contains("整理桌面") || lower.contains("桌面文件分类") {
+            return .directLocalMacAction(title: "智能整理桌面文件", detail: "按文档 / 图片 / 视频 / 压缩包安全归类", execute: {
+                let fm = FileManager.default
+                let desktop = fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+                guard let items = try? fm.contentsOfDirectory(at: desktop, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else {
+                    return (false, "无法读取桌面目录")
+                }
+                let categories: [(folder: String, exts: Set<String>)] = [
+                    ("文档资料", ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "pages", "numbers", "key"]),
+                    ("图片素材", ["png", "jpg", "jpeg", "webp", "heic", "gif", "svg", "tiff"]),
+                    ("影音文件", ["mp4", "mov", "mkv", "avi", "mp3", "wav", "m4a", "flac"]),
+                    ("压缩与安装包", ["zip", "rar", "7z", "tar", "gz", "dmg", "pkg"])
+                ]
+                var movedCount = 0
+                for item in items {
+                    let isDir = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                    if isDir || item.pathExtension.lowercased() == "app" { continue }
+                    let ext = item.pathExtension.lowercased()
+                    guard let cat = categories.first(where: { $0.exts.contains(ext) }) else { continue }
+                    let dstDir = desktop.appendingPathComponent(cat.folder, isDirectory: true)
+                    try? fm.createDirectory(at: dstDir, withIntermediateDirectories: true)
+                    let dstFile = dstDir.appendingPathComponent(item.lastPathComponent)
+                    if !fm.fileExists(atPath: dstFile.path), (try? fm.moveItem(at: item, to: dstFile)) != nil {
+                        movedCount += 1
+                    }
+                }
+                return (true, movedCount > 0 ? "桌面已整理完成：共安全归类 \(movedCount) 个零散文件到分类文件夹" : "桌面已经非常整洁，没有需要归类的零散文件")
+            })
+        }
+
+        if lower.contains("新建提醒") || lower.contains("加个提醒") || lower.contains("提醒我") {
+            let reminderTitle = goal
+                .replacingOccurrences(of: "^(?:帮我|请)?(?:新建提醒|加个提醒|提醒我)[：:，, ]*", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !reminderTitle.isEmpty {
+                return .directLocalMacAction(title: "苹果提醒事项 · 已创建", detail: reminderTitle, execute: {
+                    let esc = reminderTitle.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+                    let script = """
+                    tell application "Reminders"
+                        make new reminder with properties {name:"\(esc)"}
+                    end tell
+                    """
+                    let res = MacNativeController.shared.runAppleScript(script)
+                    return ((res["ok"] as? Bool) ?? true, "已为你写入苹果「提醒事项」：\(reminderTitle)")
+                })
+            }
+        }
+
+        if lower.contains("倒计时") || (lower.contains("分钟后") && lower.contains("提醒")) {
+            let digits = goal.components(separatedBy: CharacterSet.decimalDigits.inverted).joined()
+            if let mins = Int(digits), mins >= 1 && mins <= 180 {
+                let isSeconds = lower.contains("秒") && !lower.contains("分")
+                let totalSec = isSeconds ? mins : mins * 60
+                let label = isSeconds ? "\(mins) 秒" : "\(mins) 分钟"
+                return .directLocalMacAction(title: "智能倒计时 · \(label)", detail: "到点将语音播报提醒", execute: {
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .seconds(totalSec)) {
+                        Task { @MainActor in
+                            JarvisDualVoicePipeline.shared.headline = "倒计时 \(label) 时间到！"
+                            JarvisUnifiedIslandController.shared.show(startVoice: false, initialHeadline: "倒计时 \(label) 时间到！")
+                            EarthOneHumanVoiceEngine.shared.speak(text: "倒计时 \(label) 时间到了。")
+                        }
+                    }
+                    return (true, "已开启 \(label) 倒计时，到点我会语音提醒你")
+                })
+            }
+        }
+
+        if lower == "锁屏" || lower.contains("锁定屏幕") {
+            return .directLocalMacAction(title: "安全锁屏", detail: "立即锁定 Mac 屏幕", execute: {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+                p.arguments = ["displaysleepnow"]
+                try? p.run()
+                return (true, "已为你锁屏")
+            })
+        }
+
+        // Quick zero-lag web destination shortcuts
+        let quickSites: [(keys: [String], url: String, name: String)] = [
+            (["打开github", "打开 github"], "https://github.com", "GitHub"),
+            (["打开b站", "打开bilibili", "打开哔哩哔哩"], "https://www.bilibili.com", "哔哩哔哩"),
+            (["打开知乎"], "https://www.zhihu.com", "知乎"),
+            (["打开百度"], "https://www.baidu.com", "百度"),
+            (["打开谷歌", "打开google"], "https://www.google.com", "Google"),
+            (["打开小红书"], "https://www.xiaohongshu.com", "小红书"),
+            (["打开淘宝"], "https://www.taobao.com", "淘宝")
+        ]
+        if goal.count <= 14 {
+            for site in quickSites where site.keys.contains(where: { lower.contains($0) }) {
+                if let u = URL(string: site.url) {
+                    return .directLocalMacAction(title: "直达网页 · \(site.name)", detail: site.url, execute: {
+                        NSWorkspace.shared.open(u)
+                        return (true, "已为你打开 \(site.name)")
+                    })
+                }
+            }
+        }
+
         // 4. Direct simple "打开某某软件" via unified JarvisControlEngine
         let isSimpleOpenOnly = (lower.hasPrefix("打开") || lower.hasPrefix("启动"))
             && !lower.contains("搜") && !lower.contains("查") && !lower.contains("发")
@@ -312,10 +455,12 @@ enum JarvisUniversalRouter {
             return lines.isEmpty ? "" : "\nUser Long-Term Memory:\n" + lines.joined(separator: "\n") + "\n"
         }()
 
+        let cachedMediaContext = JarvisMediaAutopilot.cachedResultsSummary()
+
         let plannerPrompt = """
-        You are J.A.R.V.I.S. — an elite, ChatGPT-Operator-grade autonomous macOS reasoning agent.
+        You are J.A.R.V.I.S. — an elite, OpenAI-CUA / ChatGPT-Operator-grade autonomous macOS reasoning agent.
         You operate in an iterative Observe -> Think -> Act -> Verify loop (Round \(round)/\(maxRounds)).
-        Analyze the live macOS state, screenshot, and previous step results, then output ONLY a valid JSON object (no markdown fences):
+        Analyze the live macOS state, screenshot, cached media/search items, and previous step results, then output ONLY a valid JSON object (no markdown fences):
 
         {
           "thought": "Your concise internal reasoning about what you observe and how to reach the goal",
@@ -327,13 +472,14 @@ enum JarvisUniversalRouter {
 
         Live macOS State:
         \(perception)
-        \(memoryContext)
+        \(cachedMediaContext)\(memoryContext)
         Completed Steps & Observations So Far:
         \(historyBlock)
 
-        Allowed atomic actions (prefer Native API / AppleScript / Browser DOM / Accessibility over raw coordinates):
+        Allowed atomic actions (prefer zero-permission Native API / direct open_url / AppleScript / Accessibility over browser_js or raw coordinates):
         - {"action":"open_app","app":"Safari|Google Chrome|WeChat|Notes|Finder|Terminal|Music|Calendar|Mail|Calculator|System Settings|Visual Studio Code"}
         - {"action":"open_url","url":"https://..."}
+        - {"action":"youtube_autopilot","query":"search query","index":2,"fullscreen":false,"skipAds":true}
         - {"action":"browser_get_page"}
         - {"action":"browser_js","code":"JavaScript returning a string in active Safari/Chrome tab (click/fill/read DOM)"}
         - {"action":"send_wechat_message","contact":"name","message":"text","autoSend":true}
@@ -349,6 +495,10 @@ enum JarvisUniversalRouter {
         - {"action":"clipboard_read"}
         - {"action":"clipboard_write","text":"text"}
         - {"action":"shell_read","cmd":"safe read-only shell command (ls/mdfind/pmset/df/date/ps/head)"}
+        - {"action":"run_python","code":"Python 3 script to compute/analyze data/process files safely in local sandbox"}
+        - {"action":"web_search","query":"live web search query to retrieve latest 2026 facts & URLs"}
+        - {"action":"create_reminder","title":"Apple Reminders task title"}
+        - {"action":"export_pdf","title":"Report title","content":"Full Markdown report body to export as A4 PDF on Desktop and open in Preview"}
         - {"action":"file_create","path":"/Users/.../Desktop/...","content":"text"}
         - {"action":"system_control","command":"volume_up|volume_down|volume_mute|spotlight"}
         - {"action":"wait","ms":600}
@@ -357,7 +507,8 @@ enum JarvisUniversalRouter {
         1. Break complex user goals into gradual 1-3 step turns so you can SEE the real result before deciding the next step.
         2. When the user's goal is completely achieved and verified in the observation, set "done": true, "steps": [], and provide a crisp Chinese "finalSummary".
         3. If the user asks to write an essay/report/note/code, write complete high-quality content directly into Apple Notes or a Desktop file.
-        4. Output ONLY raw JSON.
+        4. NEVER tell the user to enable browser JavaScript permissions — if a Cached Media/Search item matches what the user wants (by index or title/topic), immediately use `open_url` with its direct URL or use `youtube_autopilot`.
+        5. Output ONLY raw JSON.
 
         User Goal: \(goal)
         """
@@ -531,7 +682,7 @@ enum JarvisUniversalRouter {
 
         var executedCount = 0
         var workingMemory: [String] = []
-        let maxRounds = 12
+        let maxRounds = 16
 
         // Iterative Multi-Turn Reasoning Loop (ChatGPT Operator / Claude Computer Use Architecture)
         for round in 1...maxRounds {
@@ -660,6 +811,39 @@ enum JarvisUniversalRouter {
                         try? p.run(); p.waitUntilExit()
                         let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
                         return (true, String(out.prefix(600)), false)
+
+                    case "run_python":
+                        let code = (step["code"] as? String) ?? ""
+                        guard !code.isEmpty else { return (false, "empty python code", false) }
+                        let res = await EarthOneCodeInterpreter.shared.execute(
+                            key: "jarvis_py_\(UUID().uuidString.prefix(6))",
+                            language: "python",
+                            code: code
+                        )
+                        let out = res.succeeded ? (res.stdout.isEmpty ? "Python 执行完成" : res.stdout) : res.stderr
+                        return (res.succeeded, String(out.prefix(700)), false)
+
+                    case "web_search":
+                        let q = (step["query"] as? String) ?? ""
+                        guard !q.isEmpty else { return (false, "empty query", false) }
+                        let hits = await EarthOneNativeWebSearch.search(query: q, maxResults: 4)
+                        let summary = hits.enumerated().map { "[\($0.offset + 1)] \($0.element.title): \($0.element.snippet)" }.joined(separator: "\n")
+                        return (!hits.isEmpty, summary.isEmpty ? "未检索到网页结果" : String(summary.prefix(900)), false)
+
+                    case "create_reminder":
+                        let title = (step["title"] as? String) ?? ""
+                        guard !title.isEmpty else { return (false, "missing reminder title", false) }
+                        let esc = title.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+                        let res = ctrl.runAppleScript("tell application \"Reminders\" to make new reminder with properties {name:\"\(esc)\"}")
+                        return ((res["ok"] as? Bool) ?? true, "已创建提醒事项：\(title)", false)
+
+                    case "export_pdf":
+                        let title = (step["title"] as? String) ?? "贾维斯研究报告"
+                        let body = (step["content"] as? String) ?? ""
+                        guard !body.isEmpty else { return (false, "empty pdf content", false) }
+                        let brand = await MainActor.run { EarthOneSovereignVault.shared.effectiveBrandName }
+                        let pdfURL = EarthOneDeliverableExporter.exportMarkdownToDesktopPDF(title: title, body: body, brandName: brand)
+                        return (pdfURL != nil, pdfURL != nil ? "已导出 A4 出版级 PDF 到桌面并打开：\(pdfURL!.lastPathComponent)" : "PDF 生成失败", false)
 
                     case "send_wechat_message":
                         let contact = (step["contact"] as? String) ?? ""
@@ -828,17 +1012,52 @@ enum JarvisUniversalRouter {
     }
 }
 
-// MARK: - Zero-Lag Native YouTube / Bilibili Compound Media Autopilot (ChatGPT Operator Speed!)
+// MARK: - Zero-Permission Native YouTube / Bilibili Compound Media Autopilot (OpenAI CUA Speed!)
 
-enum JarvisMediaPlatform {
+enum JarvisMediaPlatform: Sendable {
     case youtube
     case bilibili
+}
+
+struct JarvisCachedMediaItem: Sendable {
+    let title: String
+    let url: String
+}
+
+final class JarvisMediaSearchCache: @unchecked Sendable {
+    static let shared = JarvisMediaSearchCache()
+    private let lock = NSLock()
+    private var _platform: JarvisMediaPlatform = .youtube
+    private var _query: String = ""
+    private var _items: [JarvisCachedMediaItem] = []
+    private var _lastOpenedIndex: Int = 0
+    private var _updatedAt: Date = .distantPast
+
+    func store(platform: JarvisMediaPlatform, query: String, items: [JarvisCachedMediaItem]) {
+        lock.withLock {
+            _platform = platform
+            _query = query
+            _items = items
+            _lastOpenedIndex = 0
+            _updatedAt = Date()
+        }
+    }
+
+    func snapshot() -> (platform: JarvisMediaPlatform, query: String, items: [JarvisCachedMediaItem], lastOpenedIndex: Int, age: TimeInterval) {
+        lock.withLock {
+            (_platform, _query, _items, _lastOpenedIndex, Date().timeIntervalSince(_updatedAt))
+        }
+    }
+
+    func setLastOpenedIndex(_ idx: Int) {
+        lock.withLock { _lastOpenedIndex = idx }
+    }
 }
 
 struct JarvisMediaAutopilotSpec {
     let platform: JarvisMediaPlatform
     let query: String
-    let videoIndex: Int // 1-based ("第二个" -> 2)
+    let videoIndex: Int // 0 = browse search page & cache list; 1..10 = open N-th video directly!
     let fullscreen: Bool
     let skipAds: Bool
 
@@ -857,20 +1076,24 @@ enum JarvisMediaAutopilot {
         let isBili = lower.contains("bilibili") || lower.contains("b站") || lower.contains("哔哩哔哩")
         guard isYT || isBili else { return nil }
 
-        // Require an actionable media intent (search / play / fullscreen / skip ad)
+        // Require an actionable media intent (search / play / watch / fullscreen / skip ad)
         let hasAction = lower.contains("搜") || lower.contains("播") || lower.contains("看") ||
             lower.contains("全屏") || lower.contains("跳过广告") || lower.contains("跳广告") ||
-            lower.contains("视频") || lower.contains("search") || lower.contains("play")
+            lower.contains("视频") || lower.contains("search") || lower.contains("play") ||
+            lower.contains("8k") || lower.contains("4k")
         guard hasAction else { return nil }
 
-        // 1. Parse ordinal video index (1-based)
-        var index = 1
+        // 1. Parse explicit ordinal video index (0 = browse search page & prefetch list; 1..10 = open N-th directly!)
+        var index = 0
         let ordinalMap: [(String, Int)] = [
-            ("第一个", 1), ("第1个", 1), ("第一条", 1), ("首个", 1), ("first", 1),
-            ("第二个", 2), ("第2个", 2), ("第二条", 2), ("second", 2),
-            ("第三个", 3), ("第3个", 3), ("第三条", 3), ("third", 3),
-            ("第四个", 4), ("第4个", 4), ("fourth", 4),
-            ("第五个", 5), ("第5个", 5), ("fifth", 5)
+            ("第一个", 1), ("第1个", 1), ("第一条", 1), ("第一", 1), ("首个", 1), ("first", 1),
+            ("第二个", 2), ("第2个", 2), ("第二条", 2), ("第二", 2), ("second", 2),
+            ("第三个", 3), ("第3个", 3), ("第三条", 3), ("第三", 3), ("third", 3),
+            ("第四个", 4), ("第4个", 4), ("第四条", 4), ("第四", 4), ("fourth", 4),
+            ("第五个", 5), ("第5个", 5), ("第五条", 5), ("第五", 5), ("fifth", 5),
+            ("第六个", 6), ("第6个", 6),
+            ("第七个", 7), ("第7个", 7),
+            ("第八个", 8), ("第8个", 8)
         ]
         for (tok, idx) in ordinalMap {
             if lower.contains(tok) { index = idx; break }
@@ -879,19 +1102,23 @@ enum JarvisMediaAutopilot {
         // 2. Parse fullscreen & ad-skip flags
         let fullscreen = lower.contains("全屏") || lower.contains("fullscreen")
         let skipAds = lower.contains("跳过广告") || lower.contains("跳广告") || lower.contains("去广告") || lower.contains("skip ad") || isYT
+        let wantsDirectPlay = lower.contains("直接播") || lower.contains("直接放") || lower.contains("帮我播") || lower.contains("播放") || fullscreen
+        if index == 0 && wantsDirectPlay {
+            index = 1
+        }
 
-        // 3. Extract clean search query
+        // 3. Extract clean search query (handles natural casual phrasing like "我想在YouTube看8K视频")
         var q = goal
         let patterns = [
-            "^(?:帮我|给我|请|马上|立即|现在)?(?:打开|去|进入|上)?\\s*(?:youtube|油管|ytb|bilibili|b站|哔哩哔哩)[，,、 ]*",
-            "(?:然后|并|并且|再|顺便)?(?:播放|点开|打开|看|点击)?(?:第[一二三四五1-5][个条部]|首[个条])?(?:视频)?(?:并|并且|然后)?(?:全屏|跳过广告|跳广告|去广告).*$"
+            "^(?:我?想|我?要|请|帮我|给我|马上|立即|现在|能不能|可以)?(?:我?想|我?要|帮我|给我)?(?:打开|去|进入|上|在)?\\s*(?:youtube|油管|ytb|bilibili|b站|哔哩哔哩)(?:上|里|上面|里面)?[，,、 ]*",
+            "(?:然后|并|并且|再|顺便)?(?:播放|点开|打开|看|点击)?(?:第[一二三四五六七八1-8][个条部]?|首[个条])?(?:视频)?(?:并|并且|然后)?(?:全屏|跳过广告|跳广告|去广告).*$"
         ]
         for pat in patterns {
             q = q.replacingOccurrences(of: pat, with: "", options: [.regularExpression, .caseInsensitive])
         }
-        q = q.replacingOccurrences(of: "^(?:搜索|搜一下|搜|查|找|看)[：:，, ]*", with: "", options: .regularExpression)
-            .replacingOccurrences(of: "(?:然后|并|并且|播放|点开|第[一二三四五1-5][个条]|全屏|跳过广告|跳广告).*$", with: "", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet(charactersIn: " ，,。、:：的"))
+        q = q.replacingOccurrences(of: "^(?:我?想|我?要)?(?:搜索|搜一下|搜|查|找|看一看|看下|看一下|看看|看|播放|放一下|播一下)[：:，, ]*", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "(?:然后|并|并且|播放|点开|第[一二三四五六七八1-8][个条]?|全屏|跳过广告|跳广告).*$", with: "", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ，,。、:：的吧呢啊嘛"))
 
         if q.isEmpty && (lower.contains("8k") || lower.contains("4k")) {
             q = lower.contains("8k") ? "8K HDR video" : "4K HDR video"
@@ -904,6 +1131,137 @@ enum JarvisMediaAutopilot {
             fullscreen: fullscreen,
             skipAds: skipAds
         )
+    }
+
+    static func cachedResultsSummary() -> String {
+        let snap = JarvisMediaSearchCache.shared.snapshot()
+        guard !snap.items.isEmpty, snap.age < 900 else { return "" }
+        let platName = snap.platform == .youtube ? "YouTube" : "Bilibili"
+        let lines = snap.items.prefix(8).enumerated().map { "  #\($0.offset + 1): \($0.element.title) -> \($0.element.url)" }
+        return "Cached \(platName) Search Results (query: \"\(snap.query)\", lastOpened: #\(snap.lastOpenedIndex)):\n" + lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Zero-Permission Direct HTML Resolver: fetches YouTube/Bilibili search results via native URLSession
+    /// and caches real ordered video URLs (#1..#15) so picking "第N个视频" NEVER requires Safari/Chrome JS permissions!
+    @discardableResult
+    static func fetchAndCacheSearchResults(platform: JarvisMediaPlatform, query: String) -> [JarvisCachedMediaItem] {
+        let cleanQ = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanQ.isEmpty else { return [] }
+        let encoded = cleanQ.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cleanQ
+        let searchURLStr = platform == .youtube
+            ? "https://www.youtube.com/results?search_query=\(encoded)"
+            : "https://search.bilibili.com/all?keyword=\(encoded)"
+        guard let url = URL(string: searchURLStr) else { return [] }
+
+        var req = URLRequest(url: url, timeoutInterval: 7.5)
+        req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+        req.setValue("zh-CN,zh;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+
+        let sem = DispatchSemaphore(value: 0)
+        var fetchedHTML = ""
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            if let data, let s = String(data: data, encoding: .utf8) {
+                fetchedHTML = s
+            }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + 8.0)
+
+        guard !fetchedHTML.isEmpty else { return [] }
+
+        var results: [JarvisCachedMediaItem] = []
+        var seen = Set<String>()
+        let nsHTML = fetchedHTML as NSString
+
+        if platform == .youtube {
+            // Verified against live YouTube ytInitialData: extracts ordered videoId + title
+            let pattern = #""videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})"[\s\S]{0,900}?"title":\{"runs":\[\{"text":"([^"]{1,140})""#
+            if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
+                let matches = regex.matches(in: fetchedHTML, range: NSRange(location: 0, length: nsHTML.length))
+                for m in matches {
+                    guard m.numberOfRanges >= 3 else { continue }
+                    let vid = nsHTML.substring(with: m.range(at: 1))
+                    guard !seen.contains(vid) else { continue }
+                    seen.insert(vid)
+                    var title = nsHTML.substring(with: m.range(at: 2))
+                    title = title
+                        .replacingOccurrences(of: "\\u0026", with: "&")
+                        .replacingOccurrences(of: "\\\"", with: "\"")
+                        .replacingOccurrences(of: "\\/", with: "/")
+                    results.append(JarvisCachedMediaItem(title: title, url: "https://www.youtube.com/watch?v=\(vid)"))
+                    if results.count >= 15 { break }
+                }
+            }
+            // Fallback simpler videoId pattern if layout shifted
+            if results.isEmpty, let regex = try? NSRegularExpression(pattern: #""videoId":"([A-Za-z0-9_-]{11})""#, options: []) {
+                let matches = regex.matches(in: fetchedHTML, range: NSRange(location: 0, length: nsHTML.length))
+                for m in matches {
+                    let vid = nsHTML.substring(with: m.range(at: 1))
+                    guard !seen.contains(vid) else { continue }
+                    seen.insert(vid)
+                    results.append(JarvisCachedMediaItem(title: "YouTube 视频 #\(results.count + 1)", url: "https://www.youtube.com/watch?v=\(vid)"))
+                    if results.count >= 15 { break }
+                }
+            }
+        } else {
+            // Bilibili BV id extraction
+            if let regex = try? NSRegularExpression(pattern: #"(BV[0-9A-Za-z]{10})"#, options: []) {
+                let matches = regex.matches(in: fetchedHTML, range: NSRange(location: 0, length: nsHTML.length))
+                for m in matches {
+                    let bvid = nsHTML.substring(with: m.range(at: 1))
+                    guard !seen.contains(bvid) else { continue }
+                    seen.insert(bvid)
+                    results.append(JarvisCachedMediaItem(title: "B站视频 #\(results.count + 1) (\(bvid))", url: "https://www.bilibili.com/video/\(bvid)"))
+                    if results.count >= 15 { break }
+                }
+            }
+        }
+
+        if !results.isEmpty {
+            JarvisMediaSearchCache.shared.store(platform: platform, query: cleanQ, items: results)
+        }
+        return results
+    }
+
+    /// Zero-Permission Direct Video Opener: opens the N-th (or keyword-matched or next) cached video URL directly!
+    static func openCachedVideoDirect(
+        platform: JarvisMediaPlatform? = nil,
+        index oneBasedIndex: Int? = nil,
+        keyword: String? = nil,
+        nextVideo: Bool = false,
+        fullscreen: Bool = false
+    ) -> (ok: Bool, title: String, url: String) {
+        var snap = JarvisMediaSearchCache.shared.snapshot()
+        if snap.items.isEmpty {
+            // Emergency warm-fetch if user went directly to YouTube without going through search first
+            let fallbackPlatform = platform ?? .youtube
+            let fallbackQuery = snap.query.isEmpty ? "8K HDR video" : snap.query
+            _ = fetchAndCacheSearchResults(platform: fallbackPlatform, query: fallbackQuery)
+            snap = JarvisMediaSearchCache.shared.snapshot()
+        }
+        guard !snap.items.isEmpty else { return (false, "", "") }
+
+        var chosenIdx0 = 0
+        if let kw = keyword?.lowercased(), !kw.isEmpty {
+            if let found = snap.items.firstIndex(where: { $0.title.lowercased().contains(kw) }) {
+                chosenIdx0 = found
+            }
+        } else if nextVideo {
+            chosenIdx0 = min(snap.items.count - 1, max(0, snap.lastOpenedIndex))
+        } else if let idx = oneBasedIndex {
+            chosenIdx0 = min(snap.items.count - 1, max(0, idx - 1))
+        }
+
+        let picked = snap.items[chosenIdx0]
+        JarvisMediaSearchCache.shared.setLastOpenedIndex(chosenIdx0 + 1)
+        let browser = preferredBrowser()
+        navigateBrowser(to: picked.url, browser: browser)
+
+        if fullscreen {
+            usleep(1_200_000)
+            MacNativeController.shared.pressHotkey("f")
+        }
+        return (true, picked.title, picked.url)
     }
 
     static func jsQuote(_ raw: String) -> String {
@@ -977,29 +1335,65 @@ enum JarvisMediaAutopilot {
             end tell
             """
         }
-        _ = MacNativeController.shared.runAppleScript(script)
+        let res = MacNativeController.shared.runAppleScript(script)
+        if (res["ok"] as? Bool) != true, let u = URL(string: urlStr) {
+            // Zero-permission native fallback if Automation/AppleScript isn't granted yet!
+            NSWorkspace.shared.open(u)
+        }
     }
 
     static func execute(spec: JarvisMediaAutopilotSpec) -> (Bool, String) {
         let browser = preferredBrowser()
         let encoded = spec.query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? spec.query
-        let targetURL: String
+        let searchURL: String
         if spec.query.isEmpty {
-            targetURL = spec.platform == .youtube ? "https://www.youtube.com" : "https://www.bilibili.com"
+            searchURL = spec.platform == .youtube ? "https://www.youtube.com" : "https://www.bilibili.com"
         } else {
-            targetURL = spec.platform == .youtube
+            searchURL = spec.platform == .youtube
                 ? "https://www.youtube.com/results?search_query=\(encoded)"
                 : "https://search.bilibili.com/all?keyword=\(encoded)"
         }
 
-        // Step 1: Instant browser activation & direct navigation (zero typing lag!)
-        navigateBrowser(to: targetURL, browser: browser)
+        // Remember active site context for follow-up commands ("打开第二个视频", "全屏", "换一个")
+        let targetSite: JarvisActiveTarget = (spec.platform == .youtube) ? .youtube : .bilibili
+        DispatchQueue.main.async {
+            JarvisContextRouter.shared.setActive(targetSite)
+        }
 
-        // Step 2: Poll live DOM every 250ms until target N-th video link renders, then click it directly!
-        let targetIdx0 = max(0, spec.videoIndex - 1)
-        let clickVideoJS: String
-        if spec.platform == .youtube {
-            clickVideoJS = """
+        // CASE A: User wants to browse search results first ("我想在YouTube看8K视频")
+        // -> Instantly open search page AND prefetch/cache 15 real video URLs with ZERO permissions!
+        if spec.videoIndex == 0 {
+            navigateBrowser(to: searchURL, browser: browser)
+            if !spec.query.isEmpty {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    _ = fetchAndCacheSearchResults(platform: spec.platform, query: spec.query)
+                }
+            }
+            let summary = spec.query.isEmpty
+                ? "已为你打开 \(spec.platformName)，想看什么直接说"
+                : "已在 \(spec.platformName) 搜好「\(spec.query)」，想看第几个视频直接告诉我"
+            return (true, summary)
+        }
+
+        // CASE B: User specified a video index ("播放第二个视频" / "打开第3个全屏")
+        // -> Zero-Permission Direct URL Resolution FIRST (never blocked by Safari/Chrome JS toggles!)
+        var clickedTitle = ""
+        if !spec.query.isEmpty {
+            let items = fetchAndCacheSearchResults(platform: spec.platform, query: spec.query)
+            if !items.isEmpty {
+                let idx0 = min(items.count - 1, max(0, spec.videoIndex - 1))
+                let picked = items[idx0]
+                JarvisMediaSearchCache.shared.setLastOpenedIndex(idx0 + 1)
+                navigateBrowser(to: picked.url, browser: browser)
+                clickedTitle = picked.title
+            }
+        }
+
+        // Fallback to search page + optional JS click only if direct fetch returned empty
+        if clickedTitle.isEmpty {
+            navigateBrowser(to: searchURL, browser: browser)
+            let targetIdx0 = max(0, spec.videoIndex - 1)
+            let clickVideoJS = spec.platform == .youtube ? """
             (() => {
               const items = Array.from(document.querySelectorAll('ytd-video-renderer a#video-title'))
                 .filter(a => a && a.href && a.href.includes('/watch') && a.offsetParent !== null);
@@ -1010,46 +1404,31 @@ enum JarvisMediaAutopilot {
               picked.click();
               return 'CLICKED:' + title;
             })()
-            """
-        } else {
-            clickVideoJS = """
+            """ : """
             (() => {
               const items = Array.from(document.querySelectorAll('a[href*="/video/BV"]'))
                 .filter(a => a && a.offsetParent !== null && (a.innerText || '').trim().length > 2);
-              const uniq = [];
-              const seen = new Set();
-              for (const a of items) {
-                const key = a.href.split('?')[0];
-                if (!seen.has(key)) { seen.add(key); uniq.push(a); }
-              }
+              const uniq = []; const seen = new Set();
+              for (const a of items) { const k = a.href.split('?')[0]; if (!seen.has(k)) { seen.add(k); uniq.push(a); } }
               if (uniq.length <= \(targetIdx0)) return 'WAIT:' + uniq.length;
               const picked = uniq[\(targetIdx0)];
-              const title = (picked.innerText || '').trim();
               window.location.href = picked.href;
-              return 'CLICKED:' + title;
+              return 'CLICKED:' + (picked.innerText || '').trim();
             })()
             """
-        }
-
-        var clickedTitle = ""
-        for _ in 0..<32 {
-            usleep(260_000)
-            let out = runBrowserJS(clickVideoJS, browser: browser)
-            if out.hasPrefix("CLICKED:") {
-                clickedTitle = String(out.dropFirst("CLICKED:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
-                break
+            for _ in 0..<12 {
+                usleep(260_000)
+                let out = runBrowserJS(clickVideoJS, browser: browser)
+                if out.hasPrefix("CLICKED:") {
+                    clickedTitle = String(out.dropFirst("CLICKED:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    break
+                }
+                if out.isEmpty { break } // JS disabled — don't waste time polling
             }
         }
 
-        // Step 3: Wait briefly for player mount, then inject continuous Ad-Skipper + Auto-Fullscreen + Play!
+        // Step 3: Silent opportunistic ad-skip & fullscreen (never nags if JS is off!)
         if spec.platform == .youtube {
-            var playerReady = false
-            for _ in 0..<24 {
-                usleep(220_000)
-                let st = runBrowserJS("(() => location.pathname.includes('/watch') && document.querySelector('video') ? 'READY' : 'WAIT')()", browser: browser)
-                if st == "READY" { playerReady = true; break }
-            }
-
             let autoPilotJS = """
             (() => {
               if (window.__earthOneYTAutopilot) clearInterval(window.__earthOneYTAutopilot);
@@ -1065,12 +1444,8 @@ enum JarvisMediaAutopilot {
                 if (wantSkip) {
                   const skipBtn = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, button[id^="skip-button"]');
                   if (skipBtn) { skipBtn.click(); }
-                  if (isAd && v && isFinite(v.duration) && v.duration > 0) {
-                    v.muted = true;
-                    v.currentTime = Math.max(0, v.duration - 0.05);
-                  } else if (!isAd && v && v.muted && ticks < 40) {
-                    v.muted = false;
-                  }
+                  if (isAd && v && isFinite(v.duration) && v.duration > 0) { v.muted = true; v.currentTime = Math.max(0, v.duration - 0.05); }
+                  else if (!isAd && v && v.muted && ticks < 40) { v.muted = false; }
                 }
                 if (v && v.paused && ticks < 15) { v.play().catch(() => {}); }
                 if (wantFS && !fsDone && !document.fullscreenElement) {
@@ -1084,26 +1459,22 @@ enum JarvisMediaAutopilot {
               return document.fullscreenElement ? 'FS_OK' : 'INJECTED';
             })()
             """
+            usleep(900_000)
             let injectOut = runBrowserJS(autoPilotJS, browser: browser)
-
-            // Guaranteed native macOS fullscreen fallback via keyboard 'f' if JS fullscreen needed user gesture
-            if spec.fullscreen && playerReady && injectOut != "FS_OK" {
-                usleep(450_000)
-                let fsCheck = runBrowserJS("document.fullscreenElement ? 'YES' : 'NO'", browser: browser)
-                if fsCheck != "YES" {
-                    MacNativeController.shared.pressHotkey("f")
-                }
+            if spec.fullscreen && injectOut != "FS_OK" {
+                usleep(350_000)
+                MacNativeController.shared.pressHotkey("f")
             }
         } else if spec.fullscreen {
-            usleep(1_400_000)
+            usleep(1_100_000)
             _ = runBrowserJS("document.querySelector('.bpx-player-ctrl-full')?.click();", browser: browser)
-            usleep(300_000)
+            usleep(250_000)
             MacNativeController.shared.pressHotkey("f")
         }
 
-        let shortTitle = clickedTitle.isEmpty ? "第 \(spec.videoIndex) 个视频" : "《\(String(clickedTitle.prefix(24)))》"
-        let extras = [spec.fullscreen ? "已全屏" : nil, spec.skipAds ? "已开启自动跳广告" : nil].compactMap { $0 }.joined(separator: "、")
-        let summary = "已在 \(spec.platformName) 播放\(shortTitle)\(extras.isEmpty ? "" : "，\(extras)")"
+        let shortTitle = clickedTitle.isEmpty ? "第 \(spec.videoIndex) 个视频" : "《\(String(clickedTitle.prefix(26)))》"
+        let extras = [spec.fullscreen ? "已全屏" : nil].compactMap { $0 }.joined(separator: "、")
+        let summary = "已在 \(spec.platformName) 直接打开\(shortTitle)\(extras.isEmpty ? "" : "，\(extras)")"
         return (true, summary)
     }
 }
@@ -1676,7 +2047,8 @@ final class JarvisContextRouter {
             return (false, "", "")
         }
 
-        // 1. ORDINAL IN-PAGE CLICK FIRST! ("我要看第二个", "点第三个", "第二个") — NEVER opens a new search tab!
+        // 1. ORDINAL IN-PAGE CLICK FIRST! ("我要看第二个", "点第三个", "第二个", "打开第2个视频")
+        // ZERO-PERMISSION GUARANTEE: if browser JS click isn't enabled, instantly resolve & open the exact cached video URL!
         if let idx = matchOrdinalIndex(from: clean) {
             let site: JarvisActiveTarget = (target == .none) ? .youtube : target
             let clicked = JarvisBrowserAgent.shared.clickNthResult(index: idx, site: site)
@@ -1684,13 +2056,28 @@ final class JarvisContextRouter {
                 setActive(site)
                 let label = clicked.title.isEmpty ? "第\(idx)个结果" : clicked.title
                 return (true, "▶ 已点开第\(idx)个：\(label)", "好的，已为你点开第\(idx)个")
-            } else if clicked.needsJSEnable {
-                let menuHint = clicked.browserName == "Safari"
-                    ? "请在 Safari 菜单栏开启：开发 → 允许来自 Apple 事件的 JavaScript"
-                    : "请在 \(clicked.browserName) 菜单栏开启：显示 → 开发者 → 允许来自 Apple 事件的 JavaScript"
-                return (true, "需开启一步权限：\(menuHint)", "要直接点开第\(idx)个视频，请先在浏览器菜单开启允许来自 Apple 事件的 JavaScript")
-            } else {
-                return (true, "当前页没找到第\(idx)个可点击项，请先下滑看看", "当前页面还没看到第\(idx)个视频")
+            }
+            // Zero-permission direct video resolver — NEVER nags user for Safari/Chrome JS permissions!
+            let mediaPlat: JarvisMediaPlatform = (site == .bilibili) ? .bilibili : .youtube
+            let wantFS = lower.contains("全屏")
+            let direct = JarvisMediaAutopilot.openCachedVideoDirect(platform: mediaPlat, index: idx, keyword: nil, nextVideo: false, fullscreen: wantFS)
+            if direct.ok {
+                setActive(site)
+                let label = direct.title.isEmpty ? "第\(idx)个视频" : String(direct.title.prefix(28))
+                return (true, "▶ 已直接打开第\(idx)个：\(label)", "好的，已为你打开第\(idx)个视频")
+            }
+            return (true, "正在为你查找第\(idx)个视频…", "好的，马上帮你找第\(idx)个视频")
+        }
+
+        // 1.5 NEXT / ANOTHER VIDEO ("下一个视频", "换一个", "看下一个") -> Zero-permission direct next cached video!
+        if (target == .youtube || target == .bilibili || !JarvisMediaSearchCache.shared.snapshot().items.isEmpty) &&
+            (lower == "换一个" || lower.contains("换个视频") || lower.contains("下一个视频") || lower == "下一个" || lower.contains("看下一个")) {
+            let site: JarvisActiveTarget = (target == .bilibili) ? .bilibili : .youtube
+            let direct = JarvisMediaAutopilot.openCachedVideoDirect(platform: site == .bilibili ? .bilibili : .youtube, nextVideo: true, fullscreen: lower.contains("全屏"))
+            if direct.ok {
+                setActive(site)
+                let label = direct.title.isEmpty ? "下一个视频" : String(direct.title.prefix(28))
+                return (true, "▶ 已切换：\(label)", "好的，换下一个视频")
             }
         }
 
@@ -1743,7 +2130,13 @@ final class JarvisContextRouter {
                 if stripped.count >= 2, let q = extractFollowUpQuery(from: stripped),
                    let url = makeSearchURL(host: site.host, path: site.searchPath, queryName: site.qName, queryValue: q) {
                     JarvisBrowserAgent.shared.navigateInPlace(to: url, hostHint: site.target.hostSubstring)
-                    return (true, "▶ \(site.target.rawValue)（同标签）· 搜索「\(q)」", "好的，已在 \(site.target.rawValue) 帮你搜 \(q)")
+                    if site.target == .youtube || site.target == .bilibili {
+                        let plat: JarvisMediaPlatform = (site.target == .youtube) ? .youtube : .bilibili
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            _ = JarvisMediaAutopilot.fetchAndCacheSearchResults(platform: plat, query: q)
+                        }
+                    }
+                    return (true, "▶ \(site.target.rawValue)（同标签）· 搜索「\(q)」", "好的，已在 \(site.target.rawValue) 帮你搜 \(q)，想看第几个直接说")
                 }
                 if stripped.isEmpty {
                     return (true, "⚡ \(site.target.rawValue) 已就绪，请继续说想看什么", "已打开 \(site.target.rawValue)，想看什么直接说")
@@ -1768,13 +2161,19 @@ final class JarvisContextRouter {
                     if let url = makeSearchURL(host: "www.youtube.com", path: "/results", queryName: "search_query", queryValue: q) {
                         setActive(.youtube)
                         JarvisBrowserAgent.shared.navigateInPlace(to: url, hostHint: "youtube.com")
-                        return (true, "▶ YouTube（同标签）· 搜索「\(q)」", "好的，已在当前 YouTube 帮你搜 \(q)")
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            _ = JarvisMediaAutopilot.fetchAndCacheSearchResults(platform: .youtube, query: q)
+                        }
+                        return (true, "▶ YouTube（同标签）· 搜索「\(q)」", "好的，已在当前 YouTube 帮你搜 \(q)，想看第几个直接说")
                     }
                 case .bilibili:
                     if let url = makeSearchURL(host: "search.bilibili.com", path: "/all", queryName: "keyword", queryValue: q) {
                         setActive(.bilibili)
                         JarvisBrowserAgent.shared.navigateInPlace(to: url, hostHint: "bilibili.com")
-                        return (true, "▶ B站（同标签）· 搜索「\(q)」", "好的，已在当前 B站 帮你搜 \(q)")
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            _ = JarvisMediaAutopilot.fetchAndCacheSearchResults(platform: .bilibili, query: q)
+                        }
+                        return (true, "▶ B站（同标签）· 搜索「\(q)」", "好的，已在当前 B站 帮你搜 \(q)，想看第几个直接说")
                     }
                 case .google, .safari, .chrome:
                     if let url = makeSearchURL(host: "www.google.com", path: "/search", queryName: "q", queryValue: q) {

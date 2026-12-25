@@ -15,26 +15,43 @@ enum AIHubWorkspaceTab: String, CaseIterable, Identifiable {
 enum SovereignTaskMode: String, CaseIterable, Identifiable {
     case auto = "auto"
     case fast = "fast"
-    case draw = "draw"
     case think = "think"
     case research = "research"
-    case council = "council"
-    case futures = "futures"
+    case arena = "arena"
     case build = "build"
     case writing = "writing"
+    case draw = "draw"
+    case council = "council"
+    case futures = "futures"
 
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .auto: return "智能自动"
-        case .fast: return "极速响应"
+        case .auto: return "智能旗舰"
+        case .fast: return "毫秒极速"
         case .draw: return "视觉绘画"
         case .think: return "深度思考"
         case .research: return "全网深研"
+        case .arena: return "多模合议"
         case .council: return "圆桌辩论"
         case .futures: return "未来沙盘"
         case .build: return "代码工程"
         case .writing: return "深度写作"
+        }
+    }
+
+    var shortCodename: String {
+        switch self {
+        case .auto: return "Apex"
+        case .fast: return "Flash"
+        case .think: return "Deep"
+        case .research: return "Research"
+        case .arena: return "Arena"
+        case .build: return "Canvas"
+        case .writing: return "Editorial"
+        case .draw: return "Vision"
+        case .council: return "Council"
+        case .futures: return "Futures"
         }
     }
 }
@@ -89,6 +106,7 @@ struct AIHubFreeModelInfo: Identifiable, Hashable {
 }
 
 enum AIHubStudioPanelTab: String, CaseIterable, Identifiable {
+    case sovereign = "sovereign"
     case siri = "siri"
     case memory = "memory"
     case skillsMcp = "skillsMcp"
@@ -100,13 +118,14 @@ enum AIHubStudioPanelTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .siri: return "Siri 与声音"
+        case .sovereign: return "我的专属AI"
+        case .siri: return "Siri"
         case .memory: return "记忆"
-        case .skillsMcp: return "技能 & MCP"
+        case .skillsMcp: return "技能&MCP"
         case .files: return "文件"
         case .tools: return "工具"
-        case .observability: return "探针 & 轨迹"
-        case .advanced: return "高级"
+        case .observability: return "探针"
+        case .advanced: return "引擎"
         }
     }
 }
@@ -178,6 +197,10 @@ struct AIHubChatMessage: Identifiable {
     var refineryLaneLabel: String? = nil
     var societyCitizenName: String? = nil
     var nexusGrade: String? = nil
+    var thinkingSeconds: Double? = nil
+    var tokensPerSecond: Double? = nil
+    var arenaEntries: [AIHubArenaEntry] = []
+    var isSynthesizingArena: Bool = false
 }
 
 struct AIHubQualityReport: Hashable {
@@ -270,7 +293,7 @@ final class EarthOneAIHubStore: ObservableObject {
     @Published var activeWorkspace: AIHubWorkspaceTab = .chat
     @Published var showSessionsSidebar: Bool = false
     @Published var showStudioSheet: Bool = false
-    @Published var studioTab: AIHubStudioPanelTab = .siri
+    @Published var studioTab: AIHubStudioPanelTab = .sovereign
 
     // Unified Free Auto-Routing (Zero Model Clutter on Main Canvas)
     @Published var taskMode: SovereignTaskMode = .auto
@@ -384,12 +407,34 @@ final class EarthOneAIHubStore: ObservableObject {
     @Published var artifacts: [AIHubArtifactItem] = []
     @Published var selectedArtifactId: String? = nil
     @Published var showWorkbenchDrawer: Bool = false
+    @Published var workbenchEditMode: Bool = false
     @Published var workbenchBanner: String = ""
     @Published var lightboxImage: AIHubGeneratedImage? = nil
     @Published var sovereignSkills: [SovereignSkillItem] = []
     @Published var sovereignMcpServers: [SovereignMcpServerItem] = []
     @Published var newSkillName: String = ""
     @Published var newSkillDirective: String = ""
+
+    // Frontier ChatGPT/Gemini-Class Editing, Drag-Drop, Command Palette & Rolls-Royce Harness State
+    @Published var editingMessageId: String? = nil
+    @Published var editingMessageText: String = ""
+    @Published var isDraggingFiles: Bool = false
+    @Published var renamingSessionId: String? = nil
+    @Published var renamingSessionTitle: String = ""
+    @Published var showCommandPalette: Bool = false
+    @Published var commandPaletteQuery: String = ""
+    @Published var rollsRoyceRefineEnabled: Bool = {
+        if UserDefaults.standard.object(forKey: "one_ai_rr_refine") == nil { return true }
+        return UserDefaults.standard.bool(forKey: "one_ai_rr_refine")
+    }() {
+        didSet { UserDefaults.standard.set(rollsRoyceRefineEnabled, forKey: "one_ai_rr_refine") }
+    }
+    @Published var autoVerifyCodeEnabled: Bool = {
+        if UserDefaults.standard.object(forKey: "one_ai_rr_autoverify") == nil { return true }
+        return UserDefaults.standard.bool(forKey: "one_ai_rr_autoverify")
+    }() {
+        didSet { UserDefaults.standard.set(autoVerifyCodeEnabled, forKey: "one_ai_rr_autoverify") }
+    }
 
     var slashSuggestions: [AIHubSlashSuggestion] {
         let trimmed = promptInput.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -403,6 +448,7 @@ final class EarthOneAIHubStore: ObservableObject {
             AIHubSlashSuggestion(id: "research", command: "/research ", title: "全网深研", subtitle: "多源检索与带引用的深度报告", icon: "globe.asia.australia.fill"),
             AIHubSlashSuggestion(id: "code", command: "/code ", title: "代码工程", subtitle: "架构设计、代码实现与画布输出", icon: "chevron.left.forwardslash.chevron.right"),
             AIHubSlashSuggestion(id: "writing", command: "/writing ", title: "深度写作", subtitle: "结构化长文、报告与润色", icon: "doc.text.fill"),
+            AIHubSlashSuggestion(id: "arena", command: "/arena ", title: "多模合议 PK", subtitle: "并行调度多套旗舰引擎同台对决并一键融合最强终稿", icon: "bolt.shield.fill"),
             AIHubSlashSuggestion(id: "council", command: "/council ", title: "圆桌辩论", subtitle: "多智核专家同台交锋给决策建议", icon: "person.3.fill"),
             AIHubSlashSuggestion(id: "futures", command: "/futures ", title: "平行未来", subtitle: "多分支未来情景推演与风险评估", icon: "arrow.triangle.branch"),
             AIHubSlashSuggestion(id: "jarvis", command: "/jarvis ", title: "贾维斯接管", subtitle: "Level-4 自主操控浏览器与本机 Mac", icon: "cpu"),
@@ -739,6 +785,9 @@ final class EarthOneAIHubStore: ObservableObject {
         } else if effectivePrompt.lowercased().hasPrefix("/writing ") {
             effectiveMode = .writing
             effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/writing\\s+", with: "", options: [.regularExpression, .caseInsensitive])
+        } else if effectivePrompt.lowercased().hasPrefix("/arena ") || effectivePrompt.hasPrefix("/合议 ") {
+            effectiveMode = .arena
+            effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/(arena|合议)\\s+", with: "", options: [.regularExpression, .caseInsensitive])
         } else if effectivePrompt.lowercased().hasPrefix("/council ") {
             effectiveMode = .council
             effectivePrompt = effectivePrompt.replacingOccurrences(of: "^/council\\s+", with: "", options: [.regularExpression, .caseInsensitive])
@@ -766,8 +815,158 @@ final class EarthOneAIHubStore: ObservableObject {
             effectivePrompt = "【专属技能指令】\n\(directive)\n\n【用户请求】\n\(effectivePrompt)"
         }
 
+        // Zero-Button Auto-SuperBrain Intent Orchestrator (automatically fires J.A.R.V.I.S. / Screen Vision / Deep Research / Code Sandbox / Arena / PDF!)
+        let autoDecision = EarthOneAutoSuperBrain.orchestrate(
+            prompt: effectivePrompt,
+            selectedMode: effectiveMode,
+            hasAttachments: !attachmentsSnapshot.isEmpty
+        )
+        effectiveMode = autoDecision.resolvedMode
+
+        // Seamless AI Center -> J.A.R.V.I.S. Level-5 Mac Execution Symbiosis
+        if autoDecision.shouldDelegateToJarvis {
+            updateAssistant(id: assistantId) { m in
+                m.model = "J.A.R.V.I.S. Level-5"
+                m.planSteps = [AIHubPlanStep(id: "jarvis_exec", label: "贾维斯全机接管执行", status: "running", detail: effectivePrompt)]
+                m.statusNote = "贾维斯正在本机直接执行…"
+            }
+            switch JarvisUniversalRouter.classify(effectivePrompt) {
+            case .directLocalMacAction(let title, let detail, let execute):
+                let (ok, summary) = await Task.detached(priority: .userInitiated) { execute() }.value
+                updateAssistant(id: assistantId) { m in
+                    m.planSteps = [AIHubPlanStep(id: "jarvis_exec", label: title, status: ok ? "done" : "error", detail: detail)]
+                    m.content = "**\(title)**\n\n\(summary)"
+                    m.statusNote = nil
+                }
+                persistCurrentSessionToVault()
+                return
+            default:
+                startJarvisGoal(effectivePrompt)
+                updateAssistant(id: assistantId) { m in
+                    m.planSteps = [AIHubPlanStep(id: "jarvis_exec", label: "已交由贾维斯 16 轮自主引擎执行", status: "done", detail: "灵动岛实时播报进度")]
+                    m.content = "已将该任务交给 **J.A.R.V.I.S. Level-5** 在本机自主执行，顶部灵动岛将实时汇报进展。"
+                    m.statusNote = nil
+                }
+                persistCurrentSessionToVault()
+                return
+            }
+        }
+
+        // Zero-Button Auto-Screen Vision capture when user asks about what's on their Mac screen!
+        if autoDecision.shouldAutoSnapScreen && attachmentsSnapshot.isEmpty {
+            attachLiveScreenCapture()
+            if let latest = pendingAttachments.last {
+                attachmentsSnapshot.append(latest)
+                pendingAttachments = []
+                updateAssistant(id: assistantId) { m in
+                    m.planSteps.append(AIHubPlanStep(id: "auto_eye", label: "自动捕捉当前 Mac 屏幕", status: "done", detail: "已附加实时屏幕视觉"))
+                }
+            }
+        }
+        if let reason = autoDecision.autoReasonLabel, !autoDecision.shouldAutoSnapScreen {
+            updateAssistant(id: assistantId) { m in
+                m.planSteps.append(AIHubPlanStep(id: "auto_route", label: reason, status: "done", detail: "零按钮智能路由"))
+            }
+        }
+
+        // Sovereign Brand Identity, Persona, Project & Local Long-Term Memory Injection
+        let vault = EarthOneSovereignVault.shared
+        let brandName = vault.effectiveBrandName
+        let activePersona = vault.activePersona
+        let activeProject = vault.activeProject
+        let newlyCapturedMemories = vault.captureMemoryFromPromptIfNeeded(effectivePrompt)
+        if !newlyCapturedMemories.isEmpty {
+            updateAssistant(id: assistantId) { m in
+                m.savedMemoryLabels.append(contentsOf: newlyCapturedMemories)
+            }
+        }
+        if !vault.localMemories.isEmpty {
+            updateAssistant(id: assistantId) { m in
+                m.recalledMemoryCount = max(m.recalledMemoryCount, min(vault.localMemories.count, 10))
+            }
+        }
+        let sovereignSystemPrompt = vault.brand.buildSystemPrompt(
+            persona: activePersona,
+            project: activeProject,
+            memories: vault.localMemories,
+            modeLabel: effectiveMode.label
+        )
+        let turnStartTime = CFAbsoluteTimeGetCurrent()
+        if currentSessionId == nil || currentSessionId?.isEmpty == true {
+            currentSessionId = "local-\(UUID().uuidString.prefix(12).lowercased())"
+        }
+
         let wantsDrawing = (effectiveMode == .draw) || JarvisWakeMatcher.isDrawingIntent(effectivePrompt)
         var outboundPrompt = effectivePrompt
+
+        // Rolls-Royce Stage 0: Exact Symbolic Math Verifier + Local Knowledge Base RAG Retrieval (<15ms on Mac!)
+        var harnessContextBlocks: [String] = []
+        if !wantsDrawing {
+            if let exactMathHint = await EarthOneExactMathVerifier.computeExactHintIfApplicable(prompt: effectivePrompt) {
+                harnessContextBlocks.append(exactMathHint)
+                updateAssistant(id: assistantId) { m in
+                    m.planSteps.append(AIHubPlanStep(id: "rr_math", label: "本机精确数学验算", status: "done", detail: "已锁定精确数值"))
+                }
+            }
+            let ragHits = EarthOneLocalRAGStore.shared.retrieve(query: effectivePrompt, projectId: activeProject?.id, topK: 5)
+            if !ragHits.isEmpty {
+                harnessContextBlocks.append(EarthOneLocalRAGStore.buildRAGPromptContext(hits: ragHits))
+                let docNames = Array(Set(ragHits.map(\.fileName))).prefix(3).joined(separator: "、")
+                updateAssistant(id: assistantId) { m in
+                    m.planSteps.append(AIHubPlanStep(id: "rr_rag", label: "本地知识库 RAG 召回", status: "done", detail: "\(ragHits.count) 片段 · \(docNames)"))
+                }
+            }
+        }
+
+        if !wantsDrawing && (activePersona.id != "one-apex" || activeProject != nil || !harnessContextBlocks.isEmpty) {
+            var ctxPrefix: [String] = []
+            if activePersona.id != "one-apex" {
+                ctxPrefix.append("【当前角色：\(activePersona.name)】\(activePersona.systemPrompt)")
+            }
+            if let proj = activeProject {
+                ctxPrefix.append("【项目空间：\(proj.name)】\(proj.instructions)")
+                if !proj.knowledgeNotes.isEmpty {
+                    ctxPrefix.append("【项目知识】\(String(proj.knowledgeNotes.prefix(4000)))")
+                }
+            }
+            ctxPrefix.append(contentsOf: harnessContextBlocks)
+            if !ctxPrefix.isEmpty {
+                outboundPrompt = ctxPrefix.joined(separator: "\n\n") + "\n\n【用户问题】\n" + effectivePrompt
+            }
+        }
+
+        // Mode: Multi-Model Sovereign Arena (Parallel Flagship Showdown -> Optional 1-Click Master Synthesis)
+        if effectiveMode == .arena && !wantsDrawing && !Task.isCancelled {
+            updateAssistant(id: assistantId) { m in
+                m.model = "\(brandName) · 多模合议"
+                m.planSteps = [
+                    AIHubPlanStep(id: "arena_dispatch", label: "并行调度多套旗舰智核", status: "running", detail: "同台独立推演中…")
+                ]
+                m.statusNote = "正在并发调度多套旗舰引擎同台对决…"
+            }
+            let arenaEntries = await EarthOneSovereignArena.runParallelShowdown(
+                prompt: effectivePrompt,
+                history: history,
+                systemPrompt: sovereignSystemPrompt,
+                brandName: brandName
+            )
+            if !arenaEntries.isEmpty {
+                let elapsed = max(0.2, CFAbsoluteTimeGetCurrent() - turnStartTime)
+                updateAssistant(id: assistantId) { m in
+                    m.arenaEntries = arenaEntries
+                    m.planSteps = [
+                        AIHubPlanStep(id: "arena_dispatch", label: "并行调度多套旗舰智核", status: "done", detail: "\(arenaEntries.count) 套智核已完成独立推演")
+                    ]
+                    m.thinkingSeconds = (elapsed * 10).rounded() / 10
+                    m.tokensPerSecond = arenaEntries.first?.tokensPerSecond
+                    m.content = arenaEntries.first?.content ?? ""
+                    m.statusNote = nil
+                }
+                persistCurrentSessionToVault()
+                return
+            }
+        }
+
         var outboundStyleKey = imageStyle.rawValue
         if wantsDrawing {
             effectiveMode = .draw
@@ -858,6 +1057,7 @@ final class EarthOneAIHubStore: ObservableObject {
                 if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
                     var accumulated = ""
                     var thoughtAccum = ""
+                    var firstTokenStamp: CFAbsoluteTime? = nil
                     for try await rawLine in bytes.lines {
                         if Task.isCancelled { break }
                         let trimmedLine = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -878,9 +1078,11 @@ final class EarthOneAIHubStore: ObservableObject {
                         case "delta", "token", "text":
                             let chunk = (ev["text"] as? String) ?? (ev["delta"] as? String) ?? ""
                             if !chunk.isEmpty {
+                                if firstTokenStamp == nil { firstTokenStamp = CFAbsoluteTimeGetCurrent() }
                                 accumulated += chunk
                                 streamedSuccess = true
                                 updateAssistant(id: assistantId) { m in
+                                    m.model = "\(brandName) · \(vault.effectiveCodename)"
                                     m.content = thoughtAccum.isEmpty ? accumulated : "<think>\(thoughtAccum)</think>\n\(accumulated)"
                                     m.statusNote = nil
                                 }
@@ -1099,7 +1301,14 @@ final class EarthOneAIHubStore: ObservableObject {
                                 NSWorkspace.shared.open(u)
                             }
                         case "done":
-                            updateAssistant(id: assistantId) { m in m.statusNote = nil }
+                            let totalSec = max(0.15, CFAbsoluteTimeGetCurrent() - turnStartTime)
+                            let thinkSec = max(0.1, (firstTokenStamp ?? CFAbsoluteTimeGetCurrent()) - turnStartTime)
+                            let estTokens = Double(max(1, accumulated.count)) / 1.8
+                            updateAssistant(id: assistantId) { m in
+                                m.statusNote = nil
+                                m.thinkingSeconds = (thinkSec * 10).rounded() / 10
+                                m.tokensPerSecond = (estTokens / totalSec).rounded()
+                            }
                         case "error":
                             let errText = (ev["error"] as? String) ?? "云端流式响应出现异常"
                             if accumulated.isEmpty {
@@ -1245,24 +1454,186 @@ final class EarthOneAIHubStore: ObservableObject {
             }
 
             if !fallbackSucceeded && !Task.isCancelled {
-                updateAssistant(id: assistantId) { m in
-                    m.statusNote = "正在切换 Mac 直连免 Key 免费大模型池（OVH / Pollinations / LLM7）…"
+                // Step A: Deep Multi-Angle Research (for .research) OR Mac-Native Live Web Grounding
+                var directPromptWithGrounding = outboundPrompt
+                if vault.brand.enableNativeWebGrounding && effectiveMode == .research {
+                    let dossier = await EarthOneDeepResearchEngine.executeDeepResearch(query: effectivePrompt) { stepId, label, detail in
+                        self.updateAssistant(id: assistantId) { m in
+                            m.statusNote = "\(label) · \(detail)"
+                            if let idx = m.planSteps.firstIndex(where: { $0.id == stepId }) {
+                                m.planSteps[idx].status = "done"
+                                m.planSteps[idx].detail = detail
+                            } else {
+                                m.planSteps.append(AIHubPlanStep(id: stepId, label: label, status: "done", detail: detail))
+                            }
+                        }
+                    }
+                    if !dossier.sources.isEmpty {
+                        let citations = dossier.sources.map { AIHubSourceCitation(id: $0.id, title: $0.title, url: $0.url) }
+                        updateAssistant(id: assistantId) { m in m.sources = citations }
+                        directPromptWithGrounding = "\(dossier.groundingPrompt)\n\n【用户问题】\n\(outboundPrompt)"
+                    }
+                } else if vault.brand.enableNativeWebGrounding &&
+                    EarthOneNativeWebSearch.shouldTriggerWebSearch(prompt: effectivePrompt, pref: normalizedWebSearch, mode: effectiveMode) {
+                    updateAssistant(id: assistantId) { m in
+                        m.statusNote = "正在全网实时检索最新信息与权威信源…"
+                        m.planSteps.append(AIHubPlanStep(id: "native_search", label: "全网实时检索", status: "running", detail: "抓取最新网页与信源…"))
+                    }
+                    let webResults = await EarthOneNativeWebSearch.search(query: effectivePrompt, maxResults: 5)
+                    if !webResults.isEmpty {
+                        let citations = webResults.map { AIHubSourceCitation(id: $0.id, title: $0.title, url: $0.url) }
+                        updateAssistant(id: assistantId) { m in
+                            m.sources = citations
+                            if let idx = m.planSteps.firstIndex(where: { $0.id == "native_search" }) {
+                                m.planSteps[idx].status = "done"
+                                m.planSteps[idx].detail = "已获取 \(webResults.count) 条实时信源"
+                            }
+                        }
+                        let grounding = EarthOneNativeWebSearch.buildGroundingContext(results: webResults)
+                        directPromptWithGrounding = "\(grounding)\n\n【用户问题】\n\(outboundPrompt)"
+                    } else {
+                        updateAssistant(id: assistantId) { m in
+                            if let idx = m.planSteps.firstIndex(where: { $0.id == "native_search" }) {
+                                m.planSteps[idx].status = "done"
+                                m.planSteps[idx].detail = "直答模式"
+                            }
+                        }
+                    }
                 }
-                if let freeRes = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(
-                    prompt: effectivePrompt,
+
+                // Append extracted text documents if user attached PDFs/code/files
+                let textDocs = attachmentsSnapshot.compactMap { att -> String? in
+                    guard let txt = att.plainTextContent, !txt.isEmpty else { return nil }
+                    return "[\(att.filename)]\n\(String(txt.prefix(16000)))"
+                }
+                if !textDocs.isEmpty {
+                    directPromptWithGrounding += "\n\n【用户上传的文档/代码】\n" + textDocs.joined(separator: "\n\n---\n\n")
+                }
+
+                updateAssistant(id: assistantId) { m in
+                    m.statusNote = "\(brandName) · \(vault.effectiveCodename) 极速流式思考中…"
+                }
+
+                var streamText = ""
+                var streamThought = ""
+                if let streamRes = await EarthOneDirectFreeAIRouter.shared.streamDirectFree(
+                    prompt: directPromptWithGrounding,
                     history: history,
-                    systemPrompt: "你是 EARTH ONE 桌面端 AI 助手，请以清晰结构化的中文回答用户问题。"
+                    systemPrompt: sovereignSystemPrompt,
+                    preferredModel: Self.normalizedHubModelId(selectedFreeModelId),
+                    onThoughtDelta: { [weak self] delta in
+                        guard let self else { return }
+                        streamThought += delta
+                        self.updateAssistant(id: assistantId) { m in
+                            m.content = "<think>\(streamThought)</think>\n\(streamText)"
+                            if streamText.isEmpty { m.statusNote = "深度推演中…" }
+                        }
+                    },
+                    onTextDelta: { [weak self] delta in
+                        guard let self else { return }
+                        streamText += delta
+                        self.updateAssistant(id: assistantId) { m in
+                            m.model = "\(brandName) · \(vault.effectiveCodename)"
+                            m.content = streamThought.isEmpty ? streamText : "<think>\(streamThought)</think>\n\(streamText)"
+                            m.statusNote = nil
+                        }
+                    }
                 ) {
                     fallbackSucceeded = true
+                    let shielded = EarthOneSovereignVault.applySovereignBrandShield(streamRes.fullText, brandName: brandName)
                     updateAssistant(id: assistantId) { m in
-                        m.model = "\(freeRes.engineLabel) · \(freeRes.model)"
-                        m.content = freeRes.reply
+                        m.model = "\(brandName) · \(vault.effectiveCodename)"
+                        m.content = streamRes.thoughtText.isEmpty ? shielded : "<think>\(streamRes.thoughtText)</think>\n\(shielded)"
+                        m.thinkingSeconds = streamRes.thinkingSeconds
+                        m.tokensPerSecond = streamRes.tokensPerSecond
                         m.statusNote = nil
                     }
                 } else {
                     updateAssistant(id: assistantId) { m in
-                        m.content = "当前云端、本机 Ollama 与 3 级免 Key 免费网关均暂不可达。你可以点右上角「工作室 → 探针 & 轨迹」实时检测各引擎连通性，或启动本机 Ollama 后离线对话。"
+                        m.content = "当前云端、本机 Ollama 与极速直连节点均暂不可达。你可以点右上角「工作室 → 探针」实时检测各引擎连通性，或启动本机 Ollama 离线对话。"
                         m.statusNote = "离线模式"
+                    }
+                }
+            }
+        }
+
+        // Rolls-Royce Stage 3 & 4: Self-Critique & Elevation Refinement + Autonomous Code Sandbox Verification
+        if !wantsDrawing && !Task.isCancelled,
+           let currentMsg = messages.first(where: { $0.id == assistantId }),
+           !currentMsg.content.isEmpty,
+           currentMsg.statusNote != "离线模式" {
+            let (existingThought, draftAnswer) = splitThought(currentMsg.content)
+
+            // Stage 3: Adversarial Red-Team Critic & Executive Elevation Pass
+            if EarthOneRollsRoyceBrain.shouldRunSelfRefinement(prompt: effectivePrompt, mode: effectiveMode, refineEnabled: rollsRoyceRefineEnabled),
+               currentMsg.qualityReport == nil {
+                updateAssistant(id: assistantId) { m in
+                    m.planSteps.append(AIHubPlanStep(id: "rr_refine", label: "红队自检与升维精炼", status: "running", detail: "对标旗舰标准审校终稿…"))
+                }
+                if let report = await EarthOneRollsRoyceBrain.runSelfCritiqueAndElevation(
+                    originalPrompt: effectivePrompt,
+                    draftAnswer: draftAnswer,
+                    brandName: brandName,
+                    mode: effectiveMode
+                ) {
+                    let combinedThought: String = {
+                        let auditNote = "【劳斯莱斯红队自检】\(report.critiqueNotes)"
+                        if let t = existingThought, !t.isEmpty { return "\(t)\n\n\(auditNote)" }
+                        return auditNote
+                    }()
+                    updateAssistant(id: assistantId) { m in
+                        m.content = "<think>\(combinedThought)</think>\n\(report.elevatedAnswer)"
+                        m.qualityReport = AIHubQualityReport(
+                            score: report.qualityScore,
+                            qualityGain: report.qualityGain,
+                            verdict: report.verdict,
+                            validCitations: m.sources.count,
+                            toolsUsedCount: m.planSteps.count
+                        )
+                        m.refineryLaneLabel = "劳斯莱斯精炼 · +\(report.qualityGain)分"
+                        if let idx = m.planSteps.firstIndex(where: { $0.id == "rr_refine" }) {
+                            m.planSteps[idx].status = "done"
+                            m.planSteps[idx].detail = "质量 \(report.qualityScore)/100"
+                        }
+                    }
+                } else {
+                    updateAssistant(id: assistantId) { m in
+                        if let idx = m.planSteps.firstIndex(where: { $0.id == "rr_refine" }) {
+                            m.planSteps[idx].status = "done"
+                            m.planSteps[idx].detail = "直出校验完成"
+                        }
+                    }
+                }
+            }
+
+            // Stage 4: Autonomous Sandbox Code Verify & Self-Repair in Code Engineering mode
+            if autoVerifyCodeEnabled && effectiveMode == .build && !Task.isCancelled,
+               let msgNow = messages.first(where: { $0.id == assistantId }) {
+                let (tNow, ansNow) = splitThought(msgNow.content)
+                let (verifiedAns, verifySummary) = await EarthOneRollsRoyceBrain.autoVerifyAndRepairCodeIfNeeded(
+                    originalPrompt: effectivePrompt,
+                    answer: ansNow,
+                    brandName: brandName
+                ) { note in
+                    self.updateAssistant(id: assistantId) { m in
+                        if let idx = m.planSteps.firstIndex(where: { $0.id == "rr_sandbox" }) {
+                            m.planSteps[idx].detail = note
+                        } else {
+                            m.planSteps.append(AIHubPlanStep(id: "rr_sandbox", label: "本机沙盒自动实跑验证", status: "running", detail: note))
+                        }
+                    }
+                }
+                if let summary = verifySummary {
+                    updateAssistant(id: assistantId) { m in
+                        if verifiedAns != ansNow {
+                            m.content = (tNow?.isEmpty == false) ? "<think>\(tNow!)</think>\n\(verifiedAns)" : verifiedAns
+                        }
+                        if let idx = m.planSteps.firstIndex(where: { $0.id == "rr_sandbox" }) {
+                            m.planSteps[idx].status = "done"
+                            m.planSteps[idx].detail = summary
+                        } else {
+                            m.planSteps.append(AIHubPlanStep(id: "rr_sandbox", label: "本机沙盒实跑验证", status: "done", detail: summary))
+                        }
                     }
                 }
             }
@@ -1274,11 +1645,277 @@ final class EarthOneAIHubStore: ObservableObject {
                 artifacts.append(contentsOf: extracted)
                 selectedArtifactId = extracted.last?.id
             }
+            if finalMsg.followups.isEmpty && !wantsDrawing {
+                let guaranteed = EarthOneRollsRoyceBrain.buildGuaranteedFollowups(
+                    prompt: effectivePrompt,
+                    mode: effectiveMode,
+                    hasCode: !extracted.isEmpty
+                )
+                updateAssistant(id: assistantId) { m in m.followups = guaranteed }
+            }
+            if autoDecision.shouldAutoExportPDF {
+                exportMessageToPDF(finalMsg)
+            }
             if voiceOutput || forceVoiceReply {
                 speakMessage(finalMsg)
             }
         }
+        persistCurrentSessionToVault()
         Task { await fetchQuota(); await fetchSessions() }
+    }
+
+    // MARK: - Rolls-Royce Deliverable & Action Helpers
+
+    func exportMessageToPDF(_ msg: AIHubChatMessage) {
+        let (_, ans) = splitThought(msg.content)
+        let body = ans.isEmpty ? msg.content : ans
+        let firstLine = body.components(separatedBy: .newlines).first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) ?? activeSessionTitle
+        let cleanTitle = firstLine.replacingOccurrences(of: "#", with: "").trimmingCharacters(in: .whitespaces)
+        let brand = EarthOneSovereignVault.shared.effectiveBrandName
+        if let url = EarthOneDeliverableExporter.exportMarkdownToDesktopPDF(
+            title: cleanTitle,
+            body: body,
+            brandName: brand,
+            sources: msg.sources
+        ) {
+            imageSaveBanner = "已导出出版级 PDF：\(url.lastPathComponent)"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { self.imageSaveBanner = "" }
+        }
+    }
+
+    func arenaRerun(for messageId: String) {
+        guard !isLoading, let idx = messages.firstIndex(where: { $0.id == messageId }) else { return }
+        if let prevUser = messages[..<idx].last(where: { $0.role == "user" }) {
+            triggerSendPrompt(prevUser.content, overrideMode: .arena)
+        }
+    }
+
+    func handOffMessageToJarvis(_ msg: AIHubChatMessage) {
+        let (_, ans) = splitThought(msg.content)
+        let summary = String((ans.isEmpty ? msg.content : ans).prefix(260))
+        startJarvisGoal("请根据以下方案帮我直接在本机执行：\(summary)")
+    }
+
+    // MARK: - Sovereign Vault Persistence & Frontier ChatGPT/Gemini Actions
+
+    func persistCurrentSessionToVault() {
+        guard !messages.isEmpty else { return }
+        let sid = (currentSessionId?.isEmpty == false) ? currentSessionId! : "local-\(UUID().uuidString.prefix(12).lowercased())"
+        currentSessionId = sid
+        let vault = EarthOneSovereignVault.shared
+        let existingTitle = vault.localSessions.first(where: { $0.id == sid })?.title ?? activeSessionTitle
+        vault.upsertSession(
+            sessionId: sid,
+            title: existingTitle,
+            projectId: vault.activeProjectId,
+            personaId: vault.activePersonaId,
+            messages: messages
+        )
+    }
+
+    func openLocalSession(_ rec: PersistedSessionRecord) {
+        activeChatTask?.cancel()
+        isLoading = false
+        activeWorkspace = .chat
+        currentSessionId = rec.id
+        if let pid = rec.personaId, EarthOneSovereignVault.shared.personas.contains(where: { $0.id == pid }) {
+            EarthOneSovereignVault.shared.activePersonaId = pid
+        }
+        messages = rec.messages.map { pm in
+            AIHubChatMessage(
+                id: pm.id,
+                role: pm.role,
+                content: pm.content,
+                model: pm.model,
+                timestamp: pm.timestamp,
+                tokens: pm.tokens,
+                attachmentCount: pm.attachmentCount,
+                recalledMemoryCount: pm.recalledMemoryCount,
+                sources: pm.sources.map { AIHubSourceCitation(id: $0.id, title: $0.title, url: $0.url) },
+                followups: pm.followups,
+                generatedImages: pm.generatedImages.map {
+                    AIHubGeneratedImage(id: $0.id, url: $0.url, prompt: $0.prompt, caption: $0.caption, aspectRatio: $0.aspectRatio, engineLabel: $0.engineLabel)
+                },
+                thinkingSeconds: pm.thinkingSeconds,
+                tokensPerSecond: pm.tokensPerSecond,
+                arenaEntries: (pm.arenaEntries ?? []).map {
+                    AIHubArenaEntry(id: $0.id, engineName: $0.engineName, modelName: $0.modelName, content: $0.content, latencyMs: $0.latencyMs, tokensPerSecond: $0.tokensPerSecond, isWinner: $0.isWinner)
+                }
+            )
+        }
+        // Re-extract code artifacts from the opened session
+        var rebuilt: [AIHubArtifactItem] = []
+        for m in messages where m.role == "assistant" {
+            let ex = AIHubArtifactExtractor.extract(from: m.content, existingCount: rebuilt.count)
+            rebuilt.append(contentsOf: ex)
+        }
+        artifacts = rebuilt
+        selectedArtifactId = rebuilt.last?.id
+    }
+
+    func applyPersona(_ persona: SovereignPersona) {
+        EarthOneSovereignVault.shared.activePersonaId = persona.id
+        if let m = SovereignTaskMode(rawValue: persona.preferredModeRaw) {
+            taskMode = m
+        }
+        webSearchPref = persona.preferredWebSearch
+    }
+
+    func updateArtifactContent(id: String, newContent: String) {
+        guard let idx = artifacts.firstIndex(where: { $0.id == id }) else { return }
+        artifacts[idx].content = newContent
+    }
+
+    func beginEditUserMessage(_ msg: AIHubChatMessage) {
+        editingMessageId = msg.id
+        editingMessageText = msg.content
+    }
+
+    func cancelEditUserMessage() {
+        editingMessageId = nil
+        editingMessageText = ""
+    }
+
+    func commitEditUserMessage() {
+        guard let targetId = editingMessageId,
+              let idx = messages.firstIndex(where: { $0.id == targetId }) else {
+            cancelEditUserMessage()
+            return
+        }
+        let revised = editingMessageText.trimmingCharacters(in: .whitespacesAndNewlines)
+        cancelEditUserMessage()
+        guard !revised.isEmpty else { return }
+        // Truncate conversation from this user turn onward and re-run (ChatGPT edit & branch)
+        messages = Array(messages.prefix(idx))
+        triggerSendPrompt(revised)
+    }
+
+    func selectArenaWinner(messageId: String, entryId: String) {
+        guard let idx = messages.firstIndex(where: { $0.id == messageId }),
+              let winner = messages[idx].arenaEntries.first(where: { $0.id == entryId }) else { return }
+        for i in messages[idx].arenaEntries.indices {
+            messages[idx].arenaEntries[i].isWinner = (messages[idx].arenaEntries[i].id == entryId)
+        }
+        messages[idx].content = winner.content
+        messages[idx].tokensPerSecond = winner.tokensPerSecond
+        persistCurrentSessionToVault()
+    }
+
+    func synthesizeArena(for messageId: String) {
+        guard let idx = messages.firstIndex(where: { $0.id == messageId }) else { return }
+        let entries = messages[idx].arenaEntries
+        guard entries.count >= 2, !messages[idx].isSynthesizingArena else { return }
+        let userPrompt = messages[..<idx].last(where: { $0.role == "user" })?.content ?? ""
+        messages[idx].isSynthesizingArena = true
+        let brand = EarthOneSovereignVault.shared.effectiveBrandName
+
+        Task { [weak self] in
+            guard let self else { return }
+            let merged = await EarthOneSovereignArena.synthesizeMasterAnswer(
+                originalPrompt: userPrompt,
+                entries: entries,
+                brandName: brand
+            )
+            self.updateAssistant(id: messageId) { m in
+                m.isSynthesizingArena = false
+                if let merged, !merged.isEmpty {
+                    m.content = merged
+                    m.model = "\(brand) · 多模融合终稿"
+                }
+            }
+            self.persistCurrentSessionToVault()
+        }
+    }
+
+    func pasteClipboardImage() {
+        let pb = NSPasteboard.general
+        if let img = NSImage(pasteboard: pb),
+           let jpegData = compressImage(img, maxDimension: 1400, quality: 0.85),
+           jpegData.count <= 5_500_000 {
+            let b64 = jpegData.base64EncodedString()
+            pendingAttachments.append(AIHubChatAttachment(
+                id: UUID().uuidString,
+                kind: "image",
+                filename: "剪贴板截图_\(Int(Date().timeIntervalSince1970) % 10000).jpg",
+                mimeType: "image/jpeg",
+                rawBase64: b64,
+                dataURL: "data:image/jpeg;base64,\(b64)",
+                thumbnail: img
+            ))
+            imageSaveBanner = "已粘贴剪贴板图片，随时提问分析"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { self.imageSaveBanner = "" }
+        } else if let str = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !str.isEmpty {
+            promptInput = promptInput.isEmpty ? str : "\(promptInput)\n\(str)"
+        }
+    }
+
+    func handleDroppedURLs(_ urls: [URL]) {
+        for url in urls.prefix(5) {
+            let ext = url.pathExtension.lowercased()
+            let textExts = ["txt", "md", "markdown", "json", "csv", "swift", "py", "ts", "tsx", "js", "jsx", "html", "css", "xml", "yaml", "yml", "sh", "sql", "log"]
+            if textExts.contains(ext), let content = try? String(contentsOf: url, encoding: .utf8) {
+                pendingAttachments.append(AIHubChatAttachment(
+                    id: UUID().uuidString,
+                    kind: "document",
+                    filename: url.lastPathComponent,
+                    mimeType: "text/plain",
+                    rawBase64: "",
+                    dataURL: "",
+                    thumbnail: nil,
+                    plainTextContent: String(content.prefix(24000))
+                ))
+            } else if ext == "pdf", let data = try? Data(contentsOf: url), data.count <= 8_000_000 {
+                let b64 = data.base64EncodedString()
+                pendingAttachments.append(AIHubChatAttachment(
+                    id: UUID().uuidString,
+                    kind: "document",
+                    filename: url.lastPathComponent,
+                    mimeType: "application/pdf",
+                    rawBase64: b64,
+                    dataURL: "data:application/pdf;base64,\(b64)",
+                    thumbnail: nil
+                ))
+            } else if let img = NSImage(contentsOf: url),
+                      let jpegData = compressImage(img, maxDimension: 1400, quality: 0.85),
+                      jpegData.count <= 5_500_000 {
+                let b64 = jpegData.base64EncodedString()
+                pendingAttachments.append(AIHubChatAttachment(
+                    id: UUID().uuidString,
+                    kind: "image",
+                    filename: url.lastPathComponent,
+                    mimeType: "image/jpeg",
+                    rawBase64: b64,
+                    dataURL: "data:image/jpeg;base64,\(b64)",
+                    thumbnail: img
+                ))
+            }
+        }
+    }
+
+    func exportCurrentConversationToDesktop() {
+        guard !messages.isEmpty else { return }
+        let brand = EarthOneSovereignVault.shared.effectiveBrandName
+        let df = DateFormatter(); df.dateFormat = "yyyyMMdd_HHmmss"
+        let title = activeSessionTitle.replacingOccurrences(of: "/", with: "_")
+        var md = "# \(title)\n\n> 导出自 \(brand) 专属旗舰 AI 中心 · \(df.string(from: Date()))\n\n---\n\n"
+        for m in messages {
+            let speaker = m.role == "user" ? "## 我" : "## \(brand)"
+            let (_, ans) = splitThought(m.content)
+            md += "\(speaker) (\(m.timestamp))\n\n\(ans)\n\n"
+            if !m.sources.isEmpty {
+                md += "**参考信源：** " + m.sources.enumerated().map { "[\($0.offset + 1)] [\($0.element.title)](\($0.element.url))" }.joined(separator: " · ") + "\n\n"
+            }
+            md += "---\n\n"
+        }
+        let filename = "\(brand)_对话归档_\(df.string(from: Date())).md"
+        let dst = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/\(filename)")
+        do {
+            try md.write(to: dst, atomically: true, encoding: .utf8)
+            imageSaveBanner = "整篇对话已导出到桌面：\(filename)"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { self.imageSaveBanner = "" }
+        } catch {
+            imageSaveBanner = "导出失败：\(error.localizedDescription)"
+        }
     }
 
     private func updateAssistant(id: String, _ mutate: (inout AIHubChatMessage) -> Void) {
@@ -2098,6 +2735,7 @@ final class EarthOneAIHubStore: ObservableObject {
 
 struct CompleteAIHubView: View {
     @ObservedObject var hub: EarthOneAIHubStore
+    @ObservedObject var vault = EarthOneSovereignVault.shared
     @ObservedObject var voiceEngine = EarthOneHumanVoiceEngine.shared
     @ObservedObject var micRecognizer = LibraryVoiceRecognizer.shared
     @ObservedObject var wakeEngine = JarvisAlwaysOnWakeEngine.shared
@@ -2105,25 +2743,67 @@ struct CompleteAIHubView: View {
     let palette: EarthOnePalette
 
     var body: some View {
-        HStack(spacing: 0) {
-            if hub.showSessionsSidebar {
-                sessionsSidebar
-                    .frame(width: 232)
-                    .background(palette.surfaceElevated.opacity(0.6))
-                Divider().overlay(palette.border.opacity(0.7))
+        ZStack {
+            HStack(spacing: 0) {
+                if hub.showSessionsSidebar {
+                    sessionsSidebar
+                        .frame(width: 254)
+                        .earthOneLiquidGlass(cornerRadius: 20, palette: palette, interactive: false, clearStyle: true)
+                        .padding(.leading, 10)
+                        .padding(.vertical, 8)
+                }
+
+                VStack(spacing: 0) {
+                    chatStage
+                }
+
+                if hub.showWorkbenchDrawer {
+                    Divider().overlay(palette.border.opacity(0.7))
+                    EarthOneArtifactWorkbenchDrawer(hub: hub, palette: palette)
+                        .frame(width: 420)
+                }
             }
 
-            VStack(spacing: 0) {
-                chatStage
+            // Native Drag & Drop File Analysis Overlay
+            if hub.isDraggingFiles {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(palette.accent, style: StrokeStyle(lineWidth: 2, dash: [8, 5]))
+                    .background(palette.canvas.opacity(0.78), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(
+                        VStack(spacing: 10) {
+                            Image(systemName: "arrow.down.doc.fill")
+                                .font(.system(size: 32))
+                                .foregroundStyle(palette.accent)
+                            Text("松开即可将图片、PDF 或代码文件交给「\(vault.effectiveBrandName)」深度分析")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(palette.primaryText)
+                        }
+                    )
+                    .padding(18)
+                    .allowsHitTesting(false)
             }
 
-            if hub.showWorkbenchDrawer {
-                Divider().overlay(palette.border.opacity(0.7))
-                EarthOneArtifactWorkbenchDrawer(hub: hub, palette: palette)
-                    .frame(width: 390)
+            // Rolls-Royce Instant Command Palette (⌘K)
+            if hub.showCommandPalette {
+                Color.black.opacity(palette.isDark ? 0.45 : 0.20)
+                    .ignoresSafeArea()
+                    .onTapGesture { hub.showCommandPalette = false }
+                commandPaletteOverlay
+                    .transition(.scale(scale: 0.96).combined(with: .opacity))
             }
         }
         .background(Color.clear)
+        .onDrop(of: [.fileURL], isTargeted: $hub.isDraggingFiles) { providers in
+            for provider in providers {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in
+                        hub.handleDroppedURLs([url])
+                    }
+                }
+            }
+            return true
+        }
         .sheet(isPresented: $hub.showStudioSheet) {
             studioSheet
         }
@@ -2262,59 +2942,212 @@ struct CompleteAIHubView: View {
         .padding(.vertical, 10)
     }
 
-    // MARK: - Sessions Sidebar
+    // MARK: - Sessions & Projects Sidebar (ChatGPT Projects + Local Permanent Vault + Cloud Sync)
 
     private var sessionsSidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button {
-                hub.activeWorkspace = .chat
-                hub.resetMessages()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.and.pencil").font(.system(size: 12))
-                    Text("新对话").font(.system(size: 12.5, weight: .medium))
+            HStack(spacing: 8) {
+                Button {
+                    hub.activeWorkspace = .chat
+                    hub.resetMessages()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.and.pencil").font(.system(size: 12))
+                        Text("新对话").font(.system(size: 12.5, weight: .medium))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(palette.inkButton, in: RoundedRectangle(cornerRadius: 9))
+                    .foregroundStyle(palette.inkButtonText)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(palette.inkButton, in: RoundedRectangle(cornerRadius: 9))
-                .foregroundStyle(palette.inkButtonText)
-            }
-            .buttonStyle(.plain)
-            .padding(14)
+                .buttonStyle(.plain)
 
-            TextField("搜索历史对话…", text: $hub.sessionSearchQuery)
+                if !hub.messages.isEmpty {
+                    Button { hub.exportCurrentConversationToDesktop() } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.primaryText)
+                            .frame(width: 32, height: 32)
+                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 9))
+                    }
+                    .buttonStyle(.plain)
+                    .help("将整篇对话导出为 Markdown 到桌面")
+                }
+            }
+            .padding(12)
+
+            // Projects Workspace Filter Strip (対标 ChatGPT Projects)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    Button { vault.activeProjectId = nil } label: {
+                        Text("全部")
+                            .font(.system(size: 10.5, weight: vault.activeProjectId == nil ? .semibold : .regular))
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(vault.activeProjectId == nil ? palette.inkButton : palette.surface, in: Capsule())
+                            .foregroundStyle(vault.activeProjectId == nil ? palette.inkButtonText : palette.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+
+                    ForEach(vault.projects) { proj in
+                        let sel = vault.activeProjectId == proj.id
+                        Button { vault.activeProjectId = proj.id } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "folder.fill").font(.system(size: 9))
+                                Text(proj.name).lineLimit(1)
+                            }
+                            .font(.system(size: 10.5, weight: sel ? .semibold : .regular))
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(sel ? palette.inkButton : palette.surface, in: Capsule())
+                            .foregroundStyle(sel ? palette.inkButtonText : palette.secondaryText)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Button {
+                        hub.studioTab = .sovereign
+                        hub.showStudioSheet = true
+                    } label: {
+                        Image(systemName: "folder.badge.plus")
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.secondaryText)
+                            .padding(.horizontal, 7).padding(.vertical, 4)
+                            .background(palette.surface, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("新建项目工作空间（独立指令与知识库）")
+                }
+                .padding(.horizontal, 12)
+            }
+            .padding(.bottom, 8)
+
+            TextField("搜索标题或聊天内容…", text: $hub.sessionSearchQuery)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 11.5))
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 12)
                 .padding(.bottom, 8)
 
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 3) {
+                LazyVStack(alignment: .leading, spacing: 4) {
                     let q = hub.sessionSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                    let filtered = q.isEmpty ? hub.sessions : hub.sessions.filter { $0.title.lowercased().contains(q) }
-                    ForEach(filtered) { s in
-                        let active = hub.currentSessionId == s.id
-                        HStack(spacing: 6) {
-                            Button { Task { await hub.openSession(s) } } label: {
-                                Text(s.title)
-                                    .font(.system(size: 12.5, weight: active ? .medium : .regular))
-                                    .foregroundStyle(palette.primaryText)
-                                    .lineLimit(1)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
 
-                            Button { Task { await hub.deleteSession(s.id) } } label: {
-                                Image(systemName: "trash").font(.system(size: 10)).foregroundStyle(palette.secondaryText.opacity(0.6))
+                    // Local Permanent Vault Sessions (Pinned first, filtered by Project & Full-Text Search)
+                    let localFiltered = vault.localSessions.filter { rec in
+                        if let pid = vault.activeProjectId, rec.projectId != pid { return false }
+                        if q.isEmpty { return true }
+                        return rec.title.lowercased().contains(q) || rec.messages.contains(where: { $0.content.lowercased().contains(q) })
+                    }
+
+                    if !localFiltered.isEmpty {
+                        Text("本机永久存档 (\(localFiltered.count))")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(palette.secondaryText.opacity(0.8))
+                            .padding(.horizontal, 10)
+                            .padding(.top, 2)
+
+                        ForEach(localFiltered) { rec in
+                            let active = hub.currentSessionId == rec.id
+                            HStack(spacing: 5) {
+                                if rec.isPinned {
+                                    Image(systemName: "pin.fill")
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(palette.accent)
+                                }
+                                if hub.renamingSessionId == rec.id {
+                                    TextField("新标题", text: $hub.renamingSessionTitle)
+                                        .textFieldStyle(.roundedBorder)
+                                        .font(.system(size: 11.5))
+                                        .onSubmit {
+                                            vault.renameSession(rec.id, newTitle: hub.renamingSessionTitle)
+                                            hub.renamingSessionId = nil
+                                        }
+                                } else {
+                                    Button { hub.openLocalSession(rec) } label: {
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(rec.title)
+                                                .font(.system(size: 12, weight: active ? .semibold : .regular))
+                                                .foregroundStyle(palette.primaryText)
+                                                .lineLimit(1)
+                                            Text("\(rec.messages.count) 条消息")
+                                                .font(.system(size: 9.5))
+                                                .foregroundStyle(palette.secondaryText.opacity(0.75))
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+
+                                Menu {
+                                    Button(rec.isPinned ? "取消置顶" : "置顶对话") {
+                                        vault.togglePinSession(rec.id)
+                                    }
+                                    Button("重命名") {
+                                        hub.renamingSessionId = rec.id
+                                        hub.renamingSessionTitle = rec.title
+                                    }
+                                    if !vault.projects.isEmpty {
+                                        Menu("移入项目空间") {
+                                            Button("移出项目") { vault.assignSession(rec.id, toProject: nil) }
+                                            ForEach(vault.projects) { p in
+                                                Button(p.name) { vault.assignSession(rec.id, toProject: p.id) }
+                                            }
+                                        }
+                                    }
+                                    Divider()
+                                    Button("删除", role: .destructive) {
+                                        vault.deleteLocalSession(rec.id)
+                                        if hub.currentSessionId == rec.id { hub.resetMessages() }
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(palette.secondaryText.opacity(0.7))
+                                        .frame(width: 20, height: 20)
+                                }
+                                .menuStyle(.borderlessButton)
+                                .fixedSize()
                             }
-                            .buttonStyle(.plain)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(active ? palette.inkButton.opacity(0.09) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
                         }
-                        .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(active ? palette.inkButton.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                    }
+
+                    // Cloud Synced Sessions (deduplicated against local vault)
+                    let localIds = Set(vault.localSessions.map(\.id))
+                    let cloudFiltered = hub.sessions.filter { s in
+                        !localIds.contains(s.id) && (q.isEmpty || s.title.lowercased().contains(q))
+                    }
+                    if !cloudFiltered.isEmpty && vault.activeProjectId == nil {
+                        Text("云端历史 (\(cloudFiltered.count))")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(palette.secondaryText.opacity(0.8))
+                            .padding(.horizontal, 10)
+                            .padding(.top, 8)
+
+                        ForEach(cloudFiltered) { s in
+                            let active = hub.currentSessionId == s.id
+                            HStack(spacing: 6) {
+                                Button { Task { await hub.openSession(s) } } label: {
+                                    Text(s.title)
+                                        .font(.system(size: 12, weight: active ? .medium : .regular))
+                                        .foregroundStyle(palette.primaryText)
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                Button { Task { await hub.deleteSession(s.id) } } label: {
+                                    Image(systemName: "trash").font(.system(size: 10)).foregroundStyle(palette.secondaryText.opacity(0.6))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(active ? palette.inkButton.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                        }
                     }
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 8)
             }
         }
     }
@@ -2362,13 +3195,49 @@ struct CompleteAIHubView: View {
     }
 
     private var emptyHeroStage: some View {
-        // Pure Open Breathing Space — Zero Redundant Text, Only EARTH ONE's Original Patrolling Sahaba Cavalryman Battlefield!
-        ZStack {
-            IslamicCavalryDotMatrixView(isDarkMode: palette.isDark, opacityScale: 0.95)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .offset(y: 12)
+        // Pure Open Breathing Space — Unobstructed 60fps Sharkode Halftone Swimming Fish + Editorial Signature + Liquid Glass Pills
+        VStack(spacing: 0) {
+            Spacer(minLength: 160)
+
+            // Sharkode-Inspired Editorial Typography Signature (quiet, crisp, museum-grade)
+            VStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    ViewfinderFocusBracket(palette: palette) {
+                        Text("AI")
+                            .font(.system(size: 26, weight: .regular, design: .serif))
+                            .foregroundStyle(palette.primaryText)
+                    }
+                    Text("keep thinking,")
+                        .font(.system(size: 26, weight: .light, design: .serif))
+                        .italic()
+                        .foregroundStyle(palette.primaryText.opacity(0.62))
+                    Text("you keep moving.")
+                        .font(.system(size: 26, weight: .regular, design: .serif))
+                        .foregroundStyle(palette.primaryText.opacity(0.86))
+                }
+
+                Text("\(vault.effectiveBrandName) · 超脑自动调度 · 贾维斯 Level-5")
+                    .font(.system(size: 11.5, weight: .regular))
+                    .tracking(0.6)
+                    .foregroundStyle(palette.secondaryText.opacity(0.74))
+            }
+            .padding(.bottom, 22)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func heroCapabilityPill(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 10.5, weight: .medium))
+                Text(title).font(.system(size: 11.5, weight: .medium))
+            }
+            .foregroundStyle(palette.primaryText.opacity(0.88))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6.5)
+            .earthOneGlassCapsule(palette: palette, interactive: true)
+        }
+        .buttonStyle(.plain)
     }
 
     private func messageRow(_ msg: AIHubChatMessage) -> some View {
@@ -2508,15 +3377,144 @@ struct CompleteAIHubView: View {
                     .padding(.vertical, 6)
                 } else if !answer.isEmpty {
                     if isUser {
-                        Text(answer)
-                            .font(.system(size: 14.5))
-                            .lineSpacing(6)
-                            .textSelection(.enabled)
-                            .foregroundStyle(palette.inkButtonText)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 11)
-                            .background(palette.inkButton, in: RoundedRectangle(cornerRadius: 16))
+                        if hub.editingMessageId == msg.id {
+                            VStack(alignment: .trailing, spacing: 8) {
+                                TextEditor(text: $hub.editingMessageText)
+                                    .font(.system(size: 14))
+                                    .frame(minHeight: 54, maxHeight: 140)
+                                    .padding(8)
+                                    .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
+                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.accent.opacity(0.6), lineWidth: 1))
+                                HStack(spacing: 8) {
+                                    Button("取消") { hub.cancelEditUserMessage() }
+                                        .buttonStyle(.bordered).controlSize(.small)
+                                    Button("保存并重新推演") { hub.commitEditUserMessage() }
+                                        .buttonStyle(.borderedProminent).controlSize(.small)
+                                }
+                            }
+                            .frame(maxWidth: 520)
+                        } else {
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Text(answer)
+                                    .font(.system(size: 14.5))
+                                    .lineSpacing(6)
+                                    .textSelection(.enabled)
+                                    .foregroundStyle(palette.inkButtonText)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 11)
+                                    .background(palette.inkButton, in: RoundedRectangle(cornerRadius: 16))
+                                Button {
+                                    hub.beginEditUserMessage(msg)
+                                } label: {
+                                    Label("编辑重问", systemImage: "pencil")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(palette.secondaryText.opacity(0.7))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(hub.isLoading)
+                            }
+                        }
                     } else {
+                        // Multi-Model Sovereign Arena Side-by-Side Comparison Deck
+                        if !msg.arenaEntries.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Label("多模旗舰合议 · \(msg.arenaEntries.count) 套智核同台对决", systemImage: "bolt.shield.fill")
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(palette.primaryText)
+                                    Spacer()
+                                    if msg.arenaEntries.count >= 2 {
+                                        Button {
+                                            hub.synthesizeArena(for: msg.id)
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                if msg.isSynthesizingArena {
+                                                    ProgressView().controlSize(.mini)
+                                                } else {
+                                                    Image(systemName: "sparkles").font(.system(size: 10.5))
+                                                }
+                                                Text(msg.isSynthesizingArena ? "正在融合最强终稿…" : "一键融合多模精华生成最强终稿")
+                                                    .font(.system(size: 11, weight: .semibold))
+                                            }
+                                            .padding(.horizontal, 10).padding(.vertical, 5)
+                                            .background(palette.inkButton, in: Capsule())
+                                            .foregroundStyle(palette.inkButtonText)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(msg.isSynthesizingArena)
+                                    }
+                                }
+
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(alignment: .top, spacing: 10) {
+                                        ForEach(msg.arenaEntries) { entry in
+                                            VStack(alignment: .leading, spacing: 6) {
+                                                HStack {
+                                                    Text(entry.engineName)
+                                                        .font(.system(size: 11.5, weight: .semibold))
+                                                        .foregroundStyle(palette.primaryText)
+                                                    Spacer()
+                                                    Text("\(String(format: "%.1fs", Double(entry.latencyMs) / 1000.0)) · \(Int(entry.tokensPerSecond)) tok/s")
+                                                        .font(.system(size: 10, design: .monospaced))
+                                                        .foregroundStyle(palette.secondaryText)
+                                                }
+                                                ScrollView {
+                                                    Text(entry.content)
+                                                        .font(.system(size: 12))
+                                                        .lineSpacing(4)
+                                                        .foregroundStyle(palette.primaryText.opacity(0.9))
+                                                        .textSelection(.enabled)
+                                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                                }
+                                                .frame(height: 155)
+                                                HStack {
+                                                    Spacer()
+                                                    Button {
+                                                        hub.selectArenaWinner(messageId: msg.id, entryId: entry.id)
+                                                    } label: {
+                                                        Label(entry.isWinner ? "已采用为主答案" : "采用此方案", systemImage: entry.isWinner ? "checkmark.circle.fill" : "hand.thumbsup")
+                                                            .font(.system(size: 10.5, weight: .medium))
+                                                            .foregroundStyle(entry.isWinner ? .green : palette.accent)
+                                                    }
+                                                    .buttonStyle(.plain)
+                                                }
+                                            }
+                                            .padding(11)
+                                            .frame(width: 260)
+                                            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                    .stroke(entry.isWinner ? Color.green.opacity(0.6) : palette.border.opacity(0.85), lineWidth: entry.isWinner ? 1.3 : 0.8)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.bottom, 6)
+                        }
+
+                        // Subtle Frontier Speed & Sovereign Model Telemetry Pill
+                        if msg.thinkingSeconds != nil || msg.tokensPerSecond != nil {
+                            HStack(spacing: 8) {
+                                Text(msg.model)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(palette.primaryText.opacity(0.85))
+                                if let tSec = msg.thinkingSeconds {
+                                    Text("思考 \(String(format: "%.1fs", tSec))")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(palette.secondaryText)
+                                }
+                                if let tps = msg.tokensPerSecond, tps > 0 {
+                                    Text("· \(Int(tps)) tok/s")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(palette.secondaryText)
+                                }
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(palette.surface.opacity(0.8), in: Capsule())
+                        }
+
                         AIHubRichMarkdownView(
                             text: answer,
                             sources: msg.sources,
@@ -2534,6 +3532,9 @@ struct CompleteAIHubView: View {
                                 hub.artifacts.append(item)
                                 hub.selectedArtifactId = item.id
                                 hub.showWorkbenchDrawer = true
+                            },
+                            onFixCodeError: { lang, code, err in
+                                hub.triggerSendPrompt("我刚才在本地沙盒运行了以下 \(lang) 代码，出现报错，请直接修复并给出完整可运行代码：\n\n```\(lang)\n\(code)\n```\n\n报错信息：\n\(err)")
                             }
                         )
                         .padding(.vertical, 4)
@@ -2743,46 +3744,61 @@ struct CompleteAIHubView: View {
                 }
 
                 if !isUser && !answer.isEmpty {
-                    HStack(spacing: 12) {
-                        Button { hub.speakMessage(msg) } label: {
-                            Image(systemName: "speaker.wave.2").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
-                        }
-                        .buttonStyle(.plain).help("云端真人朗读")
-
+                    HStack(spacing: 14) {
                         Button { hub.copyMessage(msg) } label: {
-                            Image(systemName: hub.copiedMessageId == msg.id ? "checkmark" : "doc.on.doc").font(.system(size: 11.5)).foregroundStyle(hub.copiedMessageId == msg.id ? .green : palette.secondaryText)
+                            Image(systemName: hub.copiedMessageId == msg.id ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(hub.copiedMessageId == msg.id ? .green : palette.secondaryText)
                         }
                         .buttonStyle(.plain).help("复制回答")
 
+                        Button { hub.speakMessage(msg) } label: {
+                            Image(systemName: "speaker.wave.2")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                        .buttonStyle(.plain).help("云端真人朗读")
+
                         Button { hub.regenerateAnswer(for: msg.id) } label: {
-                            Image(systemName: "arrow.clockwise").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(palette.secondaryText)
                         }
                         .buttonStyle(.plain).help("重新生成")
                         .disabled(hub.isLoading)
 
-                        Button { hub.deepenAnswer(for: msg.id) } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "sparkles").font(.system(size: 10.5))
-                                Text("深度思考重答").font(.system(size: 10.5, weight: .medium))
+                        Menu {
+                            Button { hub.arenaRerun(for: msg.id) } label: {
+                                Label("多模合议 PK（并行融合最强终稿）", systemImage: "bolt.shield")
                             }
-                            .foregroundStyle(palette.secondaryText)
-                        }
-                        .buttonStyle(.plain).help("升级为深度思考模式重新推演（对标 Gemini / GPT-6 高阶推理）")
-                        .disabled(hub.isLoading)
-
-                        Button { hub.saveAnswerAsArtifact(msg) } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "sidebar.right").font(.system(size: 10.5))
-                                Text("存画布").font(.system(size: 10.5, weight: .medium))
+                            .disabled(hub.isLoading)
+                            Button { hub.deepenAnswer(for: msg.id) } label: {
+                                Label("深度思考重答", systemImage: "sparkles")
                             }
-                            .foregroundStyle(palette.secondaryText)
+                            .disabled(hub.isLoading)
+                            Divider()
+                            Button { hub.saveAnswerAsArtifact(msg) } label: {
+                                Label("固定到右侧互动画布", systemImage: "sidebar.right")
+                            }
+                            Button { hub.exportMessageToPDF(msg) } label: {
+                                Label("导出出版级 A4 PDF 到桌面", systemImage: "doc.richtext")
+                            }
+                            Button { hub.exportMessageToDesktop(msg) } label: {
+                                Label("导出 Markdown 到桌面", systemImage: "square.and.arrow.up")
+                            }
+                            Divider()
+                            Button { hub.handOffMessageToJarvis(msg) } label: {
+                                Label("交给贾维斯直接在本机执行", systemImage: "cpu")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.secondaryText)
+                                .frame(width: 24, height: 20)
                         }
-                        .buttonStyle(.plain).help("固定到右侧作品画布（对标 Claude Artifacts）")
-
-                        Button { hub.exportMessageToDesktop(msg) } label: {
-                            Image(systemName: "square.and.arrow.up").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
-                        }
-                        .buttonStyle(.plain).help("导出 Markdown 报告到桌面（对标 ChatGPT Deliverable）")
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .help("更多高阶操作（多模PK / 互动画布 / 导出PDF / 交贾维斯）")
                     }
                     .padding(.top, 2)
                 }
@@ -2944,7 +3960,44 @@ struct CompleteAIHubView: View {
             }
 
             VStack(spacing: 10) {
-                TextField("给 ONE 发送消息，或按 ⌥ Space 随时语音呼出…", text: $hub.promptInput, axis: .vertical)
+                // Active Custom Persona / Project Context Pill (if non-default)
+                if vault.activePersonaId != "one-apex" || vault.activeProject != nil {
+                    HStack(spacing: 6) {
+                        if vault.activePersonaId != "one-apex" {
+                            HStack(spacing: 4) {
+                                Image(systemName: vault.activePersona.icon).font(.system(size: 10))
+                                Text("分身：\(vault.activePersona.name)").font(.system(size: 10.5, weight: .semibold))
+                                Button {
+                                    vault.activePersonaId = "one-apex"
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill").font(.system(size: 10))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(palette.accent.opacity(0.10), in: Capsule())
+                        }
+                        if let proj = vault.activeProject {
+                            HStack(spacing: 4) {
+                                Image(systemName: "folder.fill").font(.system(size: 10))
+                                Text("项目：\(proj.name)").font(.system(size: 10.5, weight: .semibold))
+                                Button {
+                                    vault.activeProjectId = nil
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill").font(.system(size: 10))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .foregroundStyle(palette.primaryText)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(palette.surface, in: Capsule())
+                        }
+                        Spacer()
+                    }
+                }
+
+                TextField("给「\(vault.effectiveBrandName)」发送消息，拖放文件，或按 ⌥ Space 随时语音呼出…", text: $hub.promptInput, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
                     .lineLimit(1...6)
@@ -2953,120 +4006,87 @@ struct CompleteAIHubView: View {
                     .padding(.top, 2)
 
                 HStack(spacing: 8) {
-                    Button { hub.pickAttachments() } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(palette.secondaryText)
-                            .frame(width: 30, height: 30)
-                            .background(palette.surface, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("添加图片、PDF 或文档")
-
-                    Button { hub.attachLiveScreenCapture() } label: {
-                        Image(systemName: "eye")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(palette.secondaryText)
-                            .frame(width: 30, height: 30)
-                            .background(palette.surface, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("一键看当前 Mac 屏幕（支持视觉分析）")
-
+                    // Single Ultra-Clean '+' Super-Menu (Attachments, Vision, Modes, Web Search, Rolls-Royce Refine — Zero Button Clutter!)
                     Menu {
-                        ForEach(SovereignTaskMode.allCases) { m in
-                            Button {
-                                hub.taskMode = m
-                            } label: {
-                                HStack {
-                                    Text(m.label)
-                                    if hub.taskMode == m { Image(systemName: "checkmark") }
+                        Section("附件与视觉") {
+                            Button { hub.pickAttachments() } label: {
+                                Label("上传图片、PDF 或代码文件…", systemImage: "doc.badge.plus")
+                            }
+                            Button { hub.pasteClipboardImage() } label: {
+                                Label("粘贴剪贴板截图", systemImage: "doc.on.clipboard")
+                            }
+                            Button { hub.attachLiveScreenCapture() } label: {
+                                Label("截取当前 Mac 屏幕分析", systemImage: "viewfinder")
+                            }
+                            Button { hub.toggleVoiceDictation() } label: {
+                                Label(micRecognizer.isListening ? "停止语音转文字" : "语音转文字输入", systemImage: "mic")
+                            }
+                        }
+                        Section("切换旗舰能力（默认全自动调度）") {
+                            ForEach(SovereignTaskMode.allCases) { m in
+                                Button {
+                                    hub.taskMode = m
+                                } label: {
+                                    HStack {
+                                        Text(m.label)
+                                        if hub.taskMode == m { Image(systemName: "checkmark") }
+                                    }
                                 }
                             }
                         }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: hub.taskMode == .draw ? "camera.aperture" : "sparkles")
-                                .font(.system(size: 10.5, weight: .medium))
-                            Text(hub.taskMode == .auto ? "智能自动" : hub.taskMode.label)
-                                .font(.system(size: 11.5, weight: .medium))
+                        Section("超脑强化开关") {
+                            Button {
+                                hub.rollsRoyceRefineEnabled.toggle()
+                            } label: {
+                                Label(hub.rollsRoyceRefineEnabled ? "✓ 劳斯莱斯红队精炼（已开）" : "开启劳斯莱斯红队精炼", systemImage: "crown.fill")
+                            }
+                            Button {
+                                hub.webSearchPref = (hub.webSearchPref == "always") ? "auto" : "always"
+                            } label: {
+                                Label(hub.webSearchPref == "always" ? "✓ 始终全网检索（已开）" : "全网检索：自动按需", systemImage: "globe")
+                            }
+                            Button { hub.enhanceCurrentPrompt() } label: {
+                                Label("润色当前提示词", systemImage: "wand.and.stars")
+                            }
+                            .disabled(hub.promptInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
-                        .foregroundStyle(hub.taskMode == .auto ? palette.secondaryText : palette.accent)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5.5)
-                        .background(
-                            hub.taskMode == .auto ? palette.surface : palette.accent.opacity(palette.isDark ? 0.16 : 0.10),
-                            in: Capsule()
-                        )
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(palette.primaryText)
+                            .frame(width: 32, height: 32)
+                            .background(palette.surface, in: Circle())
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
-                    .help("切换智能自动 / 深度思考 / 全网深研 / 超写实画室 / 圆桌辩论 / 平行未来")
+                    .help("附件、看屏、模式、联网与超脑精炼")
 
-                    Button {
-                        if hub.webSearchPref == "always" {
-                            hub.webSearchPref = "off"
-                        } else if hub.webSearchPref == "off" {
-                            hub.webSearchPref = "auto"
-                        } else {
-                            hub.webSearchPref = "always"
-                        }
-                    } label: {
+                    // Show a tiny dismissible badge ONLY if user explicitly locked a non-auto mode
+                    if hub.taskMode != .auto {
                         HStack(spacing: 4) {
-                            Image(systemName: "globe")
-                                .font(.system(size: 10.5, weight: .medium))
-                            Text(hub.webSearchPref == "always" ? "始终联网" : (hub.webSearchPref == "off" ? "联网关" : "自动联网"))
-                                .font(.system(size: 11.5, weight: .medium))
+                            Text(hub.taskMode.label)
+                                .font(.system(size: 11, weight: .medium))
+                            Button { hub.taskMode = .auto } label: {
+                                Image(systemName: "xmark.circle.fill").font(.system(size: 10))
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .foregroundStyle(hub.webSearchPref == "always" ? palette.accent : palette.secondaryText)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5.5)
-                        .background(
-                            hub.webSearchPref == "always" ? palette.accent.opacity(palette.isDark ? 0.16 : 0.10) : palette.surface,
-                            in: Capsule()
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .help("切换自动联网 / 始终联网 / 关闭联网")
-
-                    Button {
-                        hub.enhanceCurrentPrompt()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 10.5, weight: .medium))
-                            Text("润色")
-                                .font(.system(size: 11.5, weight: .medium))
-                        }
-                        .foregroundStyle(hub.promptInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? palette.secondaryText.opacity(0.45) : palette.secondaryText)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5.5)
+                        .foregroundStyle(palette.primaryText)
+                        .padding(.horizontal, 9).padding(.vertical, 4.5)
                         .background(palette.surface, in: Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .disabled(hub.promptInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .help("一键将简短口语指令润色为结构化高质量提示词")
 
                     Spacer()
 
                     Button { AIHubFullDuplexLiveVoiceSession.shared.openAndConnect() } label: {
-                        Image(systemName: "waveform.and.mic")
-                            .font(.system(size: 14.5))
-                            .foregroundStyle(palette.accent)
+                        Image(systemName: micRecognizer.isListening ? "waveform.circle.fill" : "waveform")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(micRecognizer.isListening ? .red : palette.primaryText)
                             .frame(width: 32, height: 32)
-                            .background(palette.accent.opacity(0.10), in: Circle())
+                            .background(palette.surface, in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("开启全双工实时语音通话（/ws/ai-live · 随时可打断）")
-
-                    Button { hub.toggleVoiceDictation() } label: {
-                        Image(systemName: micRecognizer.isListening ? "waveform.circle.fill" : "mic")
-                            .font(.system(size: 15))
-                            .foregroundStyle(micRecognizer.isListening ? .red : palette.secondaryText)
-                            .frame(width: 32, height: 32)
-                    }
-                    .buttonStyle(.plain)
-                    .help("语音输入")
+                    .help("开启实时语音通话（全双工随时可打断）")
 
                     if hub.isLoading {
                         Button { hub.stopGenerating() } label: {
@@ -3255,7 +4275,10 @@ struct CompleteAIHubView: View {
     private var studioSheet: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("ONE AI 工作室").font(.system(size: 15, weight: .semibold))
+                HStack(spacing: 8) {
+                    Image(systemName: "crown.fill").font(.system(size: 13)).foregroundStyle(palette.accent)
+                    Text("\(vault.effectiveBrandName) · 主权 AI 工作室").font(.system(size: 15, weight: .semibold))
+                }
                 Spacer()
                 Button("完成") { hub.showStudioSheet = false }.buttonStyle(.borderedProminent).controlSize(.small)
             }
@@ -3272,6 +4295,7 @@ struct CompleteAIHubView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     switch hub.studioTab {
+                    case .sovereign: sovereignBrandTab
                     case .siri: siriAndVoiceTab
                     case .memory: memoryTab
                     case .skillsMcp: skillsMcpTab
@@ -3284,7 +4308,7 @@ struct CompleteAIHubView: View {
                 .padding(20)
             }
         }
-        .frame(width: 680, height: 540)
+        .frame(width: 740, height: 600)
         .task {
             await hub.fetchMemories()
             await hub.fetchWorkspaceFiles()
@@ -3294,6 +4318,173 @@ struct CompleteAIHubView: View {
             await AIHubObservabilityStore.shared.fetchRuntimeHealth()
             await AIHubObservabilityStore.shared.fetchTraces()
             await AIHubObservabilityStore.shared.fetchRefineryAndGraph()
+        }
+    }
+
+    // MARK: - Sovereign Personal AI Brand, Custom Personas (Gems) & Projects Tab
+
+    private var sovereignBrandTab: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            // 1. Custom Own AI Brand Identity
+            VStack(alignment: .leading, spacing: 10) {
+                Label("定制我自己的顶级 AI 品牌（100% 专属主权 · 永久本地存储）", systemImage: "crown.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("我的 AI 名称").font(.system(size: 11)).foregroundStyle(.secondary)
+                        TextField("如 ONE AI / 独一智核 / 你的专属品牌名", text: $vault.brand.brandName)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("旗舰引擎代号").font(.system(size: 11)).foregroundStyle(.secondary)
+                        TextField("如 ONE-Apex / Sovereign-1", text: $vault.brand.codename)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("对我的称呼").font(.system(size: 11)).foregroundStyle(.secondary)
+                        TextField("如 老板 / 你的名字", text: $vault.brand.ownerName)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("默认回复水准风格").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Picker("风格", selection: $vault.brand.responseStyle) {
+                        ForEach(SovereignResponseStyle.allCases) { st in
+                            Text(st.label).tag(st)
+                        }
+                    }
+                    .labelsHidden()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("我的 AI 核心宪法（全局 System Constitution，每次对话自动生效）").font(.system(size: 11)).foregroundStyle(.secondary)
+                    TextEditor(text: $vault.brand.systemConstitution)
+                        .font(.system(size: 12))
+                        .frame(height: 62)
+                        .padding(6)
+                        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                }
+                HStack(spacing: 18) {
+                    Toggle("自动记住我提到的偏好与信息（本地+云端）", isOn: $vault.brand.enableAutoMemoryCapture)
+                        .font(.system(size: 12))
+                    Toggle("直连模式启用 Mac 原生全网实时搜索", isOn: $vault.brand.enableNativeWebGrounding)
+                        .font(.system(size: 12))
+                }
+            }
+
+            Divider()
+
+            // 2. My Sovereign AI Personas / Gems (对标 ChatGPT GPTs & Gemini Gems)
+            VStack(alignment: .leading, spacing: 10) {
+                Label("我的专属 AI 分身（对标 ChatGPT GPTs / Google Gemini Gems）", systemImage: "person.2.badge.gearshape.fill")
+                    .font(.system(size: 14, weight: .semibold))
+
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    ForEach(vault.personas) { p in
+                        let isSelected = vault.activePersonaId == p.id
+                        HStack(spacing: 8) {
+                            Image(systemName: p.icon)
+                                .font(.system(size: 13))
+                                .foregroundStyle(isSelected ? palette.accent : palette.secondaryText)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.name).font(.system(size: 12.5, weight: .semibold))
+                                Text(p.roleTag).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(isSelected ? "使用中" : "启用") {
+                                hub.applyPersona(p)
+                            }
+                            .buttonStyle(.bordered).controlSize(.mini)
+                            if !p.isBuiltin {
+                                Button { vault.deletePersona(p.id) } label: {
+                                    Image(systemName: "trash").font(.system(size: 10.5))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(9)
+                        .background(isSelected ? palette.accent.opacity(0.10) : Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("创建新的专属分身").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        TextField("分身名（如 我的法务总监）", text: $vault.draftPersonaName).textFieldStyle(.roundedBorder).frame(width: 170)
+                        TextField("定位标签（如 合同风控）", text: $vault.draftPersonaRole).textFieldStyle(.roundedBorder).frame(width: 130)
+                        TextField("专属角色指令（System Prompt）…", text: $vault.draftPersonaPrompt).textFieldStyle(.roundedBorder)
+                        Button("创建") { vault.createCustomPersona() }.buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+
+            Divider()
+
+            // 3. My Projects Workspace (对标 ChatGPT Projects / Claude Projects)
+            VStack(alignment: .leading, spacing: 10) {
+                Label("我的项目工作空间（独立指令 + 专属知识库 + 对话归类）", systemImage: "folder.badge.gearshape")
+                    .font(.system(size: 14, weight: .semibold))
+
+                HStack(spacing: 8) {
+                    TextField("项目名（如 2026 创业计划）", text: $vault.draftProjectName).textFieldStyle(.roundedBorder).frame(width: 170)
+                    TextField("项目专属指令…", text: $vault.draftProjectInstructions).textFieldStyle(.roundedBorder)
+                    Button("新建项目") { vault.createProject() }.buttonStyle(.borderedProminent)
+                }
+                TextField("项目知识库背景资料（可选，自动注入该项目内每次对话）…", text: $vault.draftProjectNotes)
+                    .textFieldStyle(.roundedBorder)
+
+                if vault.projects.isEmpty {
+                    Text("暂无自定义项目，新建后可在历史侧栏一键按项目切换工作空间。").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                } else {
+                    ForEach(vault.projects) { proj in
+                        let active = vault.activeProjectId == proj.id
+                        let fileCount = EarthOneLocalRAGStore.shared.indexedFileCount(for: proj.id)
+                        let chunkCount = EarthOneLocalRAGStore.shared.indexedChunkCount(for: proj.id)
+                        HStack(spacing: 8) {
+                            Image(systemName: "folder.fill").foregroundStyle(active ? palette.accent : .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(proj.name).font(.system(size: 12.5, weight: .semibold))
+                                    if fileCount > 0 {
+                                        Text("已挂 \(fileCount) 文档 · \(chunkCount) 切片")
+                                            .font(.system(size: 10, weight: .medium))
+                                            .foregroundStyle(palette.accent)
+                                            .padding(.horizontal, 6).padding(.vertical, 1.5)
+                                            .background(palette.accent.opacity(0.10), in: Capsule())
+                                    }
+                                }
+                                if !proj.instructions.isEmpty {
+                                    Text(proj.instructions).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            Spacer()
+                            Button {
+                                EarthOneLocalRAGStore.shared.pickAndIndexFilesOrFolder(for: proj.id)
+                            } label: {
+                                Label("挂载本地知识库", systemImage: "doc.badge.plus").font(.system(size: 10.5))
+                            }
+                            .buttonStyle(.bordered).controlSize(.mini)
+                            .help("挂载本机文件夹/PDF/Markdown/代码到该项目，每次对话自动 RAG 精准召回")
+
+                            Button(active ? "当前项目" : "切入项目") {
+                                vault.activeProjectId = active ? nil : proj.id
+                            }
+                            .buttonStyle(.bordered).controlSize(.mini)
+                            Button { vault.deleteProject(proj.id) } label: {
+                                Image(systemName: "trash").font(.system(size: 11))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(8)
+                        .background(active ? palette.accent.opacity(0.09) : Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    if !EarthOneLocalRAGStore.shared.statusBanner.isEmpty {
+                        Text(EarthOneLocalRAGStore.shared.statusBanner)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.green)
+                    }
+                }
+            }
         }
     }
 
@@ -3394,10 +4585,30 @@ struct CompleteAIHubView: View {
                     ForEach(EarthOneAIHubStore.memoryCategories, id: \.id) { c in Text(c.label).tag(c.id) }
                 }.frame(width: 90)
                 TextField("记下你的长期偏好或背景...", text: $hub.newMemoryText).textFieldStyle(.roundedBorder)
-                Button("写入") { Task { await hub.addMemory() } }.buttonStyle(.borderedProminent)
+                Button("写入") {
+                    vault.addLocalMemory(category: hub.newMemoryCategory, content: hub.newMemoryText)
+                    Task { await hub.addMemory() }
+                }.buttonStyle(.borderedProminent)
             }
-            if hub.memories.isEmpty {
-                Text("暂无长期记忆，写入后将在每次对话自动召回。").font(.system(size: 12)).foregroundStyle(.secondary)
+            if !vault.localMemories.isEmpty {
+                HStack {
+                    Text("本机永久记忆库（\(vault.localMemories.count) 条 · 离线/直连均自动生效）")
+                        .font(.system(size: 12, weight: .semibold))
+                    Spacer()
+                    Button("清空本地") { vault.clearLocalMemories() }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.red)
+                }
+                ForEach(vault.localMemories) { mem in
+                    HStack {
+                        Text(mem.category.uppercased()).font(.system(size: 9.5, weight: .bold)).padding(.horizontal, 6).padding(.vertical, 2).background(palette.accent.opacity(0.14), in: Capsule())
+                        Text(mem.content).font(.system(size: 12.5))
+                        Spacer()
+                        Button { vault.deleteLocalMemory(mem.id) } label: { Image(systemName: "trash").font(.system(size: 11)) }.buttonStyle(.plain)
+                    }
+                    .padding(8).background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+            if hub.memories.isEmpty && vault.localMemories.isEmpty {
+                Text("暂无长期记忆，写入后将在每次对话自动召回（也支持直接在对话里说「请记住…」自动写入）。").font(.system(size: 12)).foregroundStyle(.secondary)
             }
             ForEach(hub.memories) { mem in
                 HStack {
@@ -3777,6 +4988,137 @@ struct CompleteAIHubView: View {
         .padding(10)
         .background(palette.surface.opacity(0.72), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(palette.border.opacity(0.65), lineWidth: 0.8))
+    }
+
+    // MARK: - Rolls-Royce Instant Command Palette (⌘K)
+
+    private var commandPaletteOverlay: some View {
+        let q = hub.commandPaletteQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 14))
+                    .foregroundStyle(palette.secondaryText)
+                TextField("搜索对话、专属分身、项目空间、推理模式或快捷操作…", text: $hub.commandPaletteQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(palette.primaryText)
+                Button("ESC") {
+                    hub.showCommandPalette = false
+                    hub.commandPaletteQuery = ""
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundStyle(palette.secondaryText)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 5))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+
+            Divider().overlay(palette.border.opacity(0.7))
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Quick Sovereign Actions
+                    let actions: [(String, String, String, () -> Void)] = [
+                        ("新对话", "开启空白旗舰对话", "square.and.pencil", { hub.resetMessages() }),
+                        ("多模合议 PK", "并行调度多套旗舰引擎同台对决并融合终稿", "bolt.shield.fill", { hub.taskMode = .arena; hub.promptInput = "/arena " }),
+                        ("全网多路深研", "3 路检索矩阵 + 权威信源深度研报", "globe.asia.australia.fill", { hub.taskMode = .research; hub.webSearchPref = "always" }),
+                        ("代码工程（自动沙盒验证）", "写代码并在 Mac 本地沙盒自动实跑与自愈修复", "terminal.fill", { hub.taskMode = .build }),
+                        ("看当前 Mac 屏幕", "瞬时截取当前屏幕并视觉分析", "eye.fill", { hub.attachLiveScreenCapture() }),
+                        ("导出当前对话 Markdown", "保存整篇对话归档到桌面", "square.and.arrow.up", { hub.exportCurrentConversationToDesktop() }),
+                        ("定制我的专属 AI 品牌与知识库", "自定义品牌名、分身、项目与本地 RAG 文档", "crown.fill", { hub.studioTab = .sovereign; hub.showStudioSheet = true })
+                    ].filter { q.isEmpty || $0.0.lowercased().contains(q) || $0.1.lowercased().contains(q) }
+
+                    if !actions.isEmpty {
+                        Text("劳斯莱斯快捷指令")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(palette.secondaryText)
+                            .padding(.horizontal, 6)
+                        ForEach(Array(actions.enumerated()), id: \.offset) { _, act in
+                            Button {
+                                hub.showCommandPalette = false
+                                hub.commandPaletteQuery = ""
+                                act.3()
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: act.2).font(.system(size: 12.5)).foregroundStyle(palette.primaryText).frame(width: 20)
+                                    Text(act.0).font(.system(size: 13, weight: .medium)).foregroundStyle(palette.primaryText)
+                                    Text(act.1).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText).lineLimit(1)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 7)
+                                .background(palette.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    // Personas (Gems)
+                    let matchingPersonas = vault.personas.filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.roleTag.lowercased().contains(q) }
+                    if !matchingPersonas.isEmpty {
+                        Text("切换我的专属 AI 分身")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(palette.secondaryText)
+                            .padding(.horizontal, 6)
+                        ForEach(matchingPersonas) { p in
+                            Button {
+                                hub.applyPersona(p)
+                                hub.showCommandPalette = false
+                                hub.commandPaletteQuery = ""
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: p.icon).font(.system(size: 12.5)).foregroundStyle(palette.accent).frame(width: 20)
+                                    Text(p.name).font(.system(size: 13, weight: .medium)).foregroundStyle(palette.primaryText)
+                                    Text(p.roleTag).font(.system(size: 11)).foregroundStyle(palette.secondaryText)
+                                    Spacer()
+                                    if vault.activePersonaId == p.id {
+                                        Text("当前").font(.system(size: 10, weight: .semibold)).foregroundStyle(.green)
+                                    }
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(palette.surface.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    // Local Vault Sessions
+                    let matchingSessions = vault.localSessions.filter {
+                        q.isEmpty || $0.title.lowercased().contains(q) || $0.messages.contains(where: { $0.content.lowercased().contains(q) })
+                    }.prefix(6)
+                    if !matchingSessions.isEmpty {
+                        Text("历史永久存档")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(palette.secondaryText)
+                            .padding(.horizontal, 6)
+                        ForEach(Array(matchingSessions)) { rec in
+                            Button {
+                                hub.openLocalSession(rec)
+                                hub.showCommandPalette = false
+                                hub.commandPaletteQuery = ""
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: rec.isPinned ? "pin.fill" : "bubble.left.and.bubble.right")
+                                        .font(.system(size: 11.5)).foregroundStyle(palette.secondaryText).frame(width: 20)
+                                    Text(rec.title).font(.system(size: 12.5)).foregroundStyle(palette.primaryText).lineLimit(1)
+                                    Spacer()
+                                    Text("\(rec.messages.count) 条").font(.system(size: 10.5)).foregroundStyle(palette.secondaryText)
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(palette.surface.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(14)
+            }
+            .frame(maxHeight: 380)
+        }
+        .frame(width: 560)
+        .earthOneLiquidGlass(cornerRadius: 20, palette: palette, interactive: false, clearStyle: false)
     }
 }
 

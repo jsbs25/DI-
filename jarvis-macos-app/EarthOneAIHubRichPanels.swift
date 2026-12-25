@@ -11,6 +11,7 @@ struct AIHubMarkdownBlock: Identifiable {
     enum Kind {
         case heading(level: Int, text: String)
         case code(language: String, code: String)
+        case math(formula: String)
         case table(headers: [String], rows: [[String]])
         case quote(text: String)
         case listItem(prefix: String, text: String)
@@ -19,6 +20,87 @@ struct AIHubMarkdownBlock: Identifiable {
     }
     let id: Int
     let kind: Kind
+}
+
+enum AIHubSyntaxHighlighter {
+    private static let keywords: Set<String> = [
+        "func", "let", "var", "struct", "class", "enum", "protocol", "import", "return", "if", "else", "switch", "case",
+        "for", "while", "guard", "async", "await", "try", "catch", "throw", "private", "public", "static", "final", "self",
+        "def", "from", "as", "with", "yield", "lambda", "None", "True", "False", "and", "or", "not", "in", "is", "pass", "break", "continue",
+        "const", "function", "export", "default", "interface", "type", "new", "null", "undefined", "true", "false", "extends", "implements",
+        "SELECT", "FROM", "WHERE", "JOIN", "GROUP", "ORDER", "BY", "INSERT", "INTO", "VALUES", "UPDATE", "DELETE", "CREATE", "TABLE"
+    ]
+
+    static func highlight(code: String, language: String, isDark: Bool) -> AttributedString {
+        var attributed = AttributedString(code)
+        let kwColor = isDark ? Color(red: 0.78, green: 0.54, blue: 0.98) : Color(red: 0.56, green: 0.14, blue: 0.68)
+        let strColor = isDark ? Color(red: 0.96, green: 0.58, blue: 0.44) : Color(red: 0.74, green: 0.22, blue: 0.12)
+        let numColor = isDark ? Color(red: 0.50, green: 0.78, blue: 0.98) : Color(red: 0.10, green: 0.36, blue: 0.74)
+        let commentColor = isDark ? Color.white.opacity(0.42) : Color.black.opacity(0.42)
+        let typeColor = isDark ? Color(red: 0.44, green: 0.86, blue: 0.76) : Color(red: 0.06, green: 0.48, blue: 0.44)
+
+        func applyRegex(_ pattern: String, color: Color, bold: Bool = false) {
+            guard let rx = try? NSRegularExpression(pattern: pattern, options: []) else { return }
+            let ns = code as NSString
+            let matches = rx.matches(in: code, range: NSRange(location: 0, length: ns.length))
+            for m in matches {
+                if let range = Range(m.range, in: code),
+                   let attrRange = Range(range, in: attributed) {
+                    attributed[attrRange].foregroundColor = color
+                    if bold {
+                        attributed[attrRange].font = .system(size: 12, weight: .semibold, design: .monospaced)
+                    }
+                }
+            }
+        }
+
+        // Numbers
+        applyRegex("\\b\\d+(?:\\.\\d+)?\\b", color: numColor)
+        // Capitalized Types / Classes
+        applyRegex("\\b[A-Z][A-Za-z0-9_]{1,32}\\b", color: typeColor)
+        // Keywords
+        if let wordRx = try? NSRegularExpression(pattern: "\\b[A-Za-z_][A-Za-z0-9_]*\\b", options: []) {
+            let ns = code as NSString
+            for m in wordRx.matches(in: code, range: NSRange(location: 0, length: ns.length)) {
+                let word = ns.substring(with: m.range)
+                if keywords.contains(word),
+                   let range = Range(m.range, in: code),
+                   let attrRange = Range(range, in: attributed) {
+                    attributed[attrRange].foregroundColor = kwColor
+                    attributed[attrRange].font = .system(size: 12, weight: .semibold, design: .monospaced)
+                }
+            }
+        }
+        // Strings
+        applyRegex("\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*'", color: strColor)
+        // Line Comments (# or //)
+        let l = language.lowercased()
+        if l == "python" || l == "py" || l == "bash" || l == "sh" || l == "zsh" || l == "yaml" {
+            applyRegex("#[^\\n]*", color: commentColor)
+        } else {
+            applyRegex("//[^\\n]*", color: commentColor)
+        }
+        return attributed
+    }
+
+    static func prettifyMath(_ raw: String) -> String {
+        var s = raw
+        let subs: [(String, String)] = [
+            ("\\alpha", "α"), ("\\beta", "β"), ("\\gamma", "γ"), ("\\delta", "δ"),
+            ("\\theta", "θ"), ("\\lambda", "λ"), ("\\mu", "μ"), ("\\pi", "π"),
+            ("\\sigma", "σ"), ("\\omega", "ω"), ("\\Omega", "Ω"), ("\\Delta", "Δ"),
+            ("\\Sigma", "Σ"), ("\\sum", "∑"), ("\\prod", "∏"), ("\\int", "∫"),
+            ("\\infty", "∞"), ("\\approx", "≈"), ("\\neq", "≠"), ("\\le", "≤"), ("\\ge", "≥"),
+            ("\\times", "×"), ("\\cdot", "·"), ("\\pm", "±"), ("\\sqrt", "√"),
+            ("\\rightarrow", "→"), ("\\to", "→"), ("\\Rightarrow", "⇒"), ("\\leftarrow", "←"),
+            ("\\in", "∈"), ("\\forall", "∀"), ("\\exists", "∃"), ("\\partial", "∂"),
+            ("^2", "²"), ("^3", "³")
+        ]
+        for (k, v) in subs {
+            s = s.replacingOccurrences(of: k, with: v)
+        }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }
 
 enum AIHubMarkdownParser {
@@ -39,6 +121,33 @@ enum AIHubMarkdownParser {
 
             if trimmed.isEmpty {
                 i += 1
+                continue
+            }
+
+            // Display Math Block ($$ ... $$)
+            if trimmed.hasPrefix("$$") {
+                if trimmed.count > 4 && trimmed.hasSuffix("$$") {
+                    let inner = String(trimmed.dropFirst(2).dropLast(2))
+                    push(.math(formula: AIHubSyntaxHighlighter.prettifyMath(inner)))
+                    i += 1
+                    continue
+                }
+                var mathLines: [String] = []
+                let firstRest = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                if !firstRest.isEmpty { mathLines.append(firstRest) }
+                i += 1
+                while i < lines.count {
+                    let lt = lines[i].trimmingCharacters(in: .whitespaces)
+                    if lt.hasSuffix("$$") {
+                        let before = String(lt.dropLast(2)).trimmingCharacters(in: .whitespaces)
+                        if !before.isEmpty { mathLines.append(before) }
+                        i += 1
+                        break
+                    }
+                    mathLines.append(lines[i])
+                    i += 1
+                }
+                push(.math(formula: AIHubSyntaxHighlighter.prettifyMath(mathLines.joined(separator: "\n"))))
                 continue
             }
 
@@ -173,8 +282,10 @@ struct AIHubRichMarkdownView: View {
     let sources: [AIHubSourceCitation]
     let palette: EarthOnePalette
     var onSaveCodeToCanvas: ((String, String) -> Void)? = nil
+    var onFixCodeError: ((String, String, String) -> Void)? = nil
 
     @ObservedObject private var copyState = AIHubMarkdownCopyState.shared
+    @ObservedObject private var codeRunner = EarthOneCodeInterpreter.shared
 
     var body: some View {
         let blocks = AIHubMarkdownParser.parse(text)
@@ -189,13 +300,58 @@ struct AIHubRichMarkdownView: View {
                         .textSelection(.enabled)
                         .padding(.top, level <= 2 ? 6 : 3)
 
+                case .math(let formula):
+                    HStack {
+                        Spacer(minLength: 0)
+                        Text(formula)
+                            .font(.system(size: 15, weight: .medium, design: .serif))
+                            .italic()
+                            .foregroundStyle(palette.primaryText)
+                            .textSelection(.enabled)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(palette.border.opacity(0.85), lineWidth: 0.8))
+
                 case .code(let lang, let code):
+                    let blockKey = "\(block.id)_\(lang)_\(code.hashValue)"
+                    let runnable = EarthOneCodeInterpreter.isRunnable(language: lang)
+                    let isRunningThis = codeRunner.runningKey == blockKey
+                    let runResult = codeRunner.resultsByKey[blockKey]
+
                     VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: 8) {
-                            Text(lang.uppercased())
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .foregroundStyle(palette.secondaryText)
+                        HStack(spacing: 10) {
+                            HStack(spacing: 5) {
+                                Circle().fill(palette.accent.opacity(0.7)).frame(width: 6, height: 6)
+                                Text(lang.uppercased())
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(palette.secondaryText)
+                            }
                             Spacer()
+                            if runnable {
+                                Button {
+                                    Task { _ = await codeRunner.execute(key: blockKey, language: lang, code: code) }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        if isRunningThis {
+                                            ProgressView().controlSize(.mini)
+                                        } else {
+                                            Image(systemName: "play.fill").font(.system(size: 9))
+                                        }
+                                        Text(isRunningThis ? "运行中…" : "本机运行")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                    }
+                                    .foregroundStyle(palette.inkButtonText)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(palette.inkButton, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(isRunningThis)
+                                .help("在本地安全沙盒直接运行代码并查看输出结果与图表")
+                            }
                             if let onSave = onSaveCodeToCanvas {
                                 Button {
                                     onSave(lang, code)
@@ -215,7 +371,7 @@ struct AIHubRichMarkdownView: View {
                                     if copyState.copiedKey == copyKey { copyState.copiedKey = nil }
                                 }
                             } label: {
-                                Label(copyState.copiedKey == copyKey ? "已复制" : "复制代码", systemImage: copyState.copiedKey == copyKey ? "checkmark" : "doc.on.doc")
+                                Label(copyState.copiedKey == copyKey ? "已复制" : "复制", systemImage: copyState.copiedKey == copyKey ? "checkmark" : "doc.on.doc")
                                     .font(.system(size: 10.5, weight: .medium))
                                     .foregroundStyle(copyState.copiedKey == copyKey ? Color.green : palette.secondaryText)
                             }
@@ -226,13 +382,71 @@ struct AIHubRichMarkdownView: View {
                         .background(palette.surface)
 
                         ScrollView(.horizontal, showsIndicators: true) {
-                            Text(code)
+                            Text(AIHubSyntaxHighlighter.highlight(code: code, language: lang, isDark: palette.isDark))
                                 .font(.system(size: 12, design: .monospaced))
+                                .lineSpacing(3.5)
                                 .foregroundStyle(palette.primaryText)
                                 .textSelection(.enabled)
                                 .padding(12)
                         }
                         .background(palette.surfaceElevated)
+
+                        // Native Code Interpreter Live Output Console
+                        if let res = runResult {
+                            Divider().overlay(palette.border.opacity(0.7))
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: res.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(res.succeeded ? .green : .orange)
+                                    Text(res.succeeded ? "运行成功 · \(res.durationMs)ms" : "退出码 \(res.exitCode) · \(res.durationMs)ms")
+                                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(res.succeeded ? .green : .orange)
+                                    Spacer()
+                                    if !res.succeeded, let onFix = onFixCodeError {
+                                        Button {
+                                            onFix(lang, code, res.stderr.isEmpty ? res.stdout : res.stderr)
+                                        } label: {
+                                            Label("AI 自动修复", systemImage: "wand.and.stars")
+                                                .font(.system(size: 10.5, weight: .semibold))
+                                                .foregroundStyle(palette.accent)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                if !res.stdout.isEmpty {
+                                    Text(res.stdout)
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .foregroundStyle(palette.primaryText)
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                if !res.stderr.isEmpty {
+                                    Text(res.stderr)
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .foregroundStyle(.orange)
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                if res.stdout.isEmpty && res.stderr.isEmpty && res.generatedImagePaths.isEmpty {
+                                    Text("（执行完成，无控制台输出）")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(palette.secondaryText)
+                                }
+                                ForEach(res.generatedImagePaths, id: \.self) { path in
+                                    if let nsImg = NSImage(contentsOfFile: path) {
+                                        Image(nsImage: nsImg)
+                                            .resizable()
+                                            .scaledToFit()
+                                            .frame(maxWidth: 420, maxHeight: 320)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 0.7))
+                                    }
+                                }
+                            }
+                            .padding(11)
+                            .background(palette.canvas.opacity(0.65))
+                        }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 11))
                     .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.border, lineWidth: 0.9))

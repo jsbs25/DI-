@@ -8,7 +8,9 @@ rm -rf "$APP_OUT"
 mkdir -p "$APP_OUT/Contents/MacOS" "$APP_OUT/Contents/Resources"
 if [ -f "$SCRIPT_DIR/Resources/AppIcon.icns" ]; then cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$APP_OUT/Contents/Resources/AppIcon.icns"; fi
 if [ -f "$SCRIPT_DIR/Resources/logo.svg" ]; then cp "$SCRIPT_DIR/Resources/logo.svg" "$APP_OUT/Contents/Resources/logo.svg"; fi
-if [ -f "$SCRIPT_DIR/Resources/horse3d.bin" ]; then cp "$SCRIPT_DIR/Resources/horse3d.bin" "$APP_OUT/Contents/Resources/horse3d.bin"; fi
+if [ -f "$SCRIPT_DIR/Resources/horse_halftone_atlas.bin" ]; then cp "$SCRIPT_DIR/Resources/horse_halftone_atlas.bin" "$APP_OUT/Contents/Resources/horse_halftone_atlas.bin"; fi
+if [ -f "$SCRIPT_DIR/Resources/horse_cinema.mp4" ]; then cp "$SCRIPT_DIR/Resources/horse_cinema.mp4" "$APP_OUT/Contents/Resources/horse_cinema.mp4"; fi
+if [ -f "$SCRIPT_DIR/Resources/white_horse_photo.jpg" ]; then cp "$SCRIPT_DIR/Resources/white_horse_photo.jpg" "$APP_OUT/Contents/Resources/white_horse_photo.jpg"; fi
 
 cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
@@ -28,9 +30,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>77.0.0</string>
+  <string>83.0.0</string>
   <key>CFBundleVersion</key>
-  <string>7700</string>
+  <string>8300</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -87,6 +89,9 @@ PLIST
   "$SCRIPT_DIR/EarthOneNativeModels.swift" \
   "$SCRIPT_DIR/EarthOneOllamaClient.swift" \
   "$SCRIPT_DIR/EarthOneDirectFreeAIRouter.swift" \
+  "$SCRIPT_DIR/EarthOneSovereignVault.swift" \
+  "$SCRIPT_DIR/EarthOneSovereignFrontierEngine.swift" \
+  "$SCRIPT_DIR/EarthOneRollsRoyceBrain.swift" \
   "$SCRIPT_DIR/EarthOneHumanVoice.swift" \
   "$SCRIPT_DIR/EarthOneSiriIntents.swift" \
   "$SCRIPT_DIR/JarvisAlwaysOnWakeEngine.swift" \
@@ -108,7 +113,7 @@ PLIST
   "$SCRIPT_DIR/JarvisSkydiveArchitecture.swift" \
   "$SCRIPT_DIR/JarvisNexusModule.swift" \
   "$SCRIPT_DIR/JarvisDualVoiceAndIsland.swift" \
-  "$SCRIPT_DIR/EarthOne3DHorseScene.swift" \
+  "$SCRIPT_DIR/EarthOneCinemaBackdrop.swift" \
   "$SCRIPT_DIR/EarthOneNativeUI.swift" \
   "$SCRIPT_DIR/RelayAndApp.swift" \
   -o "$APP_OUT/Contents/MacOS/Jarvis"

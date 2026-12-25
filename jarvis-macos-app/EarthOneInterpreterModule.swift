@@ -1938,18 +1938,18 @@ struct EarthOneInterpreterStudioView: View {
         let myDisplay = interp.activeSpeakerIsMe ? rawSource : rawTarget
         let mySubDisplay = interp.activeSpeakerIsMe ? rawTarget : rawSource
 
-        return VStack(spacing: 0) {
+        return VStack(spacing: 12) {
             // Top half: Partner side rotated 180° so opposite person reads upright
             VStack(spacing: 12) {
                 HStack(spacing: 6) {
-                    Circle().fill(p.accent).frame(width: 7, height: 7)
+                    Circle().fill(p.primaryText.opacity(0.65)).frame(width: 6, height: 6)
                     Text("对方视角 · \(partnerLang.nameNative) (180°)")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(p.secondaryText)
                 }
                 Spacer(minLength: 8)
                 Text(partnerDisplay.isEmpty ? "تحدث الآن — 面对面实时同传已就绪" : partnerDisplay)
-                    .font(.system(size: 30, weight: .semibold))
+                    .font(.system(size: 30, weight: .medium, design: .serif))
                     .foregroundStyle(partnerDisplay.isEmpty ? p.secondaryText.opacity(0.55) : p.primaryText)
                     .multilineTextAlignment(.center)
                     .lineSpacing(6)
@@ -1960,42 +1960,35 @@ struct EarthOneInterpreterStudioView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.vertical, 20)
-            .background(p.surface.opacity(0.55))
+            .earthOneLiquidGlass(cornerRadius: 22, palette: p, interactive: false, clearStyle: true)
             .rotationEffect(.degrees(180))
 
-            // Center interactive divider
-            HStack(spacing: 12) {
-                Rectangle().fill(p.border.opacity(0.7)).frame(height: 1)
-                Button { interp.swapSpeakers() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("\(myLang.nameZh) ⇄ \(partnerLang.nameZh)")
-                            .font(.system(size: 11.5, weight: .semibold))
-                    }
-                    .foregroundStyle(p.accent)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 34)
-                    .background(p.surfaceElevated, in: Capsule())
-                    .overlay(Capsule().stroke(p.border.opacity(0.8), lineWidth: 1))
+            // Center interactive swap capsule
+            Button { interp.swapSpeakers() } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("\(myLang.nameZh) ⇄ \(partnerLang.nameZh)")
+                        .font(.system(size: 12, weight: .semibold))
                 }
-                .buttonStyle(.plain)
-                Rectangle().fill(p.border.opacity(0.7)).frame(height: 1)
+                .foregroundStyle(p.inkButtonText)
+                .padding(.horizontal, 16)
+                .frame(height: 32)
+                .earthOneGlassCapsule(palette: p, interactive: true, emphasized: true)
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 6)
+            .buttonStyle(.plain)
 
             // Bottom half: My upright side
             VStack(spacing: 12) {
                 HStack(spacing: 6) {
-                    Circle().fill(interp.isListening ? Color.green : p.secondaryText.opacity(0.5)).frame(width: 7, height: 7)
+                    Circle().fill(interp.isListening ? Color.red : p.secondaryText.opacity(0.5)).frame(width: 6, height: 6)
                     Text("我方视角 · \(myLang.nameZh)")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(p.secondaryText)
                 }
                 Spacer(minLength: 8)
-                Text(myDisplay.isEmpty ? "按下麦克风开始说话，边说边译" : myDisplay)
-                    .font(.system(size: 26, weight: .medium))
+                Text(myDisplay.isEmpty ? "轻点下方麦克风开始说话，边说边译" : myDisplay)
+                    .font(.system(size: 28, weight: .medium))
                     .foregroundStyle(myDisplay.isEmpty ? p.secondaryText.opacity(0.55) : p.primaryText)
                     .multilineTextAlignment(.center)
                     .lineSpacing(6)
@@ -2004,7 +1997,7 @@ struct EarthOneInterpreterStudioView: View {
                     .padding(.horizontal, 36)
                 if !mySubDisplay.isEmpty && mySubDisplay != myDisplay {
                     Text(mySubDisplay)
-                        .font(.system(size: 16, weight: .regular))
+                        .font(.system(size: 15.5, weight: .regular))
                         .foregroundStyle(p.secondaryText)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 36)
@@ -2013,7 +2006,10 @@ struct EarthOneInterpreterStudioView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.vertical, 20)
+            .earthOneLiquidGlass(cornerRadius: 22, palette: p, interactive: false, clearStyle: true)
         }
+        .padding(.horizontal, 26)
+        .padding(.vertical, 10)
     }
 
     private func aetherDualColumnStage(_ p: EarthOnePalette) -> some View {
@@ -2063,17 +2059,16 @@ struct EarthOneInterpreterStudioView: View {
                 }
                 .environment(\.layoutDirection, srcLang.isRTL ? .rightToLeft : .leftToRight)
             }
-            .padding(18)
+            .padding(22)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(p.surfaceElevated.opacity(0.85), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.border.opacity(0.65), lineWidth: 1))
+            .earthOneLiquidGlass(cornerRadius: 22, palette: p, interactive: false, clearStyle: true)
 
             // Right Column: Target translation
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("实时译文 · \(tgtLang.nameZh) (\(tgtLang.nameNative))")
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(p.accent)
+                        .foregroundStyle(p.primaryText)
                     Spacer()
                     if interp.lastLatencyMs > 0 {
                         Text("\(interp.lastLatencyMs) ms")
@@ -2081,19 +2076,19 @@ struct EarthOneInterpreterStudioView: View {
                             .foregroundStyle(p.secondaryText)
                     }
                 }
-                Divider()
+                Divider().opacity(0.5)
                 ScrollView(.vertical, showsIndicators: true) {
-                    LazyVStack(alignment: tgtLang.isRTL ? .trailing : .leading, spacing: 14) {
+                    LazyVStack(alignment: tgtLang.isRTL ? .trailing : .leading, spacing: 16) {
                         ForEach(interp.segments) { seg in
                             let segRTL = InterpreterLanguageOption.find(seg.targetLang).isRTL
-                            VStack(alignment: segRTL ? .trailing : .leading, spacing: 4) {
+                            VStack(alignment: segRTL ? .trailing : .leading, spacing: 6) {
                                 Text(seg.translatedText)
-                                    .font(.system(size: 16, weight: .medium))
+                                    .font(.system(size: 16.5, weight: .medium))
                                     .foregroundStyle(p.primaryText)
                                     .frame(maxWidth: .infinity, alignment: segRTL ? .trailing : .leading)
                                     .environment(\.layoutDirection, segRTL ? .rightToLeft : .leftToRight)
                                     .textSelection(.enabled)
-                                HStack(spacing: 8) {
+                                HStack(spacing: 10) {
                                     Button { interp.speakTargetWithAntiEcho(text: seg.translatedText, langCode: seg.targetLang) } label: {
                                         Image(systemName: "speaker.wave.2").font(.system(size: 10.5))
                                     }.buttonStyle(.plain).foregroundStyle(p.secondaryText).help("朗读译文")
@@ -2111,12 +2106,12 @@ struct EarthOneInterpreterStudioView: View {
                         }
                         if !interp.liveTargetCaption.isEmpty {
                             Text(interp.liveTargetCaption)
-                                .font(.system(size: 19, weight: .semibold))
-                                .foregroundStyle(p.accent)
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(p.primaryText)
                                 .frame(maxWidth: .infinity, alignment: tgtLang.isRTL ? .trailing : .leading)
                         } else if interp.segments.isEmpty {
                             Text(tgtLang.isRTL ? "ستظهر الترجمة الفورية هنا لحظة بلحظة" : "右侧实时对照显示流畅译文")
-                                .font(.system(size: 15))
+                                .font(.system(size: 14.5))
                                 .foregroundStyle(p.secondaryText.opacity(0.6))
                                 .padding(.top, 20)
                         }
@@ -2125,64 +2120,43 @@ struct EarthOneInterpreterStudioView: View {
                 }
                 .environment(\.layoutDirection, tgtLang.isRTL ? .rightToLeft : .leftToRight)
             }
-            .padding(18)
+            .padding(22)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(p.surfaceElevated.opacity(0.92), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.accent.opacity(0.28), lineWidth: 1))
+            .earthOneLiquidGlass(cornerRadius: 22, palette: p, interactive: false, clearStyle: true)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 26)
+        .padding(.vertical, 12)
     }
 
-    // MARK: - Top Minimal Capsule Bar (No clunky OS Picker boxes!)
+    // MARK: - Swiss Liquid Glass Minimal Top Bar (3 Clean Zones — Zero Button Clutter!)
 
     private func floatingTopBar(_ p: EarthOnePalette) -> some View {
         HStack(spacing: 12) {
-            // Mode pills
-            HStack(spacing: 2) {
-                ForEach(InterpreterMode.allCases) { m in
-                    Button { interp.selectMode(m) } label: {
-                        Text(m.label)
-                            .font(.system(size: 12, weight: interp.mode == m ? .semibold : .regular))
-                            .foregroundStyle(interp.mode == m ? p.primaryText : p.secondaryText)
-                            .padding(.horizontal, 11)
-                            .frame(minHeight: 34)
-                            .background(interp.mode == m ? p.surfaceElevated : .clear, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(3)
-            .background(p.surface.opacity(0.85), in: Capsule())
-
-            // AETHER 3-view switcher (沉浸 / 面对面 180° / 对照双栏)
+            // Left Zone: Compact 3-View Liquid Glass Segment Pill (沉浸 / 面对面 / 双栏)
             HStack(spacing: 2) {
                 ForEach(AetherViewLayout.allCases) { layout in
+                    let active = interp.aetherLayout == layout
                     Button {
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                             interp.aetherLayout = layout
                         }
                     } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: layout.icon)
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text(layout.label)
-                                .font(.system(size: 11.5, weight: interp.aetherLayout == layout ? .semibold : .regular))
-                        }
-                        .foregroundStyle(interp.aetherLayout == layout ? Color.white : p.secondaryText)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 34)
-                        .background(interp.aetherLayout == layout ? p.accent : .clear, in: Capsule())
+                        Text(layout.label)
+                            .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+                            .foregroundStyle(active ? p.inkButtonText : p.secondaryText)
+                            .padding(.horizontal, 11)
+                            .frame(height: 28)
+                            .background(active ? p.inkButton : .clear, in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(3)
-            .background(p.surface.opacity(0.85), in: Capsule())
+            .earthOneGlassCapsule(palette: p, interactive: false)
 
             Spacer()
 
-            // Sleek borderless language pair capsule
+            // Center Zone: Hero Apple Liquid Glass Language Pair Capsule
             HStack(spacing: 6) {
                 Menu {
                     ForEach(InterpreterLanguageOption.catalog) { l in
@@ -2190,9 +2164,9 @@ struct EarthOneInterpreterStudioView: View {
                     }
                 } label: {
                     Text(InterpreterLanguageOption.find(interp.myLangCode).nameZh)
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(p.primaryText)
-                        .padding(.horizontal, 11)
+                        .padding(.horizontal, 12)
                         .padding(.vertical, 5)
                 }
                 .menuStyle(.borderlessButton)
@@ -2200,13 +2174,13 @@ struct EarthOneInterpreterStudioView: View {
 
                 Button { interp.swapSpeakers() } label: {
                     Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(p.accent)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(p.primaryText)
                         .frame(width: 24, height: 24)
-                        .background(p.accent.opacity(p.isDark ? 0.16 : 0.10), in: Circle())
+                        .background(p.surface, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("一键切换双方发言语种")
+                .help("互换发言语种")
 
                 Menu {
                     ForEach(InterpreterLanguageOption.catalog) { l in
@@ -2214,64 +2188,43 @@ struct EarthOneInterpreterStudioView: View {
                     }
                 } label: {
                     Text(InterpreterLanguageOption.find(interp.otherLangCode).nameZh)
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(p.primaryText)
-                        .padding(.horizontal, 11)
+                        .padding(.horizontal, 12)
                         .padding(.vertical, 5)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .background(p.surfaceElevated.opacity(0.9), in: Capsule())
-            .overlay(Capsule().stroke(p.border.opacity(0.65), lineWidth: 1))
 
-            Button {
-                interp.applyZhArBidirectionalPreset()
-            } label: {
-                let isZhAr = (interp.myLangCode == "zh" && interp.otherLangCode == "ar") || (interp.myLangCode == "ar" && interp.otherLangCode == "zh")
-                Text("中 ⇄ 阿")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(isZhAr && interp.autoDetectSource ? Color.white : p.accent)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 34)
-                    .background((isZhAr && interp.autoDetectSource ? p.accent : p.accent.opacity(0.10)), in: Capsule())
+                Divider().frame(height: 14).opacity(0.4)
+
+                Button {
+                    interp.applyZhArBidirectionalPreset()
+                } label: {
+                    let isZhAr = (interp.myLangCode == "zh" && interp.otherLangCode == "ar") || (interp.myLangCode == "ar" && interp.otherLangCode == "zh")
+                    Text("中⇄阿")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isZhAr && interp.autoDetectSource ? p.inkButtonText : p.secondaryText)
+                        .padding(.horizontal, 9)
+                        .frame(height: 24)
+                        .background(isZhAr && interp.autoDetectSource ? p.inkButton : .clear, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("一键中阿双向自动识别")
             }
-            .buttonStyle(.plain)
-            .help("一键切换中阿双向自动识别边说边译")
+            .padding(.horizontal, 5)
+            .padding(.vertical, 3)
+            .earthOneGlassCapsule(palette: p, interactive: false)
 
             Spacer()
 
-            // Subtle utility icons
-            HStack(spacing: 6) {
-                Menu {
-                    ForEach(InterpreterTone.allCases) { t in
-                        Button(t.label) { interp.tone = t }
-                    }
-                } label: {
-                    Text(interp.tone.label)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(p.secondaryText)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(p.surface.opacity(0.85), in: Capsule())
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-
+            // Right Zone: Only 3 Crisp Liquid Glass Controls (All Power Tools Neatly in '···' Menu!)
+            HStack(spacing: 8) {
                 topIconBtn(interp.autoSpeakTarget ? "speaker.wave.2.fill" : "speaker.slash", active: interp.autoSpeakTarget, help: "自动语音播报", p: p) {
                     interp.autoSpeakTarget.toggle()
                 }
-                topIconBtn("brain.head.profile", active: EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer, help: "认知工作区（实时笔记 / 导图 / L3核验 / 书签）", p: p) {
-                    interp.showAIDossierDrawer = false
-                    interp.showCompanionDrawer = false
-                    interp.showGlossaryDrawer = false
-                    interp.showHistoryDrawer = false
-                    EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
-                    EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer.toggle()
-                }
-                topIconBtn("sparkles", active: interp.showAIDossierDrawer, help: "AI 整理纪要与导出 PDF", p: p) {
+
+                topIconBtn("sparkles", active: interp.showAIDossierDrawer, help: "AI 纪要与导出 PDF", p: p) {
                     EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
                     EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
                     interp.showCompanionDrawer = false
@@ -2279,91 +2232,165 @@ struct EarthOneInterpreterStudioView: View {
                     interp.showHistoryDrawer = false
                     interp.showAIDossierDrawer.toggle()
                 }
-                topIconBtn("qrcode", active: interp.showCompanionDrawer, help: "同伴扫码共享房间", p: p) {
-                    EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
-                    EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
-                    interp.showAIDossierDrawer = false
-                    interp.showGlossaryDrawer = false
-                    interp.showHistoryDrawer = false
-                    interp.showCompanionDrawer.toggle()
-                    if interp.showCompanionDrawer && interp.companionShareURL.isEmpty {
-                        Task { await interp.createOrRefreshCompanionRoom() }
+
+                Menu {
+                    Section("同传场景") {
+                        ForEach(InterpreterMode.allCases) { m in
+                            Button {
+                                interp.selectMode(m)
+                            } label: {
+                                HStack {
+                                    Text(m.label)
+                                    if interp.mode == m { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
                     }
+
+                    Section("译文风格") {
+                        ForEach(InterpreterTone.allCases) { t in
+                            Button {
+                                interp.tone = t
+                            } label: {
+                                HStack {
+                                    Text(t.label)
+                                    if interp.tone == t { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    }
+
+                    Divider()
+
+                    Button {
+                        interp.showAIDossierDrawer = false
+                        interp.showCompanionDrawer = false
+                        interp.showGlossaryDrawer = false
+                        interp.showHistoryDrawer = false
+                        EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
+                        EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer.toggle()
+                    } label: {
+                        Label("认知工作区（笔记 / 导图 / 书签）", systemImage: "brain.head.profile")
+                    }
+
+                    Button {
+                        EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
+                        EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
+                        interp.showAIDossierDrawer = false
+                        interp.showGlossaryDrawer = false
+                        interp.showHistoryDrawer = false
+                        interp.showCompanionDrawer.toggle()
+                        if interp.showCompanionDrawer && interp.companionShareURL.isEmpty {
+                            Task { await interp.createOrRefreshCompanionRoom() }
+                        }
+                    } label: {
+                        Label("同伴扫码共享房间", systemImage: "qrcode")
+                    }
+
+                    Button {
+                        EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
+                        EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
+                        interp.showCompanionDrawer = false
+                        interp.showHistoryDrawer = false
+                        interp.showGlossaryDrawer.toggle()
+                    } label: {
+                        Label("个人术语库", systemImage: "book.closed")
+                    }
+
+                    Button {
+                        EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
+                        EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
+                        interp.showCompanionDrawer = false
+                        interp.showGlossaryDrawer = false
+                        interp.showHistoryDrawer.toggle()
+                    } label: {
+                        Label("会话历史记录", systemImage: "clock.arrow.circlepath")
+                    }
+
+                    Button {
+                        EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
+                        interp.showAIDossierDrawer = false
+                        interp.showCompanionDrawer = false
+                        interp.showGlossaryDrawer = false
+                        interp.showHistoryDrawer = false
+                        EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer.toggle()
+                    } label: {
+                        Label("方言与防回声高级设置", systemImage: "slider.horizontal.3")
+                    }
+
+                    Divider()
+
+                    Button {
+                        Task { await interp.startNewSession() }
+                    } label: {
+                        Label("开启新同传会话", systemImage: "plus")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(p.primaryText)
+                        .frame(width: 30, height: 30)
+                        .earthOneGlassCapsule(palette: p, interactive: true)
                 }
-                topIconBtn("book.closed", active: interp.showGlossaryDrawer, help: "术语库记忆", p: p) {
-                    EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
-                    EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
-                    interp.showCompanionDrawer = false
-                    interp.showHistoryDrawer = false
-                    interp.showGlossaryDrawer.toggle()
-                }
-                topIconBtn("clock.arrow.circlepath", active: interp.showHistoryDrawer, help: "历史记录", p: p) {
-                    EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
-                    EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer = false
-                    interp.showCompanionDrawer = false
-                    interp.showGlossaryDrawer = false
-                    interp.showHistoryDrawer.toggle()
-                }
-                topIconBtn("slider.horizontal.3", active: EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer, help: "方言、防回声、引擎与术语提取设置", p: p) {
-                    EarthOneInterpreterCognitiveStore.shared.showCognitiveDrawer = false
-                    interp.showAIDossierDrawer = false
-                    interp.showCompanionDrawer = false
-                    interp.showGlossaryDrawer = false
-                    interp.showHistoryDrawer = false
-                    EarthOneInterpreterCognitiveStore.shared.showSettingsDrawer.toggle()
-                }
-                topIconBtn("plus", active: false, help: "新会话", p: p) {
-                    Task { await interp.startNewSession() }
-                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("更多同传功能与设置")
             }
         }
         .padding(.horizontal, 26)
-        .padding(.top, 16)
-        .padding(.bottom, 10)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
     }
 
     private func topIconBtn(_ symbol: String, active: Bool, help: String, p: EarthOnePalette, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12))
-                .foregroundStyle(active ? p.accent : p.secondaryText)
-                .frame(width: 28, height: 28)
-                .background(active ? p.accent.opacity(p.isDark ? 0.16 : 0.10) : p.surface.opacity(0.85), in: Circle())
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(active ? p.inkButtonText : p.primaryText)
+                .frame(width: 30, height: 30)
+                .earthOneGlassCapsule(palette: p, interactive: true, emphasized: active)
         }
         .buttonStyle(.plain)
         .help(help)
     }
 
-    // MARK: - Centered Monumental Stage
+    // MARK: - Centered Monumental Stage (Unobstructed Halftone Fish + Sharkode Editorial Typography)
 
     private func minimalWelcomeStage(_ p: EarthOnePalette) -> some View {
-        VStack(spacing: 20) {
-            Spacer().frame(height: 110)
+        VStack(spacing: 14) {
+            Spacer(minLength: 270)
 
-            ZStack {
-                Circle()
-                    .fill(p.accent.opacity(p.isDark ? 0.14 : 0.08))
-                    .frame(width: 84, height: 84)
-                Circle()
-                    .stroke(p.accent.opacity(0.28), lineWidth: 1)
-                    .frame(width: 84, height: 84)
-                Image(systemName: "waveform")
-                    .font(.system(size: 30, weight: .light))
-                    .foregroundStyle(p.accent)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                ViewfinderFocusBracket(palette: p) {
+                    Text("LIVE")
+                        .font(.system(size: 24, weight: .regular, design: .serif))
+                        .foregroundStyle(p.primaryText)
+                }
+                Text("listen deeply,")
+                    .font(.system(size: 24, weight: .light, design: .serif))
+                    .italic()
+                    .foregroundStyle(p.primaryText.opacity(0.60))
+                Text("speak freely.")
+                    .font(.system(size: 24, weight: .regular, design: .serif))
+                    .foregroundStyle(p.primaryText.opacity(0.86))
             }
 
-            Text("静听，即译")
-                .font(.system(size: 42, weight: .regular, design: .serif))
-                .foregroundStyle(p.primaryText)
-
-            Text("\(InterpreterLanguageOption.find(interp.myLangCode).nameZh)  ⇄  \(InterpreterLanguageOption.find(interp.otherLangCode).nameZh) · 20 国语种 · 双速引擎")
-                .font(.system(size: 13.5))
-                .foregroundStyle(p.secondaryText)
-
-            Text("轻点下方光球开始实时同传，或在输入框打字回车即译")
-                .font(.system(size: 12.5))
-                .foregroundStyle(p.secondaryText.opacity(0.7))
-                .padding(.top, 2)
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(interp.isListening ? Color.red : p.primaryText.opacity(0.35))
+                    .frame(width: 6, height: 6)
+                Text("\(InterpreterLanguageOption.find(interp.myLangCode).nameZh)  ⇄  \(InterpreterLanguageOption.find(interp.otherLangCode).nameZh)")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(p.primaryText.opacity(0.82))
+                Text("·")
+                    .foregroundStyle(p.secondaryText)
+                Text(interp.mode.label)
+                    .font(.system(size: 12))
+                    .foregroundStyle(p.secondaryText)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .earthOneGlassCapsule(palette: p, interactive: false)
         }
         .frame(maxWidth: .infinity)
     }
@@ -2495,21 +2522,27 @@ struct EarthOneInterpreterStudioView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: - Bottom Breathing Orb + Floating Glass Dock
+    // MARK: - Bottom Breathing Orb + Floating Apple Liquid Glass Dock
 
     private func floatingGlassControlDock(_ p: EarthOnePalette) -> some View {
         HStack(spacing: 12) {
             Button { interp.toggleListening() } label: {
                 ZStack {
+                    if interp.isListening {
+                        Circle()
+                            .stroke(Color.red.opacity(0.32), lineWidth: 1.5)
+                            .frame(width: 52, height: 52)
+                            .scaleEffect(1.0 + CGFloat(interp.audioLevel) * 0.28)
+                            .animation(.easeOut(duration: 0.12), value: interp.audioLevel)
+                    }
                     Circle()
-                        .fill(interp.isListening ? Color.red : p.accent)
-                        .frame(width: 44, height: 44)
-                        .scaleEffect(interp.isListening ? (1.0 + CGFloat(interp.audioLevel) * 0.22) : 1.0)
-                        .shadow(color: (interp.isListening ? Color.red : p.accent).opacity(0.35), radius: interp.isListening ? 12 : 6, y: 2)
+                        .fill(interp.isListening ? Color.red : p.inkButton)
+                        .frame(width: 42, height: 42)
+                        .scaleEffect(interp.isListening ? (1.0 + CGFloat(interp.audioLevel) * 0.14) : 1.0)
                         .animation(.easeOut(duration: 0.09), value: interp.audioLevel)
                     Image(systemName: interp.isListening ? "stop.fill" : "mic.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(interp.isListening ? Color.white : p.inkButtonText)
                 }
             }
             .buttonStyle(.plain)
@@ -2517,19 +2550,20 @@ struct EarthOneInterpreterStudioView: View {
 
             TextField("直接说话，或输入文字回车即译成\(interp.currentTargetLang.nameZh)…", text: $interp.textInput)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.system(size: 14.5))
                 .foregroundStyle(p.primaryText)
                 .onSubmit { interp.sendTypedText() }
 
             Button { interp.sendTypedText() } label: {
                 if interp.isTranslating {
-                    ProgressView().controlSize(.small).frame(width: 40)
+                    ProgressView().controlSize(.small).frame(width: 34)
                 } else {
+                    let canSend = !interp.textInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(p.inkButtonText)
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(canSend ? p.inkButtonText : p.secondaryText.opacity(0.6))
                         .frame(width: 34, height: 34)
-                        .background(p.inkButton, in: Circle())
+                        .background(canSend ? p.inkButton : p.surface, in: Circle())
                 }
             }
             .buttonStyle(.plain)
@@ -2537,14 +2571,12 @@ struct EarthOneInterpreterStudioView: View {
         }
         .padding(.leading, 8)
         .padding(.trailing, 8)
-        .padding(.vertical, 8)
-        .frame(maxWidth: 680)
-        .background(p.surfaceElevated.opacity(0.95), in: Capsule())
-        .overlay(Capsule().stroke(p.border.opacity(0.8), lineWidth: 1))
-        .shadow(color: Color.black.opacity(p.isDark ? 0.28 : 0.07), radius: 22, y: 8)
+        .padding(.vertical, 7)
+        .frame(maxWidth: 660)
+        .earthOneGlassCapsule(palette: p, interactive: false)
         .padding(.horizontal, 28)
         .padding(.top, 6)
-        .padding(.bottom, 26)
+        .padding(.bottom, 24)
     }
 
     // MARK: - Slide-Over Drawers (Glossary / History / Native CoreImage QR Companion)
@@ -2586,10 +2618,10 @@ struct EarthOneInterpreterStudioView: View {
             }
         }
         .padding(18)
-        .frame(width: 290)
+        .frame(width: 300)
         .frame(maxHeight: .infinity)
-        .background(p.surfaceElevated)
-        .overlay(Rectangle().frame(width: 1).foregroundStyle(p.border), alignment: .leading)
+        .earthOneLiquidGlass(cornerRadius: 22, palette: p, interactive: false, clearStyle: true)
+        .padding(10)
     }
 
     private func historyDrawer(_ p: EarthOnePalette) -> some View {
@@ -2641,10 +2673,10 @@ struct EarthOneInterpreterStudioView: View {
             }
         }
         .padding(18)
-        .frame(width: 290)
+        .frame(width: 300)
         .frame(maxHeight: .infinity)
-        .background(p.surfaceElevated)
-        .overlay(Rectangle().frame(width: 1).foregroundStyle(p.border), alignment: .leading)
+        .earthOneLiquidGlass(cornerRadius: 22, palette: p, interactive: false, clearStyle: true)
+        .padding(10)
     }
 
     private func makeQRImage(_ text: String) -> NSImage? {
@@ -2739,10 +2771,10 @@ struct EarthOneInterpreterStudioView: View {
             Spacer()
         }
         .padding(18)
-        .frame(width: 290)
+        .frame(width: 300)
         .frame(maxHeight: .infinity)
-        .background(p.surfaceElevated)
-        .overlay(Rectangle().frame(width: 1).foregroundStyle(p.border), alignment: .leading)
+        .earthOneLiquidGlass(cornerRadius: 22, palette: p, interactive: false, clearStyle: true)
+        .padding(10)
     }
 
     private func aiDossierDrawer(_ p: EarthOnePalette) -> some View {
@@ -2875,7 +2907,7 @@ struct EarthOneInterpreterStudioView: View {
         .padding(18)
         .frame(width: 320)
         .frame(maxHeight: .infinity)
-        .background(p.surfaceElevated)
-        .overlay(Rectangle().frame(width: 1).foregroundStyle(p.border), alignment: .leading)
+        .earthOneLiquidGlass(cornerRadius: 22, palette: p, interactive: false, clearStyle: true)
+        .padding(10)
     }
 }

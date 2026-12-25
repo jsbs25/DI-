@@ -20,7 +20,7 @@ struct JarvisWakeMatch {
 
 enum JarvisWakeMatcher {
     private static let wakePatterns: [String] = [
-        "(?:嘿|嗨|喂|你好|您好|hey|hi|ok|okay)?\\s*(贾维斯|嘉维斯|加维斯|假维斯|乔威斯|乔维斯|贾卫斯|贾伟斯|小贾|j\\.?a\\.?r\\.?v\\.?i\\.?s\\.?)",
+        "(?:嘿|嗨|喂|你好|您好|hey|hi|ok|okay)?\\s*(贾维斯|嘉维斯|加维斯|假维斯|乔威斯|乔维斯|贾卫斯|贾伟斯|加维|家维|嘉威|找一次|加V4|小贾|j\\.?a\\.?r\\.?v\\.?i\\.?s\\.?)",
         "(?:你好|嘿|嗨|喂)?\\s*(独一|读一|都一|杜一|小独)",
         "(?:hey|hi|ok|hello|你好|嘿)\\s*(one|万)\\b"
     ]
@@ -248,16 +248,41 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         isContinuousLiveMode = true
         wakeState = .awakeListening
         liveHeardText = ""
-        if !isEnabled {
-            isEnabled = true
-            startAlwaysOn()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                self.wakeState = .awakeListening
-                self.startRecognitionSession(forCommand: true)
+        isEnabled = true
+
+        // Always verify both Speech Recognition & Microphone permissions before tapping mic!
+        let speechStatus = SFSpeechRecognizer.authorizationStatus()
+        let micStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        if speechStatus != .authorized || micStatus != .authorized {
+            SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    guard authStatus == .authorized else {
+                        self.wakeState = .permissionNeeded
+                        self.statusNote = "请在系统设置 → 隐私与安全性 → 语音识别 中允许 EARTH ONE"
+                        JarvisDualVoicePipeline.shared.headline = "需授权语音识别权限（点击下方打开设置）"
+                        return
+                    }
+                    AVCaptureDevice.requestAccess(for: .audio) { granted in
+                        DispatchQueue.main.async {
+                            guard granted else {
+                                self.wakeState = .permissionNeeded
+                                self.statusNote = "请在系统设置 → 隐私与安全性 → 麦克风 中允许 EARTH ONE"
+                                JarvisDualVoicePipeline.shared.headline = "需授权麦克风权限（点击下方打开设置）"
+                                return
+                            }
+                            self.statusNote = ""
+                            self.wakeState = .awakeListening
+                            self.startRecognitionSession(forCommand: true)
+                        }
+                    }
+                }
             }
-        } else {
-            startRecognitionSession(forCommand: true)
+            return
         }
+
+        statusNote = ""
+        startRecognitionSession(forCommand: true)
     }
 
     func triggerManualWake() {
@@ -336,10 +361,10 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
     private func startRecognitionSession(forCommand: Bool) {
         guard isEnabled, !isPausedForDuplex else { return }
-        // Avoid microphone collision or acoustic self-echo when TTS, duplex voice, or manual recognizer is active
-        if EarthOneHumanVoiceEngine.shared.isSpeaking || LibraryVoiceRecognizer.shared.isListening || JarvisDualVoicePipeline.shared.isDuplexConnected || JarvisDualVoicePipeline.shared.isEchoGatedNow {
+        // Avoid microphone collision ONLY when TTS is actively speaking or cloud duplex is live
+        if EarthOneHumanVoiceEngine.shared.isSpeaking || LibraryVoiceRecognizer.shared.isListening || JarvisDualVoicePipeline.shared.isDuplexConnected {
             tearDownSession()
-            scheduleResumeAfterVoice(delay: 1.1)
+            scheduleResumeAfterVoice(delay: 0.75)
             return
         }
 
@@ -347,32 +372,49 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")), recognizer.isAvailable else {
             statusNote = "苹果语音识别引擎暂不可用"
-            scheduleResumeAfterVoice(delay: 3.0)
+            JarvisDualVoicePipeline.shared.headline = "语音识别引擎暂不可用"
+            scheduleResumeAfterVoice(delay: 2.5)
             return
         }
 
         let engine = AVAudioEngine()
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
-        }
+        // CRITICAL FIX: Do NOT force requiresOnDeviceRecognition = true!
+        // On macOS, supportsOnDeviceRecognition can return true even when offline zh-CN models fail silently.
+        request.requiresOnDeviceRecognition = false
 
         let inputNode = engine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
+            statusNote = "未检测到可用麦克风输入设备"
+            JarvisDualVoicePipeline.shared.headline = "未检测到麦克风输入"
             scheduleResumeAfterVoice(delay: 2.0)
             return
         }
 
+        inputNode.removeTap(onBus: 0)
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             request.append(buffer)
+            // Compute real-time mic RMS so the J.A.R.V.I.S. character aura visibly reacts to EVERY spoken word!
+            if let ch = buffer.floatChannelData?[0] {
+                let n = Int(buffer.frameLength)
+                var sum: Float = 0
+                for i in 0..<n { sum += ch[i] * ch[i] }
+                let rms = sqrt(sum / Float(max(1, n)))
+                let level = min(1.0, rms * 18.0)
+                DispatchQueue.main.async {
+                    JarvisDualVoicePipeline.shared.micLevel = level
+                }
+            }
         }
 
         do {
             engine.prepare()
             try engine.start()
         } catch {
+            statusNote = "麦克风启动失败：\(error.localizedDescription)"
+            JarvisDualVoicePipeline.shared.headline = "麦克风启动失败，请检查权限"
             scheduleResumeAfterVoice(delay: 2.5)
             return
         }
@@ -380,6 +422,14 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         self.audioEngine = engine
         self.recognitionRequest = request
         self.wakeState = forCommand ? .awakeListening : .standby
+        if forCommand {
+            JarvisDualVoicePipeline.shared.phase = .listening
+            JarvisDualVoicePipeline.shared.isUsingLocalFallbackVoice = true
+            JarvisDualVoicePipeline.shared.pipelineBadge = "实时语音已开启"
+            if JarvisDualVoicePipeline.shared.headline.isEmpty || JarvisDualVoicePipeline.shared.headline.contains("连接") {
+                JarvisDualVoicePipeline.shared.headline = "我在听，请直接说…"
+            }
+        }
 
         // Rolling 42-second restart so Apple's 60-second speech cap is never hit
         rollingRestartTimer = Timer.scheduledTimer(withTimeInterval: 42.0, repeats: false) { [weak self] _ in
@@ -473,6 +523,9 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         let cleaned = JarvisWakeMatcher.matchWake(transcript)?.trailingCommand ?? transcript
         let effective = cleaned.isEmpty ? transcript : cleaned
         liveHeardText = effective
+        // Mirror live recognized Chinese words immediately onto the J.A.R.V.I.S. character speech bubble!
+        JarvisDualVoicePipeline.shared.phase = .listening
+        JarvisDualVoicePipeline.shared.headline = String(effective.prefix(34))
 
         // Real-time speculative execution: start opening YouTube / WeChat / Apps WHILE the user is STILL speaking!
         if let badge = JarvisSpeculativeExecutor.shared.preExecutePartial(effective) {
@@ -482,7 +535,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         if isFinal {
             executeSpokenCommand(effective)
         } else {
-            resetCommandSilenceTimer(seconds: 1.15)
+            resetCommandSilenceTimer(seconds: 1.25)
         }
     }
 
@@ -599,8 +652,26 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             return
         }
 
+        // 2.8 Direct Level-5 Local Mac Skills (Reminders, Dark Mode, Desktop Organizer, Timer, Music, Screenshot, Quick Sites)
+        if case .directLocalMacAction(let title, _, let execute) = JarvisUniversalRouter.classify(cmd) {
+            lastActionBadge = title
+            JarvisDualVoicePipeline.shared.phase = .acting
+            JarvisDualVoicePipeline.shared.headline = title
+            Task {
+                let (_, summary) = await Task.detached(priority: .userInitiated) { execute() }.value
+                await MainActor.run {
+                    self.lastActionBadge = summary
+                    JarvisDualVoicePipeline.shared.speakConciseReply(summary)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                        self.continueLiveConversation(delay: 0.45)
+                    }
+                }
+            }
+            return
+        }
+
         // 3. Independent J.A.R.V.I.S. Full-Mac Autonomous Control (handles ANY Mac action, not just WeChat!)
-        let actionKeywords = ["打开", "启动", "关闭", "退出", "搜索", "搜一下", "查一下", "发微信", "发消息", "发邮件", "新建", "创建", "播放", "暂停", "切歌", "音量", "静音", "截图", "截屏", "点击", "输入", "滚", "桌面", "文件", "备忘录", "浏览器", "微信", "音乐", "日历", "访达", "终端", "去", "帮我把", "给我把", "控制"]
+        let actionKeywords = ["打开", "启动", "关闭", "退出", "搜索", "搜一下", "查一下", "发微信", "发消息", "发邮件", "新建", "创建", "播放", "暂停", "切歌", "音量", "静音", "截图", "截屏", "点击", "输入", "滚", "桌面", "文件", "备忘录", "浏览器", "微信", "音乐", "日历", "访达", "终端", "去", "帮我把", "给我把", "控制", "提醒", "整理", "倒计时", "锁屏", "暗黑", "浅色"]
         let isPureQA = cmd.contains("什么意思") || cmd.contains("为什么") || cmd.contains("介绍一下") || cmd.contains("解释一下") || cmd.contains("翻译")
         if JarvisWakeMatcher.isComputerUseIntent(cmd) || (!isPureQA && actionKeywords.contains(where: { cmd.contains($0) })) {
             lastActionBadge = "正在执行…"
@@ -610,24 +681,32 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             return
         }
 
-        // 4. Default: ONE AI Center with Smart Mode Auto-Selection & Human Voice Reply
-        lastActionBadge = "ONE AI 正在回应…"
-        NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "aihub"])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            EarthOneAIHubStore.shared.activeWorkspace = .chat
-            if cmd.contains("圆桌") || cmd.contains("辩论") {
-                EarthOneAIHubStore.shared.taskMode = .council
-            } else if cmd.contains("未来") || cmd.contains("推演") || cmd.contains("沙盘") {
-                EarthOneAIHubStore.shared.taskMode = .futures
-            } else if cmd.contains("深研") || cmd.contains("深度研究") {
-                EarthOneAIHubStore.shared.taskMode = .research
-            } else if cmd.contains("深度思考") {
-                EarthOneAIHubStore.shared.taskMode = .think
+        // 4. Direct Conversational Reply right inside the Living J.A.R.V.I.S. Character Companion (zero window hijack!)
+        lastActionBadge = "贾维斯正在思考…"
+        JarvisDualVoicePipeline.shared.phase = .thinking
+        JarvisDualVoicePipeline.shared.headline = "让我想想…"
+        Task {
+            let brand = EarthOneSovereignVault.shared.effectiveBrandName
+            let sysPrompt = "你是用户的专属智能管家「贾维斯」（属于 \(brand)）。你正在通过桌面的悬浮人物伴侣和用户语音对话。请用自然、聪明、有温度、像真人管家一样的简短中文直接回答（控制在 1~3 句，最多 80 字，不要用 Markdown 符号）。"
+            let replyText: String
+            if let res = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(
+                prompt: cmd,
+                history: [],
+                systemPrompt: sysPrompt,
+                timeout: 18
+            ) {
+                replyText = EarthOneSovereignVault.applySovereignBrandShield(res.reply, brandName: "贾维斯")
+            } else {
+                replyText = "我听到了你的话：\(cmd)。当前网络稍忙，你可以再说一次或点键盘输入。"
             }
-            EarthOneAIHubStore.shared.triggerSendPrompt(cmd, forceVoiceReply: true)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
-            self.continueLiveConversation(delay: 0.55)
+            await MainActor.run {
+                self.lastActionBadge = replyText
+                JarvisDualVoicePipeline.shared.speakConciseReply(replyText)
+                let waitSec = max(2.2, min(9.0, Double(replyText.count) * 0.16 + 0.6))
+                DispatchQueue.main.asyncAfter(deadline: .now() + waitSec) {
+                    self.continueLiveConversation(delay: 0.35)
+                }
+            }
         }
     }
 
