@@ -1478,7 +1478,7 @@ enum JarvisMediaAutopilot {
     }
 }
 
-// MARK: - Ultra-Minimal Floating Instant J.A.R.V.I.S. Command Pill (Zero Standalone Page)
+// MARK: - Retired Legacy Floating Pill Controller (Redirected to Unified Dynamic Island + Canonical Dispatcher)
 
 @MainActor
 final class JarvisQuickHUDController: NSObject, ObservableObject {
@@ -1488,8 +1488,6 @@ final class JarvisQuickHUDController: NSObject, ObservableObject {
     @Published var commandInput: String = ""
     @Published var statusLine: String = ""
     @Published var isExecuting: Bool = false
-
-    private var panel: NSPanel?
 
     func toggle() {
         JarvisUnifiedIslandController.shared.toggle(startVoice: true)
@@ -1511,130 +1509,14 @@ final class JarvisQuickHUDController: NSObject, ObservableObject {
         guard !cmd.isEmpty else { return }
         commandInput = ""
         isExecuting = true
-        statusLine = "正在执行：\(cmd)"
-        EarthOneAIHubStore.shared.startJarvisGoal(cmd)
+        let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .console)
+        statusLine = receipt.summary
+        isExecuting = receipt.accepted
     }
 }
 
-struct JarvisQuickPillHUDView: View {
-    @ObservedObject var hud: JarvisQuickHUDController
-    @ObservedObject var hub: EarthOneAIHubStore
-    @ObservedObject private var wakeEngine = JarvisAlwaysOnWakeEngine.shared
-
-    var body: some View {
-        let isDark = EarthOneAppStore.shared.isDarkMode
-        VStack(spacing: 8) {
-            HStack(spacing: 12) {
-                // Luminous Gemini/Apple-grade Orb
-                ZStack {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.31, green: 0.43, blue: 0.97),
-                                    Color(red: 0.55, green: 0.36, blue: 0.96),
-                                    Color(red: 0.14, green: 0.78, blue: 0.88)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 28, height: 28)
-                        .shadow(color: Color(red: 0.38, green: 0.45, blue: 0.97).opacity(0.45), radius: 8, y: 2)
-                    Image(systemName: hub.jarvisIsRunning ? "waveform" : "sparkles")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-
-                TextField("吩咐贾维斯掌控电脑或调度 AI 中心…", text: $hud.commandInput)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(isDark ? Color.white.opacity(0.95) : Color(red: 0.08, green: 0.09, blue: 0.12))
-                    .onSubmit { hud.submitCommand() }
-
-                Button {
-                    wakeEngine.toggle()
-                } label: {
-                    Image(systemName: wakeEngine.isEnabled ? "mic.fill" : "mic")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(wakeEngine.isEnabled ? Color(red: 0.31, green: 0.43, blue: 0.97) : Color.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(Color.primary.opacity(0.06), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help(wakeEngine.isEnabled ? "随时喊「贾维斯」已开启" : "开启随时语音唤醒")
-
-                Button {
-                    hud.submitCommand()
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 28, height: 28)
-                        .background(
-                            LinearGradient(
-                                colors: [Color(red: 0.31, green: 0.43, blue: 0.97), Color(red: 0.55, green: 0.36, blue: 0.96)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            in: Circle()
-                        )
-                }
-                .buttonStyle(.plain)
-                .disabled(hud.commandInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                Button {
-                    hud.hide()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.secondary)
-                        .frame(width: 24, height: 24)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(
-                Capsule()
-                    .stroke(
-                        LinearGradient(
-                            colors: [Color(red: 0.31, green: 0.43, blue: 0.97).opacity(0.35), Color.primary.opacity(0.08)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            )
-            .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.14), radius: 22, y: 10)
-
-            // Discreet 1-line live execution feedback (only shown when active)
-            if hub.jarvisIsRunning || !hub.jarvisStatusLine.isEmpty && hub.jarvisStatusLine != "等待指令..." {
-                HStack(spacing: 8) {
-                    if hub.jarvisIsRunning {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Circle().fill(Color.green).frame(width: 6, height: 6)
-                    }
-                    Text(hub.jarvisStatusLine)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(isDark ? Color.white.opacity(0.85) : Color.primary.opacity(0.8))
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 7)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.8))
-                .frame(maxWidth: 520)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .frame(width: 600)
-    }
-}
+// Note: Legacy `JarvisQuickPillHUDView` retired during Unified Identity Migration.
+// All capabilities remain consolidated inside EARTH ONE and `JarvisUnifiedIslandController`.
 
 
 // MARK: - In-Place Browser Agent & Active Context Router (OpenAI Operator / browser-use Architecture)

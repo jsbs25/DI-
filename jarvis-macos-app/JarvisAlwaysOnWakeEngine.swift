@@ -579,19 +579,16 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         wakeState = .executing
         liveHeardText = cmd
 
-        // 0. Full-Mouse Visible WeChat Message Automation ("打开微信给我老婆发个你好")
+        // 0. Full-Mouse Visible WeChat Message Automation -> Routed through Canonical Unified Dispatcher
         if let wc = JarvisWakeMatcher.matchWeChatSendIntent(cmd) {
-            lastActionBadge = wc.message.isEmpty ? "正在微信打开「\(wc.contact)」…" : "正在操控鼠标给「\(wc.contact)」发微信…"
-            DispatchQueue.global(qos: .userInitiated).async {
-                let res = MacNativeController.shared.sendWeChatMessage(contact: wc.contact, message: wc.message, autoSend: wc.autoSend)
-                let summary = (res["summary"] as? String) ?? (res["error"] as? String) ?? "已完成微信操作"
-                DispatchQueue.main.async {
-                    self.lastActionBadge = summary
-                    if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: summary, languageCode: "zh-CN") }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        self.continueLiveConversation(delay: 0.55)
-                    }
-                }
+            lastActionBadge = wc.message.isEmpty ? "正在微信打开「\(wc.contact)」…" : "正在给「\(wc.contact)」发微信…"
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
+            lastActionBadge = receipt.summary
+            if !kJarvisSilentActionOnly && !receipt.summary.isEmpty {
+                JarvisDualVoicePipeline.shared.speakConciseReply(receipt.summary)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                self.continueLiveConversation(delay: 0.55)
             }
             return
         }
@@ -723,32 +720,21 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
     private func handleInstantLocalCommand(_ cmd: String) -> Bool {
         let lower = cmd.lowercased()
-        // 0. J.A.R.V.I.S. Universal Music Engine (natural song/mood search, multi-player, volume, repeat, now-playing)
-        if let musicIntent = JarvisMusicIntentParser.parse(cmd) {
-            lastActionBadge = "贾维斯音乐引擎执行中…"
-            Task { @MainActor in
-                let (_, summary) = await JarvisMusicEngine.shared.execute(intent: musicIntent)
-                self.lastActionBadge = summary
-                JarvisDualVoicePipeline.shared.headline = summary
-                if !kJarvisSilentActionOnly && !summary.isEmpty {
-                    EarthOneHumanVoiceEngine.shared.speak(text: summary, languageCode: "zh-CN")
-                }
+        // 0. J.A.R.V.I.S. Universal Music Engine -> Routed through Canonical Unified Dispatcher
+        if JarvisMusicIntentParser.parse(cmd) != nil {
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
+            lastActionBadge = receipt.summary
+            JarvisDualVoicePipeline.shared.headline = receipt.summary
+            if !kJarvisSilentActionOnly && !receipt.summary.isEmpty {
+                JarvisDualVoicePipeline.shared.speakConciseReply(receipt.summary)
             }
             return true
         }
-        if lower.contains("调高音量") || lower.contains("声音大一点") || lower.contains("音量大一点") {
-            _ = MacNativeController.shared.systemControl(action: "volume_up")
-            lastActionBadge = "已调高系统音量"
-            return true
-        }
-        if lower.contains("调低音量") || lower.contains("声音小一点") || lower.contains("音量小一点") {
-            _ = MacNativeController.shared.systemControl(action: "volume_down")
-            lastActionBadge = "已调低系统音量"
-            return true
-        }
-        if lower == "静音" || lower.contains("电脑静音") || lower.contains("系统静音") {
-            _ = MacNativeController.shared.systemControl(action: "volume_mute")
-            lastActionBadge = "已静音"
+        if lower.contains("调高音量") || lower.contains("声音大一点") || lower.contains("音量大一点") ||
+           lower.contains("调低音量") || lower.contains("声音小一点") || lower.contains("音量小一点") ||
+           lower == "静音" || lower.contains("电脑静音") || lower.contains("系统静音") {
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
+            lastActionBadge = receipt.summary
             return true
         }
         if lower.contains("停止朗读") || lower.contains("别读了") || lower.contains("安静") {
@@ -758,29 +744,29 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         }
         if lower.contains("打开微信") || lower.contains("启动微信") {
             JarvisContextRouter.shared.setActive(.wechat)
-            openMacApp(named: "WeChat")
-            lastActionBadge = "已打开微信"
-            if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开微信", languageCode: "zh-CN") }
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
+            lastActionBadge = receipt.summary
+            if !kJarvisSilentActionOnly { JarvisDualVoicePipeline.shared.speakConciseReply("已为你打开微信") }
             return true
         }
         if lower.contains("打开safari") || lower.contains("打开浏览器") {
             JarvisContextRouter.shared.setActive(.safari)
-            openMacApp(named: "Safari")
-            lastActionBadge = "已打开 Safari"
-            if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开浏览器", languageCode: "zh-CN") }
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
+            lastActionBadge = receipt.summary
+            if !kJarvisSilentActionOnly { JarvisDualVoicePipeline.shared.speakConciseReply("已为你打开浏览器") }
             return true
         }
         if lower.contains("打开备忘录") {
             JarvisContextRouter.shared.setActive(.notes)
-            openMacApp(named: "Notes")
-            lastActionBadge = "已打开备忘录"
-            if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: "已为你打开备忘录", languageCode: "zh-CN") }
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
+            lastActionBadge = receipt.summary
+            if !kJarvisSilentActionOnly { JarvisDualVoicePipeline.shared.speakConciseReply("已为你打开备忘录") }
             return true
         }
         if lower.contains("打开访达") || lower.contains("打开finder") {
             JarvisContextRouter.shared.setActive(.finder)
-            openMacApp(named: "Finder")
-            lastActionBadge = "已打开访达"
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
+            lastActionBadge = receipt.summary
             return true
         }
         if lower.contains("打开图书馆") || lower.contains("去图书馆") {
@@ -855,58 +841,5 @@ final class JarvisFloatingWakeHUDController {
     }
 }
 
-struct JarvisFloatingWakeHUDView: View {
-    @ObservedObject var wake = JarvisAlwaysOnWakeEngine.shared
-
-    var body: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [Color(red: 0.88, green: 0.72, blue: 0.42), Color(red: 0.14, green: 0.13, blue: 0.12)],
-                            center: .center,
-                            startRadius: 2,
-                            endRadius: 22
-                        )
-                    )
-                    .frame(width: 40, height: 40)
-                Image(systemName: wake.wakeState == .executing ? "sparkles" : "waveform")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.98, green: 0.97, blue: 0.95))
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(wake.lastActionBadge.isEmpty ? "J.A.R.V.I.S." : wake.lastActionBadge)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.86, green: 0.75, blue: 0.52))
-                Text(wake.liveHeardText.isEmpty ? "请说出你的指令（例如：帮我画一幅水墨山水）" : wake.liveHeardText)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-            }
-
-            Spacer(minLength: 4)
-
-            Button {
-                wake.dismissHUDAndResumeStandby()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 17))
-                    .foregroundStyle(.white.opacity(0.65))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
-        .frame(width: 420, height: 84)
-        .background(
-            RoundedRectangle(cornerRadius: 24)
-                .fill(Color(red: 0.10, green: 0.10, blue: 0.11).opacity(0.94))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24)
-                        .stroke(Color(red: 0.84, green: 0.72, blue: 0.48).opacity(0.45), lineWidth: 1)
-                )
-        )
-    }
-}
+// Note: Legacy `JarvisFloatingWakeHUDView` retired during Unified Identity Migration.
+// All wake-word interactions render through the single unified `JarvisUnifiedIslandController`.

@@ -181,6 +181,7 @@ final class JarvisRelayEngine: @unchecked Sendable {
                 for (k, v) in args { strArgs[k] = "\(v)" }
                 let gov = DispatchQueue.main.sync {
                     MainActor.assumeIsolated {
+                        _ = JarvisUnifiedDispatcher.shared.registerExternalRelayTask(reqId: reqId, action: action)
                         let cat = ExecutionGovernanceEngine.classify(actionName: action, args: strArgs)
                         return ExecutionGovernanceEngine.shared.evaluate(
                             actionName: action,
@@ -460,6 +461,8 @@ final class JarvisRelayEngine: @unchecked Sendable {
 
 @MainActor
 final class JarvisAppState: ObservableObject {
+    static let shared = JarvisAppState()
+
     @Published var cloudConnected: Bool = false
     @Published var cloudStatus: String = "连接云端中…"
     @Published var screenActive: Bool = false
@@ -470,11 +473,9 @@ final class JarvisAppState: ObservableObject {
     @Published var frameCount: Int = 0
     @Published var commandText: String = ""
     @Published var isExecuting: Bool = false
-    @Published var logs: [String] = ["J.A.R.V.I.S. 原生客户端已就绪"]
+    @Published var logs: [String] = ["J.A.R.V.I.S. 统一运行时已就绪"]
 
-    private var activeTask: Task<Void, Never>?
-
-    init() {
+    private init() {
         refreshPermissions()
         NativeScreenEyes.shared.onStatusChange = { [weak self] active, msg in
             Task { @MainActor in
@@ -546,166 +547,25 @@ final class JarvisAppState: ObservableObject {
     }
 
     func stopCommand() {
-        activeTask?.cancel()
-        activeTask = nil
+        JarvisUnifiedDispatcher.shared.cancelActiveTask(reason: "控制台手动停止")
         isExecuting = false
-        appendLog("已手动停止任务")
+        appendLog("已通过统一调度器停止任务")
     }
 
     func runCommand() {
         let goal = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !goal.isEmpty, !isExecuting else { return }
-        let token = JarvisConfig.loadBridgeToken()
-        let host = JarvisConfig.loadCloudHost()
-        guard let url = URL(string: "https://\(host)/api/jarvis/computer-use/stream") else { return }
-
+        guard !goal.isEmpty else { return }
+        commandText = ""
         isExecuting = true
         appendLog("▶ 指令：\(goal)")
-        activeTask = Task {
-            defer { Task { @MainActor in self.isExecuting = false } }
-            var req = URLRequest(url: url)
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue(token, forHTTPHeaderField: "X-Jarvis-Bridge-Token")
-            req.httpBody = try? JSONSerialization.data(withJSONObject: ["goal": goal, "maxSteps": 8])
-
-            do {
-                let (bytes, _) = try await URLSession.shared.bytes(for: req)
-                for try await line in bytes.lines {
-                    if Task.isCancelled { break }
-                    if line.hasPrefix("data:") {
-                        let jsonStr = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-                        if let d = jsonStr.data(using: .utf8),
-                           let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-                            let t = (obj["type"] as? String) ?? ""
-                            if t == "vision" { continue }
-                            let msg = (obj["summary"] as? String) ?? (obj["text"] as? String) ?? ""
-                            if !msg.isEmpty {
-                                await MainActor.run { self.appendLog("• \(msg)") }
-                            }
-                        }
-                    }
-                }
-            } catch {
-                await MainActor.run { self.appendLog("执行中断：\(error.localizedDescription)") }
-            }
-        }
+        let receipt = JarvisUnifiedDispatcher.shared.submit(goal, from: .console)
+        appendLog("• [\(receipt.route.rawValue)] \(receipt.summary)")
+        isExecuting = receipt.accepted && JarvisUnifiedDispatcher.shared.activeState.isActive
     }
 }
 
-struct JarvisHUDView: View {
-    @ObservedObject var state: JarvisAppState
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Image(systemName: "eye.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(state.screenActive ? .green : .orange)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("J.A.R.V.I.S. 原生版")
-                        .font(.headline)
-                    Text(state.cloudConnected ? "🟢 \(state.cloudStatus)" : "🟠 \(state.cloudStatus)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("EARTH ONE") { state.openEarthOneWeb() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-            }
-
-            HStack(spacing: 8) {
-                Button(action: { state.openScreenRecordingSettings() }) {
-                    Label(state.hasScreenPerm ? "屏幕录制 已授权" : "开启屏幕录制", systemImage: state.hasScreenPerm ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.caption)
-                }
-                .buttonStyle(.bordered)
-                .tint(state.hasScreenPerm ? .green : .red)
-
-                Button(action: { state.openAccessibilitySettings() }) {
-                    Label(state.hasAxPerm ? "辅助功能 已授权" : "开启辅助功能", systemImage: state.hasAxPerm ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.caption)
-                }
-                .buttonStyle(.bordered)
-                .tint(state.hasAxPerm ? .green : .red)
-
-                Spacer()
-                Button(action: { state.restartLiveEyes() }) {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help("刷新权限并重启实时屏幕流")
-            }
-
-            ZStack {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(Color.black.opacity(0.85))
-                    .frame(height: 170)
-                if let img = state.previewImage {
-                    Image(nsImage: img)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(height: 166)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                } else {
-                    VStack(spacing: 6) {
-                        Image(systemName: "video.slash")
-                            .font(.title2)
-                            .foregroundStyle(.secondary)
-                        Text(state.screenStatus)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal)
-                    }
-                }
-            }
-            .overlay(alignment: .topLeading) {
-                Text(state.screenActive ? "LIVE · 实时眼睛 (\(state.frameCount)帧)" : "未开启实时画面")
-                    .font(.caption2.bold())
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(state.screenActive ? Color.green.opacity(0.85) : Color.orange.opacity(0.85))
-                    .foregroundStyle(.white)
-                    .clipShape(Capsule())
-                    .padding(6)
-            }
-
-            HStack(spacing: 6) {
-                TextField("直接给贾维斯下指令（如：打开微信找老婆）", text: $state.commandText)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { state.runCommand() }
-                if state.isExecuting {
-                    Button("停止") { state.stopCommand() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.red)
-                } else {
-                    Button("执行") { state.runCommand() }
-                        .buttonStyle(.borderedProminent)
-                }
-            }
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(Array(state.logs.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-            .frame(height: 80)
-            .padding(6)
-            .background(Color.black.opacity(0.08))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-        }
-        .padding(14)
-        .frame(width: 400)
-    }
-}
+// Note: Legacy standalone floating `JarvisHUDView` and `Window(id: "hud")` retired in Unified Identity Migration.
+// All underlying capabilities (ScreenCaptureKit live eyes, Relay, Permissions, Governance, Console) remain active inside EARTH ONE & Dynamic Island.
 
 struct EarthOneMainWindowView: View {
     @ObservedObject var state: JarvisAppState
@@ -725,10 +585,63 @@ struct EarthOneMainWindowView: View {
 
 @main
 struct JarvisNativeApp: App {
-    @StateObject private var state = JarvisAppState()
+    @ObservedObject private var state = JarvisAppState.shared
     @ObservedObject private var wake = JarvisAlwaysOnWakeEngine.shared
 
     init() {
+        if CommandLine.arguments.contains("--verify-unified-identity") {
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                let results = await JarvisUnifiedIdentityVerifier.runVerificationSuite()
+                print("=== UNIFIED JARVIS IDENTITY VERIFICATION (TESTS A..I) ===")
+                print("Identity: \(JarvisIdentity.shared.summaryLine)")
+                for r in results {
+                    print("[\(r.status)] \(r.testId) — \(r.title): \(r.detail)")
+                }
+                let pass = results.filter { $0.status == "PASS" }.count
+                let fail = results.filter { $0.status == "FAIL" }.count
+                let blocked = results.filter { $0.status == "BLOCKED" }.count
+                let unverified = results.filter { $0.status == "UNVERIFIED" }.count
+                print("SUMMARY: PASS=\(pass), FAIL=\(fail), BLOCKED=\(blocked), UNVERIFIED=\(unverified)")
+                print("Report written to: ~/.one-jarvis/unified-identity-verification.json")
+                sem.signal()
+            }
+            while sem.wait(timeout: .now()) == .timedOut {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            Foundation.exit(0)
+        }
+
+        if CommandLine.arguments.contains("--run-ultimate-benchmark") {
+            let repoArgIdx = CommandLine.arguments.firstIndex(of: "--run-ultimate-benchmark").map { $0 + 1 }
+            let repoRoot = (repoArgIdx != nil && repoArgIdx! < CommandLine.arguments.count)
+                ? CommandLine.arguments[repoArgIdx!]
+                : "/Users/mafucheng/.one-jarvis/DI-native-repo"
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                JarvisUnifiedDispatcher.shared.bootstrapUnifiedRuntime()
+                let report = await UltimateEvolutionBenchmark.shared.runFullBenchmark(repoRoot: repoRoot)
+                let idTests = await JarvisUnifiedIdentityVerifier.runVerificationSuite()
+                print("=== EARTH ONE ULTIMATE EVOLUTION BENCHMARK COMPLETE ===")
+                print("Total Cases: \(report.totalCases) | Understood=\(report.understoodCount) | Planned=\(report.plannedCount) | Executed=\(report.executedCount)")
+                print("Outcomes: VERIFIED=\(report.verifiedCount) | FAILED=\(report.failedCount) | BLOCKED=\(report.blockedCount) | UNVERIFIED=\(report.unverifiedCount)")
+                print("ONE_AI_ALLOW_PAID=\(report.paidModelsAllowed ? 1 : 0) | ProactiveFindings=\(report.proactiveFindingsCount)")
+                for s in report.suiteBreakdown {
+                    print("  [\(s.suite)] total=\(s.total) understood=\(s.understood) planned=\(s.planned) executed=\(s.executed) verified=\(s.verified) failed=\(s.failed) blocked=\(s.blocked) unverified=\(s.unverified)")
+                }
+                let idPass = idTests.filter { $0.status == "PASS" }.count
+                let idBlock = idTests.filter { $0.status == "BLOCKED" }.count
+                print("Unified Identity Suite (A-I): PASS=\(idPass)/\(idTests.count), BLOCKED=\(idBlock)")
+                print("Performance: understandMed=\(report.performance.timeToUnderstandMedianMs)ms, planMed=\(report.performance.planningLatencyMedianMs)ms, caseMed=\(report.performance.caseLatencyMedianMs)ms, caseP95=\(report.performance.caseLatencyP95Ms)ms, total=\(report.performance.totalDurationMs)ms, RSS=\(report.performance.startRSSMB)->\(report.performance.endRSSMB)MB")
+                print("Report written to: \(report.reportPath)")
+                sem.signal()
+            }
+            while sem.wait(timeout: .now()) == .timedOut {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            Foundation.exit(0)
+        }
+
         if CommandLine.arguments.contains("--run-phase6-acceptance") {
             let sem = DispatchSemaphore(value: 0)
             Task { @MainActor in
@@ -757,7 +670,7 @@ struct JarvisNativeApp: App {
             EarthOneMainWindowView(state: state)
                 .onAppear {
                     DispatchQueue.main.async {
-                        if let win = NSApplication.shared.windows.first(where: { !$0.title.contains("悬浮") && $0.canBecomeMain }) {
+                        if let win = NSApplication.shared.windows.first(where: { $0.canBecomeMain }) {
                             win.titleVisibility = .hidden
                             win.titlebarAppearsTransparent = true
                             win.styleMask.insert(.fullSizeContentView)
@@ -771,17 +684,6 @@ struct JarvisNativeApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1260, height: 820)
 
-        Window("J.A.R.V.I.S. 悬浮控制条", id: "hud") {
-            JarvisHUDView(state: state)
-                .onAppear {
-                    if let win = NSApplication.shared.windows.first(where: { $0.title.contains("悬浮") }) {
-                        win.level = .floating
-                        win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-                    }
-                }
-        }
-        .windowResizability(.contentSize)
-
         MenuBarExtra("J.A.R.V.I.S.", systemImage: state.screenActive ? "eye.circle.fill" : "eye.slash") {
             Text(state.cloudConnected ? "云端：已连接" : "云端：连接中")
             Text(state.screenActive ? "眼睛：ScreenCaptureKit 实时中" : "眼睛：待授权")
@@ -794,6 +696,13 @@ struct JarvisNativeApp: App {
             }
             Button(wake.isEnabled ? "随时喊「贾维斯」：已开启（点此关闭）" : "随时喊「贾维斯」：已关闭（点此开启）") {
                 wake.toggle()
+            }
+            Button("运行统一身份自检 (Tests A–I)") {
+                Task { @MainActor in
+                    let res = await JarvisUnifiedIdentityVerifier.runVerificationSuite()
+                    let p = res.filter { $0.status == "PASS" }.count
+                    state.appendLog("✓ 统一身份自检完成：PASS=\(p)/\(res.count)")
+                }
             }
             Button("运行 Phase 6 真机验收") {
                 state.appendLog("▶ 开始执行 Phase 6 真机验收（含7应用截图、音乐、灵动岛）…")

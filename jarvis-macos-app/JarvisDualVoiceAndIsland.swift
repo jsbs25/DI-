@@ -921,7 +921,7 @@ final class JarvisUnifiedIslandController: ObservableObject {
                 voice: JarvisDualVoicePipeline.shared,
                 hub: EarthOneAIHubStore.shared,
                 wake: JarvisAlwaysOnWakeEngine.shared,
-                state: appStateRef ?? JarvisAppState()
+                state: appStateRef ?? JarvisAppState.shared
             )
             p.contentView = NSHostingView(rootView: root)
             panel = p

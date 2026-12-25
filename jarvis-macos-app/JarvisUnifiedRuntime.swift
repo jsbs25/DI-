@@ -3,9 +3,10 @@ import SwiftUI
 import AppKit
 import ONEJarvisCore
 
-// MARK: - EARTH ONE v88.0.0 — Phase 5 Unified Runtime Integration
-// ONE JARVIS. ONE DISPATCHER. ONE TASK LIFECYCLE. ONE GOVERNANCE SYSTEM. ONE MEMORY SERVICE.
-// Preserves 100% of Engine A (jarvis-macos-app) and Engine B (ONEJarvisCore) capabilities.
+// MARK: - EARTH ONE v88.0.0 — Unified JARVIS Identity & Runtime Consolidation
+// ONE JARVIS. ONE INTELLIGENCE. ONE RUNTIME. ONE CONTROL CENTER.
+// Preserves 100% of Engine A (jarvis-macos-app) and Engine B (ONEJarvisCore) capabilities
+// while retiring the standalone floating assistant interface.
 
 enum JarvisEntryPoint: String, Codable, CaseIterable, Sendable {
     case console = "jarvis-console"
@@ -25,13 +26,39 @@ enum JarvisDispatchRoute: String, Codable, Sendable {
     case governanceBlocked = "BLOCKED:Governance"
 }
 
+// MARK: - 0. Single Authoritative JARVIS Identity
+
+@MainActor
+final class JarvisIdentity: ObservableObject {
+    static let shared = JarvisIdentity()
+
+    let canonicalId: String = "com.earthone.jarvis.canonical"
+    let displayName: String = "J.A.R.V.I.S."
+    let officialSurface: String = "EARTH ONE Integrated Assistant"
+    let sessionId: String = "jarvis_session_\(UUID().uuidString.prefix(10).lowercased())"
+    let retiredFloatingSurfaces: [String] = [
+        "Window(id: \"hud\") / J.A.R.V.I.S. 悬浮控制条",
+        "JarvisHUDView (standalone floating assistant window)",
+        "JarvisQuickPillHUDView (legacy floating command pill)",
+        "JarvisFloatingWakeHUDView (legacy wake HUD overlay)"
+    ]
+
+    private init() {}
+
+    var summaryLine: String {
+        "\(displayName) · \(officialSurface) · Session \(sessionId)"
+    }
+}
+
 struct JarvisDispatchReceipt: Identifiable, Codable, Sendable {
     let id: String
     let taskId: String
+    let sessionId: String
     let entryPoint: JarvisEntryPoint
     let route: JarvisDispatchRoute
     let goal: String
     let accepted: Bool
+    let deduplicated: Bool
     let summary: String
     let autonomyLevel: String
     let timestamp: Date
@@ -50,7 +77,7 @@ struct JarvisUnifiedAuditEntry: Identifiable, Codable, Sendable {
     let timestamp: Date
 }
 
-// MARK: - 1. Single Authoritative Unified Dispatcher (P0.1)
+// MARK: - 1. Single Authoritative Unified Dispatcher (One Task Owner + Idempotency)
 
 @MainActor
 final class JarvisUnifiedDispatcher: ObservableObject {
@@ -66,6 +93,9 @@ final class JarvisUnifiedDispatcher: ObservableObject {
     @Published private(set) var isBootstrapped: Bool = false
 
     private let maxAuditEntries = 300
+    /// Idempotency table: normalized goal -> (taskId, route, timestamp) to deduplicate identical instructions across entry points
+    private var recentSubmissions: [String: (taskId: String, route: JarvisDispatchRoute, timestamp: Date)] = [:]
+    private let deduplicationWindowSeconds: TimeInterval = 2.5
 
     private init() {}
 
@@ -74,13 +104,13 @@ final class JarvisUnifiedDispatcher: ObservableObject {
         guard !isBootstrapped else { return }
         isBootstrapped = true
 
-        // P1.1.1: Single authoritative /ws/jarvis-desktop WebSocket owner
+        // Single authoritative /ws/jarvis-desktop WebSocket owner
         JarvisUnifiedRelayCoordinator.shared.activateSingleOwner()
 
-        // P1.1.3 & P1.1.4: Single authoritative microphone session + Engine B voice ducking
+        // Single authoritative microphone session + Engine B voice ducking
         JarvisMicrophoneSessionCoordinator.shared.wireVoiceServices()
 
-        // P0.2: Sync Nexus autonomy level & Emergency Stop across both engines
+        // Sync Nexus autonomy level & Emergency Stop across both engines
         let initialLevel = JarvisNexusStore.shared.status.autonomyLevel
         ExecutionGovernanceEngine.shared.syncAutonomyLevel(raw: initialLevel, source: "nexus-boot")
         ExecutionGovernanceEngine.shared.onEmergencyStopChanged = { [weak self] active, reason in
@@ -89,26 +119,43 @@ final class JarvisUnifiedDispatcher: ObservableObject {
                 if active {
                     self.haltBothEnginesForEmergencyStop(reason: reason)
                 } else {
-                    self.lastStatusSummary = "紧急停止已解除，双引擎恢复就绪"
+                    self.lastStatusSummary = "紧急停止已解除，统一引擎恢复就绪"
                 }
             }
         }
 
-        // P0.1: Synchronize canonical task lifecycle from Engine B AgentRuntime back to unified state & Engine A UI
+        // Synchronize canonical task lifecycle from Engine B AgentRuntime back to unified state & EARTH ONE UI
         AgentRuntime.shared.onTaskLifecycleChanged = { [weak self] task in
             Task { @MainActor in
                 self?.syncCanonicalTaskState(task)
             }
         }
 
-        // P1.2: Idempotent canonical memory migration (preserving all original stores untouched)
+        // Idempotent canonical memory migration (preserving all original stores untouched)
         JarvisMemoryUnificationAdapter.shared.runOneTimeMigrationIfNeeded()
 
-        DiagnosticLogger.shared.log("JarvisUnifiedDispatcher bootstrapped (Engine A + Engine B unified)", category: "unified")
+        // Bounded proactive monitor (Section 12: low-overhead, zero unauthorized side effects)
+        ProactiveIntelligenceMonitor.shared.startBoundedMonitoring(intervalSeconds: 180)
+
+        DiagnosticLogger.shared.log("JarvisUnifiedDispatcher bootstrapped (\(JarvisIdentity.shared.summaryLine))", category: "unified")
     }
 
-    /// Canonical submission entry point for ALL 7 surfaces:
-    /// Console, Dynamic Island, Wake Word, Siri AppIntents, AI Hub, Desktop Relay, Native Voice.
+    /// Registers an incoming remote Desktop Relay action under the canonical task owner & audit trail.
+    @discardableResult
+    func registerExternalRelayTask(reqId: String, action: String) -> String {
+        if !isBootstrapped { bootstrapUnifiedRuntime() }
+        let taskId = reqId.isEmpty ? "relay_\(UUID().uuidString.prefix(8).lowercased())" : "relay_\(reqId.prefix(12))"
+        activeTaskId = taskId
+        activeGoal = "Desktop Relay: \(action)"
+        activeState = .running
+        lastEntryPoint = .desktopRelay
+        lastRoute = .specializedNative
+        recordAudit(taskId: taskId, entryPoint: .desktopRelay, route: .specializedNative, goal: action, decision: "ALLOW", state: "RUNNING", summary: "Desktop Relay governed action")
+        return taskId
+    }
+
+    /// Canonical submission entry point for ALL surfaces:
+    /// Main EARTH ONE UI, Console, Dynamic Island, Wake Word, Siri AppIntents, AI Hub, Desktop Relay, Native Voice.
     @discardableResult
     func submit(
         _ rawGoal: String,
@@ -121,7 +168,32 @@ final class JarvisUnifiedDispatcher: ObservableObject {
 
         let goal = rawGoal.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !goal.isEmpty else {
-            return makeReceipt(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: "", accepted: false, summary: "空指令已忽略")
+            return makeReceipt(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: "", accepted: false, deduplicated: false, summary: "空指令已忽略")
+        }
+
+        // Idempotency & Deduplication Check: prevent duplicate execution if same goal arrives via multiple entry points
+        let normalizedKey = goal.lowercased()
+        let now = Date()
+        recentSubmissions = recentSubmissions.filter { now.timeIntervalSince($0.value.timestamp) <= deduplicationWindowSeconds }
+        if let existing = recentSubmissions[normalizedKey] {
+            recordAudit(
+                taskId: existing.taskId,
+                entryPoint: entryPoint,
+                route: existing.route,
+                goal: goal,
+                decision: "DEDUP",
+                state: "DEDUPLICATED",
+                summary: "已合并重复指令至同一任务 \(existing.taskId)"
+            )
+            return makeReceipt(
+                taskId: existing.taskId,
+                entryPoint: entryPoint,
+                route: existing.route,
+                goal: goal,
+                accepted: true,
+                deduplicated: true,
+                summary: "已合并至正在执行的同一任务 (\(existing.taskId))"
+            )
         }
 
         lastEntryPoint = entryPoint
@@ -138,10 +210,10 @@ final class JarvisUnifiedDispatcher: ObservableObject {
             lastRoute = .governanceBlocked
             lastStatusSummary = "紧急停止生效中：\(dec.reason)"
             recordAudit(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: goal, decision: dec.decision.rawValue, state: "BLOCKED", summary: dec.reason)
-            return makeReceipt(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: goal, accepted: false, summary: dec.reason)
+            return makeReceipt(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: goal, accepted: false, deduplicated: false, summary: dec.reason)
         }
 
-        // Route B: Music Intents -> JarvisMusicEngine.shared (never forced through generic planning!)
+        // Route B: Music Intents -> JarvisMusicEngine.shared (single authoritative music engine)
         if let musicIntent = JarvisMusicIntentParser.parse(goal) {
             let musicGov = gov.evaluate(
                 actionName: "music_intent",
@@ -153,10 +225,11 @@ final class JarvisUnifiedDispatcher: ObservableObject {
                 lastRoute = .governanceBlocked
                 lastStatusSummary = musicGov.reason
                 recordAudit(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: goal, decision: musicGov.decision.rawValue, state: "DENIED", summary: musicGov.reason)
-                return makeReceipt(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: goal, accepted: false, summary: musicGov.reason)
+                return makeReceipt(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: goal, accepted: false, deduplicated: false, summary: musicGov.reason)
             }
 
             let taskId = "music_\(UUID().uuidString.prefix(8).lowercased())"
+            recentSubmissions[normalizedKey] = (taskId, .musicEngine, now)
             activeTaskId = taskId
             activeGoal = goal
             activeState = .running
@@ -171,7 +244,7 @@ final class JarvisUnifiedDispatcher: ObservableObject {
                 EarthOneAIHubStore.shared.jarvisStatusLine = res.1
                 self.recordAudit(taskId: taskId, entryPoint: entryPoint, route: .musicEngine, goal: goal, decision: "ALLOW", state: res.0 ? "COMPLETED" : "FAILED", summary: res.1)
             }
-            return makeReceipt(taskId: taskId, entryPoint: entryPoint, route: .musicEngine, goal: goal, accepted: true, summary: "已路由至贾维斯全能音乐引擎")
+            return makeReceipt(taskId: taskId, entryPoint: entryPoint, route: .musicEngine, goal: goal, accepted: true, deduplicated: false, summary: "已路由至贾维斯全能音乐引擎")
         }
 
         // Route C: Specialized Native Operations (AI Center delegation, WeChat, instant hardware controls, YouTube/Bilibili autopilot)
@@ -179,6 +252,7 @@ final class JarvisUnifiedDispatcher: ObservableObject {
         switch disposition {
         case .delegateToAICenter(let prompt, let mode, let openTabOnly):
             let taskId = "aihub_\(UUID().uuidString.prefix(8).lowercased())"
+            recentSubmissions[normalizedKey] = (taskId, .specializedNative, now)
             activeTaskId = taskId
             activeGoal = goal
             activeState = .running
@@ -191,7 +265,7 @@ final class JarvisUnifiedDispatcher: ObservableObject {
                 EarthOneAIHubStore.shared.triggerSendPrompt(prompt, forceVoiceReply: false)
             }
             activeState = .completed
-            return makeReceipt(taskId: taskId, entryPoint: entryPoint, route: .specializedNative, goal: goal, accepted: true, summary: lastStatusSummary)
+            return makeReceipt(taskId: taskId, entryPoint: entryPoint, route: .specializedNative, goal: goal, accepted: true, deduplicated: false, summary: lastStatusSummary)
 
         case .directLocalMacAction(let title, let detail, let execute):
             let category = ExecutionGovernanceEngine.classify(actionName: title, args: ["goal": goal, "detail": detail])
@@ -205,14 +279,14 @@ final class JarvisUnifiedDispatcher: ObservableObject {
                 lastRoute = .governanceBlocked
                 lastStatusSummary = govDecision.reason
                 recordAudit(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: goal, decision: govDecision.decision.rawValue, state: "DENIED", summary: govDecision.reason)
-                return makeReceipt(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: goal, accepted: false, summary: govDecision.reason)
+                return makeReceipt(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: goal, accepted: false, deduplicated: false, summary: govDecision.reason)
             }
             if govDecision.decision == .requireApproval {
-                // Route high-risk local action through AgentRuntime confirmation gate so approval is never bypassed
                 return routeToAutonomousRuntime(goal: goal, entryPoint: entryPoint)
             }
 
             let taskId = "spec_\(UUID().uuidString.prefix(8).lowercased())"
+            recentSubmissions[normalizedKey] = (taskId, .specializedNative, now)
             activeTaskId = taskId
             activeGoal = goal
             activeState = .running
@@ -232,11 +306,15 @@ final class JarvisUnifiedDispatcher: ObservableObject {
                     self.recordAudit(taskId: taskId, entryPoint: entryPoint, route: .specializedNative, goal: goal, decision: "ALLOW", state: ok ? "COMPLETED" : "FAILED", summary: summary)
                 }
             }
-            return makeReceipt(taskId: taskId, entryPoint: entryPoint, route: .specializedNative, goal: goal, accepted: true, summary: title)
+            return makeReceipt(taskId: taskId, entryPoint: entryPoint, route: .specializedNative, goal: goal, accepted: true, deduplicated: false, summary: title)
 
         case .autonomousMacControl:
             // Route A: Autonomous Objectives -> Canonical ONEJarvisCore AgentRuntime.shared
-            return routeToAutonomousRuntime(goal: goal, entryPoint: entryPoint)
+            let receipt = routeToAutonomousRuntime(goal: goal, entryPoint: entryPoint)
+            if receipt.accepted && !receipt.taskId.isEmpty {
+                recentSubmissions[normalizedKey] = (receipt.taskId, receipt.route, now)
+            }
+            return receipt
         }
     }
 
@@ -264,11 +342,10 @@ final class JarvisUnifiedDispatcher: ObservableObject {
             state: accepted ? "QUEUED" : "REJECTED",
             summary: lastStatusSummary
         )
-        return makeReceipt(taskId: taskId, entryPoint: entryPoint, route: accepted ? .autonomousRuntime : .governanceBlocked, goal: goal, accepted: accepted, summary: lastStatusSummary)
+        return makeReceipt(taskId: taskId, entryPoint: entryPoint, route: accepted ? .autonomousRuntime : .governanceBlocked, goal: goal, accepted: accepted, deduplicated: false, summary: lastStatusSummary)
     }
 
-    /// Route D: Preserved Legacy Engine A Compatibility Adapter (gated by unified ExecutionGovernanceEngine).
-    /// Allows invoking Engine A's `JarvisUniversalRouter.planAndExecuteLocally` on demand without creating a competing scheduler.
+    /// Route D: Preserved Legacy Engine A Compatibility Adapter (subordinate to canonical dispatcher & governance).
     @discardableResult
     func executeLegacyEngineAAdapter(
         goal: String,
@@ -284,7 +361,7 @@ final class JarvisUnifiedDispatcher: ObservableObject {
             lastRoute = .governanceBlocked
             lastStatusSummary = gov.reason
             recordAudit(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: goal, decision: gov.decision.rawValue, state: "DENIED", summary: gov.reason)
-            return makeReceipt(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: goal, accepted: false, summary: gov.reason)
+            return makeReceipt(taskId: "", entryPoint: entryPoint, route: .governanceBlocked, goal: goal, accepted: false, deduplicated: false, summary: gov.reason)
         }
         let taskId = "legacy_\(UUID().uuidString.prefix(8).lowercased())"
         activeTaskId = taskId
@@ -316,7 +393,7 @@ final class JarvisUnifiedDispatcher: ObservableObject {
                 self.recordAudit(taskId: taskId, entryPoint: entryPoint, route: .legacyEngineACompat, goal: goal, decision: "ALLOW", state: ok ? "COMPLETED" : "FAILED", summary: summary)
             }
         }
-        return makeReceipt(taskId: taskId, entryPoint: entryPoint, route: .legacyEngineACompat, goal: goal, accepted: true, summary: lastStatusSummary)
+        return makeReceipt(taskId: taskId, entryPoint: entryPoint, route: .legacyEngineACompat, goal: goal, accepted: true, deduplicated: false, summary: lastStatusSummary)
     }
 
     // MARK: - Canonical Lifecycle Controls (Pause / Resume / Cancel / Emergency Stop)
@@ -357,7 +434,7 @@ final class JarvisUnifiedDispatcher: ObservableObject {
 
     func resumeFromEmergencyStop(authorizedBy: String = "user") {
         AgentRuntime.shared.resumeFromEmergencyStop(authorizedBy: authorizedBy)
-        lastStatusSummary = "紧急停止已解除，双引擎恢复待命"
+        lastStatusSummary = "紧急停止已解除，统一引擎恢复待命"
     }
 
     private func haltBothEnginesForEmergencyStop(reason: String) {
@@ -416,15 +493,18 @@ final class JarvisUnifiedDispatcher: ObservableObject {
         route: JarvisDispatchRoute,
         goal: String,
         accepted: Bool,
+        deduplicated: Bool,
         summary: String
     ) -> JarvisDispatchReceipt {
         JarvisDispatchReceipt(
             id: UUID().uuidString,
             taskId: taskId,
+            sessionId: JarvisIdentity.shared.sessionId,
             entryPoint: entryPoint,
             route: route,
             goal: goal,
             accepted: accepted,
+            deduplicated: deduplicated,
             summary: summary,
             autonomyLevel: ExecutionGovernanceEngine.shared.autonomyLevel.rawValue,
             timestamp: Date()
@@ -432,7 +512,7 @@ final class JarvisUnifiedDispatcher: ObservableObject {
     }
 }
 
-// MARK: - 2. Single Authoritative Desktop Relay WebSocket Coordinator (P1.1.1)
+// MARK: - 2. Single Authoritative Desktop Relay WebSocket Coordinator
 
 @MainActor
 final class JarvisUnifiedRelayCoordinator: ObservableObject {
@@ -466,7 +546,7 @@ final class JarvisUnifiedRelayCoordinator: ObservableObject {
     }
 }
 
-// MARK: - 3. Shared Screen Observation Coordinator (P1.1.2)
+// MARK: - 3. Shared Screen Observation Coordinator
 
 @MainActor
 final class JarvisScreenObservationCoordinator: ObservableObject {
@@ -482,7 +562,6 @@ final class JarvisScreenObservationCoordinator: ObservableObject {
 
     private init() {}
 
-    /// Starts Engine A's `NativeScreenEyes` while ensuring Engine B's `ScreenObservationService` does not run a competing loop.
     func startSharedObservation(intervalMs: Int = 900, maxWidth: Int = 960) {
         if ScreenObservationService.shared.isRunning {
             ScreenObservationService.shared.stop()
@@ -492,7 +571,6 @@ final class JarvisScreenObservationCoordinator: ObservableObject {
         DiagnosticLogger.shared.log("Screen observation coordinated under NativeScreenEyes (single SCStream)", category: "screen")
     }
 
-    /// Switches live continuous observation cleanly to Engine B's `ScreenObservationService` when requested by Console Live Screen.
     func toggleCoreLiveScreenObservation() {
         if ScreenObservationService.shared.isRunning {
             ScreenObservationService.shared.stop()
@@ -512,7 +590,7 @@ final class JarvisScreenObservationCoordinator: ObservableObject {
     }
 }
 
-// MARK: - 4. Single Authoritative Microphone Session & Music Ducking Coordinator (P1.1.3 & P1.1.4)
+// MARK: - 4. Single Authoritative Microphone Session & Music Ducking Coordinator
 
 @MainActor
 final class JarvisMicrophoneSessionCoordinator: ObservableObject {
@@ -553,7 +631,6 @@ final class JarvisMicrophoneSessionCoordinator: ObservableObject {
     func acquire(for owner: MicOwner) -> Bool {
         if currentOwner == owner { return true }
 
-        // Interactive voice always preempts passive Always-On Wake Word cleanly
         if owner != .wakeWord && JarvisAlwaysOnWakeEngine.shared.isEnabled {
             resumeWakeAfterInteractive = true
             JarvisAlwaysOnWakeEngine.shared.pauseForInteractiveSession()
@@ -584,7 +661,7 @@ final class JarvisMicrophoneSessionCoordinator: ObservableObject {
     }
 }
 
-// MARK: - 5. Canonical Memory Unification Adapter (P1.2)
+// MARK: - 5. Canonical Memory Unification Adapter
 
 @MainActor
 final class JarvisMemoryUnificationAdapter {
@@ -595,7 +672,6 @@ final class JarvisMemoryUnificationAdapter {
 
     private init() {}
 
-    /// Maps Engine A's `JarvisMemoryDomain` cleanly into canonical `ONEJarvisCore.MemoryDomain`.
     nonisolated static func mapEngineADomain(_ domain: JarvisMemoryDomain) -> MemoryDomain {
         switch domain {
         case .preference: return .preference
@@ -608,7 +684,6 @@ final class JarvisMemoryUnificationAdapter {
         }
     }
 
-    /// Maps AI Center `SovereignLocalMemory.category` cleanly into canonical `ONEJarvisCore.MemoryDomain`.
     nonisolated static func mapAICenterCategory(_ category: String) -> MemoryDomain {
         let low = category.lowercased()
         if low.contains("project") || low.contains("项目") { return .project }
@@ -617,8 +692,6 @@ final class JarvisMemoryUnificationAdapter {
         return .preference
     }
 
-    /// Safely migrates existing Engine A (`~/.one-jarvis/memory/*.json`) and AI Center (`~/.one-jarvis/ai-center-vault/memories.json`)
-    /// into canonical `ONEJarvisCore.MemoryService.shared` without deleting or modifying the original files.
     @discardableResult
     func runOneTimeMigrationIfNeeded() -> [MemoryMigrationReport] {
         guard !didMigrateThisSession else { return lastMigrationReports }
@@ -631,7 +704,6 @@ final class JarvisMemoryUnificationAdapter {
         var reports: [MemoryMigrationReport] = []
         let home = FileManager.default.homeDirectoryForCurrentUser
 
-        // 1. Engine A legacy JSON files (~/.one-jarvis/memory/<domain>.json)
         let engineADir = home.appendingPathComponent(".one-jarvis/memory", isDirectory: true)
         var engineAItems: [MemoryItem] = []
         if let files = try? FileManager.default.contentsOfDirectory(at: engineADir, includingPropertiesForKeys: nil) {
@@ -658,7 +730,6 @@ final class JarvisMemoryUnificationAdapter {
         }
         reports.append(MemoryService.shared.migrateExternalItems(engineAItems, sourceName: "engine-a"))
 
-        // 2. AI Center Sovereign Vault (~/.one-jarvis/ai-center-vault/memories.json)
         let vaultFile = home.appendingPathComponent(".one-jarvis/ai-center-vault/memories.json")
         var vaultItems: [MemoryItem] = []
         if let data = try? Data(contentsOf: vaultFile) {
@@ -685,5 +756,165 @@ final class JarvisMemoryUnificationAdapter {
         lastMigrationReports = reports
         AgentRuntime.shared.refreshMemoriesAndSkills()
         return reports
+    }
+}
+
+// MARK: - 6. Unified Identity Migration Verification Runner (Mandatory Tests A..I)
+
+struct UnifiedIdentityTestResult: Codable, Sendable {
+    let testId: String
+    let title: String
+    let status: String // "PASS" | "FAIL" | "BLOCKED" | "UNVERIFIED"
+    let detail: String
+}
+
+enum JarvisUnifiedIdentityVerifier {
+    @MainActor
+    static func runVerificationSuite() async -> [UnifiedIdentityTestResult] {
+        var results: [UnifiedIdentityTestResult] = []
+        let dispatcher = JarvisUnifiedDispatcher.shared
+        dispatcher.bootstrapUnifiedRuntime()
+        ExecutionGovernanceEngine.shared.resumeFromEmergencyStop(authorizedBy: "unified-verify")
+        ExecutionGovernanceEngine.shared.syncAutonomyLevel(raw: "L3", source: "unified-verify")
+
+        // Test A — Single assistant (old floating hud window retired)
+        let hasLegacyHUDWindow = NSApplication.shared.windows.contains { $0.title.contains("悬浮控制条") }
+        let singleIdentityOK = !hasLegacyHUDWindow
+            && JarvisIdentity.shared.canonicalId == "com.earthone.jarvis.canonical"
+            && JarvisIdentity.shared.retiredFloatingSurfaces.count == 4
+        results.append(UnifiedIdentityTestResult(
+            testId: "Test A",
+            title: "Single assistant (retired old floating HUD)",
+            status: singleIdentityOK ? "PASS" : "FAIL",
+            detail: "legacyHUDWindowPresent=\(hasLegacyHUDWindow), canonicalId=\(JarvisIdentity.shared.canonicalId), retiredCount=\(JarvisIdentity.shared.retiredFloatingSurfaces.count)"
+        ))
+
+        // Test B — Single task execution & idempotency deduplication
+        let goalB = "Check system diagnostics and CPU load"
+        let r1 = dispatcher.submit(goalB, from: .console)
+        let r2 = dispatcher.submit(goalB, from: .dynamicIsland)
+        let testBOK = r1.accepted && !r1.taskId.isEmpty && r2.accepted && r2.deduplicated && r1.taskId == r2.taskId && r1.sessionId == r2.sessionId
+        dispatcher.cancelActiveTask(reason: "verify-cleanup")
+        results.append(UnifiedIdentityTestResult(
+            testId: "Test B",
+            title: "Single task execution & cross-entry deduplication",
+            status: testBOK ? "PASS" : "FAIL",
+            detail: "taskId1=\(r1.taskId), taskId2=\(r2.taskId), dedup=\(r2.deduplicated), sameSession=\(r1.sessionId == r2.sessionId)"
+        ))
+
+        // Test C — All entry points resolve to same canonical dispatcher & session
+        let entryPoints: [JarvisEntryPoint] = [.console, .dynamicIsland, .wakeWord, .siriAppIntent, .aiHub, .nativeVoice]
+        var allSameSession = true
+        var routedCount = 0
+        for ep in entryPoints {
+            let r = dispatcher.submit("Inspect my screen for \(ep.rawValue)", from: ep)
+            if r.sessionId != JarvisIdentity.shared.sessionId { allSameSession = false }
+            if r.accepted && !r.taskId.isEmpty { routedCount += 1 }
+        }
+        let relayTaskId = dispatcher.registerExternalRelayTask(reqId: "verify001", action: "observe_computer")
+        dispatcher.cancelActiveTask(reason: "verify-cleanup")
+        let testCOK = allSameSession && routedCount == entryPoints.count && !relayTaskId.isEmpty
+        results.append(UnifiedIdentityTestResult(
+            testId: "Test C",
+            title: "All entry points route to single canonical runtime",
+            status: testCOK ? "PASS" : "FAIL",
+            detail: "routed=\(routedCount)/\(entryPoints.count), desktopRelayTaskId=\(relayTaskId), singleSession=\(allSameSession)"
+        ))
+
+        // Test D — Global desktop operation (Finder, Browser, Terminal, TextEdit)
+        let axTrusted = AccessibilityService.shared.isTrusted(prompt: false)
+        let screenAuth = CGPreflightScreenCaptureAccess()
+        let apps = ["Finder", "Safari", "Terminal", "TextEdit"]
+        let resolvedApps = apps.compactMap { ApplicationDiscoveryService.shared.resolveApplication(named: $0) }
+        if !axTrusted || !screenAuth {
+            results.append(UnifiedIdentityTestResult(
+                testId: "Test D",
+                title: "Global desktop operation (Finder, Browser, Terminal, TextEdit)",
+                status: "BLOCKED",
+                detail: "Discovery PASS (\(resolvedApps.count)/4 resolved incl. Finder at \(resolvedApps.first(where: { $0.name == "Finder" })?.path ?? "nil")); live HID/ScreenRec BLOCKED in CLI sandbox (AX=\(axTrusted), ScreenRec=\(screenAuth))"
+            ))
+        } else {
+            results.append(UnifiedIdentityTestResult(
+                testId: "Test D",
+                title: "Global desktop operation (Finder, Browser, Terminal, TextEdit)",
+                status: resolvedApps.count == 4 ? "PASS" : "FAIL",
+                detail: "AX=\(axTrusted), ScreenRec=\(screenAuth), resolved=\(resolvedApps.count)/4"
+            ))
+        }
+
+        // Test E — Memory continuity & 夫妻001/夫妻002 privacy isolation
+        let tmpMem = URL(fileURLWithPath: "/tmp/unified_mem_verify_\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmpMem) }
+        let ms = MemoryService(storageURL: tmpMem)
+        _ = ms.migrateExternalItems([
+            MemoryItem(domain: .preference, key: "u_priv_1", value: "Scope1Only", source: "verify", category: "pref", userScope: "夫妻001"),
+            MemoryItem(domain: .preference, key: "u_priv_2", value: "Scope2Only", source: "verify", category: "pref", userScope: "夫妻002")
+        ], sourceName: "unified-verify")
+        let s1 = ms.allItems(domain: nil, query: "", userScope: "夫妻001")
+        let s2 = ms.allItems(domain: nil, query: "", userScope: "夫妻002")
+        let memOK = s1.contains { $0.key == "u_priv_1" } && !s1.contains { $0.key == "u_priv_2" }
+                 && s2.contains { $0.key == "u_priv_2" } && !s2.contains { $0.key == "u_priv_1" }
+        results.append(UnifiedIdentityTestResult(
+            testId: "Test E",
+            title: "Memory continuity & 夫妻001/夫妻002 privacy isolation",
+            status: memOK ? "PASS" : "FAIL",
+            detail: "migrationReports=\(JarvisMemoryUnificationAdapter.shared.lastMigrationReports.count), isolated=\(memOK)"
+        ))
+
+        // Test F — Voice ownership (single microphone coordinator + single speaker gate)
+        let micCoord = JarvisMicrophoneSessionCoordinator.shared
+        let acq1 = micCoord.acquire(for: .dynamicIsland)
+        let owner1 = micCoord.currentOwner == .dynamicIsland
+        let acq2 = micCoord.acquire(for: .nativeVoice)
+        let owner2 = micCoord.currentOwner == .nativeVoice
+        micCoord.release(owner: .nativeVoice)
+        let released = micCoord.currentOwner == .none
+        let voiceOK = acq1 && owner1 && acq2 && owner2 && released
+        results.append(UnifiedIdentityTestResult(
+            testId: "Test F",
+            title: "Single voice ownership & preemption recovery",
+            status: voiceOK ? "PASS" : "FAIL",
+            detail: "preemptedCleanly=\(voiceOK) (live microphone audio capture requires interactive GUI session outside CLI sandbox)"
+        ))
+
+        // Test G — Music ownership (single music engine routed through unified dispatcher)
+        let musicReceipt = dispatcher.submit("播放一首轻音乐", from: .console)
+        let audioReady = NativeAudioPlaybackCore.shared.isAudioGraphAvailable
+        results.append(UnifiedIdentityTestResult(
+            testId: "Test G",
+            title: "Single music engine ownership via unified dispatcher",
+            status: (musicReceipt.accepted && musicReceipt.route == .musicEngine) ? (audioReady ? "PASS" : "BLOCKED") : "FAIL",
+            detail: "route=\(musicReceipt.route.rawValue), taskId=\(musicReceipt.taskId), liveAudioGraph=\(audioReady) (routing PASS; live CoreAudio output blocked in CLI sandbox)"
+        ))
+
+        // Test H — Dynamic Island bound to canonical runtime & music engine
+        let island = JarvisUnifiedIslandController.shared
+        let islandBound = JarvisDesktopControlRuntime.shared.onRuntimeEvent != nil && island.liveRuntimePhase == .idle
+        results.append(UnifiedIdentityTestResult(
+            testId: "Test H",
+            title: "Dynamic Island bound to canonical runtime & music engine",
+            status: islandBound ? "PASS" : "FAIL",
+            detail: "runtimeEventBound=\(JarvisDesktopControlRuntime.shared.onRuntimeEvent != nil), initialPhase=\(island.liveRuntimePhase.rawValue)"
+        ))
+
+        // Test I — Single startup lifecycle (single relay socket owner, no hud scene)
+        let startupOK = JarvisUnifiedRelayCoordinator.shared.standaloneSocketSuppressed
+            && JarvisUnifiedRelayCoordinator.shared.authoritativeOwner == "JarvisRelayEngine"
+            && !hasLegacyHUDWindow
+        results.append(UnifiedIdentityTestResult(
+            testId: "Test I",
+            title: "Single startup lifecycle (no duplicate HUD or WebSocket)",
+            status: startupOK ? "PASS" : "FAIL",
+            detail: "singleRelayOwner=\(JarvisUnifiedRelayCoordinator.shared.authoritativeOwner), standaloneSuppressed=\(JarvisUnifiedRelayCoordinator.shared.standaloneSocketSuppressed), legacyHUDPresent=\(hasLegacyHUDWindow)"
+        ))
+
+        let outURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".one-jarvis/unified-identity-verification.json")
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? enc.encode(results) {
+            try? data.write(to: outURL, options: .atomic)
+        }
+        return results
     }
 }
