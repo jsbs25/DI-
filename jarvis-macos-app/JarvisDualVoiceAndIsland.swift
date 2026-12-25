@@ -18,20 +18,25 @@ import ONEJarvisCore
 //   Default state = ultra-clean 388x60 frosted capsule: animated holographic orb + strictly 1 concise line + 4 minimal icons.
 //   Zero walls of text on pop-up; optional 1-line text input & expandable full Power/Nexus Console on demand.
 
-/// Phase 6D: Full 12-state adaptive Dynamic Island state machine driven exclusively by real runtime events.
+/// Phase 8 Section 13: Full real-time Dynamic Island state machine driven exclusively by real runtime events.
 enum JarvisIslandPhase: String, CaseIterable {
     case hidden
     case idle
     case listening
     case understanding
+    case researching
     case thinking
     case planning
     case executing
     case acting // backward-compatible alias for executing
     case observing
     case verifying
+    case learning
     case speaking
     case music
+    case paused
+    case interrupted
+    case failed
     case error
     case completed
     case done // backward-compatible alias for completed
@@ -41,13 +46,18 @@ enum JarvisIslandPhase: String, CaseIterable {
         case .hidden, .idle: return "待命"
         case .listening: return "听音"
         case .understanding: return "理解"
+        case .researching: return "研究"
         case .thinking: return "思考"
         case .planning: return "规划"
         case .executing, .acting: return "执行"
         case .observing: return "观察"
         case .verifying: return "验证"
+        case .learning: return "学习"
         case .speaking: return "播报"
         case .music: return "音乐"
+        case .paused: return "暂停"
+        case .interrupted: return "中断"
+        case .failed: return "失败"
         case .error: return "异常"
         case .completed, .done: return "完成"
         }
@@ -58,13 +68,17 @@ enum JarvisIslandPhase: String, CaseIterable {
         case .hidden, .idle: return Color.white.opacity(0.45)
         case .listening: return Color(red: 0.29, green: 0.87, blue: 0.95)
         case .understanding, .thinking: return Color(red: 0.74, green: 0.51, blue: 0.95)
+        case .researching: return Color(red: 0.36, green: 0.78, blue: 0.98)
         case .planning: return Color(red: 0.55, green: 0.60, blue: 1.00)
         case .executing, .acting: return Color(red: 0.32, green: 0.72, blue: 1.00)
         case .observing: return Color(red: 0.30, green: 0.94, blue: 0.86)
         case .verifying: return Color(red: 0.45, green: 0.90, blue: 0.58)
+        case .learning: return Color(red: 0.66, green: 0.86, blue: 0.42)
         case .speaking: return Color(red: 0.96, green: 0.73, blue: 0.92)
         case .music: return Color(red: 1.00, green: 0.73, blue: 0.44)
-        case .error: return Color(red: 1.00, green: 0.40, blue: 0.47)
+        case .paused: return Color(red: 0.95, green: 0.78, blue: 0.35)
+        case .interrupted: return Color(red: 0.98, green: 0.56, blue: 0.32)
+        case .failed, .error: return Color(red: 1.00, green: 0.40, blue: 0.47)
         case .completed, .done: return Color(red: 0.38, green: 0.88, blue: 0.56)
         }
     }
@@ -865,7 +879,7 @@ final class JarvisUnifiedIslandController: ObservableObject {
         bindRealRuntimeEvents()
     }
 
-    /// Binds the Dynamic Island directly to real JarvisDesktopControlRuntime events (zero fake timers).
+    /// Binds the Dynamic Island directly to real JarvisDesktopControlRuntime & CognitiveIntelligenceCore events (zero fake timers).
     func bindRealRuntimeEvents() {
         JarvisDesktopControlRuntime.shared.onRuntimeEvent = { [weak self] ev in
             Task { @MainActor in
@@ -880,7 +894,23 @@ final class JarvisUnifiedIslandController: ObservableObject {
                 case .executing: self.liveRuntimePhase = .executing
                 case .verifying: self.liveRuntimePhase = .verifying
                 case .completed: self.liveRuntimePhase = .completed
-                case .blocked, .failed: self.liveRuntimePhase = .error
+                case .blocked: self.liveRuntimePhase = .interrupted
+                case .failed: self.liveRuntimePhase = .failed
+                }
+            }
+        }
+        CognitiveIntelligenceCore.shared.onCognitiveStageChanged = { [weak self] stage, detail in
+            Task { @MainActor in
+                guard let self else { return }
+                self.liveRuntimeDetail = detail
+                switch stage {
+                case .perceive, .observe: self.liveRuntimePhase = .observing
+                case .understand, .contextualize: self.liveRuntimePhase = .understanding
+                case .research: self.liveRuntimePhase = .researching
+                case .plan: self.liveRuntimePhase = .planning
+                case .execute: self.liveRuntimePhase = .executing
+                case .verify: self.liveRuntimePhase = .verifying
+                case .reflect, .learn, .improve: self.liveRuntimePhase = .learning
                 }
             }
         }

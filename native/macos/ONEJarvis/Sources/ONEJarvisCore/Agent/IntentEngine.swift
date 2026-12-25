@@ -12,12 +12,13 @@ public final class IntentEngine: Sendable {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = trimmed.lowercased()
 
-        // 0. Guard against incomplete spoken fragments before consequential execution
+        // 0. Guard against incomplete spoken fragments (Chinese, English & Arabic) before consequential execution
         let incompleteTrailing: Set<String> = [
             "打开", "帮我", "我想", "我要", "去", "在", "帮我找", "帮我搜",
             "帮我打开", "请帮我", "我想看",
             "open", "find", "play", "search", "please", "can you", "could you",
             "please open", "open the", "find the", "search for",
+            "افتح", "أريد", "من فضلك", "ابحث", "شغّل", "شغل", "يا جارفيس", "جارفيس",
             "hey jarvis", "jarvis", "贾维斯"
         ]
         if trimmed.count < 3 || incompleteTrailing.contains(lower) || lower.hasSuffix("...") || lower.hasSuffix("…") {
@@ -30,19 +31,23 @@ public final class IntentEngine: Sendable {
             )
         }
 
-        // Detect live user corrections ("actually...", "no, open...", "不对，改成...")
-        let correctionPrefixes = ["actually ", "no, ", "instead ", "change it to ", "switch to ", "不对", "改成", "换成", "别", "改为"]
+        // Detect live user corrections (English, Chinese & Arabic)
+        let correctionPrefixes = [
+            "actually ", "no, ", "instead ", "change it to ", "switch to ", "wait, ",
+            "不对", "改成", "换成", "别", "改为", "等一下",
+            "لا،", "لا ", "بدلاً من", "بدلا من", "غيرها إلى", "انتظر"
+        ]
         let isCorrection = correctionPrefixes.contains(where: { lower.hasPrefix($0) })
 
         let preferredBrowser: String = {
-            if lower.contains("chrome") || lower.contains("谷歌浏览器") { return "Google Chrome" }
-            if lower.contains("safari") || lower.contains("苹果浏览器") { return "Safari" }
+            if lower.contains("chrome") || lower.contains("谷歌浏览器") || lower.contains("كروم") { return "Google Chrome" }
+            if lower.contains("safari") || lower.contains("苹果浏览器") || lower.contains("سفاري") { return "Safari" }
             return BrowserControlService.shared.preferredBrowser()
         }()
 
-        // 1. Document read & summarize intent
-        let isDocSummary = (lower.contains("summarize") || lower.contains("summary") || lower.contains("总结") || lower.contains("概括") || lower.contains("读一下")) &&
-            (lower.contains("file") || lower.contains("doc") || lower.contains("document") || lower.contains("pdf") || lower.contains(".md") || lower.contains(".txt") || lower.contains("文件") || lower.contains("文档"))
+        // 1. Document read & summarize intent (ZH / EN / AR / Mixed)
+        let isDocSummary = (lower.contains("summarize") || lower.contains("summary") || lower.contains("总结") || lower.contains("概括") || lower.contains("读一下") || lower.contains("لخص") || lower.contains("ملخص") || lower.contains("اقرأ")) &&
+            (lower.contains("file") || lower.contains("doc") || lower.contains("document") || lower.contains("pdf") || lower.contains(".md") || lower.contains(".txt") || lower.contains("文件") || lower.contains("文档") || lower.contains("ملف") || lower.contains("مستند"))
         if isDocSummary {
             let extracted = extractPathOrQuery(from: trimmed)
             return ParsedIntent(
@@ -58,9 +63,9 @@ public final class IntentEngine: Sendable {
         }
 
         // 2. Finder file search / reveal intent (requires actual file-finding verb, not compound multi-app request)
-        let isCompoundMultiStep = lower.contains(" and then ") || lower.contains(" then ") || lower.contains("然后") || lower.contains("并且")
-        let hasFileSearchVerb = lower.contains("find") || lower.contains("search") || lower.contains("locate") || lower.contains("file") || lower.contains("找") || lower.contains("查") || lower.contains("文件")
-        let isFinderSearch = !isCompoundMultiStep && hasFileSearchVerb && (lower.contains("finder") || lower.contains("访达") || lower.contains("find file") || lower.contains("find a file") || lower.contains("找文件") || lower.contains("查找文件"))
+        let isCompoundMultiStep = lower.contains(" and then ") || lower.contains(" then ") || lower.contains("然后") || lower.contains("并且") || lower.contains(" ثم ") || lower.contains(" وبعدها ")
+        let hasFileSearchVerb = lower.contains("find") || lower.contains("search") || lower.contains("locate") || lower.contains("file") || lower.contains("找") || lower.contains("查") || lower.contains("文件") || lower.contains("ابحث") || lower.contains("ملف")
+        let isFinderSearch = !isCompoundMultiStep && hasFileSearchVerb && (lower.contains("finder") || lower.contains("访达") || lower.contains("find file") || lower.contains("find a file") || lower.contains("找文件") || lower.contains("查找文件") || lower.contains("فايندر"))
         if isFinderSearch {
             let extracted = extractPathOrQuery(from: trimmed)
             return ParsedIntent(
@@ -76,10 +81,11 @@ public final class IntentEngine: Sendable {
             )
         }
 
-        // 3. YouTube 8K / Media regression intent
-        let isYouTube = lower.contains("youtube") || lower.contains("油管") || lower.contains("8k") || lower.contains("4k")
+        // 3. YouTube 8K / Media regression intent (ZH / EN / AR)
+        let isYouTube = lower.contains("youtube") || lower.contains("油管") || lower.contains("يوتيوب") || lower.contains("8k") || lower.contains("4k")
         let hasMediaVerb = lower.contains("video") || lower.contains("watch") || lower.contains("play") || lower.contains("find") ||
-            lower.contains("视频") || lower.contains("看") || lower.contains("播") || lower.contains("搜") || lower.contains("fullscreen") || lower.contains("全屏")
+            lower.contains("视频") || lower.contains("看") || lower.contains("播") || lower.contains("搜") || lower.contains("fullscreen") || lower.contains("全屏") ||
+            lower.contains("فيديو") || lower.contains("شغل") || lower.contains("شغّل") || lower.contains("شاهد") || lower.contains("ملء الشاشة")
 
         if isYouTube && hasMediaVerb {
             let wantFS = lower.contains("fullscreen") || lower.contains("full screen") || lower.contains("全屏")

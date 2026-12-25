@@ -52,32 +52,66 @@ public final class AutonomousResearchEngine: @unchecked Sendable {
         "nodejs.org", "sqlite.org", "ffmpeg.org", "audiokit.io"
     ]
 
+    private let cacheLock = NSLock()
+    private var researchCache: [String: (report: ResearchReport, expiresAt: Date)] = [:]
+    private let cacheTTLSeconds: TimeInterval = 300
+
     private init() {}
 
-    /// Executes genuine multi-source research across Wikipedia, GitHub REST API, and Bing Web Search.
+    public func clearCache() {
+        cacheLock.withLock { researchCache.removeAll() }
+    }
+
+    public func cachedReport(for topic: String) -> ResearchReport? {
+        let key = topic.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return cacheLock.withLock {
+            if let hit = researchCache[key], hit.expiresAt > Date() {
+                return hit.report
+            }
+            return nil
+        }
+    }
+
+    /// Executes genuine multi-source research across Wikipedia, GitHub REST API, and Bing Web Search (with 300s TTL cache).
     /// Never invents URLs or claims pages were inspected when HTTP retrieval did not succeed.
     public func research(
         topic: String,
         includeGitHub: Bool = true,
         localRepoPath: String? = nil,
         userScope: String = "default",
-        persistToMemory: Bool = true
+        persistToMemory: Bool = true,
+        useCache: Bool = true
     ) async -> ResearchReport {
         let start = Date()
         let cleanTopic = topic.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cacheKey = cleanTopic.lowercased()
+        if useCache, let cached = cachedReport(for: cleanTopic) {
+            return cached
+        }
         let questions = formulateQuestions(for: cleanTopic)
         let searchQuery = extractFocusedQuery(from: cleanTopic)
 
         // Fan out genuinely independent public sources concurrently!
         async let wikiTask = queryWikipedia(query: searchQuery)
         async let bingTask = queryBingWeb(query: searchQuery)
+        async let hnTask = queryHackerNews(query: searchQuery)
         async let ghTask = includeGitHub ? queryGitHubRepos(query: searchQuery) : []
 
         var allSources: [VerifiedResearchSource] = []
-        let (wikiHits, bingHits, ghHits) = await (wikiTask, bingTask, ghTask)
+        let (wikiHits, bingHits, hnHits, ghHits) = await (wikiTask, bingTask, hnTask, ghTask)
         allSources.append(contentsOf: ghHits)
         allSources.append(contentsOf: wikiHits)
         allSources.append(contentsOf: bingHits)
+        allSources.append(contentsOf: hnHits)
+
+        // If full multi-word query was too narrow, retry Wikipedia with focused 2-word core terms
+        if allSources.count < 2 {
+            let shortTerms = searchQuery.split(whereSeparator: { $0.isWhitespace }).prefix(2).joined(separator: " ")
+            if !shortTerms.isEmpty && shortTerms != searchQuery {
+                let fallbackWiki = await queryWikipedia(query: shortTerms)
+                allSources.append(contentsOf: fallbackWiki)
+            }
+        }
 
         if let repoPath = localRepoPath, FileManager.default.fileExists(atPath: repoPath) {
             if let localSrc = inspectLocalRepositoryContext(repoPath: repoPath, topic: cleanTopic) {
@@ -143,7 +177,7 @@ public final class AutonomousResearchEngine: @unchecked Sendable {
             category: "research"
         )
 
-        return ResearchReport(
+        let finalReport = ResearchReport(
             id: UUID().uuidString,
             topic: cleanTopic,
             researchQuestions: questions,
@@ -160,6 +194,13 @@ public final class AutonomousResearchEngine: @unchecked Sendable {
             durationMs: ms,
             generatedAt: Date()
         )
+        if !uniqueSources.isEmpty {
+            let exp = Date().addingTimeInterval(cacheTTLSeconds)
+            cacheLock.withLock {
+                researchCache[cacheKey] = (finalReport, exp)
+            }
+        }
+        return finalReport
     }
 
     /// Directly fetches and extracts readable text from a verified HTTPS documentation URL.
@@ -301,6 +342,39 @@ public final class AutonomousResearchEngine: @unchecked Sendable {
             ))
         }
         return out
+    }
+
+    private func queryHackerNews(query: String) async -> [VerifiedResearchSource] {
+        let enc = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        guard let url = URL(string: "https://hn.algolia.com/api/v1/search?query=\(enc)&tags=story&hitsPerPage=3") else { return [] }
+        var req = URLRequest(url: url, timeoutInterval: 5.0)
+        req.setValue("ONEJarvisResearch/1.0", forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let hits = json["hits"] as? [[String: Any]] else {
+            return []
+        }
+        return hits.prefix(3).compactMap { item in
+            guard let title = item["title"] as? String, !title.isEmpty else { return nil }
+            let rawURL = (item["url"] as? String) ?? ""
+            let objId = (item["objectID"] as? String) ?? ""
+            let finalURL = !rawURL.isEmpty ? rawURL : "https://news.ycombinator.com/item?id=\(objId)"
+            let host = URL(string: finalURL)?.host?.lowercased() ?? ""
+            let isPrimary = primaryDocHosts.contains(where: { host.contains($0) })
+            let points = (item["points"] as? Int) ?? 0
+            return VerifiedResearchSource(
+                id: UUID().uuidString,
+                title: title,
+                url: finalURL,
+                provider: "HN Algolia Index",
+                sourceClass: isPrimary ? .primaryDocumentation : .secondaryCommentary,
+                reliabilityScore: isPrimary ? 0.88 : 0.72,
+                licenseHint: nil,
+                excerpt: "Technical discussion/article (\(points) pts): \(title)",
+                inspectedAt: Date()
+            )
+        }
     }
 
     private func inspectLocalRepositoryContext(repoPath: String, topic: String) -> VerifiedResearchSource? {

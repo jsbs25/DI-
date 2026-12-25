@@ -612,6 +612,36 @@ struct JarvisNativeApp: App {
             Foundation.exit(0)
         }
 
+        if CommandLine.arguments.contains("--run-phase8-benchmark") {
+            let repoArgIdx = CommandLine.arguments.firstIndex(of: "--run-phase8-benchmark").map { $0 + 1 }
+            let repoRoot = (repoArgIdx != nil && repoArgIdx! < CommandLine.arguments.count)
+                ? CommandLine.arguments[repoArgIdx!]
+                : "/Users/mafucheng/.gemini/antigravity/scratch/EARTH-ONE-ultimate-evolution"
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                JarvisUnifiedDispatcher.shared.bootstrapUnifiedRuntime()
+                let report = await Phase8BenchmarkSuite.shared.runAll150Cases(repoRoot: repoRoot)
+                let idTests = await JarvisUnifiedIdentityVerifier.runVerificationSuite()
+                print("=== EARTH ONE JARVIS PHASE 8 MANDATORY BENCHMARK (150 CASES) COMPLETE ===")
+                print("Total=\(report.totalCases) | UNDERSTOOD=\(report.understoodCount) | PLANNED=\(report.plannedCount) | EXECUTED=\(report.executedCount) | OBSERVED=\(report.observedCount)")
+                print("Outcomes: VERIFIED=\(report.verifiedCount) | BLOCKED=\(report.blockedCount) | FAILED=\(report.failedCount) | UNVERIFIED=\(report.unverifiedCount)")
+                print("ONE_AI_ALLOW_PAID=\(report.paidModelsAllowed ? 1 : 0) | AX=\(report.accessibilityTrusted) | ScreenRec=\(report.screenRecordingAuthorized) | AudioGraph=\(report.audioGraphAvailable)")
+                for c in report.categoryBreakdown {
+                    print("  [\(c.category)] total=\(c.total) U=\(c.understood) P=\(c.planned) E=\(c.executed) O=\(c.observed) VERIFIED=\(c.verified) BLOCKED=\(c.blocked) FAILED=\(c.failed) UNVERIFIED=\(c.unverified)")
+                }
+                let idPass = idTests.filter { $0.status == "PASS" }.count
+                print("Unified Identity Suite (A-I): PASS=\(idPass)/\(idTests.count)")
+                print("Performance: med=\(report.caseLatencyMedianMs)ms, p95=\(report.caseLatencyP95Ms)ms, total=\(report.totalDurationMs)ms, RSS=\(report.startRSSMB)->\(report.endRSSMB)MB")
+                print("Report written to: \(report.reportPath)")
+                ProactiveIntelligenceMonitor.shared.stopMonitoring()
+                sem.signal()
+            }
+            while sem.wait(timeout: .now()) == .timedOut {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            Foundation.exit(0)
+        }
+
         if CommandLine.arguments.contains("--run-ultimate-benchmark") {
             let repoArgIdx = CommandLine.arguments.firstIndex(of: "--run-ultimate-benchmark").map { $0 + 1 }
             let repoRoot = (repoArgIdx != nil && repoArgIdx! < CommandLine.arguments.count)

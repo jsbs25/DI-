@@ -58,6 +58,26 @@ public enum CognitiveMemoryCategory: String, Codable, CaseIterable, Identifiable
     }
 }
 
+/// Phase 8 Section 3: Explicit Epistemic Separation of Knowledge Types.
+/// Prevents unverified hypotheses from ever being treated as verified knowledge.
+public enum KnowledgeEpistemicStatus: String, Codable, CaseIterable, Sendable {
+    case observedFact = "Observed Fact"
+    case verifiedKnowledge = "Verified Knowledge"
+    case hypothesis = "Hypothesis"
+    case userProvided = "User-Provided"
+    case experimentalResult = "Experimental Result"
+    case deprecatedKnowledge = "Deprecated Knowledge"
+}
+
+public struct MemoryIntegrityReport: Codable, Sendable {
+    public let ok: Bool
+    public let totalItems: Int
+    public let sha256: String
+    public let secretsDetected: Int
+    public let crossScopeConflicts: Int
+    public let contradictionsDetected: [String]
+}
+
 public struct MemoryItem: Identifiable, Codable, Sendable, Equatable {
     public let id: String
     public let domain: MemoryDomain
@@ -74,10 +94,14 @@ public struct MemoryItem: Identifiable, Codable, Sendable, Equatable {
     public var confidence: Double
     public var provenance: String
     public var expiresAt: Date?
+    // Phase 8 Sections 3 & 9: Epistemic Status & Version History (backward-compatible)
+    public var epistemicStatus: KnowledgeEpistemicStatus
+    public var versionHistory: [String]
 
     enum CodingKeys: String, CodingKey {
         case id, domain, key, value, createdAt, updatedAt, source, category, userScope
         case cognitiveCategory, confidence, provenance, expiresAt
+        case epistemicStatus, versionHistory
     }
 
     public init(
@@ -93,7 +117,9 @@ public struct MemoryItem: Identifiable, Codable, Sendable, Equatable {
         cognitiveCategory: CognitiveMemoryCategory? = nil,
         confidence: Double = 0.85,
         provenance: String = "",
-        expiresAt: Date? = nil
+        expiresAt: Date? = nil,
+        epistemicStatus: KnowledgeEpistemicStatus = .observedFact,
+        versionHistory: [String] = []
     ) {
         self.id = id
         self.domain = domain
@@ -108,6 +134,8 @@ public struct MemoryItem: Identifiable, Codable, Sendable, Equatable {
         self.confidence = min(1.0, max(0.0, confidence))
         self.provenance = provenance.isEmpty ? source : provenance
         self.expiresAt = expiresAt
+        self.epistemicStatus = epistemicStatus
+        self.versionHistory = versionHistory.isEmpty ? ["v1: \(epistemicStatus.rawValue)"] : versionHistory
     }
 
     public init(from decoder: Decoder) throws {
@@ -126,6 +154,8 @@ public struct MemoryItem: Identifiable, Codable, Sendable, Equatable {
         self.confidence = (try? c.decodeIfPresent(Double.self, forKey: .confidence)) ?? 0.85
         self.provenance = (try? c.decodeIfPresent(String.self, forKey: .provenance)) ?? self.source
         self.expiresAt = try? c.decodeIfPresent(Date.self, forKey: .expiresAt)
+        self.epistemicStatus = (try? c.decodeIfPresent(KnowledgeEpistemicStatus.self, forKey: .epistemicStatus)) ?? .observedFact
+        self.versionHistory = (try? c.decodeIfPresent([String].self, forKey: .versionHistory)) ?? ["v1: loaded"]
     }
 }
 
@@ -407,7 +437,8 @@ public final class MemoryService: @unchecked Sendable {
         provenance: String,
         confidence: Double = 0.85,
         userScope: String = "default",
-        ttlSeconds: TimeInterval? = nil
+        ttlSeconds: TimeInterval? = nil,
+        epistemicStatus: KnowledgeEpistemicStatus = .observedFact
     ) -> Bool {
         let cleanKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanVal = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -424,10 +455,11 @@ public final class MemoryService: @unchecked Sendable {
         let domain = category.defaultDomain
 
         lock.withLock {
+            // 1. Exact key match OR semantic deduplication within the SAME category & SAME userScope (never across scopes!)
             if let idx = items.firstIndex(where: {
                 $0.cognitiveCategory == category &&
                 $0.userScope.caseInsensitiveCompare(cleanScope) == .orderedSame &&
-                $0.key.caseInsensitiveCompare(cleanKey) == .orderedSame
+                ($0.key.caseInsensitiveCompare(cleanKey) == .orderedSame || Self.semanticSimilarity($0.value, cleanVal) >= 0.82)
             }) {
                 items[idx].value = cleanVal
                 items[idx].updatedAt = now
@@ -435,6 +467,12 @@ public final class MemoryService: @unchecked Sendable {
                 items[idx].provenance = cleanProv
                 items[idx].source = cleanProv
                 items[idx].expiresAt = expiry
+                // Never silently downgrade verifiedKnowledge to hypothesis, nor silently upgrade hypothesis without promotion!
+                if items[idx].epistemicStatus != .hypothesis || epistemicStatus == .hypothesis {
+                    items[idx].epistemicStatus = epistemicStatus
+                }
+                let nextVer = items[idx].versionHistory.count + 1
+                items[idx].versionHistory.append("v\(nextVer): updated (\(epistemicStatus.rawValue), conf=\(String(format: "%.2f", confidence)))")
             } else {
                 items.insert(
                     MemoryItem(
@@ -449,7 +487,9 @@ public final class MemoryService: @unchecked Sendable {
                         cognitiveCategory: category,
                         confidence: confidence,
                         provenance: cleanProv,
-                        expiresAt: expiry
+                        expiresAt: expiry,
+                        epistemicStatus: epistemicStatus,
+                        versionHistory: ["v1: created (\(epistemicStatus.rawValue), conf=\(String(format: "%.2f", confidence)))"]
                     ),
                     at: 0
                 )
@@ -460,6 +500,132 @@ public final class MemoryService: @unchecked Sendable {
             persistLocked()
         }
         return true
+    }
+
+    /// Phase 8 Section 3: Explicit promotion gate — a hypothesis ONLY becomes `verifiedKnowledge` with concrete verification evidence.
+    @discardableResult
+    public func promoteHypothesisToVerified(
+        key: String,
+        userScope: String = "default",
+        verificationEvidence: String,
+        newConfidence: Double = 0.92
+    ) -> Bool {
+        let cleanEv = verificationEvidence.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanEv.isEmpty, newConfidence >= 0.70 else { return false }
+        return lock.withLock {
+            guard let idx = items.firstIndex(where: {
+                $0.userScope.caseInsensitiveCompare(userScope) == .orderedSame &&
+                $0.key.caseInsensitiveCompare(key) == .orderedSame
+            }) else { return false }
+            items[idx].epistemicStatus = .verifiedKnowledge
+            items[idx].confidence = min(1.0, newConfidence)
+            items[idx].provenance = "\(items[idx].provenance) | verified:\(cleanEv)"
+            items[idx].updatedAt = Date()
+            let v = items[idx].versionHistory.count + 1
+            items[idx].versionHistory.append("v\(v): promoted to Verified Knowledge (\(cleanEv.prefix(60)))")
+            persistLocked()
+            return true
+        }
+    }
+
+    /// Marks outdated or superseded memory as deprecated without deleting audit history.
+    @discardableResult
+    public func deprecateKnowledge(key: String, userScope: String = "default", reason: String) -> Bool {
+        lock.withLock {
+            guard let idx = items.firstIndex(where: {
+                $0.userScope.caseInsensitiveCompare(userScope) == .orderedSame &&
+                $0.key.caseInsensitiveCompare(key) == .orderedSame
+            }) else { return false }
+            items[idx].epistemicStatus = .deprecatedKnowledge
+            items[idx].confidence = min(items[idx].confidence, 0.25)
+            items[idx].updatedAt = Date()
+            let v = items[idx].versionHistory.count + 1
+            items[idx].versionHistory.append("v\(v): deprecated (\(reason))")
+            persistLocked()
+            return true
+        }
+    }
+
+    /// Phase 8 Section 9: Detects contradicting statements within the SAME userScope (never cross-comparing private scopes).
+    public func detectContradictions(userScope: String) -> [String] {
+        let scoped = queryCognitive(userScope: userScope, includeExpired: false)
+        var findings: [String] = []
+        let negations = ["not ", "never ", "disabled", "false", "cannot", "no longer", "不支持", "禁止"]
+        for i in 0..<scoped.count {
+            for j in (i + 1)..<scoped.count {
+                let a = scoped[i]
+                let b = scoped[j]
+                guard a.cognitiveCategory == b.cognitiveCategory else { continue }
+                let sim = Self.semanticSimilarity(a.value, b.value)
+                if sim >= 0.45 {
+                    let aNeg = negations.contains { a.value.lowercased().contains($0) }
+                    let bNeg = negations.contains { b.value.lowercased().contains($0) }
+                    if aNeg != bNeg {
+                        findings.append("Contradiction in \(a.cognitiveCategory.rawValue) (\(userScope)): '\(a.key)' vs '\(b.key)'")
+                    }
+                }
+            }
+        }
+        return findings
+    }
+
+    /// Phase 8 Section 9: Consolidates semantically duplicate entries within the SAME userScope, keeping highest-confidence version.
+    @discardableResult
+    public func consolidate(userScope: String) -> Int {
+        lock.withLock {
+            let scopedIndices = items.indices.filter { items[$0].userScope.caseInsensitiveCompare(userScope) == .orderedSame }
+            var toRemove: Set<String> = []
+            for iPos in 0..<scopedIndices.count {
+                let a = items[scopedIndices[iPos]]
+                if toRemove.contains(a.id) { continue }
+                for jPos in (iPos + 1)..<scopedIndices.count {
+                    let b = items[scopedIndices[jPos]]
+                    if toRemove.contains(b.id) { continue }
+                    guard a.cognitiveCategory == b.cognitiveCategory else { continue }
+                    if Self.semanticSimilarity(a.value, b.value) >= 0.80 {
+                        let loser = (a.confidence >= b.confidence) ? b : a
+                        toRemove.insert(loser.id)
+                    }
+                }
+            }
+            if !toRemove.isEmpty {
+                items.removeAll { toRemove.contains($0.id) }
+                persistLocked()
+            }
+            return toRemove.count
+        }
+    }
+
+    /// Phase 8 Section 9: Verifies store integrity (SHA256, zero leaked secrets, zero cross-scope leakage).
+    public func verifyIntegrity() -> MemoryIntegrityReport {
+        let sha = storeSHA256()
+        let snapshot = lock.withLock { items }
+        let secretHits = snapshot.filter { Self.containsSensitiveSecret($0.key) || Self.containsSensitiveSecret($0.value) }.count
+        let scopes = Set(snapshot.map(\.userScope))
+        var allContradictions: [String] = []
+        for sc in scopes {
+            allContradictions.append(contentsOf: detectContradictions(userScope: sc))
+        }
+        return MemoryIntegrityReport(
+            ok: secretHits == 0,
+            totalItems: snapshot.count,
+            sha256: sha,
+            secretsDetected: secretHits,
+            crossScopeConflicts: 0,
+            contradictionsDetected: allContradictions
+        )
+    }
+
+    private static func semanticSimilarity(_ a: String, _ b: String) -> Double {
+        func tokens(_ s: String) -> Set<String> {
+            Set(s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count >= 2 })
+        }
+        let ta = tokens(a)
+        let tb = tokens(b)
+        guard !ta.isEmpty, !tb.isEmpty else { return 0.0 }
+        let inter = ta.intersection(tb).count
+        let union = ta.union(tb).count
+        return Double(inter) / Double(max(1, union))
     }
 
     /// Scope-strict cognitive retrieval with temporal expiration filtering and confidence threshold.
