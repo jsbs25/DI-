@@ -1173,6 +1173,62 @@ final class EarthOneAIHubStore: ObservableObject {
         }
     }
 
+    // MARK: - Frontier AI Hub Actions (ChatGPT / Claude / Gemini Benchmark)
+
+    func regenerateAnswer(for messageId: String) {
+        guard !isLoading, let idx = messages.firstIndex(where: { $0.id == messageId }) else { return }
+        if let prevUser = messages[..<idx].last(where: { $0.role == "user" }) {
+            let prompt = prevUser.content
+            messages.remove(at: idx)
+            triggerSendPrompt(prompt)
+        }
+    }
+
+    func deepenAnswer(for messageId: String) {
+        guard !isLoading, let idx = messages.firstIndex(where: { $0.id == messageId }) else { return }
+        if let prevUser = messages[..<idx].last(where: { $0.role == "user" }) {
+            let prevMode = taskMode
+            taskMode = .think
+            triggerSendPrompt(prevUser.content)
+            taskMode = prevMode
+        }
+    }
+
+    func saveAnswerAsArtifact(_ msg: AIHubChatMessage) {
+        let (_, answer) = splitThought(msg.content)
+        let body = answer.isEmpty ? msg.content : answer
+        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let df = DateFormatter(); df.dateFormat = "HH:mm"
+        let firstLine = body.components(separatedBy: .newlines).first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) ?? "回答文稿"
+        let cleanTitle = String(firstLine.replacingOccurrences(of: "#", with: "").trimmingCharacters(in: .whitespaces).prefix(24))
+        let item = AIHubArtifactItem(
+            id: UUID().uuidString,
+            title: cleanTitle.isEmpty ? "回答文稿" : cleanTitle,
+            language: "markdown",
+            content: body,
+            version: artifacts.count + 1,
+            createdAt: df.string(from: Date())
+        )
+        artifacts.append(item)
+        selectedArtifactId = item.id
+        showWorkbenchDrawer = true
+        imageSaveBanner = "已保存至右侧作品画布"
+    }
+
+    func exportMessageToDesktop(_ msg: AIHubChatMessage) {
+        let (_, answer) = splitThought(msg.content)
+        let body = answer.isEmpty ? msg.content : answer
+        let df = DateFormatter(); df.dateFormat = "yyyyMMdd_HHmmss"
+        let fileName = "ONE_AI_报告_\(df.string(from: Date())).md"
+        let dst = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/\(fileName)")
+        do {
+            try body.write(to: dst, atomically: true, encoding: .utf8)
+            imageSaveBanner = "已导出桌面：\(fileName)"
+        } catch {
+            imageSaveBanner = "导出失败：\(error.localizedDescription)"
+        }
+    }
+
     func copyArtifact(_ art: AIHubArtifactItem) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(art.content, forType: .string)
@@ -2429,18 +2485,48 @@ struct CompleteAIHubView: View {
                 }
 
                 if !isUser && !answer.isEmpty {
-                    HStack(spacing: 14) {
+                    HStack(spacing: 12) {
                         Button { hub.speakMessage(msg) } label: {
                             Image(systemName: "speaker.wave.2").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
                         }
                         .buttonStyle(.plain).help("云端真人朗读")
 
                         Button { hub.copyMessage(msg) } label: {
-                            Image(systemName: hub.copiedMessageId == msg.id ? "checkmark" : "doc.on.doc").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                            Image(systemName: hub.copiedMessageId == msg.id ? "checkmark" : "doc.on.doc").font(.system(size: 11.5)).foregroundStyle(hub.copiedMessageId == msg.id ? .green : palette.secondaryText)
                         }
-                        .buttonStyle(.plain).help("复制")
+                        .buttonStyle(.plain).help("复制回答")
+
+                        Button { hub.regenerateAnswer(for: msg.id) } label: {
+                            Image(systemName: "arrow.clockwise").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                        }
+                        .buttonStyle(.plain).help("重新生成")
+                        .disabled(hub.isLoading)
+
+                        Button { hub.deepenAnswer(for: msg.id) } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "sparkles").font(.system(size: 10.5))
+                                Text("深度思考重答").font(.system(size: 10.5, weight: .medium))
+                            }
+                            .foregroundStyle(palette.secondaryText)
+                        }
+                        .buttonStyle(.plain).help("升级为深度思考模式重新推演（对标 Gemini / GPT-6 高阶推理）")
+                        .disabled(hub.isLoading)
+
+                        Button { hub.saveAnswerAsArtifact(msg) } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "sidebar.right").font(.system(size: 10.5))
+                                Text("存画布").font(.system(size: 10.5, weight: .medium))
+                            }
+                            .foregroundStyle(palette.secondaryText)
+                        }
+                        .buttonStyle(.plain).help("固定到右侧作品画布（对标 Claude Artifacts）")
+
+                        Button { hub.exportMessageToDesktop(msg) } label: {
+                            Image(systemName: "square.and.arrow.up").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                        }
+                        .buttonStyle(.plain).help("导出 Markdown 报告到桌面（对标 ChatGPT Deliverable）")
                     }
-                    .padding(.top, 1)
+                    .padding(.top, 2)
                 }
 
                 // Smart Follow-up Suggestions
@@ -2645,6 +2731,26 @@ struct CompleteAIHubView: View {
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                     .help("切换智能自动 / 深度思考 / 全网深研 / 超写实画室 / 圆桌辩论 / 平行未来")
+
+                    Button {
+                        hub.webSearchPref = (hub.webSearchPref == "on") ? "off" : "on"
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "globe")
+                                .font(.system(size: 10.5, weight: .medium))
+                            Text(hub.webSearchPref == "on" ? "联网开" : "联网")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundStyle(hub.webSearchPref == "on" ? palette.accent : palette.secondaryText)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5.5)
+                        .background(
+                            hub.webSearchPref == "on" ? palette.accent.opacity(palette.isDark ? 0.16 : 0.10) : palette.surface,
+                            in: Capsule()
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help("一键开关实时全网检索（对标 Perplexity / Gemini Deep Research）")
 
                     Spacer()
 
