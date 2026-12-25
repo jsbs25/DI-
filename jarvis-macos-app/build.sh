@@ -27,9 +27,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>73.0.0</string>
+  <string>74.0.0</string>
   <key>CFBundleVersion</key>
-  <string>7300</string>
+  <string>7400</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -70,6 +70,7 @@ PLIST
   -framework Speech \
   -framework AppIntents \
   -framework PDFKit \
+  -framework ImagePlayground \
   -framework ScreenCaptureKit \
   -framework CoreMedia \
   -framework CoreVideo \

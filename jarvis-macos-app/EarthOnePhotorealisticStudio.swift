@@ -1,7 +1,9 @@
 import Foundation
 import AppKit
+import ImagePlayground
+import CoreGraphics
 
-// MARK: - ONE Photorealistic Cinema & Portrait Director + Native Multi-Engine Renderer
+// MARK: - ONE Photorealistic Cinema & Portrait Director + Sovereign Own Image Engine (ZERO Free Pollinations Trash!)
 
 enum HubImageLightingPreset: String, CaseIterable, Identifiable {
     case windowDaylight = "windowDaylight"
@@ -73,9 +75,9 @@ enum EarthOnePhotorealisticDirector {
             let realismTail = [
                 lens.opticalDirective,
                 lighting.opticalDirective,
-                "indistinguishable from a real candid photograph, hyper-authentic natural human skin texture with subtle pores, fine vellus hair, realistic subsurface scattering, natural eye moisture and catchlights, authentic hair strands, real fabric weave, organic Kodak Portra 400 color science with fine natural film grain",
-                ultraDetailPass ? "extreme 100-megapixel optical micro-detail, zero retouching, raw unedited medium-format contact sheet authenticity" : "",
-                "strictly NO plastic skin, NO airbrushed AI gloss, NO CGI 3D render look, NO oversaturation, NO watermarks or text"
+                "indistinguishable from a real candid photograph, hyper-authentic natural human skin texture with subtle pores, realistic subsurface scattering, natural eye moisture and catchlights, real fabric weave, organic Kodak Portra 400 color science",
+                ultraDetailPass ? "extreme 100-megapixel optical micro-detail, zero retouching, raw medium-format authenticity" : "",
+                "strictly NO plastic skin, NO AI gloss, NO CGI 3D render look, NO watermarks or text"
             ].filter { !$0.isEmpty }.joined(separator: ", ")
             return ("\(clean). \(realismTail)", "photography")
 
@@ -83,28 +85,100 @@ enum EarthOnePhotorealisticDirector {
             let cinemaTail = [
                 lens.opticalDirective,
                 lighting.opticalDirective,
-                "authentic 35mm cinema still frame, candid human emotion, natural skin texture, atmospheric depth, subtle Kodak Vision3 500T halation and organic grain, zero CGI look, zero watermarks"
+                "authentic 35mm cinema still frame, candid human emotion, natural texture, subtle Kodak Vision3 500T film grain, zero CGI look, zero watermarks"
             ].joined(separator: ", ")
             return ("\(clean). \(cinemaTail)", "photography")
 
         case .photography:
-            return ("\(clean). \(lens.opticalDirective), \(lighting.opticalDirective), authentic candid photography, natural skin and material texture, subtle film grain, zero AI gloss", "photography")
+            return ("\(clean). \(lens.opticalDirective), \(lighting.opticalDirective), authentic candid photography, subtle film grain, zero AI gloss", "photography")
 
         case .sumi:
-            return ("\(clean). Traditional Chinese Sumi-e ink wash painting on warm archival Xuan paper, expressive brushwork, generous negative space, museum-grade print.", "sumi")
+            return ("\(clean). Traditional Sumi-e ink wash painting on archival Xuan paper, expressive brushwork, generous negative space, museum-grade print.", "sumi")
         case .editorial:
             return ("\(clean). Refined magazine editorial illustration, muted archival museum palette, tactile cotton paper grain.", "editorial")
         case .architecture:
-            return ("\(clean). Architectural monograph photography, quiet daylight shadows, tactile limestone and warm oak materials.", "architecture")
+            return ("\(clean). Architectural monograph photography, quiet daylight shadows, tactile stone and wood materials.", "architecture")
         case .poster:
-            return ("\(clean). Minimalist Swiss museum exhibition poster aesthetic, strong visual focal subject, refined negative space.", "poster")
+            return ("\(clean). Minimalist Swiss museum exhibition poster aesthetic, strong focal subject, refined negative space.", "poster")
         case .natural:
             return (clean, "natural")
         }
     }
 }
 
-// MARK: - Native Direct Multi-Engine Image Renderer (Synced with server/ai/imageEngine.ts)
+// MARK: - EARTH ONE Sovereign Own Image Engine Config (ZERO Pollinations / ZERO Public Free Demo Scrapers!)
+
+enum SovereignImageBackend: String, CaseIterable, Identifiable {
+    case auto = "auto"
+    case appleNative = "apple_native"
+    case localDiffusion = "local_diffusion"
+    case geminiImagen = "gemini_imagen"
+    case openaiCompatible = "openai_compatible"
+    case bflFluxPro = "bfl_flux_pro"
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .auto: return "自有引擎智能链"
+        case .appleNative: return "Apple 芯片原生神经网络"
+        case .localDiffusion: return "本机私有 Diffusion / FLUX"
+        case .geminiImagen: return "Google Gemini / Imagen"
+        case .openaiCompatible: return "OpenAI GPT-Image / 自建网关"
+        case .bflFluxPro: return "FLUX.1.1 Pro 官方引擎"
+        }
+    }
+}
+
+@MainActor
+final class EarthOneSovereignImageConfig: ObservableObject {
+    static let shared = EarthOneSovereignImageConfig()
+
+    @Published var backend: SovereignImageBackend {
+        didSet { UserDefaults.standard.set(backend.rawValue, forKey: "one_own_img_backend") }
+    }
+    @Published var geminiApiKey: String {
+        didSet { UserDefaults.standard.set(geminiApiKey, forKey: "one_own_img_gemini_key") }
+    }
+    @Published var openaiBaseURL: String {
+        didSet { UserDefaults.standard.set(openaiBaseURL, forKey: "one_own_img_openai_base") }
+    }
+    @Published var openaiApiKey: String {
+        didSet { UserDefaults.standard.set(openaiApiKey, forKey: "one_own_img_openai_key") }
+    }
+    @Published var openaiModel: String {
+        didSet { UserDefaults.standard.set(openaiModel, forKey: "one_own_img_openai_model") }
+    }
+    @Published var bflApiKey: String {
+        didSet { UserDefaults.standard.set(bflApiKey, forKey: "one_own_img_bfl_key") }
+    }
+    @Published var localDiffusionURL: String {
+        didSet { UserDefaults.standard.set(localDiffusionURL, forKey: "one_own_img_local_url") }
+    }
+    @Published var statusNote: String = ""
+
+    private init() {
+        let savedBackend = UserDefaults.standard.string(forKey: "one_own_img_backend") ?? "auto"
+        self.backend = SovereignImageBackend(rawValue: savedBackend) ?? .auto
+        self.geminiApiKey = UserDefaults.standard.string(forKey: "one_own_img_gemini_key") ?? ""
+        self.openaiBaseURL = UserDefaults.standard.string(forKey: "one_own_img_openai_base") ?? "https://api.openai.com/v1"
+        self.openaiApiKey = UserDefaults.standard.string(forKey: "one_own_img_openai_key") ?? ""
+        self.openaiModel = UserDefaults.standard.string(forKey: "one_own_img_openai_model") ?? "gpt-image-1"
+        self.bflApiKey = UserDefaults.standard.string(forKey: "one_own_img_bfl_key") ?? ""
+        self.localDiffusionURL = UserDefaults.standard.string(forKey: "one_own_img_local_url") ?? "http://127.0.0.1:7860"
+    }
+
+    var activeBadgeText: String {
+        switch backend {
+        case .auto:
+            if !geminiApiKey.isEmpty { return "自有引擎 · Gemini Imagen" }
+            if !openaiApiKey.isEmpty { return "自有引擎 · \(openaiModel)" }
+            if !bflApiKey.isEmpty { return "自有引擎 · FLUX.1.1 Pro" }
+            return "自有引擎 · 本机 Diffusion / Apple 芯片"
+        default:
+            return backend.label
+        }
+    }
+}
 
 struct NativeRenderedArtwork {
     let localFileURL: URL
@@ -121,68 +195,6 @@ final class EarthOneNativeImageRenderer {
         return home
     }()
 
-    private struct GradioSpaceNode {
-        let id: String
-        let baseUrl: String
-        let endpoint: String
-        let label: String
-        let buildPayload: (String, Int, Int) -> [Any]
-    }
-
-    private let gradioNodes: [GradioSpaceNode] = [
-        GradioSpaceNode(
-            id: "hf_space_tongyi_z_image_turbo",
-            baseUrl: "https://tongyi-mai-z-image-turbo.hf.space",
-            endpoint: "/generate",
-            label: "ONE 超写实画室 · Tongyi-MAI/Z-Image-Turbo",
-            buildPayload: { prompt, w, h in [prompt, h, w, 9, Int.random(in: 1...999999), true] }
-        ),
-        GradioSpaceNode(
-            id: "hf_space_evalstate_flux",
-            baseUrl: "https://evalstate-flux1-schnell.hf.space",
-            endpoint: "/infer",
-            label: "ONE 超写实画室 · FLUX.1-schnell (evalstate)",
-            buildPayload: { prompt, w, h in [prompt, 0, true, w, h, 4] }
-        ),
-        GradioSpaceNode(
-            id: "hf_space_merged_flux",
-            baseUrl: "https://multimodalart-flux-1-merged.hf.space",
-            endpoint: "/infer",
-            label: "ONE 超写实画室 · FLUX.1-merged",
-            buildPayload: { prompt, w, h in [prompt, 0, true, w, h, 3.5, 8] }
-        ),
-        GradioSpaceNode(
-            id: "hf_space_mrfakename_z_image",
-            baseUrl: "https://mrfakename-z-image-turbo.hf.space",
-            endpoint: "/generate_image",
-            label: "ONE 超写实画室 · Z-Image-Turbo (mirror)",
-            buildPayload: { prompt, w, h in [prompt, h, w, 9, Int.random(in: 1...999999), true] }
-        ),
-        GradioSpaceNode(
-            id: "hf_space_laruss_z_image",
-            baseUrl: "https://laruss5-z-image-turbo.hf.space",
-            endpoint: "/generate_image",
-            label: "ONE 超写实画室 · Z-Image-Turbo (mirror-2)",
-            buildPayload: { prompt, w, h in [prompt, h, w, 9, Int.random(in: 1...999999), true] }
-        ),
-        GradioSpaceNode(
-            id: "hf_space_bfl_flux_schnell",
-            baseUrl: "https://black-forest-labs-flux-1-schnell.hf.space",
-            endpoint: "/infer",
-            label: "ONE 超写实画室 · black-forest-labs/FLUX.1-schnell",
-            buildPayload: { prompt, w, h in [prompt, 0, true, w, h, 4] }
-        ),
-        GradioSpaceNode(
-            id: "hf_space_sanasprint",
-            baseUrl: "https://efficient-large-model-sanasprint.hf.space",
-            endpoint: "/infer",
-            label: "ONE 超写实画室 · SanaSprint-1.6B",
-            buildPayload: { prompt, w, h in [prompt, "1.6B", 0, true, w, h, 4.5, 2] }
-        )
-    ]
-
-    private let fallbackRenderPrefix = "https://image.pollinations.ai/prompt/"
-
     func dimensions(for ratio: HubImageAspectRatio) -> (Int, Int) {
         switch ratio {
         case .square: return (1024, 1024)
@@ -196,7 +208,7 @@ final class EarthOneNativeImageRenderer {
     func downloadToLocalCache(remoteURLString: String, authToken: String = "") async -> URL? {
         guard let url = URL(string: remoteURLString) else { return nil }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 38
+        req.timeoutInterval = 45
         req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         if !authToken.isEmpty {
             req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
@@ -205,11 +217,28 @@ final class EarthOneNativeImageRenderer {
               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
               data.count > 2000,
               NSImage(data: data) != nil else { return nil }
-        let ct = (http.value(forHTTPHeaderField: "Content-Type") ?? "image/jpeg").lowercased()
-        let ext = ct.contains("png") ? "png" : (ct.contains("webp") ? "webp" : "jpg")
-        let fileURL = cacheDir.appendingPathComponent("img_\(UUID().uuidString.prefix(10)).\(ext)")
+        let ct = (http.value(forHTTPHeaderField: "Content-Type") ?? "image/png").lowercased()
+        let ext = ct.contains("jpeg") || ct.contains("jpg") ? "jpg" : (ct.contains("webp") ? "webp" : "png")
+        let fileURL = cacheDir.appendingPathComponent("own_\(UUID().uuidString.prefix(10)).\(ext)")
         try? data.write(to: fileURL)
         return fileURL
+    }
+
+    private func saveImageData(_ data: Data, ext: String = "png") -> URL? {
+        guard data.count > 1000, NSImage(data: data) != nil else { return nil }
+        let fileURL = cacheDir.appendingPathComponent("own_\(UUID().uuidString.prefix(10)).\(ext)")
+        do {
+            try data.write(to: fileURL)
+            return fileURL
+        } catch {
+            return nil
+        }
+    }
+
+    private func saveCGImage(_ cgImage: CGImage) -> URL? {
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        guard let pngData = rep.representation(using: .png, properties: [:]) else { return nil }
+        return saveImageData(pngData, ext: "png")
     }
 
     func translateChinesePromptIfNeeded(
@@ -218,34 +247,21 @@ final class EarthOneNativeImageRenderer {
         authToken: String
     ) async -> String {
         let hasCJK = rawPrompt.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
-        guard hasCJK, let url = URL(string: "\(baseURL)/api/ai/chat") else { return rawPrompt }
-
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 12
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if !authToken.isEmpty { req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization") }
-        let body: [String: Any] = [
-            "prompt": "Translate this image request into a single concise, vivid photorealistic English image generation prompt (under 55 words, output ONLY the English prompt, no explanation, no quotes): \(rawPrompt)",
-            "modelId": "one-ai",
-            "mode": "fast",
-            "channel": "hub"
-        ]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return rawPrompt
-        }
-        let reply = ((json["reply"] as? String) ?? (json["text"] as? String) ?? (json["content"] as? String) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if reply.count >= 8 && reply.count < 420 {
-            return reply
+        guard hasCJK else { return rawPrompt }
+        if let free = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(
+            prompt: "Translate this image request into one crisp, vivid English visual prompt (under 55 words, output ONLY the English prompt, no quotes, no explanation): \(rawPrompt)",
+            history: [],
+            systemPrompt: "You are a film director translating visual prompts cleanly into English.",
+            timeout: 12
+        ) {
+            let reply = free.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+            if reply.count >= 8 && reply.count < 420 { return reply }
         }
         return rawPrompt
     }
 
-    func renderDirectlyFromMac(
+    /// Sovereign Own Image Rendering Pipeline — STRICTLY ZERO Pollinations / ZERO public free demo scrapers!
+    func renderWithOwnEngine(
         rawPrompt: String,
         style: HubImageStylePreset,
         lighting: HubImageLightingPreset,
@@ -255,8 +271,21 @@ final class EarthOneNativeImageRenderer {
         baseURL: String,
         authToken: String,
         onProgress: @escaping @Sendable (String) -> Void
-    ) async -> NativeRenderedArtwork? {
-        onProgress("正在优化光学摄影提示词…")
+    ) async -> (artwork: NativeRenderedArtwork?, failureHint: String) {
+        let snap = await MainActor.run {
+            let cfg = EarthOneSovereignImageConfig.shared
+            return (
+                backend: cfg.backend,
+                geminiKey: cfg.geminiApiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                openaiBase: cfg.openaiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                openaiKey: cfg.openaiApiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                openaiModel: cfg.openaiModel.trimmingCharacters(in: .whitespacesAndNewlines),
+                bflKey: cfg.bflApiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                localURL: cfg.localDiffusionURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }
+
+        onProgress("正在准备自有画图引擎提示词…")
         let englishSubject = await translateChinesePromptIfNeeded(rawPrompt: rawPrompt, baseURL: baseURL, authToken: authToken)
         let directed = EarthOnePhotorealisticDirector.composePrompt(
             rawPrompt: englishSubject,
@@ -267,70 +296,353 @@ final class EarthOneNativeImageRenderer {
         )
         let finalPrompt = directed.prompt
         let (w, h) = dimensions(for: aspectRatio)
+        var attempts: [String] = []
 
-        for node in gradioNodes {
-            if Task.isCancelled { return nil }
-            onProgress("正在调用 \(node.label) 渲染高清画面…")
-            if let art = await tryGradioNode(node, prompt: finalPrompt, width: w, height: h) {
+        // Helper closures for each Sovereign Engine
+        func runGemini() async -> NativeRenderedArtwork? {
+            guard !snap.geminiKey.isEmpty else {
+                attempts.append("Google Gemini/Imagen 未填写 API Key")
+                return nil
+            }
+            onProgress("正在调用自有 Google Gemini / Imagen 引擎绘制高清画面…")
+            if let art = await tryGoogleGeminiOwnEngine(apiKey: snap.geminiKey, prompt: finalPrompt, aspectRatio: aspectRatio) {
                 return art
             }
+            attempts.append("Google Gemini/Imagen 响应失败（请检查 Key 与配额）")
+            return nil
         }
 
-        if !Task.isCancelled && !fallbackRenderPrefix.isEmpty {
-            onProgress("正在切换备用 FLUX 光学引擎渲染…")
-            if let art = await tryFallbackRenderer(prompt: finalPrompt, width: w, height: h) {
+        func runOpenAI() async -> NativeRenderedArtwork? {
+            guard !snap.openaiBase.isEmpty && (!snap.openaiKey.isEmpty || snap.openaiBase.contains("127.0.0.1") || snap.openaiBase.contains("localhost")) else {
+                attempts.append("OpenAI / 自建画图网关未配置 Key")
+                return nil
+            }
+            onProgress("正在调用自有 \(snap.openaiModel.isEmpty ? "gpt-image-1" : snap.openaiModel) 引擎渲染…")
+            if let art = await tryOpenAICompatibleOwnEngine(baseURL: snap.openaiBase, apiKey: snap.openaiKey, model: snap.openaiModel, prompt: finalPrompt, aspectRatio: aspectRatio) {
                 return art
             }
+            attempts.append("OpenAI / 自建网关生图失败")
+            return nil
         }
 
+        func runBFL() async -> NativeRenderedArtwork? {
+            guard !snap.bflKey.isEmpty else {
+                attempts.append("FLUX.1.1 Pro 未填写 API Key")
+                return nil
+            }
+            onProgress("正在调用自有 Black Forest Labs FLUX.1.1 Pro 引擎渲染…")
+            if let art = await tryBFLFluxProOwnEngine(apiKey: snap.bflKey, prompt: finalPrompt, width: w, height: h) {
+                return art
+            }
+            attempts.append("FLUX.1.1 Pro 请求失败")
+            return nil
+        }
+
+        func runLocalDiffusion() async -> NativeRenderedArtwork? {
+            onProgress("正在探测本机 Apple Silicon 私有 Diffusion / FLUX 服务…")
+            if let art = await tryLocalAppleSiliconDiffusion(baseURL: snap.localURL, prompt: finalPrompt, width: w, height: h) {
+                return art
+            }
+            attempts.append("本机未运行 Draw Things / A1111 / mflux（\(snap.localURL)）")
+            return nil
+        }
+
+        func runAppleNative() async -> NativeRenderedArtwork? {
+            onProgress("正在调用本机 Apple 芯片原生 ImagePlayground 神经网络引擎…")
+            if let art = await tryAppleNativeImageCreator(prompt: rawPrompt, englishPrompt: englishSubject, style: style) {
+                return art
+            }
+            attempts.append("Apple 原生图像引擎未在系统设置开启 Apple Intelligence")
+            return nil
+        }
+
+        switch snap.backend {
+        case .geminiImagen:
+            if let art = await runGemini() { return (art, "") }
+        case .openaiCompatible:
+            if let art = await runOpenAI() { return (art, "") }
+        case .bflFluxPro:
+            if let art = await runBFL() { return (art, "") }
+        case .localDiffusion:
+            if let art = await runLocalDiffusion() { return (art, "") }
+        case .appleNative:
+            if let art = await runAppleNative() { return (art, "") }
+        case .auto:
+            // Priority 1: User's own configured Pro APIs
+            if !snap.geminiKey.isEmpty, let art = await runGemini() { return (art, "") }
+            if !snap.openaiKey.isEmpty, let art = await runOpenAI() { return (art, "") }
+            if !snap.bflKey.isEmpty, let art = await runBFL() { return (art, "") }
+            // Priority 2: Local Private Apple Silicon Diffusion (Draw Things / A1111 / Forge / mflux)
+            if let art = await runLocalDiffusion() { return (art, "") }
+            // Priority 3: Built-in Apple Silicon On-Device Neural ImageCreator
+            if let art = await runAppleNative() { return (art, "") }
+        }
+
+        let summary = attempts.joined(separator: "；")
+        return (nil, "已彻底禁用低质量免费生图接口。请点击下方「配置自有画图引擎」填入你的 Gemini / OpenAI / FLUX Pro Key，或在本机开启 Draw Things / Apple Intelligence。（诊断：\(summary)）")
+    }
+
+    // MARK: - 1. Apple Native On-Device Neural Image Engine (macOS 15.4+ / 26 / 27)
+
+    private func tryAppleNativeImageCreator(
+        prompt: String,
+        englishPrompt: String,
+        style: HubImageStylePreset
+    ) async -> NativeRenderedArtwork? {
+        if #available(macOS 15.4, *) {
+            do {
+                let creator = try await ImageCreator()
+                let preferredStyle: ImagePlaygroundStyle
+                switch style {
+                case .sumi, .editorial:
+                    preferredStyle = creator.availableStyles.contains(.sketch) ? .sketch : (creator.availableStyles.first ?? .illustration)
+                default:
+                    preferredStyle = creator.availableStyles.contains(.illustration) ? .illustration : (creator.availableStyles.first ?? .animation)
+                }
+                let usePrompt = englishPrompt.isEmpty ? prompt : englishPrompt
+                let stream = creator.images(for: [.text(usePrompt)], style: preferredStyle, limit: 1)
+                for try await created in stream {
+                    if let saved = saveCGImage(created.cgImage) {
+                        return NativeRenderedArtwork(
+                            localFileURL: saved,
+                            engineLabel: "Apple 芯片原生神经网络引擎（本地离线）",
+                            resolvedPrompt: usePrompt
+                        )
+                    }
+                }
+            } catch {
+                return nil
+            }
+        }
         return nil
     }
 
-    private func tryGradioNode(_ node: GradioSpaceNode, prompt: String, width: Int, height: Int) async -> NativeRenderedArtwork? {
-        guard let postURL = URL(string: "\(node.baseUrl)/gradio_api/call\(node.endpoint)") else { return nil }
-        var postReq = URLRequest(url: postURL)
-        postReq.httpMethod = "POST"
-        postReq.timeoutInterval = 12
-        postReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        postReq.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-        postReq.httpBody = try? JSONSerialization.data(withJSONObject: ["data": node.buildPayload(prompt, width, height)])
+    // MARK: - 2. Local Apple Silicon Private Diffusion (Draw Things / A1111 / Forge / mflux CLI)
 
-        guard let (postData, postResp) = try? await URLSession.shared.data(for: postReq),
-              let postHttp = postResp as? HTTPURLResponse, (200...299).contains(postHttp.statusCode),
-              let postJson = try? JSONSerialization.jsonObject(with: postData) as? [String: Any],
-              let eventId = postJson["event_id"] as? String, !eventId.isEmpty else {
-            return nil
+    private func tryLocalAppleSiliconDiffusion(baseURL: String, prompt: String, width: Int, height: Int) async -> NativeRenderedArtwork? {
+        let trimmed = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if let url = URL(string: "\(trimmed)/sdapi/v1/txt2img") {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 120
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let body: [String: Any] = [
+                "prompt": prompt,
+                "negative_prompt": "blurry, low quality, distorted, watermark, text, plastic skin, ugly",
+                "steps": 24,
+                "width": width,
+                "height": height,
+                "cfg_scale": 6.5
+            ]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let images = json["images"] as? [String],
+               let firstB64 = images.first {
+                let cleanB64 = firstB64.components(separatedBy: ",").last ?? firstB64
+                if let imgData = Data(base64Encoded: cleanB64), let saved = saveImageData(imgData, ext: "png") {
+                    return NativeRenderedArtwork(
+                        localFileURL: saved,
+                        engineLabel: "本机 Apple Silicon 私有 Diffusion 引擎",
+                        resolvedPrompt: prompt
+                    )
+                }
+            }
         }
 
-        guard let sseURL = URL(string: "\(node.baseUrl)/gradio_api/call\(node.endpoint)/\(eventId)") else { return nil }
-        var sseReq = URLRequest(url: sseURL)
-        sseReq.timeoutInterval = 36
-        sseReq.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-
-        guard let (sseData, sseResp) = try? await URLSession.shared.data(for: sseReq),
-              let sseHttp = sseResp as? HTTPURLResponse, (200...299).contains(sseHttp.statusCode),
-              let sseText = String(data: sseData, encoding: .utf8) else {
-            return nil
+        // Optional local mflux-generate Apple Silicon MLX FLUX binary
+        let mfluxCandidates = ["/opt/homebrew/bin/mflux-generate", "/usr/local/bin/mflux-generate", "\(NSHomeDirectory())/.local/bin/mflux-generate"]
+        if let bin = mfluxCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
+            let outURL = cacheDir.appendingPathComponent("mflux_\(UUID().uuidString.prefix(8)).png")
+            let ok: Bool = await Task.detached(priority: .userInitiated) {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: bin)
+                p.arguments = ["--model", "schnell", "--prompt", prompt, "--width", "\(width)", "--height", "\(height)", "--steps", "4", "--output", outURL.path]
+                do {
+                    try p.run()
+                    p.waitUntilExit()
+                    return p.terminationStatus == 0 && FileManager.default.fileExists(atPath: outURL.path)
+                } catch {
+                    return false
+                }
+            }.value
+            if ok {
+                return NativeRenderedArtwork(
+                    localFileURL: outURL,
+                    engineLabel: "本机 Apple Silicon MLX FLUX 引擎",
+                    resolvedPrompt: prompt
+                )
+            }
         }
-
-        if sseText.localizedCaseInsensitiveContains("ZeroGPU quota exceeded") { return nil }
-
-        guard let regex = try? NSRegularExpression(pattern: #""url"\s*:\s*"(https?://[^"]+)""#),
-              let match = regex.firstMatch(in: sseText, range: NSRange(sseText.startIndex..., in: sseText)),
-              let urlRange = Range(match.range(at: 1), in: sseText) else {
-            return nil
-        }
-        let imgUrlStr = String(sseText[urlRange])
-        guard let localFile = await downloadToLocalCache(remoteURLString: imgUrlStr) else { return nil }
-        return NativeRenderedArtwork(localFileURL: localFile, engineLabel: node.label, resolvedPrompt: prompt)
+        return nil
     }
 
-    private func tryFallbackRenderer(prompt: String, width: Int, height: Int) async -> NativeRenderedArtwork? {
-        let trimmed = String(prompt.prefix(580))
-        guard let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
-        let seed = Int.random(in: 1000...999999)
-        let urlStr = "\(fallbackRenderPrefix)\(encoded)?width=\(width)&height=\(height)&seed=\(seed)&model=flux&nologo=true&enhance=false"
-        guard let localFile = await downloadToLocalCache(remoteURLString: urlStr) else { return nil }
-        return NativeRenderedArtwork(localFileURL: localFile, engineLabel: "ONE 视觉画室 · FLUX", resolvedPrompt: prompt)
+    // MARK: - 3. Google Gemini / Imagen 3 Direct Own API Key
+
+    private func tryGoogleGeminiOwnEngine(apiKey: String, prompt: String, aspectRatio: HubImageAspectRatio) async -> NativeRenderedArtwork? {
+        // First try Gemini 2.5 Flash Image native multimodal endpoint
+        let geminiModels = ["gemini-2.5-flash-image-preview", "gemini-2.0-flash-preview-image-generation"]
+        for model in geminiModels {
+            guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent?key=\(apiKey)") else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 75
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let body: [String: Any] = [
+                "contents": [["parts": [["text": prompt]]]],
+                "generationConfig": ["responseModalities": ["IMAGE", "TEXT"]]
+            ]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let candidates = json["candidates"] as? [[String: Any]] {
+                for c in candidates {
+                    if let content = c["content"] as? [String: Any],
+                       let parts = content["parts"] as? [[String: Any]] {
+                        for part in parts {
+                            if let inline = part["inlineData"] as? [String: Any],
+                               let b64 = inline["data"] as? String,
+                               let imgData = Data(base64Encoded: b64) {
+                                let mime = (inline["mimeType"] as? String) ?? "image/png"
+                                let ext = mime.contains("jpeg") ? "jpg" : "png"
+                                if let saved = saveImageData(imgData, ext: ext) {
+                                    return NativeRenderedArtwork(
+                                        localFileURL: saved,
+                                        engineLabel: "自有引擎 · Google \(model)",
+                                        resolvedPrompt: prompt
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Next try Imagen 3 official predict endpoint
+        if let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=\(apiKey)") {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 75
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let body: [String: Any] = [
+                "instances": [["prompt": prompt]],
+                "parameters": ["sampleCount": 1, "aspectRatio": aspectRatio.rawValue]
+            ]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let preds = json["predictions"] as? [[String: Any]],
+               let b64 = preds.first?["bytesBase64Encoded"] as? String,
+               let imgData = Data(base64Encoded: b64),
+               let saved = saveImageData(imgData, ext: "png") {
+                return NativeRenderedArtwork(
+                    localFileURL: saved,
+                    engineLabel: "自有引擎 · Google Imagen 3",
+                    resolvedPrompt: prompt
+                )
+            }
+        }
+        return nil
+    }
+
+    // MARK: - 4. OpenAI GPT-Image-1 / DALL-E 3 / Self-Hosted OpenAI-Compatible Endpoint
+
+    private func tryOpenAICompatibleOwnEngine(
+        baseURL: String,
+        apiKey: String,
+        model: String,
+        prompt: String,
+        aspectRatio: HubImageAspectRatio
+    ) async -> NativeRenderedArtwork? {
+        let trimmed = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let endpoint = trimmed.hasSuffix("/images/generations") ? trimmed : "\(trimmed)/images/generations"
+        guard let url = URL(string: endpoint) else { return nil }
+
+        let sizeStr: String = {
+            switch aspectRatio {
+            case .wide, .photo: return "1536x1024"
+            case .portrait, .tall: return "1024x1536"
+            default: return "1024x1024"
+            }
+        }()
+        let useModel = model.isEmpty ? "gpt-image-1" : model
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 90
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !apiKey.isEmpty {
+            req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
+        var body: [String: Any] = [
+            "model": useModel,
+            "prompt": prompt,
+            "n": 1,
+            "size": sizeStr
+        ]
+        if !useModel.lowercased().contains("gpt-image") {
+            body["response_format"] = "b64_json"
+        }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let arr = json["data"] as? [[String: Any]],
+              let first = arr.first else {
+            return nil
+        }
+        if let b64 = first["b64_json"] as? String,
+           let imgData = Data(base64Encoded: b64),
+           let saved = saveImageData(imgData, ext: "png") {
+            return NativeRenderedArtwork(localFileURL: saved, engineLabel: "自有引擎 · \(useModel)", resolvedPrompt: prompt)
+        }
+        if let remote = first["url"] as? String,
+           let saved = await downloadToLocalCache(remoteURLString: remote) {
+            return NativeRenderedArtwork(localFileURL: saved, engineLabel: "自有引擎 · \(useModel)", resolvedPrompt: prompt)
+        }
+        return nil
+    }
+
+    // MARK: - 5. Black Forest Labs FLUX.1.1 Pro Official API
+
+    private func tryBFLFluxProOwnEngine(apiKey: String, prompt: String, width: Int, height: Int) async -> NativeRenderedArtwork? {
+        guard let url = URL(string: "https://api.bfl.ai/v1/flux-pro-1.1") else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 30
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(apiKey, forHTTPHeaderField: "x-key")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "prompt": prompt,
+            "width": width,
+            "height": height
+        ])
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let taskId = json["id"] as? String else { return nil }
+
+        for _ in 0..<25 {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let pollURL = URL(string: "https://api.bfl.ai/v1/get_result?id=\(taskId)") else { break }
+            var pollReq = URLRequest(url: pollURL)
+            pollReq.setValue(apiKey, forHTTPHeaderField: "x-key")
+            if let (pdata, _) = try? await URLSession.shared.data(for: pollReq),
+               let pjson = try? JSONSerialization.jsonObject(with: pdata) as? [String: Any],
+               let status = pjson["status"] as? String {
+                if status == "Ready",
+                   let result = pjson["result"] as? [String: Any],
+                   let sampleUrl = result["sample"] as? String,
+                   let saved = await downloadToLocalCache(remoteURLString: sampleUrl) {
+                    return NativeRenderedArtwork(localFileURL: saved, engineLabel: "自有引擎 · FLUX.1.1 Pro", resolvedPrompt: prompt)
+                }
+                if status == "Error" || status == "Request Moderated" { break }
+            }
+        }
+        return nil
     }
 }

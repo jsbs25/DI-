@@ -100,8 +100,8 @@ struct ViewfinderFocusBracket<Content: View>: View {
     }
 }
 
-/// Generative Monochrome Halftone Dot-Matrix Swimming Swarm (Sharkode-inspired kinetic canvas)
-struct HalftoneSwarmCanvasView: View {
+/// EARTH ONE Original Signature Artwork: Monochrome Halftone Islamic Golden Age Cavalry & Sahaba Battlefield
+struct IslamicCavalryDotMatrixView: View {
     let isDarkMode: Bool
     var opacityScale: Double = 1.0
 
@@ -109,93 +109,293 @@ struct HalftoneSwarmCanvasView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
-                guard size.width > 80, size.height > 80 else { return }
-                let cx = size.width * 0.5
-                let cy = size.height * 0.5
-                let minDim = min(size.width, size.height)
-                let dotPitch: CGFloat = 4.2
+                guard size.width > 120, size.height > 100 else { return }
                 let ink = isDarkMode
                     ? Color(red: 0.92, green: 0.92, blue: 0.94)
-                    : Color(red: 0.12, green: 0.12, blue: 0.13)
+                    : Color(red: 0.11, green: 0.11, blue: 0.12)
+                let dotPitch: CGFloat = 3.8
+                let groundY = size.height * 0.74
 
-                // 4 orbiting halftone creatures at varied depth & scale
-                let swimmers: [(orbitR: CGFloat, speed: Double, phase: Double, scale: CGFloat, density: Double)] = [
-                    (minDim * 0.30, 0.38, 0.0, 1.15, 0.92),
-                    (minDim * 0.25, 0.44, 2.05, 0.88, 0.84),
-                    (minDim * 0.29, 0.35, 4.15, 0.96, 0.88),
-                    (minDim * 0.22, 0.52, 5.35, 0.62, 0.72)
-                ]
+                // 1. Subtle distant desert dunes + Islamic dome & twin minarets silhouette in fine halftone
+                drawHorizonMosqueAndDunes(
+                    context: &context,
+                    size: size,
+                    groundY: groundY,
+                    dotPitch: 5.5,
+                    ink: ink,
+                    alpha: 0.20 * opacityScale
+                )
 
-                for s in swimmers {
-                    let angle = t * s.speed + s.phase
-                    let segCount = 24
-                    let stepAngle = 0.068 * Double(s.scale)
-                    var spine: [CGPoint] = []
-                    spine.reserveCapacity(segCount)
+                // 2. Distant companion cavalryman patrolling slowly in background (opposite phase)
+                let farCycle = (t * 0.055 + 0.45).truncatingRemainder(dividingBy: 2.0)
+                let farFacingRight = farCycle < 1.0
+                let farProgress = farFacingRight ? farCycle : (2.0 - farCycle)
+                let farX = size.width * (0.14 + 0.72 * CGFloat(farProgress))
+                drawHalftoneMountedKnight(
+                    context: &context,
+                    origin: CGPoint(x: farX, y: groundY - 34),
+                    scale: 0.56,
+                    facingRight: farFacingRight,
+                    phase: t * 5.2 + 1.7,
+                    dotPitch: 4.4,
+                    ink: ink,
+                    alpha: 0.34 * opacityScale,
+                    hasBanner: false
+                )
 
-                    for i in 0..<segCount {
-                        let a = angle - Double(i) * stepAngle
-                        let wobble = sin(t * 5.2 - Double(i) * 0.45 + s.phase) * Double(i) * 0.42 * Double(s.scale)
-                        let r = s.orbitR + CGFloat(wobble)
-                        let px = cx + CGFloat(cos(a)) * r * 1.12
-                        let py = cy + CGFloat(sin(a)) * r * 0.88
-                        spine.append(CGPoint(x: px, y: py))
-                    }
+                // 3. Heroic Lead Sahaba Knight & Arabian Warhorse patrolling gracefully back and forth
+                let heroCycle = (t * 0.085).truncatingRemainder(dividingBy: 2.0)
+                let facingRight = heroCycle < 1.0
+                let progress = facingRight ? heroCycle : (2.0 - heroCycle)
+                // Smooth ease at turnarounds so the horse decelerates and turns nobly
+                let eased = 0.5 - 0.5 * cos(progress * .pi)
+                let heroX = size.width * (0.16 + 0.68 * CGFloat(eased))
+                drawHalftoneMountedKnight(
+                    context: &context,
+                    origin: CGPoint(x: heroX, y: groundY),
+                    scale: min(1.22, max(0.88, size.width / 820.0)),
+                    facingRight: facingRight,
+                    phase: t * 7.4,
+                    dotPitch: dotPitch,
+                    ink: ink,
+                    alpha: 0.90 * opacityScale,
+                    hasBanner: true
+                )
 
-                    // Draw pixelated halftone body + dorsal/pectoral/tail fins quantized to dotPitch
-                    for i in 0..<spine.count {
-                        let u = CGFloat(i) / CGFloat(spine.count - 1)
-                        let pt = spine[i]
-                        let ahead = spine[max(0, i - 1)]
-                        let dx = ahead.x - pt.x
-                        let dy = ahead.y - pt.y
-                        let len = max(0.001, hypot(dx, dy))
-                        let nx = -dy / len
-                        let ny = dx / len
-
-                        // Streamlined shark/koi half-width profile
-                        let halfW: CGFloat
-                        if u < 0.18 {
-                            halfW = (0.28 + (u / 0.18) * 0.72) * 14.5 * s.scale
-                        } else if u < 0.86 {
-                            halfW = max(1.6, (1.0 - pow((u - 0.18) / 0.68, 1.15) * 0.84)) * 14.5 * s.scale
-                        } else {
-                            // Forked tail fin flare
-                            let tailU = (u - 0.86) / 0.14
-                            halfW = (3.2 + tailU * 14.0) * s.scale
-                        }
-
-                        // Pectoral fins around u ~ 0.28...0.40
-                        let finBoost: CGFloat = (u > 0.24 && u < 0.39)
-                            ? sin(((u - 0.24) / 0.15) * .pi) * 16.0 * s.scale
-                            : 0
-
-                        let totalHalf = halfW + finBoost
-                        let steps = Int(ceil(totalHalf / dotPitch))
-                        for k in -steps...steps {
-                            let off = CGFloat(k) * dotPitch
-                            let absOff = abs(off)
-                            if absOff > totalHalf { continue }
-                            // Hollow center of forked tail
-                            if u > 0.90 && absOff < (u - 0.90) * 65.0 * s.scale { continue }
-
-                            let rawX = pt.x + nx * off
-                            let rawY = pt.y + ny * off
-                            // Quantize to architectural halftone dot grid!
-                            let gx = (rawX / dotPitch).rounded() * dotPitch
-                            let gy = (rawY / dotPitch).rounded() * dotPitch
-
-                            let edgeNorm = absOff / max(1.0, totalHalf)
-                            let dSize = max(1.4, (1.0 - edgeNorm * 0.42) * 2.8)
-                            let alpha = (1.0 - Double(edgeNorm) * 0.48) * s.density * opacityScale
-                            let rect = CGRect(x: gx - dSize * 0.5, y: gy - dSize * 0.5, width: dSize, height: dSize)
-                            context.fill(Path(rect), with: .color(ink.opacity(alpha)))
-                        }
-                    }
+                // 4. Subtle halftone hoof-kicked desert dust motes trailing behind the lead warhorse
+                let dirSign: CGFloat = facingRight ? -1.0 : 1.0
+                for i in 0..<18 {
+                    let seed = Double(i) * 1.37
+                    let life = (t * 1.6 + seed).truncatingRemainder(dividingBy: 1.0)
+                    let dx = dirSign * CGFloat(24.0 + life * 115.0 + sin(seed * 3.1) * 18.0)
+                    let dy = -CGFloat(life * 26.0 + abs(cos(seed * 2.3)) * 12.0)
+                    let gx = ((heroX + dx) / dotPitch).rounded() * dotPitch
+                    let gy = ((groundY + dy) / dotPitch).rounded() * dotPitch
+                    let dSize: CGFloat = CGFloat(2.4 * (1.0 - life * 0.65))
+                    let dustAlpha = (1.0 - life) * 0.36 * opacityScale
+                    context.fill(
+                        Path(CGRect(x: gx - dSize * 0.5, y: gy - dSize * 0.5, width: dSize, height: dSize)),
+                        with: .color(ink.opacity(dustAlpha))
+                    )
                 }
             }
         }
         .allowsHitTesting(false)
+    }
+
+    private func stampHalftoneSegment(
+        context: inout GraphicsContext,
+        from p0: CGPoint,
+        to p1: CGPoint,
+        radiusStart: CGFloat,
+        radiusEnd: CGFloat,
+        pitch: CGFloat,
+        ink: Color,
+        alpha: Double
+    ) {
+        let dx = p1.x - p0.x
+        let dy = p1.y - p0.y
+        let length = max(1.0, hypot(dx, dy))
+        let nx = -dy / length
+        let ny = dx / length
+        let alongSteps = max(1, Int(ceil(length / (pitch * 0.85))))
+        for s in 0...alongSteps {
+            let u = CGFloat(s) / CGFloat(alongSteps)
+            let cx = p0.x + dx * u
+            let cy = p0.y + dy * u
+            let r = radiusStart + (radiusEnd - radiusStart) * u
+            let acrossSteps = Int(ceil(r / pitch))
+            for k in -acrossSteps...acrossSteps {
+                let off = CGFloat(k) * pitch
+                if abs(off) > r { continue }
+                let gx = ((cx + nx * off) / pitch).rounded() * pitch
+                let gy = ((cy + ny * off) / pitch).rounded() * pitch
+                let edge = abs(off) / max(1.0, r)
+                let dSize = max(1.3, (1.0 - edge * 0.38) * (pitch * 0.72))
+                let a = alpha * (1.0 - Double(edge) * 0.35)
+                context.fill(
+                    Path(CGRect(x: gx - dSize * 0.5, y: gy - dSize * 0.5, width: dSize, height: dSize)),
+                    with: .color(ink.opacity(a))
+                )
+            }
+        }
+    }
+
+    private func drawHorizonMosqueAndDunes(
+        context: inout GraphicsContext,
+        size: CGSize,
+        groundY: CGFloat,
+        dotPitch: CGFloat,
+        ink: Color,
+        alpha: Double
+    ) {
+        // Gentle rolling battlefield dunes line
+        var x: CGFloat = 0
+        while x < size.width {
+            let duneH = sin(Double(x) * 0.0065) * 14.0 + cos(Double(x) * 0.013) * 7.0
+            let baseY = groundY + 4 + CGFloat(duneH) * 0.35
+            let gx = (x / dotPitch).rounded() * dotPitch
+            let gy = (baseY / dotPitch).rounded() * dotPitch
+            context.fill(Path(CGRect(x: gx, y: gy, width: 2.0, height: 2.0)), with: .color(ink.opacity(alpha * 1.15)))
+            x += dotPitch * 1.4
+        }
+
+        // Distant Islamic Dome + Twin Minarets centered softly on the horizon
+        let midX = size.width * 0.50
+        let domeR: CGFloat = min(54, size.width * 0.065)
+        let baseH = groundY - 8
+        // Pointed Islamic dome
+        var dx: CGFloat = -domeR
+        while dx <= domeR {
+            let norm = abs(dx) / domeR
+            let archH = sqrt(max(0, 1.0 - norm * norm)) * domeR * 1.12
+            let spireBoost = max(0, (1.0 - norm * 3.5)) * 10.0
+            var y: CGFloat = 0
+            while y < archH + spireBoost {
+                let gx = ((midX + dx) / dotPitch).rounded() * dotPitch
+                let gy = ((baseH - y) / dotPitch).rounded() * dotPitch
+                context.fill(Path(CGRect(x: gx, y: gy, width: 2.1, height: 2.1)), with: .color(ink.opacity(alpha)))
+                y += dotPitch
+            }
+            dx += dotPitch
+        }
+        // Twin slender minarets flanking the dome
+        for sign in [-1.0, 1.0] {
+            let mx = midX + CGFloat(sign) * (domeR * 1.75)
+            stampHalftoneSegment(
+                context: &context,
+                from: CGPoint(x: mx, y: baseH),
+                to: CGPoint(x: mx, y: baseH - domeR * 1.95),
+                radiusStart: 5.5,
+                radiusEnd: 2.5,
+                pitch: dotPitch,
+                ink: ink,
+                alpha: alpha * 1.1
+            )
+        }
+    }
+
+    private func drawHalftoneMountedKnight(
+        context: inout GraphicsContext,
+        origin: CGPoint,
+        scale s: CGFloat,
+        facingRight: Bool,
+        phase: Double,
+        dotPitch: CGFloat,
+        ink: Color,
+        alpha: Double,
+        hasBanner: Bool
+    ) {
+        let dir: CGFloat = facingRight ? 1.0 : -1.0
+        func pt(_ rx: CGFloat, _ ry: CGFloat) -> CGPoint {
+            CGPoint(x: origin.x + rx * dir * s, y: origin.y + ry * s)
+        }
+
+        // Natural rhythmic vertical gallop bounce
+        let bounce = CGFloat(sin(phase * 2.0)) * 3.6
+        let torsoY: CGFloat = -56 + bounce
+
+        // 1. Arabian Warhorse Barrel / Chest / Croup
+        let croup = pt(-28, torsoY + 1)
+        let chest = pt(26, torsoY - 3)
+        stampHalftoneSegment(context: &context, from: croup, to: chest, radiusStart: 15.5 * s, radiusEnd: 16.5 * s, pitch: dotPitch, ink: ink, alpha: alpha)
+
+        // 2. Proud Arched Arabian Neck & Head
+        let neckMid = pt(41, torsoY - 22)
+        let headPoll = pt(49, torsoY - 40)
+        let muzzle = pt(63, torsoY - 28)
+        stampHalftoneSegment(context: &context, from: chest, to: neckMid, radiusStart: 12.5 * s, radiusEnd: 8.5 * s, pitch: dotPitch, ink: ink, alpha: alpha)
+        stampHalftoneSegment(context: &context, from: neckMid, to: headPoll, radiusStart: 8.5 * s, radiusEnd: 6.5 * s, pitch: dotPitch, ink: ink, alpha: alpha)
+        stampHalftoneSegment(context: &context, from: headPoll, to: muzzle, radiusStart: 6.2 * s, radiusEnd: 3.4 * s, pitch: dotPitch, ink: ink, alpha: alpha)
+
+        // Dynamic Wind-Swept Mane & Flowing Arabian Tail
+        for m in 0..<4 {
+            let u = CGFloat(m) / 3.0
+            let mBase = pt(28 + u * 18, torsoY - 10 - u * 28)
+            let wave = CGFloat(sin(phase * 1.4 - Double(m) * 0.9)) * 4.0
+            let mTip = pt(16 + u * 15, torsoY - 6 - u * 26 + wave)
+            stampHalftoneSegment(context: &context, from: mBase, to: mTip, radiusStart: 3.6 * s, radiusEnd: 1.5 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.78)
+        }
+        let tailMid = pt(-46, torsoY + 5 + CGFloat(sin(phase * 1.3)) * 5.5)
+        let tailTip = pt(-66, torsoY + 17 + CGFloat(cos(phase * 1.3)) * 8.5)
+        stampHalftoneSegment(context: &context, from: croup, to: tailMid, radiusStart: 5.5 * s, radiusEnd: 3.8 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.85)
+        stampHalftoneSegment(context: &context, from: tailMid, to: tailTip, radiusStart: 3.6 * s, radiusEnd: 1.6 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.65)
+
+        // 3. Four Articulated Galloping Legs (4-beat Arabian gallop cycle)
+        let legSpecs: [(hipX: CGFloat, phaseOff: Double, isFront: Bool, shade: Double)] = [
+            (-26, 0.0, false, 0.92),
+            (-18, 1.35, false, 0.62),
+            (22, 3.15, true, 0.95),
+            (15, 4.45, true, 0.64)
+        ]
+        for leg in legSpecs {
+            let swing = sin(phase + leg.phaseOff)
+            let bend = max(0, cos(phase + leg.phaseOff))
+            let hip = pt(leg.hipX, torsoY + 10)
+            let kneeX = leg.hipX + CGFloat(swing) * (leg.isFront ? 18.0 : 16.0)
+            let kneeY = torsoY + 34 - CGFloat(bend) * 8.0
+            let hoofX = kneeX + CGFloat(swing) * 14.0 - (leg.isFront ? CGFloat(bend) * 10.0 : -CGFloat(bend) * 6.0)
+            let hoofY = min(0, torsoY + 56 - CGFloat(bend) * 14.0)
+            let knee = pt(kneeX, kneeY)
+            let hoof = pt(hoofX, hoofY)
+            stampHalftoneSegment(context: &context, from: hip, to: knee, radiusStart: 6.2 * s, radiusEnd: 3.8 * s, pitch: dotPitch, ink: ink, alpha: alpha * leg.shade)
+            stampHalftoneSegment(context: &context, from: knee, to: hoof, radiusStart: 3.6 * s, radiusEnd: 2.3 * s, pitch: dotPitch, ink: ink, alpha: alpha * leg.shade)
+        }
+
+        // 4. Noble Mounted Sahaba Warrior-Scholar Rider
+        let saddle = pt(-4, torsoY - 14)
+        let shoulder = pt(0, torsoY - 46)
+        let headCenter = pt(2, torsoY - 60)
+        // Rider torso + seated leg
+        stampHalftoneSegment(context: &context, from: saddle, to: shoulder, radiusStart: 9.0 * s, radiusEnd: 10.5 * s, pitch: dotPitch, ink: ink, alpha: alpha)
+        stampHalftoneSegment(context: &context, from: saddle, to: pt(5, torsoY + 11), radiusStart: 6.0 * s, radiusEnd: 3.8 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.92)
+        // Traditional Wrapped Turban (Imamah) + Flowing Tail Ribbons
+        stampHalftoneSegment(context: &context, from: pt(-4, torsoY - 61), to: pt(7, torsoY - 62), radiusStart: 7.5 * s, radiusEnd: 7.0 * s, pitch: dotPitch, ink: ink, alpha: alpha)
+        let ribbonEnd = pt(-20, torsoY - 52 + CGFloat(sin(phase * 1.6)) * 4.5)
+        stampHalftoneSegment(context: &context, from: pt(-6, torsoY - 58), to: ribbonEnd, radiusStart: 3.0 * s, radiusEnd: 1.5 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.80)
+
+        // Billowing Warrior Cloak / Cape streaming dramatically behind the rider
+        let cloakMid = pt(-28, torsoY - 34 + CGFloat(sin(phase * 1.5)) * 5.0)
+        let cloakTail = pt(-58, torsoY - 22 + CGFloat(cos(phase * 1.5 + 0.8)) * 9.0)
+        stampHalftoneSegment(context: &context, from: shoulder, to: cloakMid, radiusStart: 9.5 * s, radiusEnd: 7.5 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.86)
+        stampHalftoneSegment(context: &context, from: cloakMid, to: cloakTail, radiusStart: 7.0 * s, radiusEnd: 2.5 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.68)
+
+        // 5. Raised Lance / War Standard with Rippling Islamic Pennant Banner (or Curved Shamshir)
+        let hand = pt(16, torsoY - 40)
+        stampHalftoneSegment(context: &context, from: shoulder, to: hand, radiusStart: 4.5 * s, radiusEnd: 3.4 * s, pitch: dotPitch, ink: ink, alpha: alpha)
+
+        if hasBanner {
+            let lanceBase = pt(10, torsoY - 8)
+            let lanceTip = pt(26, torsoY - 122)
+            stampHalftoneSegment(context: &context, from: lanceBase, to: lanceTip, radiusStart: 2.2 * s, radiusEnd: 1.7 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.95)
+
+            // Rippling Halftone War Banner / Standard flowing from lance tip
+            let bannerSegs = 12
+            for b in 0..<bannerSegs {
+                let u = CGFloat(b) / CGFloat(bannerSegs - 1)
+                let wave = CGFloat(sin(phase * 1.8 - Double(u) * 4.2)) * (2.5 + u * 9.0)
+                let bx = 25 - u * 54
+                let byTop = torsoY - 118 + wave
+                let bHeight = (1.0 - u * 0.48) * 20.0
+                stampHalftoneSegment(
+                    context: &context,
+                    from: pt(bx, byTop),
+                    to: pt(bx, byTop + bHeight),
+                    radiusStart: 2.4 * s,
+                    radiusEnd: 2.4 * s,
+                    pitch: dotPitch,
+                    ink: ink,
+                    alpha: alpha * (0.92 - Double(u) * 0.35)
+                )
+            }
+        } else {
+            // Raised curved Shamshir sword silhouette
+            let swordMid = pt(28, torsoY - 58)
+            let swordTip = pt(20, torsoY - 78)
+            stampHalftoneSegment(context: &context, from: hand, to: swordMid, radiusStart: 2.4 * s, radiusEnd: 2.0 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.9)
+            stampHalftoneSegment(context: &context, from: swordMid, to: swordTip, radiusStart: 2.0 * s, radiusEnd: 1.3 * s, pitch: dotPitch, ink: ink, alpha: alpha * 0.85)
+        }
+        _ = headCenter
     }
 }
 
@@ -954,131 +1154,84 @@ struct OneHomeEditorialView: View {
     var body: some View {
         let p = store.palette
         ZStack {
-            // Generative Monochrome Halftone Dot-Matrix Swimming Swarm floating across the micro-grid
-            HalftoneSwarmCanvasView(isDarkMode: store.isDarkMode, opacityScale: 0.92)
-                .frame(maxWidth: 680, maxHeight: 460)
-                .offset(y: -70)
+            // EARTH ONE Original Signature Backdrop: Patrolling Sahaba Warrior-Scholar & Arabian Warhorse Battlefield
+            IslamicCavalryDotMatrixView(isDarkMode: store.isDarkMode, opacityScale: 0.96)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .offset(y: -48)
 
-            VStack(alignment: .leading, spacing: 0) {
-                Spacer(minLength: 210)
+            // Zero Redundant Text — Pure Open Space + Floating Apple Neutral Liquid Glass Command & Dock
+            VStack(spacing: 0) {
+                Spacer()
 
-                // Iconic Swiss-Editorial Viewfinder Typography (matching reference video!)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        ViewfinderFocusBracket(palette: p) {
-                            Text("ONE")
-                                .font(.system(size: 46, weight: .regular, design: .serif))
-                                .foregroundStyle(p.primaryText)
-                        }
-                        Text("keep")
-                            .font(.system(size: 46, weight: .regular, design: .serif))
-                            .foregroundStyle(p.primaryText.opacity(0.76))
-                            .blur(radius: 0.45)
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13.5, weight: .regular))
+                        .foregroundStyle(p.secondaryText)
+                    TextField("输入指令，交给 ONE AI 或贾维斯…", text: $store.spiritPrompt)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14))
+                        .foregroundStyle(p.primaryText)
+                        .onSubmit { submitHomePrompt() }
+                    Button { submitHomePrompt() } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(p.inkButtonText)
+                            .frame(width: 34, height: 34)
+                            .background(p.inkButton, in: Circle())
                     }
-                    Text("working,")
-                        .font(.system(size: 46, weight: .regular, design: .serif))
-                        .italic()
-                        .foregroundStyle(p.primaryText.opacity(0.55))
-                        .blur(radius: 0.55)
-                    Text("you keep moving.")
-                        .font(.system(size: 46, weight: .regular, design: .serif))
-                        .foregroundStyle(p.primaryText.opacity(0.78))
-                        .blur(radius: 0.35)
+                    .buttonStyle(.plain)
+                    .disabled(store.spiritPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding(.bottom, 22)
+                .padding(.leading, 18)
+                .padding(.trailing, 7)
+                .frame(height: 48)
+                .frame(maxWidth: 620)
+                .earthOneGlassCapsule(palette: p, interactive: false)
 
-                // Pure Matte Ink Command Pill + Floating Neutral Liquid Glass Quick Sheet
-                HStack(spacing: 12) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 13.5, weight: .regular))
-                            .foregroundStyle(p.secondaryText)
-                        TextField("输入一句话，交给 ONE AI 或贾维斯自主完成…", text: $store.spiritPrompt)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 14))
-                            .foregroundStyle(p.primaryText)
-                            .onSubmit { submitHomePrompt() }
-                        Button { submitHomePrompt() } label: {
-                            Text("立即执行")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(p.inkButtonText)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                                .background(p.inkButton, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(store.spiritPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Spacer().frame(height: 16)
+
+                // Apple Neutral Liquid Glass Dock (Zero text walls!)
+                HStack(spacing: 10) {
+                    bentoCard(icon: "sparkles", title: "AI 中心", subtitle: "", p: p) {
+                        store.selectedTab = .aihub
                     }
-                    .padding(.leading, 18)
-                    .padding(.trailing, 7)
-                    .frame(height: 48)
-                    .earthOneGlassCapsule(palette: p, interactive: false)
-                }
-                .frame(maxWidth: 640)
-
-                Spacer().frame(height: 18)
-
-                // Apple iOS/macOS 26 Neutral Frosted Liquid Glass Grouped Sheet (exact reference sheet aesthetic!)
-                VStack(spacing: 0) {
-                    Capsule()
-                        .fill(p.primaryText.opacity(0.22))
-                        .frame(width: 38, height: 4)
-                        .padding(.top, 9)
-                        .padding(.bottom, 10)
-
-                    HStack(spacing: 10) {
-                        bentoCard(icon: "sparkles", title: "AI 中心", subtitle: "深度思考 · 全网研究 · 画室", p: p) {
-                            store.selectedTab = .aihub
-                        }
-                        bentoCard(icon: "books.vertical", title: "数字图书馆", subtitle: "沉浸书库 · AI 伴读 · 笔记", p: p) {
-                            store.selectedTab = .library
-                        }
-                        bentoCard(icon: "graduationcap", title: "语言中心", subtitle: "阿语 / 英语沉浸精修", p: p) {
-                            store.selectedTab = .arabicLearning
-                        }
-                        bentoCard(icon: "character.bubble", title: "实时翻译", subtitle: "低延迟同声传译字幕", p: p) {
-                            store.selectedTab = .interpreter
-                        }
+                    bentoCard(icon: "books.vertical", title: "书库", subtitle: "", p: p) {
+                        store.selectedTab = .library
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
+                    bentoCard(icon: "graduationcap", title: "语言中心", subtitle: "", p: p) {
+                        store.selectedTab = .arabicLearning
+                    }
+                    bentoCard(icon: "character.bubble", title: "实时翻译", subtitle: "", p: p) {
+                        store.selectedTab = .interpreter
+                    }
                 }
-                .frame(maxWidth: 740)
-                .earthOneLiquidGlass(cornerRadius: 24, palette: p, interactive: false, clearStyle: true)
-
-                Spacer(minLength: 24)
+                .padding(10)
+                .frame(maxWidth: 620)
+                .earthOneLiquidGlass(cornerRadius: 22, palette: p, interactive: false, clearStyle: true)
+                .padding(.bottom, 28)
             }
-            .padding(.horizontal, 44)
-            .frame(maxWidth: 820, maxHeight: .infinity, alignment: .leading)
+            .padding(.horizontal, 36)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     private func bentoCard(icon: String, title: String, subtitle: String, p: EarthOnePalette, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Image(systemName: icon)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(p.primaryText)
-                    Spacer()
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(p.secondaryText.opacity(0.6))
-                }
-                Text(title)
-                    .font(.system(size: 13.5, weight: .semibold))
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(p.primaryText)
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(p.secondaryText)
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(p.primaryText)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(p.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity)
+            .background(p.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(p.border.opacity(0.6), lineWidth: 0.6)
             )
         }

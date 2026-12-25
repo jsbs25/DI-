@@ -846,7 +846,7 @@ final class EarthOneAIHubStore: ObservableObject {
                 }
             }
         }
-        if !streamedSuccess, !useCustomEndpoint, let streamURL = URL(string: "\(baseURL)/api/ai/hub-stream") {
+        if !wantsDrawing && !streamedSuccess, !useCustomEndpoint, let streamURL = URL(string: "\(baseURL)/api/ai/hub-stream") {
             var req = authorizedRequest(url: streamURL, method: "POST")
             req.timeoutInterval = 180
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1134,20 +1134,21 @@ final class EarthOneAIHubStore: ObservableObject {
             }
         }
 
-        // Direct Native Mac Multi-Engine Photorealistic Renderer when cloud drawing failed / timed out / quota busy!
-        let hasImagesNow = messages.first(where: { $0.id == assistantId })?.generatedImages.isEmpty == false
-        if wantsDrawing && !hasImagesNow && !Task.isCancelled {
+        // Sovereign Own Image Engine — ZERO Pollinations / ZERO low-quality public free image scrapers!
+        if wantsDrawing && !Task.isCancelled {
+            let ultraPass = pendingUltraDetailPass
+            pendingUltraDetailPass = false
             updateAssistant(id: assistantId) { m in
                 m.content = ""
-                m.statusNote = "云端画图繁忙，正在切换本机直连免费 GPU 光学画室…"
+                m.statusNote = "正在调用 EARTH ONE 自有画图引擎渲染高清画面…"
             }
-            let art = await EarthOneNativeImageRenderer.shared.renderDirectlyFromMac(
+            let outcome = await EarthOneNativeImageRenderer.shared.renderWithOwnEngine(
                 rawPrompt: effectivePrompt,
                 style: imageStyle,
                 lighting: imageLighting,
                 lens: imageLens,
                 aspectRatio: imageAspectRatio,
-                ultraDetailPass: false,
+                ultraDetailPass: ultraPass,
                 baseURL: baseURL,
                 authToken: authToken,
                 onProgress: { note in
@@ -1156,7 +1157,7 @@ final class EarthOneAIHubStore: ObservableObject {
                     }
                 }
             )
-            if let art {
+            if let art = outcome.artwork {
                 streamedSuccess = true
                 let genImg = AIHubGeneratedImage(
                     id: UUID().uuidString,
@@ -1168,13 +1169,13 @@ final class EarthOneAIHubStore: ObservableObject {
                 )
                 updateAssistant(id: assistantId) { m in
                     m.generatedImages.append(genImg)
-                    m.content = "已为你拍摄并生成超写实画面：\(effectivePrompt)"
+                    m.content = "已通过自有画图引擎生成：\(effectivePrompt)"
                     m.statusNote = nil
                 }
             } else {
                 streamedSuccess = true
                 updateAssistant(id: assistantId) { m in
-                    m.content = "当前免费 GPU 视觉节点全部繁忙，请稍候几秒点击下方重画，或在设置中配置任意自定义画图接口。"
+                    m.content = outcome.failureHint
                     m.statusNote = nil
                 }
             }
@@ -2361,97 +2362,11 @@ struct CompleteAIHubView: View {
     }
 
     private var emptyHeroStage: some View {
-        let chipIcons = ["sparkles", "globe", "camera.aperture", "cpu"]
-        return ZStack {
-            // Kinetic Monochrome Halftone Dot-Matrix Swimming Swarm (refracts cleanly through glass!)
-            HalftoneSwarmCanvasView(isDarkMode: palette.isDark, opacityScale: 0.90)
-                .frame(maxWidth: 660, maxHeight: 420)
-                .offset(x: 90, y: -78)
-
-            VStack(alignment: .leading, spacing: 0) {
-                Spacer(minLength: 26)
-
-                // Swiss-Editorial Viewfinder Focus Typography (Exact Reference Aesthetic)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        ViewfinderFocusBracket(palette: palette) {
-                            Text("AI")
-                                .font(.system(size: 46, weight: .regular, design: .serif))
-                                .foregroundStyle(palette.primaryText)
-                        }
-                        Text("keep")
-                            .font(.system(size: 46, weight: .regular, design: .serif))
-                            .foregroundStyle(palette.primaryText.opacity(0.76))
-                            .blur(radius: 0.45)
-                    }
-                    Text("thinking,")
-                        .font(.system(size: 46, weight: .regular, design: .serif))
-                        .italic()
-                        .foregroundStyle(palette.primaryText.opacity(0.54))
-                        .blur(radius: 0.55)
-                    Text("you keep moving.")
-                        .font(.system(size: 46, weight: .regular, design: .serif))
-                        .foregroundStyle(palette.primaryText.opacity(0.78))
-                        .blur(radius: 0.35)
-
-                    Text(timeAwareGreeting + " · 深度推理 · 全网深研 · 光学画室")
-                        .font(.system(size: 12.5, weight: .regular))
-                        .foregroundStyle(palette.secondaryText)
-                        .padding(.top, 10)
-                }
-
-                Spacer().frame(height: 24)
-
-                // Apple Neutral Clear Liquid Glass Grouped Sheet (Refracts Halftone Swarm Behind It!)
-                VStack(spacing: 0) {
-                    Capsule()
-                        .fill(palette.primaryText.opacity(0.20))
-                        .frame(width: 38, height: 4)
-                        .padding(.top, 9)
-                        .padding(.bottom, 10)
-
-                    VStack(spacing: 0) {
-                        ForEach(Array(EarthOneAIHubStore.starterPrompts.enumerated()), id: \.offset) { idx, prompt in
-                            Button { hub.triggerSendPrompt(prompt) } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: chipIcons[idx % chipIcons.count])
-                                        .font(.system(size: 13.5, weight: .medium))
-                                        .foregroundStyle(palette.primaryText)
-                                        .frame(width: 22)
-                                    Text(prompt)
-                                        .font(.system(size: 13.5, weight: .regular))
-                                        .foregroundStyle(palette.primaryText)
-                                        .lineLimit(1)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    Image(systemName: "arrow.up.right")
-                                        .font(.system(size: 10.5, weight: .medium))
-                                        .foregroundStyle(palette.secondaryText.opacity(0.6))
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 12.5)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-
-                            if idx < EarthOneAIHubStore.starterPrompts.count - 1 {
-                                Rectangle()
-                                    .fill(palette.border.opacity(0.75))
-                                    .frame(height: 0.5)
-                                    .padding(.leading, 50)
-                            }
-                        }
-                    }
-                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
-                }
-                .frame(maxWidth: 680)
-                .earthOneLiquidGlass(cornerRadius: 24, palette: palette, interactive: false, clearStyle: true)
-
-                Spacer(minLength: 16)
-            }
-            .padding(.horizontal, 44)
-            .frame(maxWidth: 780, maxHeight: .infinity, alignment: .leading)
+        // Pure Open Breathing Space — Zero Redundant Text, Only EARTH ONE's Original Patrolling Sahaba Cavalryman Battlefield!
+        ZStack {
+            IslamicCavalryDotMatrixView(isDarkMode: palette.isDark, opacityScale: 0.95)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .offset(y: 12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -2982,9 +2897,22 @@ struct CompleteAIHubView: View {
                             .frame(width: 96)
                             .controlSize(.small)
                             Spacer()
-                            Text("Hasselblad / Leica 真人质感已开启")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(palette.secondaryText.opacity(0.85))
+                            Button {
+                                hub.studioTab = .advanced
+                                hub.showStudioSheet = true
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "cpu").font(.system(size: 10))
+                                    Text(EarthOneSovereignImageConfig.shared.activeBadgeText)
+                                        .font(.system(size: 10.5, weight: .medium))
+                                }
+                                .foregroundStyle(palette.primaryText)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3.5)
+                                .background(palette.surface, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .help("点击配置 EARTH ONE 自有画图引擎（已禁用劣质免费生图）")
                         }
                     }
                 }
@@ -3626,6 +3554,75 @@ struct CompleteAIHubView: View {
 
     private var advancedTab: some View {
         VStack(alignment: .leading, spacing: 14) {
+            Divider()
+
+            // Sovereign Own Image Generation Engine Config (Zero Free Pollinations!)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("自有画图引擎（已永久移除低质免费 Pollinations）")
+                        .font(.system(size: 13.5, weight: .semibold))
+                    Spacer()
+                    Text(EarthOneSovereignImageConfig.shared.activeBadgeText)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+
+                Picker("生图引擎", selection: Binding(
+                    get: { EarthOneSovereignImageConfig.shared.backend },
+                    set: { EarthOneSovereignImageConfig.shared.backend = $0 }
+                )) {
+                    ForEach(SovereignImageBackend.allCases) { b in
+                        Text(b.label).tag(b)
+                    }
+                }
+                .labelsHidden()
+
+                SecureField("Google Gemini / Imagen 3 API Key（可选）", text: Binding(
+                    get: { EarthOneSovereignImageConfig.shared.geminiApiKey },
+                    set: { EarthOneSovereignImageConfig.shared.geminiApiKey = $0 }
+                ))
+                .textFieldStyle(.roundedBorder)
+
+                HStack(spacing: 8) {
+                    TextField("OpenAI / 自建画图 Base URL", text: Binding(
+                        get: { EarthOneSovereignImageConfig.shared.openaiBaseURL },
+                        set: { EarthOneSovereignImageConfig.shared.openaiBaseURL = $0 }
+                    ))
+                    .textFieldStyle(.roundedBorder)
+                    TextField("模型（如 gpt-image-1 / FLUX.1-dev）", text: Binding(
+                        get: { EarthOneSovereignImageConfig.shared.openaiModel },
+                        set: { EarthOneSovereignImageConfig.shared.openaiModel = $0 }
+                    ))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 190)
+                }
+
+                SecureField("OpenAI / 自建网关 API Key（可选）", text: Binding(
+                    get: { EarthOneSovereignImageConfig.shared.openaiApiKey },
+                    set: { EarthOneSovereignImageConfig.shared.openaiApiKey = $0 }
+                ))
+                .textFieldStyle(.roundedBorder)
+
+                HStack(spacing: 8) {
+                    SecureField("Black Forest Labs FLUX.1.1 Pro Key（可选）", text: Binding(
+                        get: { EarthOneSovereignImageConfig.shared.bflApiKey },
+                        set: { EarthOneSovereignImageConfig.shared.bflApiKey = $0 }
+                    ))
+                    .textFieldStyle(.roundedBorder)
+                    TextField("本机私有 Diffusion 地址（如 http://127.0.0.1:7860）", text: Binding(
+                        get: { EarthOneSovereignImageConfig.shared.localDiffusionURL },
+                        set: { EarthOneSovereignImageConfig.shared.localDiffusionURL = $0 }
+                    ))
+                    .textFieldStyle(.roundedBorder)
+                }
+
+                Text("说明：未填云端专业 Key 时，自动优先连接本机私有 Draw Things / A1111 / mflux，或调用 Mac 内置 Apple 芯片原生神经网络引擎（ImagePlayground），绝不降级到低质免费接口。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+
+            Divider()
+
             Text("当前套餐：\(hub.quota.tier.uppercased()) · 今日已用 \(hub.quota.requestsToday)/\(hub.quota.dailyRequestLimit) 次").font(.system(size: 12.5))
 
             VStack(alignment: .leading, spacing: 6) {
