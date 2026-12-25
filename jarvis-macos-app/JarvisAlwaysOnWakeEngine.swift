@@ -128,8 +128,8 @@ enum JarvisWakeMatcher {
 
 // MARK: - Always-On macOS Native Wake-Word Engine ("随时喊贾维斯")
 
-/// Action-only silent mode: J.A.R.V.I.S. executes commands immediately without speaking back.
-let kJarvisSilentActionOnly: Bool = true
+/// Action voice feedback is controlled dynamically by `JarvisDualVoicePipeline.shared.voiceReplyEnabled` (default ON).
+let kJarvisSilentActionOnly: Bool = false
 
 enum JarvisWakeState: String {
     case off = "已关闭"
@@ -162,6 +162,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
     private var voiceResumeTimer: Timer?
     private var lastTriggerTime: Date = .distantPast
     private var isRestarting: Bool = false
+    private var isPausedForDuplex: Bool = false
 
     private init() {
         if UserDefaults.standard.object(forKey: "jarvis_always_on_wake_enabled") == nil {
@@ -223,27 +224,52 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         JarvisFloatingWakeHUDController.shared.hide()
     }
 
-    func triggerManualWake() {
-        playWakeChime()
+    func pauseForDuplex() {
+        isPausedForDuplex = true
+        isContinuousLiveMode = false
+        tearDownSession()
+        if isEnabled { wakeState = .awakeListening }
+    }
+
+    func resumeAfterDuplex() {
+        isPausedForDuplex = false
+        isContinuousLiveMode = false
+        liveHeardText = ""
+        if isEnabled {
+            wakeState = .standby
+            scheduleResumeAfterVoice(delay: 0.45)
+        } else {
+            wakeState = .off
+        }
+    }
+
+    func enterLocalAwakeListeningFromIsland() {
+        isPausedForDuplex = false
         isContinuousLiveMode = true
         wakeState = .awakeListening
         liveHeardText = ""
-        lastActionBadge = "实时在线中，请说…"
-        JarvisFloatingWakeHUDController.shared.show()
         if !isEnabled {
+            isEnabled = true
             startAlwaysOn()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 self.wakeState = .awakeListening
+                self.startRecognitionSession(forCommand: true)
             }
         } else {
             startRecognitionSession(forCommand: true)
         }
     }
 
+    func triggerManualWake() {
+        playWakeChime()
+        JarvisUnifiedIslandController.shared.show(startVoice: true)
+    }
+
     func dismissHUDAndResumeStandby() {
         commandSilenceTimer?.invalidate()
         isContinuousLiveMode = false
-        JarvisFloatingWakeHUDController.shared.hide()
+        isPausedForDuplex = false
+        JarvisUnifiedIslandController.shared.hide()
         liveHeardText = ""
         if isEnabled {
             wakeState = .standby
@@ -309,9 +335,9 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
     }
 
     private func startRecognitionSession(forCommand: Bool) {
-        guard isEnabled else { return }
-        // Avoid microphone collision when TTS or manual recognizer is active
-        if EarthOneHumanVoiceEngine.shared.isSpeaking || LibraryVoiceRecognizer.shared.isListening {
+        guard isEnabled, !isPausedForDuplex else { return }
+        // Avoid microphone collision when TTS, duplex voice, or manual recognizer is active
+        if EarthOneHumanVoiceEngine.shared.isSpeaking || LibraryVoiceRecognizer.shared.isListening || JarvisDualVoicePipeline.shared.isDuplexConnected {
             tearDownSession()
             scheduleResumeAfterVoice(delay: 1.0)
             return
@@ -418,20 +444,18 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
         lastTriggerTime = Date()
         playWakeChime()
-        JarvisFloatingWakeHUDController.shared.show()
 
         JarvisSpeculativeExecutor.shared.resetUtterance()
         if hit.trailingCommand.count >= 2 {
-            // One-breath execution! e.g. "贾维斯，帮我画一幅水墨山水"
+            // One-breath execution! Show ultra-minimal 1-line Island & execute immediately
             liveHeardText = hit.trailingCommand
+            JarvisUnifiedIslandController.shared.show(startVoice: false, initialHeadline: hit.trailingCommand)
             executeSpokenCommand(hit.trailingCommand)
         } else {
-            // Wake-only! Show HUD and listen for the command
+            // Wake-only ("贾维斯") -> Open ONE minimal Dynamic Island & connect Full-Duplex Dual Voice Pipeline!
             liveHeardText = ""
-            lastActionBadge = "我在，请说…"
-            wakeState = .awakeListening
-            isContinuousLiveMode = true
-        startRecognitionSession(forCommand: true)
+            lastActionBadge = "我在"
+            JarvisUnifiedIslandController.shared.show(startVoice: true, initialHeadline: "我在")
         }
     }
 
@@ -576,14 +600,10 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         let actionKeywords = ["打开", "启动", "关闭", "退出", "搜索", "搜一下", "查一下", "发微信", "发消息", "发邮件", "新建", "创建", "播放", "暂停", "切歌", "音量", "静音", "截图", "截屏", "点击", "输入", "滚", "桌面", "文件", "备忘录", "浏览器", "微信", "音乐", "日历", "访达", "终端", "去", "帮我把", "给我把", "控制"]
         let isPureQA = cmd.contains("什么意思") || cmd.contains("为什么") || cmd.contains("介绍一下") || cmd.contains("解释一下") || cmd.contains("翻译")
         if JarvisWakeMatcher.isComputerUseIntent(cmd) || (!isPureQA && actionKeywords.contains(where: { cmd.contains($0) })) {
-            lastActionBadge = "贾维斯正在接管电脑执行…"
-            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "jarvis"])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                EarthOneAIHubStore.shared.startJarvisGoal(cmd)
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
-                self.continueLiveConversation(delay: 0.55)
-            }
+            lastActionBadge = "正在执行…"
+            JarvisDualVoicePipeline.shared.phase = .acting
+            JarvisDualVoicePipeline.shared.headline = String(cmd.prefix(26))
+            EarthOneAIHubStore.shared.startJarvisGoal(cmd)
             return
         }
 
@@ -690,9 +710,34 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             return true
         }
         if lower.contains("打开控机台") || lower.contains("打开贾维斯") || lower.contains("nexus") {
-            NSApp.activate(ignoringOtherApps: true)
-            NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "mac-console"])
-            lastActionBadge = "已打开贾维斯控机台"
+            JarvisUnifiedIslandController.shared.show(startVoice: false, showInput: false, expandPower: true)
+            lastActionBadge = "已展开贾维斯控制台"
+            return true
+        }
+        if lower.contains("切换深色") || lower.contains("深色模式") || lower.contains("浅色模式") {
+            _ = MacNativeController.shared.runAppleScript("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode")
+            lastActionBadge = "已切换外观模式"
+            JarvisDualVoicePipeline.shared.speakConciseReply("已为你切换系统外观模式")
+            return true
+        }
+        if lower.contains("暂停音乐") || lower == "暂停" {
+            _ = MacNativeController.shared.runAppleScript("tell application \"Music\" to pause")
+            lastActionBadge = "已暂停播放"
+            return true
+        }
+        if lower.contains("播放音乐") || lower.contains("继续播放") {
+            _ = MacNativeController.shared.runAppleScript("tell application \"Music\" to play")
+            lastActionBadge = "已继续播放"
+            return true
+        }
+        if lower.contains("下一首") || lower.contains("切歌") {
+            _ = MacNativeController.shared.runAppleScript("tell application \"Music\" to next track")
+            lastActionBadge = "已切到下一首"
+            return true
+        }
+        if lower.contains("上一首") {
+            _ = MacNativeController.shared.runAppleScript("tell application \"Music\" to previous track")
+            lastActionBadge = "已切到上一首"
             return true
         }
         if lower.contains("回首页") || lower.contains("打开首页") {
@@ -721,36 +766,13 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 @MainActor
 final class JarvisFloatingWakeHUDController {
     static let shared = JarvisFloatingWakeHUDController()
-    private var panel: NSPanel?
 
     func show() {
-        if panel == nil {
-            let p = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 420, height: 84),
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false
-            )
-            p.isFloatingPanel = true
-            p.level = .floating
-            p.backgroundColor = .clear
-            p.isOpaque = false
-            p.hasShadow = true
-            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            p.contentView = NSHostingView(rootView: JarvisFloatingWakeHUDView())
-            self.panel = p
-        }
-        guard let p = panel else { return }
-        if let screen = NSScreen.main {
-            let x = screen.visibleFrame.midX - 210
-            let y = screen.visibleFrame.minY + 48
-            p.setFrame(NSRect(x: x, y: y, width: 420, height: 84), display: true)
-        }
-        p.orderFrontRegardless()
+        JarvisUnifiedIslandController.shared.show(startVoice: false)
     }
 
     func hide() {
-        panel?.orderOut(nil)
+        JarvisUnifiedIslandController.shared.hide()
     }
 }
 

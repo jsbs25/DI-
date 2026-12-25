@@ -1545,8 +1545,10 @@ final class EarthOneAIHubStore: ObservableObject {
         guard !goal.isEmpty else { return }
         if overrideGoal == nil { jarvisGoalInput = "" }
 
-        // Ensure J.A.R.V.I.S. runs in its own independent top-level workspace
-        JarvisQuickHUDController.shared.show(initialStatus: "正在处理：\(goal)")
+        // Show ONE unified minimal floating Dynamic Island (no duplicate popups, no tab stealing!)
+        JarvisDualVoicePipeline.shared.phase = .acting
+        JarvisDualVoicePipeline.shared.headline = String(goal.prefix(26))
+        JarvisUnifiedIslandController.shared.show(startVoice: false, initialHeadline: goal)
 
         jarvisStreamTask?.cancel()
         jarvisIsRunning = true
@@ -1591,6 +1593,8 @@ final class EarthOneAIHubStore: ObservableObject {
                 }.value
                 self.jarvisIsRunning = false
                 self.jarvisStatusLine = summary
+                JarvisDualVoicePipeline.shared.phase = ok ? .done : .listening
+                JarvisDualVoicePipeline.shared.headline = String(summary.prefix(28))
                 self.jarvisEvents.append(JarvisStreamEventItem(
                     id: UUID().uuidString,
                     type: ok ? "done" : "error",
@@ -1598,7 +1602,8 @@ final class EarthOneAIHubStore: ObservableObject {
                     detail: summary,
                     timestamp: self.currentTimeString()
                 ))
-                if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: summary) }
+                JarvisDualVoicePipeline.shared.speakConciseReply(summary)
+                JarvisUnifiedIslandController.shared.scheduleGentleAutoHide(after: 4.5)
             }
             return
 
@@ -1711,6 +1716,8 @@ final class EarthOneAIHubStore: ObservableObject {
             }
         )
         jarvisStatusLine = summary
+        JarvisDualVoicePipeline.shared.phase = ok ? .done : .listening
+        JarvisDualVoicePipeline.shared.headline = String(summary.prefix(28))
         jarvisEvents.append(JarvisStreamEventItem(
             id: UUID().uuidString,
             type: ok ? "done" : "error",
@@ -1718,7 +1725,8 @@ final class EarthOneAIHubStore: ObservableObject {
             detail: summary,
             timestamp: currentTimeString()
         ))
-        if !kJarvisSilentActionOnly { EarthOneHumanVoiceEngine.shared.speak(text: summary) }
+        JarvisDualVoicePipeline.shared.speakConciseReply(summary)
+        JarvisUnifiedIslandController.shared.scheduleGentleAutoHide(after: 4.5)
     }
 
     func confirmJarvisAction(taskId: String? = nil, approved: Bool) async {

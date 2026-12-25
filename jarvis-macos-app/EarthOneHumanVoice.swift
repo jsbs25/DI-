@@ -413,20 +413,6 @@ final class EarthOneGlobalHotkey {
     }
 
     static func triggerVoiceCompanion() {
-        NSApp.activate(ignoringOtherApps: true)
-        if let win = NSApp.windows.first(where: { $0.title.contains("EARTH ONE") }) {
-            win.makeKeyAndOrderFront(nil)
-        }
-        EarthOneAppStore.shared.selectedTab = .library
-        let lib = EarthOneLibraryStore.shared
-        lib.voiceAutoSpeakReply = true
-        if lib.activeReaderBook != nil {
-            lib.showAIPanel = true
-            lib.readerSideTab = 0
-            lib.toggleVoiceForReader()
-        } else {
-            lib.showScholarSheet = true
-            lib.toggleVoiceForScholar()
-        }
+        JarvisUnifiedIslandController.shared.toggle(startVoice: true)
     }
 }

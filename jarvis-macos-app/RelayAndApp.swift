@@ -188,6 +188,10 @@ final class JarvisRelayEngine: @unchecked Sendable {
         }
     }
 
+    func executePublicAction(action: String, args: [String: Any]) -> [String: Any] {
+        return executeAction(action: action, args: args)
+    }
+
     private func executeAction(action: String, args: [String: Any]) -> [String: Any] {
         let ctrl = MacNativeController.shared
         switch action {
@@ -684,6 +688,7 @@ struct EarthOneMainWindowView: View {
                 EarthOneDeepLinkRouter.handle(url)
             }
             .onAppear {
+                JarvisUnifiedIslandController.shared.attachAppState(state)
                 EarthOneGlobalHotkey.shared.registerOptionSpace()
                 JarvisAlwaysOnWakeEngine.shared.bootstrapIfEnabled()
             }
@@ -693,6 +698,7 @@ struct EarthOneMainWindowView: View {
 @main
 struct JarvisNativeApp: App {
     @StateObject private var state = JarvisAppState()
+    @ObservedObject private var wake = JarvisAlwaysOnWakeEngine.shared
 
     var body: some Scene {
         Window("EARTH ONE", id: "main") {
@@ -728,20 +734,14 @@ struct JarvisNativeApp: App {
             Text(state.cloudConnected ? "云端：已连接" : "云端：连接中")
             Text(state.screenActive ? "眼睛：ScreenCaptureKit 实时中" : "眼睛：待授权")
             Divider()
-            Button("立即呼出贾维斯悬浮球") {
-                JarvisAlwaysOnWakeEngine.shared.triggerManualWake()
+            Button("呼出贾维斯灵动岛 (⌥Space)") {
+                JarvisUnifiedIslandController.shared.show(startVoice: true)
             }
-            Button(JarvisAlwaysOnWakeEngine.shared.isEnabled ? "随时喊「贾维斯」：已开启（点此关闭）" : "随时喊「贾维斯」：已关闭（点此开启）") {
-                JarvisAlwaysOnWakeEngine.shared.toggle()
+            Button("展开贾维斯控制台 & Nexus") {
+                JarvisUnifiedIslandController.shared.show(startVoice: false, showInput: false, expandPower: true)
             }
-            Button("唤醒 EARTH ONE 语音伴读 (⌥Space)") {
-                EarthOneGlobalHotkey.triggerVoiceCompanion()
-            }
-            Button("打开/置顶悬浮控制条") {
-                if let win = NSApplication.shared.windows.first(where: { $0.title.contains("悬浮") }) {
-                    win.makeKeyAndOrderFront(nil)
-                    NSApp.activate(ignoringOtherApps: true)
-                }
+            Button(wake.isEnabled ? "随时喊「贾维斯」：已开启（点此关闭）" : "随时喊「贾维斯」：已关闭（点此开启）") {
+                wake.toggle()
             }
             Button("重启实时屏幕流") { state.restartLiveEyes() }
             Button("打开屏幕录制设置") { state.openScreenRecordingSettings() }

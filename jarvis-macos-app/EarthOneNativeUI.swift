@@ -137,7 +137,8 @@ struct EarthOneNativeRootView: View {
             if let t = note.userInfo?["tab"] as? String {
                 switch t {
                 case "aihub": store.selectedTab = .aihub
-                case "jarvis", "mac-console", "console": store.selectedTab = .macConsole
+                case "jarvis", "mac-console", "console":
+                    JarvisUnifiedIslandController.shared.show(startVoice: false, showInput: true, expandPower: false)
                 case "library": store.selectedTab = .library
                 case "arabic-learning", "language": store.selectedTab = .arabicLearning
                 case "interpreter", "translate": store.selectedTab = .interpreter
@@ -160,7 +161,6 @@ struct EarthOneWorldClassSidebar: View {
         (.globe, "leaf", "庭院"),
         (.library, "books.vertical", "书库"),
         (.aihub, "sparkles", "AI 中心"),
-        (.macConsole, "cpu", "贾维斯"),
         (.arabicLearning, "graduationcap", "语言中心"),
         (.interpreter, "character.bubble", "实时翻译"),
     ]
@@ -398,7 +398,7 @@ struct EarthOneMinimalTopBar: View {
             // Right: Ultra-Minimal Floating J.A.R.V.I.S. Pill + Live Voice + Quick Search
             HStack(spacing: 8) {
                 Button {
-                    JarvisQuickHUDController.shared.toggle()
+                    JarvisUnifiedIslandController.shared.toggle(startVoice: true)
                 } label: {
                     HStack(spacing: 6) {
                         Circle()

@@ -27,9 +27,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>69.0.0</string>
+  <string>70.0.0</string>
   <key>CFBundleVersion</key>
-  <string>6900</string>
+  <string>7000</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -104,6 +104,7 @@ PLIST
   "$SCRIPT_DIR/JarvisRuntimeAndMemory.swift" \
   "$SCRIPT_DIR/JarvisSkydiveArchitecture.swift" \
   "$SCRIPT_DIR/JarvisNexusModule.swift" \
+  "$SCRIPT_DIR/JarvisDualVoiceAndIsland.swift" \
   "$SCRIPT_DIR/EarthOneNativeUI.swift" \
   "$SCRIPT_DIR/RelayAndApp.swift" \
   -o "$APP_OUT/Contents/MacOS/Jarvis"

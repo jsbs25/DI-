@@ -133,6 +133,59 @@ enum JarvisUniversalRouter {
             })
         }
 
+        // 3.5 Native Mac Super-Skills: System Diagnostics (RAM/CPU/Battery/Disk), Cleanup, Media, Notes, Spotlight File Search
+        if lower.contains("检查内存") || lower.contains("内存占用") || lower.contains("检查电量") || lower.contains("检查缓存") || lower.contains("磁盘空间") || lower.contains("电脑状态") {
+            return .directLocalMacAction(title: "本机系统诊断", detail: goal, execute: {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+                proc.arguments = ["-c", "BATT=$(pmset -g batt | grep -oE '[0-9]+%' | head -n1); DISK=$(df -h / | awk 'NR==2{print $4 \" 可用 / 共 \" $2}'); MEM=$(memory_pressure 2>/dev/null | grep -oE 'System-wide memory free percentage: [0-9]+%' | head -n1); echo \"电量 ${BATT:-外接电源} ｜ 磁盘 ${DISK} ｜ ${MEM:-内存正常}\""]
+                let pipe = Pipe()
+                proc.standardOutput = pipe
+                try? proc.run()
+                proc.waitUntilExit()
+                let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "系统状态正常"
+                return (true, out.isEmpty ? "本机运行状态良好" : out)
+            })
+        }
+        if lower.contains("清理后台") || lower.contains("清理闲置") {
+            return .directLocalMacAction(title: "智能清理后台", detail: goal, execute: {
+                let res = JarvisRelayEngine.shared.executePublicAction(action: "cleanup_background_apps", args: [:])
+                return ((res["ok"] as? Bool) ?? true, (res["summary"] as? String) ?? "已清理闲置后台软件")
+            })
+        }
+        if lower.contains("记个备忘录") || lower.contains("新建备忘录") || lower.hasPrefix("帮我记下") || lower.hasPrefix("记一下") {
+            let noteBody = goal
+                .replacingOccurrences(of: "^(?:帮我)?(?:记个备忘录|新建备忘录|记下|记一下)[：:，, ]*", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !noteBody.isEmpty {
+                return .directLocalMacAction(title: "新建苹果备忘录", detail: noteBody, execute: {
+                    let esc = noteBody.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+                    let script = """
+                    tell application "Notes"
+                        activate
+                        make new note at folder "Notes" with properties {body:"\(esc)"}
+                    end tell
+                    """
+                    let res = MacNativeController.shared.runAppleScript(script)
+                    return ((res["ok"] as? Bool) ?? true, "已记入备忘录：\(noteBody)")
+                })
+            }
+        }
+        if lower.hasPrefix("找文件") || lower.hasPrefix("搜索文件") || lower.hasPrefix("查找文件") {
+            let query = goal.replacingOccurrences(of: "^(?:找文件|搜索文件|查找文件)[：:，, ]*", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !query.isEmpty {
+                return .directLocalMacAction(title: "全盘搜索文件", detail: query, execute: {
+                    let res = JarvisRelayEngine.shared.executePublicAction(action: "find_files", args: ["query": query])
+                    if let files = res["files"] as? [String], let first = files.first {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: first)])
+                        return (true, "找到 \(files.count) 个文件，已在访达定位：\((first as NSString).lastPathComponent)")
+                    }
+                    return (false, "未在本机找到包含「\(query)」的文件")
+                })
+            }
+        }
+
         // 4. Direct simple "打开某某软件" via unified JarvisControlEngine
         let isSimpleOpenOnly = (lower.hasPrefix("打开") || lower.hasPrefix("启动"))
             && !lower.contains("搜") && !lower.contains("查") && !lower.contains("发")
@@ -202,6 +255,23 @@ enum JarvisUniversalRouter {
         if !authToken.isEmpty { req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization") }
 
         let feedbackBlock = priorFeedback.map { "\nPrevious attempt feedback (fix and replan cleanly):\n\($0)\n" } ?? ""
+        // Inject persistent local 7-domain memory context (contacts/preferences/workflows) so Jarvis remembers user habits
+        let memoryContext: String = {
+            let dir = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis/memory")
+            var lines: [String] = []
+            for dom in ["contacts", "preferences", "workflows"] {
+                let f = (dir as NSString).appendingPathComponent("\(dom).json")
+                if let d = try? Data(contentsOf: URL(fileURLWithPath: f)),
+                   let arr = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] {
+                    for row in arr.prefix(5) {
+                        if let c = (row["content"] as? String) ?? (row["value"] as? String), !c.isEmpty {
+                            lines.append("[\(dom)] \(c)")
+                        }
+                    }
+                }
+            }
+            return lines.isEmpty ? "" : "\nUser Memory:\n" + lines.joined(separator: "\n") + "\n"
+        }()
         let plannerPrompt = """
         You are J.A.R.V.I.S. — an elite, action-first macOS autonomous operator aligned with OpenAI Skydive & Claude Computer Use.
         Use the live macOS state below to output a minimal, exact JSON array of executable Mac actions.
@@ -209,7 +279,7 @@ enum JarvisUniversalRouter {
 
         Live macOS State:
         \(perception)
-        \(feedbackBlock)
+        \(memoryContext)\(feedbackBlock)
         Allowed actions (prefer Native API / AppleScript / Accessibility over blind coordinates):
         - {"action":"open_app","app":"Safari|WeChat|Notes|Finder|Terminal|Music|Calendar|Mail|Calculator|System Settings|Google Chrome"}
         - {"action":"open_url","url":"https://..."}
@@ -238,13 +308,24 @@ enum JarvisUniversalRouter {
             ("one-ai", "fast")
         ]
 
+        let liveScreenAttachment: [[String: Any]] = {
+            if let snap = NativeScreenEyes.shared.latestFrame {
+                return [["type": "image_url", "imageUrl": "data:\(snap.mimeType);base64,\(snap.base64)"]]
+            }
+            return []
+        }()
+
         for candidate in cloudCandidates {
-            req.httpBody = try? JSONSerialization.data(withJSONObject: [
+            var payload: [String: Any] = [
                 "prompt": plannerPrompt,
                 "modelId": candidate.modelId,
                 "mode": candidate.mode,
                 "channel": "hub"
-            ])
+            ]
+            if !liveScreenAttachment.isEmpty {
+                payload["attachments"] = liveScreenAttachment
+            }
+            req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
             if let (data, resp) = try? await URLSession.shared.data(for: req),
                let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -255,7 +336,7 @@ enum JarvisUniversalRouter {
             }
         }
 
-        // Offline / Cloud-Unavailable Fallback: Local Ollama (qwen3 / installed local model)
+        // Tier-2 Offline / Cloud-Unavailable Fallback: Local Ollama (qwen3 / installed local model)
         if let localRes = await EarthOneOllamaClient.shared.chat(
             prompt: plannerPrompt,
             history: [],
@@ -265,7 +346,16 @@ enum JarvisUniversalRouter {
             return (true, localSteps, nil)
         }
 
-        return (false, [], "云端规划通道与本机 Ollama 均暂不可用，请检查网络或启动本机 Ollama")
+        // Tier-3 Zero-Key Direct Free AI Router Fallback (OVHcloud / Pollinations / LLM7)
+        if let freeRes = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(
+            prompt: plannerPrompt,
+            history: [],
+            systemPrompt: "You are J.A.R.V.I.S. macOS action planner. Output ONLY a valid JSON array of executable Mac actions."
+        ), let freeSteps = Self.extractActionPlan(from: freeRes.reply) {
+            return (true, freeSteps, nil)
+        }
+
+        return (false, [], "云端、本机 Ollama 与免 Key 免费规划通道均暂不可用，请检查网络")
     }
 
     /// Deterministically parses a Jarvis JSON action array from cloud or local Ollama (qwen3/deepseek-r1) replies,
@@ -567,40 +657,18 @@ final class JarvisQuickHUDController: NSObject, ObservableObject {
     private var panel: NSPanel?
 
     func toggle() {
-        if isVisible { hide() } else { show() }
+        JarvisUnifiedIslandController.shared.toggle(startVoice: true)
     }
 
     func show(initialStatus: String = "") {
         if !initialStatus.isEmpty { statusLine = initialStatus }
-        if panel == nil {
-            let p = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 600, height: 112),
-                styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
-                backing: .buffered,
-                defer: false
-            )
-            p.level = .floating
-            p.isOpaque = false
-            p.backgroundColor = .clear
-            p.hasShadow = true
-            p.isMovableByWindowBackground = true
-            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            p.contentView = NSHostingView(rootView: JarvisQuickPillHUDView(hud: self, hub: EarthOneAIHubStore.shared))
-            panel = p
-        }
-        if let screen = NSScreen.main, let p = panel {
-            let x = screen.visibleFrame.midX - 300
-            let y = screen.visibleFrame.maxY - 190
-            p.setFrameOrigin(NSPoint(x: x, y: y))
-            p.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-        }
         isVisible = true
+        JarvisUnifiedIslandController.shared.show(startVoice: false, initialHeadline: initialStatus.isEmpty ? nil : initialStatus)
     }
 
     func hide() {
-        panel?.orderOut(nil)
         isVisible = false
+        JarvisUnifiedIslandController.shared.hide()
     }
 
     func submitCommand(_ overrideCmd: String? = nil) {

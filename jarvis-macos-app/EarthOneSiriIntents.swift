@@ -156,9 +156,9 @@ enum EarthOneDeepLinkRouter {
                 try? token.write(toFile: path, atomically: true, encoding: .utf8)
                 try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
             }
-            EarthOneAppStore.shared.selectedTab = .macConsole
             JarvisRelayEngine.shared.stop()
             JarvisRelayEngine.shared.start()
+            JarvisUnifiedIslandController.shared.show(startVoice: false, showInput: false, expandPower: true, initialHeadline: "Mac 配对已刷新")
             return
         }
 
@@ -166,10 +166,11 @@ enum EarthOneDeepLinkRouter {
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         if host == "jarvis" || host == "console" || host == "mac-console" || path.contains("jarvis") {
-            EarthOneAppStore.shared.selectedTab = .macConsole
-            EarthOneAIHubStore.shared.activeWorkspace = .jarvis
             if !goalParam.isEmpty {
+                JarvisUnifiedIslandController.shared.show(startVoice: false, initialHeadline: goalParam)
                 EarthOneAIHubStore.shared.startJarvisGoal(goalParam)
+            } else {
+                JarvisUnifiedIslandController.shared.show(startVoice: true, initialHeadline: "我在")
             }
             return
         }
