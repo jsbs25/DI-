@@ -34,6 +34,9 @@ final class SkydiveLiveTelemetry: ObservableObject {
     @Published var activeHighlightCount: Int = 0
     @Published var lastHighlightLabel: String = ""
     @Published var lastFoldedStepSummary: String = ""
+    @Published var guardrailBlockedCount: Int = 0
+    @Published var guardrailApprovedCount: Int = 0
+    @Published var lastGuardrailEvent: String = ""
 
     private init() {}
 
@@ -64,6 +67,16 @@ final class SkydiveLiveTelemetry: ObservableObject {
 
     func updateFoldedSummary(_ summary: String) {
         self.lastFoldedStepSummary = summary
+    }
+
+    func recordGuardrailDecision(category: String, approved: Bool) {
+        if approved {
+            self.guardrailApprovedCount += 1
+            self.lastGuardrailEvent = "已批准高风险操作：\(category)"
+        } else {
+            self.guardrailBlockedCount += 1
+            self.lastGuardrailEvent = "已拦截高风险操作：\(category)"
+        }
     }
 
     func reset() {
@@ -298,6 +311,45 @@ final class ComputerActionExecutor: @unchecked Sendable {
     var guardrail: ActionSafetyGuardrail = ActionSafetyGuardrail.shared
 
     private init() {}
+
+    /// Refines raw model normalized coordinates (0..1000) by magnetically snapping to the best nearby
+    /// Accessibility UI element within `snapRadius`, preferring label overlap with `intentLabel`.
+    static func refineNormalizedTarget(
+        nx: Double,
+        ny: Double,
+        intentLabel: String,
+        uiTree: [CompactUIElement],
+        snapRadius: Double = 45.0
+    ) -> (nx: Double, ny: Double, matchedElement: CompactUIElement?) {
+        let clampedX = max(0, min(1000, nx))
+        let clampedY = max(0, min(1000, ny))
+        let intentLower = intentLabel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        var bestEl: CompactUIElement? = nil
+        var bestScore: Double = .greatestFiniteMagnitude
+
+        for el in uiTree {
+            let dx = el.nx - clampedX
+            let dy = el.ny - clampedY
+            let dist = hypot(dx, dy)
+            guard dist <= snapRadius else { continue }
+
+            let labelLower = el.label.lowercased()
+            let labelHit = !intentLower.isEmpty && !labelLower.isEmpty &&
+                (intentLower.contains(labelLower) || labelLower.contains(intentLower))
+            // Strong preference for intent-matching UI controls within snap radius
+            let score = labelHit ? (dist * 0.25) : dist
+            if score < bestScore {
+                bestScore = score
+                bestEl = el
+            }
+        }
+
+        if let matched = bestEl {
+            return (matched.nx, matched.ny, matched)
+        }
+        return (clampedX, clampedY, nil)
+    }
 
     /// Extracts only interactive UI controls (buttons, text fields, links, checkboxes, menu items) from the focused window.
     func extractCompactUITree(maxCount: Int = 35, displayBounds: CGRect? = nil) -> [CompactUIElement] {
@@ -720,31 +772,59 @@ final class SkydiveOverlayWindowController {
     }
 }
 
+enum HighRiskCategory: String, Sendable {
+    case send = "发送/提交外联"
+    case delete = "删除/清空数据"
+    case payment = "付款/转账交易"
+    case system = "系统设置/敏感权限"
+    case destructiveShortcut = "高危系统快捷键"
+}
+
 final class ActionSafetyGuardrail: @unchecked Sendable {
     static let shared = ActionSafetyGuardrail()
 
     /// Optional test hook to auto-approve or auto-deny in automated unit tests without showing UI.
     var testDecisionOverride: Bool? = nil
 
-    private let highRiskKeywords: [String] = [
-        "发送", "发消息", "send", "submit",
-        "删除", "清空", "delete", "remove", "rm ",
-        "付款", "支付", "转账", "下单", "pay", "checkout", "purchase",
-        "系统设置", "system settings", "偏好设置", "隐私", "密码"
+    private let categoryKeywords: [(HighRiskCategory, [String])] = [
+        (.payment, ["付款", "支付", "转账", "下单", "pay", "checkout", "purchase", "wire transfer"]),
+        (.delete, ["删除", "清空", "抹掉", "移到废纸篓", "delete", "remove", "rm ", "erase", "empty trash"]),
+        (.send, ["发送", "发消息", "群发", "提交订单", "send", "submit", "publish"]),
+        (.system, ["系统设置", "system settings", "偏好设置", "隐私", "密码", "keychain", "sudo"])
     ]
 
     private init() {}
 
-    func requiresConfirmation(intentText: String, action: SkydiveAction) -> Bool {
+    func classifyRisk(intentText: String, action: SkydiveAction) -> HighRiskCategory? {
+        if case .hotkey(let keys) = action {
+            let norm = Set(keys.map { $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) })
+            let hasCmd = norm.contains("cmd") || norm.contains("command") || norm.contains("⌘")
+            if hasCmd && (norm.contains("backspace") || norm.contains("delete") || norm.contains("q")) {
+                return .destructiveShortcut
+            }
+        }
         let lowered = (intentText + " " + action.descriptionText).lowercased()
-        return highRiskKeywords.contains { lowered.contains($0) }
+        for (cat, words) in categoryKeywords {
+            if words.contains(where: { lowered.contains($0) }) {
+                return cat
+            }
+        }
+        return nil
     }
 
-    func requestUserApproval(title: String, detail: String) async -> Bool {
+    func requiresConfirmation(intentText: String, action: SkydiveAction) -> Bool {
+        return classifyRisk(intentText: intentText, action: action) != nil
+    }
+
+    func requestUserApproval(title: String, detail: String, category: HighRiskCategory? = nil) async -> Bool {
+        let catLabel = category?.rawValue ?? title
         if let override = testDecisionOverride {
+            await MainActor.run {
+                SkydiveLiveTelemetry.shared.recordGuardrailDecision(category: catLabel, approved: override)
+            }
             return override
         }
-        return await withCheckedContinuation { cont in
+        let approved = await withCheckedContinuation { cont in
             DispatchQueue.main.async {
                 let alert = NSAlert()
                 alert.messageText = title
@@ -757,5 +837,9 @@ final class ActionSafetyGuardrail: @unchecked Sendable {
                 cont.resume(returning: resp == .alertFirstButtonReturn)
             }
         }
+        await MainActor.run {
+            SkydiveLiveTelemetry.shared.recordGuardrailDecision(category: catLabel, approved: approved)
+        }
+        return approved
     }
 }
