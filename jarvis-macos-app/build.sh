@@ -27,9 +27,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>42.0.0</string>
+  <string>43.0.0</string>
   <key>CFBundleVersion</key>
-  <string>4200</string>
+  <string>4300</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -91,6 +91,8 @@ PLIST
   "$SCRIPT_DIR/EarthOneLanguageHubPanels.swift" \
   "$SCRIPT_DIR/EarthOneLiveVoiceTutor.swift" \
   "$SCRIPT_DIR/JarvisIndependentBrain.swift" \
+  "$SCRIPT_DIR/JarvisControlEngine.swift" \
+  "$SCRIPT_DIR/JarvisRuntimeAndMemory.swift" \
   "$SCRIPT_DIR/EarthOneNativeUI.swift" \
   "$SCRIPT_DIR/RelayAndApp.swift" \
   -o "$APP_OUT/Contents/MacOS/Jarvis"
