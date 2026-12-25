@@ -30,9 +30,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>83.0.0</string>
+  <string>85.0.0</string>
   <key>CFBundleVersion</key>
-  <string>8300</string>
+  <string>8500</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>

@@ -121,11 +121,24 @@ final class JarvisDualVoicePipeline: ObservableObject {
         didSet { UserDefaults.standard.set(selectedVoice, forKey: "jarvis_duplex_voice") }
     }
     @Published var avatarStyle: String = {
-        let saved = UserDefaults.standard.string(forKey: "jarvis_avatar_style") ?? "cat"
-        let valid: Set<String> = ["cat", "panda", "shiba"]
-        return valid.contains(saved) ? saved : "cat"
+        let saved = UserDefaults.standard.string(forKey: "jarvis_avatar_style") ?? "aurora"
+        let valid: Set<String> = ["aurora", "ocean", "sunset"]
+        return valid.contains(saved) ? saved : "aurora"
     }() {
         didSet { UserDefaults.standard.set(avatarStyle, forKey: "jarvis_avatar_style") }
+    }
+    @Published var screenEdgeGlowEnabled: Bool = {
+        if UserDefaults.standard.object(forKey: "jarvis_screen_edge_glow") == nil { return true }
+        return UserDefaults.standard.bool(forKey: "jarvis_screen_edge_glow")
+    }() {
+        didSet {
+            UserDefaults.standard.set(screenEdgeGlowEnabled, forKey: "jarvis_screen_edge_glow")
+            if !screenEdgeGlowEnabled {
+                AppleIntelligenceScreenGlowController.shared.hide()
+            } else if JarvisUnifiedIslandController.shared.isVisible {
+                AppleIntelligenceScreenGlowController.shared.show()
+            }
+        }
     }
     @Published var preferCloudDuplex: Bool = UserDefaults.standard.bool(forKey: "jarvis_prefer_cloud_duplex") {
         didSet { UserDefaults.standard.set(preferCloudDuplex, forKey: "jarvis_prefer_cloud_duplex") }
@@ -650,7 +663,131 @@ final class JarvisDualVoicePipeline: ObservableObject {
     }
 }
 
-// MARK: - ONE Unified Floating Dynamic Island Window Controller
+// MARK: - Apple Intelligence Signature Palette & Full-Screen Click-Through Iridescent Edge Glow
+
+enum AppleIntelligencePalette {
+    static func colors(for style: String) -> [Color] {
+        switch style {
+        case "ocean":
+            return [
+                Color(red: 0.25, green: 0.85, blue: 1.00), // Luminous Cyan
+                Color(red: 0.32, green: 0.52, blue: 1.00), // Electric Azure
+                Color(red: 0.62, green: 0.42, blue: 1.00), // Deep Periwinkle
+                Color(red: 0.30, green: 0.94, blue: 0.86), // Aqua Mint
+                Color(red: 0.25, green: 0.85, blue: 1.00)
+            ]
+        case "sunset":
+            return [
+                Color(red: 1.00, green: 0.42, blue: 0.52), // Coral Rose
+                Color(red: 1.00, green: 0.72, blue: 0.42), // Solar Peach
+                Color(red: 0.96, green: 0.64, blue: 0.90), // Orchid Pink
+                Color(red: 0.74, green: 0.48, blue: 0.98), // Soft Violet
+                Color(red: 1.00, green: 0.42, blue: 0.52)
+            ]
+        default:
+            // Authentic Apple Intelligence macOS/iOS iridescent spectrum
+            return [
+                Color(red: 0.74, green: 0.51, blue: 0.95), // #BC82F3 Iridescent Violet
+                Color(red: 0.96, green: 0.73, blue: 0.92), // #F5B9EA Luminous Pink
+                Color(red: 0.55, green: 0.60, blue: 1.00), // #8D99FF Periwinkle Indigo
+                Color(red: 0.29, green: 0.87, blue: 0.95), // #4ADEE2 Siri Cyan
+                Color(red: 1.00, green: 0.40, blue: 0.47), // #FF6778 Coral Magenta
+                Color(red: 1.00, green: 0.73, blue: 0.44), // #FFBA71 Warm Peach
+                Color(red: 0.74, green: 0.51, blue: 0.95)  // Seamless Loop
+            ]
+        }
+    }
+}
+
+@MainActor
+final class AppleIntelligenceScreenGlowController {
+    static let shared = AppleIntelligenceScreenGlowController()
+    private var window: NSWindow? = nil
+
+    private init() {}
+
+    func show() {
+        guard JarvisDualVoicePipeline.shared.screenEdgeGlowEnabled,
+              let screen = NSScreen.main else { return }
+        if window == nil {
+            let w = NSWindow(
+                contentRect: screen.frame,
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            w.isOpaque = false
+            w.backgroundColor = .clear
+            w.hasShadow = false
+            w.ignoresMouseEvents = true // 100% click-through — NEVER blocks a single click or keystroke!
+            w.level = .statusBar
+            w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
+            w.contentView = NSHostingView(
+                rootView: AppleIntelligenceScreenEdgeView(
+                    voice: JarvisDualVoicePipeline.shared,
+                    hub: EarthOneAIHubStore.shared
+                )
+            )
+            window = w
+        }
+        window?.setFrame(screen.frame, display: true)
+        window?.alphaValue = 1.0
+        window?.orderFrontRegardless()
+    }
+
+    func hide() {
+        window?.orderOut(nil)
+    }
+}
+
+private struct AppleIntelligenceScreenEdgeView: View {
+    @ObservedObject var voice: JarvisDualVoicePipeline
+    @ObservedObject var hub: EarthOneAIHubStore
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            let speed: Double = (hub.jarvisIsRunning || voice.phase == .thinking || voice.phase == .acting) ? 1.15 : 0.58
+            let angle = Angle(degrees: (t * 68.0 * speed).truncatingRemainder(dividingBy: 360.0))
+            let mic = Double(min(1.0, max(0.0, voice.micLevel)))
+            let breath = 0.5 + 0.5 * sin(t * 2.2)
+            let palette = AppleIntelligencePalette.colors(for: voice.avatarStyle)
+            let cornerR: CGFloat = 14
+
+            ZStack {
+                // Wide soft ambient inner screen edge wash
+                RoundedRectangle(cornerRadius: cornerR, style: .continuous)
+                    .stroke(
+                        AngularGradient(colors: palette, center: .center, angle: angle),
+                        lineWidth: CGFloat(14 + mic * 14 + breath * 4)
+                    )
+                    .blur(radius: 18)
+                    .opacity(0.42 + mic * 0.28)
+
+                // Mid liquid iridescent ribbon
+                RoundedRectangle(cornerRadius: cornerR, style: .continuous)
+                    .stroke(
+                        AngularGradient(colors: palette, center: .center, angle: angle + .degrees(18)),
+                        lineWidth: CGFloat(6.5 + mic * 5.0)
+                    )
+                    .blur(radius: 6)
+                    .opacity(0.66 + mic * 0.24)
+
+                // Crisp hairline Apple Intelligence HDR edge core
+                RoundedRectangle(cornerRadius: cornerR, style: .continuous)
+                    .stroke(
+                        AngularGradient(colors: palette, center: .center, angle: angle),
+                        lineWidth: 2.2
+                    )
+                    .opacity(0.82)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+// MARK: - ONE Unified Floating Apple Intelligence Siri Window Controller
 
 @MainActor
 final class JarvisUnifiedIslandController: ObservableObject {
@@ -689,13 +826,13 @@ final class JarvisUnifiedIslandController: ObservableObject {
 
         if panel == nil {
             let p = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 416, height: 96),
+                contentRect: NSRect(x: 0, y: 0, width: 444, height: 100),
                 styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
             )
             p.isFloatingPanel = true
-            p.level = .floating
+            p.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 1)
             p.backgroundColor = .clear
             p.isOpaque = false
             p.hasShadow = false
@@ -713,6 +850,7 @@ final class JarvisUnifiedIslandController: ObservableObject {
         }
 
         isVisible = true
+        AppleIntelligenceScreenGlowController.shared.show()
         updatePanelGeometry(animated: false)
         if showInput || expandPower {
             panel?.makeKeyAndOrderFront(nil)
@@ -732,6 +870,7 @@ final class JarvisUnifiedIslandController: ObservableObject {
         showPowerConsole = false
         isVisible = false
         panel?.orderOut(nil)
+        AppleIntelligenceScreenGlowController.shared.hide()
         JarvisDualVoicePipeline.shared.stopDuplexSession(resumeWakeStandby: true)
     }
 
@@ -758,15 +897,17 @@ final class JarvisUnifiedIslandController: ObservableObject {
         guard let p = panel, let screen = NSScreen.main else { return }
         let hub = EarthOneAIHubStore.shared
         let hasActionBanner = (hub.jarvisPendingConfirmText != nil || hub.jarvisTakeoverMessage != nil)
-        let targetWidth: CGFloat = showPowerConsole ? 820 : (showKeyboardInput || hasActionBanner ? 448 : 416)
-        var targetHeight: CGFloat = 96
-        if showKeyboardInput { targetHeight += 48 }
+        let targetWidth: CGFloat = showPowerConsole ? 836 : 444
+        var targetHeight: CGFloat = 100
         if hasActionBanner { targetHeight += 54 }
-        if showPowerConsole { targetHeight += 484 }
+        if showPowerConsole { targetHeight += 488 }
 
         let vf = screen.visibleFrame
-        let x = vf.midX - targetWidth / 2
-        let y = vf.maxY - targetHeight - 20
+        // Authentic macOS Apple Intelligence Siri placement: sleek top-right under menu bar (centers cleanly when expanded)
+        let x: CGFloat = showPowerConsole
+            ? (vf.midX - targetWidth / 2)
+            : (vf.maxX - targetWidth - 10)
+        let y = vf.maxY - targetHeight - 6
         let rect = NSRect(x: x, y: y, width: targetWidth, height: targetHeight)
         p.setFrame(rect, display: true, animate: animated)
     }
@@ -775,365 +916,106 @@ final class JarvisUnifiedIslandController: ObservableObject {
         let cmd = commandInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cmd.isEmpty else { return }
         commandInput = ""
+        showKeyboardInput = false
         JarvisDualVoicePipeline.shared.sendTextToDuplexOrBrain(cmd)
     }
 }
 
-// MARK: - 60fps Adorable Kawaii Animal Pet Companion (Mochi Cat / Baby Panda / Mochi Shiba — Blinking Boba Eyes, Ear Wiggle, Bounce & Lip-Sync!)
+// MARK: - Authentic 60fps Apple Intelligence Siri Fluid Glass Orb (Pure Luminous Glass — Zero Cartoon!)
 
-struct JarvisCutePetMascotView: View {
+struct AppleIntelligenceSiriOrbView: View {
     let phase: JarvisIslandPhase
     let micLevel: Float
     let isRunning: Bool
-    let style: String // "cat" (default) | "panda" | "shiba"
+    let style: String // "aurora" | "ocean" | "sunset"
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             let mic = Double(min(1.0, max(0.0, micLevel)))
-
-            // Soft squishy mochi breathing + joyful bounce when hearing voice or speaking
-            let breath = sin(t * 2.6)
-            let excited = (phase == .speaking || phase == .acting || mic > 0.08)
-            let hopY: CGFloat = excited ? CGFloat(-abs(sin(t * 7.2)) * (2.6 + mic * 4.5)) : CGFloat(breath * 1.4)
-            let squashX: CGFloat = excited ? CGFloat(1.0 + sin(t * 7.2) * 0.035) : CGFloat(1.0 - breath * 0.015)
-            let squashY: CGFloat = excited ? CGFloat(1.0 - sin(t * 7.2) * 0.035) : CGFloat(1.0 + breath * 0.015)
-
-            // Cute organic blinking every ~3.4 seconds + happy ^ ^ eyes when speaking joyfully
-            let blinkCycle = t.truncatingRemainder(dividingBy: 3.4)
-            let isBlinking = (blinkCycle > 3.24 && blinkCycle < 3.38)
-            let earWiggle: Double = (mic > 0.06 || phase == .listening) ? sin(t * 9.5) * 4.2 : sin(t * 2.2) * 1.4
-            let headTilt: Double = (phase == .thinking) ? (5.5 + sin(t * 2.0) * 2.0) : (sin(t * 1.9) * 2.2)
-
-            // Expressive mouth openness for cute lip-sync when speaking
-            let mouthOpen: CGFloat = (phase == .speaking)
-                ? CGFloat(0.25 + 0.75 * abs(sin(t * 13.8) * cos(t * 5.2)))
-                : 0.0
-
-            // Soft pastel reactive aura halo
-            let haloColor: Color = {
-                if phase == .acting || isRunning { return Color(red: 1.0, green: 0.78, blue: 0.36) }
-                if phase == .speaking { return Color(red: 0.44, green: 0.88, blue: 1.0) }
-                if phase == .thinking { return Color(red: 0.76, green: 0.62, blue: 1.0) }
-                return Color(red: 0.42, green: 0.94, blue: 0.72) // Soft mint listening halo
-            }()
-
-            let petKind: String = (style == "panda" || style == "shiba") ? style : "cat"
+            let speed: Double = (isRunning || phase == .acting || phase == .thinking) ? 2.4 : (phase == .speaking ? 1.85 : 1.0)
+            let phaseT = t * speed
+            let pulse = 1.0 + mic * 0.14 + sin(phaseT * 2.1) * 0.03
+            let colors = AppleIntelligencePalette.colors(for: style)
 
             ZStack {
-                // 1. Soft Luminous Pastel Voice Halo (expands smoothly with your voice!)
+                // Soft outer refractive aura
                 Circle()
                     .fill(
-                        RadialGradient(
-                            colors: [haloColor.opacity(0.34 + mic * 0.36), haloColor.opacity(0.06), Color.clear],
-                            center: .center,
-                            startRadius: 16,
-                            endRadius: 40 + CGFloat(mic * 8)
-                        )
+                        AngularGradient(colors: colors, center: .center, angle: .degrees((phaseT * 52).truncatingRemainder(dividingBy: 360)))
                     )
-                    .frame(width: 82, height: 82)
+                    .frame(width: 34, height: 34)
+                    .blur(radius: 6 + CGFloat(mic * 5))
+                    .opacity(0.62 + mic * 0.34)
 
-                Circle()
-                    .stroke(haloColor.opacity(0.32 + mic * 0.55), lineWidth: 1.8)
-                    .frame(width: 68 + CGFloat(mic * 11), height: 68 + CGFloat(mic * 11))
-
-                // 2. Soft Translucent Pearl-Cloud Bubble Backdrop (bright & cheerful, NOT dark!)
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color(red: 0.98, green: 0.97, blue: 1.0).opacity(0.28),
-                                Color(red: 0.85, green: 0.92, blue: 1.0).opacity(0.14)
-                            ],
-                            center: UnitPoint(x: 0.35, y: 0.25),
-                            startRadius: 4,
-                            endRadius: 34
+                // Deep refractive crystal sphere core
+                ZStack {
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [Color(red: 0.12, green: 0.09, blue: 0.24), Color(red: 0.03, green: 0.03, blue: 0.08)],
+                                center: .center,
+                                startRadius: 1,
+                                endRadius: 18
+                            )
                         )
-                    )
-                    .frame(width: 66, height: 66)
-                    .overlay(
-                        Circle().stroke(
+
+                    // 4 Overlapping Translucent Swirling Siri Energy Petals (Screen Blend)
+                    ForEach(0..<4, id: \.self) { idx in
+                        let offsetAngle = Double(idx) * 90.0 + phaseT * (idx % 2 == 0 ? 74.0 : -58.0)
+                        let w: CGFloat = 24 + CGFloat(mic * 6.0)
+                        let h: CGFloat = 13 + CGFloat(sin(phaseT * 2.6 + Double(idx)) * 3.0 + mic * 4.5)
+                        Ellipse()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        colors[idx % max(1, colors.count - 1)].opacity(0.92),
+                                        colors[(idx + 2) % max(1, colors.count - 1)].opacity(0.55)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: w, height: h)
+                            .blur(radius: 2.2)
+                            .rotationEffect(.degrees(offsetAngle))
+                            .blendMode(.screen)
+                    }
+
+                    // Luminous center plasma spark
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [Color.white.opacity(0.92), colors[1].opacity(0.45), Color.clear],
+                                center: .center,
+                                startRadius: 0.5,
+                                endRadius: 9 + CGFloat(mic * 4)
+                            )
+                        )
+                        .frame(width: 18, height: 18)
+                        .blendMode(.plusLighter)
+
+                    // Top-left crisp Apple Liquid Glass specular reflection arc
+                    Circle()
+                        .stroke(
                             LinearGradient(
-                                colors: [Color.white.opacity(0.85), haloColor.opacity(0.55), Color.white.opacity(0.25)],
+                                colors: [Color.white.opacity(0.88), Color.white.opacity(0.18), Color.clear],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             ),
-                            lineWidth: 1.4
+                            lineWidth: 1.2
                         )
-                    )
-                    .shadow(color: Color.black.opacity(0.22), radius: 10, y: 5)
-
-                // 3. 60fps Adorable Mochi Little Animal (Canvas!)
-                Canvas { ctx, size in
-                    let cx = size.width * 0.5
-                    let cy = size.height * 0.56 + hopY
-                    let earShift = CGFloat(earWiggle * 0.32)
-
-                    if petKind == "cat" {
-                        // === 奶白糯米猫 (Mochi Milk Cat) ===
-                        // Cute Perked Rounded Cat Ears (Left & Right)
-                        for side in [-1.0, 1.0] {
-                            let s = CGFloat(side)
-                            var ear = Path()
-                            ear.move(to: CGPoint(x: cx + s * 20, y: cy - 8))
-                            ear.addQuadCurve(
-                                to: CGPoint(x: cx + s * (21 + earShift * s), y: cy - 29),
-                                control: CGPoint(x: cx + s * 25, y: cy - 22)
-                            )
-                            ear.addQuadCurve(
-                                to: CGPoint(x: cx + s * 6, y: cy - 20),
-                                control: CGPoint(x: cx + s * 13, y: cy - 28)
-                            )
-                            ear.closeSubpath()
-                            ctx.fill(ear, with: .color(Color(red: 1.0, green: 0.985, blue: 0.96)))
-                            ctx.stroke(ear, with: .color(Color(red: 0.88, green: 0.81, blue: 0.76)), lineWidth: 1.0)
-
-                            // Sakura-pink inner ear triangle
-                            var innerEar = Path()
-                            innerEar.move(to: CGPoint(x: cx + s * 17.5, y: cy - 11.5))
-                            innerEar.addQuadCurve(
-                                to: CGPoint(x: cx + s * (18.2 + earShift * s * 0.7), y: cy - 23.5),
-                                control: CGPoint(x: cx + s * 20.5, y: cy - 19.5)
-                            )
-                            innerEar.addQuadCurve(
-                                to: CGPoint(x: cx + s * 9.5, y: cy - 17.5),
-                                control: CGPoint(x: cx + s * 13.5, y: cy - 23)
-                            )
-                            innerEar.closeSubpath()
-                            ctx.fill(innerEar, with: .color(Color(red: 1.0, green: 0.75, blue: 0.80)))
-                        }
-
-                        // Chubby Squishy Mochi Head (wide soft cheeks!)
-                        let headRect = CGRect(x: cx - 25, y: cy - 22, width: 50, height: 42)
-                        ctx.fill(
-                            Path(roundedRect: headRect, cornerRadius: 21),
-                            with: .radialGradient(
-                                Gradient(colors: [Color(red: 1.0, green: 0.995, blue: 0.98), Color(red: 0.98, green: 0.945, blue: 0.905)]),
-                                center: CGPoint(x: cx - 4, y: cy - 10),
-                                startRadius: 4,
-                                endRadius: 30
-                            )
-                        )
-                        ctx.stroke(Path(roundedRect: headRect, cornerRadius: 21), with: .color(Color(red: 0.86, green: 0.79, blue: 0.74).opacity(0.85)), lineWidth: 1.1)
-
-                        // 3 Tiny Soft Caramel Forehead Tabby Wisps
-                        let stripeColor = Color(red: 0.86, green: 0.74, blue: 0.64).opacity(0.75)
-                        for dx in [-4.5, 0.0, 4.5] {
-                            let h: CGFloat = (dx == 0) ? 5.2 : 3.8
-                            var st = Path()
-                            st.move(to: CGPoint(x: cx + CGFloat(dx), y: cy - 21.2))
-                            st.addLine(to: CGPoint(x: cx + CGFloat(dx) * 0.85, y: cy - 21.2 + h))
-                            ctx.stroke(st, with: .color(stripeColor), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
-                        }
-
-                        // Tiny Pastel Collar + Gleaming Golden Bell
-                        var collar = Path()
-                        collar.move(to: CGPoint(x: cx - 12, y: cy + 18))
-                        collar.addQuadCurve(to: CGPoint(x: cx + 12, y: cy + 18), control: CGPoint(x: cx, y: cy + 22))
-                        ctx.stroke(collar, with: .color(Color(red: 1.0, green: 0.56, blue: 0.64)), style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
-                        ctx.fill(Path(ellipseIn: CGRect(x: cx - 3.6, y: cy + 17.5, width: 7.2, height: 7.2)), with: .color(Color(red: 1.0, green: 0.83, blue: 0.30)))
-                        ctx.stroke(Path(ellipseIn: CGRect(x: cx - 3.6, y: cy + 17.5, width: 7.2, height: 7.2)), with: .color(Color(red: 0.85, green: 0.62, blue: 0.14)), lineWidth: 0.8)
-
-                        // Tiny Cute Curved Whiskers
-                        let whiskerColor = Color(red: 0.76, green: 0.68, blue: 0.63).opacity(0.85)
-                        for side in [-1.0, 1.0] {
-                            let s = CGFloat(side)
-                            for row in [-1.0, 1.0] {
-                                var w = Path()
-                                w.move(to: CGPoint(x: cx + s * 17, y: cy + 1.5 + CGFloat(row) * 2.8))
-                                w.addQuadCurve(
-                                    to: CGPoint(x: cx + s * 26.5, y: cy + 0.5 + CGFloat(row) * 4.2),
-                                    control: CGPoint(x: cx + s * 22, y: cy + 0.5 + CGFloat(row) * 3.0)
-                                )
-                                ctx.stroke(w, with: .color(whiskerColor), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
-                            }
-                        }
-
-                        // Two Little Round Mochi Paws Tucked at the Bottom!
-                        for side in [-1.0, 1.0] {
-                            let px = cx + CGFloat(side * 12.5)
-                            let py = cy + 18.5 + CGFloat(sin(t * 3.5 + side) * 0.8)
-                            let paw = CGRect(x: px - 5.2, y: py - 3.8, width: 10.4, height: 7.6)
-                            ctx.fill(Path(ellipseIn: paw), with: .color(Color(red: 1.0, green: 0.99, blue: 0.97)))
-                            ctx.stroke(Path(ellipseIn: paw), with: .color(Color(red: 0.86, green: 0.79, blue: 0.74)), lineWidth: 0.9)
-                        }
-
-                    } else if petKind == "panda" {
-                        // === 呆萌小熊猫 (Mochi Baby Panda) ===
-                        // Cute Round Velvety Charcoal Ears
-                        for side in [-1.0, 1.0] {
-                            let s = CGFloat(side)
-                            let earRect = CGRect(x: cx + s * 16 - 8.5 + earShift * s * 0.4, y: cy - 27, width: 17, height: 17)
-                            ctx.fill(Path(ellipseIn: earRect), with: .color(Color(red: 0.17, green: 0.17, blue: 0.20)))
-                        }
-
-                        // Tiny Fresh Green Bamboo Sprout on Top!
-                        var stem = Path()
-                        stem.move(to: CGPoint(x: cx, y: cy - 21))
-                        stem.addQuadCurve(to: CGPoint(x: cx + 1.5, y: cy - 28.5), control: CGPoint(x: cx - 1, y: cy - 25))
-                        ctx.stroke(stem, with: .color(Color(red: 0.34, green: 0.78, blue: 0.36)), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                        ctx.fill(Path(ellipseIn: CGRect(x: cx + 0.5, y: cy - 31.5, width: 7.5, height: 4.2)), with: .color(Color(red: 0.40, green: 0.84, blue: 0.40)))
-
-                        // Snowy Round Mochi Panda Head
-                        let headRect = CGRect(x: cx - 25, y: cy - 22, width: 50, height: 42)
-                        ctx.fill(
-                            Path(roundedRect: headRect, cornerRadius: 21),
-                            with: .radialGradient(
-                                Gradient(colors: [Color.white, Color(red: 0.94, green: 0.95, blue: 0.97)]),
-                                center: CGPoint(x: cx - 4, y: cy - 10),
-                                startRadius: 4,
-                                endRadius: 30
-                            )
-                        )
-                        ctx.stroke(Path(roundedRect: headRect, cornerRadius: 21), with: .color(Color(red: 0.76, green: 0.78, blue: 0.82)), lineWidth: 1.0)
-
-                        // Soft Tilted Charcoal Eye Patches
-                        for side in [-1.0, 1.0] {
-                            let s = CGFloat(side)
-                            var patchCtx = ctx
-                            patchCtx.translateBy(x: cx + s * 10.2, y: cy - 2.0)
-                            patchCtx.rotate(by: .degrees(side * -18))
-                            patchCtx.fill(Path(ellipseIn: CGRect(x: -7.5, y: -6.2, width: 15, height: 12.4)), with: .color(Color(red: 0.19, green: 0.19, blue: 0.22)))
-                        }
-
-                        // Cute Little Black Paws
-                        for side in [-1.0, 1.0] {
-                            let px = cx + CGFloat(side * 13.0)
-                            let py = cy + 18.5 + CGFloat(sin(t * 3.5 + side) * 0.8)
-                            ctx.fill(Path(ellipseIn: CGRect(x: px - 5.4, y: py - 3.8, width: 10.8, height: 7.6)), with: .color(Color(red: 0.18, green: 0.18, blue: 0.21)))
-                        }
-
-                    } else {
-                        // === 团子小柴犬 (Mochi Shiba Inu) ===
-                        // Pointed Honey-Golden Twitching Shiba Ears
-                        for side in [-1.0, 1.0] {
-                            let s = CGFloat(side)
-                            var ear = Path()
-                            ear.move(to: CGPoint(x: cx + s * 20, y: cy - 9))
-                            ear.addQuadCurve(
-                                to: CGPoint(x: cx + s * (22 + earShift * s), y: cy - 29),
-                                control: CGPoint(x: cx + s * 25, y: cy - 22)
-                            )
-                            ear.addQuadCurve(
-                                to: CGPoint(x: cx + s * 7, y: cy - 20),
-                                control: CGPoint(x: cx + s * 14, y: cy - 28)
-                            )
-                            ear.closeSubpath()
-                            ctx.fill(ear, with: .color(Color(red: 0.94, green: 0.67, blue: 0.36)))
-                            ctx.stroke(ear, with: .color(Color(red: 0.80, green: 0.52, blue: 0.24)), lineWidth: 1.0)
-
-                            var innerEar = Path()
-                            innerEar.move(to: CGPoint(x: cx + s * 17, y: cy - 12))
-                            innerEar.addLine(to: CGPoint(x: cx + s * (18.5 + earShift * s * 0.7), y: cy - 23))
-                            innerEar.addLine(to: CGPoint(x: cx + s * 10, y: cy - 17.5))
-                            innerEar.closeSubpath()
-                            ctx.fill(innerEar, with: .color(Color(red: 1.0, green: 0.93, blue: 0.84)))
-                        }
-
-                        // Honey-Apricot Chubby Head
-                        let headRect = CGRect(x: cx - 25, y: cy - 22, width: 50, height: 42)
-                        ctx.fill(
-                            Path(roundedRect: headRect, cornerRadius: 21),
-                            with: .radialGradient(
-                                Gradient(colors: [Color(red: 0.98, green: 0.75, blue: 0.44), Color(red: 0.91, green: 0.62, blue: 0.30)]),
-                                center: CGPoint(x: cx - 3, y: cy - 12),
-                                startRadius: 4,
-                                endRadius: 30
-                            )
-                        )
-
-                        // Creamy-White Shiba Lower Cheeks & Snout Mask
-                        var mask = Path()
-                        mask.addEllipse(in: CGRect(x: cx - 22.5, y: cy - 4.5, width: 45, height: 24.5))
-                        ctx.fill(mask, with: .color(Color(red: 1.0, green: 0.97, blue: 0.92)))
-
-                        // Iconic Cute White Bean Eyebrows!
-                        for side in [-1.0, 1.0] {
-                            let s = CGFloat(side)
-                            ctx.fill(Path(ellipseIn: CGRect(x: cx + s * 8.5 - 3.2, y: cy - 12.2, width: 6.4, height: 3.8)), with: .color(Color(red: 1.0, green: 0.97, blue: 0.92)))
-                        }
-
-                        // Cute Red Bandana Collar + Gold Bell
-                        var scarf = Path()
-                        scarf.move(to: CGPoint(x: cx - 13, y: cy + 17.5))
-                        scarf.addQuadCurve(to: CGPoint(x: cx + 13, y: cy + 17.5), control: CGPoint(x: cx, y: cy + 22.5))
-                        ctx.stroke(scarf, with: .color(Color(red: 0.92, green: 0.28, blue: 0.28)), style: StrokeStyle(lineWidth: 4.0, lineCap: .round))
-                        ctx.fill(Path(ellipseIn: CGRect(x: cx - 3.5, y: cy + 17.5, width: 7.0, height: 7.0)), with: .color(Color(red: 1.0, green: 0.84, blue: 0.30)))
-                    }
-
-                    // === SHARED KAWAII FACIAL FEATURES (Oversized Glossy Boba Eyes + Rosy Cheeks + Cute 'w' Mouth!) ===
-                    let eyeY = cy - 2.0
-                    let eyeSpan: CGFloat = 10.2
-                    for side in [-1.0, 1.0] {
-                        let ex = cx + CGFloat(side) * eyeSpan
-                        if isBlinking {
-                            // Adorable happy curved '^' blink arc!
-                            var arc = Path()
-                            arc.move(to: CGPoint(x: ex - 4.0, y: eyeY + 0.8))
-                            arc.addQuadCurve(to: CGPoint(x: ex + 4.0, y: eyeY + 0.8), control: CGPoint(x: ex, y: eyeY - 3.6))
-                            ctx.stroke(
-                                arc,
-                                with: .color(petKind == "panda" ? Color.white : Color(red: 0.20, green: 0.14, blue: 0.13)),
-                                style: StrokeStyle(lineWidth: 2.1, lineCap: .round)
-                            )
-                        } else {
-                            // Big Glossy Espresso Boba Eye!
-                            let eyeRadius: CGFloat = (petKind == "panda") ? 3.8 : 4.6
-                            let eyeRect = CGRect(x: ex - eyeRadius, y: eyeY - eyeRadius, width: eyeRadius * 2, height: eyeRadius * 2)
-                            ctx.fill(Path(ellipseIn: eyeRect), with: .color(Color(red: 0.14, green: 0.10, blue: 0.11)))
-
-                            // Soft colored lower iris shimmer
-                            let shimmer = CGRect(x: ex - eyeRadius * 0.55, y: eyeY + eyeRadius * 0.12, width: eyeRadius * 1.1, height: eyeRadius * 0.65)
-                            ctx.fill(Path(ellipseIn: shimmer), with: .color(haloColor.opacity(0.45)))
-
-                            // Big Starry Specular Catchlight (Top-Left) + Tiny Sparkle Dot (Bottom-Right)
-                            let bigGlint = CGRect(x: ex - eyeRadius * 0.56, y: eyeY - eyeRadius * 0.62, width: eyeRadius * 0.68, height: eyeRadius * 0.68)
-                            ctx.fill(Path(ellipseIn: bigGlint), with: .color(Color.white.opacity(0.98)))
-                            let miniGlint = CGRect(x: ex + eyeRadius * 0.18, y: eyeY + eyeRadius * 0.18, width: eyeRadius * 0.34, height: eyeRadius * 0.34)
-                            ctx.fill(Path(ellipseIn: miniGlint), with: .color(Color.white.opacity(0.90)))
-                        }
-
-                        // Soft Rosy Peach Blush Cheeks!
-                        let blushX = cx + CGFloat(side) * 15.2
-                        let blushY = cy + 4.4
-                        ctx.fill(
-                            Path(ellipseIn: CGRect(x: blushX - 4.4, y: blushY - 2.6, width: 8.8, height: 5.2)),
-                            with: .color(Color(red: 1.0, green: 0.62, blue: 0.68).opacity(0.62))
-                        )
-                    }
-
-                    // Tiny Cute Nose (pink triangle for cat, dark button for panda/shiba)
-                    let noseColor: Color = (petKind == "cat")
-                        ? Color(red: 1.0, green: 0.62, blue: 0.68)
-                        : Color(red: 0.20, green: 0.15, blue: 0.14)
-                    ctx.fill(Path(ellipseIn: CGRect(x: cx - 2.4, y: cy + 1.8, width: 4.8, height: 3.3)), with: .color(noseColor))
-
-                    // Adorable 'w' Mouth / Cute Lip-Sync ':o' when Speaking!
-                    let mouthStroke = Color(red: 0.36, green: 0.24, blue: 0.22)
-                    if mouthOpen > 0.14 {
-                        let mh = 2.6 + mouthOpen * 4.2
-                        let mw = 5.4 + mouthOpen * 2.0
-                        let mRect = CGRect(x: cx - mw * 0.5, y: cy + 5.6, width: mw, height: mh)
-                        ctx.fill(Path(ellipseIn: mRect), with: .color(Color(red: 1.0, green: 0.54, blue: 0.60)))
-                        ctx.stroke(Path(ellipseIn: mRect), with: .color(mouthStroke), lineWidth: 1.1)
-                    } else {
-                        var wMouth = Path()
-                        wMouth.move(to: CGPoint(x: cx - 4.8, y: cy + 6.4))
-                        wMouth.addQuadCurve(to: CGPoint(x: cx, y: cy + 6.2), control: CGPoint(x: cx - 2.4, y: cy + 9.4))
-                        wMouth.addQuadCurve(to: CGPoint(x: cx + 4.8, y: cy + 6.4), control: CGPoint(x: cx + 2.4, y: cy + 9.4))
-                        ctx.stroke(wMouth, with: .color(mouthStroke), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                    }
                 }
-                .scaleEffect(x: squashX, y: squashY, anchor: .bottom)
-                .rotationEffect(.degrees(headTilt))
-                .frame(width: 78, height: 78)
+                .frame(width: 34, height: 34)
+                .clipShape(Circle())
+                .scaleEffect(pulse)
             }
         }
-        .frame(width: 82, height: 82)
+        .frame(width: 40, height: 40)
     }
 }
 
-// MARK: - Unified Living J.A.R.V.I.S. Character Companion HUD View
+// MARK: - Unified macOS Apple Intelligence Siri Floating Liquid Glass Pill View
 
 struct JarvisUnifiedIslandView: View {
     @ObservedObject var island: JarvisUnifiedIslandController
@@ -1142,213 +1024,191 @@ struct JarvisUnifiedIslandView: View {
     @ObservedObject var wake: JarvisAlwaysOnWakeEngine
     @ObservedObject var state: JarvisAppState
 
-    private var statusTagText: String {
-        if wake.wakeState == .permissionNeeded { return "需授权麦克风" }
-        if hub.jarvisIsRunning { return "操控 Mac 中" }
-        switch voice.phase {
-        case .listening: return voice.micLevel > 0.08 ? "正在听你说话…" : "聆听中 · 请说话"
-        case .thinking: return "思考中…"
-        case .acting: return "执行中…"
-        case .speaking: return "回复中"
-        default: return "随时待命"
-        }
-    }
-
-    private var statusDotColor: Color {
-        if wake.wakeState == .permissionNeeded { return .orange }
-        if hub.jarvisIsRunning || voice.phase == .acting { return .yellow }
-        if voice.phase == .speaking { return .cyan }
-        if voice.phase == .thinking { return .purple }
-        return .green
-    }
-
     private var crispSingleLine: String {
         if wake.wakeState == .permissionNeeded {
-            return "请授权麦克风与语音识别，贾维斯才能听见你"
+            return "需要麦克风与语音识别权限"
         }
         if hub.jarvisIsRunning {
             let s = hub.jarvisStatusLine.trimmingCharacters(in: .whitespacesAndNewlines)
-            return s.isEmpty ? "正在本机执行…" : s
+            return s.isEmpty ? "正在为你操控 Mac…" : s
         }
         if !wake.liveHeardText.isEmpty && (voice.phase == .listening || voice.isUsingLocalFallbackVoice) {
             return wake.liveHeardText
         }
-        if !voice.headline.isEmpty {
+        if !voice.headline.isEmpty && voice.headline != "我在" {
             return voice.headline
         }
-        return "我在听，直接说话就行"
+        return "向贾维斯提问或直接说话…"
     }
 
     var body: some View {
         let p = EarthOneAppStore.shared.palette
-        VStack(spacing: 8) {
-            // 1. Living Character Companion Bar (Expressive 60fps J.A.R.V.I.S. Character + Minimal Liquid Glass Speech Card!)
-            HStack(spacing: 10) {
-                Button {
-                    if voice.phase == .speaking {
-                        voice.interruptNow()
-                        wake.enterLocalAwakeListeningFromIsland()
-                    } else if wake.wakeState == .permissionNeeded {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    } else {
-                        voice.startDuplexSession()
-                    }
-                } label: {
-                    JarvisCutePetMascotView(
-                        phase: hub.jarvisIsRunning ? .acting : voice.phase,
-                        micLevel: voice.micLevel,
-                        isRunning: hub.jarvisIsRunning,
-                        style: voice.avatarStyle
-                    )
-                }
-                .buttonStyle(.plain)
-                .help("点击可爱小宠立即听你说话 / 打断播报")
+        VStack(spacing: 10) {
+            // 1. Authentic Apple Intelligence Liquid Glass Floating Siri Pill (Multi-Pass Iridescent Glowing Border!)
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { tl in
+                let t = tl.date.timeIntervalSinceReferenceDate
+                let speed: Double = (hub.jarvisIsRunning || voice.phase == .thinking || voice.phase == .acting) ? 1.45 : 0.72
+                let glowAngle = Angle(degrees: (t * 82.0 * speed).truncatingRemainder(dividingBy: 360.0))
+                let mic = Double(min(1.0, max(0.0, voice.micLevel)))
+                let glowPalette = AppleIntelligencePalette.colors(for: voice.avatarStyle)
 
-                // Frosted Glass Speech Bubble beside the Character
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text("贾维斯")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.92))
-                            Circle()
-                                .fill(statusDotColor)
-                                .frame(width: 6, height: 6)
-                            Text(statusTagText)
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.68))
-
-                            // Live miniature 4-bar voice level proof so user immediately sees mic is hearing them!
-                            if voice.phase == .listening && wake.wakeState != .permissionNeeded {
-                                HStack(spacing: 1.8) {
-                                    ForEach(0..<4, id: \.self) { i in
-                                        let h = max(3.0, min(11.0, CGFloat(voice.micLevel) * (10.0 + CGFloat(i % 2) * 4.0) + 3.0))
-                                        Capsule()
-                                            .fill(Color.green.opacity(0.9))
-                                            .frame(width: 2, height: h)
-                                    }
-                                }
-                                .animation(.easeOut(duration: 0.08), value: voice.micLevel)
-                            }
-                        }
-
-                        if wake.wakeState == .permissionNeeded {
-                            HStack(spacing: 8) {
-                                Text("需要麦克风/语音识别权限")
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(.orange)
-                                Button("去授权") {
-                                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
-                                        NSWorkspace.shared.open(url)
-                                    }
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.mini)
+                HStack(spacing: 11) {
+                    // Left: Jewel-like Apple Siri Fluid Glass Orb (Tap to listen / interrupt)
+                    Button {
+                        if voice.phase == .speaking {
+                            voice.interruptNow()
+                            wake.enterLocalAwakeListeningFromIsland()
+                        } else if wake.wakeState == .permissionNeeded {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                                NSWorkspace.shared.open(url)
                             }
                         } else {
-                            Text(crispSingleLine)
-                                .font(.system(size: 13.5, weight: .medium))
-                                .foregroundStyle(Color.white.opacity(0.96))
-                                .lineLimit(2)
-                                .truncationMode(.tail)
+                            voice.startDuplexSession()
                         }
+                    } label: {
+                        AppleIntelligenceSiriOrbView(
+                            phase: hub.jarvisIsRunning ? .acting : voice.phase,
+                            micLevel: voice.micLevel,
+                            isRunning: hub.jarvisIsRunning,
+                            style: voice.avatarStyle
+                        )
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .buttonStyle(.plain)
+                    .help("点击唤醒听音 / 打断播报")
 
-                    // Only 3 Minimal Controls (Keyboard, Expand/Settings, Dismiss — ZERO button spam!)
-                    HStack(spacing: 5) {
+                    // Center: Inline Apple Intelligence Type-to-Siri OR Pure Live Voice Transcript
+                    if island.showKeyboardInput {
+                        TextField("输入指令给贾维斯，回车执行…", text: $island.commandInput)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 14, weight: .regular))
+                            .foregroundStyle(.white)
+                            .onSubmit { island.submitTextCommand() }
+                    } else if wake.wakeState == .permissionNeeded {
+                        HStack(spacing: 8) {
+                            Text("需要麦克风/语音权限")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.92))
+                            Button("去授权") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Text(crispSingleLine)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(
+                                (crispSingleLine == "向贾维斯提问或直接说话…")
+                                ? Color.white.opacity(0.62)
+                                : Color.white.opacity(0.96)
+                            )
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    // Right: Minimalist Apple Glass Controls (Stop when acting, Keyboard/Send, More, Close)
+                    HStack(spacing: 4) {
                         if hub.jarvisIsRunning {
-                            islandIconButton("stop.fill", tint: .red, help: "停止执行") {
+                            islandIconButton("stop.fill", tint: Color(red: 1.0, green: 0.42, blue: 0.44), help: "停止执行") {
                                 Task { await hub.cancelJarvisTask() }
                             }
                         }
-                        islandIconButton("keyboard", tint: island.showKeyboardInput ? .cyan : .white.opacity(0.80), help: "打字给贾维斯") {
-                            island.showKeyboardInput.toggle()
-                            if island.showKeyboardInput { NSApp.activate(ignoringOtherApps: true) }
+                        if island.showKeyboardInput && !island.commandInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button {
+                                island.submitTextCommand()
+                            } label: {
+                                Image(systemName: "arrow.up")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.black)
+                                    .frame(width: 24, height: 24)
+                                    .background(Color.white.opacity(0.94), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            islandIconButton("keyboard", tint: island.showKeyboardInput ? .white : .white.opacity(0.72), help: "键入以向贾维斯提问") {
+                                island.showKeyboardInput.toggle()
+                                if island.showKeyboardInput { NSApp.activate(ignoringOtherApps: true) }
+                            }
                         }
-                        islandIconButton("ellipsis", tint: island.showPowerConsole ? .cyan : .white.opacity(0.80), help: "更换人物形象 & 展开全能控制台") {
+                        islandIconButton("ellipsis", tint: island.showPowerConsole ? .white : .white.opacity(0.72), help: "光效设置与全能控制台") {
                             island.showPowerConsole.toggle()
                             if island.showPowerConsole { NSApp.activate(ignoringOtherApps: true) }
                         }
-                        islandIconButton("xmark", tint: .white.opacity(0.58), help: "收起人物并回到待命") {
+                        islandIconButton("xmark", tint: .white.opacity(0.54), help: "收起") {
                             island.hide()
                         }
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
+                .padding(.leading, 10)
+                .padding(.trailing, 12)
+                .frame(height: 58)
                 .background(
                     ZStack {
                         EarthOneVibrancyView(material: .hudWindow, blendingMode: .behindWindow, emphasized: false)
                         LinearGradient(
                             colors: [
-                                Color(white: 0.14).opacity(0.62),
-                                Color(white: 0.06).opacity(0.72)
+                                Color(red: 0.11, green: 0.11, blue: 0.15).opacity(0.76),
+                                Color(red: 0.05, green: 0.05, blue: 0.08).opacity(0.84)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.55), Color.white.opacity(0.14)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 0.9
-                        )
-                )
-                .shadow(color: Color.black.opacity(0.30), radius: 18, y: 8)
-            }
-
-            // 2. Optional 1-Line Keyboard Input Pill (Neutral Monochrome Liquid Glass)
-            if island.showKeyboardInput {
-                HStack(spacing: 8) {
-                    TextField("说或输入一句话给贾维斯…", text: $island.commandInput)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(.white)
-                        .onSubmit { island.submitTextCommand() }
-                    Button {
-                        island.submitTextCommand()
-                    } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 26, height: 26)
-                            .background(Color.white, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(island.commandInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                .padding(.horizontal, 15)
-                .frame(height: 42)
-                .background(
-                    ZStack {
-                        EarthOneVibrancyView(material: .hudWindow, blendingMode: .behindWindow, emphasized: false)
-                        Color(white: 0.09).opacity(0.62)
-                    }
                     .clipShape(Capsule())
                 )
+                // Signature 3-Pass Apple Intelligence Volumetric Iridescent Glowing Border!
                 .overlay(
-                    Capsule().stroke(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.48), Color.white.opacity(0.12)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.85
-                    )
+                    Capsule()
+                        .stroke(
+                            AngularGradient(colors: glowPalette, center: .center, angle: glowAngle),
+                            lineWidth: CGFloat(13 + mic * 10)
+                        )
+                        .blur(radius: 13)
+                        .opacity(0.44 + mic * 0.36)
+                        .allowsHitTesting(false)
                 )
+                .overlay(
+                    Capsule()
+                        .stroke(
+                            AngularGradient(colors: glowPalette, center: .center, angle: glowAngle + .degrees(14)),
+                            lineWidth: CGFloat(5.2 + mic * 3.5)
+                        )
+                        .blur(radius: 4.5)
+                        .opacity(0.74 + mic * 0.22)
+                        .allowsHitTesting(false)
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(
+                            AngularGradient(colors: glowPalette, center: .center, angle: glowAngle),
+                            lineWidth: 1.85
+                        )
+                        .allowsHitTesting(false)
+                )
+                .overlay(
+                    // Subtle inner Apple Liquid Glass specular bevel
+                    Capsule()
+                        .stroke(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.45), Color.white.opacity(0.06)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.75
+                        )
+                        .padding(1)
+                        .allowsHitTesting(false)
+                )
+                .shadow(color: Color.black.opacity(0.32), radius: 14, y: 6)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
 
-            // 3. Optional Compact High-Risk Confirm / Takeover Pill (ONLY when needed)
+            // 2. Optional Compact High-Risk Confirm / Takeover Pill (ONLY when needed)
             if let confirmText = hub.jarvisPendingConfirmText {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.shield.fill").foregroundStyle(.orange)
@@ -1360,9 +1220,10 @@ struct JarvisUnifiedIslandView: View {
                         .buttonStyle(.bordered).controlSize(.mini)
                 }
                 .padding(.horizontal, 14)
-                .frame(height: 42)
-                .background(Color.black.opacity(0.82), in: Capsule())
-                .overlay(Capsule().stroke(Color.orange.opacity(0.5), lineWidth: 1))
+                .frame(height: 40)
+                .background(Color.black.opacity(0.84), in: Capsule())
+                .overlay(Capsule().stroke(Color.orange.opacity(0.55), lineWidth: 1))
+                .padding(.horizontal, 16)
             } else if let takeover = hub.jarvisTakeoverMessage, let tid = hub.jarvisActiveTaskId {
                 HStack(spacing: 8) {
                     Image(systemName: "person.fill.checkmark").foregroundStyle(.cyan)
@@ -1372,33 +1233,34 @@ struct JarvisUnifiedIslandView: View {
                         .buttonStyle(.borderedProminent).controlSize(.mini)
                 }
                 .padding(.horizontal, 14)
-                .frame(height: 42)
-                .background(Color.black.opacity(0.82), in: Capsule())
-                .overlay(Capsule().stroke(Color.cyan.opacity(0.5), lineWidth: 1))
+                .frame(height: 40)
+                .background(Color.black.opacity(0.84), in: Capsule())
+                .overlay(Capsule().stroke(Color.cyan.opacity(0.55), lineWidth: 1))
+                .padding(.horizontal, 16)
             }
 
-            // 4. Optional Expandable Full Power Console (ONLY when slider icon toggled — zero separate sidebar tab!)
+            // 3. Optional Expandable Full Power Console (ONLY when ••• toggled)
             if island.showPowerConsole {
                 VStack(spacing: 0) {
-                    // Cute Pet Style + Voice Mode Mini Strip
-                    HStack(spacing: 12) {
-                        Picker("萌宠", selection: $voice.avatarStyle) {
-                            Text("奶白小猫").tag("cat")
-                            Text("呆萌熊猫").tag("panda")
-                            Text("团子柴犬").tag("shiba")
+                    // Apple Intelligence Glow Theme + Voice Strip
+                    HStack(spacing: 10) {
+                        Picker("光效", selection: $voice.avatarStyle) {
+                            Text("幻彩极光").tag("aurora")
+                            Text("深邃星蓝").tag("ocean")
+                            Text("日落流金").tag("sunset")
                         }
                         .pickerStyle(.segmented)
-                        .frame(width: 210)
-                        Toggle("语音播报", isOn: $voice.voiceReplyEnabled)
+                        .frame(width: 196)
+                        Toggle("屏幕边缘光晕", isOn: $voice.screenEdgeGlowEnabled)
                             .font(.system(size: 11.5))
-                        Toggle("云端全双工", isOn: $voice.preferCloudDuplex)
+                        Toggle("语音播报", isOn: $voice.voiceReplyEnabled)
                             .font(.system(size: 11.5))
                         Picker("音色", selection: $voice.selectedVoice) {
                             ForEach(JarvisDualVoicePipeline.voices, id: \.id) { v in
                                 Text(v.label).tag(v.id)
                             }
                         }
-                        .frame(width: 140)
+                        .frame(width: 132)
                         Spacer()
                         Button("重新听音") { voice.startDuplexSession() }
                             .buttonStyle(.bordered).controlSize(.mini)
@@ -1413,13 +1275,13 @@ struct JarvisUnifiedIslandView: View {
                 }
                 .frame(height: 472)
                 .background(p.canvas)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.border, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(p.border, lineWidth: 1))
                 .shadow(color: Color.black.opacity(0.32), radius: 22, y: 10)
+                .padding(.horizontal, 12)
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
+        .padding(.bottom, 12)
         .onChange(of: hub.jarvisPendingConfirmText) { _, _ in island.updatePanelGeometry(animated: true) }
         .onChange(of: hub.jarvisTakeoverMessage) { _, _ in island.updatePanelGeometry(animated: true) }
     }
@@ -1427,10 +1289,10 @@ struct JarvisUnifiedIslandView: View {
     private func islandIconButton(_ symbol: String, tint: Color, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(tint)
-                .frame(width: 26, height: 26)
-                .background(Color.white.opacity(0.10), in: Circle())
+                .frame(width: 24, height: 24)
+                .background(Color.white.opacity(0.08), in: Circle())
         }
         .buttonStyle(.plain)
         .help(help)

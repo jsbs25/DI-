@@ -74,49 +74,80 @@ final class EarthOneBackdropStore: ObservableObject {
     }
 }
 
-// MARK: - 1. EARTH ONE Signature Sculpted 3D Halftone Galloping Stallion (30-Frame Motion-Captured Atlas)
+// MARK: - 1. EARTH ONE Signature Living 3D Halftone Stallion (Walk · Pause · Gallop Choreography)
 
 private final class HalftoneStallionAtlas: @unchecked Sendable {
     static let shared = HalftoneStallionAtlas()
 
-    let frameCount: Int
     let width: Int
     let height: Int
+    let gallopCount: Int
+    let walkCount: Int
+    let idleCount: Int
+    let gallopOffset: Int
+    let walkOffset: Int
+    let idleOffset: Int
     let bytes: [UInt8]
     let isLoaded: Bool
 
     private init() {
         guard let url = Bundle.main.url(forResource: "horse_halftone_atlas", withExtension: "bin"),
               let data = try? Data(contentsOf: url),
-              data.count > 10,
-              data[0] == 0x45, data[1] == 0x31, data[2] == 0x48, data[3] == 0x53 // "E1HS"
+              data.count > 14
         else {
-            self.frameCount = 0
-            self.width = 0
-            self.height = 0
-            self.bytes = []
-            self.isLoaded = false
+            self.width = 0; self.height = 0
+            self.gallopCount = 0; self.walkCount = 0; self.idleCount = 0
+            self.gallopOffset = 0; self.walkOffset = 0; self.idleOffset = 0
+            self.bytes = []; self.isLoaded = false
             return
         }
 
-        let fc = Int(UInt16(data[4]) | (UInt16(data[5]) << 8))
-        let w = Int(UInt16(data[6]) | (UInt16(data[7]) << 8))
-        let h = Int(UInt16(data[8]) | (UInt16(data[9]) << 8))
-        let expected = 10 + fc * w * h
-        guard fc > 0, w > 0, h > 0, data.count >= expected else {
-            self.frameCount = 0
-            self.width = 0
-            self.height = 0
-            self.bytes = []
-            self.isLoaded = false
+        // Format v2: "E1H2" + u16 W + u16 H + u16 N_GALLOP + u16 N_WALK + u16 N_IDLE
+        if data[0] == 0x45, data[1] == 0x31, data[2] == 0x48, data[3] == 0x32 {
+            let w  = Int(UInt16(data[4])  | (UInt16(data[5])  << 8))
+            let h  = Int(UInt16(data[6])  | (UInt16(data[7])  << 8))
+            let ng = Int(UInt16(data[8])  | (UInt16(data[9])  << 8))
+            let nw = Int(UInt16(data[10]) | (UInt16(data[11]) << 8))
+            let ni = Int(UInt16(data[12]) | (UInt16(data[13]) << 8))
+            let frameSize = w * h
+            let totalBytes = (ng + nw + ni) * frameSize
+            guard w > 0, h > 0, ng > 0, nw > 0, ni > 0, data.count >= 14 + totalBytes else {
+                self.width = 0; self.height = 0
+                self.gallopCount = 0; self.walkCount = 0; self.idleCount = 0
+                self.gallopOffset = 0; self.walkOffset = 0; self.idleOffset = 0
+                self.bytes = []; self.isLoaded = false
+                return
+            }
+            self.width = w; self.height = h
+            self.gallopCount = ng; self.walkCount = nw; self.idleCount = ni
+            self.gallopOffset = 0
+            self.walkOffset = ng * frameSize
+            self.idleOffset = (ng + nw) * frameSize
+            self.bytes = Array(data[14..<(14 + totalBytes)])
+            self.isLoaded = true
             return
         }
 
-        self.frameCount = fc
-        self.width = w
-        self.height = h
-        self.bytes = Array(data[10..<expected])
-        self.isLoaded = true
+        // Legacy fallback v1 ("E1HS")
+        if data[0] == 0x45, data[1] == 0x31, data[2] == 0x48, data[3] == 0x53 {
+            let fc = Int(UInt16(data[4]) | (UInt16(data[5]) << 8))
+            let w  = Int(UInt16(data[6]) | (UInt16(data[7]) << 8))
+            let h  = Int(UInt16(data[8]) | (UInt16(data[9]) << 8))
+            let total = fc * w * h
+            if fc > 0, w > 0, h > 0, data.count >= 10 + total {
+                self.width = w; self.height = h
+                self.gallopCount = fc; self.walkCount = fc; self.idleCount = fc
+                self.gallopOffset = 0; self.walkOffset = 0; self.idleOffset = 0
+                self.bytes = Array(data[10..<(10 + total)])
+                self.isLoaded = true
+                return
+            }
+        }
+
+        self.width = 0; self.height = 0
+        self.gallopCount = 0; self.walkCount = 0; self.idleCount = 0
+        self.gallopOffset = 0; self.walkOffset = 0; self.idleOffset = 0
+        self.bytes = []; self.isLoaded = false
     }
 }
 
@@ -132,6 +163,11 @@ struct HalftoneGallopingStallionView: View {
         15.0 / 16.0,  7.0 / 16.0, 13.0 / 16.0,  5.0 / 16.0
     ]
 
+    private static func smoothstep(_ e0: Double, _ e1: Double, _ x: Double) -> Double {
+        let t = max(0.0, min(1.0, (x - e0) / max(0.0001, e1 - e0)))
+        return t * t * (3.0 - 2.0 * t)
+    }
+
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 45.0)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
@@ -139,106 +175,192 @@ struct HalftoneGallopingStallionView: View {
                 let atlas = HalftoneStallionAtlas.shared
                 guard atlas.isLoaded else { return }
 
-                // Majestic slow-motion gallop cadence (~1.22 seconds per full stride)
-                let stridePeriod: Double = 1.22
-                let phase = (t / stridePeriod).truncatingRemainder(dividingBy: 1.0)
-                let exactFrame = phase * Double(atlas.frameCount)
-                let f0 = Int(floor(exactFrame)) % atlas.frameCount
-                let f1 = (f0 + 1) % atlas.frameCount
-                let blend = exactFrame - floor(exactFrame)
+                // Living 32-second organic choreography (Walk -> Calm Pause -> Gallop -> Slow Walk -> Turn -> Return Stroll -> Pause):
+                // 0.0 -  7.5s : Calm unhurried WALK moving gently right across the open stage
+                // 7.5 - 12.5s : Poised STANDING PAUSE (gentle breathing & calm head nod)
+                // 12.5 - 17.8s : Majestic GALLOP surge with kinetic hoof dust!
+                // 17.8 - 20.5s : Graceful deceleration back to calm WALK
+                // 20.5 - 21.3s : Smooth 180-degree turnaround to face left
+                // 21.3 - 27.5s : Calm unhurried return WALK moving gently left across the stage
+                // 27.5 - 31.2s : Serene STANDING PAUSE facing left
+                // 31.2 - 32.0s : Smooth turnaround back to face right
+                let cycleLen: Double = 32.0
+                let ct = t.truncatingRemainder(dividingBy: cycleLen)
+
+                // Compute smooth weights for Walk / Idle / Gallop tracks
+                var wGallop: Double = 0.0
+                var wIdle: Double = 0.0
+                var wWalk: Double = 0.0
+
+                if ct < 7.5 {
+                    wIdle = Self.smoothstep(6.7, 7.5, ct)
+                    wWalk = 1.0 - wIdle
+                } else if ct < 12.5 {
+                    let toGallop = Self.smoothstep(11.8, 12.5, ct)
+                    wGallop = toGallop
+                    wIdle = 1.0 - toGallop
+                } else if ct < 17.8 {
+                    let toWalk = Self.smoothstep(17.0, 17.8, ct)
+                    wWalk = toWalk
+                    wGallop = 1.0 - toWalk
+                } else if ct < 27.5 {
+                    let toIdle = Self.smoothstep(26.7, 27.5, ct)
+                    wIdle = toIdle
+                    wWalk = 1.0 - toIdle
+                } else {
+                    let toWalk = Self.smoothstep(31.2, 32.0, ct)
+                    wWalk = toWalk
+                    wIdle = 1.0 - toWalk
+                }
+
+                // Facing direction & smooth horizontal turnaround squash (cos-like turn illusion)
+                let facingLeft: Bool
+                var turnScaleX: Double = 1.0
+                if ct >= 20.5 && ct < 21.3 {
+                    let u = (ct - 20.5) / 0.8
+                    facingLeft = u >= 0.5
+                    turnScaleX = max(0.32, abs(cos(u * Double.pi)))
+                } else if ct >= 31.2 {
+                    let u = (ct - 31.2) / 0.8
+                    facingLeft = u < 0.5
+                    turnScaleX = max(0.32, abs(cos(u * Double.pi)))
+                } else {
+                    facingLeft = (ct >= 21.3 && ct < 31.2)
+                }
+
+                // Gentle horizontal roaming offset across the open stage (normalized -1..+1 -> ±75px)
+                let roamNorm: Double
+                if ct < 7.5 {
+                    roamNorm = -0.85 + 1.15 * Self.smoothstep(0.0, 7.2, ct) // walks from -0.85 -> +0.30
+                } else if ct < 12.5 {
+                    roamNorm = 0.30 // stands calmly at +0.30
+                } else if ct < 17.8 {
+                    roamNorm = 0.30 + 0.58 * Self.smoothstep(12.5, 17.6, ct) // gallops to +0.88
+                } else if ct < 20.5 {
+                    roamNorm = 0.88 + 0.12 * Self.smoothstep(17.8, 20.3, ct) // slows to +1.00
+                } else if ct < 21.3 {
+                    roamNorm = 1.00
+                } else if ct < 27.5 {
+                    roamNorm = 1.00 - 1.85 * Self.smoothstep(21.3, 27.2, ct) // leisurely walks back to -0.85
+                } else {
+                    roamNorm = -0.85 // pauses serenely at -0.85
+                }
+                let maxRoamPx = min(max(size.width * 0.11, 52.0), 115.0)
+                let roamOffsetX = roamNorm * maxRoamPx
 
                 let w = atlas.width
                 let h = atlas.height
                 let frameStride = w * h
-                let base0 = f0 * frameStride
-                let base1 = f1 * frameStride
+                let bytes = atlas.bytes
 
-                // Scale dot-matrix cleanly to fill the open central stage heroically (~540..640px wide)
-                let targetWidth = min(max(size.width * 0.56, 460.0), 660.0)
+                // Compute smooth dual-frame indices per active track
+                let gPhase = (t / 1.18).truncatingRemainder(dividingBy: 1.0)
+                let gExact = gPhase * Double(atlas.gallopCount)
+                let gf0 = Int(floor(gExact)) % atlas.gallopCount
+                let gf1 = (gf0 + 1) % atlas.gallopCount
+                let gBlend = gExact - floor(gExact)
+
+                let wkPhase = (t / 1.95).truncatingRemainder(dividingBy: 1.0)
+                let wkExact = wkPhase * Double(atlas.walkCount)
+                let wf0 = Int(floor(wkExact)) % atlas.walkCount
+                let wf1 = (wf0 + 1) % atlas.walkCount
+                let wBlend = wkExact - floor(wkExact)
+
+                let idPhase = (t / 5.4).truncatingRemainder(dividingBy: 1.0)
+                let idExact = idPhase * Double(atlas.idleCount)
+                let if0 = Int(floor(idExact)) % atlas.idleCount
+                let if1 = (if0 + 1) % atlas.idleCount
+                let iBlend = idExact - floor(idExact)
+
+                let gBase0 = atlas.gallopOffset + gf0 * frameStride
+                let gBase1 = atlas.gallopOffset + gf1 * frameStride
+                let wBase0 = atlas.walkOffset + wf0 * frameStride
+                let wBase1 = atlas.walkOffset + wf1 * frameStride
+                let iBase0 = atlas.idleOffset + if0 * frameStride
+                let iBase1 = atlas.idleOffset + if1 * frameStride
+
+                let targetWidth = min(max(size.width * 0.52, 430.0), 610.0)
                 let pitch = targetWidth / Double(w)
                 let dotSize = max(2.1, pitch * 0.72)
 
-                // Subtle vertical gallop suspension heave (gives genuine physical weightlessness at stride apex)
-                let strideHeave = sin(phase * 2.0 * Double.pi) * (pitch * 1.15)
-                let originX = (size.width - Double(w) * pitch) * 0.5 + 18.0
-                let originY = (size.height * 0.41) - (Double(h) * pitch) * 0.5 + strideHeave
+                // Subtle vertical gallop suspension heave (only when galloping!)
+                let strideHeave = wGallop * sin(gPhase * 2.0 * Double.pi) * (pitch * 1.1)
+                let centerX = size.width * 0.5 + 10.0 + roamOffsetX
+                let originY = (size.height * 0.40) - (Double(h) * pitch) * 0.5 + strideHeave
 
-                var bucket0 = Path() // Deepest sculptural shadow / peak moonlit highlight
-                var bucket1 = Path() // Rich graphite / luminous silver
-                var bucket2 = Path() // Mid platinum tone
-                var bucket3 = Path() // Airy sunlit ridge / mane wisps / hoof dust
+                var bucket0 = Path()
+                var bucket1 = Path()
+                var bucket2 = Path()
+                var bucket3 = Path()
 
-                let bytes = atlas.bytes
                 let inv255 = 1.0 / 255.0
+                let halfW = Double(w) * 0.5
 
                 for row in 0..<h {
-                    let rowOff0 = base0 + row * w
-                    let rowOff1 = base1 + row * w
+                    let rowOff = row * w
                     let by = (row & 3) * 4
                     let py = originY + Double(row) * pitch
 
                     for col in 0..<w {
-                        let b0 = bytes[rowOff0 + col]
-                        let b1 = bytes[rowOff1 + col]
-                        if b0 < 18 && b1 < 18 { continue }
+                        // Sample source column (mirrored smoothly when facing left)
+                        let srcCol = facingLeft ? (w - 1 - col) : col
+                        let idx = rowOff + srcCol
 
-                        // Cross-fade consecutive frames for silky 60fps motion without double-ghosting
-                        let raw = (Double(b0) * (1.0 - blend) + Double(b1) * blend) * inv255
-                        guard raw > 0.085 else { continue }
-
-                        // In Dark Mode, invert sculptural shading so sunlit top ridge & shoulders glow pearl-white!
-                        let tonal: Double
-                        if isDarkMode {
-                            tonal = max(0.16, min(0.96, 1.12 - raw))
-                        } else {
-                            tonal = raw
+                        var raw: Double = 0.0
+                        if wGallop > 0.005 {
+                            let v = Double(bytes[gBase0 + idx]) * (1.0 - gBlend) + Double(bytes[gBase1 + idx]) * gBlend
+                            raw += v * wGallop
+                        }
+                        if wWalk > 0.005 {
+                            let v = Double(bytes[wBase0 + idx]) * (1.0 - wBlend) + Double(bytes[wBase1 + idx]) * wBlend
+                            raw += v * wWalk
+                        }
+                        if wIdle > 0.005 {
+                            let v = Double(bytes[iBase0 + idx]) * (1.0 - iBlend) + Double(bytes[iBase1 + idx]) * iBlend
+                            raw += v * wIdle
                         }
 
+                        raw *= inv255
+                        guard raw > 0.085 else { continue }
+
+                        let tonal: Double = isDarkMode ? max(0.16, min(0.96, 1.12 - raw)) : raw
                         let threshold = Self.bayer4[by + (col & 3)]
                         let dithered = tonal + (threshold - 0.5) * 0.34
                         guard dithered > 0.16 else { continue }
 
-                        let rect = CGRect(
-                            x: originX + Double(col) * pitch,
-                            y: py,
-                            width: dotSize,
-                            height: dotSize
-                        )
+                        // Quantize X onto strict orthogonal halftone matrix even during turnaround
+                        let relCol = (Double(col) - halfW) * turnScaleX
+                        let qX = centerX + floor(relCol) * pitch
+                        let rect = CGRect(x: qX, y: py, width: dotSize, height: dotSize)
 
-                        if dithered > 0.72 {
-                            bucket0.addRect(rect)
-                        } else if dithered > 0.52 {
-                            bucket1.addRect(rect)
-                        } else if dithered > 0.34 {
-                            bucket2.addRect(rect)
-                        } else {
-                            bucket3.addRect(rect)
-                        }
+                        if dithered > 0.72 { bucket0.addRect(rect) }
+                        else if dithered > 0.52 { bucket1.addRect(rect) }
+                        else if dithered > 0.34 { bucket2.addRect(rect) }
+                        else { bucket3.addRect(rect) }
                     }
                 }
 
-                // Subtle kinetic hoof-dust & slipstream micro-dots quantized to the exact same dot matrix
-                let groundRow = Double(h) * 0.80
-                for i in 0..<18 {
-                    let seed = Double(i) * 1.6180339
-                    let life = (t * 0.82 + seed).truncatingRemainder(dividingBy: 1.0)
-                    let colPos = Double(w) * (0.24 + (seed.truncatingRemainder(dividingBy: 0.44))) - life * 34.0
-                    let rowPos = groundRow - sin(life * Double.pi) * (3.5 + (seed.truncatingRemainder(dividingBy: 4.0)))
-                    let qCol = floor(colPos)
-                    let qRow = floor(rowPos)
-                    let fade = sin(life * Double.pi)
-                    guard fade > 0.18 else { continue }
-
-                    let rect = CGRect(
-                        x: originX + qCol * pitch,
-                        y: originY + qRow * pitch,
-                        width: dotSize * 0.88,
-                        height: dotSize * 0.88
-                    )
-                    if fade > 0.65 {
-                        bucket2.addRect(rect)
-                    } else {
-                        bucket3.addRect(rect)
+                // Kinetic hoof-dust halftone micro-dots (intense during gallop, whisper-light during walk, calm 0 during pause!)
+                let dustActivity = wGallop + wWalk * 0.28
+                if dustActivity > 0.12 {
+                    let groundRow = Double(h) * 0.80
+                    let dirSign: Double = facingLeft ? 1.0 : -1.0
+                    let count = Int(round(18.0 * dustActivity))
+                    for i in 0..<count {
+                        let seed = Double(i) * 1.6180339
+                        let life = (t * (0.45 + 0.50 * wGallop) + seed).truncatingRemainder(dividingBy: 1.0)
+                        let baseCol = -halfW * 0.35 + (seed.truncatingRemainder(dividingBy: 0.55)) * Double(w) * 0.65
+                        let colPos = baseCol + dirSign * life * (14.0 + 22.0 * wGallop)
+                        let rowPos = groundRow - sin(life * Double.pi) * (2.0 + 4.5 * wGallop)
+                        let fade = sin(life * Double.pi) * dustActivity
+                        guard fade > 0.18 else { continue }
+                        let rect = CGRect(
+                            x: centerX + floor(colPos) * pitch,
+                            y: originY + floor(rowPos) * pitch,
+                            width: dotSize * 0.85,
+                            height: dotSize * 0.85
+                        )
+                        if fade > 0.60 { bucket2.addRect(rect) } else { bucket3.addRect(rect) }
                     }
                 }
 
