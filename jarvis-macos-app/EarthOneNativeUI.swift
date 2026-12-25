@@ -155,8 +155,6 @@ struct EarthOneWorldClassSidebar: View {
         (.library, "books.vertical", "数字图书馆"),
         (.interpreter, "character.bubble", "实时翻译"),
         (.arabicLearning, "graduationcap", "语言中心"),
-        (.knowledge, "globe.americas", "知识星图"),
-        (.chat, "message", "通讯中心"),
         (.globe, "square.grid.2x2", "首页概览"),
     ]
 

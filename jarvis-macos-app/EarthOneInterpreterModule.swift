@@ -119,6 +119,10 @@ final class EarthOneInterpreterStore: ObservableObject {
     @Published var textInput: String = ""
     @Published var liveSourceCaption: String = ""
     @Published var liveTargetCaption: String = ""
+    @Published var stableTargetPrefix: String = ""
+    @Published var provisionalTargetSuffix: String = ""
+    @Published var detectedDialectBadge: String = ""
+    @Published var lastLatencyMs: Int = 0
     @Published var isListening: Bool = false
     @Published var isTranslating: Bool = false
     @Published var statusMessage: String = ""
@@ -158,6 +162,91 @@ final class EarthOneInterpreterStore: ObservableObject {
     private var fastCaptionLastDispatched: String = ""
     private var fastCaptionLastTime: Date = .distantPast
     private var hasReceivedAuthoritativeOutputForTurn: Bool = false
+    private var lastLiveTargetFullText: String = ""
+    private var turnAudioFirstDetectedAt: Date? = nil
+
+    // Ported directly from server/interpreter/v3/subtitleStateMachine.ts (LocalAgreement-2)
+    private func isWordBoundary(_ ch: Character) -> Bool {
+        " .,!?;:，。！？；：、؟،-—()[]«»\"'".contains(ch)
+    }
+
+    private func isCJK(_ text: String) -> Bool {
+        text.unicodeScalars.contains { sc in
+            (0x3040...0x30FF).contains(sc.value) ||
+            (0x3400...0x4DBF).contains(sc.value) ||
+            (0x4E00...0x9FFF).contains(sc.value) ||
+            (0xAC00...0xD7AF).contains(sc.value)
+        }
+    }
+
+    private func computeStablePrefixBoundary(_ prev: String, _ next: String) -> String {
+        let a = Array(prev.trimmingCharacters(in: .whitespacesAndNewlines))
+        let b = Array(next.trimmingCharacters(in: .whitespacesAndNewlines))
+        if a.isEmpty || b.isEmpty { return "" }
+        let maxLen = min(a.count, b.count)
+        var i = 0
+        while i < maxLen && a[i] == b[i] { i += 1 }
+        if i == 0 { return "" }
+        let raw = String(b[0..<i])
+        if isCJK(raw) {
+            return raw.trimmingCharacters(in: .whitespaces)
+        }
+        var cut = i
+        while cut > 0 && !isWordBoundary(b[cut - 1]) { cut -= 1 }
+        return String(b[0..<cut]).trimmingCharacters(in: .whitespaces)
+    }
+
+    private func applyLiveTargetUpdate(_ nextFull: String) {
+        let clean = nextFull.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        if lastLatencyMs == 0, let started = turnAudioFirstDetectedAt {
+            lastLatencyMs = max(1, Int(Date().timeIntervalSince(started) * 1000))
+        }
+        let agreed = computeStablePrefixBoundary(lastLiveTargetFullText, clean)
+        var nextStable = stableTargetPrefix
+        if !nextStable.isEmpty && clean.hasPrefix(nextStable) {
+            if agreed.count > nextStable.count && clean.hasPrefix(agreed) {
+                nextStable = agreed
+            }
+        } else if agreed.count >= 2 && clean.hasPrefix(agreed) {
+            nextStable = agreed
+        } else if !nextStable.isEmpty {
+            nextStable = computeStablePrefixBoundary(nextStable, clean)
+        }
+        lastLiveTargetFullText = clean
+        liveTargetCaption = clean
+        stableTargetPrefix = nextStable
+        if !nextStable.isEmpty && clean.hasPrefix(nextStable) {
+            provisionalTargetSuffix = String(clean.dropFirst(nextStable.count))
+        } else {
+            provisionalTargetSuffix = clean
+        }
+    }
+
+    private func resetLiveTargetState() {
+        liveTargetCaption = ""
+        stableTargetPrefix = ""
+        provisionalTargetSuffix = ""
+        lastLiveTargetFullText = ""
+        turnAudioFirstDetectedAt = nil
+        lastLatencyMs = 0
+    }
+
+    // Ported from server/interpreter/v3/arabicLinguistics.ts (0ms on-device dialect & register detection)
+    private func detectDialectBadge(for text: String) {
+        let joTokens = ["هسا", "هسع", "بدي", "بدنا", "بدكم", "عشان هيك", "عشان", "شو", "ليش", "وين", "قديش", "لسا", "لسه", "فش", "هلق", "كرمال"]
+        for tok in joTokens {
+            if text.contains(tok) {
+                detectedDialectBadge = "约旦/黎凡特口语 · 已自然意译"
+                return
+            }
+        }
+        if text.unicodeScalars.contains(where: { (0x0600...0x06FF).contains($0.value) }) {
+            detectedDialectBadge = "标准阿拉伯语 (MSA)"
+        } else {
+            detectedDialectBadge = ""
+        }
+    }
 
     private var audioRecorder: AVAudioRecorder?
     private var vadTimer: Timer?
@@ -765,8 +854,13 @@ final class EarthOneInterpreterStore: ObservableObject {
             Task { @MainActor in
                 guard self.isListening, self.wsConnected, !self.wsUsingFallback else { return }
                 self.audioLevel = level
-                if level > 0.04 && self.liveSourceCaption.isEmpty {
-                    self.liveSourceCaption = "已捕捉人声…"
+                if level > 0.04 {
+                    if self.turnAudioFirstDetectedAt == nil {
+                        self.turnAudioFirstDetectedAt = Date()
+                    }
+                    if self.liveSourceCaption.isEmpty {
+                        self.liveSourceCaption = "已捕捉人声…"
+                    }
                 }
                 self.pcmAccumulator.append(rawBytes)
                 // Send ultra-low-latency 40ms chunks (640 samples * 2B = 1280B) for instant first-syllable pickup
@@ -829,6 +923,7 @@ final class EarthOneInterpreterStore: ObservableObject {
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if !full.isEmpty {
                     self.liveSourceCaption = full
+                    self.detectDialectBadge(for: full)
                     self.wsReady = true
                     // Trigger parallel fast-lane translation IMMEDIATELY while still speaking!
                     if !self.hasReceivedAuthoritativeOutputForTurn && full.count >= 2 {
@@ -841,7 +936,7 @@ final class EarthOneInterpreterStore: ObservableObject {
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if !full.isEmpty {
                     self.hasReceivedAuthoritativeOutputForTurn = true
-                    self.liveTargetCaption = full
+                    self.applyLiveTargetUpdate(full)
                     self.wsReady = true
                 }
                 if let src = (obj["sourceText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !src.isEmpty {
@@ -884,7 +979,7 @@ final class EarthOneInterpreterStore: ObservableObject {
                         timestamp: Date()
                     ))
                     self.liveSourceCaption = ""
-                    self.liveTargetCaption = ""
+                    self.resetLiveTargetState()
                     self.hasReceivedAuthoritativeOutputForTurn = false
                     self.fastCaptionLastDispatched = ""
                     self.fastCaptionPendingText = ""
@@ -1235,7 +1330,7 @@ final class EarthOneInterpreterStore: ObservableObject {
                !tr.isEmpty {
                 await MainActor.run {
                     if !self.hasReceivedAuthoritativeOutputForTurn && self.isListening {
-                        self.liveTargetCaption = tr
+                        self.applyLiveTargetUpdate(tr)
                     }
                 }
             }
@@ -1750,13 +1845,28 @@ struct EarthOneInterpreterStudioView: View {
         let srcRTL = interp.currentSourceLang.isRTL
         let tgtRTL = interp.currentTargetLang.isRTL
         return VStack(spacing: 16) {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(.red)
-                    .frame(width: 7, height: 7)
-                Text("正在实时同传")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.red.opacity(0.9))
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(.red)
+                        .frame(width: 7, height: 7)
+                    Text("正在实时同传")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.red.opacity(0.9))
+                }
+                if !interp.detectedDialectBadge.isEmpty {
+                    Text(interp.detectedDialectBadge)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(p.accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(p.accent.opacity(p.isDark ? 0.18 : 0.10), in: Capsule())
+                }
+                if interp.lastLatencyMs > 0 {
+                    Text("\(interp.lastLatencyMs)ms")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(p.secondaryText.opacity(0.8))
+                }
             }
 
             Text(interp.liveSourceCaption)
@@ -1766,15 +1876,24 @@ struct EarthOneInterpreterStudioView: View {
                 .environment(\.layoutDirection, srcRTL ? .rightToLeft : .leftToRight)
                 .frame(maxWidth: 740)
 
-            Text(interp.liveTargetCaption.isEmpty ? "正在生成译文…" : interp.liveTargetCaption)
-                .font(.system(size: 34, weight: .medium))
-                .foregroundStyle(interp.liveTargetCaption.isEmpty ? p.secondaryText.opacity(0.45) : p.primaryText)
-                .multilineTextAlignment(.center)
-                .lineSpacing(8)
-                .textSelection(.enabled)
-                .environment(\.layoutDirection, tgtRTL ? .rightToLeft : .leftToRight)
-                .frame(maxWidth: 780)
-                .animation(.easeOut(duration: 0.16), value: interp.liveTargetCaption)
+            Group {
+                if interp.liveTargetCaption.isEmpty {
+                    Text("正在生成译文…")
+                        .foregroundStyle(p.secondaryText.opacity(0.42))
+                } else {
+                    (Text(interp.stableTargetPrefix)
+                        .foregroundColor(p.primaryText)
+                     + Text(interp.provisionalTargetSuffix)
+                        .foregroundColor(p.primaryText.opacity(0.56)))
+                }
+            }
+            .font(.system(size: 34, weight: .medium))
+            .multilineTextAlignment(.center)
+            .lineSpacing(8)
+            .textSelection(.enabled)
+            .environment(\.layoutDirection, tgtRTL ? .rightToLeft : .leftToRight)
+            .frame(maxWidth: 780)
+            .animation(.easeOut(duration: 0.14), value: interp.liveTargetCaption)
         }
         .padding(.vertical, 36)
         .padding(.horizontal, 24)
