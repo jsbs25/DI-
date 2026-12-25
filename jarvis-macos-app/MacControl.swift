@@ -399,43 +399,38 @@ final class MacNativeController {
         let searchPt = CGPoint(x: win.minX + 152, y: win.minY + 46)
         smoothMove(to: searchPt, steps: 14)
         click(at: searchPt)
-        usleep(180_000)
-        pressHotkey("cmd+f")
-        usleep(220_000)
-        pressHotkey("cmd+a")
-        usleep(80_000)
-        pressHotkey("delete")
-        usleep(120_000)
-
-        // 4. Paste contact name (100% immune to Chinese Pinyin IME!) — works across WeChat 3.x & 4.x
-        typeText(resolvedContact, pressEnter: false)
-        usleep(920_000)
-
-        // Reliable selection: press Down arrow + Return first, then click top result row as backup
-        pressHotkey("down")
         usleep(160_000)
-        pressHotkey("return")
-        usleep(420_000)
-        let firstMatchPt = CGPoint(x: win.minX + 152, y: win.minY + 126)
-        smoothMove(to: firstMatchPt, steps: 10)
-        click(at: firstMatchPt)
-        usleep(220_000)
+        pressHotkey("cmd+f")
+        usleep(200_000)
+        pressHotkey("cmd+a")
+        usleep(70_000)
+        pressHotkey("delete")
+        usleep(110_000)
+
+        // 4. Paste contact name (100% immune to Chinese Pinyin IME) — works across WeChat 3.x & 4.x
+        typeText(resolvedContact, pressEnter: false)
+        usleep(820_000)
+
+        // Single clean selection: Down arrow highlights top match, Return opens that chat directly.
+        // Do NOT blind-click a hardcoded row afterwards (that clicks back into the chat list on WeChat 3.x/4.x).
+        pressHotkey("down")
+        usleep(150_000)
         pressHotkey("return")
         usleep(480_000)
 
-        // 5. Visibly glide real mouse cursor to WeChat's bottom-right message input area & click
+        // 5. Visibly glide real mouse cursor to WeChat's bottom-right message input area & click once
         let inputPt = CGPoint(x: win.minX + win.width * 0.62, y: win.maxY - 82)
         smoothMove(to: inputPt, steps: 14)
         click(at: inputPt)
-        usleep(220_000)
+        usleep(200_000)
 
         // 6. Paste message and optionally press Return to send
         if !message.isEmpty {
             typeText(message, pressEnter: autoSend)
-            usleep(250_000)
+            usleep(200_000)
             let summary = autoSend
-                ? "已操控鼠标打开微信并给「\(contact)」发送了「\(message)」"
-                : "已在微信打开与「\(contact)」的对话并填好「\(message)」，等你确认发送"
+                ? "已发给「\(contact)」"
+                : "已填好发给「\(contact)」的消息"
             return [
                 "ok": true,
                 "contact": contact,
@@ -449,7 +444,7 @@ final class MacNativeController {
             "ok": true,
             "contact": contact,
             "sent": false,
-            "summary": "已操控鼠标在微信为你打开与「\(contact)」的对话窗口"
+            "summary": "已打开「\(contact)」聊天"
         ]
     }
 

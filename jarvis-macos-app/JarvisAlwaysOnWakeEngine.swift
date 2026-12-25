@@ -76,7 +76,7 @@ enum JarvisWakeMatcher {
     }
 
     /// Matches natural Chinese WeChat commands like:
-    /// "打开微信给我老婆发个你好", "给老婆发微信说我晚上回去", "微信告诉妈妈我到了", "打开微信给老婆发消息"
+    /// "打开微信给我老婆发个你好", "给微信给老婆发消息", "给老婆发微信说我晚上回去", "微信告诉妈妈我到了", "打开微信给老婆发消息"
     static func matchWeChatSendIntent(_ raw: String) -> WeChatSendIntent? {
         let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
@@ -84,27 +84,36 @@ enum JarvisWakeMatcher {
         if clean.range(of: "(为什么|为何|怎么回事|做不到|发不了|查.*代码|审查)", options: .regularExpression) != nil {
             return nil
         }
+        // Normalize noisy double-preposition phrasing like "给微信给老婆发消息" -> "微信给老婆发消息"
+        let normalized = clean
+            .replacingOccurrences(of: "^(?:帮我|给我|请)?(?:打开|去|在|用|给|让|叫)?(?:我的)?(?:微信|wechat)(?:里面|里|上)?(?:然后|并|再)?", with: "微信", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let patterns: [String] = [
-            "(?:(?:帮我|给我|请)?(?:打开|去|在|用)?(?:我的)?(?:微信|wechat)(?:里面|里|上)?(?:然后|并|再)?)?(?:给|向|对)(?:我的|我)?([^\\s，,。！？:：]{1,14}?)(?:发(?:一?[条个份])?(?:微信|信息|消息)(?:一下)?|告诉(?:她|他)?)(?:说|内容是|发|[:：])?(.*)$",
-            "(?:(?:帮我|给我|请)?(?:打开|去|在|用)?(?:我的)?(?:微信|wechat)(?:里面|里|上)?(?:然后|并|再)?)(?:给|向|对)(?:我的|我)?([^\\s，,。！？:：]{1,12}?)(?:发(?:一个|一条|个|条)|说)(.*)$",
+            "^微信(?:给|向|对)(?:我的|我)?([^\\s，,。！？:：]{1,14}?)(?:发(?:一?[条个份])?(?:微信|信息|消息)(?:一下)?|告诉(?:她|他)?)(?:说|内容是|发|[:：])?(.*)$",
+            "^微信(?:给|向|对)(?:我的|我)?([^\\s，,。！？:：]{1,12}?)(?:发(?:一个|一条|个|条)|说)(.*)$",
+            "(?:给|向|对)(?:我的|我)?([^\\s，,。！？:：]{1,14}?)(?:发(?:一?[条个份])?(?:微信|信息|消息)(?:一下)?|告诉(?:她|他)?)(?:说|内容是|发|[:：])?(.*)$",
             "(?:发(?:一?[条个])?(?:微信|消息)|微信(?:消息|通知))(?:给|发给)(?:我的|我)?([^\\s，,。！？:：]{1,14}?)(?:说|内容是|[:：])(.*)$"
         ]
-        let ns = clean as NSString
-        let range = NSRange(location: 0, length: ns.length)
-        for pat in patterns {
-            guard let rx = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]),
-                  let m = rx.firstMatch(in: clean, options: [], range: range),
-                  m.numberOfRanges >= 3 else { continue }
-            var contact = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
-            contact = contact.replacingOccurrences(of: "^(?:我的|我)", with: "", options: .regularExpression)
-            contact = contact.replacingOccurrences(of: "(?:发个|发条|发一下)$", with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
-            var msg = ns.substring(with: m.range(at: 2))
-                .trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。！？:："))
-            msg = msg.replacingOccurrences(of: "^(?:说|内容是|发|[:：])\\s*", with: "", options: .regularExpression)
-                .trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。！？:："))
-            if msg == "一下" || msg == "吧" || msg == "啊" { msg = "" }
-            if !contact.isEmpty && (clean.contains("微信") || clean.lowercased().contains("wechat") || clean.contains("发消息") || clean.contains("发个")) {
-                return WeChatSendIntent(contact: contact, message: msg, autoSend: !msg.isEmpty)
+        let candidateStrings = [normalized, clean]
+        for target in candidateStrings {
+            let ns = target as NSString
+            let range = NSRange(location: 0, length: ns.length)
+            for pat in patterns {
+                guard let rx = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]),
+                      let m = rx.firstMatch(in: target, options: [], range: range),
+                      m.numberOfRanges >= 3 else { continue }
+                var contact = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+                contact = contact.replacingOccurrences(of: "^(?:微信|wechat)?(?:给|向|对)?(?:我的|我)?", with: "", options: [.regularExpression, .caseInsensitive])
+                contact = contact.replacingOccurrences(of: "(?:发个|发条|发一下|发消息|发微信)$", with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+                var msg = ns.substring(with: m.range(at: 2))
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。！？:："))
+                msg = msg.replacingOccurrences(of: "^(?:说|内容是|发|[:：])\\s*", with: "", options: .regularExpression)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " \t\n,，。！？:："))
+                if msg == "一下" || msg == "吧" || msg == "啊" { msg = "" }
+                if !contact.isEmpty && contact != "微信" && !contact.contains("微信给")
+                    && (clean.contains("微信") || clean.lowercased().contains("wechat") || clean.contains("发消息") || clean.contains("发个")) {
+                    return WeChatSendIntent(contact: contact, message: msg, autoSend: !msg.isEmpty)
+                }
             }
         }
         return nil

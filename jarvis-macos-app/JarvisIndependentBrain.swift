@@ -174,8 +174,9 @@ enum JarvisUniversalRouter {
         if !authToken.isEmpty { req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization") }
 
         let plannerPrompt = """
-        You are J.A.R.V.I.S. controlling the user's macOS computer. Convert the user's command into a JSON array of executable Mac actions.
-        Output ONLY a valid JSON array (no markdown fences, no explanation).
+        You are J.A.R.V.I.S. — an elite, action-first autonomous operator with FULL mouse, keyboard, AppleScript, and app control over the user's macOS computer.
+        Convert the user's command into a minimal, exact JSON array of executable Mac actions.
+        Output ONLY a valid JSON array (no markdown fences, no commentary, no fluff).
         Allowed actions:
         - {"action":"open_app","app":"Safari|WeChat|Notes|Finder|Terminal|Music|Calendar|Mail|Calculator|System Settings|Google Chrome"}
         - {"action":"open_url","url":"https://..."}
@@ -185,6 +186,10 @@ enum JarvisUniversalRouter {
         - {"action":"mac_type","text":"text to type"}
         - {"action":"system_control","command":"volume_up|volume_down|volume_mute|spotlight"}
         - {"action":"wait","ms":800}
+
+        Rules:
+        - Be decisive and direct. Never output explanations.
+        - If the user asks to write an article, essay, report, or note, write the complete high-quality text directly into a new Apple Notes note via mac_applescript (and activate Notes so they see it immediately).
 
         User command: \(goal)
         """
@@ -198,48 +203,43 @@ enum JarvisUniversalRouter {
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return (false, "暂时无法连上云端规划服务，请稍后再试。")
+            return (false, "连不上规划服务")
         }
 
         let rawText = ((json["reply"] as? String) ?? (json["text"] as? String) ?? (json["content"] as? String) ?? "")
         guard let startIdx = rawText.firstIndex(of: "["),
               let endIdx = rawText.lastIndex(of: "]"),
               startIdx < endIdx else {
-            return (false, "已理解指令，但未能生成可执行动作序列，请说得更具体一点。")
+            return (false, "指令太模糊，请直接说要做什么")
         }
         let jsonSlice = String(rawText[startIdx...endIdx])
         guard let arrData = jsonSlice.data(using: .utf8),
               let steps = try? JSONSerialization.jsonObject(with: arrData) as? [[String: Any]],
               !steps.isEmpty else {
-            return (false, "动作解析失败，请再试一次。")
+            return (false, "动作解析失败")
         }
 
         var executedCount = 0
-        for (idx, step) in steps.prefix(8).enumerated() {
+        for (idx, step) in steps.prefix(10).enumerated() {
             let act = (step["action"] as? String) ?? ""
-            onStep("执行步骤 \(idx + 1)/\(min(steps.count, 8))", act)
+            onStep("执行 \(idx + 1)/\(min(steps.count, 10))", act)
 
             let ok: Bool = await Task.detached(priority: .userInitiated) {
                 switch act {
                 case "open_app":
                     let app = (step["app"] as? String) ?? ""
                     guard !app.isEmpty else { return false }
-                    let p = Process()
-                    p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                    p.arguments = ["-a", app]
-                    try? p.run()
-                    p.waitUntilExit()
-                    return p.terminationStatus == 0
+                    let res = MacNativeController.shared.openApp(named: app)
+                    return (res["ok"] as? Bool) ?? false
 
                 case "open_url":
                     let u = (step["url"] as? String) ?? ""
-                    guard !u.isEmpty else { return false }
-                    let p = Process()
-                    p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                    p.arguments = [u]
-                    try? p.run()
-                    p.waitUntilExit()
-                    return p.terminationStatus == 0
+                    guard let targetURL = URL(string: u) else { return false }
+                    let hostHint = targetURL.host
+                    await MainActor.run {
+                        _ = JarvisBrowserAgent.shared.navigateInPlace(to: targetURL, hostHint: hostHint)
+                    }
+                    return true
 
                 case "send_wechat_message":
                     let contact = (step["contact"] as? String) ?? ""
@@ -282,13 +282,14 @@ enum JarvisUniversalRouter {
             }.value
 
             if ok { executedCount += 1 }
-            try? await Task.sleep(nanoseconds: 250_000_000)
+            try? await Task.sleep(nanoseconds: 200_000_000)
         }
 
         if executedCount > 0 {
-            return (true, "贾维斯已完成全机操控（共执行 \(executedCount) 步）：\(goal)")
+            let isWrite = goal.contains("写") || goal.contains("文章") || goal.contains("文案")
+            return (true, isWrite ? "写好了，觉得怎么样？要改或换角度直接说。" : "已完成（\(executedCount)步）")
         } else {
-            return (false, "未完成操控，请确认已在系统设置中授予 EARTH ONE 辅助功能权限。")
+            return (false, "未完成，请确认已开启辅助功能权限")
         }
     }
 }
