@@ -27,9 +27,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>52.0.0</string>
+  <string>53.0.0</string>
   <key>CFBundleVersion</key>
-  <string>5200</string>
+  <string>5300</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -55,6 +55,8 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <string>EARTH ONE 需要苹果原生语音识别权限，支持图书馆免动手语音提问与 Siri 联动。</string>
   <key>NSCameraUsageDescription</key>
   <string>EARTH ONE 需要摄像头权限用于可选的实时视觉互动。</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>J.A.R.V.I.S. 需要 Apple Events 自动化权限，以便在您授权后安全地切换和控制目标 macOS 应用。</string>
 </dict>
 </plist>
 PLIST
@@ -94,6 +96,7 @@ PLIST
   "$SCRIPT_DIR/JarvisIndependentBrain.swift" \
   "$SCRIPT_DIR/JarvisControlEngine.swift" \
   "$SCRIPT_DIR/JarvisRuntimeAndMemory.swift" \
+  "$SCRIPT_DIR/JarvisSkydiveArchitecture.swift" \
   "$SCRIPT_DIR/EarthOneNativeUI.swift" \
   "$SCRIPT_DIR/RelayAndApp.swift" \
   -o "$APP_OUT/Contents/MacOS/Jarvis"
