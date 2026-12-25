@@ -16,7 +16,7 @@ struct InstalledHumanVoice: Identifiable, Hashable {
 // MARK: - Flagship Human-Like Voice Engine (LIVE Server POST /api/ai/tts audioBase64 -> AVAudioPlayer + Local Fallback)
 
 @MainActor
-final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerDelegate, NSSpeechSynthesizerDelegate {
+final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
     static let shared = EarthOneHumanVoiceEngine()
 
     @Published var isSpeaking: Bool = false
@@ -33,42 +33,42 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
     @Published var voiceStatusText: String = ""
 
     private var audioPlayer: AVAudioPlayer?
-    private var nsSynth: NSSpeechSynthesizer?
+    private let avSynth = AVSpeechSynthesizer()
     private var sayProcess: Process?
     private var playbackTask: Task<Void, Never>?
     private var chunkContinuation: CheckedContinuation<Void, Never>?
 
     override init() {
         super.init()
+        avSynth.delegate = self
         refreshInstalledVoices()
     }
 
     func refreshInstalledVoices() {
-        let all = NSSpeechSynthesizer.availableVoices
+        let all = AVSpeechSynthesisVoice.speechVoices()
         var list: [InstalledHumanVoice] = []
         var foundHighQualityZh = false
         let noveltyNames = Set(["albert", "bad news", "bahh", "bells", "boing", "bubbles", "cellos", "wobble", "good news", "jester", "organ", "superstar", "trinoids", "whisper", "zarvox", "fred", "junior", "kathy", "ralph"])
 
         for v in all {
-            let attrs = NSSpeechSynthesizer.attributes(forVoice: v)
-            let name = (attrs[.name] as? String) ?? v.rawValue
-            let lang = (attrs[.localeIdentifier] as? String) ?? ""
+            let name = v.name
+            let lang = v.language
             let lower = lang.lowercased()
             guard lower.hasPrefix("zh") || lower.hasPrefix("en") || lower.hasPrefix("ar") || lower.hasPrefix("ja") || lower.hasPrefix("fr") || lower.hasPrefix("de") || lower.hasPrefix("es") || lower.hasPrefix("ru") else {
                 continue
             }
             if noveltyNames.contains(name.lowercased()) { continue }
 
-            let idLow = v.rawValue.lowercased()
+            let idLow = v.identifier.lowercased()
             let rank: Int
             let qLabel: String
-            if idLow.contains("premium") { rank = 100; qLabel = "神经网络高清" }
+            if v.quality == .premium || idLow.contains("premium") { rank = 100; qLabel = "神经网络高清" }
             else if idLow.contains("siri") { rank = 92; qLabel = "Siri 真人" }
-            else if idLow.contains("enhanced") { rank = 75; qLabel = "增强拟真" }
+            else if v.quality == .enhanced || idLow.contains("enhanced") { rank = 75; qLabel = "增强拟真" }
             else { rank = 25; qLabel = "系统兜底" }
 
             if lower.hasPrefix("zh") && rank >= 75 { foundHighQualityZh = true }
-            list.append(InstalledHumanVoice(id: v.rawValue, name: name, language: lang, qualityLabel: qLabel, qualityRank: rank))
+            list.append(InstalledHumanVoice(id: v.identifier, name: name, language: lang, qualityLabel: qLabel, qualityRank: rank))
         }
 
         list.sort { a, b in
@@ -87,8 +87,9 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
         playbackTask = nil
         audioPlayer?.stop()
         audioPlayer = nil
-        nsSynth?.stopSpeaking()
-        nsSynth = nil
+        if avSynth.isSpeaking || avSynth.isPaused {
+            avSynth.stopSpeaking(at: .immediate)
+        }
         if let proc = sayProcess, proc.isRunning { proc.terminate() }
         sayProcess = nil
         if let cont = chunkContinuation {
@@ -166,14 +167,14 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
                     await self.playAudioDataAndWait(audioData, playbackRate: playbackSpeed)
                     if let nt = nextTask { prefetched = await nt.value }
                 } else {
-                    // Offline / degraded fallback: AppKit NSSpeechSynthesizer -> /usr/bin/say
+                    // Offline / degraded fallback: AVFoundation AVSpeechSynthesizer -> /usr/bin/say
                     self.isLoadingAudio = false
                     let chosen = self.bestVoiceForLanguage(languageCode)
-                    let voiceId = chosen?.id ?? NSSpeechSynthesizer.defaultVoice.rawValue
-                    self.activeVoiceDisplayName = chosen != nil ? "\(chosen!.name) · 离线兜底" : "系统离线语音"
+                    let voiceId = chosen?.id ?? ""
+                    self.activeVoiceDisplayName = chosen != nil ? "\(chosen!.name) · 原生离线语音" : "系统原生语音"
                     self.voiceStatusText = "离线朗读中 (\(idx + 1)/\(chunks.count))"
                     let wpm = Float(max(145, min(250, Int(round(188.0 * (Double(rate) / 0.48))))))
-                    let ok = await self.speakSentenceViaNSSynth(sentence: chunk, voiceIdentifier: voiceId, wpm: wpm)
+                    let ok = await self.speakSentenceViaAVSpeech(sentence: chunk, voiceIdentifier: voiceId, languageCode: languageCode, wpm: wpm)
                     if !ok && !Task.isCancelled {
                         await self.speakSentenceViaMacSay(sentence: chunk, wpm: Int(wpm))
                     }
@@ -277,26 +278,46 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
         }
     }
 
-    private func speakSentenceViaNSSynth(sentence: String, voiceIdentifier: String, wpm: Float) async -> Bool {
-        let synth = NSSpeechSynthesizer(voice: NSSpeechSynthesizer.VoiceName(rawValue: voiceIdentifier)) ?? NSSpeechSynthesizer()
-        synth.delegate = self
-        synth.rate = wpm
-        synth.volume = 1.0
-        self.nsSynth = synth
+    static func normalizedAVRate(fromWPM wpm: Float) -> Float {
+        let clampedWPM = max(120.0, min(280.0, wpm))
+        let ratio = clampedWPM / 188.0
+        let raw = AVSpeechUtteranceDefaultSpeechRate * ratio
+        return max(AVSpeechUtteranceMinimumSpeechRate, min(AVSpeechUtteranceMaximumSpeechRate, raw))
+    }
+
+    private func speakSentenceViaAVSpeech(sentence: String, voiceIdentifier: String, languageCode: String, wpm: Float) async -> Bool {
+        let utterance = AVSpeechUtterance(string: sentence)
+        if !voiceIdentifier.isEmpty, let matched = AVSpeechSynthesisVoice(identifier: voiceIdentifier) {
+            utterance.voice = matched
+        } else {
+            let locale = languageCode.lowercased().hasPrefix("ar") ? "ar-SA"
+                : (languageCode.lowercased().hasPrefix("en") ? "en-US" : "zh-CN")
+            utterance.voice = AVSpeechSynthesisVoice(language: locale)
+        }
+        utterance.rate = Self.normalizedAVRate(fromWPM: wpm)
+        utterance.volume = 1.0
+
         let startedAt = Date()
-        var started = false
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             self.chunkContinuation = cont
-            started = synth.startSpeaking(sentence)
-            if !started {
+            if self.avSynth.isSpeaking {
+                self.avSynth.stopSpeaking(at: .immediate)
+            }
+            self.avSynth.speak(utterance)
+        }
+        return Date().timeIntervalSince(startedAt) > 0.10
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor in
+            if let cont = self.chunkContinuation {
                 self.chunkContinuation = nil
                 cont.resume()
             }
         }
-        return started && Date().timeIntervalSince(startedAt) > 0.12
     }
 
-    nonisolated func speechSynthesizer(_ sender: NSSpeechSynthesizer, didFinishSpeaking finishedSpeaking: Bool) {
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor in
             if let cont = self.chunkContinuation {
                 self.chunkContinuation = nil
