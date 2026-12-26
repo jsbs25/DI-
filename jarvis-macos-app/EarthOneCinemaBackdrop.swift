@@ -170,10 +170,10 @@ struct HalftoneGallopingStallionView: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: isPaused)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: true) { context, size in
-                let atlas = HalftoneStallionAtlas.shared
+        // Static high-craft halftone stallion pose (zero TimelineView -> zero NSHostingView.layout() thrash & 0% idle CPU!)
+        let t: Double = 14.2
+        Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: true) { context, size in
+            let atlas = HalftoneStallionAtlas.shared
                 guard atlas.isLoaded else { return }
 
                 // Living 32-second organic choreography (Walk -> Calm Pause -> Gallop -> Slow Walk -> Turn -> Return Stroll -> Pause):
@@ -374,7 +374,6 @@ struct HalftoneGallopingStallionView: View {
                 context.fill(bucket1, with: .color(baseInk.opacity(0.66 * opacityScale)))
                 context.fill(bucket0, with: .color(baseInk.opacity(0.92 * opacityScale)))
             }
-        }
         .allowsHitTesting(false)
     }
 }
@@ -418,10 +417,10 @@ struct SharkodeHalftoneFishView: View {
     var isPaused: Bool = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: isPaused)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: true) { context, size in
-                let cx = size.width * 0.5
+        // Static high-craft halftone koi composition (zero TimelineView layout thrash)
+        let t: Double = 4.2
+        Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: true) { context, size in
+            let cx = size.width * 0.5
                 let cy = size.height * 0.45
                 let fit = min(size.width / 660.0, size.height / 540.0)
                 let globalScale = max(0.72, min(1.18, fit)) * scaleMultiplier
@@ -442,7 +441,6 @@ struct SharkodeHalftoneFishView: View {
                 context.fill(bucket1, with: .color(baseInk.opacity(0.68 * opacityScale)))
                 context.fill(bucket0, with: .color(baseInk.opacity(0.92 * opacityScale)))
             }
-        }
         .allowsHitTesting(false)
     }
 

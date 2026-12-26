@@ -118,7 +118,7 @@ struct IslamicCavalryDotMatrixView: View {
 // MARK: - Apple macOS 26/27 Neutral Clear Liquid Glass Surface Primitives
 
 extension View {
-    /// True Apple Neutral Clear Liquid Glass (zero blue/beige tint — crisp white specular rim)
+    /// Native macOS Frosted Glass Surface (avoids macOS 26/27 .glassEffect FlexCoreInteractionModifier gesture bugs)
     @ViewBuilder
     func earthOneLiquidGlass(
         cornerRadius: CGFloat = 22,
@@ -127,29 +127,14 @@ extension View {
         clearStyle: Bool = false
     ) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(macOS 26.0, *) {
-            self
-                .background(
-                    shape.fill(palette.titaniumSheen.opacity(clearStyle ? 0.38 : 0.72))
-                )
-                .glassEffect(
-                    clearStyle ? .clear : .regular,
-                    in: shape
-                )
-                .overlay(
-                    shape.stroke(palette.titaniumBezel, lineWidth: 0.9)
-                )
-                .shadow(color: palette.shadowColor, radius: 18, x: 0, y: 8)
-        } else {
-            self
-                .background(.ultraThinMaterial, in: shape)
-                .background(palette.titaniumSheen, in: shape)
-                .overlay(shape.stroke(palette.titaniumBezel, lineWidth: 0.9))
-                .shadow(color: palette.shadowColor, radius: 18, x: 0, y: 8)
-        }
+        self
+            .background(.ultraThinMaterial, in: shape)
+            .background(palette.titaniumSheen.opacity(clearStyle ? 0.45 : 0.78), in: shape)
+            .overlay(shape.stroke(palette.titaniumBezel, lineWidth: 0.9))
+            .shadow(color: palette.shadowColor, radius: 18, x: 0, y: 8)
     }
 
-    /// True Apple Neutral Liquid Glass Capsule (active state = pure matte ink black pill!)
+    /// Native macOS Capsule Surface (active state = pure matte ink black pill; zero .glassEffect gesture conflict)
     @ViewBuilder
     func earthOneGlassCapsule(
         palette: EarthOnePalette,
@@ -161,14 +146,10 @@ extension View {
                 .background(palette.inkButton, in: Capsule())
                 .overlay(Capsule().stroke(Color.white.opacity(palette.isDark ? 0.25 : 0.14), lineWidth: 0.6))
                 .shadow(color: palette.shadowColor, radius: 8, y: 3)
-        } else if #available(macOS 26.0, *) {
-            self
-                .background(Capsule().fill(palette.titaniumSheen.opacity(0.6)))
-                .glassEffect(.regular, in: Capsule())
-                .overlay(Capsule().stroke(palette.titaniumBezel, lineWidth: 0.85))
         } else {
             self
                 .background(.ultraThinMaterial, in: Capsule())
+                .background(palette.titaniumSheen.opacity(0.55), in: Capsule())
                 .overlay(Capsule().stroke(palette.titaniumBezel, lineWidth: 0.85))
         }
     }

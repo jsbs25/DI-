@@ -607,8 +607,28 @@ struct EarthOneMainWindowView: View {
     }
 }
 
+final class EarthOneAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApplication.shared.setActivationPolicy(.regular)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let win = sender.windows.first(where: { $0.canBecomeMain }) {
+            win.makeKeyAndOrderFront(nil)
+            sender.activate(ignoringOtherApps: true)
+        }
+        return true
+    }
+}
+
 @main
 struct JarvisNativeApp: App {
+    @NSApplicationDelegateAdaptor(EarthOneAppDelegate.self) private var appDelegate
     @ObservedObject private var state = JarvisAppState.shared
     @ObservedObject private var wake = JarvisAlwaysOnWakeEngine.shared
 
@@ -1742,13 +1762,9 @@ struct JarvisNativeApp: App {
                     DispatchQueue.main.async {
                         NSApplication.shared.setActivationPolicy(.regular)
                         if let win = NSApplication.shared.windows.first(where: { $0.canBecomeMain }) {
-                            win.titleVisibility = .hidden
-                            win.titlebarAppearsTransparent = true
-                            win.styleMask.insert(.fullSizeContentView)
-                            // Keep titlebar dragging native without letting AppKit hijack SwiftUI button clicks
+                            // Do NOT mutate win.styleMask after SwiftUI constructs AppKitWindowHostingView
+                            // (mutating styleMask on macOS 26/27 invalidates NSThemeFrame tracking/responder chain).
                             win.isMovableByWindowBackground = false
-                            // Keep window opaque with a solid windowBackgroundColor so macOS WindowServer
-                            // never treats transparent regions as click-through/unresponsive.
                             win.ignoresMouseEvents = false
                             win.isOpaque = true
                             win.backgroundColor = .windowBackgroundColor
