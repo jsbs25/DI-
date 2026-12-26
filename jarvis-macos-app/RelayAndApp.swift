@@ -4,6 +4,7 @@ import AppKit
 import AVFoundation
 import CryptoKit
 import Speech
+import PDFKit
 import ONEJarvisCore
 
 final class JarvisConfig {
@@ -608,6 +609,124 @@ struct JarvisNativeApp: App {
                 print("SUMMARY: PASS=\(pass), FAIL=\(fail), BLOCKED=\(blocked), UNVERIFIED=\(unverified)")
                 print("Report written to: ~/.one-jarvis/unified-identity-verification.json")
                 sem.signal()
+            }
+            while sem.wait(timeout: .now()) == .timedOut {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            Foundation.exit(0)
+        }
+
+        if CommandLine.arguments.contains("--verify-library-pdf-ocr") {
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                print("=== LIBRARY PDF AI 识字 + 规整排版 + 点词查单词 VERIFICATION ===")
+
+                // 1. Cleaner & Arabic corruption detection
+                let dirty = "第 12 页\n## 第一章 认识论导论\n(cid:42) **知识**是人类探索世界的起点[12]。\nChapter 1 ...... 14\n---"
+                let cleaned = BookTextCleaner.sanitizeImportedBookText(dirty, preserveHeadings: true)
+                let cleanerOk = cleaned.contains("## 第一章 认识论导论") && cleaned.contains("知识是人类探索世界的起点") && !cleaned.contains("cid:42") && !cleaned.contains("第 12 页") && !cleaned.contains("......") && !cleaned.contains("**")
+                let corruptDetected = BookTextCleaner.detectArabicPdfLigatureCorruption("الحمد هلل رب العالمين و اإلسالم")
+                let cleanArabicSafe = !BookTextCleaner.detectArabicPdfLigatureCorruption("الحمد لله رب العالمين والإسلام دين السلام")
+                print("[1] BookTextCleaner & ArabicGuard: cleanerOk=\(cleanerOk) corruptDetected=\(corruptDetected) cleanArabicSafe=\(cleanArabicSafe)")
+
+                // 2. Clean AI 精讲 Prose parsing
+                let aiDirty = "## 【核心大意】\n**这段话**强调了理性与经验的统一。\n- 要点一：观察先行\n- 要点二：验证收口\n---"
+                let aiBlocks = BookTextCleaner.parseCleanAIProse(aiDirty)
+                let aiProseOk = aiBlocks.contains(where: { $0.kind == .h2 && $0.text == "核心大意" })
+                    && aiBlocks.contains(where: { $0.kind == .listItem && $0.text.contains("要点一") })
+                    && !aiBlocks.contains(where: { $0.text.contains("**") || $0.text.contains("---") })
+                print("[2] CleanReadingProse (AI 精讲排版): ok=\(aiProseOk) blocks=\(aiBlocks.count)")
+
+                // 3. Build a REAL 2-page PDF on disk:
+                //    Page 1 = Native selectable text PDF
+                //    Page 2 = PURE RASTERIZED SCANNED IMAGE PDF (zero text layer -> MUST trigger real AI 识字 OCR!)
+                let tmpPdfURL = URL(fileURLWithPath: "/tmp/one_library_ocr_verify_\(ProcessInfo.processInfo.processIdentifier).pdf")
+                defer { try? FileManager.default.removeItem(at: tmpPdfURL) }
+
+                let pdfDoc = PDFDocument()
+                // Page 1: Real native PDF text page
+                var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
+                let p1Data = NSMutableData()
+                if let consumer = CGDataConsumer(data: p1Data as CFMutableData),
+                   let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) {
+                    ctx.beginPDFPage(nil)
+                    let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = nsCtx
+                    let page1Sample = "第一章 智慧与阅读\n\n真正的阅读不仅在于浏览文字，更在于逐字推敲与深度思考。每一个概念都值得停下来查清词源与语境。\n\nEpistemology studies the nature and scope of human knowledge."
+                    (page1Sample as NSString).draw(
+                        in: NSRect(x: 60, y: 120, width: 490, height: 600),
+                        withAttributes: [.font: NSFont.systemFont(ofSize: 18), .foregroundColor: NSColor.black]
+                    )
+                    NSGraphicsContext.restoreGraphicsState()
+                    ctx.endPDFPage()
+                    ctx.closePDF()
+                }
+                if let d1 = PDFDocument(data: p1Data as Data), let page1 = d1.page(at: 0) {
+                    pdfDoc.insert(page1, at: 0)
+                }
+
+                // Page 2: Render text into a pure bitmap NSImage (ZERO PDF text layer -> genuine scanned PDF!)
+                let scanImg = NSImage(size: NSSize(width: 900, height: 1200))
+                scanImg.lockFocus()
+                NSColor.white.setFill()
+                NSRect(x: 0, y: 0, width: 900, height: 1200).fill()
+                let scannedSample = "第二章 扫描版实测\n\n这是纯图片扫描件测试页面，没有任何内嵌文字层。AI 识字引擎必须把图片精准还原成可点击查词的规整文字。\n\nKnowledge begins with clear observation."
+                (scannedSample as NSString).draw(
+                    in: NSRect(x: 70, y: 200, width: 760, height: 850),
+                    withAttributes: [.font: NSFont.systemFont(ofSize: 34, weight: .medium), .foregroundColor: NSColor.black]
+                )
+                scanImg.unlockFocus()
+                if let page2 = PDFPage(image: scanImg) {
+                    pdfDoc.insert(page2, at: pdfDoc.pageCount)
+                }
+                pdfDoc.write(to: tmpPdfURL)
+
+                let reloadedDoc = PDFDocument(url: tmpPdfURL)!
+                let testBookId = "verify-pdf-\(ProcessInfo.processInfo.processIdentifier)"
+                let origin = EarthOneLibraryStore.shared.baseURL
+                let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+
+                let r1 = await LibraryPdfToTextEngine.shared.extractOrOcrPage(
+                    bookId: testBookId, bookTitle: "测试 PDF", language: "zh", pdfUrl: nil,
+                    document: reloadedDoc, pageNumber: 1, baseURL: origin, authToken: token, forceOCR: false
+                )
+                let p1Ok = r1.source == "native-extract" && r1.text.contains("真正的阅读") && !r1.blocks.isEmpty
+                print("[3] Native PDF Page 1 Extract: ok=\(p1Ok) source=\(r1.source) blocks=\(r1.blocks.count) preview=\(String(r1.text.prefix(60)).replacingOccurrences(of: "\n", with: " "))")
+
+                let r2RawString = reloadedDoc.page(at: 1)?.string ?? ""
+                let r2 = await LibraryPdfToTextEngine.shared.extractOrOcrPage(
+                    bookId: testBookId, bookTitle: "扫描测试 PDF", language: "zh", pdfUrl: nil,
+                    document: reloadedDoc, pageNumber: 2, baseURL: origin, authToken: token, forceOCR: false
+                )
+                let p2Ok = r2RawString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && r2.ocrApplied
+                    && (r2.text.contains("扫描") || r2.text.contains("Knowledge") || r2.text.contains("图片"))
+                print("[4] Scanned Image PDF Page 2 AI 识字 OCR: ok=\(p2Ok) rawLayerLen=\(r2RawString.count) source=\(r2.source) ocrApplied=\(r2.ocrApplied) preview=\(String(r2.text.prefix(80)).replacingOccurrences(of: "\n", with: " "))")
+
+                // 4. Real Instant Word Lookup (Arabic + English)
+                let arLookup = await LibraryInstantWordLookupEngine.lookupWithAI(
+                    word: "الكتاب",
+                    contextSentence: "هذا الكتاب مفيد جداً لطلاب العلم.",
+                    bookId: testBookId, bookTitle: "测试书", replyLanguage: "zh", baseURL: origin, authToken: token
+                )
+                let enLookup = await LibraryInstantWordLookupEngine.lookupWithAI(
+                    word: "epistemology",
+                    contextSentence: "Epistemology studies the nature and scope of human knowledge.",
+                    bookId: testBookId, bookTitle: "测试书", replyLanguage: "zh", baseURL: origin, authToken: token
+                )
+                let lookupOk = !arLookup.meaning.isEmpty && !enLookup.meaning.isEmpty && arLookup.isArabic
+                print("[5] AI 查单词: ok=\(lookupOk) arRoot=\(arLookup.root) arSource=\(arLookup.sourceLabel) arMeaning=\(String(arLookup.meaning.prefix(50))) | enSource=\(enLookup.sourceLabel) enMeaning=\(String(enLookup.meaning.prefix(50)))")
+
+                // Clean up temporary OCR cache for verify book
+                let cacheDir = FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent(".one-jarvis/library-ocr-cache/\(testBookId)", isDirectory: true)
+                try? FileManager.default.removeItem(at: cacheDir)
+
+                let allPass = cleanerOk && corruptDetected && cleanArabicSafe && aiProseOk && p1Ok && p2Ok && lookupOk
+                print("OVERALL_LIBRARY_PDF_OCR: \(allPass ? "PASS" : "FAIL")")
+                sem.signal()
+                Foundation.exit(allPass ? 0 : 1)
             }
             while sem.wait(timeout: .now()) == .timedOut {
                 RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))

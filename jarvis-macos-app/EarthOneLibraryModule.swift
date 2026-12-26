@@ -330,7 +330,7 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var showSiriSheet: Bool = false
 
 
-    // PDFKit State
+    // PDFKit State + GitHub DI- Aligned AI 识字 / 规整文字模式 + 点击查单词状态
     @Published var pdfDocument: PDFDocument? = nil
     @Published var pdfCurrentPage: Int = 1
     @Published var pdfTotalPages: Int = 1
@@ -340,6 +340,28 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var pdfSearchQuery: String = ""
     @Published var pdfSearchMatches: [PDFSelection] = []
     @Published var pdfSearchMatchIndex: Int = 0
+
+    /// 0 = 规整文字模式（AI 识字 + 点词查词 + AI 精讲，与 GitHub 仓库 PdfReader2.tsx 一致），1 = 原版 PDF
+    @Published var pdfDisplayMode: Int = 0
+    @Published var pdfPageBlocks: [LibraryProseBlock] = []
+    @Published var pdfPageText: String = ""
+    @Published var pdfPageIsRTL: Bool = false
+    @Published var pdfPageSource: String = ""
+    @Published var pdfPageOcrBusy: Bool = false
+    @Published var pdfPageOcrError: String = ""
+    @Published var pdfBatchConverting: Bool = false
+    @Published var pdfBatchProgressText: String = ""
+
+    /// 全书库统一「点词即查」InstantWordCard 状态 + 划句浮条状态（PDF 规整文字 + 所有文本/EPUB 通用）
+    @Published var tappedWord: String? = nil
+    @Published var tappedWordContext: String = ""
+    @Published var tappedWordResult: InstantWordLookupResult? = nil
+    @Published var tappedWordLoading: Bool = false
+    @Published var tappedWordFavorited: Bool = false
+    @Published var floatingSelectionText: String = ""
+    @Published var floatingSelectionContext: String = ""
+    private var pdfOcrTask: Task<Void, Never>? = nil
+    private var wordLookupTask: Task<Void, Never>? = nil
 
     static let replyLanguageOptions: [(String, String)] = [
         ("zh", "中文"),
@@ -1013,10 +1035,18 @@ final class EarthOneLibraryStore: ObservableObject {
         }
 
         if book.format == "PDF" {
+            tappedWord = nil
+            tappedWordResult = nil
+            floatingSelectionText = ""
+            pdfPageBlocks = []
+            pdfPageText = ""
+            pdfPageOcrError = ""
+            pdfDisplayMode = 0
             if let localPath = book.localPDFPath, FileManager.default.fileExists(atPath: localPath) {
                 pdfDocument = PDFDocument(url: URL(fileURLWithPath: localPath))
                 pdfTotalPages = max(1, pdfDocument?.pageCount ?? 1)
-                pdfCurrentPage = max(1, (progressMap[book.id]?.pageIndex ?? 0) + 1)
+                pdfCurrentPage = max(1, min(pdfTotalPages, (progressMap[book.id]?.pageIndex ?? 0) + 1))
+                loadCurrentPdfPageText(forceOCR: false)
             } else if let remote = book.pdfURL, let url = URL(string: remote) {
                 pdfDocument = nil
                 Task {
@@ -1024,7 +1054,8 @@ final class EarthOneLibraryStore: ObservableObject {
                        let doc = PDFDocument(data: data) {
                         self.pdfDocument = doc
                         self.pdfTotalPages = max(1, doc.pageCount)
-                        self.pdfCurrentPage = 1
+                        self.pdfCurrentPage = max(1, min(doc.pageCount, (self.progressMap[book.id]?.pageIndex ?? 0) + 1))
+                        self.loadCurrentPdfPageText(forceOCR: false)
                     }
                 }
             }
@@ -1097,13 +1128,237 @@ final class EarthOneLibraryStore: ObservableObject {
     func closeReader() {
         stopReadAloud()
         stopReadingTimer()
+        pdfOcrTask?.cancel()
+        wordLookupTask?.cancel()
         if let book = activeReaderBook, book.format == "PDF" {
             updateProgress(bookId: book.id, page: max(0, pdfCurrentPage - 1), total: max(1, pdfTotalPages))
         }
         saveLocalState()
         activeReaderBook = nil
         pdfDocument = nil
+        tappedWord = nil
+        tappedWordResult = nil
+        floatingSelectionText = ""
         clearPaginationCache()
+    }
+
+    // MARK: - PDF AI 识字（转规整平台文字）+ 整本转文字入库 + 全书库点词查单词
+
+    func loadCurrentPdfPageText(forceOCR: Bool = false) {
+        guard let book = activeReaderBook, let doc = pdfDocument else { return }
+        let pageNum = max(1, min(doc.pageCount, pdfCurrentPage))
+        pdfCurrentPage = pageNum
+        tappedWord = nil
+        floatingSelectionText = ""
+        pdfPageOcrError = ""
+
+        // If already cached on disk (and not forcing re-OCR), show in 0ms without spinner!
+        if !forceOCR, let cached = LibraryPdfToTextEngine.shared.cachedText(bookId: book.id, pageNumber: pageNum) {
+            pdfPageText = cached
+            pdfPageBlocks = BookTextCleaner.parseBookBlocks(cached, pageTag: "p\(pageNum)")
+            pdfPageIsRTL = BookTextCleaner.isArabicHeavyText(cached)
+            pdfPageSource = "0ms 缓存"
+            pdfPageOcrBusy = false
+            updateProgress(bookId: book.id, page: pageNum - 1, total: doc.pageCount)
+            let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+            LibraryPdfToTextEngine.shared.prefetchNextPage(
+                bookId: book.id, bookTitle: book.title, language: book.language,
+                pdfUrl: book.pdfURL, document: doc, currentPage: pageNum,
+                baseURL: baseURL, authToken: token
+            )
+            return
+        }
+
+        pdfOcrTask?.cancel()
+        pdfPageOcrBusy = true
+        pdfPageBlocks = []
+        pdfPageText = ""
+        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let bId = book.id
+        let bTitle = book.title
+        let bLang = book.language
+        let bPdfUrl = book.pdfURL
+        let origin = baseURL
+
+        pdfOcrTask = Task { [weak self] in
+            let res = await LibraryPdfToTextEngine.shared.extractOrOcrPage(
+                bookId: bId,
+                bookTitle: bTitle,
+                language: bLang,
+                pdfUrl: bPdfUrl,
+                document: doc,
+                pageNumber: pageNum,
+                baseURL: origin,
+                authToken: token,
+                forceOCR: forceOCR
+            )
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.activeReaderBook?.id == bId, self.pdfCurrentPage == pageNum else { return }
+                self.pdfPageOcrBusy = false
+                self.pdfPageText = res.text
+                self.pdfPageBlocks = res.blocks
+                self.pdfPageIsRTL = res.isRTL
+                switch res.source {
+                case "disk-cache": self.pdfPageSource = "0ms 缓存"
+                case "native-extract": self.pdfPageSource = "规整提取"
+                case "server-ocr": self.pdfPageSource = "AI 识字（云端）"
+                case "apple-vision-ocr": self.pdfPageSource = "AI 识字（Apple Vision）"
+                default: self.pdfPageSource = ""
+                }
+                self.pdfPageOcrError = res.errorMessage ?? ""
+                self.updateProgress(bookId: bId, page: pageNum - 1, total: doc.pageCount)
+                LibraryPdfToTextEngine.shared.prefetchNextPage(
+                    bookId: bId, bookTitle: bTitle, language: bLang,
+                    pdfUrl: bPdfUrl, document: doc, currentPage: pageNum,
+                    baseURL: origin, authToken: token
+                )
+            }
+        }
+    }
+
+    func goToPdfPage(_ page: Int) {
+        guard let doc = pdfDocument else { return }
+        let clamped = max(1, min(doc.pageCount, page))
+        guard clamped != pdfCurrentPage else { return }
+        pdfCurrentPage = clamped
+        updateProgress(bookId: activeReaderBook?.id ?? "", page: clamped - 1, total: doc.pageCount)
+        if pdfDisplayMode == 0 {
+            loadCurrentPdfPageText(forceOCR: false)
+        }
+    }
+
+    /// Converts imported PDF pages via native extract + AI OCR into clean structured chapters persisted in the user's Library!
+    func convertCurrentPdfToCleanLibraryBook() {
+        guard let book = activeReaderBook, let doc = pdfDocument, !pdfBatchConverting else { return }
+        pdfBatchConverting = true
+        let total = doc.pageCount
+        let limit = min(total, 120)
+        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let origin = baseURL
+        pdfBatchProgressText = "准备转换 0 / \(limit) 页…"
+
+        Task { [weak self] in
+            var pageTexts: [(page: Int, text: String)] = []
+            for p in 1...limit {
+                if Task.isCancelled { break }
+                await MainActor.run {
+                    self?.pdfBatchProgressText = "AI 识字排版中 \(p) / \(limit) 页…"
+                }
+                let res = await LibraryPdfToTextEngine.shared.extractOrOcrPage(
+                    bookId: book.id,
+                    bookTitle: book.title,
+                    language: book.language,
+                    pdfUrl: book.pdfURL,
+                    document: doc,
+                    pageNumber: p,
+                    baseURL: origin,
+                    authToken: token,
+                    forceOCR: false
+                )
+                if !res.text.isEmpty {
+                    pageTexts.append((p, res.text))
+                }
+            }
+
+            await MainActor.run {
+                guard let self else { return }
+                self.pdfBatchConverting = false
+                self.pdfBatchProgressText = ""
+                guard !pageTexts.isEmpty else {
+                    self.toast("未能从该 PDF 提取到可转换的文字内容")
+                    return
+                }
+                // Group into clean, well-structured chapters (5 pages per section or split on detected headings)
+                var chapters: [LibChapter] = []
+                let pagesPerChapter = max(1, min(8, pageTexts.count <= 10 ? 2 : 5))
+                var idx = 0
+                var chNo = 1
+                while idx < pageTexts.count {
+                    let end = min(pageTexts.count, idx + pagesPerChapter)
+                    let slice = pageTexts[idx..<end]
+                    let startP = slice.first?.page ?? (idx + 1)
+                    let endP = slice.last?.page ?? end
+                    let combined = slice.map { $0.text }.joined(separator: "\n\n")
+                    let firstHeading = slice.first?.text
+                        .components(separatedBy: "\n")
+                        .first(where: { $0.hasPrefix("## ") })?
+                        .replacingOccurrences(of: "^##\\s+", with: "", options: .regularExpression)
+                        .trimmingCharacters(in: .whitespaces)
+                    let chTitle = (firstHeading?.isEmpty == false)
+                        ? "\(firstHeading!)（第 \(startP)–\(endP) 页）"
+                        : "第 \(chNo) 节（第 \(startP)–\(endP) 页）"
+                    chapters.append(LibChapter(id: "pdf_ch_\(chNo)", title: chTitle, content: combined))
+                    idx = end
+                    chNo += 1
+                }
+                let fullClean = chapters.map { $0.content }.joined(separator: "\n\n")
+                var updated = book
+                updated.chapters = chapters
+                updated.fullContent = fullClean
+                updated.summary = "已转为规整可点词文字 · 共 \(pageTexts.count)/\(total) 页 · \(fullClean.count) 字（保留原版 PDF）"
+                self.upsertLocalBook(updated)
+                if self.activeReaderBook?.id == book.id {
+                    self.activeReaderBook = updated
+                }
+                LibraryFullTextSearchEngine.shared.indexBook(
+                    bookId: updated.id,
+                    title: updated.title,
+                    chapters: chapters.enumerated().map { ($0.offset, $0.element.title, $0.element.content) }
+                )
+                self.toast("已将 \(pageTexts.count) 页转为规整文字并存入书库（可全文检索与点词精讲）")
+            }
+        }
+    }
+
+    func handleWordTapped(_ rawWord: String, contextSentence: String) {
+        let word = BookTextCleaner.cleanTappedWord(rawWord)
+        guard !word.isEmpty else { return }
+        floatingSelectionText = ""
+        tappedWord = word
+        tappedWordContext = contextSentence
+        tappedWordFavorited = LibrarySmartDictionaryEngine.shared.favorites.contains(word)
+        selectedPassage = contextSentence.isEmpty ? word : contextSentence
+        tappedWordResult = LibraryInstantWordLookupEngine.instantLocalLookup(word: word)
+        tappedWordLoading = true
+
+        wordLookupTask?.cancel()
+        let bookId = activeReaderBook?.id ?? "local"
+        let bookTitle = activeReaderBook?.title ?? ""
+        let lang = replyLanguage
+        let origin = baseURL
+        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+
+        wordLookupTask = Task { [weak self] in
+            let aiRes = await LibraryInstantWordLookupEngine.lookupWithAI(
+                word: word,
+                contextSentence: contextSentence,
+                bookId: bookId,
+                bookTitle: bookTitle,
+                replyLanguage: lang,
+                baseURL: origin,
+                authToken: token
+            )
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.tappedWord == word else { return }
+                self.tappedWordResult = aiRes
+                self.tappedWordLoading = false
+            }
+        }
+    }
+
+    func handleSelectionChanged(_ selected: String, contextParagraph: String) {
+        let clean = selected.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count >= 2 else {
+            floatingSelectionText = ""
+            return
+        }
+        tappedWord = nil
+        floatingSelectionText = String(clean.prefix(1500))
+        floatingSelectionContext = contextParagraph
+        selectedPassage = floatingSelectionText
+        highlightDraft = floatingSelectionText
     }
 
     private func startReadingTimer() {
@@ -1128,10 +1383,14 @@ final class EarthOneLibraryStore: ObservableObject {
     // MARK: - Pagination & Progress
 
     func currentChapterText(for book: LibBookItem) -> String {
+        let raw: String
         if !book.chapters.isEmpty, activeChapterIndex < book.chapters.count {
-            return book.chapters[activeChapterIndex].content
+            raw = book.chapters[activeChapterIndex].content
+        } else {
+            raw = book.fullContent.isEmpty ? book.summary : book.fullContent
         }
-        return book.fullContent.isEmpty ? book.summary : book.fullContent
+        let cleaned = BookTextCleaner.sanitizeImportedBookText(raw, preserveHeadings: true)
+        return cleaned.isEmpty ? raw : cleaned
     }
 
     // Bounded LRU pagination cache so 1-second reading timer ticks and page flips are O(1) instant hits
@@ -1494,6 +1753,14 @@ final class EarthOneLibraryStore: ObservableObject {
 
     private func currentChapterFullText() -> String {
         guard let book = activeReaderBook else { return "" }
+        if book.format == "PDF" {
+            if !pdfPageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return pdfPageText
+            }
+            if let doc = pdfDocument, let page = doc.page(at: max(0, pdfCurrentPage - 1)) {
+                return BookTextCleaner.sanitizeImportedBookText(page.string ?? "", preserveHeadings: true)
+            }
+        }
         if book.chapters.indices.contains(activeChapterIndex) {
             return book.chapters[activeChapterIndex].content
         }
@@ -3345,6 +3612,22 @@ struct CompleteBookReaderOverlay: View {
         lib.readerSurface == 2 ? Color.white.opacity(0.55) : Color(red: 0.46, green: 0.42, blue: 0.36)
     }
 
+    private var themeInkNS: NSColor {
+        lib.readerSurface == 2
+            ? NSColor(calibratedWhite: 0.93, alpha: 1.0)
+            : NSColor(calibratedRed: 0.14, green: 0.12, blue: 0.10, alpha: 1.0)
+    }
+
+    private var themeMutedNS: NSColor {
+        lib.readerSurface == 2
+            ? NSColor(calibratedWhite: 0.62, alpha: 1.0)
+            : NSColor(calibratedRed: 0.46, green: 0.42, blue: 0.36, alpha: 1.0)
+    }
+
+    private var accentNS: NSColor {
+        NSColor(calibratedRed: 0.61, green: 0.36, blue: 0.18, alpha: 1.0)
+    }
+
     private var isFocusMode: Bool { lib.readerSurface == 3 }
 
     var body: some View {
@@ -3470,6 +3753,148 @@ struct CompleteBookReaderOverlay: View {
                     .padding(.bottom, lib.showTTSBar ? 62 : 20)
                 }
             }
+
+            // Floating Selection Action Pill (Drag-select any sentence in PDF 规整文字 OR Library Books)
+            if !lib.floatingSelectionText.isEmpty && lib.tappedWord == nil {
+                VStack {
+                    Spacer()
+                    HStack(spacing: 8) {
+                        Button {
+                            let target = lib.floatingSelectionText
+                            let ctx = lib.floatingSelectionContext
+                            lib.handleWordTapped(target, contextSentence: ctx)
+                        } label: {
+                            Label("AI 查词", systemImage: "character.book.closed")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.white.opacity(0.14))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            let target = lib.floatingSelectionText
+                            lib.floatingSelectionText = ""
+                            lib.pointToReadParagraph(target, autoExplain: true)
+                        } label: {
+                            Label("AI 精讲", systemImage: "sparkles")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(Color(red: 0.61, green: 0.36, blue: 0.18))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            let target = lib.floatingSelectionText
+                            lib.floatingSelectionText = ""
+                            lib.selectedPassage = target
+                            lib.showAIPanel = true
+                            Task { _ = await lib.runDeepReadingAction(.bilingual) }
+                        } label: {
+                            Label("极速译句", systemImage: "globe")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.white.opacity(0.12))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            lib.highlightDraft = lib.floatingSelectionText
+                            lib.noteDraft = ""
+                            lib.floatingSelectionText = ""
+                            lib.showNoteSheet = true
+                        } label: {
+                            Label("划线", systemImage: "highlighter")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 6)
+                                .background(Color.white.opacity(0.12))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            lib.toggleReadAloud(text: lib.floatingSelectionText)
+                        } label: {
+                            Image(systemName: lib.isSpeaking ? "stop.fill" : "speaker.wave.2")
+                                .font(.system(size: 11.5))
+                                .padding(6)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            lib.floatingSelectionText = ""
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10.5))
+                                .opacity(0.75)
+                                .padding(5)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Color(red: 0.13, green: 0.12, blue: 0.11).opacity(0.95))
+                    .clipShape(Capsule())
+                    .shadow(color: .black.opacity(0.28), radius: 18, y: 6)
+                    .padding(.bottom, lib.showTTSBar ? 74 : 66)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            // Instant Click-Any-Word AI Dictionary Card (Works in BOTH PDF 规整文字 & ALL Library Books!)
+            if let word = lib.tappedWord {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        InstantWordCardOverlay(
+                            word: word,
+                            contextSentence: lib.tappedWordContext,
+                            result: lib.tappedWordResult,
+                            isLoading: lib.tappedWordLoading,
+                            isDark: lib.readerSurface == 2,
+                            themeInk: themeInk,
+                            themeMuted: themeMuted,
+                            isFavorited: lib.tappedWordFavorited,
+                            onSpeak: { text, lang in
+                                LibraryTTSQueueEngine.shared.loadAndSpeak(text: text, languageCode: lang)
+                            },
+                            onDeepExplain: { w, ctx in
+                                lib.tappedWord = nil
+                                let prompt = ctx.isEmpty
+                                    ? "请深度精讲词汇「\(w)」的含义、词根/词性及在本文中的用法。"
+                                    : "请结合原句「\(ctx)」深度精讲「\(w)」的准确含义、语法作用与语境深意。"
+                                lib.pointToReadParagraph(prompt, autoExplain: true)
+                            },
+                            onTranslateSentence: { sentence in
+                                lib.tappedWord = nil
+                                lib.selectedPassage = sentence
+                                lib.showAIPanel = true
+                                Task { _ = await lib.runDeepReadingAction(.bilingual) }
+                            },
+                            onToggleFavorite: { w in
+                                LibrarySmartDictionaryEngine.shared.toggleFavorite(w)
+                                lib.tappedWordFavorited = LibrarySmartDictionaryEngine.shared.favorites.contains(w)
+                                lib.toast("已更新生词收藏：\(w)")
+                            },
+                            onClose: {
+                                lib.tappedWord = nil
+                            }
+                        )
+                        Spacer()
+                    }
+                    .padding(.trailing, lib.showAIPanel && !isFocusMode ? 315 : 0)
+                    .padding(.bottom, lib.showTTSBar ? 72 : 60)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
         .sheet(isPresented: $lib.showNoteSheet) {
             VStack(alignment: .leading, spacing: 12) {
@@ -3559,7 +3984,7 @@ struct CompleteBookReaderOverlay: View {
     // MARK: - Reader Header Bar (Minimal Apple Books Style)
 
     private var readerTopBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button { lib.closeReader() } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "chevron.left").font(.system(size: 12.5, weight: .semibold))
@@ -3572,20 +3997,108 @@ struct CompleteBookReaderOverlay: View {
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
 
+            if book.format == "PDF" {
+                Picker("", selection: $lib.pdfDisplayMode) {
+                    Text("规整文字").tag(0)
+                    Text("原版 PDF").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .frame(width: 152)
+                .onChange(of: lib.pdfDisplayMode) { _, newMode in
+                    if newMode == 0 {
+                        lib.loadCurrentPdfPageText(forceOCR: false)
+                    }
+                }
+
+                if lib.pdfDisplayMode == 0 {
+                    Button {
+                        lib.loadCurrentPdfPageText(forceOCR: true)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "viewfinder").font(.system(size: 10.5))
+                            Text("AI 识字").font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(themeInk)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(themeInk.opacity(0.07))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(lib.pdfPageOcrBusy)
+                    .help("用 AI 识字重新识别当前 PDF 页面为规整文字")
+
+                    Button {
+                        lib.convertCurrentPdfToCleanLibraryBook()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: lib.pdfBatchConverting ? "hourglass" : "text.book.closed")
+                                .font(.system(size: 10.5))
+                            Text(lib.pdfBatchConverting ? lib.pdfBatchProgressText : "整本转文字")
+                                .font(.system(size: 11, weight: .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Color(red: 0.61, green: 0.36, blue: 0.18))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color(red: 0.61, green: 0.36, blue: 0.18).opacity(0.11))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(lib.pdfBatchConverting)
+                    .help("将 PDF 批量转换为规整章节文字存入你的书库（保留原版 PDF）")
+                }
+            }
+
             Spacer()
 
             Text(book.title)
                 .font(.system(size: 12.5, weight: .medium, design: .serif))
-                .foregroundStyle(themeInk.opacity(0.68))
+                .foregroundStyle(themeInk.opacity(0.72))
                 .lineLimit(1)
 
             Spacer()
 
-            // Balanced empty spacer keeps the title perfectly centered
-            Color.clear.frame(width: 56, height: 1)
+            // One-click AI 查单词 & AI 精讲 triggers (Consistent across PDF 规整文字 & ALL Library Books)
+            HStack(spacing: 7) {
+                Button {
+                    lib.showSmartDictSheet = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "character.book.closed").font(.system(size: 10.5))
+                        Text("AI 查词").font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(themeInk)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(themeInk.opacity(0.06))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("点正文任意单词即查，或点此手动查词")
+
+                Button {
+                    lib.showAIPanel = true
+                    lib.readerSideTab = 0
+                    Task { _ = await lib.runDeepReadingAction(.explain) }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "sparkles").font(.system(size: 10.5))
+                        Text(book.format == "PDF" ? "AI 精讲本页" : "AI 精讲").font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4.5)
+                    .background(Color(red: 0.61, green: 0.36, blue: 0.18))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(lib.readerAiBusy)
+            }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 8)
     }
 
     // MARK: - Typography Popover (Aa)
@@ -3739,18 +4252,153 @@ struct CompleteBookReaderOverlay: View {
         .background(themeInk.opacity(0.025))
     }
 
-    // MARK: - Native PDFKit Canvas
+    // MARK: - Native PDF Canvas (Mode 0: AI 识字规整可点词文字 | Mode 1: Native PDFKit 原版)
 
     private var pdfReaderCanvas: some View {
         Group {
             if let doc = lib.pdfDocument {
-                NativePDFKitView(
-                    document: doc,
-                    twoUp: lib.pdfTwoUp,
-                    zoomFactor: lib.pdfZoomFactor,
-                    currentPage: $lib.pdfCurrentPage,
-                    selectedText: $lib.pdfSelectedText
-                )
+                if lib.pdfDisplayMode == 1 {
+                    NativePDFKitView(
+                        document: doc,
+                        twoUp: lib.pdfTwoUp,
+                        zoomFactor: lib.pdfZoomFactor,
+                        currentPage: $lib.pdfCurrentPage,
+                        selectedText: $lib.pdfSelectedText
+                    )
+                } else {
+                    // MODE 0: GitHub PdfReader2.tsx–Aligned Clean Reflowable Interactive Text (Click ANY Word -> AI 查单词!)
+                    HStack(spacing: 0) {
+                        Button {
+                            lib.goToPdfPage(lib.pdfCurrentPage - 1)
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 16, weight: .light))
+                                .foregroundStyle(themeMuted.opacity(lib.pdfCurrentPage > 1 ? 0.6 : 0.14))
+                                .frame(width: 44)
+                                .frame(maxHeight: .infinity)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(lib.pdfCurrentPage <= 1)
+                        .keyboardShortcut(.leftArrow, modifiers: [])
+
+                        VStack(spacing: 0) {
+                            // Subtle editorial header strip (Page # + OCR Source + Click-to-Lookup hint)
+                            HStack(spacing: 10) {
+                                Text("第 \(lib.pdfCurrentPage) / \(lib.pdfTotalPages) 页")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(themeMuted)
+                                if !lib.pdfPageSource.isEmpty {
+                                    Text(lib.pdfPageSource)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(Color(red: 0.61, green: 0.36, blue: 0.18).opacity(0.11))
+                                        .foregroundStyle(Color(red: 0.61, green: 0.36, blue: 0.18))
+                                        .clipShape(Capsule())
+                                }
+                                Spacer()
+                                Text("点任意文字查单词 · 划选句子 AI 精讲")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(themeMuted.opacity(0.7))
+                            }
+                            .frame(maxWidth: 720)
+                            .padding(.top, 10)
+                            .padding(.bottom, 4)
+                            .padding(.horizontal, 26)
+
+                            if lib.pdfPageOcrBusy {
+                                VStack(spacing: 12) {
+                                    Spacer()
+                                    ProgressView().controlSize(.regular)
+                                    Text("正在通过 AI 识字将第 \(lib.pdfCurrentPage) 页转为规整可点词文字…")
+                                        .font(.system(size: 13.5, design: .serif))
+                                        .foregroundStyle(themeInk.opacity(0.82))
+                                    Button("先看原版 PDF 页面") {
+                                        lib.pdfDisplayMode = 1
+                                    }
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    Spacer()
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } else if !lib.pdfPageBlocks.isEmpty {
+                                InteractiveBookTextView(
+                                    blocks: lib.pdfPageBlocks,
+                                    chapterTitle: nil,
+                                    fontSize: lib.readerFontSize,
+                                    lineSpacing: lib.readerLineSpacing,
+                                    fontDesign: lib.readerFontDesign,
+                                    isDark: lib.readerSurface == 2,
+                                    inkColor: themeInkNS,
+                                    mutedColor: themeMutedNS,
+                                    accentColor: accentNS,
+                                    isRTL: lib.pdfPageIsRTL,
+                                    onTapWord: { word, ctx in
+                                        lib.handleWordTapped(word, contextSentence: ctx)
+                                    },
+                                    onSelectSnippet: { sel, para in
+                                        lib.handleSelectionChanged(sel, contextParagraph: para)
+                                    }
+                                )
+                                .frame(maxWidth: 740, maxHeight: .infinity)
+                            } else {
+                                VStack(spacing: 12) {
+                                    Spacer()
+                                    Image(systemName: "doc.text.viewfinder")
+                                        .font(.system(size: 32))
+                                        .foregroundStyle(themeMuted)
+                                    Text(lib.pdfPageOcrError.isEmpty ? "本页尚未提取到文字，点击下方按钮立即 AI 识字。" : lib.pdfPageOcrError)
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(themeMuted)
+                                        .multilineTextAlignment(.center)
+                                        .frame(maxWidth: 420)
+                                    HStack(spacing: 10) {
+                                        Button("重新 AI 识字") {
+                                            lib.loadCurrentPdfPageText(forceOCR: true)
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .tint(Color(red: 0.61, green: 0.36, blue: 0.18))
+                                        .controlSize(.small)
+
+                                        Button("查看原版 PDF") {
+                                            lib.pdfDisplayMode = 1
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+
+                                        Button("AI 精讲本页") {
+                                            Task { _ = await lib.runDeepReadingAction(.explain) }
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                    }
+                                    Spacer()
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+
+                            LiveReaderAudioPill(lib: lib)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        Button {
+                            lib.goToPdfPage(lib.pdfCurrentPage + 1)
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 16, weight: .light))
+                                .foregroundStyle(themeMuted.opacity(lib.pdfCurrentPage < lib.pdfTotalPages ? 0.6 : 0.14))
+                                .frame(width: 44)
+                                .frame(maxHeight: .infinity)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(lib.pdfCurrentPage >= lib.pdfTotalPages)
+                        .keyboardShortcut(.rightArrow, modifiers: [])
+                    }
+                }
             } else {
                 VStack(spacing: 10) {
                     Spacer()
@@ -3781,35 +4429,16 @@ struct CompleteBookReaderOverlay: View {
             themeBG
 
             if lib.readerContinuousScroll {
-                ScrollView(.vertical, showsIndicators: true) {
-                    LazyVStack(alignment: .leading, spacing: 26) {
-                        ForEach(Array(allPages.enumerated()), id: \.offset) { idx, pageText in
-                            VStack(alignment: .leading, spacing: 12) {
-                                pageColumn(
-                                    text: pageText,
-                                    chapterTitle: (!book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count && idx == 0) ? book.chapters[lib.activeChapterIndex].title : nil
-                                )
-                                HStack {
-                                    Spacer()
-                                    Text("\(idx + 1) / \(allPages.count)")
-                                        .font(.system(size: 10.5, weight: .regular))
-                                        .monospacedDigit()
-                                        .foregroundStyle(themeMuted.opacity(0.55))
-                                }
-                            }
-                            .frame(maxWidth: 700, alignment: .leading)
-                            .onAppear {
-                                if lib.activePageIndex != idx {
-                                    lib.activePageIndex = idx
-                                    lib.updateProgress(bookId: book.id, page: idx, total: allPages.count)
-                                }
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 40)
-                    .padding(.vertical, 28)
+                VStack(spacing: 0) {
+                    pageColumn(
+                        text: lib.currentChapterText(for: book),
+                        chapterTitle: (!book.chapters.isEmpty && lib.activeChapterIndex < book.chapters.count) ? book.chapters[lib.activeChapterIndex].title : nil
+                    )
+                    .frame(maxWidth: 740, maxHeight: .infinity)
+                    .padding(.horizontal, 28)
+                    .padding(.top, 12)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
             HStack(spacing: 0) {
                 // Left edge page-turn chevron (Apple Books macOS)
@@ -3904,36 +4533,26 @@ struct CompleteBookReaderOverlay: View {
     }
 
     private func pageColumn(text: String, chapterTitle: String?) -> some View {
-        let paragraphs = text.components(separatedBy: "\n\n")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-
-        return VStack(alignment: .leading, spacing: 14) {
-            if let chapterTitle {
-                Text(chapterTitle)
-                    .font(.system(size: lib.readerFontSize + 4, weight: .bold, design: .serif))
-                    .foregroundStyle(themeInk)
-                    .padding(.bottom, 4)
+        let blocks = BookTextCleaner.parseBookBlocks(text, pageTag: "ch\(lib.activeChapterIndex)_p\(lib.activePageIndex)")
+        let isRTL = BookTextCleaner.isArabicHeavyText(text)
+        return InteractiveBookTextView(
+            blocks: blocks,
+            chapterTitle: chapterTitle,
+            fontSize: lib.readerFontSize,
+            lineSpacing: lib.readerLineSpacing,
+            fontDesign: lib.readerFontDesign,
+            isDark: lib.readerSurface == 2,
+            inkColor: themeInkNS,
+            mutedColor: themeMutedNS,
+            accentColor: accentNS,
+            isRTL: isRTL,
+            onTapWord: { word, ctx in
+                lib.handleWordTapped(word, contextSentence: ctx)
+            },
+            onSelectSnippet: { sel, para in
+                lib.handleSelectionChanged(sel, contextParagraph: para)
             }
-            ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, para in
-                let isSelected = lib.selectedPassage == para
-                Text(para)
-                    .font(readerFont)
-                    .lineSpacing(lib.readerLineSpacing)
-                    .foregroundStyle(themeInk)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(isSelected ? Color(red: 0.96, green: 0.90, blue: 0.70).opacity(lib.readerSurface == 2 ? 0.22 : 0.65) : Color.clear)
-                    )
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        lib.pointToReadParagraph(para, autoExplain: false)
-                    }
-                    .textSelection(.enabled)
-            }
-        }
+        )
     }
 
     // MARK: - Flagship Multi-Turn AI Companion & Voice Reading Sidebar (v9.5.0)
@@ -4122,11 +4741,20 @@ struct CompleteBookReaderOverlay: View {
                                     }
                                 }
 
-                                Text(turn.content)
-                                    .font(.system(size: 12.2))
-                                    .lineSpacing(3.8)
-                                    .foregroundStyle(themeInk)
-                                    .textSelection(.enabled)
+                                if turn.role == "assistant" {
+                                    CleanReadingProseView(
+                                        text: turn.content,
+                                        themeInk: themeInk,
+                                        themeMuted: themeMuted,
+                                        compact: false
+                                    )
+                                } else {
+                                    Text(turn.content)
+                                        .font(.system(size: 12.2))
+                                        .lineSpacing(3.8)
+                                        .foregroundStyle(themeInk)
+                                        .textSelection(.enabled)
+                                }
 
                                 if let cit = turn.citation {
                                     VStack(alignment: .leading, spacing: 2) {

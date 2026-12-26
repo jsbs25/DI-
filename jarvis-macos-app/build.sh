@@ -116,6 +116,7 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   -framework Speech \
   -framework AppIntents \
   -framework PDFKit \
+  -framework Vision \
   -framework SceneKit \
   -framework ImagePlayground \
   -framework ScreenCaptureKit \
@@ -143,6 +144,7 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   "$SCRIPT_DIR/JarvisAlwaysOnWakeEngine.swift" \
   "$SCRIPT_DIR/EarthOneLibraryModule.swift" \
   "$SCRIPT_DIR/EarthOneLibraryEngines.swift" \
+  "$SCRIPT_DIR/EarthOneLibraryOCRAndProse.swift" \
   "$SCRIPT_DIR/EarthOneWorkbenchAndSkills.swift" \
   "$SCRIPT_DIR/EarthOnePhotorealisticStudio.swift" \
   "$SCRIPT_DIR/EarthOneAIHubRichPanels.swift" \
