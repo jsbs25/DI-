@@ -1172,9 +1172,12 @@ struct JarvisNativeApp: App {
                             win.titleVisibility = .hidden
                             win.titlebarAppearsTransparent = true
                             win.styleMask.insert(.fullSizeContentView)
-                            win.isMovableByWindowBackground = true
+                            // Keep titlebar dragging native without letting AppKit hijack SwiftUI button clicks
+                            win.isMovableByWindowBackground = false
                             win.backgroundColor = .clear
                             win.isOpaque = false
+                            win.makeKeyAndOrderFront(nil)
+                            NSApplication.shared.activate(ignoringOtherApps: true)
                         }
                     }
                 }
