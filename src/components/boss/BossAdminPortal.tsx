@@ -203,6 +203,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [bossLoginSettings, setBossLoginSettings] = useState({ accountId: '', email: '', accountIdMasked: '', emailMasked: '', hasAccountId: false, hasEmail: false, configured: false });
   const [savingBossLoginSettings, setSavingBossLoginSettings] = useState(false);
   const [tmdbSettings, setTmdbSettings] = useState({ apiKey: '', hasApiKey: false, configured: false });
+  const [wechatPublish, setWechatPublish] = useState({ appId: '', appSecret: '', enabled: false, hasAppId: false, hasAppSecret: false, configured: false, lastSlot: '' });
+  const [savingWechatPublish, setSavingWechatPublish] = useState(false);
   const [savingTmdbSettings, setSavingTmdbSettings] = useState(false);
   const [omdbSettings, setOmdbSettings] = useState({ apiKey: '', hasApiKey: false, configured: false });
   const [savingOmdbSettings, setSavingOmdbSettings] = useState(false);
@@ -306,6 +308,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const blres = await fetch('/api/boss/boss-login-settings');
           const bldata = await blres.json().catch(() => ({}));
           if (blres.ok && bldata?.success && bldata.settings) setBossLoginSettings((prev) => ({ ...prev, accountIdMasked: bldata.settings.accountIdMasked || '', emailMasked: bldata.settings.emailMasked || '', hasAccountId: Boolean(bldata.settings.hasAccountId), hasEmail: Boolean(bldata.settings.hasEmail), configured: Boolean(bldata.settings.configured) }));
+          const wpres = await fetch('/api/boss/wechat-publish-settings');
+          const wpdata = await wpres.json().catch(() => ({}));
+          if (wpres.ok && wpdata?.success && wpdata.settings) setWechatPublish((prev) => ({ ...prev, enabled: Boolean(wpdata.settings.enabled), hasAppId: Boolean(wpdata.settings.hasAppId), hasAppSecret: Boolean(wpdata.settings.hasAppSecret), configured: Boolean(wpdata.settings.configured), lastSlot: wpdata.settings.lastSlot || '' }));
           const tres = await fetch('/api/boss/tmdb-settings');
           const tdata = await tres.json().catch(() => ({}));
           if (tres.ok && tdata?.success && tdata.settings) setTmdbSettings((prev) => ({ ...prev, hasApiKey: Boolean(tdata.settings.hasApiKey), configured: Boolean(tdata.settings.configured) }));
@@ -750,6 +755,24 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
     } finally {
       setSavingFirmsSettings(false);
     }
+  };
+
+  const handleSaveWechatPublish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingWechatPublish) return;
+    setSavingWechatPublish(true);
+    try {
+      const res = await fetch('/api/boss/wechat-publish-settings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appId: wechatPublish.appId, appSecret: wechatPublish.appSecret, enabled: wechatPublish.enabled }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setWechatPublish((prev) => ({ ...prev, appId: '', appSecret: '', enabled: Boolean(data.settings?.enabled), hasAppId: Boolean(data.settings?.hasAppId), hasAppSecret: Boolean(data.settings?.hasAppSecret), configured: Boolean(data.settings?.configured) }));
+        flashBanner('ok', L('公众号设置已保存。记得在公众号后台把服务器IP加进IP白名单。', 'WeChat settings saved. Add server IP to the IP whitelist.'));
+      } else flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed.'));
+    } catch { flashBanner('err', L('网络错误，保存失败。', 'Network error.')); }
+    finally { setSavingWechatPublish(false); }
   };
 
   const handleSaveTmdbSettings = async (e: React.FormEvent) => {
@@ -1722,6 +1745,33 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   </div>
                   <button type="submit" disabled={savingGithubSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingGithubSettings ? L('保存中…', 'Saving…') : L('保存 GitHub 令牌', 'Save GitHub Token')}
+                  </button>
+                </form>
+
+                {/* WeChat Official Account Scheduled Publish */}
+                <form onSubmit={handleSaveWechatPublish} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('公众号定时发布', 'WeChat Scheduled Publish')}{wechatPublish.configured ? L('（已配置）', ' (configured)') : ''}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('北京时间早7点、晚8点各发一篇。AppID/AppSecret 在微信公众平台 → 设置与开发 → 基本配置里，自己粘进来保存，密钥只存服务器。还须在同一页「IP白名单」加入本服务器出口IP，否则微信拒绝（40164）。', 'Publishes 07:00 & 20:00 Beijing time. Paste AppID/AppSecret from WeChat admin → Settings → Basic config, and add this server IP to the IP whitelist there.')}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>AppID{wechatPublish.hasAppId ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input value={wechatPublish.appId} onChange={(e) => setWechatPublish({ ...wechatPublish, appId: e.target.value })} placeholder="wx…" className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>AppSecret{wechatPublish.hasAppSecret ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input type="password" value={wechatPublish.appSecret} onChange={(e) => setWechatPublish({ ...wechatPublish, appSecret: e.target.value })} placeholder={L('自己粘贴，不要发聊天', 'Paste it yourself')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                    <label className="flex items-center gap-2 text-xs">
+                      <input type="checkbox" checked={wechatPublish.enabled} onChange={(e) => setWechatPublish({ ...wechatPublish, enabled: e.target.checked })} />
+                      {L('开启定时发布', 'Enable scheduled publish')}{wechatPublish.lastSlot ? ` · ${L('上次', 'last')} ${wechatPublish.lastSlot}` : ''}
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingWechatPublish} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingWechatPublish ? L('保存中…', 'Saving…') : L('保存公众号设置', 'Save WeChat Settings')}
                   </button>
                 </form>
 

@@ -840,6 +840,8 @@ class DataStore {
   vpsAgentSettings: { url: string; secret: string } = { url: '', secret: '' };
   // 搜剧目录 TMDB 配置（Boss 后台填写 API 密钥，存服务器数据文件；后台表单优先，表单为空时用环境变量 TMDB_API_KEY；密钥绝不进代码仓库）
   tmdbSettings: { apiKey: string } = { apiKey: '' };
+  // 微信服务号定时发布（Boss后台填AppID/AppSecret，存服务器数据文件；密钥绝不进仓库）
+  wechatPublishSettings: { appId: string; appSecret: string; enabled: boolean; thumbMediaId: string; lastSlot: string } = { appId: '', appSecret: '', enabled: false, thumbMediaId: '', lastSlot: '' };
   // OMDb 评分配置（Boss 后台填写免费 API 密钥，存服务器数据文件；后台表单优先，表单为空时用环境变量 OMDB_API_KEY；密钥绝不进代码仓库）
   omdbSettings: { apiKey: string } = { apiKey: '' };
   // 火灾热点 NASA FIRMS 配置（Boss 后台填写免费 MAP_KEY，邮箱注册即发；存服务器数据文件；后台表单优先，表单为空时用环境变量 ONE_FIRMS_MAP_KEY；密钥绝不进代码仓库）
@@ -1074,6 +1076,7 @@ class DataStore {
       livekitSettings: this.livekitSettings,
       vpsAgentSettings: this.vpsAgentSettings,
       tmdbSettings: this.tmdbSettings,
+      wechatPublishSettings: this.wechatPublishSettings,
       omdbSettings: this.omdbSettings,
       firmsSettings: this.firmsSettings,
       githubSettings: this.githubSettings,
@@ -1295,6 +1298,10 @@ class DataStore {
       const tks = (data as any).tmdbSettings;
       if (tks && typeof tks === 'object') {
         this.tmdbSettings = { apiKey: String(tks.apiKey || '') };
+      }
+      const wps = (data as any).wechatPublishSettings;
+      if (wps && typeof wps === 'object') {
+        this.wechatPublishSettings = { appId: String(wps.appId || ''), appSecret: String(wps.appSecret || ''), enabled: wps.enabled === true, thumbMediaId: String(wps.thumbMediaId || ''), lastSlot: String(wps.lastSlot || '') };
       }
       const oks = (data as any).omdbSettings;
       if (oks && typeof oks === 'object') {
@@ -2315,6 +2322,30 @@ class DataStore {
       hasApiKey: Boolean(key),
       configured: Boolean(key),
     };
+  }
+
+  wechatPublishConfig() {
+    return {
+      appId: this.wechatPublishSettings.appId.trim() || (process.env.WECHAT_APP_ID || '').trim(),
+      appSecret: this.wechatPublishSettings.appSecret.trim() || (process.env.WECHAT_APP_SECRET || '').trim(),
+      enabled: this.wechatPublishSettings.enabled === true,
+      thumbMediaId: this.wechatPublishSettings.thumbMediaId.trim(),
+    };
+  }
+  getWechatPublishSettingsMasked() {
+    const c = this.wechatPublishConfig();
+    return { hasAppId: Boolean(c.appId), hasAppSecret: Boolean(c.appSecret), enabled: c.enabled, hasThumb: Boolean(c.thumbMediaId), lastSlot: this.wechatPublishSettings.lastSlot, configured: Boolean(c.appId && c.appSecret) };
+  }
+  setWechatPublishSettings(partial: Partial<{ appId: string; appSecret: string; enabled: boolean; thumbMediaId: string; lastSlot: string }>) {
+    const next = { ...this.wechatPublishSettings };
+    if (typeof partial.appId === 'string' && partial.appId.trim()) next.appId = partial.appId.trim().slice(0, 128);
+    if (typeof partial.appSecret === 'string' && partial.appSecret.trim()) next.appSecret = partial.appSecret.trim().slice(0, 256);
+    if (typeof partial.thumbMediaId === 'string' && partial.thumbMediaId.trim()) next.thumbMediaId = partial.thumbMediaId.trim().slice(0, 256);
+    if (typeof partial.lastSlot === 'string') next.lastSlot = partial.lastSlot.slice(0, 32);
+    if (typeof partial.enabled === 'boolean') next.enabled = partial.enabled;
+    this.wechatPublishSettings = next;
+    this.persist();
+    return this.getWechatPublishSettingsMasked();
   }
 
   setTmdbSettings(partial: Partial<{ apiKey: string }>) {
