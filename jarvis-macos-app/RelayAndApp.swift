@@ -720,8 +720,10 @@ struct JarvisNativeApp: App {
                     destinationURL: outPdfURL
                 )
                 let exportedPdfText = PDFDocument(url: outPdfURL)?.string ?? ""
-                let pdfHasAllSections = exportedPdfText.contains("第二篇") && exportedPdfText.contains("考试必考点") && exportedPdfText.contains("深度对比") && exportedPdfText.contains("阿汉双语")
-                print("[4] Complete Study Guide PDF Export: ok=\(pdfOutcome.ok && pdfHasAllSections) pages=\(pdfOutcome.pageCount) bytes=\(pdfOutcome.fileSizeBytes) hasAllSections=\(pdfHasAllSections)")
+                let hasNoPoisonPlaceholder = !exportedPdfText.contains("待 AI 连接恢复") && !exportedPdfText.contains("待重新精讲") && !exportedPdfText.contains("当前 AI 通道繁忙")
+                let zeroFallbackUnits = (guide?.pageCommentaries.allSatisfy { $0.modelUsed != "offline-fallback" } ?? false)
+                let pdfHasAllSections = exportedPdfText.contains("第二篇") && exportedPdfText.contains("考试必考点") && exportedPdfText.contains("深度对比") && exportedPdfText.contains("阿汉双语") && hasNoPoisonPlaceholder && zeroFallbackUnits
+                print("[4] Complete Study Guide PDF Export: ok=\(pdfOutcome.ok && pdfHasAllSections) pages=\(pdfOutcome.pageCount) bytes=\(pdfOutcome.fileSizeBytes) hasAllSections=\(pdfHasAllSections) zeroPlaceholder=\(hasNoPoisonPlaceholder) zeroFallback=\(zeroFallbackUnits)")
 
                 // [5] Millisecond 0ms Offline Core Lexicon (Arabic stemmer + English) & Royal Classical Fonts Check
                 let lexCounts = OfflineCoreLexiconEngine.shared.entryCounts

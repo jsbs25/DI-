@@ -213,6 +213,14 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
         storeDir.appendingPathComponent("\(safeId(bookId)).json")
     }
 
+    private static func isPoisonedFallback(_ c: BookPageGranularCommentary) -> Bool {
+        if c.modelUsed == "offline-fallback" { return true }
+        if c.whatItSays.contains("当前 AI 通道繁忙") || c.comparisons.contains("待 AI 连接恢复") || c.coreValues.contains("待 AI 连接恢复") {
+            return true
+        }
+        return false
+    }
+
     func loadGuide(for bookId: String) -> WholeBookMasterGuide? {
         if let mem = lock.withLock({ memoryCache[bookId] }) {
             return mem
@@ -221,8 +229,38 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        if let guide = try? dec.decode(WholeBookMasterGuide.self, from: data) {
-            lock.withLock { memoryCache[bookId] = guide }
+        if var guide = try? dec.decode(WholeBookMasterGuide.self, from: data) {
+            // Self-heal legacy poisoned offline-fallback entries so broken placeholder text NEVER pollutes UI or PDF!
+            let cleanedPages = guide.pageCommentaries.filter { !Self.isPoisonedFallback($0) }
+            if cleanedPages.count != guide.pageCommentaries.count {
+                let unitWord = guide.isPDFBook ? "页" : "章"
+                guide = WholeBookMasterGuide(
+                    bookId: guide.bookId,
+                    bookTitle: guide.bookTitle,
+                    author: guide.author,
+                    language: guide.language,
+                    generatedAt: guide.generatedAt,
+                    coverageSummary: "已真实逐\(unitWord)精讲 \(cleanedPages.count) / \(max(1, guide.totalUnits)) \(unitWord)",
+                    totalUnits: guide.totalUnits,
+                    isPDFBook: guide.isPDFBook,
+                    overview: guide.overview.contains("待 AI 连接恢复") ? "" : guide.overview,
+                    coreValues: guide.coreValues.contains("待 AI 连接恢复") ? "" : guide.coreValues,
+                    authorIntentForReader: guide.authorIntentForReader.contains("待 AI 连接恢复") ? "" : guide.authorIntentForReader,
+                    keyHighlights: guide.keyHighlights.contains("待 AI 连接恢复") ? "" : guide.keyHighlights,
+                    examMustKnowSummary: guide.examMustKnowSummary.contains("待重新精讲") ? "" : guide.examMustKnowSummary,
+                    bilingualMustMemorize: guide.bilingualMustMemorize,
+                    masterComparisons: guide.masterComparisons.contains("待 AI 连接恢复") ? "" : guide.masterComparisons,
+                    chapterByChapter: guide.chapterByChapter,
+                    keyConcepts: guide.keyConcepts,
+                    quotesAndInsights: guide.quotesAndInsights,
+                    fullMarkdownText: guide.fullMarkdownText,
+                    modelUsed: guide.modelUsed == "offline-fallback" ? "ONE AI" : guide.modelUsed,
+                    pageCommentaries: cleanedPages
+                )
+                saveGuide(guide)
+            } else {
+                lock.withLock { memoryCache[bookId] = guide }
+            }
             return guide
         }
         return nil
@@ -319,7 +357,8 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
         previousSummary: String,
         replyLanguage: String,
         baseURL: String,
-        authToken: String
+        authToken: String,
+        preferLocalFirst: Bool = false
     ) async -> BookPageGranularCommentary {
         let (label, text) = await extractUnitText(
             book: book,
@@ -350,27 +389,28 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
             switch replyLanguage.lowercased() {
             case "en": return "English"
             case "ar": return "العربية"
-            default: return "中文"
+            default: return "简体中文"
             }
         }()
 
         let hasArabic = BookTextCleaner.containsArabic(text)
         let prompt = """
         你是顶级人文与学术考试冲刺+显微精读导师。请对《\(book.title)》（作者：\(book.author)）的「\(label)」做**极其精准、细微、直击考点的深度精讲**。
-        \(previousSummary.isEmpty ? "" : "【前页承接】\(String(previousSummary.prefix(200)))\n")
-        请用\(langName)严格按以下 7 个固定标题输出（保留【】标题，不要用 ** 或 ###）：
+        \(previousSummary.isEmpty ? "" : "【前页承接】\(String(previousSummary.prefix(180)))\n")
+        硬性语言规范：无论原文是阿语还是英语，除了【阿汉双语必背对照】与【关键原词与金句】必须保留原词原句外，其余全部讲解内容必须使用流畅精准的\(langName)撰写！
+        严格按以下 7 个固定标题输出（保留【】标题，不要用 ** 或 ###）：
 
         【本页细微精讲】
         逐层讲清这一页/章到底在讲什么、论证逻辑如何推进、每个细节和例证的含义。
 
         【核心重点】
-        用 3-5 条要点（每条以 "- " 开头），明确标出必须掌握的核心重点。
+        用 3-4 条要点（每条以 "- " 开头），明确标出必须掌握的核心重点。
 
         【考试必考点与必背知识点】
-        精准押题（每条以 "- " 开头，3-5 条）：明确指出考试最可能考哪一个点、常见题型/问法（选择/简答/辨析/默写）以及必须背熟的标准答题要点！
+        精准押题（每条以 "- " 开头，3-4 条）：明确指出考试最可能考哪一个点、常见题型/问法（选择/简答/辨析/默写）以及必须背熟的标准答题要点！
 
         【阿汉双语必背对照】
-        \(hasArabic ? "把本页必须用阿语写出来或背诵的 2-5 条核心阿语原句/定义/术语原封不动保留下来（带完整阿语原文与元音），每条严格按格式输出：- 阿语原文 || 精准汉语翻译 || 必考/书写说明" : "若本页含阿语/外文关键术语或定义，请按格式保留原文与汉译：- 原文 || 精准汉语翻译 || 必考说明；若为纯中文请提炼 2-3 条必背核心定义：- 核心原文 || 精要释义 || 考点说明")
+        \(hasArabic ? "把本页必须用阿语写出来或背诵的 2-4 条核心阿语原句/定义/术语原封不动保留下来（带完整阿语原文与元音），每条严格按格式输出：- 阿语原文 || 精准汉语翻译 || 必考/书写说明" : "若本页含阿语/外文关键术语或定义，请按格式保留原文与汉译：- 原文 || 精准汉语翻译 || 必考说明；若为纯中文请提炼 2-3 条必背核心定义：- 核心原文 || 精要释义 || 考点说明")
 
         【深度对比与辨析】
         深入挖掘本页内部或与前文/现实中的对比（正反观点对比、易混淆概念辨析、不同层次对比）。
@@ -379,20 +419,21 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
         点明作者在这一页背后传递的核心价值观、立场信念，以及最想让读者领悟并带走什么。
 
         【关键原词与金句】
-        提炼本页最重要的 2-5 个关键词/原句\(hasArabic ? "（保留阿语原词、三母词根及本页语境义）" : "（保留外文/核心词及释义）")。
+        提炼本页最重要的 2-4 个关键词/原句\(hasArabic ? "（保留阿语原词、三母词根及本页语境义）" : "（保留外文/核心词及释义）")。
 
         【\(label)原文】
-        \(String(text.prefix(3600)))
+        \(String(text.prefix(2800)))
         """
 
         var replyText = ""
         var modelUsed = "ONE AI"
         if let res = await callResilientScholarAI(
             prompt: prompt,
-            systemPrompt: "你是精准、高效的考试必考点与显微精讲导师。每一页必须讲清：细微内容、核心重点、考试必考点、阿汉双语原文对照、深度对比、核心价值观，语言干脆利落、绝不废话。",
+            systemPrompt: "你是精准、高效的考试必考点与显微精讲导师。必须使用\(langName)撰写全部讲解（仅在双语对照和原词中保留阿语/外文原文）。语言干脆利落、绝不废话。",
             baseURL: baseURL,
             authToken: authToken,
-            timeout: 32
+            timeout: 36,
+            preferLocalFirst: preferLocalFirst
         ) {
             replyText = res.reply.trimmingCharacters(in: .whitespacesAndNewlines)
             modelUsed = res.model
@@ -469,8 +510,13 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
 
         let unitKind = isPDF ? "页" : "章"
         let pendingIndices = (1...targetLimit).filter { existingMap[$0] == nil }
-        let batchSize = 4 // 4-way parallel OCR + AI 精讲 -> 3.5x-4x faster!
+        // Dual-Engine Zero-Contention Parallelism:
+        // Lane 0 runs on ONE Cloud Hub (paced 1-at-a-time, auto 429 cooldown)
+        // Lane 1 runs simultaneously on Local Mac GPU Ollama (serialized 1-at-a-time, 0% rate-limit, 120s timeout!)
+        // Zero 429 burst storms, zero Ollama queue timeouts, 100% genuine AI commentary!
+        let batchSize = 2
         var prevSummary = existingMap.values.sorted(by: { $0.unitIndex < $1.unitIndex }).last?.whatItSays ?? ""
+        var retryQueue: [Int] = []
 
         var cursor = 0
         while cursor < pendingIndices.count {
@@ -488,11 +534,12 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
                 isPDF: isPDF,
                 replyLanguage: replyLanguage
             )
-            await onUnitCompleted(preSnap, "⚡ 4路并行极速精讲第 \(firstU)–\(lastU) / \(targetLimit) \(unitKind)（含考试必考点 + 阿汉对照，已完成 \(existingMap.count) \(unitKind)）…")
+            await onUnitCompleted(preSnap, "⚡ 云端+本机GPU双引擎精讲第 \(firstU)–\(lastU) / \(targetLimit) \(unitKind)（已完成 \(existingMap.count) \(unitKind)，零占位符保证）…")
 
-            let rollingCtx = String(prevSummary.prefix(200))
+            let rollingCtx = String(prevSummary.prefix(180))
             let batchResults: [BookPageGranularCommentary] = await withTaskGroup(of: BookPageGranularCommentary.self) { group in
-                for u in batch {
+                for (laneIdx, u) in batch.enumerated() {
+                    let useLocalFirst = (laneIdx % 2 == 1)
                     group.addTask {
                         await self.explainSingleUnit(
                             book: book,
@@ -501,7 +548,8 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
                             previousSummary: rollingCtx,
                             replyLanguage: replyLanguage,
                             baseURL: baseURL,
-                            authToken: authToken
+                            authToken: authToken,
+                            preferLocalFirst: useLocalFirst
                         )
                     }
                 }
@@ -513,8 +561,13 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
             }
 
             for c in batchResults {
-                existingMap[c.unitIndex] = c
-                if !c.isFillerPage { prevSummary = String(c.whatItSays.prefix(220)) }
+                if Self.isPoisonedFallback(c) {
+                    // NEVER pollute saved guide with offline-fallback placeholders! Queue for automatic retry!
+                    retryQueue.append(c.unitIndex)
+                } else {
+                    existingMap[c.unitIndex] = c
+                    if !c.isFillerPage { prevSummary = String(c.whatItSays.prefix(200)) }
+                }
             }
 
             let checkpoint = buildGuideSnapshot(
@@ -527,8 +580,32 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
             )
             saveGuide(checkpoint)
             existingGuide = checkpoint
-            await onUnitCompleted(checkpoint, "⚡ 已完成 \(existingMap.count) / \(targetLimit) \(unitKind)显微精讲（可随时点开任意一\(unitKind)查看必考点与阿汉对照）")
+            await onUnitCompleted(checkpoint, "⚡ 已真实精讲 \(existingMap.count) / \(targetLimit) \(unitKind)（含必考点与阿汉对照）")
             cursor = end
+        }
+
+        // Automatic Repair Pass for any page that hit a transient blip (serialized via Local Mac GPU -> Cloud fallback)
+        if !retryQueue.isEmpty && !Task.isCancelled {
+            for u in retryQueue {
+                if Task.isCancelled { break }
+                let repaired = await explainSingleUnit(
+                    book: book,
+                    pdfDocument: pdfDocument,
+                    unitIndex: u,
+                    previousSummary: prevSummary,
+                    replyLanguage: replyLanguage,
+                    baseURL: baseURL,
+                    authToken: authToken,
+                    preferLocalFirst: true
+                )
+                if !Self.isPoisonedFallback(repaired) {
+                    existingMap[u] = repaired
+                    let ck = buildGuideSnapshot(book: book, existing: existingGuide, commentariesMap: existingMap, totalUnits: totalCount, isPDF: isPDF, replyLanguage: replyLanguage)
+                    saveGuide(ck)
+                    existingGuide = ck
+                    await onUnitCompleted(ck, "✓ 自动补全第 \(u) \(unitKind)精讲成功（\(existingMap.count) / \(targetLimit)）")
+                }
+            }
         }
 
         // Synthesize Whole-Book Macro Report grounded in ALL per-page/per-chapter commentaries!
@@ -584,7 +661,9 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
             baseURL: baseURL,
             authToken: authToken
         )
-        map[unitIndex] = commentary
+        if !Self.isPoisonedFallback(commentary) {
+            map[unitIndex] = commentary
+        }
         let updated = buildGuideSnapshot(
             book: book,
             existing: existing,
@@ -593,7 +672,9 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
             isPDF: isPDF,
             replyLanguage: replyLanguage
         )
-        saveGuide(updated)
+        if !Self.isPoisonedFallback(commentary) {
+            saveGuide(updated)
+        }
         return (updated, commentary)
     }
 
@@ -633,36 +714,83 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
         )
     }
 
-    /// 3-Tier Resilient Free AI Cascade for High-Throughput Scholar Scanning:
-    /// Tier 1: ONE Cloud Hub (/api/ai/chat, ultra-fast & 4x parallel ready)
-    /// Tier 2: Local Ollama (127.0.0.1:11434 qwen3 with think=false, zero rate-limit, 100% offline)
-    /// Tier 3: Direct Zero-Key Free AI Gateways (OVHcloud / Pollinations / LLM7)
-    private func callResilientScholarAI(
+    private actor CloudRateLimiter {
+        private var busy = false
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+        private var cooldownUntil: Date = .distantPast
+        private var lastRequestAt: Date = .distantPast
+
+        func markRateLimited(seconds: TimeInterval = 25) {
+            cooldownUntil = Date().addingTimeInterval(seconds)
+        }
+
+        func acquirePaced() async -> Bool {
+            if Date() < cooldownUntil { return false }
+            if busy {
+                await withCheckedContinuation { cont in
+                    waiters.append(cont)
+                }
+            } else {
+                busy = true
+            }
+            if Date() < cooldownUntil {
+                release()
+                return false
+            }
+            let elapsed = Date().timeIntervalSince(lastRequestAt)
+            if elapsed < 1.2 {
+                try? await Task.sleep(nanoseconds: UInt64((1.2 - elapsed) * 1_000_000_000))
+            }
+            lastRequestAt = Date()
+            return true
+        }
+
+        func release() {
+            if waiters.isEmpty {
+                busy = false
+            } else {
+                let next = waiters.removeFirst()
+                next.resume()
+            }
+        }
+    }
+
+    private let cloudLimiter = CloudRateLimiter()
+
+    private func callCloudHubOnce(
         prompt: String,
         systemPrompt: String,
         baseURL: String,
         authToken: String,
         timeout: TimeInterval
     ) async -> (reply: String, model: String)? {
-        // Tier 1: ONE Cloud Sovereign Hub (/api/ai/chat)
-        if !baseURL.isEmpty, let url = URL(string: "\(baseURL)/api/ai/chat") {
-            var req = URLRequest(url: url)
-            req.httpMethod = "POST"
-            req.timeoutInterval = timeout
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            if !authToken.isEmpty {
-                req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        guard !baseURL.isEmpty, let url = URL(string: "\(baseURL)/api/ai/chat") else { return nil }
+        guard await cloudLimiter.acquirePaced() else { return nil }
+        defer { Task { await cloudLimiter.release() } }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = timeout
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("EARTH-ONE-macOS/91.0", forHTTPHeaderField: "User-Agent")
+        if !authToken.isEmpty {
+            req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        }
+        let combinedPrompt = "\(systemPrompt)\n\n\(prompt)"
+        let payload: [String: Any] = [
+            "prompt": combinedPrompt,
+            "modelId": "gemini-3.5-flash-lite",
+            "mode": "fast",
+            "channel": "library"
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        if let (data, resp) = try? await URLSession.shared.data(for: req),
+           let http = resp as? HTTPURLResponse {
+            if http.statusCode == 429 {
+                await cloudLimiter.markRateLimited(seconds: 25)
+                return nil
             }
-            let combinedPrompt = "\(systemPrompt)\n\n\(prompt)"
-            let payload: [String: Any] = [
-                "prompt": combinedPrompt,
-                "modelId": "gemini-3.5-flash-lite",
-                "mode": "fast",
-                "channel": "library"
-            ]
-            req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-            if let (data, resp) = try? await URLSession.shared.data(for: req),
-               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+            if (200...299).contains(http.statusCode),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let reply = EarthOneDirectFreeAIRouter.isValidCloudChatResponse(statusCode: http.statusCode, json: json),
                reply.count >= 40 {
@@ -670,19 +798,52 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
                 return (reply, model)
             }
         }
+        return nil
+    }
 
-        // Tier 2: Local Ollama (100% Free, Offline, Zero Rate-Limit, think=false for high speed)
-        if let local = await EarthOneOllamaClient.shared.chat(
-            prompt: prompt,
-            history: [],
-            systemPrompt: systemPrompt,
-            timeout: max(timeout, 40),
-            disableThinking: true
-        ) {
-            return (local.reply, "Ollama · \(local.model)")
+    /// Dual-Engine Zero-Failure AI Cascade for High-Throughput Scholar Scanning:
+    /// - Cloud Lane (paced ONE Cloud Hub /api/ai/chat with 429 auto-cooldown)
+    /// - Local Mac GPU Lane (serialized Ollama qwen3 with think=false, keep_alive=30m, 120s timeout, ZERO rate-limit!)
+    /// - Direct Zero-Key Free Gateways (last-resort fallback)
+    private func callResilientScholarAI(
+        prompt: String,
+        systemPrompt: String,
+        baseURL: String,
+        authToken: String,
+        timeout: TimeInterval,
+        preferLocalFirst: Bool = false
+    ) async -> (reply: String, model: String)? {
+        if preferLocalFirst {
+            if let local = await EarthOneOllamaClient.shared.chat(
+                prompt: prompt,
+                history: [],
+                systemPrompt: systemPrompt,
+                timeout: 120,
+                disableThinking: true,
+                numPredict: 950
+            ) {
+                return (local.reply, "Ollama · \(local.model)")
+            }
+            if let cloud = await callCloudHubOnce(prompt: prompt, systemPrompt: systemPrompt, baseURL: baseURL, authToken: authToken, timeout: timeout) {
+                return cloud
+            }
+        } else {
+            if let cloud = await callCloudHubOnce(prompt: prompt, systemPrompt: systemPrompt, baseURL: baseURL, authToken: authToken, timeout: timeout) {
+                return cloud
+            }
+            if let local = await EarthOneOllamaClient.shared.chat(
+                prompt: prompt,
+                history: [],
+                systemPrompt: systemPrompt,
+                timeout: 120,
+                disableThinking: true,
+                numPredict: 950
+            ) {
+                return (local.reply, "Ollama · \(local.model)")
+            }
         }
 
-        // Tier 3: Direct Zero-Key Free Gateways
+        // Tier 3: Direct Zero-Key Free Gateways (last resort)
         if let direct = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(
             prompt: prompt,
             history: [],
@@ -1075,11 +1236,16 @@ enum LibraryStudyGuidePDFExporter {
             }
 
             // PART II: Every Single Page / Chapter Fine-Grained Commentary!
-            if !g.pageCommentaries.isEmpty {
-                let unitWord = g.isPDFBook ? "页" : "章"
-                appendMajorBanner("第二篇 · 全书逐\(unitWord)显微级精讲大全（共 \(g.pageCommentaries.count) \(unitWord)）")
+            // IRONCLAD ANTI-PLACEHOLDER GUARD: NEVER export offline-fallback or "待 AI 连接恢复" garbage into PDF!
+            let validPageCommentaries = g.pageCommentaries
+                .filter { $0.modelUsed != "offline-fallback" && !$0.comparisons.contains("待 AI 连接恢复") && !$0.coreValues.contains("待 AI 连接恢复") && !$0.whatItSays.contains("当前 AI 通道繁忙") }
+                .sorted(by: { $0.unitIndex < $1.unitIndex })
 
-                for item in g.pageCommentaries.sorted(by: { $0.unitIndex < $1.unitIndex }) {
+            if !validPageCommentaries.isEmpty {
+                let unitWord = g.isPDFBook ? "页" : "章"
+                appendMajorBanner("第二篇 · 全书逐\(unitWord)显微级精讲大全（已真实精讲 \(validPageCommentaries.count) / \(max(1, g.totalUnits)) \(unitWord)）")
+
+                for item in validPageCommentaries {
                     // Page / Chapter Header
                     let hPara = NSMutableParagraphStyle()
                     hPara.paragraphSpacingBefore = 18
@@ -1183,6 +1349,16 @@ enum LibraryStudyGuidePDFExporter {
                     if !item.keyTermsAndQuotes.isEmpty && item.keyTermsAndQuotes != "—" {
                         appendSubHeading("7. 关键原词与金句", color: mutedColor)
                         appendCleanProse(item.keyTermsAndQuotes, fontSize: 10.6, color: mutedColor)
+                    }
+                }
+
+                if g.totalUnits > validPageCommentaries.count {
+                    let coveredSet = Set(validPageCommentaries.map(\.unitIndex))
+                    let missing = (1...g.totalUnits).filter { !coveredSet.contains($0) }
+                    if !missing.isEmpty {
+                        let preview = missing.prefix(20).map(String.init).joined(separator: "、") + (missing.count > 20 ? " 等共 \(missing.count) \(unitWord)" : "")
+                        appendSubHeading("提示 · 尚未扫描的\(unitWord)码", color: mutedColor)
+                        appendCleanProse("第 \(preview) \(unitWord)尚未扫描精讲；可在 EARTH ONE 图书馆「整书精讲」中点击「继续精讲剩余\(unitWord)」自动补齐后重新导出。", fontSize: 10.2, color: mutedColor)
                     }
                 }
             }
@@ -1368,7 +1544,7 @@ struct WholeBookMasterGuideSheetView: View {
     private var unitWord: String { isPDFBook ? "页" : "章" }
     private var commentaryByIndex: [Int: BookPageGranularCommentary] {
         var dict: [Int: BookPageGranularCommentary] = [:]
-        for c in (guide?.pageCommentaries ?? []) {
+        for c in (guide?.pageCommentaries ?? []) where c.modelUsed != "offline-fallback" && !c.comparisons.contains("待 AI 连接恢复") {
             dict[c.unitIndex] = c
         }
         return dict

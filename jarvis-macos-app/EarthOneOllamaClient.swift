@@ -5,9 +5,34 @@ import Combine
 // Automatically detects local Ollama on 127.0.0.1:11434, prioritizes qwen3, and provides
 // seamless offline fallback when the cloud server is unreachable.
 
+private actor OllamaSerialGate {
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func acquire() async {
+        if !busy {
+            busy = true
+            return
+        }
+        await withCheckedContinuation { cont in
+            waiters.append(cont)
+        }
+    }
+
+    func release() {
+        if waiters.isEmpty {
+            busy = false
+        } else {
+            let next = waiters.removeFirst()
+            next.resume()
+        }
+    }
+}
+
 @MainActor
 final class EarthOneOllamaClient: ObservableObject {
     static let shared = EarthOneOllamaClient()
+    private static let serialGate = OllamaSerialGate()
 
     private let preferKey = "earth_one_prefer_local_ollama_v1"
     private let selectedModelKey = "earth_one_ollama_selected_model_v1"
@@ -101,11 +126,12 @@ final class EarthOneOllamaClient: ObservableObject {
         history: [[String: String]] = [],
         systemPrompt: String = "你是 EARTH ONE 本机离线智能助手，请用清晰、准确、自然的中文或用户提问语言直接作答。",
         modelOverride: String? = nil,
-        timeout: TimeInterval = 35,
-        disableThinking: Bool = false
+        timeout: TimeInterval = 45,
+        disableThinking: Bool = false,
+        numPredict: Int? = nil
     ) async -> (reply: String, model: String)? {
         if !isAvailable || selectedModel.isEmpty {
-            let ok = await probeInstalledModels(timeout: 1.2)
+            let ok = await probeInstalledModels(timeout: 1.5)
             guard ok else { return nil }
         }
 
@@ -124,17 +150,27 @@ final class EarthOneOllamaClient: ObservableObject {
         var body: [String: Any] = [
             "model": targetModel,
             "messages": payloadMessages,
-            "stream": false
+            "stream": false,
+            "keep_alive": "30m"
         ]
         if disableThinking && targetModel.lowercased().hasPrefix("qwen3") {
             body["think"] = false
         }
+        if let maxTok = numPredict, maxTok > 0 {
+            body["options"] = ["num_predict": maxTok, "temperature": 0.4]
+        }
 
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.timeoutInterval = timeout
+        req.timeoutInterval = max(timeout, 95)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+
+        // Serialize Ollama GPU inference so concurrent callers never starve each other into timeout!
+        await Self.serialGate.acquire()
+        defer {
+            Task { await Self.serialGate.release() }
+        }
 
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
