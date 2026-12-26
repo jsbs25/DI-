@@ -162,14 +162,15 @@ final class JarvisUnifiedDispatcher: ObservableObject {
             }
         }
         EventDrivenAgentEngine.shared.startNetworkMonitoring()
-        // 4. Verify SecurityKernel device identity & UnifiedModelGateway free-only policy on startup
+        // 4. Verify SecurityKernel device identity, Hardware Placement Plan & UnifiedModelGateway free-only policy on startup
         let deviceFP = SecurityKernel.shared.verifiedDeviceIdentity()
         let gwStatus = UnifiedModelGateway.shared.statusSummary()
+        let hwPlan = OneNativeIntelligenceEngine.shared.modelRuntime.computeHardwarePlacementPlan()
         // 5. Bounded proactive monitor (Section 12: low-overhead, zero unauthorized side effects)
         ProactiveIntelligenceMonitor.shared.startBoundedMonitoring(intervalSeconds: 180)
 
         DiagnosticLogger.shared.log(
-            "JarvisUnifiedDispatcher bootstrapped (\(JarvisIdentity.shared.summaryLine)) | restoredGraphs=\(restoredGraphs.count) | device=\(deviceFP) | paidAllowed=\(gwStatus.paidServicesAllowed) | tools=\(UnifiedToolRegistry.shared.allTools().count)",
+            "JarvisUnifiedDispatcher bootstrapped (\(JarvisIdentity.shared.summaryLine)) | hw=\(hwPlan.chipModel)/\(hwPlan.physicalMemoryGB)GB/free=\(hwPlan.freeDiskGB)GB/maxHeavy=\(hwPlan.maxResidentHeavyModels) | restoredGraphs=\(restoredGraphs.count) | device=\(deviceFP) | paidAllowed=\(gwStatus.paidServicesAllowed) | tools=\(UnifiedToolRegistry.shared.allTools().count)",
             category: "unified"
         )
     }

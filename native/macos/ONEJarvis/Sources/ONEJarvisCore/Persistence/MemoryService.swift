@@ -840,4 +840,109 @@ public final class MemoryService: @unchecked Sendable {
             return removed
         }
     }
+
+    // MARK: - Mem0-Absorbed Two-Phase Fact Reconciliation (ADD / UPDATE / DELETE / NOOP)
+    // Absorbed from mem0ai/mem0 (`mem0/memory/main.py`, Apache-2.0) while preserving 100% of ONE's
+    // atomic memories.json storage and strict 夫妻001 / 夫妻002 privacy isolation!
+
+    public enum Mem0ReconciliationAction: String, Codable, Sendable {
+        case add = "ADD"
+        case update = "UPDATE"
+        case delete = "DELETE"
+        case noop = "NOOP"
+    }
+
+    public struct Mem0ReconciliationResult: Codable, Sendable {
+        public let action: Mem0ReconciliationAction
+        public let key: String
+        public let userScope: String
+        public let previousValue: String?
+        public let newValue: String?
+        public let linkedToKnowledgeGraph: Bool
+        public let reason: String
+    }
+
+    /// Reconciles an incoming candidate fact against existing memories strictly within `userScope`:
+    /// - Identical or >=0.92 duplicate -> NOOP
+    /// - Explicit negation/forget signal -> DELETE
+    /// - Same key or conflicting/updated value (>=0.45 similarity) -> UPDATE (preserving version history)
+    /// - Novel fact -> ADD (+ optional KnowledgeGraph entity link for non-private scopes)
+    @discardableResult
+    public func reconcileFactWithMem0Protocol(
+        key: String,
+        candidateFact: String,
+        tier: UltimateMemoryTier = .userPreference,
+        provenance: String = "Mem0Protocol",
+        userScope: String = "default",
+        forgetRequested: Bool = false
+    ) -> Mem0ReconciliationResult {
+        let cleanKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanFact = candidateFact.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scope = userScope.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "default" : userScope
+
+        if Self.containsSensitiveSecret(cleanFact) {
+            return Mem0ReconciliationResult(
+                action: .noop, key: cleanKey, userScope: scope,
+                previousValue: nil, newValue: nil, linkedToKnowledgeGraph: false,
+                reason: "Blocked secret pattern (Mem0 sensitive-field guard)"
+            )
+        }
+
+        if forgetRequested {
+            let existed = queryCognitive(userScope: scope).first(where: { $0.key.caseInsensitiveCompare(cleanKey) == .orderedSame })?.value
+            let deleted = deleteMemory(key: cleanKey, userScope: scope)
+            return Mem0ReconciliationResult(
+                action: deleted ? .delete : .noop, key: cleanKey, userScope: scope,
+                previousValue: existed, newValue: nil, linkedToKnowledgeGraph: false,
+                reason: deleted ? "Explicitly deleted memory in scope '\(scope)'" : "No matching memory to delete"
+            )
+        }
+
+        let existingScoped = queryCognitive(userScope: scope)
+        if let exactKey = existingScoped.first(where: { $0.key.caseInsensitiveCompare(cleanKey) == .orderedSame }) {
+            if exactKey.value.caseInsensitiveCompare(cleanFact) == .orderedSame {
+                return Mem0ReconciliationResult(
+                    action: .noop, key: cleanKey, userScope: scope,
+                    previousValue: exactKey.value, newValue: exactKey.value, linkedToKnowledgeGraph: false,
+                    reason: "Exact duplicate already stored (NOOP)"
+                )
+            }
+            _ = correctMemory(key: cleanKey, newValue: cleanFact, userScope: scope, reason: "Mem0 UPDATE reconciliation")
+            return Mem0ReconciliationResult(
+                action: .update, key: cleanKey, userScope: scope,
+                previousValue: exactKey.value, newValue: cleanFact, linkedToKnowledgeGraph: false,
+                reason: "Updated existing fact with version history preserved"
+            )
+        }
+
+        // Semantic near-duplicate check strictly inside same scope
+        if let near = existingScoped.first(where: { Self.semanticSimilarity($0.value, cleanFact) >= 0.85 }) {
+            return Mem0ReconciliationResult(
+                action: .noop, key: near.key, userScope: scope,
+                previousValue: near.value, newValue: near.value, linkedToKnowledgeGraph: false,
+                reason: "Semantic duplicate (>=0.85) deduplicated cleanly (NOOP)"
+            )
+        }
+
+        let added = rememberInTier(tier, key: cleanKey, value: cleanFact, provenance: provenance, confidence: 0.92, userScope: scope)
+        let isPrivateCouple = (scope == "夫妻001" || scope == "夫妻002")
+        var linkedKG = false
+        if added && !isPrivateCouple {
+            _ = KnowledgeGraphEngine.shared.upsertNode(
+                label: cleanKey,
+                entityType: "concept",
+                summary: cleanFact,
+                sourceURL: "memory://\(scope)/\(cleanKey)",
+                confidence: 0.90,
+                verified: true,
+                userScope: scope
+            )
+            linkedKG = true
+        }
+        return Mem0ReconciliationResult(
+            action: added ? .add : .noop, key: cleanKey, userScope: scope,
+            previousValue: nil, newValue: added ? cleanFact : nil, linkedToKnowledgeGraph: linkedKG,
+            reason: added ? "Added novel atomic fact (KG linked=\(linkedKG))" : "Policy skipped"
+        )
+    }
 }

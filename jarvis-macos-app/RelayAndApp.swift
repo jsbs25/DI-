@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import AVFoundation
 import CryptoKit
 import Speech
 import ONEJarvisCore
@@ -606,6 +607,114 @@ struct JarvisNativeApp: App {
                 let unverified = results.filter { $0.status == "UNVERIFIED" }.count
                 print("SUMMARY: PASS=\(pass), FAIL=\(fail), BLOCKED=\(blocked), UNVERIFIED=\(unverified)")
                 print("Report written to: ~/.one-jarvis/unified-identity-verification.json")
+                sem.signal()
+            }
+            while sem.wait(timeout: .now()) == .timedOut {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            Foundation.exit(0)
+        }
+
+        if CommandLine.arguments.contains("--run-one-native-engine-acceptance") {
+            let repoArgIdx = CommandLine.arguments.firstIndex(of: "--run-one-native-engine-acceptance").map { $0 + 1 }
+            let repoRoot = (repoArgIdx != nil && repoArgIdx! < CommandLine.arguments.count)
+                ? CommandLine.arguments[repoArgIdx!]
+                : "/Users/mafucheng/.gemini/antigravity/scratch/ONE-Native-Intelligence-Engine"
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                let tStart = Date()
+                let disp = JarvisUnifiedDispatcher.shared
+                disp.bootstrapUnifiedRuntime()
+                let prevLevel = ExecutionGovernanceEngine.shared.autonomyLevel
+                ExecutionGovernanceEngine.shared.resumeFromEmergencyStop(authorizedBy: "one-engine-v91")
+                ExecutionGovernanceEngine.shared.syncAutonomyLevel(raw: "L3", source: "one-engine-v91")
+
+                // 0. Real Hardware Measurement & Mac-vs-Server Model Placement Policy
+                let hwPlan = OneNativeIntelligenceEngine.shared.modelRuntime.computeHardwarePlacementPlan()
+
+                // PILLAR 1: JARVIS REAL SYSTEM MOUSE CURSOR VERIFICATION (Read-Back WindowServer Pointer Location!)
+                let desk = JarvisDesktopControlRuntime.shared
+                let waypoints: [CGPoint] = [
+                    desk.globalPoint(normalizedX: 0.28, normalizedY: 0.32),
+                    desk.globalPoint(normalizedX: 0.62, normalizedY: 0.54),
+                    desk.globalPoint(normalizedX: 0.45, normalizedY: 0.42)
+                ]
+                var cursorTrail: [String] = []
+                var allCursorHits = true
+                for (i, wp) in waypoints.enumerated() {
+                    let mv = await desk.executeClosedLoop(.movePointer(wp), entryPoint: "v91-real-cursor")
+                    let actualLoc = CGEvent(source: nil)?.location ?? .zero
+                    let dx = abs(actualLoc.x - wp.x)
+                    let dy = abs(actualLoc.y - wp.y)
+                    let hit = mv.verified && dx <= 4.0 && dy <= 4.0
+                    if !hit { allCursorHits = false }
+                    cursorTrail.append("W\(i+1):target=(\(Int(wp.x)),\(Int(wp.y))) actual=(\(Int(actualLoc.x)),\(Int(actualLoc.y))) err=(\(Int(dx)),\(Int(dy)))px ok=\(hit)")
+                }
+                let p1Scroll = await desk.executeClosedLoop(.scroll(deltaY: -2, deltaX: 0, at: nil), entryPoint: "v91-real-cursor")
+                let dragStart = waypoints[2]
+                let p1Drag = await desk.executeClosedLoop(.dragAndDrop(from: dragStart, to: CGPoint(x: dragStart.x + 24, y: dragStart.y + 10)), entryPoint: "v91-real-cursor")
+                let p1Key = await desk.executeClosedLoop(.pressShortcut("cmd+a"), entryPoint: "v91-real-cursor")
+                let p1Finder = await desk.executeClosedLoop(.focusApplication("Finder"), expectedApp: "Finder", entryPoint: "v91-real-cursor")
+                let p1TextEdit = await desk.executeClosedLoop(.focusApplication("TextEdit"), expectedApp: "TextEdit", entryPoint: "v91-real-cursor")
+                let p1Refl = AgentSDesktopGrounding.shared.reflectOnAction(verification: p1TextEdit, saveVerifiedLesson: true)
+                let p1OCR = await VisionOCRService.shared.recognizeLiveScreenText(fast: true)
+                let pillar1OK = allCursorHits && p1Scroll.verified && p1Drag.verified && p1Key.verified && p1Finder.verified && p1TextEdit.verified && p1Refl.stateProgressed && p1OCR.ok
+
+                // PILLAR 2: 13-SUBSYSTEM ONE NATIVE INTELLIGENCE ENGINE + COMPLEX AGENT EXECUTION/RECOVERY/VERIFICATION
+                let engineReport = await OneNativeIntelligenceEngine.shared.runAll13SubsystemVerification(repoRoot: repoRoot)
+                let pillar2OK = engineReport.verifiedSubsystems == engineReport.totalSubsystems
+
+                // PILLAR 3: ARABIC & CHINESE STREAMING ASR + TRANSLATION + MORPHOLOGY + DEDICATED ARABIC TTS
+                let asr = StreamingWhisperEngine.shared
+                asr.resetStream()
+                let a1 = asr.ingestSlidingWindowText("شلونك ايش اخبار المكتبة العربية")
+                let a2 = asr.ingestSlidingWindowText("شلونك ايش اخبار المكتبة العربية اليوم")
+                let tr = MultilingualTranslationEngine.shared
+                let trBlockedNC = tr.translate("你好", from: .zhHans, to: .arMSA, preferredModelId: "facebook/nllb-200-distilled-600M", enforceCommercialLicense: true)
+                let trZH2AR = tr.translate("人工智能和图书馆的实时翻译", from: .zhHans, to: .arMSA)
+                let trAR2ZH = tr.translate("الذكاء الاصطناعي و قواعد اللغة العربية", from: .arMSA, to: .zhHans)
+                let m1 = tr.analyzeArabicMorphology("مَكْتَبَة")
+                let m2 = tr.analyzeArabicMorphology("مُعَلِّم")
+                let m3 = tr.analyzeArabicMorphology("تَرْجَمَة")
+                let tts = NativeTTSSynthesisEngine.shared
+                let ttsAR = tts.planStreamingSynthesis(text: "مرحبًا بكم في نظام الذكاء الاصطناعي الأصلي. هذه تجربة قراءة عربية طبيعية.")
+                let ttsZH = tts.planStreamingSynthesis(text: "你好，这是独一原生中文流式语音合成测试。第二句低延迟衔接。")
+                let arVoices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.lowercased().hasPrefix("ar") }.map { "\($0.name)(\($0.language))" }
+                let zhVoices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.lowercased().hasPrefix("zh") }.map { "\($0.name)(\($0.language))" }
+                let micProbe = await VoiceInteractionService.shared.runPhysicalMicrophoneCaptureProbe(durationSeconds: 0.6)
+                let srZH = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))?.isAvailable ?? false
+                let srAR = SFSpeechRecognizer(locale: Locale(identifier: "ar-SA"))?.isAvailable ?? false
+                let pillar3OK = !a2.committedStableText.isEmpty && (a1.normalizedArabicMSA?.contains("كيف حالك") == true)
+                    && trBlockedNC.blockedByLicense
+                    && trZH2AR.translatedText.contains("الذكاء الاصطناعي") && trAR2ZH.translatedText.contains("人工智能")
+                    && m1.estimatedTriliteralRoot == "ك-ت-ب" && m2.estimatedTriliteralRoot == "ع-ل-م" && m3.estimatedTriliteralRoot == "ت-ر-ج-م"
+                    && ttsAR.backendSelected == .dedicatedArabicAppleOrPiper && ttsAR.chunks.count >= 2
+                    && ttsZH.chunks.count >= 2 && !arVoices.isEmpty && !zhVoices.isEmpty
+                    && micProbe.microphoneAuthorized && micProbe.buffersCaptured > 0 && srZH && srAR
+
+                // FULL REGRESSIONS (Ultimate A-M, Phase 8.1, Phase 8 150, Unified Identity A-I)
+                let ult = await JarvisUltimateEvaluationEngine.runFullAcceptanceSuite(repoRoot: repoRoot)
+                let p81 = await Phase81VerificationSuite.shared.runAll(repoRoot: repoRoot)
+                let p8 = await Phase8BenchmarkSuite.shared.runAll150Cases(repoRoot: repoRoot)
+                let idTests = await JarvisUnifiedIdentityVerifier.runVerificationSuite()
+                let idPass = idTests.filter { $0.status == "PASS" }.count
+
+                ExecutionGovernanceEngine.shared.syncAutonomyLevel(raw: prevLevel.rawValue, source: "v91-restore")
+                ProactiveIntelligenceMonitor.shared.stopMonitoring()
+
+                print("=== ONE NATIVE INTELLIGENCE ENGINE v91.0.0 — 3-PILLAR & 13-SUBSYSTEM ACCEPTANCE COMPLETE ===")
+                print("0. Real Hardware & Placement: chip=\(hwPlan.chipModel), cores=\(hwPlan.cpuCores), RAM=\(hwPlan.physicalMemoryGB)GB, freeDisk=\(hwPlan.freeDiskGB)GB, maxResidentHeavyModels=\(hwPlan.maxResidentHeavyModels)")
+                for d in hwPlan.decisions { print("   [\(d.placement)] \(d.capability) -> \(d.primaryBackend) (\(d.memoryBudgetGB)GB)") }
+                print("1. PILLAR 1 (Real System Mouse Cursor & Agent S): \(pillar1OK ? "VERIFIED" : "FAILED")")
+                print("   Cursor WindowServer Read-Back: \(cursorTrail.joined(separator: " | "))")
+                print("   HID & Grounding: scroll=\(p1Scroll.verified) drag=\(p1Drag.verified) key=\(p1Key.verified) Finder=\(p1Finder.postFrontmostApp) TextEdit=\(p1TextEdit.postFrontmostApp) OCR=\(p1OCR.observations.count)(\(p1OCR.durationMs)ms) reflection='\(p1Refl.reflectionNote)'")
+                print("2. PILLAR 2 (13-Subsystem Engine & Autonomous Agent): \(engineReport.verifiedSubsystems)/\(engineReport.totalSubsystems) VERIFIED (pillar2OK=\(pillar2OK))")
+                for s in engineReport.subsystems { print("   [\(s.id)] [\(s.verified ? "VERIFIED" : "FAILED")] [\(s.maturityLabel)] \(s.subsystemName) (\(s.durationMs)ms) | \(s.evidence)") }
+                print("3. PILLAR 3 (Arabic & Chinese ASR/Translation/Morphology/TTS): \(pillar3OK ? "VERIFIED" : "FAILED")")
+                print("   Streaming ASR: committed='\(a2.committedStableText)' msaNorm='\(a1.normalizedArabicMSA ?? "")' SFSpeech(zh=\(srZH),ar=\(srAR)) mic=\(micProbe.buffersCaptured)buf@\(Int(micProbe.inputDeviceSampleRate))Hz humanSpeechVerified=\(micProbe.humanSpeechVerified)")
+                print("   Translation & Roots: ccByNcBlocked=\(trBlockedNC.blockedByLicense) ZH->AR='\(trZH2AR.translatedText)' AR->ZH='\(trAR2ZH.translatedText)' roots=[\(m1.estimatedTriliteralRoot), \(m2.estimatedTriliteralRoot), \(m3.estimatedTriliteralRoot)]")
+                print("   Streaming TTS: AR_backend=\(ttsAR.backendSelected.rawValue)(chunks=\(ttsAR.chunks.count), installedAR=\(arVoices.prefix(3).joined(separator: ","))) ZH_chunks=\(ttsZH.chunks.count)(installedZH=\(zhVoices.count) voices)")
+                print("4. FULL REGRESSIONS: UltimateA-M=\(ult.verifiedCount)/\(ult.totalCriteria), Phase8.1=\(p81.verifiedCount)/\(p81.totalChecks), Phase8_150=\(p8.verifiedCount)/\(p8.totalCases), UnifiedID=\(idPass)/\(idTests.count), RSS=\(engineReport.telemetry.processRSSMB)MB, totalMs=\(Int(Date().timeIntervalSince(tStart)*1000))")
                 sem.signal()
             }
             while sem.wait(timeout: .now()) == .timedOut {
