@@ -725,18 +725,49 @@ struct JarvisUnifiedConsoleView: View {
                                 .frame(height: 238)
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         } else {
+                            let coreStatus = ScreenObservationService.shared.statusMessage
+                            let statusHint: String = {
+                                if !coreStatus.isEmpty && coreStatus != "Idle" && coreStatus != "Stopped" {
+                                    return coreStatus
+                                }
+                                if !state.screenStatus.isEmpty && state.screenStatus != "待命" {
+                                    return state.screenStatus
+                                }
+                                return "点击「开启视觉流」实时观看你的 Mac 屏幕"
+                            }()
                             VStack(spacing: 8) {
-                                Image(systemName: "eye")
+                                Image(systemName: CGPreflightScreenCaptureAccess() ? "eye" : "eye.slash")
                                     .font(.system(size: 26, weight: .light))
+                                    .foregroundStyle(CGPreflightScreenCaptureAccess() ? palette.secondaryText : Color.orange)
+                                Text(statusHint)
+                                    .font(.system(size: 11.5))
                                     .foregroundStyle(palette.secondaryText)
-                                Text("点击「开启视觉流」实时观看你的 Mac 屏幕")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(palette.secondaryText)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 16)
+                                HStack(spacing: 8) {
+                                    Button("去授权录屏") {
+                                        state.openScreenRecordingSettings()
+                                    }
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(palette.primaryText)
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .earthOneGlassCapsule(palette: palette, interactive: true)
+                                    .buttonStyle(.plain)
+
+                                    Button("重置并重新授权") {
+                                        NativeScreenEyes.shared.resetScreenRecordingTCCAndOpenSettings()
+                                    }
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(Color.orange)
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .earthOneGlassCapsule(palette: palette, interactive: true)
+                                    .buttonStyle(.plain)
+                                }
                             }
                         }
                     }
                     .overlay(alignment: .topLeading) {
-                        Text(runtime.screenStreamActive ? "LIVE · ScreenCaptureKit" : (state.screenActive ? "LIVE · \(state.frameCount) 帧" : "待命"))
+                        Text(runtime.screenStreamActive ? "LIVE · ScreenCaptureKit" : (state.screenActive ? "LIVE · \(state.frameCount) 帧" : (CGPreflightScreenCaptureAccess() ? "待命" : "需要录屏权限")))
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(palette.primaryText)
                             .padding(.horizontal, 9).padding(.vertical, 4)
@@ -754,6 +785,63 @@ struct JarvisUnifiedConsoleView: View {
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(palette.secondaryText)
                     }
+
+                    // Freefall × NOCA Super-Core Control Strip (4 Input Modes + Privacy Blackout + Readiness Doctor + Six-Clocks)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            Label("Freefall × NOCA 超级内核", systemImage: "shield.lefthalf.filled")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(palette.primaryText)
+                            Spacer()
+                            Button(JarvisUnifiedDispatcher.shared.hidePasswordManagers ? "密码库已黑屏保护" : "密码库保护已关") {
+                                JarvisUnifiedDispatcher.shared.hidePasswordManagers.toggle()
+                            }
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(JarvisUnifiedDispatcher.shared.hidePasswordManagers ? Color.green : Color.orange)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .earthOneGlassCapsule(palette: palette, interactive: true)
+                            .buttonStyle(.plain)
+
+                            Button("系统体检") {
+                                JarvisUnifiedDispatcher.shared.runReadinessDoctorNow()
+                            }
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(palette.primaryText)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .earthOneGlassCapsule(palette: palette, interactive: true)
+                            .buttonStyle(.plain)
+                        }
+
+                        HStack(spacing: 6) {
+                            ForEach(JarvisInputMode.allCases) { mode in
+                                let active = JarvisUnifiedDispatcher.shared.inputMode == mode
+                                Button(mode.displayNameZH) {
+                                    JarvisUnifiedDispatcher.shared.inputMode = mode
+                                }
+                                .font(.system(size: 10.5, weight: active ? .semibold : .regular))
+                                .foregroundStyle(active ? palette.inkButtonText : palette.secondaryText)
+                                .padding(.horizontal, 9).padding(.vertical, 4)
+                                .background(active ? palette.inkButton : palette.surface.opacity(0.6), in: Capsule())
+                                .buttonStyle(.plain)
+                                .help(mode.descriptionZH)
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            Text("双击 Esc 急停 · 人工键鼠自动暂停 · NOCA 无工具实证门禁")
+                                .font(.system(size: 10))
+                                .foregroundStyle(palette.secondaryText)
+                                .lineLimit(1)
+                            Spacer()
+                            if let lastClock = JarvisUnifiedDispatcher.shared.lastSixClocksEntries.first {
+                                Text("最近耗时 \(String(format: "%.1f", lastClock.totalMs))ms")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(palette.secondaryText)
+                            }
+                        }
+                    }
+                    .padding(10)
+                    .background(palette.surface.opacity(0.45), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity)

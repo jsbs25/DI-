@@ -98,6 +98,29 @@ final class JarvisUnifiedDispatcher: ObservableObject {
     @Published private(set) var lastStatusSummary: String = "Unified JARVIS Runtime Ready"
     @Published private(set) var auditTrail: [JarvisUnifiedAuditEntry] = []
     @Published private(set) var isBootstrapped: Bool = false
+    @Published var inputMode: JarvisInputMode = {
+        let raw = UserDefaults.standard.string(forKey: "earthone.jarvis.inputMode") ?? JarvisInputMode.background.rawValue
+        let mode = JarvisInputMode(rawValue: raw) ?? .background
+        UnifiedComputerControlKernel.shared.inputMode = mode
+        return mode
+    }() {
+        didSet {
+            UserDefaults.standard.set(inputMode.rawValue, forKey: "earthone.jarvis.inputMode")
+            UnifiedComputerControlKernel.shared.inputMode = inputMode
+            lastStatusSummary = "操控模式已切换：\(inputMode.displayNameZH)"
+        }
+    }
+    @Published var hidePasswordManagers: Bool = true {
+        didSet {
+            ScreenObservationService.shared.hidePasswordManagers = hidePasswordManagers
+        }
+    }
+    @Published private(set) var lastReadinessReport: JarvisReadinessReport? = nil
+    @Published private(set) var lastDriftReport: EnvironmentDriftReport? = nil
+
+    var lastSixClocksEntries: [JarvisSixClocksEntry] {
+        JarvisSixClocksTelemetry.shared.recent(limit: 10)
+    }
 
     private let maxAuditEntries = 300
     /// Idempotency table: normalized goal -> (taskId, route, timestamp) to deduplicate identical instructions across entry points
@@ -106,10 +129,21 @@ final class JarvisUnifiedDispatcher: ObservableObject {
 
     private init() {}
 
+    @discardableResult
+    func runReadinessDoctorNow() -> JarvisReadinessReport {
+        let report = JarvisReadinessDoctor.shared.runAndSave(currentInputMode: inputMode)
+        lastReadinessReport = report
+        return report
+    }
+
     /// Initializes unified ownership across Engine A and Engine B exactly once at app startup.
     func bootstrapUnifiedRuntime() {
         guard !isBootstrapped else { return }
         isBootstrapped = true
+
+        // Sync Freefall × NOCA unified control kernel defaults
+        UnifiedComputerControlKernel.shared.inputMode = inputMode
+        ScreenObservationService.shared.hidePasswordManagers = hidePasswordManagers
 
         // Single authoritative /ws/jarvis-desktop WebSocket owner
         JarvisUnifiedRelayCoordinator.shared.activateSingleOwner()
@@ -126,10 +160,32 @@ final class JarvisUnifiedDispatcher: ObservableObject {
                 if active {
                     self.haltBothEnginesForEmergencyStop(reason: reason)
                 } else {
+                    JarvisSafetyAndPrivacyGate.shared.resetKillSwitch()
                     self.lastStatusSummary = "紧急停止已解除，统一引擎恢复就绪"
                 }
             }
         }
+
+        // Install Unified Human Collaboration Monitors (Double-Esc Kill Switch + Human Input Auto-Pause)
+        UnifiedComputerControlKernel.shared.installUnifiedHumanCollaborationMonitors(
+            isAutomationActive: { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.activeState.isActive ?? false
+                }
+            },
+            onKillSwitch: { [weak self] in
+                Task { @MainActor in
+                    self?.triggerEmergencyStop(reason: "双击 Esc 紧急停止触发（<1秒）", source: "DoubleEscKillSwitch")
+                }
+            },
+            onHumanTakeover: { [weak self] reason in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.pauseActiveTask()
+                    self.lastStatusSummary = "检测到人工接管（\(reason)），已立即暂停自动操控"
+                }
+            }
+        )
 
         // Synchronize canonical task lifecycle from Engine B AgentRuntime back to unified state & EARTH ONE UI
         AgentRuntime.shared.onTaskLifecycleChanged = { [weak self] task in
@@ -141,9 +197,10 @@ final class JarvisUnifiedDispatcher: ObservableObject {
         // Idempotent canonical memory migration (preserving all original stores untouched)
         JarvisMemoryUnificationAdapter.shared.runOneTimeMigrationIfNeeded()
 
-        // JARVIS ULTIMATE Final Integration: Wire ALL 11 core modules into live runtime boot!
-        // 1. Reload any unfinished AutonomousTaskEngine DAG checkpoints safely (RUNNING -> PAUSED)
+        // JARVIS ULTIMATE Final Integration: Wire ALL 11 core modules + Freefall × NOCA into live runtime boot!
+        // 1. Reload any unfinished AutonomousTaskEngine & NOCA checkpoints safely (RUNNING -> PAUSED / needsReconcile)
         let restoredGraphs = AutonomousTaskEngine.shared.memory.reloadAfterRestart()
+        let reconciledNOCA = NOCAUnifiedClosedLoopEngine.shared.recoverInterruptedTasks()
         // 2. Bind Dynamic Island to real runtime, cognitive & Full-Duplex Voice events
         JarvisUnifiedIslandController.shared.bindRealRuntimeEvents()
         // 3. Start live EventDrivenAgentEngine network monitoring & event reaction hook
@@ -162,15 +219,16 @@ final class JarvisUnifiedDispatcher: ObservableObject {
             }
         }
         EventDrivenAgentEngine.shared.startNetworkMonitoring()
-        // 4. Verify SecurityKernel device identity, Hardware Placement Plan & UnifiedModelGateway free-only policy on startup
+        // 4. Verify SecurityKernel device identity, Hardware Placement Plan, UnifiedModelGateway free-only policy & Readiness Doctor
         let deviceFP = SecurityKernel.shared.verifiedDeviceIdentity()
         let gwStatus = UnifiedModelGateway.shared.statusSummary()
         let hwPlan = OneNativeIntelligenceEngine.shared.modelRuntime.computeHardwarePlacementPlan()
+        _ = runReadinessDoctorNow()
         // 5. Bounded proactive monitor (Section 12: low-overhead, zero unauthorized side effects)
         ProactiveIntelligenceMonitor.shared.startBoundedMonitoring(intervalSeconds: 180)
 
         DiagnosticLogger.shared.log(
-            "JarvisUnifiedDispatcher bootstrapped (\(JarvisIdentity.shared.summaryLine)) | hw=\(hwPlan.chipModel)/\(hwPlan.physicalMemoryGB)GB/free=\(hwPlan.freeDiskGB)GB/maxHeavy=\(hwPlan.maxResidentHeavyModels) | restoredGraphs=\(restoredGraphs.count) | device=\(deviceFP) | paidAllowed=\(gwStatus.paidServicesAllowed) | tools=\(UnifiedToolRegistry.shared.allTools().count)",
+            "JarvisUnifiedDispatcher bootstrapped (\(JarvisIdentity.shared.summaryLine)) | hw=\(hwPlan.chipModel)/\(hwPlan.physicalMemoryGB)GB/free=\(hwPlan.freeDiskGB)GB/maxHeavy=\(hwPlan.maxResidentHeavyModels) | restoredGraphs=\(restoredGraphs.count) | reconciledNOCA=\(reconciledNOCA) | mode=\(inputMode.rawValue) | device=\(deviceFP) | paidAllowed=\(gwStatus.paidServicesAllowed) | tools=\(UnifiedToolRegistry.shared.allTools().count)",
             category: "unified"
         )
     }
@@ -294,6 +352,36 @@ final class JarvisUnifiedDispatcher: ObservableObject {
         let isPrivateScope = (userScope == "夫妻001" || userScope == "夫妻002")
         let difficulty: ModelTaskDifficulty = understanding.subgoals.count >= 3 ? .complexPlanning : .standard
         _ = UnifiedModelGateway.shared.route(difficulty: difficulty, privacySensitive: isPrivateScope)
+
+        // Route A0: <1ms Zero-LLM Freefall Instant Command Grammar (routed through UnifiedComputerControlKernel)
+        if let instantAction = JarvisInstantCommandGrammar.shared.parse(effectiveGoal) {
+            let instantResult = JarvisInstantCommandGrammar.shared.execute(instantAction, mode: inputMode)
+            let taskId = "inst_\(UUID().uuidString.prefix(8).lowercased())"
+            recentSubmissions[normalizedKey] = (taskId, .specializedNative, now)
+            activeTaskId = taskId
+            activeGoal = effectiveGoal
+            activeState = instantResult.executed || inputMode == .dryRun || inputMode == .guide ? .completed : .failed
+            lastRoute = .specializedNative
+            lastStatusSummary = instantResult.summary
+            recordAudit(
+                taskId: taskId,
+                entryPoint: entryPoint,
+                route: .specializedNative,
+                goal: effectiveGoal,
+                decision: "ALLOW_INSTANT",
+                state: activeState == .completed ? "COMPLETED" : "FAILED",
+                summary: instantResult.summary
+            )
+            return makeReceipt(
+                taskId: taskId,
+                entryPoint: entryPoint,
+                route: .specializedNative,
+                goal: effectiveGoal,
+                accepted: true,
+                deduplicated: false,
+                summary: instantResult.summary
+            )
+        }
 
         // Route B: Music Intents -> JarvisMusicEngine.shared (single authoritative music engine)
         if let musicIntent = JarvisMusicIntentParser.parse(effectiveGoal) {
@@ -701,10 +789,15 @@ final class JarvisUnifiedDispatcher: ObservableObject {
             lastStatusSummary = "请先解除紧急停止后再恢复任务"
             return
         }
+        // Re-check active foreground app & screen state before resuming after human takeover
+        let drift = UnifiedComputerControlKernel.shared.resumeAfterHumanTakeover()
+        lastDriftReport = drift
         if let id = activeTaskId ?? AgentRuntime.shared.activeTaskId {
             AgentRuntime.shared.resumeTask(id: id)
             activeState = .running
-            lastStatusSummary = "任务已恢复执行"
+            lastStatusSummary = drift.requiresReplan
+                ? "恢复前重检发现环境变化（\(drift.previousWindowTitle) → \(drift.currentWindowTitle)），已触发状态重检后恢复"
+                : "环境状态一致，任务已恢复执行"
             recordAudit(taskId: id, entryPoint: lastEntryPoint, route: lastRoute, goal: activeGoal, decision: "RESUME", state: "RUNNING", summary: lastStatusSummary)
         }
     }
@@ -860,6 +953,12 @@ final class JarvisScreenObservationCoordinator: ObservableObject {
         NativeScreenEyes.shared.start(intervalMs: intervalMs, maxWidth: maxWidth)
         activeOwner = .nativeScreenEyes
         DiagnosticLogger.shared.log("Screen observation coordinated under NativeScreenEyes (single SCStream)", category: "screen")
+    }
+
+    func ensureActiveObservation() {
+        if !NativeScreenEyes.shared.isRunning && !ScreenObservationService.shared.isRunning {
+            startSharedObservation(intervalMs: 900, maxWidth: 960)
+        }
     }
 
     func toggleCoreLiveScreenObservation() {

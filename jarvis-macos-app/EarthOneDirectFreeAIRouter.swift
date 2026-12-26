@@ -78,9 +78,10 @@ final class EarthOneDirectFreeAIRouter: ObservableObject {
         model: String,
         prompt: String,
         history: [[String: String]],
-        systemPrompt: String?
+        systemPrompt: String?,
+        imageDataURLs: [String] = []
     ) -> [String: Any] {
-        var messages: [[String: String]] = []
+        var messages: [[String: Any]] = []
         if let sys = systemPrompt?.trimmingCharacters(in: .whitespacesAndNewlines), !sys.isEmpty {
             messages.append(["role": "system", "content": sys])
         }
@@ -91,7 +92,16 @@ final class EarthOneDirectFreeAIRouter: ObservableObject {
                 messages.append(["role": role, "content": String(content.prefix(2400))])
             }
         }
-        messages.append(["role": "user", "content": prompt])
+        let validImages = imageDataURLs.filter { !$0.isEmpty }.prefix(3)
+        if validImages.isEmpty {
+            messages.append(["role": "user", "content": prompt])
+        } else {
+            var parts: [[String: Any]] = [["type": "text", "text": prompt]]
+            for imgURL in validImages {
+                parts.append(["type": "image_url", "image_url": ["url": imgURL]])
+            }
+            messages.append(["role": "user", "content": parts])
+        }
         return [
             "model": model,
             "messages": messages,
@@ -184,22 +194,25 @@ final class EarthOneDirectFreeAIRouter: ObservableObject {
         history: [[String: String]] = [],
         systemPrompt: String? = nil,
         preferredModel: String? = nil,
+        imageDataURLs: [String] = [],
         timeout: TimeInterval = 36,
         onThoughtDelta: @escaping @MainActor (String) -> Void,
         onTextDelta: @escaping @MainActor (String) -> Void
     ) async -> DirectStreamOutcome? {
         let sys = systemPrompt ?? "你是 EARTH ONE（独一）原生桌面 AI 助手。请直接、准确、有条理地使用与用户相同的语言回答。"
+        let imageAttempts: [[String]] = imageDataURLs.isEmpty ? [[]] : [imageDataURLs, []]
         for ep in Self.directEndpoints {
             guard let url = Self.buildEndpointURL(host: ep.host, path: ep.chatPath) else { continue }
             let modelsToTry = Self.orderedModels(for: ep, preferredModel: preferredModel)
             for modelId in modelsToTry {
+              for imgs in imageAttempts {
                 var req = URLRequest(url: url)
                 req.httpMethod = "POST"
                 req.timeoutInterval = timeout
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                 req.setValue("EARTH-ONE-macOS/78.0", forHTTPHeaderField: "User-Agent")
-                var payload = Self.buildOpenAIPayload(model: modelId, prompt: prompt, history: history, systemPrompt: sys)
+                var payload = Self.buildOpenAIPayload(model: modelId, prompt: prompt, history: history, systemPrompt: sys, imageDataURLs: imgs)
                 payload["stream"] = true
                 req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
 
@@ -305,6 +318,7 @@ final class EarthOneDirectFreeAIRouter: ObservableObject {
                 } catch {
                     continue
                 }
+              }
             }
         }
         return nil

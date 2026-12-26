@@ -410,6 +410,7 @@ struct EarthOneWorldClassSidebar: View {
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .stroke(active ? p.border : Color.clear, lineWidth: 0.6)
                             )
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help(title)
@@ -446,6 +447,7 @@ struct EarthOneWorldClassSidebar: View {
                                     isCurrent ? p.primaryText.opacity(store.isDarkMode ? 0.09 : 0.05) : Color.clear,
                                     in: RoundedRectangle(cornerRadius: 8)
                                 )
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
@@ -483,6 +485,7 @@ struct EarthOneWorldClassSidebar: View {
                         .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
                         .frame(height: 34)
                         .background(store.selectedTab == .profile ? p.primaryText.opacity(0.06) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("账号与云端同步")
@@ -494,6 +497,7 @@ struct EarthOneWorldClassSidebar: View {
                                 .foregroundStyle(p.secondaryText)
                                 .frame(width: 30, height: 30)
                                 .background(p.primaryText.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help(store.isDarkMode ? "切换明亮模式" : "切换深邃暗黑模式")
@@ -504,6 +508,7 @@ struct EarthOneWorldClassSidebar: View {
                                 .foregroundStyle(p.secondaryText)
                                 .frame(width: 30, height: 30)
                                 .background(p.primaryText.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help("设置")

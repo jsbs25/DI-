@@ -1015,7 +1015,7 @@ final class EarthOneAIHubStore: ObservableObject {
             if !textDocs.isEmpty {
                 streamBody["attachmentText"] = String(textDocs.joined(separator: "\n\n---\n\n").prefix(24000))
             }
-            let binaryAtts = attachmentsSnapshot.filter { $0.plainTextContent == nil }
+            let binaryAtts = attachmentsSnapshot.filter { !$0.rawBase64.isEmpty && ($0.kind == "image" || $0.kind == "video" || $0.plainTextContent == nil) }
             if !binaryAtts.isEmpty {
                 streamBody["mediaAttachments"] = binaryAtts.map { att in
                     [
@@ -1516,11 +1516,13 @@ final class EarthOneAIHubStore: ObservableObject {
 
                 var streamText = ""
                 var streamThought = ""
+                let directImageURLs = attachmentsSnapshot.filter { $0.kind == "image" && !$0.dataURL.isEmpty }.map(\.dataURL)
                 if let streamRes = await EarthOneDirectFreeAIRouter.shared.streamDirectFree(
                     prompt: directPromptWithGrounding,
                     history: history,
                     systemPrompt: sovereignSystemPrompt,
                     preferredModel: Self.normalizedHubModelId(selectedFreeModelId),
+                    imageDataURLs: directImageURLs,
                     onThoughtDelta: { [weak self] delta in
                         guard let self else { return }
                         streamThought += delta
@@ -1977,9 +1979,10 @@ final class EarthOneAIHubStore: ObservableObject {
         }
     }
 
-    /// Captures the live Mac screen in <30ms via NativeScreenEyes (or CGDisplayCreateImage fallback) and attaches it!
+    /// Captures the live Mac screen in <30ms via NativeScreenEyes / ScreenObservationService (with Vision OCR + AX grounding & screencapture fallback).
     func attachLiveScreenCapture() {
-        if let snap = NativeScreenEyes.shared.latestFrame {
+        if let snap = NativeScreenEyes.shared.latestAvailableFrame() {
+            let grounded = NativeScreenEyes.shared.extractGroundedScreenContext(from: snap.previewImage)
             let att = AIHubChatAttachment(
                 id: UUID().uuidString,
                 kind: "image",
@@ -1987,21 +1990,25 @@ final class EarthOneAIHubStore: ObservableObject {
                 mimeType: snap.mimeType,
                 rawBase64: snap.base64,
                 dataURL: "data:\(snap.mimeType);base64,\(snap.base64)",
-                thumbnail: snap.previewImage
+                thumbnail: snap.previewImage,
+                plainTextContent: grounded.isEmpty ? nil : grounded
             )
             pendingAttachments.append(att)
             return
         }
         // Native macOS ScreenCaptureKit fallback via /usr/sbin/screencapture when live stream hasn't warmed up yet
         let tmpPath = (NSTemporaryDirectory() as NSString).appendingPathComponent("earth_one_live_eye.jpg")
+        try? FileManager.default.removeItem(atPath: tmpPath)
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         proc.arguments = ["-x", "-t", "jpg", tmpPath]
         try? proc.run()
         proc.waitUntilExit()
-        if let jpg = try? Data(contentsOf: URL(fileURLWithPath: tmpPath)),
+        if proc.terminationStatus == 0,
+           let jpg = try? Data(contentsOf: URL(fileURLWithPath: tmpPath)),
            let nsImg = NSImage(data: jpg) {
             let b64 = jpg.base64EncodedString()
+            let grounded = NativeScreenEyes.shared.extractGroundedScreenContext(from: nsImg)
             let att = AIHubChatAttachment(
                 id: UUID().uuidString,
                 kind: "image",
@@ -2009,10 +2016,18 @@ final class EarthOneAIHubStore: ObservableObject {
                 mimeType: "image/jpeg",
                 rawBase64: b64,
                 dataURL: "data:image/jpeg;base64,\(b64)",
-                thumbnail: nsImg
+                thumbnail: nsImg,
+                plainTextContent: grounded.isEmpty ? nil : grounded
             )
             pendingAttachments.append(att)
             try? FileManager.default.removeItem(atPath: tmpPath)
+            return
+        }
+        try? FileManager.default.removeItem(atPath: tmpPath)
+        _ = CGRequestScreenCaptureAccess()
+        imageSaveBanner = "无法截取屏幕：请先在「系统设置 → 隐私与安全性 → 录屏与系统录音」中勾选 EARTH ONE 并重启应用"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) {
+            if self.imageSaveBanner.contains("无法截取屏幕") { self.imageSaveBanner = "" }
         }
     }
 

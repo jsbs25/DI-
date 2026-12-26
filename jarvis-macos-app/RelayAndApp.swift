@@ -48,6 +48,7 @@ final class JarvisRelayEngine: @unchecked Sendable {
     private var lastSentHash: String = ""
     private var lastSentAt: Double = 0
     private var isStopped = false
+    private var reconnectAttempt: Int = 0
 
     var onConnectionChange: ((Bool, String) -> Void)?
     var onActionLog: ((String) -> Void)?
@@ -103,9 +104,11 @@ final class JarvisRelayEngine: @unchecked Sendable {
             guard let self = self else { return }
             switch result {
             case .failure:
-                DispatchQueue.main.async { self.onConnectionChange?(false, "连接断开，重连中…") }
+                self.reconnectAttempt = min(self.reconnectAttempt + 1, 5)
+                let delay = min(30.0, 2.5 * pow(2.0, Double(self.reconnectAttempt - 1)))
+                DispatchQueue.main.async { self.onConnectionChange?(false, self.reconnectAttempt >= 3 ? "云端未配对（离线模式可用）" : "连接断开，重连中…") }
                 if !self.isStopped {
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 2.5) { self.connect() }
+                    DispatchQueue.global().asyncAfter(deadline: .now() + delay) { self.connect() }
                 }
             case .success(let message):
                 if case .string(let text) = message {
@@ -152,11 +155,13 @@ final class JarvisRelayEngine: @unchecked Sendable {
               let type = json["type"] as? String else { return }
 
         if type == "hello_ack" {
+            self.reconnectAttempt = 0
             let host = JarvisConfig.loadCloudHost()
             DispatchQueue.main.async { self.onConnectionChange?(true, "已连接 \(host)") }
             return
         }
         if type == "ping" {
+            self.reconnectAttempt = 0
             let host = JarvisConfig.loadCloudHost()
             DispatchQueue.main.async { self.onConnectionChange?(true, "已连接 \(host)") }
             sendJSON(["type": "pong", "ts": Int64(Date().timeIntervalSince1970 * 1000)])
@@ -510,7 +515,11 @@ final class JarvisAppState: ObservableObject {
 
         JarvisUnifiedDispatcher.shared.bootstrapUnifiedRuntime()
         JarvisRelayEngine.shared.start()
-        JarvisScreenObservationCoordinator.shared.startSharedObservation(intervalMs: 900, maxWidth: 960)
+        if hasScreenPerm {
+            JarvisScreenObservationCoordinator.shared.startSharedObservation(intervalMs: 900, maxWidth: 960)
+        } else {
+            screenStatus = "待开启屏幕录制权限（请在系统设置勾选 EARTH ONE 后点击重启屏幕流）"
+        }
     }
 
     func refreshPermissions() {
@@ -1687,9 +1696,12 @@ struct JarvisNativeApp: App {
                             win.titleVisibility = .hidden
                             win.titlebarAppearsTransparent = true
                             win.styleMask.insert(.fullSizeContentView)
-                            win.isMovableByWindowBackground = true
+                            // Keep titlebar dragging native without letting AppKit hijack SwiftUI button clicks
+                            win.isMovableByWindowBackground = false
                             win.backgroundColor = .clear
                             win.isOpaque = false
+                            win.makeKeyAndOrderFront(nil)
+                            NSApplication.shared.activate(ignoringOtherApps: true)
                         }
                     }
                 }
