@@ -467,6 +467,12 @@ public final class JarvisDesktopControlRuntime: @unchecked Sendable {
             execNote = "Selected text region (\(Int(f.x)),\(Int(f.y))) -> (\(Int(t.x)),\(Int(t.y)))"
 
         case .scroll(let dy, let dx, let at):
+            let gate = UnifiedComputerControlKernel.shared.preflightControlGate(action: "desktop_scroll(dy:\(dy),dx:\(dx))")
+            guard gate.allowed else {
+                executed = false
+                execNote = gate.reason
+                break
+            }
             if let pt = at {
                 MouseControlService.shared.moveSmoothly(to: clampToDisplays(pt), steps: 6)
             }

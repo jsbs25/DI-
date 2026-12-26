@@ -23,6 +23,9 @@ public final class KeyboardControlService: @unchecked Sendable {
 
     @discardableResult
     public func pressHotkey(_ combo: String) -> Bool {
+        let gate = UnifiedComputerControlKernel.shared.preflightControlGate(action: "keyboard_hotkey(\(combo))")
+        guard gate.allowed else { return false }
+
         let parts = combo.lowercased()
             .split(separator: "+")
             .map { String($0).trimmingCharacters(in: .whitespaces) }
@@ -39,11 +42,13 @@ public final class KeyboardControlService: @unchecked Sendable {
         }
         guard let code = keyCodeMap[keyName] else { return false }
         let src = CGEventSource(stateID: .hidSystemState)
+        UnifiedComputerControlKernel.shared.markSyntheticAgentEvent()
         if let down = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: true) {
             down.flags = flags
             down.post(tap: .cghidEventTap)
         }
         usleep(28_000)
+        UnifiedComputerControlKernel.shared.markSyntheticAgentEvent()
         if let up = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: false) {
             up.flags = flags
             up.post(tap: .cghidEventTap)
@@ -52,6 +57,13 @@ public final class KeyboardControlService: @unchecked Sendable {
     }
 
     public func typeText(_ text: String, pressEnter: Bool = false) {
+        let gate = UnifiedComputerControlKernel.shared.preflightControlGate(
+            action: "keyboard_type",
+            isTextEntry: true,
+            textLength: text.count
+        )
+        guard gate.allowed else { return }
+
         let setClipboard = {
             let pb = NSPasteboard.general
             pb.clearContents()

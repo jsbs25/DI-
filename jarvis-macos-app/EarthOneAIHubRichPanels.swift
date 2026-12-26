@@ -630,10 +630,14 @@ final class AIHubFullDuplexLiveVoiceSession: ObservableObject {
     @Published var turns: [AIHubLiveVoiceTurn] = []
     @Published var liveDraft: String = ""
     @Published var fallbackTextInput: String = ""
+    @Published var isScreenSharing: Bool = false
+    @Published var screenShareStatus: String = "未共享屏幕"
+    @Published var latestSharedScreenPreview: NSImage? = nil
 
     private let audioState = AIHubLiveVoiceAudioState()
     private var wsTask: URLSessionWebSocketTask? = nil
     private var receiveTask: Task<Void, Never>? = nil
+    private var screenShareTimer: Timer? = nil
     private var audioEngine: AVAudioEngine? = nil
     private var playerNode: AVAudioPlayerNode? = nil
     private var pcm24kFormat: AVAudioFormat? = nil
@@ -707,21 +711,88 @@ final class AIHubFullDuplexLiveVoiceSession: ObservableObject {
         statusText = "已打断，请继续说…"
     }
 
+    func toggleScreenSharing() {
+        if isScreenSharing {
+            stopScreenShareRelay()
+        } else {
+            startScreenShareRelay()
+        }
+    }
+
+    func startScreenShareRelay() {
+        isScreenSharing = true
+        screenShareStatus = "正在启动屏幕共享…"
+        JarvisScreenObservationCoordinator.shared.ensureActiveObservation()
+        screenShareTimer?.invalidate()
+        sendLatestScreenFrameNow()
+        screenShareTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.sendLatestScreenFrameNow()
+            }
+        }
+    }
+
+    func stopScreenShareRelay() {
+        screenShareTimer?.invalidate()
+        screenShareTimer = nil
+        isScreenSharing = false
+        screenShareStatus = "已停止共享"
+    }
+
+    private func sendLatestScreenFrameNow() {
+        guard isScreenSharing else { return }
+        if let snap = NativeScreenEyes.shared.latestAvailableFrame() {
+            latestSharedScreenPreview = snap.previewImage
+            screenShareStatus = "正在共享屏幕 (\(snap.width)×\(snap.height))"
+            if isConnected {
+                sendJSON([
+                    "type": "vision_frame",
+                    "mimeType": snap.mimeType,
+                    "data": snap.base64
+                ])
+            }
+        } else if !CGPreflightScreenCaptureAccess() {
+            screenShareStatus = "未获录屏权限：请前往系统设置 → 录屏与系统录音勾选 EARTH ONE"
+        } else {
+            screenShareStatus = "等待屏幕帧…"
+        }
+    }
+
     func sendTextFallback() {
         let q = fallbackTextInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         fallbackTextInput = ""
         appendTurn(role: "user", text: q)
         if isConnected {
+            if isScreenSharing { sendLatestScreenFrameNow() }
             sendJSON(["type": "text", "text": q])
             statusText = "ONE AI 正在回应…"
         } else {
             statusText = "离线/直连模式回应中…"
+            var enrichedPrompt = q
+            var imageURLs: [String] = []
+            if isScreenSharing, let snap = NativeScreenEyes.shared.latestAvailableFrame() {
+                latestSharedScreenPreview = snap.previewImage
+                imageURLs.append("data:\(snap.mimeType);base64,\(snap.base64)")
+                let ctx = NativeScreenEyes.shared.extractGroundedScreenContext(from: snap.previewImage)
+                if !ctx.isEmpty {
+                    enrichedPrompt += "\n\n【当前共享的 Mac 屏幕实况】\n" + ctx
+                }
+            }
             Task {
-                if let res = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(prompt: q, history: [], systemPrompt: "你是 ONE AI 实时语音助手，请用简洁自然的口语中文回复。") {
-                    appendTurn(role: "assistant", text: res.reply)
-                    EarthOneHumanVoiceEngine.shared.speak(text: res.reply, languageCode: "zh", rate: 0.48, apiOrigin: EarthOneAIHubStore.shared.baseURL, authToken: EarthOneAIHubStore.shared.authToken)
-                    statusText = "已通过免 Key 路由回复（\(res.engineLabel)）"
+                var accumulated = ""
+                if let streamRes = await EarthOneDirectFreeAIRouter.shared.streamDirectFree(
+                    prompt: enrichedPrompt,
+                    history: [],
+                    systemPrompt: "你是 ONE AI 实时语音助手，请用简洁自然的口语中文回复。",
+                    imageDataURLs: imageURLs,
+                    onThoughtDelta: { _ in },
+                    onTextDelta: { delta in accumulated += delta }
+                ) {
+                    let reply = streamRes.fullText.isEmpty ? accumulated : streamRes.fullText
+                    appendTurn(role: "assistant", text: reply)
+                    EarthOneHumanVoiceEngine.shared.speak(text: reply, languageCode: "zh", rate: 0.48, apiOrigin: EarthOneAIHubStore.shared.baseURL, authToken: EarthOneAIHubStore.shared.authToken)
+                    statusText = "已通过免 Key 路由回复（\(streamRes.engineLabel)）"
                 } else {
                     statusText = "当前无可用语音或文本引擎"
                 }
@@ -730,6 +801,7 @@ final class AIHubFullDuplexLiveVoiceSession: ObservableObject {
     }
 
     func disconnect(syncToHub: Bool = true) {
+        stopScreenShareRelay()
         receiveTask?.cancel()
         receiveTask = nil
         wsTask?.cancel(with: .normalClosure, reason: nil)
@@ -962,11 +1034,24 @@ struct AIHubLiveVoiceOverlaySheet: View {
                     Text(live.statusText)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(palette.primaryText)
+                    if live.isScreenSharing || live.screenShareStatus.contains("权限") {
+                        Text(live.screenShareStatus)
+                            .font(.system(size: 11))
+                            .foregroundStyle(live.screenShareStatus.contains("权限") ? Color.orange : palette.secondaryText)
+                            .lineLimit(1)
+                    }
                     HStack(spacing: 8) {
                         Button(live.isMuted ? "取消静音" : "静音麦克风") {
                             live.isMuted.toggle()
                         }
                         .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button(live.isScreenSharing ? "停止共享" : "共享屏幕") {
+                            live.toggleScreenSharing()
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(live.isScreenSharing ? .green : nil)
                         .controlSize(.small)
 
                         Button("立即打断") {
@@ -978,6 +1063,14 @@ struct AIHubLiveVoiceOverlaySheet: View {
                     }
                 }
                 Spacer()
+                if live.isScreenSharing, let thumb = live.latestSharedScreenPreview {
+                    Image(nsImage: thumb)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 96, height: 60)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.green.opacity(0.75), lineWidth: 1.2))
+                }
             }
             .padding(14)
             .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))

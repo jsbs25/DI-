@@ -20,8 +20,47 @@ public final class ScreenObservationService: NSObject, SCStreamOutput, SCStreamD
     private var minIntervalSec: Double = 0.5
     private var targetMaxWidth: Int = 960
     private var _latestFrame: CapturedScreenFrame?
+    private var _lastEmittedSHA1: String = ""
     private var _isRunning: Bool = false
     private var _statusMessage: String = "Idle"
+    private var _hidePasswordManagers: Bool = true
+    private var _changeGatedStreaming: Bool = true
+    private var _excludedBundleIDs: Set<String> = []
+    private var _privateTargetBundleID: String? = nil
+
+    /// Freefall-aligned built-in password manager bundle IDs excluded from screen capture by default.
+    public static let defaultPasswordManagerBundles: Set<String> = [
+        "com.1password.1password",
+        "com.agilebits.onepassword7",
+        "com.bitwarden.desktop",
+        "org.keepassxc.keepassxc",
+        "com.dashlane.Dashlane",
+        "com.lastpass.LastPass",
+        "me.proton.pass.electron",
+        "com.apple.Passwords",
+        "com.apple.keychainaccess"
+    ]
+
+    public var hidePasswordManagers: Bool {
+        get { lock.withLock { _hidePasswordManagers } }
+        set { lock.withLock { _hidePasswordManagers = newValue } }
+    }
+
+    public var changeGatedStreaming: Bool {
+        get { lock.withLock { _changeGatedStreaming } }
+        set { lock.withLock { _changeGatedStreaming = newValue } }
+    }
+
+    public var excludedBundleIDs: Set<String> {
+        get { lock.withLock { _excludedBundleIDs } }
+        set { lock.withLock { _excludedBundleIDs = newValue } }
+    }
+
+    /// When non-nil, captures ONLY this single app's windows (Freefall Private Mode).
+    public var privateTargetBundleID: String? {
+        get { lock.withLock { _privateTargetBundleID } }
+        set { lock.withLock { _privateTargetBundleID = newValue } }
+    }
 
     public var onFrameCaptured: (@Sendable (CapturedScreenFrame) -> Void)?
     public var onStatusChanged: (@Sendable (Bool, String) -> Void)?
@@ -42,15 +81,47 @@ public final class ScreenObservationService: NSObject, SCStreamOutput, SCStreamD
         CGPreflightScreenCaptureAccess()
     }
 
+    private func makePrivacyContentFilter(display: SCDisplay, content: SCShareableContent) -> SCContentFilter {
+        let myPid = ProcessInfo.processInfo.processIdentifier
+        let (hidePM, customExcl, privateBundle) = lock.withLock { (_hidePasswordManagers, _excludedBundleIDs, _privateTargetBundleID) }
+        if let targetBundle = privateBundle, !targetBundle.isEmpty {
+            let matchingApps = content.applications.filter { $0.bundleIdentifier.caseInsensitiveCompare(targetBundle) == .orderedSame }
+            if !matchingApps.isEmpty {
+                return SCContentFilter(display: display, including: matchingApps, exceptingWindows: [])
+            }
+        }
+        let blockedBundles = hidePM ? Self.defaultPasswordManagerBundles.union(customExcl) : customExcl
+        let excludedWindows = content.windows.filter { win in
+            if win.owningApplication?.processID == myPid { return true }
+            if let bid = win.owningApplication?.bundleIdentifier, blockedBundles.contains(bid) { return true }
+            return false
+        }
+        return SCContentFilter(display: display, excludingWindows: excludedWindows)
+    }
+
+    public func requestPermissionAndOpenSettings() {
+        _ = CGRequestScreenCaptureAccess()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            DispatchQueue.main.async {
+                NSWorkspace.shared.open(url)
+            }
+        }
+    }
+
     public func start(intervalMs: Int = 500, maxWidth: Int = 960) {
         self.minIntervalSec = max(0.2, Double(intervalMs) / 1000.0)
         self.targetMaxWidth = max(480, min(1440, maxWidth))
 
         Task {
             await self.stopAsync()
-            guard CGPreflightScreenCaptureAccess() else {
-                self.updateStatus(running: false, message: "Screen Recording permission required")
-                return
+            let preflightOK = CGPreflightScreenCaptureAccess()
+            if !preflightOK {
+                _ = CGRequestScreenCaptureAccess()
+                DiagnosticLogger.shared.log(
+                    "CGPreflightScreenCaptureAccess() returned false — requested access and probing SCShareableContent",
+                    category: "vision",
+                    level: "WARN"
+                )
             }
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -58,9 +129,7 @@ public final class ScreenObservationService: NSObject, SCStreamOutput, SCStreamD
                     self.updateStatus(running: false, message: "No display detected")
                     return
                 }
-                let myPid = ProcessInfo.processInfo.processIdentifier
-                let ownWindows = content.windows.filter { $0.owningApplication?.processID == myPid }
-                let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
+                let filter = self.makePrivacyContentFilter(display: display, content: content)
 
                 let cfg = SCStreamConfiguration()
                 let scale = Double(self.targetMaxWidth) / Double(max(1, display.width))
@@ -84,7 +153,11 @@ public final class ScreenObservationService: NSObject, SCStreamOutput, SCStreamD
                 self.notifyStatus(true, "ScreenCaptureKit live (\(cfg.width)x\(cfg.height))")
                 DiagnosticLogger.shared.log("ScreenCaptureKit stream started (\(cfg.width)x\(cfg.height))", category: "vision")
             } catch {
-                self.updateStatus(running: false, message: "Capture error: \(error.localizedDescription)")
+                let msg = preflightOK
+                    ? "屏幕捕获异常：\(error.localizedDescription)"
+                    : "录屏权限未生效或已因重装失效，请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中重新勾选 EARTH ONE 并重启"
+                DiagnosticLogger.shared.log("ScreenCaptureKit start failed (preflight=\(preflightOK)): \(error.localizedDescription)", category: "vision", level: "ERROR")
+                self.updateStatus(running: false, message: msg)
             }
         }
     }
@@ -111,13 +184,19 @@ public final class ScreenObservationService: NSObject, SCStreamOutput, SCStreamD
         if let existing = latestFrame, Date().timeIntervalSince(existing.timestamp) < 1.5 {
             return existing
         }
-        guard CGPreflightScreenCaptureAccess() else { return nil }
+        let preflightOK = CGPreflightScreenCaptureAccess()
+        if !preflightOK {
+            _ = CGRequestScreenCaptureAccess()
+            DiagnosticLogger.shared.log(
+                "captureSingleFrame: CGPreflightScreenCaptureAccess() returned false — probing SCShareableContent",
+                category: "vision",
+                level: "WARN"
+            )
+        }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard let display = content.displays.first else { return nil }
-            let myPid = ProcessInfo.processInfo.processIdentifier
-            let ownWindows = content.windows.filter { $0.owningApplication?.processID == myPid }
-            let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
+            let filter = self.makePrivacyContentFilter(display: display, content: content)
             let cfg = SCStreamConfiguration()
             cfg.width = 960
             cfg.height = max(240, Int((Double(display.height) * 960.0 / Double(max(1, display.width))).rounded()))
@@ -129,7 +208,11 @@ public final class ScreenObservationService: NSObject, SCStreamOutput, SCStreamD
                 return frame
             }
         } catch {
-            DiagnosticLogger.shared.log("Single-frame ScreenCaptureKit error: \(error.localizedDescription)", category: "vision", level: "WARN")
+            let msg = preflightOK
+                ? "单帧截屏异常：\(error.localizedDescription)"
+                : "录屏权限未生效或已因重装失效，请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中重新勾选 EARTH ONE 并重启"
+            self.updateStatus(running: false, message: msg)
+            DiagnosticLogger.shared.log("Single-frame ScreenCaptureKit error (preflight=\(preflightOK)): \(error.localizedDescription)", category: "vision", level: "WARN")
         }
         return latestFrame
     }
@@ -183,8 +266,17 @@ public final class ScreenObservationService: NSObject, SCStreamOutput, SCStreamD
         guard let cgImage = ciContext.createCGImage(ciImage, from: ciImage.extent),
               let frame = encodeFrame(cgImage: cgImage) else { return }
 
-        lock.withLock { _latestFrame = frame }
-        onFrameCaptured?(frame)
+        let shouldNotify: Bool = lock.withLock {
+            _latestFrame = frame
+            if _changeGatedStreaming && frame.sha1Prefix == _lastEmittedSHA1 {
+                return false
+            }
+            _lastEmittedSHA1 = frame.sha1Prefix
+            return true
+        }
+        if shouldNotify {
+            onFrameCaptured?(frame)
+        }
     }
 
     public func stream(_ stream: SCStream, didStopWithError error: Error) {
