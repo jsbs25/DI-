@@ -539,32 +539,23 @@ struct JarvisUnifiedConsoleView: View {
 
     private var unifiedAutonomousConsolePanel: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Editorial Header
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("J.A.R.V.I.S.")
-                        .font(.system(size: 28, weight: .regular, design: .serif))
-                        .tracking(1.6)
+            // J.A.R.V.I.S. 4 Flagship Cognitive Hero, 6-Stage Pipeline, Live Apple Silicon Vitals & Verified Mission Timeline
+            JarvisV4CognitiveHeroView(palette: palette)
+
+            if voice.isListening {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(voice.voiceActivityDetected ? Color.green : Color.purple)
+                        .frame(width: 7, height: 7)
+                    Text(voice.liveTranscript.isEmpty ? voice.statusLabel : voice.liveTranscript)
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(palette.primaryText)
-                    Text("自主规划 · 实时观屏 · 文件读写 · 联网检索 · 全能听歌 · 零付费本机与云端双引擎")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                    Spacer()
                 }
-                Spacer()
-                if voice.isListening {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(voice.voiceActivityDetected ? Color.green : Color.purple)
-                            .frame(width: 7, height: 7)
-                        Text(voice.liveTranscript.isEmpty ? voice.statusLabel : voice.liveTranscript)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(palette.primaryText)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .earthOneGlassCapsule(palette: palette, interactive: false)
-                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .earthOneGlassCapsule(palette: palette, interactive: false)
             }
 
             // Unified Liquid Glass Command Pill with Live Luminous Orb
@@ -582,7 +573,7 @@ struct JarvisUnifiedConsoleView: View {
                     .onSubmit {
                         let q = runtime.taskInput
                         runtime.taskInput = ""
-                        nexus.dispatchUnifiedObjective(q)
+                        JarvisV4TelemetryEngine.shared.executeJarvisV4Goal(q, entryPoint: .console)
                     }
 
                 Button {
@@ -612,7 +603,7 @@ struct JarvisUnifiedConsoleView: View {
                     Button {
                         let q = runtime.taskInput
                         runtime.taskInput = ""
-                        nexus.dispatchUnifiedObjective(q)
+                        JarvisV4TelemetryEngine.shared.executeJarvisV4Goal(q, entryPoint: .console)
                     } label: {
                         HStack(spacing: 4) {
                             Text("执行")

@@ -625,6 +625,43 @@ struct JarvisNativeApp: App {
             Foundation.exit(0)
         }
 
+        if CommandLine.arguments.contains("--verify-jarvis-v4-studio") {
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                print("=== J.A.R.V.I.S. 4 STUDIO + REAL APPLE SILICON TELEMETRY VERIFICATION ===")
+                JarvisUnifiedDispatcher.shared.bootstrapUnifiedRuntime()
+                let v4 = JarvisV4TelemetryEngine.shared
+                v4.refreshVitalsNow()
+                let vitalsOk = v4.totalMemoryGB >= 4.0 && v4.usedMemoryGB > 0.1 && !v4.frontmostAppName.isEmpty
+                print("[1] Real Mac Vitals: ok=\(vitalsOk) ram=\(v4.memorySummary) battery=\(v4.batterySummary) thermal=\(v4.thermalLabel) cursor=(\(v4.cursorX),\(v4.cursorY)) front=\(v4.frontmostAppName) ax=\(v4.accessibilityGranted) screen=\(v4.screenRecordingGranted)")
+
+                let beforeCount = v4.missionFeed.count
+                let t0 = CFAbsoluteTimeGetCurrent()
+                v4.executeJarvisV4Goal("帮我打开微信", entryPoint: .console)
+                // Wait up to 4s for async verified completion callback
+                for _ in 0..<40 {
+                    if v4.missionFeed.count > beforeCount { break }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+                let latest = v4.missionFeed.first
+                let wechatRunning = NSWorkspace.shared.runningApplications.contains {
+                    $0.bundleIdentifier?.caseInsensitiveCompare("com.tencent.xinWeChat") == .orderedSame && !$0.isTerminated
+                }
+                let missionOk = (v4.missionFeed.count > beforeCount) && (latest?.verified == true) && wechatRunning
+                let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
+                print("[2] J.A.R.V.I.S. 4 Mission + OS PID Verification: ok=\(missionOk) verified=\(latest?.verified ?? false) wechatRunning=\(wechatRunning) elapsed=\(ms)ms summary=\(latest?.summary ?? "nil")")
+
+                let allPass = vitalsOk && missionOk
+                print("OVERALL_JARVIS_V4_STUDIO: \(allPass ? "PASS" : "FAIL")")
+                sem.signal()
+                Foundation.exit(allPass ? 0 : 1)
+            }
+            while sem.wait(timeout: .now()) == .timedOut {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            Foundation.exit(0)
+        }
+
         if CommandLine.arguments.contains("--verify-trilingual-essence") {
             let sem = DispatchSemaphore(value: 0)
             Task { @MainActor in

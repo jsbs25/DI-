@@ -97,6 +97,7 @@ done < <(find "$ONE_JARVIS_DIR/Sources/ONEJarvisCore" -name '*.swift' | sort)
   -framework Speech \
   -framework Network \
   -framework UserNotifications \
+  -framework IOKit \
   -framework CryptoKit \
   -framework Vision \
   -framework PDFKit \
@@ -131,6 +132,7 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   -framework CryptoKit \
   -framework Network \
   -framework UserNotifications \
+  -framework IOKit \
   "$SCRIPT_DIR/MacControl.swift" \
   "$SCRIPT_DIR/ScreenEyes.swift" \
   "$SCRIPT_DIR/EarthOneNativeModels.swift" \
@@ -165,6 +167,7 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   "$SCRIPT_DIR/JarvisRuntimeAndMemory.swift" \
   "$SCRIPT_DIR/JarvisSkydiveArchitecture.swift" \
   "$SCRIPT_DIR/JarvisNexusModule.swift" \
+  "$SCRIPT_DIR/JarvisV4StudioUpgrade.swift" \
   "$SCRIPT_DIR/JarvisDualVoiceAndIsland.swift" \
   "$SCRIPT_DIR/EarthOneCinemaBackdrop.swift" \
   "$SCRIPT_DIR/EarthOneNativeUI.swift" \

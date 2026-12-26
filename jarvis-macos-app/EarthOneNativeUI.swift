@@ -200,6 +200,7 @@ struct EarthOneNativeRootView: View {
     @ObservedObject private var libraryStore = EarthOneLibraryStore.shared
     @ObservedObject private var hubStore = EarthOneAIHubStore.shared
     @ObservedObject private var interpStore = EarthOneInterpreterStore.shared
+    @ObservedObject private var jarvisV4 = JarvisV4TelemetryEngine.shared
 
     var body: some View {
         let p = store.palette
@@ -274,6 +275,26 @@ struct EarthOneNativeRootView: View {
             } else if let rTitle = store.readerTitle {
                 OpenBookSpreadReader(store: store, title: rTitle)
             }
+
+            // Global ⌘K J.A.R.V.I.S. 4 Spotlight Command Palette (accessible from EVERY tab!)
+            if jarvisV4.showGlobalPalette {
+                JarvisV4CommandPaletteOverlay(store: store, hub: hubStore, lib: libraryStore, palette: p)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    .zIndex(900)
+            }
+
+            // Zero-clutter global keyboard shortcuts (⌘K Spotlight + ⌘1..⌘6 instant space switch)
+            Group {
+                Button("") { jarvisV4.toggleGlobalPalette() }.keyboardShortcut("k", modifiers: [.command])
+                Button("") { store.selectedTab = .globe }.keyboardShortcut("1", modifiers: [.command])
+                Button("") { store.selectedTab = .library }.keyboardShortcut("2", modifiers: [.command])
+                Button("") { store.selectedTab = .aihub }.keyboardShortcut("3", modifiers: [.command])
+                Button("") { store.selectedTab = .macConsole }.keyboardShortcut("4", modifiers: [.command])
+                Button("") { store.selectedTab = .arabicLearning }.keyboardShortcut("5", modifiers: [.command])
+                Button("") { store.selectedTab = .interpreter }.keyboardShortcut("6", modifiers: [.command])
+            }
+            .frame(width: 0, height: 0)
+            .opacity(0)
         }
         .overlay(alignment: .bottomTrailing) {
             JarvisMiniMusicBar(palette: p)
@@ -307,13 +328,13 @@ struct EarthOneWorldClassSidebar: View {
     @ObservedObject var state: JarvisAppState
     @ObservedObject var hub: EarthOneAIHubStore
 
-    private let navItems: [(EarthOneTab, String, String)] = [
-        (.globe, "leaf", "庭院"),
-        (.library, "books.vertical", "书库"),
-        (.aihub, "sparkles", "AI 中心"),
-        (.macConsole, "cpu.fill", "贾维斯"),
-        (.arabicLearning, "graduationcap", "语言中心"),
-        (.interpreter, "character.bubble", "实时翻译"),
+    private let navItems: [(EarthOneTab, String, String, String)] = [
+        (.globe, "leaf", "庭院", "⌘1"),
+        (.library, "books.vertical", "书库", "⌘2"),
+        (.aihub, "sparkles", "AI 中心", "⌘3"),
+        (.macConsole, "cpu.fill", "贾维斯 4", "⌘4"),
+        (.arabicLearning, "graduationcap", "语言中心", "⌘5"),
+        (.interpreter, "character.bubble", "实时翻译", "⌘6"),
     ]
 
     var body: some View {
@@ -379,7 +400,7 @@ struct EarthOneWorldClassSidebar: View {
             // Clean Monochrome Navigation List inside Nested Frosted Glass Group
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(navItems, id: \.0.id) { tab, icon, title in
+                    ForEach(navItems, id: \.0.id) { tab, icon, title, shortcut in
                         let active = store.selectedTab == tab
                         Button {
                             withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
@@ -387,6 +408,11 @@ struct EarthOneWorldClassSidebar: View {
                             }
                         } label: {
                             HStack(spacing: 11) {
+                                if expanded {
+                                    RoundedRectangle(cornerRadius: 2)
+                                        .fill(active ? p.accent : Color.clear)
+                                        .frame(width: 2.5, height: 16)
+                                }
                                 Image(systemName: icon)
                                     .font(.system(size: 13.5, weight: active ? .semibold : .regular))
                                     .foregroundStyle(active ? p.primaryText : p.secondaryText)
@@ -397,9 +423,25 @@ struct EarthOneWorldClassSidebar: View {
                                         .foregroundStyle(active ? p.primaryText : p.secondaryText)
                                         .lineLimit(1)
                                     Spacer(minLength: 0)
+                                    if tab == .macConsole {
+                                        Circle()
+                                            .fill(JarvisV4TelemetryEngine.shared.activeStage != nil ? Color.purple : Color.green)
+                                            .frame(width: 6, height: 6)
+                                    } else if tab == .library && LibraryExamFlashcardEngine.shared.dueCount > 0 {
+                                        Text("\(LibraryExamFlashcardEngine.shared.dueCount)")
+                                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(p.accent)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(p.accent.opacity(0.12), in: Capsule())
+                                    } else {
+                                        Text(shortcut)
+                                            .font(.system(size: 10, design: .monospaced))
+                                            .foregroundStyle(p.secondaryText.opacity(0.45))
+                                    }
                                 }
                             }
-                            .padding(.horizontal, expanded ? 12 : 0)
+                            .padding(.horizontal, expanded ? 10 : 0)
                             .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
                             .frame(minHeight: 38)
                             .background(
@@ -413,7 +455,7 @@ struct EarthOneWorldClassSidebar: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(title)
+                        .help("\(title)（\(shortcut)）")
                     }
 
                     // Recent AI Center Conversations (when sidebar expanded)
@@ -660,6 +702,31 @@ struct EarthOneMinimalTopBar: View {
 
             // Right: Ultra-Minimal Floating J.A.R.V.I.S. Pill + Live Voice + Quick Search
             HStack(spacing: 8) {
+                // Sleek Global ⌘K J.A.R.V.I.S. 4 Spotlight Omnibar Pill (works across ALL tabs!)
+                Button {
+                    JarvisV4TelemetryEngine.shared.toggleGlobalPalette()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(p.secondaryText)
+                        Text("贾维斯 4 · 直达")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(p.secondaryText)
+                        Text("⌘K")
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(p.secondaryText.opacity(0.8))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(p.primaryText.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5.5)
+                    .earthOneGlassCapsule(palette: p, interactive: true)
+                }
+                .buttonStyle(.plain)
+                .help("全局唤醒 J.A.R.V.I.S. 4 Spotlight（⌘K：执行任意指令、直达书籍与模块）")
+
                 // Minimalist Live Backdrop Switcher (Sharkode Halftone Fish / Minimal Grid / Custom Video)
                 Menu {
                     ForEach(EarthOneBackdropStyle.allCases) { st in
@@ -701,10 +768,10 @@ struct EarthOneMinimalTopBar: View {
                 } label: {
                     HStack(spacing: 6) {
                         Circle()
-                            .fill(wakeEngine.isEnabled ? Color.green : p.primaryText.opacity(0.35))
+                            .fill(wakeEngine.isEnabled ? Color.green : p.accent)
                             .frame(width: 6, height: 6)
-                        Text("贾维斯")
-                            .font(.system(size: 12, weight: .medium))
+                        Text("贾维斯 4")
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(p.primaryText)
                     }
                     .padding(.horizontal, 13)
@@ -712,13 +779,10 @@ struct EarthOneMinimalTopBar: View {
                     .earthOneGlassCapsule(palette: p, interactive: true)
                 }
                 .buttonStyle(.plain)
-                .help("呼出贾维斯 Level-5 灵动岛（⌥ Space · 16 轮自主推理操控整台 Mac）")
+                .help("呼出 J.A.R.V.I.S. 4 极光灵动岛（⌥ Space · 实时观屏 + 真机操控整台 Mac）")
 
                 if store.selectedTab == .aihub {
-                    // Hidden keyboard shortcuts (⌘K Command Palette & ⌘N New Chat) — zero visual clutter!
-                    Button("") { withAnimation(.easeInOut(duration: 0.16)) { hub.showCommandPalette.toggle() } }
-                        .keyboardShortcut("k", modifiers: [.command])
-                        .frame(width: 0, height: 0).opacity(0)
+                    // Hidden keyboard shortcut (⌘N New Chat) — ⌘K is now handled globally by JarvisV4CommandPaletteOverlay!
                     Button("") { hub.resetMessages() }
                         .keyboardShortcut("n", modifiers: [.command])
                         .frame(width: 0, height: 0).opacity(0)
@@ -1064,19 +1128,30 @@ struct OneHomeEditorialView: View {
 
                 Spacer().frame(height: 26)
 
-                // Crisp Atelier Command Bar with Ink-Black "发问 →" Pill
+                // Crisp Atelier J.A.R.V.I.S. 4 + AI Omnibox with Voice Mic & Smart Auto-Routing
                 HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 14, weight: .regular))
-                        .foregroundStyle(p.secondaryText.opacity(0.75))
-                    TextField("向 \(vault.effectiveBrandName) 提问，或检索书库、启动同声传译与贾维斯…", text: $store.spiritPrompt)
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(p.accent)
+                    TextField("向 J.A.R.V.I.S. 4 下达任意控机指令，或向 \(vault.effectiveBrandName) 提问、按 ⌘K 直达书籍…", text: $store.spiritPrompt)
                         .textFieldStyle(.plain)
                         .font(.system(size: 14.5))
                         .foregroundStyle(p.primaryText)
                         .onSubmit { submitHomePrompt() }
+                    Button {
+                        JarvisUnifiedIslandController.shared.toggle(startVoice: true)
+                    } label: {
+                        Image(systemName: "mic")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(p.secondaryText)
+                            .frame(width: 32, height: 32)
+                            .background(p.surface, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("语音唤醒 J.A.R.V.I.S. 4 灵动岛")
                     Button { submitHomePrompt() } label: {
                         HStack(spacing: 5) {
-                            Text("发问")
+                            Text("执行")
                                 .font(.system(size: 13, weight: .medium))
                             Image(systemName: "arrow.right")
                                 .font(.system(size: 11.5, weight: .semibold))
@@ -1092,7 +1167,7 @@ struct OneHomeEditorialView: View {
                 .padding(.leading, 16)
                 .padding(.trailing, 7)
                 .frame(height: 50)
-                .frame(maxWidth: 640)
+                .frame(maxWidth: 660)
                 .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -1100,9 +1175,60 @@ struct OneHomeEditorialView: View {
                 )
                 .shadow(color: Color.black.opacity(p.isDark ? 0.25 : 0.03), radius: 14, y: 4)
 
-                Spacer().frame(height: 20)
+                // Live Executive Glance Strip (Resume Latest Book · Due Flashcards · Real Mac Vitals · J.A.R.V.I.S. 4)
+                HStack(spacing: 8) {
+                    if let recentBook = EarthOneLibraryStore.shared.featuredReadingBook {
+                        Button {
+                            store.selectedTab = .library
+                            EarthOneLibraryStore.shared.openBook(recentBook)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "book.closed.fill").font(.system(size: 10.5)).foregroundStyle(p.accent)
+                                Text("继续阅读《\(String(recentBook.title.prefix(12)))》")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(p.primaryText)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 5.5)
+                            .earthOneGlassCapsule(palette: p, interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                    }
 
-                // Hairline-Bordered 2x3 Editorial Bento Matrix (exact 1-home.jpg architecture!)
+                    Button {
+                        store.selectedTab = .library
+                        EarthOneLibraryStore.shared.activeSection = "背考卡"
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "rectangle.stack.badge.sparkles").font(.system(size: 10.5)).foregroundStyle(p.accent)
+                            Text("背考卡 \(LibraryExamFlashcardEngine.shared.dueCount) 待复习")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(p.primaryText)
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 5.5)
+                        .earthOneGlassCapsule(palette: p, interactive: true)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        store.selectedTab = .macConsole
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(Color.green).frame(width: 6, height: 6)
+                            Text("J.A.R.V.I.S. 4 · 内存 \(JarvisV4TelemetryEngine.shared.memorySummary) · \(JarvisV4TelemetryEngine.shared.batterySummary)")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(p.secondaryText)
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 5.5)
+                        .earthOneGlassCapsule(palette: p, interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 12)
+
+                Spacer().frame(height: 16)
+
+                // Hairline-Bordered 2x3 Editorial Bento Matrix
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         atelierMatrixCell(icon: "cpu", title: "AI 中心", subtitle: "旗舰对话、沙盒代码与多模合议", p: p) {
@@ -1119,11 +1245,11 @@ struct OneHomeEditorialView: View {
                     }
                     Divider().overlay(p.border)
                     HStack(spacing: 0) {
-                        atelierMatrixCell(icon: "book", title: "数字图书馆", subtitle: "本地典籍书架与 AI 伴读", p: p) {
+                        atelierMatrixCell(icon: "book", title: "皇家数字图书馆", subtitle: "三语精华 PDF · 双语精读 · SM-2 背考卡", p: p) {
                             store.selectedTab = .library
                         }
                         Divider().overlay(p.border)
-                        atelierMatrixCell(icon: "desktopcomputer", title: "贾维斯控机", subtitle: "ONE JARVIS 自主控机台 + 灵动岛", p: p) {
+                        atelierMatrixCell(icon: "desktopcomputer", title: "J.A.R.V.I.S. 4", subtitle: "6 阶段自主控机 · 实时观屏 · 极光灵动岛", p: p) {
                             store.selectedTab = .macConsole
                         }
                         Divider().overlay(p.border)
@@ -1134,7 +1260,7 @@ struct OneHomeEditorialView: View {
                         }
                     }
                 }
-                .frame(maxWidth: 640)
+                .frame(maxWidth: 660)
                 .background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -1190,8 +1316,14 @@ struct OneHomeEditorialView: View {
         let q = store.spiritPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         store.spiritPrompt = ""
-        store.selectedTab = .aihub
-        hub.triggerSendPrompt(q)
+        let decision = EarthOneAutoSuperBrain.orchestrate(prompt: q, selectedMode: .auto, hasAttachments: false)
+        if decision.shouldDelegateToJarvis {
+            store.selectedTab = .macConsole
+            JarvisV4TelemetryEngine.shared.executeJarvisV4Goal(q, entryPoint: .console)
+        } else {
+            store.selectedTab = .aihub
+            hub.triggerSendPrompt(q)
+        }
     }
 }
 

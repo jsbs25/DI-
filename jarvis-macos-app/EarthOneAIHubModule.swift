@@ -1441,9 +1441,13 @@ final class EarthOneAIHubStore: ObservableObject {
 
             if !fallbackSucceeded && !Task.isCancelled {
                 updateAssistant(id: assistantId) { m in
-                    m.statusNote = "云端繁忙/未登录，正在尝试本机 Ollama 离线接管…"
+                    m.statusNote = "云端繁忙/未登录，正在由本机 GPU Ollama 无缝高速接管…"
                 }
-                if let localRes = await EarthOneOllamaClient.shared.chat(prompt: effectivePrompt, history: history) {
+                if let localRes = await EarthOneOllamaClient.shared.chat(
+                    prompt: effectivePrompt,
+                    history: history,
+                    disableThinking: effectiveMode != .think
+                ) {
                     fallbackSucceeded = true
                     updateAssistant(id: assistantId) { m in
                         m.model = "本地 Ollama 离线接管 · \(localRes.model)"
@@ -1695,7 +1699,8 @@ final class EarthOneAIHubStore: ObservableObject {
     func handOffMessageToJarvis(_ msg: AIHubChatMessage) {
         let (_, ans) = splitThought(msg.content)
         let summary = String((ans.isEmpty ? msg.content : ans).prefix(260))
-        startJarvisGoal("请根据以下方案帮我直接在本机执行：\(summary)")
+        NotificationCenter.default.post(name: .earthOneSwitchMainTab, object: nil, userInfo: ["tab": "jarvis"])
+        JarvisV4TelemetryEngine.shared.executeJarvisV4Goal("请根据以下方案帮我直接在本机执行：\(summary)", entryPoint: .console)
     }
 
     // MARK: - Sovereign Vault Persistence & Frontier ChatGPT/Gemini Actions
@@ -3168,33 +3173,69 @@ struct CompleteAIHubView: View {
     }
 
     private var emptyHeroStage: some View {
-        // Pure Open Breathing Space — Unobstructed 60fps Sharkode Halftone Swimming Fish + Editorial Signature + Liquid Glass Pills
+        // World-Class Flagship AI Center Hero — Unobstructed Editorial Space + 6 Liquid Glass Superpower Capsules + Live Engine Telemetry
         VStack(spacing: 0) {
-            Spacer(minLength: 160)
+            Spacer(minLength: 100)
 
-            // Sharkode-Inspired Editorial Typography Signature (quiet, crisp, museum-grade)
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     ViewfinderFocusBracket(palette: palette) {
                         Text("AI")
-                            .font(.system(size: 26, weight: .regular, design: .serif))
+                            .font(.system(size: 28, weight: .regular, design: .serif))
                             .foregroundStyle(palette.primaryText)
                     }
                     Text("keep thinking,")
-                        .font(.system(size: 26, weight: .light, design: .serif))
+                        .font(.system(size: 28, weight: .light, design: .serif))
                         .italic()
                         .foregroundStyle(palette.primaryText.opacity(0.62))
                     Text("you keep moving.")
-                        .font(.system(size: 26, weight: .regular, design: .serif))
-                        .foregroundStyle(palette.primaryText.opacity(0.86))
+                        .font(.system(size: 28, weight: .regular, design: .serif))
+                        .foregroundStyle(palette.primaryText.opacity(0.88))
                 }
 
-                Text("\(vault.effectiveBrandName) · 超脑自动调度 · 贾维斯 Level-5")
-                    .font(.system(size: 11.5, weight: .regular))
-                    .tracking(0.6)
-                    .foregroundStyle(palette.secondaryText.opacity(0.74))
+                // Live Dual-Engine & Rolls-Royce Status Pill Strip
+                HStack(spacing: 8) {
+                    HStack(spacing: 5) {
+                        Circle().fill(Color.green).frame(width: 6, height: 6)
+                        Text("\(vault.effectiveBrandName) · 劳斯莱斯认知引擎")
+                    }
+                    Text("·").opacity(0.4)
+                    Text(EarthOneOllamaClient.shared.isAvailable ? "云端 + 本机 Ollama 双引擎" : "云端多路免 Key 旗舰路由")
+                    Text("·").opacity(0.4)
+                    Text(hub.rollsRoyceRefineEnabled ? "红队精炼已开" : "极速直出模式")
+                    Text("·").opacity(0.4)
+                    Text("J.A.R.V.I.S. 4 联动")
+                }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(palette.secondaryText.opacity(0.82))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .earthOneGlassCapsule(palette: palette, interactive: false)
             }
             .padding(.bottom, 22)
+
+            // 6 Ultra-Clean Flagship Superpower Pills (1-Click Mode Lock or Instant Launch — Zero Clutter!)
+            HStack(spacing: 8) {
+                heroCapabilityPill(icon: "brain.head.profile", title: "深度思考") {
+                    hub.taskMode = .think
+                }
+                heroCapabilityPill(icon: "globe", title: "全网深研") {
+                    hub.taskMode = .research
+                }
+                heroCapabilityPill(icon: "bolt.shield", title: "多模合议 PK") {
+                    hub.taskMode = .arena
+                }
+                heroCapabilityPill(icon: "person.3", title: "圆桌辩论") {
+                    hub.taskMode = .council
+                }
+                heroCapabilityPill(icon: "chevron.left.forwardslash.chevron.right", title: "代码沙盒") {
+                    hub.taskMode = .build
+                }
+                heroCapabilityPill(icon: "viewfinder", title: "实时看屏") {
+                    hub.attachLiveScreenCapture()
+                }
+            }
+            .padding(.bottom, 16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -3740,6 +3781,28 @@ struct CompleteAIHubView: View {
                         .buttonStyle(.plain).help("重新生成")
                         .disabled(hub.isLoading)
 
+                        Button { hub.exportMessageToPDF(msg) } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "doc.richtext").font(.system(size: 10.5))
+                                Text("导出 PDF").font(.system(size: 10.5, weight: .medium))
+                            }
+                            .foregroundStyle(palette.secondaryText)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(palette.surface, in: Capsule())
+                        }
+                        .buttonStyle(.plain).help("一键将本条回答排版导出为出版级 A4 PDF 到桌面")
+
+                        Button { hub.handOffMessageToJarvis(msg) } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "cpu").font(.system(size: 10.5))
+                                Text("交贾维斯 4").font(.system(size: 10.5, weight: .medium))
+                            }
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(palette.accent.opacity(0.10), in: Capsule())
+                        }
+                        .buttonStyle(.plain).help("将本条方案直接交由 J.A.R.V.I.S. 4 在 Mac 上实机执行并核验")
+
                         Menu {
                             Button { hub.arenaRerun(for: msg.id) } label: {
                                 Label("多模合议 PK（并行融合最强终稿）", systemImage: "bolt.shield")
@@ -3776,10 +3839,21 @@ struct CompleteAIHubView: View {
                     .padding(.top, 2)
                 }
 
-                // Smart Follow-up Suggestions
-                if !isUser && !msg.followups.isEmpty {
+                // Smart Follow-up Suggestions (auto-synthesized on latest reply when server returns none!)
+                let effectiveFollowups: [String] = {
+                    if !msg.followups.isEmpty { return msg.followups }
+                    if !isUser && !answer.isEmpty && !hub.isLoading && hub.messages.last?.id == msg.id {
+                        return [
+                            "深挖底层原理并给出反例与边界条件",
+                            "把以上结论整理成高密度对比表并导出 PDF",
+                            "拆成可直接执行的 3 步行动清单"
+                        ]
+                    }
+                    return []
+                }()
+                if !isUser && !effectiveFollowups.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(msg.followups, id: \.self) { q in
+                        ForEach(effectiveFollowups, id: \.self) { q in
                             Button { hub.triggerSendPrompt(q) } label: {
                                 HStack(spacing: 6) {
                                     Text(q).font(.system(size: 12)).foregroundStyle(palette.secondaryText)
