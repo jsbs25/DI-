@@ -16,6 +16,7 @@ import {
   isBossUser,
 } from './server/store.ts';
 import { bossAccountId, bossEmail, legacyBossUserId, scrubBossSecretText } from './server/bossIdentity.ts';
+import { startWechatPublishScheduler, publishWechatArticle, beijingSlot } from './server/wechatPublish.ts';
 import { estimateSegmentTimings, type TtsTimingSegmentInput } from './server/ttsTiming.ts';
 import { getTtsDiskCache, setTtsDiskCache, TTS_DISK_CACHE_MAX_TEXT_LEN } from './server/ttsDiskCache.ts';
 import { extractPublicClientIp, resolvePresenceLocation } from './server/presenceGeo.ts';
@@ -1708,6 +1709,39 @@ app.post('/api/boss/tmdb-settings', async (req, res) => {
     return res.json({ success: true, settings });
   } catch (err: any) {
     return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
+app.get('/api/boss/wechat-publish-settings', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getWechatPublishSettingsMasked() });
+});
+app.post('/api/boss/wechat-publish-settings', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setWechatPublishSettings(req.body || {});
+      store.addAudit(boss.id, 'wechat_publish_settings_update', 'WeChat publish settings updated', req.ip);
+    });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+app.post('/api/boss/wechat-publish-now', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    const slot = beijingSlot() || { key: new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10) + '-manual' };
+    const result = await publishWechatArticle(store.wechatPublishConfig(), slot.key, (id) => store.setWechatPublishSettings({ thumbMediaId: id }));
+    return res.json({ success: true, result });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '发布失败。' });
   }
 });
 
@@ -15265,6 +15299,7 @@ export class ErrorOverlay extends BaseHTMLElement {}
       // Start Discovery background maintenance daemon
       try {
         startDiscoveryScheduler();
+    startWechatPublishScheduler({ getConfig: () => store.wechatPublishConfig(), getLastSlot: () => store.wechatPublishSettings.lastSlot, setLastSlot: (slot) => store.setWechatPublishSettings({ lastSlot: slot }), saveThumb: (id) => store.setWechatPublishSettings({ thumbMediaId: id }) });
       } catch (err) {
         console.warn('[Discovery] scheduler failed (non-fatal):', err);
       }
