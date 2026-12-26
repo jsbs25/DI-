@@ -101,7 +101,8 @@ final class EarthOneOllamaClient: ObservableObject {
         history: [[String: String]] = [],
         systemPrompt: String = "你是 EARTH ONE 本机离线智能助手，请用清晰、准确、自然的中文或用户提问语言直接作答。",
         modelOverride: String? = nil,
-        timeout: TimeInterval = 35
+        timeout: TimeInterval = 35,
+        disableThinking: Bool = false
     ) async -> (reply: String, model: String)? {
         if !isAvailable || selectedModel.isEmpty {
             let ok = await probeInstalledModels(timeout: 1.2)
@@ -120,11 +121,14 @@ final class EarthOneOllamaClient: ObservableObject {
         }
         payloadMessages.append(["role": "user", "content": prompt])
 
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": targetModel,
             "messages": payloadMessages,
             "stream": false
         ]
+        if disableThinking && targetModel.lowercased().hasPrefix("qwen3") {
+            body["think"] = false
+        }
 
         var req = URLRequest(url: url)
         req.httpMethod = "POST"

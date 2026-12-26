@@ -15,6 +15,7 @@ if [ -f "$SCRIPT_DIR/Resources/logo.svg" ]; then cp "$SCRIPT_DIR/Resources/logo.
 if [ -f "$SCRIPT_DIR/Resources/horse_halftone_atlas.bin" ]; then cp "$SCRIPT_DIR/Resources/horse_halftone_atlas.bin" "$APP_OUT/Contents/Resources/horse_halftone_atlas.bin"; fi
 if [ -f "$SCRIPT_DIR/Resources/horse_cinema.mp4" ]; then cp "$SCRIPT_DIR/Resources/horse_cinema.mp4" "$APP_OUT/Contents/Resources/horse_cinema.mp4"; fi
 if [ -f "$SCRIPT_DIR/Resources/white_horse_photo.jpg" ]; then cp "$SCRIPT_DIR/Resources/white_horse_photo.jpg" "$APP_OUT/Contents/Resources/white_horse_photo.jpg"; fi
+if [ -f "$SCRIPT_DIR/Resources/offline_core_lexicon.json" ]; then cp "$SCRIPT_DIR/Resources/offline_core_lexicon.json" "$APP_OUT/Contents/Resources/offline_core_lexicon.json"; fi
 
 cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
@@ -145,6 +146,7 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   "$SCRIPT_DIR/EarthOneLibraryModule.swift" \
   "$SCRIPT_DIR/EarthOneLibraryEngines.swift" \
   "$SCRIPT_DIR/EarthOneLibraryOCRAndProse.swift" \
+  "$SCRIPT_DIR/EarthOneLibraryRoyalReading.swift" \
   "$SCRIPT_DIR/EarthOneLibraryWholeBookAndPDF.swift" \
   "$SCRIPT_DIR/EarthOneWorkbenchAndSkills.swift" \
   "$SCRIPT_DIR/EarthOnePhotorealisticStudio.swift" \

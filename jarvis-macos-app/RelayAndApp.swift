@@ -672,7 +672,7 @@ struct JarvisNativeApp: App {
                     print("[2] EPUB not found at \(realEpubPath)")
                 }
 
-                // [3] Granular Page-by-Page / Chapter-by-Chapter AI 精讲 (What it says + Key Points + Comparisons + Core Values + Macro Synthesis!)
+                // [3] 4x Parallel Granular Page-by-Page AI 精讲 (What it says + Key Points + Exam Must-Knows + AR-ZH Bilingual + Comparisons + Core Values + Macro Synthesis!)
                 let sampleBook = LibBookItem(
                     id: "verify-wholebook-\(ProcessInfo.processInfo.processIdentifier)",
                     title: "عقيدة المسلم · 穆斯林的信仰与价值观",
@@ -684,12 +684,13 @@ struct JarvisNativeApp: App {
                     source: "local", sourceName: "本地", rightsClassification: "UNKNOWN",
                     language: "zh", year: "2026", isLocalImport: true,
                     chapters: [
-                        LibChapter(id: "c1", title: "第一章 认识真理与理性思考", content: "本书开篇指出，真正的信念不是盲从（التقليد الأعمى），而是建立在清晰的理性观察（العقل）、内在确信与对宇宙秩序的深思之上。与盲目迷信相对，理性求知使人在面对困惑时保持清醒与独立判断。"),
-                        LibChapter(id: "c2", title: "第二章 核心价值观：公正、仁爱与责任", content: "第二章深入讨论道德与文明的基石：公正（العدل）与私欲偏私相对，是一切社会秩序的根本；仁爱（الرحمة）与冷漠霸凌相对，是人与人之间的纽带；而个人责任感使信仰落实到日常行为、家庭和谐与社会贡献之中。"),
-                        LibChapter(id: "c3", title: "第三章 知行合一与文明传承", content: "终章将空谈理论与务实笃行做了深刻对比，强调思想必须转化为行动：保持谦逊、持续学习、尊重他人、守护诚信与善良，才能让古典智慧在现代社会焕发长久生命力。")
+                        LibChapter(id: "c1", title: "第一章 认识真理与理性思考", content: "قال المؤلف: الإيمان الحقيقي لا يقوم على التقليد الأعمى، بل يقوم على العقل والبرهان واليقين. 本书开篇指出，真正的信念不是盲从（التقليد الأعمى），而是建立在清晰的理性观察（العقل）、内在确信与对宇宙秩序的深思之上。与盲目迷信相对，理性求知使人在面对困惑时保持清醒与独立判断。"),
+                        LibChapter(id: "c2", title: "第二章 核心价值观：公正、仁爱与责任", content: "العدل أساس الملك، والرحمة رابطة القلوب. 第二章深入讨论道德与文明的基石：公正（العدل）与私欲偏私相对，是一切社会秩序的根本；仁爱（الرحمة）与冷漠霸凌相对，是人与人之间的纽带；而个人责任感使信仰落实到日常行为、家庭和谐与社会贡献之中。"),
+                        LibChapter(id: "c3", title: "第三章 知行合一与文明传承", content: "العلم بلا عمل كالشجر بلا ثمر. 终章将空谈理论与务实笃行做了深刻对比，强调思想必须转化为行动：保持谦逊、持续学习、尊重他人、守护诚信与善良，才能让古典智慧在现代社会焕发长久生命力。")
                     ],
                     fullContent: ""
                 )
+                let tScan0 = CFAbsoluteTimeGetCurrent()
                 let guide = await LibraryWholeBookScholarEngine.shared.scanAndExplainEntireBook(
                     book: sampleBook,
                     pdfDocument: nil,
@@ -700,13 +701,15 @@ struct JarvisNativeApp: App {
                     maxUnitsLimit: 3,
                     onUnitCompleted: { _, _ in }
                 )
+                let scanSec = CFAbsoluteTimeGetCurrent() - tScan0
                 let perPageOk = (guide?.pageCommentaries.count == 3)
-                    && (guide?.pageCommentaries.allSatisfy { !$0.whatItSays.isEmpty && !$0.keyPoints.isEmpty && !$0.comparisons.isEmpty && !$0.coreValues.isEmpty } ?? false)
-                let macroOk = !(guide?.overview.isEmpty ?? true) && !(guide?.coreValues.isEmpty ?? true)
-                let wholeBookOk = perPageOk && macroOk
-                print("[3] Granular Page-by-Page + Whole-Book AI 精讲: ok=\(wholeBookOk) units=\(guide?.pageCommentaries.count ?? 0)/3 perPageOk=\(perPageOk) macroOk=\(macroOk) p1KeyPoints=\(guide?.pageCommentaries.first?.keyPoints.count ?? 0) p1CompPreview=\(String((guide?.pageCommentaries.first?.comparisons ?? "").prefix(60)).replacingOccurrences(of: "\n", with: " "))")
+                    && (guide?.pageCommentaries.allSatisfy { !$0.whatItSays.isEmpty && !$0.keyPoints.isEmpty && !$0.examMustKnows.isEmpty && !$0.comparisons.isEmpty && !$0.coreValues.isEmpty } ?? false)
+                let bilingualCount = guide?.pageCommentaries.reduce(0) { $0 + $1.arabicChineseBilingual.count } ?? 0
+                let macroOk = !(guide?.overview.isEmpty ?? true) && !(guide?.coreValues.isEmpty ?? true) && !(guide?.examMustKnowSummary.isEmpty ?? true)
+                let wholeBookOk = perPageOk && macroOk && bilingualCount >= 1
+                print("[3] 4x Parallel Granular + Exam Must-Knows + AR-ZH Bilingual: ok=\(wholeBookOk) elapsed=\(String(format: "%.1fs", scanSec)) units=\(guide?.pageCommentaries.count ?? 0)/3 examCount=\(guide?.pageCommentaries.reduce(0){$0+$1.examMustKnows.count} ?? 0) bilingualItems=\(bilingualCount)")
 
-                // [4] Complete Full-Book + Every-Page Study Guide PDF Export
+                // [4] Complete Full-Book + Every-Page + Exam + AR-ZH Bilingual PDF Export
                 let outPdfURL = URL(fileURLWithPath: "/tmp/one_verify_wholebook_study_guide_\(ProcessInfo.processInfo.processIdentifier).pdf")
                 defer { try? FileManager.default.removeItem(at: outPdfURL) }
                 let pdfOutcome = LibraryStudyGuidePDFExporter.exportPDF(
@@ -717,15 +720,27 @@ struct JarvisNativeApp: App {
                     destinationURL: outPdfURL
                 )
                 let exportedPdfText = PDFDocument(url: outPdfURL)?.string ?? ""
-                let pdfHasPerPageSections = exportedPdfText.contains("第二篇") && exportedPdfText.contains("深度对比") && exportedPdfText.contains("核心重点")
-                print("[4] Full-Book + Every-Page Study Guide PDF Export: ok=\(pdfOutcome.ok && pdfHasPerPageSections) pages=\(pdfOutcome.pageCount) bytes=\(pdfOutcome.fileSizeBytes) hasPerPageSections=\(pdfHasPerPageSections)")
+                let pdfHasAllSections = exportedPdfText.contains("第二篇") && exportedPdfText.contains("考试必考点") && exportedPdfText.contains("深度对比") && exportedPdfText.contains("阿汉双语")
+                print("[4] Complete Study Guide PDF Export: ok=\(pdfOutcome.ok && pdfHasAllSections) pages=\(pdfOutcome.pageCount) bytes=\(pdfOutcome.fileSizeBytes) hasAllSections=\(pdfHasAllSections)")
+
+                // [5] Millisecond 0ms Offline Core Lexicon (Arabic stemmer + English) & Royal Classical Fonts Check
+                let lexCounts = OfflineCoreLexiconEngine.shared.entryCounts
+                let tLex0 = CFAbsoluteTimeGetCurrent()
+                let arStemHit = OfflineCoreLexiconEngine.shared.lookupOfflineInstant(word: "وَرَحْمَتِهِ")
+                let arWordHit = OfflineCoreLexiconEngine.shared.lookupOfflineInstant(word: "العقيدة")
+                let lexMs = (CFAbsoluteTimeGetCurrent() - tLex0) * 1000.0
+                let arRoyalFont = LibraryRoyalFontCatalog.resolveNSFont(family: "Mishafi Gold", size: 18, bold: false)
+                let zhRoyalFont = LibraryRoyalFontCatalog.resolveNSFont(family: "Songti SC", size: 18, bold: false)
+                let enRoyalFont = LibraryRoyalFontCatalog.resolveNSFont(family: "Baskerville", size: 18, bold: false)
+                let lexAndFontsOk = lexCounts.ar >= 500 && lexCounts.en >= 250 && arStemHit != nil && lexMs < 20.0
+                print("[5] 0ms Offline Lexicon & Royal Fonts: ok=\(lexAndFontsOk) entries=ar:\(lexCounts.ar)+en:\(lexCounts.en) lookupMs=\(String(format: "%.2fms", lexMs)) stemHit='\(arStemHit?.lemma ?? "nil"):\(arStemHit?.meaning ?? "")' arWord='\(arWordHit?.lemma ?? "nil")' fonts=[\(arRoyalFont.fontName), \(zhRoyalFont.fontName), \(enRoyalFont.fontName)]")
 
                 // Clean up temporary verification guide
                 let tmpGuideURL = FileManager.default.homeDirectoryForCurrentUser
                     .appendingPathComponent(".one-jarvis/library-wholebook-guides/\(sampleBook.id).json")
                 try? FileManager.default.removeItem(at: tmpGuideURL)
 
-                let allPass = arPdfOk && epubFigOk && wholeBookOk && pdfOutcome.ok && pdfHasPerPageSections
+                let allPass = arPdfOk && epubFigOk && wholeBookOk && pdfOutcome.ok && pdfHasAllSections && lexAndFontsOk
                 print("OVERALL_LIBRARY_V2_ALL4: \(allPass ? "PASS" : "FAIL")")
                 sem.signal()
                 Foundation.exit(allPass ? 0 : 1)

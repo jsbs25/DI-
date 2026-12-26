@@ -365,6 +365,32 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var wholeBookGuideBusy: Bool = false
     @Published var wholeBookGuideProgress: String = ""
     @Published var selectedGuideUnitIndex: Int = 0 // 0 = Macro Overview, 1...N = Page/Chapter #
+    @Published var selectedArabicFont: String = UserDefaults.standard.string(forKey: "one_lib_font_ar") ?? "Mishafi Gold" {
+        didSet { UserDefaults.standard.set(selectedArabicFont, forKey: "one_lib_font_ar") }
+    }
+    @Published var selectedChineseFont: String = UserDefaults.standard.string(forKey: "one_lib_font_zh") ?? "Songti SC" {
+        didSet { UserDefaults.standard.set(selectedChineseFont, forKey: "one_lib_font_zh") }
+    }
+    @Published var selectedEnglishFont: String = UserDefaults.standard.string(forKey: "one_lib_font_en") ?? "Baskerville" {
+        didSet { UserDefaults.standard.set(selectedEnglishFont, forKey: "one_lib_font_en") }
+    }
+    @Published var paperFlipEnabled: Bool = {
+        if UserDefaults.standard.object(forKey: "one_lib_paper_flip") == nil { return true }
+        return UserDefaults.standard.bool(forKey: "one_lib_paper_flip")
+    }() {
+        didSet { UserDefaults.standard.set(paperFlipEnabled, forKey: "one_lib_paper_flip") }
+    }
+    @Published var paperFlipAngle: Double = 0
+    @Published var showRoyalFontPopover: Bool = false
+
+    func triggerPaperFlip(forward: Bool, isRTL: Bool) {
+        guard paperFlipEnabled else { return }
+        let dirSign: Double = (forward ? -1.0 : 1.0) * (isRTL ? -1.0 : 1.0)
+        paperFlipAngle = dirSign * 34.0
+        withAnimation(.interpolatingSpring(mass: 0.72, stiffness: 155, damping: 17)) {
+            paperFlipAngle = 0
+        }
+    }
     @Published var lightboxImagePath: String? = nil
     @Published var lightboxCaption: String = ""
     private var pdfOcrTask: Task<Void, Never>? = nil
@@ -1387,6 +1413,14 @@ final class EarthOneLibraryStore: ObservableObject {
             pdfPageOcrBusy = false
             updateProgress(bookId: book.id, page: pageNum - 1, total: doc.pageCount)
             let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+            OfflineCoreLexiconEngine.shared.prewarmPageWords(
+                pageKey: "\(book.id)::p\(pageNum)",
+                text: cached,
+                bookTitle: book.title,
+                replyLang: replyLanguage,
+                baseURL: baseURL,
+                authToken: token
+            )
             LibraryPdfToTextEngine.shared.prefetchNextPage(
                 bookId: book.id, bookTitle: book.title, language: book.language,
                 pdfUrl: book.pdfURL, document: doc, currentPage: pageNum,
@@ -1434,6 +1468,16 @@ final class EarthOneLibraryStore: ObservableObject {
                 }
                 self.pdfPageOcrError = res.errorMessage ?? ""
                 self.updateProgress(bookId: bId, page: pageNum - 1, total: doc.pageCount)
+                if !res.text.isEmpty {
+                    OfflineCoreLexiconEngine.shared.prewarmPageWords(
+                        pageKey: "\(bId)::p\(pageNum)",
+                        text: res.text,
+                        bookTitle: bTitle,
+                        replyLang: self.replyLanguage,
+                        baseURL: origin,
+                        authToken: token
+                    )
+                }
                 LibraryPdfToTextEngine.shared.prefetchNextPage(
                     bookId: bId, bookTitle: bTitle, language: bLang,
                     pdfUrl: bPdfUrl, document: doc, currentPage: pageNum,
@@ -1447,9 +1491,11 @@ final class EarthOneLibraryStore: ObservableObject {
         guard let doc = pdfDocument else { return }
         let clamped = max(1, min(doc.pageCount, page))
         guard clamped != pdfCurrentPage else { return }
+        let forward = clamped > pdfCurrentPage
         pdfCurrentPage = clamped
         updateProgress(bookId: activeReaderBook?.id ?? "", page: clamped - 1, total: doc.pageCount)
         if pdfDisplayMode == 0 {
+            triggerPaperFlip(forward: forward, isRTL: pdfPageIsRTL)
             loadCurrentPdfPageText(forceOCR: false)
         }
     }
@@ -1545,8 +1591,6 @@ final class EarthOneLibraryStore: ObservableObject {
         tappedWordContext = contextSentence
         tappedWordFavorited = LibrarySmartDictionaryEngine.shared.favorites.contains(word)
         selectedPassage = contextSentence.isEmpty ? word : contextSentence
-        tappedWordResult = LibraryInstantWordLookupEngine.instantLocalLookup(word: word)
-        tappedWordLoading = true
 
         wordLookupTask?.cancel()
         let bookId = activeReaderBook?.id ?? "local"
@@ -1555,6 +1599,44 @@ final class EarthOneLibraryStore: ObservableObject {
         let origin = baseURL
         let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
 
+        // L0 + L1: TRUE <1ms MILLISECOND POPUP (799-word Offline Core Lexicon + Batch-Prewarmed Cache + Apple Dictionary!)
+        let instant = LibraryInstantWordLookupEngine.instantLocalLookup(word: word, replyLang: lang)
+        tappedWordResult = instant
+        if let hit = instant, !hit.isPartial {
+            tappedWordLoading = false
+            // If we have a rich context sentence and no contextMeaning yet, silently enrich ONLY contextMeaning (~350ms) without blocking!
+            if contextSentence.count >= 8 && hit.contextMeaning.isEmpty {
+                wordLookupTask = Task { [weak self] in
+                    if let ctxMean = await OfflineCoreLexiconEngine.shared.fetchFastContextMeaning(
+                        word: word,
+                        contextSentence: contextSentence,
+                        bookTitle: bookTitle,
+                        replyLang: lang,
+                        baseURL: origin,
+                        authToken: token
+                    ) {
+                        guard !Task.isCancelled else { return }
+                        await MainActor.run {
+                            guard let self, self.tappedWord == word else { return }
+                            let merged = InstantWordLookupResult(
+                                word: hit.word, lemma: hit.lemma, reading: hit.reading,
+                                partOfSpeech: hit.partOfSpeech, root: hit.root,
+                                meaning: hit.meaning, contextMeaning: ctxMean,
+                                usage: hit.usage, example: hit.example,
+                                synonyms: hit.synonyms, sourceLabel: hit.sourceLabel,
+                                isArabic: hit.isArabic, isPartial: false
+                            )
+                            self.tappedWordResult = merged
+                            OfflineCoreLexiconEngine.shared.storeInCache(merged)
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        // L3: Rare uncached word -> Single-lane AI Word Lookup + cache for future 0ms hits!
+        tappedWordLoading = true
         wordLookupTask = Task { [weak self] in
             let aiRes = await LibraryInstantWordLookupEngine.lookupWithAI(
                 word: word,
@@ -4367,8 +4449,27 @@ struct CompleteBookReaderOverlay: View {
 
             Spacer()
 
-            // One-click AI 查单词 + 整书 AI 精讲 + 导出精讲 PDF + 本页精讲 (Consistent across PDF & ALL Library Books)
+            // One-click Aa 皇家字体 + AI 查单词 + 整书 AI 精讲 + 导出精讲 PDF + 本页精讲
             HStack(spacing: 6) {
+                Button {
+                    lib.showRoyalFontPopover.toggle()
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("Aa").font(.system(size: 11.5, weight: .bold, design: .serif))
+                        Text("字体").font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(themeInk)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(themeInk.opacity(0.06))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("切换阿语/中文/英语皇家古典字体、纸张主题与真实 3D 翻页")
+                .popover(isPresented: $lib.showRoyalFontPopover, arrowEdge: .bottom) {
+                    RoyalTypographyPopoverView(lib: lib)
+                }
+
                 Button {
                     lib.showSmartDictSheet = true
                 } label: {
@@ -4670,6 +4771,9 @@ struct CompleteBookReaderOverlay: View {
                                     fontSize: lib.readerFontSize,
                                     lineSpacing: lib.readerLineSpacing,
                                     fontDesign: lib.readerFontDesign,
+                                    arabicFontFamily: lib.selectedArabicFont,
+                                    chineseFontFamily: lib.selectedChineseFont,
+                                    englishFontFamily: lib.selectedEnglishFont,
                                     isDark: lib.readerSurface == 2,
                                     inkColor: themeInkNS,
                                     mutedColor: themeMutedNS,
@@ -4687,6 +4791,12 @@ struct CompleteBookReaderOverlay: View {
                                     }
                                 )
                                 .frame(maxWidth: 740, maxHeight: .infinity)
+                                .nativePaperFlip(
+                                    angle: lib.paperFlipAngle,
+                                    isRTL: lib.pdfPageIsRTL,
+                                    isDark: lib.readerSurface == 2,
+                                    enabled: lib.paperFlipEnabled
+                                )
                             } else {
                                 VStack(spacing: 12) {
                                     Spacer()
@@ -4784,8 +4894,9 @@ struct CompleteBookReaderOverlay: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
             HStack(spacing: 0) {
-                // Left edge page-turn chevron (Apple Books macOS)
+                // Left edge page-turn chevron (Apple Books macOS + 3D Paper Flip!)
                 Button {
+                    lib.triggerPaperFlip(forward: false, isRTL: BookTextCleaner.isArabicHeavyText(leftText))
                     if leftIdx > 0 {
                         lib.activePageIndex = max(0, leftIdx - step)
                     } else if lib.activeChapterIndex > 0 {
@@ -4849,9 +4960,27 @@ struct CompleteBookReaderOverlay: View {
                         .padding(.bottom, 16)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .nativePaperFlip(
+                    angle: lib.paperFlipAngle,
+                    isRTL: BookTextCleaner.isArabicHeavyText(leftText),
+                    isDark: lib.readerSurface == 2,
+                    enabled: lib.paperFlipEnabled
+                )
+                .onAppear {
+                    let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+                    OfflineCoreLexiconEngine.shared.prewarmPageWords(
+                        pageKey: "\(book.id)::ch\(lib.activeChapterIndex)_p\(leftIdx)",
+                        text: leftText + "\n" + rightText,
+                        bookTitle: book.title,
+                        replyLang: lib.replyLanguage,
+                        baseURL: lib.baseURL,
+                        authToken: token
+                    )
+                }
 
-                // Right edge page-turn chevron (Apple Books macOS)
+                // Right edge page-turn chevron (Apple Books macOS + 3D Paper Flip!)
                 Button {
+                    lib.triggerPaperFlip(forward: true, isRTL: BookTextCleaner.isArabicHeavyText(leftText))
                     if leftIdx + step < allPages.count {
                         lib.activePageIndex = leftIdx + step
                     } else if lib.activeChapterIndex + 1 < book.chapters.count {
@@ -4884,6 +5013,9 @@ struct CompleteBookReaderOverlay: View {
             fontSize: lib.readerFontSize,
             lineSpacing: lib.readerLineSpacing,
             fontDesign: lib.readerFontDesign,
+            arabicFontFamily: lib.selectedArabicFont,
+            chineseFontFamily: lib.selectedChineseFont,
+            englishFontFamily: lib.selectedEnglishFont,
             isDark: lib.readerSurface == 2,
             inkColor: themeInkNS,
             mutedColor: themeMutedNS,

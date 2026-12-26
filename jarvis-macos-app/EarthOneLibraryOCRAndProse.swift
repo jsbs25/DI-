@@ -949,9 +949,13 @@ struct InstantWordLookupResult: Identifiable, Sendable {
 }
 
 enum LibraryInstantWordLookupEngine {
-    static func instantLocalLookup(word rawWord: String) -> InstantWordLookupResult? {
+    static func instantLocalLookup(word rawWord: String, replyLang: String = "zh") -> InstantWordLookupResult? {
         let word = BookTextCleaner.cleanTappedWord(rawWord)
         guard !word.isEmpty else { return nil }
+        // L0 + L1: <1ms Built-in 799-word Classical Arabic/English Core Lexicon + Batch-Prewarmed LRU Cache!
+        if let instantHit = OfflineCoreLexiconEngine.shared.lookupOfflineInstant(word: word, replyLang: replyLang) {
+            return instantHit
+        }
         let isArabic = BookTextCleaner.containsArabic(word)
         if let local = LibrarySmartDictionaryEngine.shared.lookupLocal(word) {
             return InstantWordLookupResult(
@@ -965,9 +969,9 @@ enum LibraryInstantWordLookupEngine {
                 usage: local.morphology?.formExplanation ?? "",
                 example: "",
                 synonyms: local.synonyms,
-                sourceLabel: local.source.label,
+                sourceLabel: "⚡ " + local.source.label,
                 isArabic: isArabic,
-                isPartial: true
+                isPartial: false
             )
         }
         if isArabic {
@@ -978,7 +982,7 @@ enum LibraryInstantWordLookupEngine {
                 reading: morph.normalized,
                 partOfSpeech: morph.verbForm ?? "阿语词汇",
                 root: morph.estimatedRoot ?? "",
-                meaning: "正在联网 / AI 获取精准中文释义与本句语境解析…",
+                meaning: "正在秒速获取精准中文释义与本句语境解析…",
                 contextMeaning: "",
                 usage: morph.formExplanation ?? "",
                 example: "",
@@ -1151,6 +1155,7 @@ enum LibraryInstantWordLookupEngine {
             durationMs: 0
         )
         LibrarySmartDictionaryEngine.shared.storeCache(entry)
+        OfflineCoreLexiconEngine.shared.storeInCache(res)
     }
 }
 
@@ -1301,6 +1306,9 @@ struct InteractiveBookTextView: NSViewRepresentable {
     let fontSize: CGFloat
     let lineSpacing: CGFloat
     let fontDesign: Int // 0 serif, 1 sans, 2 mono
+    var arabicFontFamily: String = "Mishafi Gold"
+    var chineseFontFamily: String = "Songti SC"
+    var englishFontFamily: String = "Baskerville"
     let isDark: Bool
     let inkColor: NSColor
     let mutedColor: NSColor
@@ -1347,13 +1355,16 @@ struct InteractiveBookTextView: NSViewRepresentable {
         updateAttributedText(on: tv)
     }
 
-    private func bodyFont(size: CGFloat, bold: Bool, arabic: Bool) -> NSFont {
+    private func bodyFont(size: CGFloat, bold: Bool, arabic: Bool, textSample: String = "") -> NSFont {
         if arabic {
-            let candidates = bold ? ["GeezaPro-Bold", "DamascusBold", "Amiri-Bold"] : ["GeezaPro", "Damascus", "Amiri-Regular"]
-            for name in candidates {
-                if let f = NSFont(name: name, size: size + 2) { return f }
-            }
-            return NSFont.systemFont(ofSize: size + 2, weight: bold ? .semibold : .regular)
+            // Royal Classical Arabic Font (Mishafi Gold / Mishafi / DecoType Naskh / Diwan Thuluth / Damascus / Baghdad / Geeza Pro)
+            let bump: CGFloat = (arabicFontFamily == "Mishafi Gold" || arabicFontFamily == "Mishafi" || arabicFontFamily == "Diwan Thuluth") ? 4.5 : 2.5
+            let chosen = LibraryRoyalFontCatalog.resolveNSFont(family: arabicFontFamily, size: size + bump, bold: bold)
+            return chosen
+        }
+        let hasCJK = textSample.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        if !hasCJK && !textSample.isEmpty && fontDesign == 0 {
+            return LibraryRoyalFontCatalog.resolveNSFont(family: englishFontFamily, size: size, bold: bold)
         }
         switch fontDesign {
         case 1:
@@ -1361,11 +1372,7 @@ struct InteractiveBookTextView: NSViewRepresentable {
         case 2:
             return NSFont.monospacedSystemFont(ofSize: size - 1, weight: bold ? .semibold : .regular)
         default:
-            let serifNames = bold ? ["SongtiSC-Bold", "STSongti-SC-Bold", "Georgia-Bold"] : ["SongtiSC-Regular", "STSongti-SC-Regular", "Georgia"]
-            for name in serifNames {
-                if let f = NSFont(name: name, size: size) { return f }
-            }
-            return NSFont.systemFont(ofSize: size, weight: bold ? .bold : .regular)
+            return LibraryRoyalFontCatalog.resolveNSFont(family: chineseFontFamily, size: size, bold: bold)
         }
     }
 
@@ -1434,11 +1441,15 @@ struct InteractiveBookTextView: NSViewRepresentable {
             }
 
             let blockArabic = isRTL || BookTextCleaner.isArabicHeavyText(block.text)
+            let isCJKPara = !blockArabic && block.text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
             let pStyle = NSMutableParagraphStyle()
             pStyle.baseWritingDirection = blockArabic ? .rightToLeft : .natural
-            pStyle.alignment = blockArabic ? .right : .natural
-            pStyle.lineSpacing = blockArabic ? max(lineSpacing + 4, 11) : max(lineSpacing, 7)
-            pStyle.paragraphSpacing = (i == blocks.count - 1) ? 28 : (block.kind == .h1 || block.kind == .h2 ? 12 : 16)
+            pStyle.alignment = blockArabic ? .right : (isCJKPara && block.kind == .paragraph ? .justified : .natural)
+            pStyle.lineSpacing = blockArabic ? max(lineSpacing + 5, 12) : max(lineSpacing, 8)
+            pStyle.paragraphSpacing = (i == blocks.count - 1) ? 24 : (block.kind == .h1 || block.kind == .h2 ? 12 : 14)
+            if block.kind == .paragraph && isCJKPara && block.text.count >= 24 {
+                pStyle.firstLineHeadIndent = fontSize * 2.0 // Classic Chinese EPUB 2-char paragraph indent!
+            }
             if block.kind == .h1 || block.kind == .h2 {
                 pStyle.paragraphSpacingBefore = i == 0 ? 4 : 16
             }
@@ -1451,16 +1462,16 @@ struct InteractiveBookTextView: NSViewRepresentable {
             let color: NSColor
             switch block.kind {
             case .h1:
-                font = bodyFont(size: fontSize + 4, bold: true, arabic: blockArabic)
+                font = bodyFont(size: fontSize + 4, bold: true, arabic: blockArabic, textSample: block.text)
                 color = inkColor
             case .h2:
-                font = bodyFont(size: fontSize + 2, bold: true, arabic: blockArabic)
+                font = bodyFont(size: fontSize + 2, bold: true, arabic: blockArabic, textSample: block.text)
                 color = accentColor
             case .footnote:
-                font = bodyFont(size: max(12, fontSize - 2.5), bold: false, arabic: blockArabic)
+                font = bodyFont(size: max(12, fontSize - 2.5), bold: false, arabic: blockArabic, textSample: block.text)
                 color = mutedColor
             case .listItem, .paragraph, .figure:
-                font = bodyFont(size: fontSize, bold: false, arabic: blockArabic)
+                font = bodyFont(size: fontSize, bold: false, arabic: blockArabic, textSample: block.text)
                 color = inkColor
             }
 
