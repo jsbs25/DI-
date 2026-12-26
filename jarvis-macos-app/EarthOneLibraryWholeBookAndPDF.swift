@@ -3,8 +3,25 @@ import AppKit
 import PDFKit
 import Foundation
 
-// MARK: - 1. Whole-Book AI Scholar & Core Values Mastery Engine (整书 AI 精讲 + 核心价值观 + 持久化全书知识库)
+// MARK: - 1. Page-by-Page / Chapter-by-Chapter Granular AI Commentary & Whole-Book Mastery Models
 
+/// Fine-grained, 5-dimension AI commentary for a SINGLE page (PDF) or chapter (EPUB/TXT).
+struct BookPageGranularCommentary: Codable, Identifiable, Hashable, Sendable {
+    var id: String { "unit_\(unitIndex)" }
+    let unitIndex: Int              // 1-based Page # (PDF) or Chapter # (EPUB/TXT)
+    let unitLabel: String           // e.g. "第 6 页" or "第 3 章 · 认识真理"
+    let sourceExcerpt: String       // Clean preview of actual page/chapter text
+    let whatItSays: String          // 一、本页/本章细微精讲（到底讲了什么、论证如何展开）
+    let keyPoints: [String]         // 二、核心重点清单（哪些是必须掌握的重点）
+    let comparisons: String         // 三、深度对比与辨析（概念对比、正反对比、与前文/现实对比）
+    let coreValues: String          // 四、核心价值观与作者想让读者读到什么
+    let keyTermsAndQuotes: String   // 五、关键原词（含阿语/外文）与金句精析
+    let isFillerPage: Bool          // True only for blank/pure copyright pages
+    let generatedAt: Date
+    let modelUsed: String
+}
+
+/// Complete, checkpoint-persisted Whole-Book Master Guide + Every-Page Granular Commentary Index.
 struct WholeBookMasterGuide: Codable, Identifiable, Sendable {
     var id: String { bookId }
     let bookId: String
@@ -12,15 +29,95 @@ struct WholeBookMasterGuide: Codable, Identifiable, Sendable {
     let author: String
     let language: String
     let generatedAt: Date
-    let coverageSummary: String // e.g. "全书通读 12/12 章 · 148,000 字"
-    let overview: String        // 全书总览：这本书到底在讲什么
-    let coreValues: String      // 核心价值观与作者传达的底层观念
-    let chapterByChapter: String // 全书结构与逐章/逐部分深度精讲
-    let keyConcepts: String     // 核心概念与关键术语（含阿语/外文词源）
-    let quotesAndInsights: String // 经典原句与现实启示
-    let fullMarkdownText: String // Complete formatted guide for reading & PDF export
+    let coverageSummary: String
+    let totalUnits: Int                 // Total PDF pages or total EPUB/TXT chapters
+    let isPDFBook: Bool
+    let overview: String                // 全书总览：这本书到底在讲什么
+    let coreValues: String              // 核心价值观与作者想让读者读到的核心观念
+    let authorIntentForReader: String   // 作者最想让读者读到并带走什么
+    let keyHighlights: String           // 全书核心重点总清单
+    let masterComparisons: String       // 全书贯穿的深度对比与思想辨析
+    let chapterByChapter: String        // 全书结构总脉络
+    let keyConcepts: String             // 核心概念与关键术语（含阿语/外文词源）
+    let quotesAndInsights: String       // 经典原句与现实启示
+    let fullMarkdownText: String        // Full readable text
     let modelUsed: String
+    var pageCommentaries: [BookPageGranularCommentary] // Sorted by unitIndex (1...N), click ANY page!
+
+    enum CodingKeys: String, CodingKey {
+        case bookId, bookTitle, author, language, generatedAt, coverageSummary
+        case totalUnits, isPDFBook, overview, coreValues, authorIntentForReader
+        case keyHighlights, masterComparisons, chapterByChapter, keyConcepts
+        case quotesAndInsights, fullMarkdownText, modelUsed, pageCommentaries
+    }
+
+    init(
+        bookId: String,
+        bookTitle: String,
+        author: String,
+        language: String,
+        generatedAt: Date,
+        coverageSummary: String,
+        totalUnits: Int,
+        isPDFBook: Bool,
+        overview: String,
+        coreValues: String,
+        authorIntentForReader: String,
+        keyHighlights: String,
+        masterComparisons: String,
+        chapterByChapter: String,
+        keyConcepts: String,
+        quotesAndInsights: String,
+        fullMarkdownText: String,
+        modelUsed: String,
+        pageCommentaries: [BookPageGranularCommentary]
+    ) {
+        self.bookId = bookId
+        self.bookTitle = bookTitle
+        self.author = author
+        self.language = language
+        self.generatedAt = generatedAt
+        self.coverageSummary = coverageSummary
+        self.totalUnits = totalUnits
+        self.isPDFBook = isPDFBook
+        self.overview = overview
+        self.coreValues = coreValues
+        self.authorIntentForReader = authorIntentForReader
+        self.keyHighlights = keyHighlights
+        self.masterComparisons = masterComparisons
+        self.chapterByChapter = chapterByChapter
+        self.keyConcepts = keyConcepts
+        self.quotesAndInsights = quotesAndInsights
+        self.fullMarkdownText = fullMarkdownText
+        self.modelUsed = modelUsed
+        self.pageCommentaries = pageCommentaries
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        bookId = try c.decode(String.self, forKey: .bookId)
+        bookTitle = try c.decode(String.self, forKey: .bookTitle)
+        author = try c.decode(String.self, forKey: .author)
+        language = try c.decode(String.self, forKey: .language)
+        generatedAt = try c.decode(Date.self, forKey: .generatedAt)
+        coverageSummary = try c.decode(String.self, forKey: .coverageSummary)
+        totalUnits = (try? c.decode(Int.self, forKey: .totalUnits)) ?? 0
+        isPDFBook = (try? c.decode(Bool.self, forKey: .isPDFBook)) ?? false
+        overview = (try? c.decode(String.self, forKey: .overview)) ?? ""
+        coreValues = (try? c.decode(String.self, forKey: .coreValues)) ?? ""
+        authorIntentForReader = (try? c.decode(String.self, forKey: .authorIntentForReader)) ?? ""
+        keyHighlights = (try? c.decode(String.self, forKey: .keyHighlights)) ?? ""
+        masterComparisons = (try? c.decode(String.self, forKey: .masterComparisons)) ?? ""
+        chapterByChapter = (try? c.decode(String.self, forKey: .chapterByChapter)) ?? ""
+        keyConcepts = (try? c.decode(String.self, forKey: .keyConcepts)) ?? ""
+        quotesAndInsights = (try? c.decode(String.self, forKey: .quotesAndInsights)) ?? ""
+        fullMarkdownText = (try? c.decode(String.self, forKey: .fullMarkdownText)) ?? ""
+        modelUsed = (try? c.decode(String.self, forKey: .modelUsed)) ?? "ONE AI"
+        pageCommentaries = (try? c.decode([BookPageGranularCommentary].self, forKey: .pageCommentaries)) ?? []
+    }
 }
+
+// MARK: - 2. Granular Page-by-Page & Whole-Book AI Scholar Engine (Checkpointed & Resumable!)
 
 final class LibraryWholeBookScholarEngine: @unchecked Sendable {
     static let shared = LibraryWholeBookScholarEngine()
@@ -70,210 +167,113 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
         }
     }
 
-    /// Compact grounded knowledge prompt injected into EVERY AI Companion question about this book
-    /// so AI genuinely knows what the ENTIRE book teaches and its core values!
+    /// Grounded whole-book knowledge prompt injected into EVERY AI Companion question about this book.
     func wholeBookContextPrompt(for bookId: String) -> String {
         guard let g = loadGuide(for: bookId) else { return "" }
         return """
-        【已通读整书知识底座（\(g.coverageSummary)）】
-        • 全书主旨：\(String(g.overview.prefix(600)))
-        • 核心价值观与观念：\(String(g.coreValues.prefix(650)))
-        • 全书结构脉络：\(String(g.chapterByChapter.prefix(800)))
+        【已通读整书知识底座（\(g.coverageSummary)，已精讲 \(g.pageCommentaries.count)/\(max(1, g.totalUnits)) 页/章）】
+        • 全书主旨：\(String(g.overview.prefix(550)))
+        • 核心价值观与作者想传达的观念：\(String(g.coreValues.prefix(600)))
+        \(g.authorIntentForReader.isEmpty ? "" : "• 想让读者读到什么：\(String(g.authorIntentForReader.prefix(350)))\n")\(g.masterComparisons.isEmpty ? "" : "• 全书核心对比：\(String(g.masterComparisons.prefix(400)))\n")• 全书脉络：\(String(g.chapterByChapter.prefix(550)))
         """
     }
 
-    /// Collects full-book readable segments across the ENTIRE book (EPUB/TXT all chapters, OR PDF across all pages with OCR fallback for scanned PDFs!).
-    func collectFullBookSegments(
-        book: LibBookItem,
-        pdfDocument: PDFDocument?,
-        baseURL: String,
-        authToken: String,
-        onProgress: @escaping @MainActor (String) -> Void
-    ) async -> (segments: [(label: String, text: String)], coverageSummary: String) {
-        // Case A: Book already has structured chapters (EPUB / TXT / converted PDF)
+    func totalUnits(for book: LibBookItem, pdfDocument: PDFDocument?) -> (count: Int, isPDF: Bool) {
+        if book.format.uppercased() == "PDF" {
+            if let doc = pdfDocument ?? (book.localPDFPath.flatMap { PDFDocument(url: URL(fileURLWithPath: $0)) }) {
+                return (max(1, doc.pageCount), true)
+            }
+        }
         if !book.chapters.isEmpty {
-            await onProgress("正在整理全书 \(book.chapters.count) 章正文…")
-            var rawSegments: [(label: String, text: String)] = []
-            var totalChars = 0
-            for (idx, ch) in book.chapters.enumerated() {
-                let clean = BookTextCleaner.sanitizeImportedBookText(ch.content, preserveHeadings: true)
-                    .replacingOccurrences(of: "\\[\\[ONE_FIG:[^\\n]+?\\]\\]", with: "", options: .regularExpression)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if BookTextCleaner.meaningfulCharCount(clean) < 12 { continue }
-                totalChars += clean.count
-                let label = ch.title.isEmpty ? "第 \(idx + 1) 章" : ch.title
-                rawSegments.append((label, clean))
-            }
-            if !rawSegments.isEmpty {
-                let grouped = groupIntoDigestParts(rawSegments, maxParts: 6, maxCharsPerPart: 4200)
-                return (grouped, "全书通读 \(rawSegments.count) 章 · 共 \(totalChars) 字")
-            }
+            return (book.chapters.count, false)
         }
-
-        // Case B: Full content text without explicit chapter array
         let cleanFull = BookTextCleaner.sanitizeImportedBookText(book.fullContent, preserveHeadings: true)
-        if BookTextCleaner.meaningfulCharCount(cleanFull) >= 80 {
-            let chunks = splitTextIntoEvenParts(cleanFull, maxParts: 6, maxCharsPerPart: 4200)
-            return (chunks, "全书通读 · 共 \(cleanFull.count) 字")
+        if !cleanFull.isEmpty {
+            let chunkCount = max(1, Int(ceil(Double(cleanFull.count) / 1800.0)))
+            return (chunkCount, false)
         }
-
-        // Case C: PDF Document — inspect ALL pages cleanly (native text + cached OCR + smart OCR sampling on scanned books!)
-        if let doc = pdfDocument ?? (book.localPDFPath.flatMap { PDFDocument(url: URL(fileURLWithPath: $0)) }) {
-            let totalPages = doc.pageCount
-            guard totalPages > 0 else { return ([], "空 PDF") }
-            await onProgress("正在扫描整本 PDF（共 \(totalPages) 页）提取全书脉络…")
-
-            var extractedPages: [(page: Int, text: String)] = []
-            var nativeCleanCount = 0
-
-            // Pass 1: Gather all disk-cached OCR pages AND clean non-corrupted native PDF pages in <1s
-            for p in 1...totalPages {
-                if let cached = LibraryPdfToTextEngine.shared.cachedText(bookId: book.id, pageNumber: p),
-                   !BookTextCleaner.detectArabicPdfLigatureCorruption(cached) {
-                    extractedPages.append((p, cached))
-                    continue
-                }
-                if let page = doc.page(at: p - 1) {
-                    let raw = page.string ?? ""
-                    if !BookTextCleaner.detectArabicPdfLigatureCorruption(raw) {
-                        let clean = BookTextCleaner.sanitizeImportedBookText(raw, preserveHeadings: true)
-                        if BookTextCleaner.meaningfulCharCount(clean) >= 30 {
-                            extractedPages.append((p, clean))
-                            nativeCleanCount += 1
-                        }
-                    }
-                }
-            }
-
-            // Pass 2: If this is a scanned or corrupted-Arabic PDF with few clean pages extracted,
-            // run AI 识字 OCR across representative pages spanning the ENTIRE book (cover/TOC, intro, early, middle, climax, ending!)
-            if extractedPages.count < min(totalPages, 12) {
-                let targetSampleCount = min(totalPages, 18)
-                var samplePages: [Int] = []
-                if totalPages <= targetSampleCount {
-                    samplePages = Array(1...totalPages)
-                } else {
-                    // Always include first 5 pages (title/TOC/preface), evenly spaced interior pages, and last 3 pages (conclusion)
-                    let front = Array(1...min(5, totalPages))
-                    let back = Array(max(1, totalPages - 2)...totalPages)
-                    var set = Set(front + back)
-                    let remainingSlots = max(0, targetSampleCount - set.count)
-                    if remainingSlots > 0 {
-                        let spanStart = 6
-                        let spanEnd = max(spanStart, totalPages - 3)
-                        for i in 0..<remainingSlots {
-                            let frac = Double(i + 1) / Double(remainingSlots + 1)
-                            let p = spanStart + Int(round(frac * Double(spanEnd - spanStart)))
-                            set.insert(max(1, min(totalPages, p)))
-                        }
-                    }
-                    samplePages = set.sorted()
-                }
-
-                let existingSet = Set(extractedPages.map(\.page))
-                let toOcr = samplePages.filter { !existingSet.contains($0) }
-                for (i, p) in toOcr.enumerated() {
-                    await onProgress("AI 识字通读全书关键页 \(i + 1)/\(toOcr.count)（第 \(p)/\(totalPages) 页）…")
-                    let res = await LibraryPdfToTextEngine.shared.extractOrOcrPage(
-                        bookId: book.id,
-                        bookTitle: book.title,
-                        language: book.language,
-                        pdfUrl: book.pdfURL,
-                        document: doc,
-                        pageNumber: p,
-                        baseURL: baseURL,
-                        authToken: authToken,
-                        forceOCR: false
-                    )
-                    if BookTextCleaner.meaningfulCharCount(res.text) >= 15 {
-                        extractedPages.append((p, res.text))
-                    }
-                }
-            }
-
-            extractedPages.sort { $0.page < $1.page }
-            if !extractedPages.isEmpty {
-                let rawSegs = extractedPages.map { (label: "第 \($0.page) 页", text: $0.text) }
-                let grouped = groupIntoDigestParts(rawSegs, maxParts: 6, maxCharsPerPart: 4200)
-                let totalChars = extractedPages.reduce(0) { $0 + $1.text.count }
-                let modeTag = nativeCleanCount >= extractedPages.count / 2 ? "全本提取" : "AI 识字通读"
-                return (grouped, "\(modeTag) \(extractedPages.count)/\(totalPages) 页 · 共 \(totalChars) 字")
-            }
-        }
-
-        // Fallback: summary only
-        let sum = book.summary.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (sum.isEmpty ? [] : [("简介", sum)], "基于书目信息")
+        return (1, book.format.uppercased() == "PDF")
     }
 
-    private func groupIntoDigestParts(_ items: [(label: String, text: String)], maxParts: Int, maxCharsPerPart: Int) -> [(label: String, text: String)] {
-        guard !items.isEmpty else { return [] }
-        let partCount = max(1, min(maxParts, items.count))
-        let stride = max(1, Int(ceil(Double(items.count) / Double(partCount))))
-        var out: [(label: String, text: String)] = []
-        var idx = 0
-        var partNum = 1
-        while idx < items.count {
-            let end = min(items.count, idx + stride)
-            let slice = items[idx..<end]
-            let firstLabel = slice.first?.label ?? "第 \(partNum) 部分"
-            let lastLabel = slice.last?.label ?? firstLabel
-            let header = firstLabel == lastLabel ? firstLabel : "\(firstLabel) ～ \(lastLabel)"
-            var combined = ""
-            for s in slice {
-                let piece = "[\(s.label)]\n\(s.text)\n\n"
-                if combined.count + piece.count > maxCharsPerPart {
-                    let remaining = max(0, maxCharsPerPart - combined.count)
-                    if remaining > 160 {
-                        combined += String(piece.prefix(remaining)) + "…"
-                    }
-                    break
-                }
-                combined += piece
-            }
-            if !combined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                out.append((header, combined))
-                partNum += 1
-            }
-            idx = end
-        }
-        return out
-    }
-
-    private func splitTextIntoEvenParts(_ text: String, maxParts: Int, maxCharsPerPart: Int) -> [(label: String, text: String)] {
-        let total = text.count
-        let partCount = max(1, min(maxParts, Int(ceil(Double(total) / Double(maxCharsPerPart)))))
-        var out: [(label: String, text: String)] = []
-        let chars = Array(text)
-        let chunkSize = max(1, total / partCount)
-        for i in 0..<partCount {
-            let start = i * chunkSize
-            let end = min(total, start + min(chunkSize, maxCharsPerPart))
-            guard start < end else { continue }
-            let slice = String(chars[start..<end])
-            out.append(("第 \(i + 1)/\(partCount) 部分", slice))
-        }
-        return out
-    }
-
-    /// Generates a comprehensive, structured Whole-Book AI 精讲 covering what the ENTIRE book says,
-    /// its core values & worldview, chapter-by-chapter deep commentary, key concepts, and quotes.
-    func generateWholeBookMasterGuide(
+    /// Extracts clean text for a single 1-based unit (PDF page via AI 识字 OCR, OR EPUB/TXT chapter).
+    func extractUnitText(
         book: LibBookItem,
         pdfDocument: PDFDocument?,
+        unitIndex: Int,
+        baseURL: String,
+        authToken: String
+    ) async -> (label: String, text: String) {
+        if book.format.uppercased() == "PDF",
+           let doc = pdfDocument ?? (book.localPDFPath.flatMap { PDFDocument(url: URL(fileURLWithPath: $0)) }) {
+            let p = max(1, min(doc.pageCount, unitIndex))
+            let res = await LibraryPdfToTextEngine.shared.extractOrOcrPage(
+                bookId: book.id,
+                bookTitle: book.title,
+                language: book.language,
+                pdfUrl: book.pdfURL,
+                document: doc,
+                pageNumber: p,
+                baseURL: baseURL,
+                authToken: authToken,
+                forceOCR: false
+            )
+            return ("第 \(p) 页", res.text)
+        }
+
+        if !book.chapters.isEmpty {
+            let idx = max(0, min(book.chapters.count - 1, unitIndex - 1))
+            let ch = book.chapters[idx]
+            let clean = BookTextCleaner.sanitizeImportedBookText(ch.content, preserveHeadings: true)
+                .replacingOccurrences(of: "\\[\\[ONE_FIG:[^\\n]+?\\]\\]", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let label = ch.title.isEmpty ? "第 \(unitIndex) 章" : "第 \(unitIndex) 章 · \(ch.title)"
+            return (label, clean)
+        }
+
+        let cleanFull = BookTextCleaner.sanitizeImportedBookText(book.fullContent, preserveHeadings: true)
+        let chars = Array(cleanFull)
+        let chunkSize = 1800
+        let start = max(0, (unitIndex - 1) * chunkSize)
+        let end = min(chars.count, start + chunkSize)
+        let slice = start < end ? String(chars[start..<end]) : ""
+        return ("第 \(unitIndex) 节", slice)
+    }
+
+    /// Generates an ultra-detailed 5-dimension commentary for ONE specific page or chapter:
+    /// 1) 细微精讲（讲了什么） 2) 核心重点清单 3) 深度对比与辨析 4) 核心价值观与想让读者读到什么 5) 关键原词与金句
+    func explainSingleUnit(
+        book: LibBookItem,
+        pdfDocument: PDFDocument?,
+        unitIndex: Int,
+        previousSummary: String,
         replyLanguage: String,
         baseURL: String,
-        authToken: String,
-        onProgress: @escaping @MainActor (String) -> Void
-    ) async -> WholeBookMasterGuide? {
-        let (segments, coverageSummary) = await collectFullBookSegments(
+        authToken: String
+    ) async -> BookPageGranularCommentary {
+        let (label, text) = await extractUnitText(
             book: book,
             pdfDocument: pdfDocument,
+            unitIndex: unitIndex,
             baseURL: baseURL,
-            authToken: authToken,
-            onProgress: onProgress
+            authToken: authToken
         )
-        guard !segments.isEmpty else { return nil }
+
+        let meaningful = BookTextCleaner.meaningfulCharCount(text)
+        if meaningful < 14 {
+            return BookPageGranularCommentary(
+                unitIndex: unitIndex,
+                unitLabel: label,
+                sourceExcerpt: String(text.prefix(180)),
+                whatItSays: text.isEmpty ? "本页为封面、插图、空白页或仅含极少排版元素。" : "本页为题页/版权/标题页：\(text)",
+                keyPoints: text.isEmpty ? ["无正文要点（封面/空白页）"] : ["标题/题页信息：\(String(text.prefix(120)))"],
+                comparisons: "本页为结构过渡页，暂无正文对比内容。",
+                coreValues: "承接全书装帧与结构定位。",
+                keyTermsAndQuotes: text.isEmpty ? "—" : String(text.prefix(140)),
+                isFillerPage: true,
+                generatedAt: Date(),
+                modelUsed: "structural-skip"
+            )
+        }
 
         let langName: String = {
             switch replyLanguage.lowercased() {
@@ -282,117 +282,391 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
             default: return "中文"
             }
         }()
-        var lastModel = "ONE AI"
 
-        // Stage 1 (Map): Digest every part across the ENTIRE book so nothing is missed!
-        var partDigests: [String] = []
-        if segments.count == 1 {
-            partDigests.append("【\(segments[0].label)】\n\(String(segments[0].text.prefix(4000)))")
-        } else {
-            for (i, seg) in segments.enumerated() {
-                await onProgress("正在通读并深度拆解全书第 \(i + 1)/\(segments.count) 部分（\(seg.label)）…")
-                let mapPrompt = """
-                你是顶级人文与学术领读导师。我正在通读《\(book.title)》（作者：\(book.author)）的「\(seg.label)」（全书共 \(segments.count) 部分）。
-                请用\(langName)精准提炼这一部分的精髓（纯文本，不要 Markdown 星号或井号，控制在 350 字以内）：
-                1. 本部分核心内容与论证脉络
-                2. 作者传达的核心价值观、立场或思想观念
-                3. 关键术语/原词（如含阿语或外文请保留原词并注中文）与重要原句
+        let hasArabic = BookTextCleaner.containsArabic(text)
+        let prompt = """
+        你是顶级人文与学术显微级精读导师。请对《\(book.title)》（作者：\(book.author)）的「\(label)」做**极其细微、透彻、毫无遗漏的深度精讲**。
+        \(previousSummary.isEmpty ? "" : "【前页/前章承接脉络】\(String(previousSummary.prefix(260)))\n")
+        请用\(langName)严格按以下 5 个固定标题输出（保留【】标题，不要使用 ** 或 ### 等杂乱 Markdown 符号）：
 
-                【原文内容】
-                \(String(seg.text.prefix(3800)))
-                """
-                if let res = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(
-                    prompt: mapPrompt,
-                    history: [],
-                    systemPrompt: "你是严谨、深刻的整书精讲学者，绝不胡编书中不存在的内容，只基于提供的全书原文进行高密度提炼。",
-                    timeout: 32
-                ) {
-                    lastModel = res.model
-                    partDigests.append("【\(seg.label)】\n\(res.reply.trimmingCharacters(in: .whitespacesAndNewlines))")
-                } else {
-                    partDigests.append("【\(seg.label)】\n\(String(seg.text.prefix(900)))")
-                }
+        【本页细微精讲】
+        逐层讲清这一页/这一章究竟在讲什么、作者的论证逻辑如何一步步展开、每一个关键细节或例子说明了什么。
+
+        【核心重点】
+        用 3-5 条简明有力的要点（每条以 "- " 开头），明确标出这一页/章必须记住和掌握的核心重点。
+
+        【深度对比与辨析】
+        深入挖掘本页/章内部或与前文/现实中的对比关系（例如：正反观点对比、易混淆概念辨析、不同层次/立场对比、古今或理论与实践对照；如果原文直接对比了两个概念，务必点透异同）。
+
+        【核心价值观与读者收获】
+        点明作者在这一页/章背后传递的核心价值观、立场信念，以及最想让读者读完后领悟并带走什么。
+
+        【关键原词与金句】
+        提炼本页最重要的 2-5 个关键词/原句\(hasArabic ? "（务必保留阿拉伯语原词、词根/原意及本页语境义）" : "（如有外文/术语请保留原词并精准解释）")。
+
+        【\(label)原文】
+        \(String(text.prefix(3800)))
+        """
+
+        var replyText = ""
+        var modelUsed = "ONE AI"
+        if let res = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(
+            prompt: prompt,
+            history: [],
+            systemPrompt: "你是极其细致、严谨的逐页精讲导师。每一页都要讲透「讲了什么、核心重点、深度对比、核心价值观、关键原词」，绝不敷衍泛泛而谈，只依据原文展开。",
+            timeout: 36
+        ) {
+            replyText = res.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+            modelUsed = res.model
+        }
+
+        if replyText.isEmpty {
+            return BookPageGranularCommentary(
+                unitIndex: unitIndex,
+                unitLabel: label,
+                sourceExcerpt: String(text.prefix(240)),
+                whatItSays: "本页原文已成功提取/识字，当前 AI 通道繁忙，请稍后点击「重新精讲本页」。原文节选：\(String(text.prefix(260)))",
+                keyPoints: ["原文已就绪（\(text.count) 字），等待重新精讲"],
+                comparisons: "待 AI 连接恢复后生成对比分析。",
+                coreValues: "待 AI 连接恢复后提炼核心价值观。",
+                keyTermsAndQuotes: String(text.prefix(120)),
+                isFillerPage: false,
+                generatedAt: Date(),
+                modelUsed: "offline-fallback"
+            )
+        }
+
+        let whatItSays = Self.extractSection(keywords: ["本页细微精讲", "本章细微精讲", "细微精讲", "本页精讲", "讲了什么"], from: replyText) ?? String(replyText.prefix(500))
+        let rawPoints = Self.extractSection(keywords: ["核心重点", "必掌握重点", "本页重点", "重点"], from: replyText) ?? ""
+        let keyPoints = Self.parseBulletPoints(rawPoints)
+        let comparisons = Self.extractSection(keywords: ["深度对比", "对比与辨析", "概念辨析", "对比"], from: replyText) ?? "本页侧重正面立论阐述，可与前后章节观点对照理解。"
+        let coreValues = Self.extractSection(keywords: ["核心价值观", "读者收获", "价值观", "想让读者"], from: replyText) ?? ""
+        let keyTerms = Self.extractSection(keywords: ["关键原词", "金句", "关键词", "术语"], from: replyText) ?? ""
+
+        return BookPageGranularCommentary(
+            unitIndex: unitIndex,
+            unitLabel: label,
+            sourceExcerpt: String(text.prefix(260)),
+            whatItSays: whatItSays,
+            keyPoints: keyPoints.isEmpty ? [String(whatItSays.prefix(100))] : keyPoints,
+            comparisons: comparisons,
+            coreValues: coreValues,
+            keyTermsAndQuotes: keyTerms,
+            isFillerPage: false,
+            generatedAt: Date(),
+            modelUsed: modelUsed
+        )
+    }
+
+    /// Scans & explains EVERY page (PDF) or EVERY chapter (EPUB/TXT) incrementally with per-page checkpointing,
+    /// then synthesizes the complete Whole-Book Macro Report (Overview + Core Values + Author Intent + Highlights + Master Comparisons)!
+    func scanAndExplainEntireBook(
+        book: LibBookItem,
+        pdfDocument: PDFDocument?,
+        replyLanguage: String,
+        baseURL: String,
+        authToken: String,
+        forceRestart: Bool = false,
+        maxUnitsLimit: Int? = nil,
+        onUnitCompleted: @escaping @MainActor (WholeBookMasterGuide, String) -> Void
+    ) async -> WholeBookMasterGuide? {
+        let (totalCount, isPDF) = totalUnits(for: book, pdfDocument: pdfDocument)
+        guard totalCount > 0 else { return nil }
+        let targetLimit = maxUnitsLimit.map { min(totalCount, max(1, $0)) } ?? totalCount
+
+        var existingMap: [Int: BookPageGranularCommentary] = [:]
+        var existingGuide = forceRestart ? nil : loadGuide(for: book.id)
+        if let g = existingGuide {
+            for item in g.pageCommentaries where item.modelUsed != "offline-fallback" {
+                existingMap[item.unitIndex] = item
             }
         }
 
-        // Stage 2 (Reduce): Synthesize the Whole-Book Master Guide covering ALL 5 required dimensions!
-        await onProgress("正在融会贯通全书脉络，撰写《整书 AI 深度精讲与核心价值观报告》…")
-        let allDigestsText = partDigests.joined(separator: "\n\n---\n\n")
+        var prevSummary = ""
+        for u in 1...targetLimit {
+            if Task.isCancelled { break }
+            if let already = existingMap[u] {
+                prevSummary = String(already.whatItSays.prefix(220))
+                continue
+            }
+
+            let unitKind = isPDF ? "页" : "章"
+            let currentSnapshot = buildGuideSnapshot(
+                book: book,
+                existing: existingGuide,
+                commentariesMap: existingMap,
+                totalUnits: totalCount,
+                isPDF: isPDF,
+                replyLanguage: replyLanguage
+            )
+            await onUnitCompleted(currentSnapshot, "正在扫描并显微精讲第 \(u) / \(targetLimit) \(unitKind)（已完成 \(existingMap.count) \(unitKind)，可随时点开已完成的\(unitKind)查看）…")
+
+            let commentary = await explainSingleUnit(
+                book: book,
+                pdfDocument: pdfDocument,
+                unitIndex: u,
+                previousSummary: prevSummary,
+                replyLanguage: replyLanguage,
+                baseURL: baseURL,
+                authToken: authToken
+            )
+            existingMap[u] = commentary
+            if !commentary.isFillerPage {
+                prevSummary = String(commentary.whatItSays.prefix(220))
+            }
+
+            // Checkpoint IMMEDIATELY to disk after every single page/chapter!
+            let checkpoint = buildGuideSnapshot(
+                book: book,
+                existing: existingGuide,
+                commentariesMap: existingMap,
+                totalUnits: totalCount,
+                isPDF: isPDF,
+                replyLanguage: replyLanguage
+            )
+            saveGuide(checkpoint)
+            existingGuide = checkpoint
+            await onUnitCompleted(checkpoint, "已完成第 \(u) / \(targetLimit) \(unitKind)精讲（进度 \(existingMap.count)/\(targetLimit)）")
+        }
+
+        // Synthesize Whole-Book Macro Report grounded in ALL per-page/per-chapter commentaries!
+        let ordered = existingMap.values.sorted { $0.unitIndex < $1.unitIndex }
+        guard !ordered.isEmpty else { return existingGuide }
+
+        let preSynth = buildGuideSnapshot(
+            book: book,
+            existing: existingGuide,
+            commentariesMap: existingMap,
+            totalUnits: totalCount,
+            isPDF: isPDF,
+            replyLanguage: replyLanguage
+        )
+        await onUnitCompleted(preSynth, "全书 \(ordered.count) \(isPDF ? "页" : "章")已扫描精讲完毕，正在汇总提炼整书核心价值观、重点与跨页对比…")
+
+        let finalGuide = await synthesizeMacroFromPageCommentaries(
+            book: book,
+            orderedCommentaries: ordered,
+            totalUnits: totalCount,
+            isPDF: isPDF,
+            replyLanguage: replyLanguage
+        )
+        saveGuide(finalGuide)
+        await onUnitCompleted(finalGuide, "整书总纲与逐\(isPDF ? "页" : "章")精讲全部完成（共 \(ordered.count) \(isPDF ? "页" : "章")，可直接一键导出完整精讲 PDF）")
+        return finalGuide
+    }
+
+    /// Explains or re-explains ONE specific page/chapter on demand and merges it cleanly into the persisted WholeBookMasterGuide!
+    func explainAndUpsertSingleUnit(
+        book: LibBookItem,
+        pdfDocument: PDFDocument?,
+        unitIndex: Int,
+        replyLanguage: String,
+        baseURL: String,
+        authToken: String
+    ) async -> (guide: WholeBookMasterGuide, unit: BookPageGranularCommentary) {
+        let (totalCount, isPDF) = totalUnits(for: book, pdfDocument: pdfDocument)
+        let existing = loadGuide(for: book.id)
+        var map: [Int: BookPageGranularCommentary] = [:]
+        if let g = existing {
+            for c in g.pageCommentaries { map[c.unitIndex] = c }
+        }
+        let prevSummary = map[unitIndex - 1]?.whatItSays ?? ""
+        let commentary = await explainSingleUnit(
+            book: book,
+            pdfDocument: pdfDocument,
+            unitIndex: unitIndex,
+            previousSummary: prevSummary,
+            replyLanguage: replyLanguage,
+            baseURL: baseURL,
+            authToken: authToken
+        )
+        map[unitIndex] = commentary
+        let updated = buildGuideSnapshot(
+            book: book,
+            existing: existing,
+            commentariesMap: map,
+            totalUnits: totalCount,
+            isPDF: isPDF,
+            replyLanguage: replyLanguage
+        )
+        saveGuide(updated)
+        return (updated, commentary)
+    }
+
+    private func buildGuideSnapshot(
+        book: LibBookItem,
+        existing: WholeBookMasterGuide?,
+        commentariesMap: [Int: BookPageGranularCommentary],
+        totalUnits: Int,
+        isPDF: Bool,
+        replyLanguage: String
+    ) -> WholeBookMasterGuide {
+        let ordered = commentariesMap.values.sorted { $0.unitIndex < $1.unitIndex }
+        let unitWord = isPDF ? "页" : "章"
+        let cov = "已逐\(unitWord)精讲 \(ordered.count) / \(totalUnits) \(unitWord)"
+        return WholeBookMasterGuide(
+            bookId: book.id,
+            bookTitle: book.title,
+            author: book.author,
+            language: replyLanguage,
+            generatedAt: Date(),
+            coverageSummary: cov,
+            totalUnits: totalUnits,
+            isPDFBook: isPDF,
+            overview: existing?.overview ?? "",
+            coreValues: existing?.coreValues ?? "",
+            authorIntentForReader: existing?.authorIntentForReader ?? "",
+            keyHighlights: existing?.keyHighlights ?? "",
+            masterComparisons: existing?.masterComparisons ?? "",
+            chapterByChapter: existing?.chapterByChapter ?? "",
+            keyConcepts: existing?.keyConcepts ?? "",
+            quotesAndInsights: existing?.quotesAndInsights ?? "",
+            fullMarkdownText: existing?.fullMarkdownText ?? "",
+            modelUsed: existing?.modelUsed ?? (ordered.last?.modelUsed ?? "ONE AI"),
+            pageCommentaries: ordered
+        )
+    }
+
+    private func synthesizeMacroFromPageCommentaries(
+        book: LibBookItem,
+        orderedCommentaries: [BookPageGranularCommentary],
+        totalUnits: Int,
+        isPDF: Bool,
+        replyLanguage: String
+    ) async -> WholeBookMasterGuide {
+        let substantive = orderedCommentaries.filter { !$0.isFillerPage }
+        let sourceList = substantive.isEmpty ? orderedCommentaries : substantive
+
+        // Build compact high-density digest across ALL pages/chapters (evenly compressed if very long)
+        let perItemBudget = max(120, min(520, 11000 / max(1, sourceList.count)))
+        let digestText = sourceList.map { c in
+            let pts = c.keyPoints.prefix(3).joined(separator: "；")
+            let block = "[\(c.unitLabel)] 概要：\(c.whatItSays)｜重点：\(pts)｜对比：\(c.comparisons)｜价值观：\(c.coreValues)"
+            return String(block.prefix(perItemBudget))
+        }.joined(separator: "\n")
+
+        let unitWord = isPDF ? "页" : "章"
+        let coverageSummary = "全书逐\(unitWord)扫描精讲 \(orderedCommentaries.count)/\(totalUnits) \(unitWord)"
+        let langName: String = {
+            switch replyLanguage.lowercased() {
+            case "en": return "English"
+            case "ar": return "العربية"
+            default: return "中文"
+            }
+        }()
+
         let reducePrompt = """
-        你已经通读了整本《\(book.title)》（作者：\(book.author)，覆盖范围：\(coverageSummary)）。
-        请用\(langName)撰写一份**出版级、极度规整、透彻深刻的整书 AI 精讲报告**。
-        严格按照以下 5 个固定标题分段输出（保留【】标题，正文不要使用 ** 或 ### 等杂乱 Markdown 符号）：
+        你已经逐\(unitWord)扫描并精讲完了整本《\(book.title)》（作者：\(book.author)，覆盖：\(coverageSummary)）。
+        请基于以下全书逐\(unitWord)精讲笔记，用\(langName)撰写一份**出版级、极其透彻规整的全书宏观总纲**。
+        严格按以下 7 个固定标题输出（保留【】标题，不要用 ** 或 ###）：
 
         【全书总览】
-        用 2-3 段清晰交代这本书究竟在讲什么、写作背景、要解决的根本问题以及全书主线。
+        用 2-3 段透彻讲清整本书到底在讲什么、核心主线是什么、作者为什么写这本书。
 
         【核心价值观与思想观念】
-        深入揭示作者在整本书中反复强调的核心价值观、世界观、人生观/方法论与底线信念（分条展开，讲透为什么作者这样主张）。
+        系统梳理整本书最核心的价值观、世界观、道德/方法论准则与底线信念（分条深入阐述）。
 
-        【全书结构与逐部分精讲】
-        按从头到尾的顺序，对全书每一个主要章节/部分进行清晰、有逻辑的精讲，说明每一部分如何推进全书的核心观念。
+        【作者想让读者读到什么】
+        明确回答：作者最希望读者读完这本书后真正领悟、改变或带走哪些认识与行动。
 
-        【核心概念与关键术语】
-        提炼全书最重要的 6-10 个核心概念或关键词（如果原书是阿语或外文，请保留原词、词根/原意及在本书中的深层含义）。
+        【全书核心重点】
+        汇总全书最必须掌握的 6-10 个核心重点（每条以 "- " 开头，标明对应页/章脉络）。
 
-        【经典原句与现实启示】
-        精选全书最有启发性的思想要点/金句，并给出对当下学习、生活或思考的具体启示。
+        【全书深度对比与辨析】
+        提炼贯穿整本书的重要对比（例如：正反立场对比、关键概念辨析、不同阶段/学派对比、书内前后呼应与现实对照）。
 
-        【全书通读分段笔记】
-        \(String(allDigestsText.prefix(11000)))
+        【全书结构脉络】
+        从开篇到终章，用清晰逻辑线串起全书结构。
+
+        【核心术语与经典启示】
+        汇集全书最关键的原词术语（保留阿语/外文原词）与最具启发性的原句/现实启示。
+
+        【全书逐\(unitWord)精讲汇编】
+        \(String(digestText.prefix(12000)))
         """
 
-        let masterReply: String
+        var masterReply = ""
+        var modelUsed = orderedCommentaries.last?.modelUsed ?? "ONE AI"
         if let res = await EarthOneDirectFreeAIRouter.shared.chatDirectFree(
             prompt: reducePrompt,
             history: [],
-            systemPrompt: "你是 EARTH ONE 顶级数字图书馆的整书精讲总编，擅长把整部著作的核心价值观、全书结构和深层观念讲得既透彻又规整。",
+            systemPrompt: "你是 EARTH ONE 顶级数字图书馆的整书总编，擅长把整本书的核心价值观、作者意图、核心重点和贯穿对比讲得极其清晰透彻。",
             timeout: 45
         ) {
-            lastModel = res.model
             masterReply = res.reply.trimmingCharacters(in: .whitespacesAndNewlines)
-        } else {
-            masterReply = """
-            【全书总览】
-            《\(book.title)》已完成全书通读提取（\(coverageSummary)）。当前云端精讲通道繁忙，已保留全书分段精髓供离线研读。
-
-            【全书结构与逐部分精讲】
-            \(allDigestsText)
-            """
+            modelUsed = res.model
         }
 
-        let overview = extractSection(keywords: ["全书总览", "全书概览", "内容总览", "这本书在讲什么"], from: masterReply) ?? String(masterReply.prefix(700))
-        let coreValues = extractSection(keywords: ["核心价值观", "思想观念", "核心观念", "价值立场"], from: masterReply) ?? ""
-        let chapterByChapter = extractSection(keywords: ["全书结构", "逐部分精讲", "逐章精讲", "章节精讲", "结构脉络"], from: masterReply) ?? allDigestsText
-        let keyConcepts = extractSection(keywords: ["核心概念", "关键术语", "关键词"], from: masterReply) ?? ""
-        let quotes = extractSection(keywords: ["经典原句", "现实启示", "金句", "启示"], from: masterReply) ?? ""
+        if masterReply.isEmpty {
+            masterReply = "【全书总览】\n已完成《\(book.title)》\(coverageSummary)。\n\n【全书结构脉络】\n\(String(digestText.prefix(3000)))"
+        }
 
-        let guide = WholeBookMasterGuide(
+        let aggOverview = sourceList.prefix(6).map { "【\($0.unitLabel)】\($0.whatItSays)" }.joined(separator: "\n\n")
+        let aggValues = sourceList.compactMap { $0.coreValues.isEmpty ? nil : "• \($0.unitLabel)：\($0.coreValues)" }.joined(separator: "\n")
+        let aggHighlights = sourceList.flatMap { c in c.keyPoints.prefix(2).map { "- [\(c.unitLabel)] \($0)" } }.joined(separator: "\n")
+        let aggComparisons = sourceList.compactMap { $0.comparisons.isEmpty ? nil : "• \($0.unitLabel)：\($0.comparisons)" }.joined(separator: "\n")
+        let aggConcepts = sourceList.compactMap { ($0.keyTermsAndQuotes.isEmpty || $0.keyTermsAndQuotes == "—") ? nil : "• \($0.unitLabel)：\($0.keyTermsAndQuotes)" }.joined(separator: "\n")
+
+        let overview = Self.extractSection(keywords: ["全书总览", "全书概览", "这本书在讲什么"], from: masterReply)
+            ?? (masterReply.count >= 40 ? String(masterReply.prefix(650)) : aggOverview)
+        let coreValues = Self.extractSection(keywords: ["核心价值观", "思想观念", "核心观念"], from: masterReply)
+            ?? aggValues
+        let authorIntent = Self.extractSection(keywords: ["作者想让读者", "想让读者读到", "读者收获"], from: masterReply)
+            ?? (coreValues.isEmpty ? aggValues : coreValues)
+        let keyHighlights = Self.extractSection(keywords: ["全书核心重点", "核心重点", "重点总清单"], from: masterReply)
+            ?? aggHighlights
+        let masterComparisons = Self.extractSection(keywords: ["全书深度对比", "深度对比", "对比与辨析"], from: masterReply)
+            ?? aggComparisons
+        let structure = Self.extractSection(keywords: ["全书结构", "结构脉络", "逐章精讲"], from: masterReply)
+            ?? aggOverview
+        let conceptsAndQuotes = Self.extractSection(keywords: ["核心术语", "经典启示", "核心概念", "经典原句"], from: masterReply)
+            ?? aggConcepts
+
+        return WholeBookMasterGuide(
             bookId: book.id,
             bookTitle: book.title,
             author: book.author,
             language: replyLanguage,
             generatedAt: Date(),
             coverageSummary: coverageSummary,
+            totalUnits: totalUnits,
+            isPDFBook: isPDF,
             overview: overview,
             coreValues: coreValues,
-            chapterByChapter: chapterByChapter,
-            keyConcepts: keyConcepts,
-            quotesAndInsights: quotes,
+            authorIntentForReader: authorIntent,
+            keyHighlights: keyHighlights,
+            masterComparisons: masterComparisons,
+            chapterByChapter: structure,
+            keyConcepts: conceptsAndQuotes,
+            quotesAndInsights: "",
             fullMarkdownText: masterReply,
-            modelUsed: lastModel
+            modelUsed: modelUsed,
+            pageCommentaries: orderedCommentaries
         )
-        saveGuide(guide)
-        return guide
     }
 
-    private func extractSection(keywords: [String], from text: String) -> String? {
+    static func parseBulletPoints(_ raw: String) -> [String] {
+        raw.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .map { line in
+                line.replacingOccurrences(of: "^(?:[-*•·▪▫◦]|\\d{1,2}[.、)）])\\s*", with: "", options: .regularExpression)
+                    .replacingOccurrences(of: "**", with: "")
+                    .trimmingCharacters(in: .whitespaces)
+            }
+            .filter { !$0.isEmpty }
+    }
+
+    static func extractSection(keywords: [String], from text: String) -> String? {
         let allHeadingKeywords = [
+            "本页细微精讲", "本章细微精讲", "细微精讲", "本页精讲", "讲了什么",
             "全书总览", "全书概览", "内容总览", "这本书在讲什么",
             "核心价值观", "思想观念", "核心观念", "价值立场",
-            "全书结构", "逐部分精讲", "逐章精讲", "章节精讲", "结构脉络",
-            "核心概念", "关键术语", "关键词",
-            "经典原句", "现实启示", "金句"
+            "作者想让读者", "想让读者读到", "读者收获",
+            "全书核心重点", "核心重点", "必掌握重点", "本页重点", "重点总清单",
+            "全书深度对比", "深度对比", "对比与辨析", "概念辨析",
+            "全书结构", "结构脉络", "逐部分精讲", "逐章精讲",
+            "核心术语", "经典启示", "核心概念", "关键原词", "金句", "关键术语"
         ]
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
 
@@ -413,10 +687,9 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
                 let matchesTarget = keywords.contains(where: { trimmed.contains($0) })
                 if matchesTarget {
                     capturing = true
-                    // Capture any inline text right after a colon on the same heading line
                     if let colon = trimmed.firstIndex(where: { $0 == "：" || $0 == ":" }) {
                         let tail = String(trimmed[trimmed.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-                        if tail.count >= 8 { collected.append(tail) }
+                        if tail.count >= 6 { collected.append(tail) }
                     }
                     continue
                 } else if capturing {
@@ -431,7 +704,7 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
     }
 }
 
-// MARK: - 2. Native Book-Grade Study Guide PDF Exporter (Pure CoreGraphics + PDFKit, ZERO WebKit!)
+// MARK: - 3. Complete Full-Book + Every-Page Granular Study Guide PDF Exporter (Pure CoreGraphics + CoreText, ZERO WebKit!)
 
 enum LibraryStudyGuidePDFExporter {
     struct ExportOutcome: Sendable {
@@ -442,7 +715,6 @@ enum LibraryStudyGuidePDFExporter {
         let summary: String
     }
 
-    /// Exports the Whole-Book AI 精讲 + AI Q&A turns + user annotations into a cleanly typeset multi-page A4 PDF!
     static func exportPDF(
         book: LibBookItem,
         guide: WholeBookMasterGuide?,
@@ -450,16 +722,17 @@ enum LibraryStudyGuidePDFExporter {
         annotations: [LibAnnotation],
         destinationURL: URL
     ) -> ExportOutcome {
-        let pageRect = CGRect(x: 0, y: 0, width: 595.2, height: 841.8) // Standard A4
-        let marginX: CGFloat = 54
-        let marginTop: CGFloat = 62
-        let marginBottom: CGFloat = 58
+        let pageRect = CGRect(x: 0, y: 0, width: 595.2, height: 841.8) // A4
+        let marginX: CGFloat = 50
+        let marginTop: CGFloat = 60
+        let marginBottom: CGFloat = 54
         let contentWidth = pageRect.width - marginX * 2
         let contentHeight = pageRect.height - marginTop - marginBottom
 
         let inkColor = NSColor(calibratedRed: 0.13, green: 0.12, blue: 0.11, alpha: 1.0)
-        let mutedColor = NSColor(calibratedRed: 0.45, green: 0.42, blue: 0.38, alpha: 1.0)
+        let mutedColor = NSColor(calibratedRed: 0.44, green: 0.41, blue: 0.37, alpha: 1.0)
         let accentColor = NSColor(calibratedRed: 0.61, green: 0.36, blue: 0.18, alpha: 1.0)
+        let subAccentColor = NSColor(calibratedRed: 0.16, green: 0.36, blue: 0.56, alpha: 1.0)
 
         func serifFont(_ size: CGFloat, bold: Bool = false) -> NSFont {
             let names = bold ? ["SongtiSC-Bold", "STSongti-SC-Bold", "Georgia-Bold"] : ["SongtiSC-Regular", "STSongti-SC-Regular", "Georgia"]
@@ -469,36 +742,47 @@ enum LibraryStudyGuidePDFExporter {
             return NSFont.systemFont(ofSize: size, weight: bold ? .bold : .regular)
         }
 
-        // Build clean rich NSAttributedString for the entire study guide body
         let body = NSMutableAttributedString()
 
-        func appendSectionTitle(_ title: String) {
+        func appendMajorBanner(_ title: String) {
             let p = NSMutableParagraphStyle()
-            p.paragraphSpacingBefore = 18
-            p.paragraphSpacing = 8
+            p.paragraphSpacingBefore = 22
+            p.paragraphSpacing = 10
             p.lineSpacing = 4
             body.append(NSAttributedString(string: title + "\n", attributes: [
-                .font: serifFont(15.5, bold: true),
+                .font: serifFont(16.5, bold: true),
                 .foregroundColor: accentColor,
                 .paragraphStyle: p
             ]))
         }
 
-        func appendCleanProse(_ raw: String) {
+        func appendSubHeading(_ title: String, color: NSColor? = nil) {
+            let p = NSMutableParagraphStyle()
+            p.paragraphSpacingBefore = 12
+            p.paragraphSpacing = 5
+            p.lineSpacing = 3.5
+            body.append(NSAttributedString(string: title + "\n", attributes: [
+                .font: serifFont(12.6, bold: true),
+                .foregroundColor: color ?? accentColor,
+                .paragraphStyle: p
+            ]))
+        }
+
+        func appendCleanProse(_ raw: String, fontSize: CGFloat = 11.2, color: NSColor? = nil) {
             let blocks = BookTextCleaner.parseCleanAIProse(raw)
             for b in blocks {
                 let isRTL = BookTextCleaner.isArabicHeavyText(b.text)
                 let p = NSMutableParagraphStyle()
                 p.baseWritingDirection = isRTL ? .rightToLeft : .natural
                 p.alignment = isRTL ? .right : .natural
-                p.lineSpacing = 5.5
-                p.paragraphSpacing = 9
+                p.lineSpacing = 5.0
+                p.paragraphSpacing = 7.5
                 switch b.kind {
                 case .h1, .h2:
-                    p.paragraphSpacingBefore = 12
-                    p.paragraphSpacing = 5
+                    p.paragraphSpacingBefore = 10
+                    p.paragraphSpacing = 4
                     body.append(NSAttributedString(string: b.text + "\n", attributes: [
-                        .font: serifFont(13.2, bold: true),
+                        .font: serifFont(fontSize + 1.4, bold: true),
                         .foregroundColor: accentColor,
                         .paragraphStyle: p
                     ]))
@@ -506,75 +790,146 @@ enum LibraryStudyGuidePDFExporter {
                     p.headIndent = 14
                     p.firstLineHeadIndent = 4
                     body.append(NSAttributedString(string: "•  " + b.text + "\n", attributes: [
-                        .font: serifFont(11.4, bold: false),
-                        .foregroundColor: inkColor,
+                        .font: serifFont(fontSize, bold: false),
+                        .foregroundColor: color ?? inkColor,
                         .paragraphStyle: p
                     ]))
                 default:
                     body.append(NSAttributedString(string: b.text + "\n", attributes: [
-                        .font: serifFont(11.6, bold: false),
-                        .foregroundColor: inkColor,
+                        .font: serifFont(fontSize, bold: false),
+                        .foregroundColor: color ?? inkColor,
                         .paragraphStyle: p
                     ]))
                 }
             }
         }
 
+        // PART I: Macro Whole-Book Overview, Core Values, Author Intent, Highlights & Master Comparisons
         if let g = guide {
+            appendMajorBanner("第一篇 · 整书宏观总纲与核心价值观")
             if !g.overview.isEmpty {
-                appendSectionTitle("一、全书总览 · 这本书在讲什么")
+                appendSubHeading("一、全书总览（这本书到底在讲什么）")
                 appendCleanProse(g.overview)
             }
             if !g.coreValues.isEmpty {
-                appendSectionTitle("二、核心价值观与作者传达的观念")
+                appendSubHeading("二、核心价值观与思想观念")
                 appendCleanProse(g.coreValues)
             }
+            if !g.authorIntentForReader.isEmpty {
+                appendSubHeading("三、作者最想让读者读到什么")
+                appendCleanProse(g.authorIntentForReader)
+            }
+            if !g.keyHighlights.isEmpty {
+                appendSubHeading("四、全书核心重点总清单")
+                appendCleanProse(g.keyHighlights)
+            }
+            if !g.masterComparisons.isEmpty {
+                appendSubHeading("五、全书深度对比与思想辨析", color: subAccentColor)
+                appendCleanProse(g.masterComparisons)
+            }
             if !g.chapterByChapter.isEmpty {
-                appendSectionTitle("三、全书结构与逐部分深度精讲")
+                appendSubHeading("六、全书结构脉络")
                 appendCleanProse(g.chapterByChapter)
             }
             if !g.keyConcepts.isEmpty {
-                appendSectionTitle("四、核心概念与关键术语")
+                appendSubHeading("七、核心术语与经典启示")
                 appendCleanProse(g.keyConcepts)
             }
-            if !g.quotesAndInsights.isEmpty {
-                appendSectionTitle("五、经典原句与现实启示")
-                appendCleanProse(g.quotesAndInsights)
+
+            // PART II: Every Single Page / Chapter Fine-Grained Commentary!
+            if !g.pageCommentaries.isEmpty {
+                let unitWord = g.isPDFBook ? "页" : "章"
+                appendMajorBanner("第二篇 · 全书逐\(unitWord)显微级精讲大全（共 \(g.pageCommentaries.count) \(unitWord)）")
+
+                for item in g.pageCommentaries.sorted(by: { $0.unitIndex < $1.unitIndex }) {
+                    // Page / Chapter Header
+                    let hPara = NSMutableParagraphStyle()
+                    hPara.paragraphSpacingBefore = 18
+                    hPara.paragraphSpacing = 6
+                    body.append(NSAttributedString(string: "【\(item.unitLabel)】\n", attributes: [
+                        .font: serifFont(14.0, bold: true),
+                        .foregroundColor: accentColor,
+                        .paragraphStyle: hPara
+                    ]))
+
+                    if !item.sourceExcerpt.isEmpty {
+                        let exPara = NSMutableParagraphStyle()
+                        let exRTL = BookTextCleaner.isArabicHeavyText(item.sourceExcerpt)
+                        exPara.baseWritingDirection = exRTL ? .rightToLeft : .natural
+                        exPara.alignment = exRTL ? .right : .natural
+                        exPara.headIndent = 10
+                        exPara.firstLineHeadIndent = 10
+                        exPara.lineSpacing = 4
+                        exPara.paragraphSpacing = 7
+                        body.append(NSAttributedString(string: "原文摘录：\(String(item.sourceExcerpt.prefix(180)))…\n", attributes: [
+                            .font: serifFont(10.0, bold: false),
+                            .foregroundColor: mutedColor,
+                            .paragraphStyle: exPara
+                        ]))
+                    }
+
+                    appendSubHeading("1. 本\(unitWord)细微精讲（讲了什么）", color: inkColor)
+                    appendCleanProse(item.whatItSays, fontSize: 10.9)
+
+                    if !item.keyPoints.isEmpty {
+                        appendSubHeading("2. 核心重点", color: accentColor)
+                        for pt in item.keyPoints {
+                            let p = NSMutableParagraphStyle()
+                            p.headIndent = 14
+                            p.firstLineHeadIndent = 4
+                            p.lineSpacing = 4.5
+                            p.paragraphSpacing = 4.5
+                            body.append(NSAttributedString(string: "•  \(pt)\n", attributes: [
+                                .font: serifFont(10.8, bold: false),
+                                .foregroundColor: inkColor,
+                                .paragraphStyle: p
+                            ]))
+                        }
+                    }
+
+                    if !item.comparisons.isEmpty && !item.isFillerPage {
+                        appendSubHeading("3. 深度对比与辨析", color: subAccentColor)
+                        appendCleanProse(item.comparisons, fontSize: 10.8)
+                    }
+
+                    if !item.coreValues.isEmpty && !item.isFillerPage {
+                        appendSubHeading("4. 核心价值观与读者收获", color: accentColor)
+                        appendCleanProse(item.coreValues, fontSize: 10.8)
+                    }
+
+                    if !item.keyTermsAndQuotes.isEmpty && item.keyTermsAndQuotes != "—" {
+                        appendSubHeading("5. 关键原词与金句", color: mutedColor)
+                        appendCleanProse(item.keyTermsAndQuotes, fontSize: 10.6, color: mutedColor)
+                    }
+                }
             }
         }
 
-        let aiTurns = chatTurns.filter { $0.role == "assistant" && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        // PART III: AI Companion Q&A & User Annotations
+        let aiTurns = chatTurns.filter { $0.role == "assistant" && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.modeBadge != "整书 AI 精讲" }
         if !aiTurns.isEmpty {
-            appendSectionTitle(guide == nil ? "一、AI 伴读精讲实录" : "六、AI 伴读深度问答与精讲记录")
+            appendMajorBanner("第三篇 · AI 伴读深度问答记录")
             for (idx, turn) in aiTurns.enumerated() {
-                let head = "[\(idx + 1)] \(turn.modeBadge)" + (turn.excerpt.isEmpty ? "" : " · 原文摘录：\(String(turn.excerpt.prefix(80)))")
-                let p = NSMutableParagraphStyle()
-                p.paragraphSpacingBefore = 10
-                p.paragraphSpacing = 4
-                body.append(NSAttributedString(string: head + "\n", attributes: [
-                    .font: serifFont(11.8, bold: true),
-                    .foregroundColor: inkColor,
-                    .paragraphStyle: p
-                ]))
-                appendCleanProse(turn.content)
+                appendSubHeading("[\(idx + 1)] \(turn.modeBadge)" + (turn.excerpt.isEmpty ? "" : " · \(String(turn.excerpt.prefix(60)))"), color: inkColor)
+                appendCleanProse(turn.content, fontSize: 10.8)
             }
         }
 
         if !annotations.isEmpty {
-            appendSectionTitle("附：个人划线与读书批注（\(annotations.count) 条）")
+            appendMajorBanner("附录 · 个人划线与读书批注（\(annotations.count) 条）")
             for (idx, ann) in annotations.enumerated() {
                 let p = NSMutableParagraphStyle()
                 p.lineSpacing = 4.5
-                p.paragraphSpacing = 7
+                p.paragraphSpacing = 6
                 p.headIndent = 10
                 body.append(NSAttributedString(string: "\(idx + 1). 「\(ann.selectedText)」\n", attributes: [
-                    .font: serifFont(11.2, bold: true),
+                    .font: serifFont(10.8, bold: true),
                     .foregroundColor: inkColor,
                     .paragraphStyle: p
                 ]))
                 if !ann.note.isEmpty {
                     body.append(NSAttributedString(string: "   笔记：\(ann.note)\n", attributes: [
-                        .font: serifFont(10.8, bold: false),
+                        .font: serifFont(10.4, bold: false),
                         .foregroundColor: mutedColor,
                         .paragraphStyle: p
                     ]))
@@ -583,10 +938,10 @@ enum LibraryStudyGuidePDFExporter {
         }
 
         if body.length == 0 {
-            appendCleanProse("本书暂无精讲内容，请先点击「整书 AI 精讲」生成全书精讲后再导出 PDF。")
+            appendCleanProse("本书暂无精讲内容，请先点击「整书逐页精讲」生成后再导出 PDF。")
         }
 
-        // Paginate with CoreText CTFramesetter into clean multi-page PDF!
+        // Paginate cleanly with CoreText CTFramesetter
         let framesetter = CTFramesetterCreateWithAttributedString(body as CFAttributedString)
         var pageRanges: [CFRange] = []
         var currentLocation = 0
@@ -600,87 +955,85 @@ enum LibraryStudyGuidePDFExporter {
             currentLocation += visible.length
         }
 
-        let totalPages = 1 + pageRanges.count // Cover page + content pages
+        let totalPages = 1 + pageRanges.count
         var mediaBox = pageRect
         guard let ctx = CGContext(destinationURL as CFURL, mediaBox: &mediaBox, nil) else {
-            return ExportOutcome(ok: false, url: nil, pageCount: 0, fileSizeBytes: 0, summary: "无法创建目标 PDF 文件：\(destinationURL.path)")
+            return ExportOutcome(ok: false, url: nil, pageCount: 0, fileSizeBytes: 0, summary: "无法创建 PDF 文件：\(destinationURL.path)")
         }
 
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd HH:mm"
         let dateStr = df.string(from: Date())
 
-        // Page 1: Editorial Cover Page
+        // Page 1: Scholar's Edition Cover Page
         ctx.beginPDFPage(nil)
         ctx.setFillColor(NSColor(calibratedRed: 0.988, green: 0.980, blue: 0.962, alpha: 1.0).cgColor)
         ctx.fill(pageRect)
-        // Refined accent vertical spine rule
         ctx.setFillColor(accentColor.cgColor)
-        ctx.fill(CGRect(x: 42, y: 90, width: 4, height: pageRect.height - 180))
+        ctx.fill(CGRect(x: 42, y: 86, width: 4.5, height: pageRect.height - 172))
 
         let nsCoverCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = nsCoverCtx
-        ("EARTH ONE · 数字图书馆整书精讲" as NSString).draw(
-            at: NSPoint(x: 72, y: pageRect.height - 150),
+        ("EARTH ONE · 整书与逐页显微级 AI 精讲典藏版" as NSString).draw(
+            at: NSPoint(x: 70, y: pageRect.height - 146),
             withAttributes: [.font: serifFont(12, bold: true), .foregroundColor: accentColor]
         )
         let titlePara = NSMutableParagraphStyle()
         titlePara.lineSpacing = 8
         ("《\(book.title)》" as NSString).draw(
-            in: NSRect(x: 70, y: pageRect.height - 340, width: pageRect.width - 130, height: 150),
-            withAttributes: [.font: serifFont(28, bold: true), .foregroundColor: inkColor, .paragraphStyle: titlePara]
+            in: NSRect(x: 68, y: pageRect.height - 336, width: pageRect.width - 128, height: 150),
+            withAttributes: [.font: serifFont(27, bold: true), .foregroundColor: inkColor, .paragraphStyle: titlePara]
         )
-        ("整书 AI 深度精讲 · 核心价值观与思想脉络报告" as NSString).draw(
-            at: NSPoint(x: 72, y: pageRect.height - 368),
-            withAttributes: [.font: serifFont(15, bold: false), .foregroundColor: mutedColor]
+        ("整书总览 · 核心价值观 · 必掌握重点 · 深度对比 · 逐页显微精讲大全" as NSString).draw(
+            at: NSPoint(x: 70, y: pageRect.height - 366),
+            withAttributes: [.font: serifFont(13.5, bold: false), .foregroundColor: mutedColor]
         )
+        let perPageCount = guide?.pageCommentaries.count ?? 0
+        let unitWord = (guide?.isPDFBook == true) ? "页" : "章"
         let metaLines = [
             "作者：\(book.author)",
-            guide.map { "通读范围：\($0.coverageSummary)" } ?? "内容来源：AI 伴读精讲与批注",
-            "生成引擎：\(guide?.modelUsed ?? "ONE AI")",
-            "整理时间：\(dateStr)",
-            "总页数：共 \(totalPages) 页"
+            "精讲覆盖：\(guide?.coverageSummary ?? "AI 伴读与批注")",
+            "包含逐\(unitWord)显微精讲：\(perPageCount) \(unitWord)（每\(unitWord)含细微精讲、重点、对比、核心价值观、关键原词）",
+            "导出时间：\(dateStr)",
+            "PDF 总页数：共 \(totalPages) 页"
         ].joined(separator: "\n")
         let metaPara = NSMutableParagraphStyle()
         metaPara.lineSpacing = 7
         (metaLines as NSString).draw(
-            in: NSRect(x: 72, y: 120, width: pageRect.width - 140, height: 140),
-            withAttributes: [.font: serifFont(11.5, bold: false), .foregroundColor: mutedColor, .paragraphStyle: metaPara]
+            in: NSRect(x: 70, y: 112, width: pageRect.width - 132, height: 150),
+            withAttributes: [.font: serifFont(11.2, bold: false), .foregroundColor: mutedColor, .paragraphStyle: metaPara]
         )
         NSGraphicsContext.restoreGraphicsState()
         ctx.endPDFPage()
 
-        // Content Pages (2...N)
+        // Content Pages
         for (idx, range) in pageRanges.enumerated() {
             ctx.beginPDFPage(nil)
             ctx.setFillColor(NSColor.white.cgColor)
             ctx.fill(pageRect)
-
-            // Header hairline & running title
-            ctx.setStrokeColor(NSColor(calibratedWhite: 0.86, alpha: 1.0).cgColor)
+            ctx.setStrokeColor(NSColor(calibratedWhite: 0.87, alpha: 1.0).cgColor)
             ctx.setLineWidth(0.6)
-            ctx.move(to: CGPoint(x: marginX, y: pageRect.height - 42))
-            ctx.addLine(to: CGPoint(x: pageRect.width - marginX, y: pageRect.height - 42))
+            ctx.move(to: CGPoint(x: marginX, y: pageRect.height - 40))
+            ctx.addLine(to: CGPoint(x: pageRect.width - marginX, y: pageRect.height - 40))
             ctx.strokePath()
 
             let pageNum = idx + 2
             let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = nsCtx
-            ("《\(book.title)》· ONE 整书 AI 精讲" as NSString).draw(
-                at: NSPoint(x: marginX, y: pageRect.height - 34),
+            ("《\(book.title)》· ONE 整书与逐\(unitWord)精讲" as NSString).draw(
+                at: NSPoint(x: marginX, y: pageRect.height - 32),
                 withAttributes: [.font: serifFont(9.5, bold: false), .foregroundColor: mutedColor]
             )
             let footer = "—  第 \(pageNum) / \(totalPages) 页  —" as NSString
             let fSize = footer.size(withAttributes: [.font: serifFont(9.5, bold: false)])
             footer.draw(
-                at: NSPoint(x: (pageRect.width - fSize.width) / 2.0, y: 28),
+                at: NSPoint(x: (pageRect.width - fSize.width) / 2.0, y: 26),
                 withAttributes: [.font: serifFont(9.5, bold: false), .foregroundColor: mutedColor]
             )
             NSGraphicsContext.restoreGraphicsState()
 
-            // Draw CoreText body frame
             let framePath = CGPath(rect: CGRect(x: marginX, y: marginBottom, width: contentWidth, height: contentHeight), transform: nil)
             let ctFrame = CTFramesetterCreateFrame(framesetter, range, framePath, nil)
             CTFrameDraw(ctFrame, ctx)
@@ -698,58 +1051,84 @@ enum LibraryStudyGuidePDFExporter {
             pageCount: verifiedPages,
             fileSizeBytes: bytes,
             summary: ok
-                ? "已导出整书精讲 PDF（共 \(verifiedPages) 页，\(max(1, bytes / 1024)) KB）：\(destinationURL.lastPathComponent)"
+                ? "已导出全套整书+逐\(unitWord)精讲 PDF（共 \(verifiedPages) 页，含 \(perPageCount) \(unitWord)精讲，\(max(1, bytes / 1024)) KB）：\(destinationURL.lastPathComponent)"
                 : "PDF 导出校验失败"
         )
     }
 }
 
-// MARK: - 3. Whole-Book AI 精讲 Sheet View (Editorial Reader + Export PDF + Read Aloud)
+// MARK: - 4. Two-Column Clickable Page-Directory Scholar Workbench (点开每一页看细微精讲 + 全书总纲 + 一键导 PDF!)
 
 struct WholeBookMasterGuideSheetView: View {
     let book: LibBookItem
     let guide: WholeBookMasterGuide?
+    let totalUnits: Int
+    let isPDFBook: Bool
+    let selectedUnitIndex: Int // 0 = Macro Whole-Book Overview; 1...N = Specific Page/Chapter
     let isBusy: Bool
     let progressText: String
     let isDark: Bool
     let themeInk: Color
     let themeMuted: Color
-    let onRegenerate: () -> Void
+    let onSelectUnit: (Int) -> Void
+    let onStartFullScan: (Bool) -> Void // forceRestart
+    let onStopScan: () -> Void
+    let onExplainSingleUnit: (Int) -> Void
+    let onJumpToBookUnit: (Int) -> Void
     let onExportPDF: () -> Void
     let onReadAloud: (String) -> Void
     let onClose: () -> Void
 
     private let accent = Color(red: 0.61, green: 0.36, blue: 0.18)
+    private let blueAccent = Color(red: 0.18, green: 0.42, blue: 0.66)
+
+    private var unitWord: String { isPDFBook ? "页" : "章" }
+    private var commentaryByIndex: [Int: BookPageGranularCommentary] {
+        var dict: [Int: BookPageGranularCommentary] = [:]
+        for c in (guide?.pageCommentaries ?? []) {
+            dict[c.unitIndex] = c
+        }
+        return dict
+    }
 
     var body: some View {
+        let map = commentaryByIndex
+        let completedCount = map.count
+
         VStack(alignment: .leading, spacing: 0) {
-            // Header
+            // Top Toolbar
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("《\(book.title)》· 整书 AI 深度精讲")
-                        .font(.system(size: 16.5, weight: .bold, design: .serif))
+                    Text("《\(book.title)》· 全书逐\(unitWord)显微级 AI 精讲")
+                        .font(.system(size: 16, weight: .bold, design: .serif))
                         .foregroundStyle(themeInk)
                         .lineLimit(1)
-                    Text(guide?.coverageSummary ?? "覆盖全书核心内容、价值观、逐章精讲与关键术语")
+                    Text(isBusy && !progressText.isEmpty
+                         ? progressText
+                         : "已精讲 \(completedCount) / \(max(1, totalUnits)) \(unitWord) · 点击左侧任意一\(unitWord)即可查看该\(unitWord)细微精讲、重点、对比与核心价值观")
                         .font(.system(size: 11))
-                        .foregroundStyle(themeMuted)
+                        .foregroundStyle(isBusy ? accent : themeMuted)
+                        .lineLimit(1)
                 }
+
                 Spacer()
 
-                if let g = guide {
+                if isBusy {
                     Button {
-                        onReadAloud(g.fullMarkdownText)
+                        onStopScan()
                     } label: {
-                        Label("朗读", systemImage: "speaker.wave.2")
-                            .font(.system(size: 11.5, weight: .medium))
+                        Label("暂停（保留已完成）", systemImage: "stop.circle.fill")
+                            .font(.system(size: 11, weight: .semibold))
                     }
                     .buttonStyle(.bordered)
+                    .tint(.red)
                     .controlSize(.small)
-
+                } else {
                     Button {
-                        onExportPDF()
+                        onStartFullScan(false)
                     } label: {
-                        Label("导出精讲 PDF", systemImage: "doc.richtext")
+                        Label(completedCount == 0 ? "全书逐\(unitWord)扫描精讲" : (completedCount < totalUnits ? "继续精讲剩余\(unitWord)" : "重新汇总全书"),
+                              systemImage: "sparkles.rectangle.stack")
                             .font(.system(size: 11.5, weight: .semibold))
                     }
                     .buttonStyle(.borderedProminent)
@@ -757,15 +1136,17 @@ struct WholeBookMasterGuideSheetView: View {
                     .controlSize(.small)
                 }
 
-                Button {
-                    onRegenerate()
-                } label: {
-                    Label(guide == nil ? "开始整书精讲" : "重新通读", systemImage: "arrow.clockwise")
-                        .font(.system(size: 11.5, weight: .medium))
+                if guide != nil && (completedCount > 0 || !(guide?.overview.isEmpty ?? true)) {
+                    Button {
+                        onExportPDF()
+                    } label: {
+                        Label("全部导出 PDF", systemImage: "doc.richtext")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(blueAccent)
+                    .controlSize(.small)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(isBusy)
 
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
@@ -774,97 +1155,345 @@ struct WholeBookMasterGuideSheetView: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 16)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
 
             Divider()
 
-            if isBusy {
-                VStack(spacing: 14) {
-                    Spacer()
-                    ProgressView().controlSize(.regular)
-                    Text(progressText.isEmpty ? "正在通读整本书并提炼核心价值观与逐章脉络…" : progressText)
-                        .font(.system(size: 13.5, design: .serif))
-                        .foregroundStyle(themeInk)
-                    Text("AI 正在从开篇到终章分段通读整本书（不是只看一页），完成后会自动缓存并支持一键导出精讲 PDF。")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(themeMuted)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 460)
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let g = guide {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        if !g.overview.isEmpty {
-                            guideCard(title: "一、全书总览 · 这本书在讲什么", content: g.overview, highlight: false)
+            // Split View: Left Clickable Page/Chapter Directory | Right Ultra-Clean Fine-Grained Commentary
+            HStack(spacing: 0) {
+                // LEFT SIDEBAR: Whole-Book Overview + EVERY SINGLE PAGE / CHAPTER (1...N)
+                VStack(alignment: .leading, spacing: 6) {
+                    Button {
+                        onSelectUnit(0)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "books.vertical.fill")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(selectedUnitIndex == 0 ? .white : accent)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("全书总览与核心价值观")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("总纲 · 重点 · 对比 · 读者收获")
+                                    .font(.system(size: 9.5))
+                                    .opacity(0.8)
+                            }
+                            Spacer()
                         }
-                        if !g.coreValues.isEmpty {
-                            guideCard(title: "二、核心价值观与作者传达的观念", content: g.coreValues, highlight: true)
-                        }
-                        if !g.chapterByChapter.isEmpty {
-                            guideCard(title: "三、全书结构与逐部分深度精讲", content: g.chapterByChapter, highlight: false)
-                        }
-                        if !g.keyConcepts.isEmpty {
-                            guideCard(title: "四、核心概念与关键术语", content: g.keyConcepts, highlight: false)
-                        }
-                        if !g.quotesAndInsights.isEmpty {
-                            guideCard(title: "五、经典原句与现实启示", content: g.quotesAndInsights, highlight: false)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(selectedUnitIndex == 0 ? accent : themeInk.opacity(0.05))
+                        .foregroundStyle(selectedUnitIndex == 0 ? .white : themeInk)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+
+                    HStack {
+                        Text("逐\(unitWord)精讲目录（共 \(max(1, totalUnits)) \(unitWord)）")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(themeMuted)
+                        Spacer()
+                        Text("\(completedCount)/\(max(1, totalUnits))")
+                            .font(.system(size: 10, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(accent)
+                    }
+                    .padding(.top, 4)
+                    .padding(.horizontal, 2)
+
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 3) {
+                            ForEach(1...max(1, totalUnits), id: \.self) { idx in
+                                let item = map[idx]
+                                let isSel = selectedUnitIndex == idx
+                                let chName: String = {
+                                    if let label = item?.unitLabel, !label.isEmpty { return label }
+                                    if !isPDFBook && book.chapters.indices.contains(idx - 1) {
+                                        let t = book.chapters[idx - 1].title
+                                        return t.isEmpty ? "第 \(idx) 章" : "第 \(idx) 章 · \(t)"
+                                    }
+                                    return "第 \(idx) \(unitWord)"
+                                }()
+                                Button {
+                                    onSelectUnit(idx)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: item != nil ? (item!.isFillerPage ? "minus.circle" : "checkmark.circle.fill") : "circle")
+                                            .font(.system(size: 10.5))
+                                            .foregroundStyle(
+                                                isSel ? .white
+                                                : (item != nil ? (item!.isFillerPage ? themeMuted : Color.green) : themeMuted.opacity(0.45))
+                                            )
+                                        Text(chName)
+                                            .font(.system(size: 11.5, weight: isSel ? .semibold : .regular))
+                                            .lineLimit(1)
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 6)
+                                    .background(isSel ? accent : (item != nil ? themeInk.opacity(0.035) : Color.clear))
+                                    .foregroundStyle(isSel ? .white : themeInk)
+                                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
-                    .padding(24)
+                }
+                .padding(12)
+                .frame(width: 245)
+                .background(themeInk.opacity(0.025))
+
+                Divider()
+
+                // RIGHT DETAIL PANE
+                if selectedUnitIndex == 0 {
+                    macroWholeBookView
+                } else {
+                    singleUnitDetailView(unitIndex: selectedUnitIndex, item: map[selectedUnitIndex])
+                }
+            }
+        }
+        .frame(width: 960, height: 690)
+        .background(isDark ? Color(red: 0.10, green: 0.10, blue: 0.11) : Color(red: 0.988, green: 0.982, blue: 0.965))
+    }
+
+    private var macroWholeBookView: some View {
+        Group {
+            if let g = guide, !g.overview.isEmpty || !g.coreValues.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack {
+                            Text("第一篇 · 整书宏观总纲")
+                                .font(.system(size: 15, weight: .bold, design: .serif))
+                                .foregroundStyle(themeInk)
+                            Spacer()
+                            Button {
+                                onReadAloud(g.fullMarkdownText)
+                            } label: {
+                                Label("朗读全书总纲", systemImage: "speaker.wave.2")
+                                    .font(.system(size: 11))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        if !g.overview.isEmpty {
+                            guideCard(title: "一、全书总览 · 这本书到底在讲什么", content: g.overview, tint: accent, highlight: false)
+                        }
+                        if !g.coreValues.isEmpty {
+                            guideCard(title: "二、核心价值观与思想观念", content: g.coreValues, tint: accent, highlight: true)
+                        }
+                        if !g.authorIntentForReader.isEmpty {
+                            guideCard(title: "三、作者最想让读者读到什么", content: g.authorIntentForReader, tint: accent, highlight: true)
+                        }
+                        if !g.keyHighlights.isEmpty {
+                            guideCard(title: "四、全书必掌握的核心重点", content: g.keyHighlights, tint: accent, highlight: false)
+                        }
+                        if !g.masterComparisons.isEmpty {
+                            guideCard(title: "五、全书深度对比与思想辨析", content: g.masterComparisons, tint: blueAccent, highlight: true)
+                        }
+                        if !g.chapterByChapter.isEmpty {
+                            guideCard(title: "六、全书结构脉络", content: g.chapterByChapter, tint: accent, highlight: false)
+                        }
+                        if !g.keyConcepts.isEmpty {
+                            guideCard(title: "七、核心术语与经典启示", content: g.keyConcepts, tint: accent, highlight: false)
+                        }
+                    }
+                    .padding(22)
                 }
             } else {
                 VStack(spacing: 14) {
                     Spacer()
-                    Image(systemName: "books.vertical.fill")
-                        .font(.system(size: 36))
-                        .foregroundStyle(accent)
-                    Text("尚未生成《\(book.title)》的整书精讲")
-                        .font(.system(size: 15, weight: .semibold, design: .serif))
-                        .foregroundStyle(themeInk)
-                    Text("点击「开始整书精讲」，AI 会自动通读整本书的各个章节/页面，提炼核心价值观、全书结构、核心术语与经典启示，并支持一键整理导出为精美 PDF。")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(themeMuted)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 460)
-                    Button("开始整书 AI 精讲") {
-                        onRegenerate()
+                    if isBusy {
+                        ProgressView().controlSize(.regular)
+                        Text(progressText.isEmpty ? "正在逐\(unitWord)扫描并精讲全书…" : progressText)
+                            .font(.system(size: 13.5, design: .serif))
+                            .foregroundStyle(themeInk)
+                        Text("每完成一\(unitWord)都会立即保存到左侧目录，你现在就可以点开左侧已亮起绿勾的页面阅读精讲！")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(themeMuted)
+                    } else {
+                        Image(systemName: "books.vertical.fill")
+                            .font(.system(size: 38))
+                            .foregroundStyle(accent)
+                        Text("整书逐\(unitWord)显微级精讲准备就绪")
+                            .font(.system(size: 15.5, weight: .bold, design: .serif))
+                            .foregroundStyle(themeInk)
+                        Text("点击「全书逐\(unitWord)扫描精讲」，AI 会先将每一\(unitWord)识别清洗为规范文字，再为每一\(unitWord)独立产出【细微精讲、核心重点、深度对比、核心价值观、关键原词】，最后汇总整书总纲与作者想传达的核心观念，并可一键全部导出为精美 PDF。")
+                            .font(.system(size: 12.2))
+                            .foregroundStyle(themeMuted)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 490)
+                        Button("立即开始全书逐\(unitWord)扫描精讲") {
+                            onStartFullScan(false)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(accent)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(accent)
                     Spacer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(width: 780, height: 640)
-        .background(isDark ? Color(red: 0.10, green: 0.10, blue: 0.11) : Color(red: 0.988, green: 0.982, blue: 0.965))
     }
 
-    private func guideCard(title: String, content: String, highlight: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func singleUnitDetailView(unitIndex: Int, item: BookPageGranularCommentary?) -> some View {
+        Group {
+            if let c = item {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 8) {
+                            Text(c.unitLabel)
+                                .font(.system(size: 16, weight: .bold, design: .serif))
+                                .foregroundStyle(themeInk)
+                            Spacer()
+                            Button {
+                                onJumpToBookUnit(unitIndex)
+                            } label: {
+                                Label("跳到正文", systemImage: "book.pages")
+                                    .font(.system(size: 11))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Button {
+                                let spoken = "\(c.unitLabel)。\(c.whatItSays)。核心重点：\(c.keyPoints.joined(separator: "；"))。核心价值观：\(c.coreValues)"
+                                onReadAloud(spoken)
+                            } label: {
+                                Label("朗读", systemImage: "speaker.wave.2")
+                                    .font(.system(size: 11))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Button {
+                                onExplainSingleUnit(unitIndex)
+                            } label: {
+                                Label("重新精讲", systemImage: "arrow.clockwise")
+                                    .font(.system(size: 11))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(isBusy)
+                        }
+
+                        if !c.sourceExcerpt.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("本\(unitWord)原文节选")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(themeMuted)
+                                Text(c.sourceExcerpt)
+                                    .font(.system(size: 12, design: .serif))
+                                    .lineSpacing(4)
+                                    .foregroundStyle(themeInk.opacity(0.82))
+                                    .frame(maxWidth: .infinity, alignment: BookTextCleaner.isArabicHeavyText(c.sourceExcerpt) ? .trailing : .leading)
+                                    .textSelection(.enabled)
+                            }
+                            .padding(11)
+                            .background(themeInk.opacity(0.04))
+                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                        }
+
+                        guideCard(title: "一、本\(unitWord)细微精讲（讲了什么）", content: c.whatItSays, tint: accent, highlight: false)
+
+                        // Key Points Card
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("二、必掌握的核心重点")
+                                .font(.system(size: 13.8, weight: .bold, design: .serif))
+                                .foregroundStyle(accent)
+                            ForEach(Array(c.keyPoints.enumerated()), id: \.offset) { idx, pt in
+                                HStack(alignment: .top, spacing: 8) {
+                                    Text("\(idx + 1)")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 18, height: 18)
+                                        .background(accent)
+                                        .clipShape(Circle())
+                                        .padding(.top, 2)
+                                    Text(pt)
+                                        .font(.system(size: 12.5))
+                                        .lineSpacing(4)
+                                        .foregroundStyle(themeInk)
+                                        .textSelection(.enabled)
+                                }
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(accent.opacity(isDark ? 0.12 : 0.065))
+                        .overlay(RoundedRectangle(cornerRadius: 11).stroke(accent.opacity(0.24), lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 11))
+
+                        if !c.comparisons.isEmpty {
+                            guideCard(title: "三、深度对比与辨析", content: c.comparisons, tint: blueAccent, highlight: true)
+                        }
+                        if !c.coreValues.isEmpty {
+                            guideCard(title: "四、核心价值观与作者想传达的深意", content: c.coreValues, tint: accent, highlight: true)
+                        }
+                        if !c.keyTermsAndQuotes.isEmpty && c.keyTermsAndQuotes != "—" {
+                            guideCard(title: "五、关键原词与金句精析", content: c.keyTermsAndQuotes, tint: accent, highlight: false)
+                        }
+                    }
+                    .padding(22)
+                }
+            } else {
+                VStack(spacing: 14) {
+                    Spacer()
+                    if isBusy {
+                        ProgressView().controlSize(.regular)
+                        Text(progressText.isEmpty ? "正在扫描并显微精讲第 \(unitIndex) \(unitWord)…" : progressText)
+                            .font(.system(size: 13, design: .serif))
+                            .foregroundStyle(themeInk)
+                    } else {
+                        Image(systemName: "doc.text.magnifyingglass")
+                            .font(.system(size: 34))
+                            .foregroundStyle(accent)
+                        Text("第 \(unitIndex) \(unitWord) 尚未生成显微精讲")
+                            .font(.system(size: 14.5, weight: .semibold, design: .serif))
+                            .foregroundStyle(themeInk)
+                        HStack(spacing: 10) {
+                            Button("立即精讲第 \(unitIndex) \(unitWord)") {
+                                onExplainSingleUnit(unitIndex)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(accent)
+
+                            Button("全书逐\(unitWord)扫描精讲") {
+                                onStartFullScan(false)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func guideCard(title: String, content: String, tint: Color, highlight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
             Text(title)
-                .font(.system(size: 14.5, weight: .bold, design: .serif))
-                .foregroundStyle(accent)
+                .font(.system(size: 13.8, weight: .bold, design: .serif))
+                .foregroundStyle(tint)
             CleanReadingProseView(
                 text: content,
                 themeInk: themeInk,
                 themeMuted: themeMuted,
-                accentColor: accent,
+                accentColor: tint,
                 compact: false
             )
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(highlight ? accent.opacity(isDark ? 0.14 : 0.08) : themeInk.opacity(isDark ? 0.05 : 0.03))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(highlight ? accent.opacity(0.28) : themeInk.opacity(0.08), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .background(highlight ? tint.opacity(isDark ? 0.13 : 0.07) : themeInk.opacity(isDark ? 0.05 : 0.03))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(highlight ? tint.opacity(0.25) : themeInk.opacity(0.08), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 11))
     }
 }
 
-// MARK: - 4. Native EPUB Inline Figure Lightbox Overlay (Click Any Illustration to Zoom!)
+// MARK: - 5. Native EPUB Inline Figure Lightbox Overlay (Click Any Illustration to Zoom!)
 
 struct LibraryFigureLightboxOverlay: View {
     let imagePath: String

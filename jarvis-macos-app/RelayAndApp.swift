@@ -672,7 +672,7 @@ struct JarvisNativeApp: App {
                     print("[2] EPUB not found at \(realEpubPath)")
                 }
 
-                // [3] Whole-Book AI 精讲 (All chapters + Core Values)
+                // [3] Granular Page-by-Page / Chapter-by-Chapter AI 精讲 (What it says + Key Points + Comparisons + Core Values + Macro Synthesis!)
                 let sampleBook = LibBookItem(
                     id: "verify-wholebook-\(ProcessInfo.processInfo.processIdentifier)",
                     title: "عقيدة المسلم · 穆斯林的信仰与价值观",
@@ -684,24 +684,29 @@ struct JarvisNativeApp: App {
                     source: "local", sourceName: "本地", rightsClassification: "UNKNOWN",
                     language: "zh", year: "2026", isLocalImport: true,
                     chapters: [
-                        LibChapter(id: "c1", title: "第一章 认识真理与理性思考", content: "本书开篇指出，真正的信念不是盲从，而是建立在清晰的理性观察、内在确信与对宇宙秩序的深思之上。人应当以开放而严谨的心态探索知识，在求知中确立人生的方向。"),
-                        LibChapter(id: "c2", title: "第二章 核心价值观：公正、仁爱与责任", content: "第二章深入讨论道德与文明的基石：公正（العدل）是一切社会秩序的根本，仁爱（الرحمة）是人与人之间的纽带，而个人责任感使信仰落实到日常行为、家庭和谐与社会贡献之中。"),
-                        LibChapter(id: "c3", title: "第三章 知行合一与文明传承", content: "终章强调思想必须转化为行动：保持谦逊、持续学习、尊重他人、守护诚信与善良，才能让古典智慧在现代社会焕发长久生命力。")
+                        LibChapter(id: "c1", title: "第一章 认识真理与理性思考", content: "本书开篇指出，真正的信念不是盲从（التقليد الأعمى），而是建立在清晰的理性观察（العقل）、内在确信与对宇宙秩序的深思之上。与盲目迷信相对，理性求知使人在面对困惑时保持清醒与独立判断。"),
+                        LibChapter(id: "c2", title: "第二章 核心价值观：公正、仁爱与责任", content: "第二章深入讨论道德与文明的基石：公正（العدل）与私欲偏私相对，是一切社会秩序的根本；仁爱（الرحمة）与冷漠霸凌相对，是人与人之间的纽带；而个人责任感使信仰落实到日常行为、家庭和谐与社会贡献之中。"),
+                        LibChapter(id: "c3", title: "第三章 知行合一与文明传承", content: "终章将空谈理论与务实笃行做了深刻对比，强调思想必须转化为行动：保持谦逊、持续学习、尊重他人、守护诚信与善良，才能让古典智慧在现代社会焕发长久生命力。")
                     ],
                     fullContent: ""
                 )
-                let guide = await LibraryWholeBookScholarEngine.shared.generateWholeBookMasterGuide(
+                let guide = await LibraryWholeBookScholarEngine.shared.scanAndExplainEntireBook(
                     book: sampleBook,
                     pdfDocument: nil,
                     replyLanguage: "zh",
                     baseURL: origin,
                     authToken: token,
-                    onProgress: { _ in }
+                    forceRestart: true,
+                    maxUnitsLimit: 3,
+                    onUnitCompleted: { _, _ in }
                 )
-                let wholeBookOk = guide != nil && !(guide?.overview.isEmpty ?? true) && !(guide?.coreValues.isEmpty ?? true) && !(guide?.chapterByChapter.isEmpty ?? true)
-                print("[3] Whole-Book AI 精讲: ok=\(wholeBookOk) model=\(guide?.modelUsed ?? "nil") coverage=\(guide?.coverageSummary ?? "") valuesPreview=\(String((guide?.coreValues ?? "").prefix(90)).replacingOccurrences(of: "\n", with: " "))")
+                let perPageOk = (guide?.pageCommentaries.count == 3)
+                    && (guide?.pageCommentaries.allSatisfy { !$0.whatItSays.isEmpty && !$0.keyPoints.isEmpty && !$0.comparisons.isEmpty && !$0.coreValues.isEmpty } ?? false)
+                let macroOk = !(guide?.overview.isEmpty ?? true) && !(guide?.coreValues.isEmpty ?? true)
+                let wholeBookOk = perPageOk && macroOk
+                print("[3] Granular Page-by-Page + Whole-Book AI 精讲: ok=\(wholeBookOk) units=\(guide?.pageCommentaries.count ?? 0)/3 perPageOk=\(perPageOk) macroOk=\(macroOk) p1KeyPoints=\(guide?.pageCommentaries.first?.keyPoints.count ?? 0) p1CompPreview=\(String((guide?.pageCommentaries.first?.comparisons ?? "").prefix(60)).replacingOccurrences(of: "\n", with: " "))")
 
-                // [4] Native Study Guide PDF Export
+                // [4] Complete Full-Book + Every-Page Study Guide PDF Export
                 let outPdfURL = URL(fileURLWithPath: "/tmp/one_verify_wholebook_study_guide_\(ProcessInfo.processInfo.processIdentifier).pdf")
                 defer { try? FileManager.default.removeItem(at: outPdfURL) }
                 let pdfOutcome = LibraryStudyGuidePDFExporter.exportPDF(
@@ -711,14 +716,16 @@ struct JarvisNativeApp: App {
                     annotations: [LibAnnotation(id: "a1", bookId: sampleBook.id, bookTitle: sampleBook.title, chapterId: "c2", selectedText: "公正是一切社会秩序的根本", note: "全书核心价值观之一", aiExplanation: nil, citation: nil, colorHex: "#F5E6B8", createdAt: Date())],
                     destinationURL: outPdfURL
                 )
-                print("[4] Study Guide PDF Export: ok=\(pdfOutcome.ok) pages=\(pdfOutcome.pageCount) bytes=\(pdfOutcome.fileSizeBytes) summary=\(pdfOutcome.summary)")
+                let exportedPdfText = PDFDocument(url: outPdfURL)?.string ?? ""
+                let pdfHasPerPageSections = exportedPdfText.contains("第二篇") && exportedPdfText.contains("深度对比") && exportedPdfText.contains("核心重点")
+                print("[4] Full-Book + Every-Page Study Guide PDF Export: ok=\(pdfOutcome.ok && pdfHasPerPageSections) pages=\(pdfOutcome.pageCount) bytes=\(pdfOutcome.fileSizeBytes) hasPerPageSections=\(pdfHasPerPageSections)")
 
                 // Clean up temporary verification guide
                 let tmpGuideURL = FileManager.default.homeDirectoryForCurrentUser
                     .appendingPathComponent(".one-jarvis/library-wholebook-guides/\(sampleBook.id).json")
                 try? FileManager.default.removeItem(at: tmpGuideURL)
 
-                let allPass = arPdfOk && epubFigOk && wholeBookOk && pdfOutcome.ok
+                let allPass = arPdfOk && epubFigOk && wholeBookOk && pdfOutcome.ok && pdfHasPerPageSections
                 print("OVERALL_LIBRARY_V2_ALL4: \(allPass ? "PASS" : "FAIL")")
                 sem.signal()
                 Foundation.exit(allPass ? 0 : 1)

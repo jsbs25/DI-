@@ -364,6 +364,7 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var activeWholeBookGuide: WholeBookMasterGuide? = nil
     @Published var wholeBookGuideBusy: Bool = false
     @Published var wholeBookGuideProgress: String = ""
+    @Published var selectedGuideUnitIndex: Int = 0 // 0 = Macro Overview, 1...N = Page/Chapter #
     @Published var lightboxImagePath: String? = nil
     @Published var lightboxCaption: String = ""
     private var pdfOcrTask: Task<Void, Never>? = nil
@@ -1218,16 +1219,27 @@ final class EarthOneLibraryStore: ObservableObject {
 
     // MARK: - Whole-Book AI 精讲 (Full-Book Mastery + Core Values + Export Study Guide PDF)
 
-    func openWholeBookGuide(forceRegenerate: Bool = false) {
+    func openWholeBookGuide(forceRegenerate: Bool = false, focusUnitIndex: Int? = nil) {
         guard let book = activeReaderBook else { return }
-        showWholeBookGuideSheet = true
-        if !forceRegenerate, let cached = LibraryWholeBookScholarEngine.shared.loadGuide(for: book.id) {
+        if let cached = LibraryWholeBookScholarEngine.shared.loadGuide(for: book.id) {
             activeWholeBookGuide = cached
-            return
         }
-        guard !wholeBookGuideBusy else { return }
+        if let u = focusUnitIndex {
+            selectedGuideUnitIndex = u
+        } else if activeWholeBookGuide == nil {
+            selectedGuideUnitIndex = 0
+        }
+        showWholeBookGuideSheet = true
+        if forceRegenerate {
+            startFullBookPageByPageScan(forceRestart: true)
+        }
+    }
+
+    func startFullBookPageByPageScan(forceRestart: Bool = false) {
+        guard let book = activeReaderBook, !wholeBookGuideBusy else { return }
         wholeBookGuideBusy = true
-        wholeBookGuideProgress = "正在准备通读整本《\(book.title)》…"
+        let (total, isPDF) = LibraryWholeBookScholarEngine.shared.totalUnits(for: book, pdfDocument: pdfDocument)
+        wholeBookGuideProgress = "正在启动全书逐\(isPDF ? "页" : "章")扫描与显微精讲（共 \(total) \(isPDF ? "页" : "章")）…"
         let doc = pdfDocument
         let lang = replyLanguage
         let origin = baseURL
@@ -1235,14 +1247,18 @@ final class EarthOneLibraryStore: ObservableObject {
 
         wholeBookGuideTask?.cancel()
         wholeBookGuideTask = Task { [weak self] in
-            let guide = await LibraryWholeBookScholarEngine.shared.generateWholeBookMasterGuide(
+            let guide = await LibraryWholeBookScholarEngine.shared.scanAndExplainEntireBook(
                 book: book,
                 pdfDocument: doc,
                 replyLanguage: lang,
                 baseURL: origin,
                 authToken: token,
-                onProgress: { [weak self] msg in
-                    self?.wholeBookGuideProgress = msg
+                forceRestart: forceRestart,
+                maxUnitsLimit: nil,
+                onUnitCompleted: { [weak self] snapshot, progressMsg in
+                    guard let self else { return }
+                    self.activeWholeBookGuide = snapshot
+                    self.wholeBookGuideProgress = progressMsg
                 }
             )
             await MainActor.run {
@@ -1253,18 +1269,66 @@ final class EarthOneLibraryStore: ObservableObject {
                     self.activeWholeBookGuide = g
                     self.appendReaderTurn(LibraryAIChatTurn(
                         role: "assistant",
-                        modeBadge: "整书 AI 精讲",
+                        modeBadge: "整书逐\(g.isPDFBook ? "页" : "章")精讲",
                         excerpt: g.coverageSummary,
                         content: g.fullMarkdownText,
                         citation: nil,
                         coverage: g.coverageSummary,
-                        notice: "已通读整本《\(book.title)》并存入全书知识底座（可点击「导出精讲 PDF」归档）。"
+                        notice: "已完成全书逐\(g.isPDFBook ? "页" : "章")显微精讲（共 \(g.pageCommentaries.count) \(g.isPDFBook ? "页" : "章")），可点开每一页细读或一键导出 PDF。"
                     ), forBookId: book.id)
-                    self.toast("《\(book.title)》整书 AI 精讲已生成（\(g.coverageSummary)）")
-                } else {
-                    self.toast("整书精讲未能提取到足够正文，请确认书籍内容完整")
+                    self.toast("《\(book.title)》整书逐\(g.isPDFBook ? "页" : "章")精讲完成（\(g.coverageSummary)）")
                 }
             }
+        }
+    }
+
+    func stopFullBookScan() {
+        wholeBookGuideTask?.cancel()
+        wholeBookGuideTask = nil
+        wholeBookGuideBusy = false
+        wholeBookGuideProgress = ""
+        toast("已暂停全书扫描，已完成的所有单页精讲均已永久保存，随时可继续")
+    }
+
+    func explainSingleGuideUnit(_ unitIndex: Int) {
+        guard let book = activeReaderBook, !wholeBookGuideBusy else { return }
+        selectedGuideUnitIndex = unitIndex
+        wholeBookGuideBusy = true
+        let isPDF = book.format.uppercased() == "PDF"
+        wholeBookGuideProgress = "正在对第 \(unitIndex) \(isPDF ? "页" : "章")进行显微级 AI 精讲（细微内容 · 重点 · 对比 · 核心价值观）…"
+        let doc = pdfDocument
+        let lang = replyLanguage
+        let origin = baseURL
+        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+
+        wholeBookGuideTask?.cancel()
+        wholeBookGuideTask = Task { [weak self] in
+            let result = await LibraryWholeBookScholarEngine.shared.explainAndUpsertSingleUnit(
+                book: book,
+                pdfDocument: doc,
+                unitIndex: unitIndex,
+                replyLanguage: lang,
+                baseURL: origin,
+                authToken: token
+            )
+            await MainActor.run {
+                guard let self else { return }
+                self.activeWholeBookGuide = result.guide
+                self.wholeBookGuideBusy = false
+                self.wholeBookGuideProgress = ""
+                self.toast("已完成「\(result.unit.unitLabel)」显微精讲")
+            }
+        }
+    }
+
+    func jumpToGuideUnit(_ unitIndex: Int) {
+        guard let book = activeReaderBook else { return }
+        showWholeBookGuideSheet = false
+        if book.format.uppercased() == "PDF" {
+            goToPdfPage(unitIndex)
+        } else if book.chapters.indices.contains(unitIndex - 1) {
+            activeChapterIndex = unitIndex - 1
+            activePageIndex = 0
         }
     }
 
@@ -4115,15 +4179,23 @@ struct CompleteBookReaderOverlay: View {
             }
         }
         .sheet(isPresented: $lib.showWholeBookGuideSheet) {
+            let unitMeta = LibraryWholeBookScholarEngine.shared.totalUnits(for: book, pdfDocument: lib.pdfDocument)
             WholeBookMasterGuideSheetView(
                 book: book,
                 guide: lib.activeWholeBookGuide,
+                totalUnits: unitMeta.count,
+                isPDFBook: unitMeta.isPDF,
+                selectedUnitIndex: lib.selectedGuideUnitIndex,
                 isBusy: lib.wholeBookGuideBusy,
                 progressText: lib.wholeBookGuideProgress,
                 isDark: lib.readerSurface == 2,
                 themeInk: themeInk,
                 themeMuted: themeMuted,
-                onRegenerate: { lib.openWholeBookGuide(forceRegenerate: true) },
+                onSelectUnit: { idx in lib.selectedGuideUnitIndex = idx },
+                onStartFullScan: { restart in lib.startFullBookPageByPageScan(forceRestart: restart) },
+                onStopScan: { lib.stopFullBookScan() },
+                onExplainSingleUnit: { idx in lib.explainSingleGuideUnit(idx) },
+                onJumpToBookUnit: { idx in lib.jumpToGuideUnit(idx) },
                 onExportPDF: { lib.exportCurrentStudyGuideToPDF() },
                 onReadAloud: { text in
                     lib.toggleReadAloud(text: text, languageCode: lib.replyLanguage)
