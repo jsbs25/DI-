@@ -698,4 +698,146 @@ public final class MemoryService: @unchecked Sendable {
         let report = migrateExternalItems(decoded, sourceName: "backup-restore")
         return report.importedCount + report.conflictsResolved
     }
+
+    // MARK: - JARVIS ULTIMATE Section 7: 7-Tier Memory Architecture, Time Decay, Context Compression, Correction & Deletion
+
+    /// Canonical 7-tier memory taxonomy required by JARVIS ULTIMATE Section 7.
+    public enum UltimateMemoryTier: String, Codable, CaseIterable, Sendable {
+        case working = "Working Memory"
+        case episodic = "Episodic Memory"
+        case semantic = "Semantic Memory"
+        case procedural = "Procedural Memory"
+        case project = "Project Memory"
+        case userPreference = "User Preference Memory"
+        case knowledge = "Knowledge Memory"
+
+        public var cognitiveMapping: CognitiveMemoryCategory {
+            switch self {
+            case .working: return .working
+            case .episodic: return .episodic
+            case .semantic: return .semantic
+            case .procedural: return .procedural
+            case .project: return .semantic
+            case .userPreference: return .personalContext
+            case .knowledge: return .research
+            }
+        }
+
+        public var domainMapping: MemoryDomain {
+            switch self {
+            case .working: return .appEnvironment
+            case .episodic: return .taskHistory
+            case .semantic: return .project
+            case .procedural: return .workflow
+            case .project: return .project
+            case .userPreference: return .preference
+            case .knowledge: return .project
+            }
+        }
+    }
+
+    /// Stores a memory in one of the 7 canonical tiers; strictly refuses writing private user scopes into public knowledge.
+    @discardableResult
+    public func rememberInTier(
+        _ tier: UltimateMemoryTier,
+        key: String,
+        value: String,
+        provenance: String,
+        confidence: Double = 0.88,
+        userScope: String = "default",
+        epistemicStatus: KnowledgeEpistemicStatus = .verifiedKnowledge
+    ) -> Bool {
+        let cleanScope = userScope.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "default" : userScope
+        // Hard privacy boundary: private scopes (夫妻001 / 夫妻002) never enter public knowledge scope
+        if tier == .knowledge && (cleanScope == "夫妻001" || cleanScope == "夫妻002") {
+            return rememberCognitive(
+                category: .semantic,
+                key: key,
+                value: value,
+                provenance: "\(provenance) [tier=\(tier.rawValue), private-fenced]",
+                confidence: confidence,
+                userScope: cleanScope,
+                epistemicStatus: epistemicStatus
+            )
+        }
+        return rememberCognitive(
+            category: tier.cognitiveMapping,
+            key: key,
+            value: value,
+            provenance: "\(provenance) [tier=\(tier.rawValue)]",
+            confidence: confidence,
+            userScope: cleanScope,
+            epistemicStatus: epistemicStatus
+        )
+    }
+
+    /// Computes exponential time-decay importance score (0.0...1.0) combining confidence, recency, and tier durability.
+    public func decayedImportanceScore(for item: MemoryItem, now: Date = Date()) -> Double {
+        let ageDays = max(0.0, now.timeIntervalSince(item.updatedAt) / 86400.0)
+        let halfLifeDays: Double = {
+            switch item.cognitiveCategory {
+            case .working: return 1.0
+            case .episodic: return 14.0
+            case .personalContext: return 180.0
+            case .procedural, .skill: return 90.0
+            case .semantic, .research: return 60.0
+            }
+        }()
+        let decay = pow(0.5, ageDays / halfLifeDays)
+        return ((item.confidence * decay) * 1000.0).rounded() / 1000.0
+    }
+
+    /// Compresses scoped long-term memories into a bounded token-safe context summary ranked by decayed importance.
+    public func compressedContextSummary(forScope userScope: String, maxCharacters: Int = 600) -> String {
+        let scoped = queryCognitive(userScope: userScope)
+            .sorted { decayedImportanceScore(for: $0) > decayedImportanceScore(for: $1) }
+        var lines: [String] = []
+        var used = 0
+        for item in scoped {
+            let line = "[\(item.cognitiveCategory.rawValue)] \(item.key): \(String(item.value.prefix(120)))"
+            if used + line.count + 1 > maxCharacters { break }
+            lines.append(line)
+            used += line.count + 1
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Explicit user correction: updates an existing memory value in-scope and appends audit version history.
+    @discardableResult
+    public func correctMemory(key: String, newValue: String, userScope: String, reason: String = "User correction") -> Bool {
+        let cleanKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanVal = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanKey.isEmpty, !cleanVal.isEmpty, !Self.containsSensitiveSecret(cleanVal) else { return false }
+        let scope = userScope.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "default" : userScope
+        return lock.withLock {
+            guard let idx = items.firstIndex(where: {
+                $0.key.caseInsensitiveCompare(cleanKey) == .orderedSame &&
+                $0.userScope.caseInsensitiveCompare(scope) == .orderedSame
+            }) else { return false }
+            items[idx].value = cleanVal
+            items[idx].updatedAt = Date()
+            items[idx].confidence = 0.98
+            items[idx].epistemicStatus = .userProvided
+            items[idx].versionHistory.append("v\(items[idx].versionHistory.count + 1): corrected (\(reason))")
+            persistLocked()
+            return true
+        }
+    }
+
+    /// Explicit right-to-delete: removes matching memory strictly within its authorized userScope.
+    @discardableResult
+    public func deleteMemory(key: String, userScope: String) -> Bool {
+        let cleanKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scope = userScope.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "default" : userScope
+        return lock.withLock {
+            let before = items.count
+            items.removeAll {
+                $0.key.caseInsensitiveCompare(cleanKey) == .orderedSame &&
+                $0.userScope.caseInsensitiveCompare(scope) == .orderedSame
+            }
+            let removed = items.count < before
+            if removed { persistLocked() }
+            return removed
+        }
+    }
 }

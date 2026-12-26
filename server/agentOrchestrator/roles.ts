@@ -22,7 +22,11 @@ export type OrchRoleId =
   | 'developer'
   | 'tester'
   | 'security'
-  | 'ops';
+  | 'ops'
+  | 'computer_use'
+  | 'data_analyst'
+  | 'memory'
+  | 'qa';
 
 export interface OrchRole {
   id: OrchRoleId;
@@ -193,6 +197,46 @@ const RAW_ROLES: OrchRole[] = [
       'set_reminder',
     ],
     maxSteps: 6,
+  },
+  {
+    id: 'computer_use',
+    nameZh: '桌面操控',
+    dutyZh: '通过授权原生桌面链路协同执行跨应用观察与操作验证',
+    systemPrompt: rolePrompt(
+      '你是桌面操控角色：负责规划并协调本地 macOS 原生计算机控制动作，遵循「观察→定位→执行→再观察→验证」闭环，严禁伪造鼠标操作或绕过系统权限，高风险操作必须等待用户确认。'
+    ),
+    toolAllowlist: ['tool_catalog', 'browser_session', 'workspace_files', 'memory_search'],
+    maxSteps: 6,
+  },
+  {
+    id: 'data_analyst',
+    nameZh: '数据分析',
+    dutyZh: '统计分析指标、对比基线数据与生成结构化结论',
+    systemPrompt: rolePrompt(
+      '你是数据分析角色：负责对任务指标、日志与结构化数据进行真实计算与基线对比，只输出可复现的统计结论，绝不编造数字。'
+    ),
+    toolAllowlist: ['workspace_files', 'workspace_exec', 'memory_search', 'create_file'],
+    maxSteps: 6,
+  },
+  {
+    id: 'memory',
+    nameZh: '记忆管理',
+    dutyZh: '检索长期记忆上下文、维护来源与严格隐私隔离',
+    systemPrompt: rolePrompt(
+      '你是记忆管理角色：负责检索并整理当前作用域的历史上下文与长期偏好，严格遵守夫妻001与夫妻002的隐私隔离边界，绝不混合私人记忆或写入公共库。'
+    ),
+    toolAllowlist: ['memory_search', 'workspace_files'],
+    maxSteps: 4,
+  },
+  {
+    id: 'qa',
+    nameZh: '质量保证',
+    dutyZh: '独立终审全部子任务证据、冲突裁决与验收标准',
+    systemPrompt: rolePrompt(
+      '你是质量保证角色：负责独立审阅所有上游角色的执行证据、安全裁决与测试结果，只有全部必选验收项具备真实证据时才可放行，禁止放宽标准。'
+    ),
+    toolAllowlist: ['tool_catalog', 'workspace_files', 'memory_search', 'github_read'],
+    maxSteps: 5,
   },
 ];
 

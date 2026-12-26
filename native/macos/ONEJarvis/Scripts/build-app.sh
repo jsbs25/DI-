@@ -34,6 +34,7 @@ FRAMEWORKS=(
   -framework Carbon
   -framework CryptoKit
   -framework PDFKit
+  -framework Vision
 )
 
 echo "▸ Compiling modular ONEJarvisCore library (${#CORE_SOURCES[@]} Swift files)..."

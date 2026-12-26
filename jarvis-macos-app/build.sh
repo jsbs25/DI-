@@ -34,9 +34,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>89.1.0</string>
+  <string>90.0.0</string>
   <key>CFBundleVersion</key>
-  <string>8910</string>
+  <string>9000</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -97,10 +97,12 @@ done < <(find "$ONE_JARVIS_DIR/Sources/ONEJarvisCore" -name '*.swift' | sort)
   -framework Network \
   -framework UserNotifications \
   -framework CryptoKit \
+  -framework Vision \
+  -framework PDFKit \
   "${CORE_SOURCES[@]}" \
   -o "$APP_OUT/Contents/Frameworks/libONEJarvisCore.dylib"
 
-echo "▶ Compiling EARTH ONE v88.0.0 Organically Fused Native App..."
+echo "▶ Compiling EARTH ONE v90.0.0 JARVIS ULTIMATE Native App..."
 /usr/bin/swiftc -O \
   -target arm64-apple-macosx14.0 \
   -parse-as-library \
@@ -166,4 +168,4 @@ echo "▶ Compiling EARTH ONE v88.0.0 Organically Fused Native App..."
 codesign --force --sign - "$APP_OUT/Contents/Frameworks/libONEJarvisCore.dylib"
 codesign --force --deep --sign - "$APP_OUT"
 rm -rf "$MOD_DIR"
-echo "✓ Built unified native macOS app (EARTH ONE v89.1.0 + ONE JARVIS Phase 8.1 Native Cursor Intelligence) at: $APP_OUT"
+echo "✓ Built unified native macOS app (EARTH ONE v90.0.0 + JARVIS ULTIMATE Autonomous Personal OS) at: $APP_OUT"

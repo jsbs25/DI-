@@ -612,6 +612,39 @@ struct JarvisNativeApp: App {
             Foundation.exit(0)
         }
 
+        if CommandLine.arguments.contains("--run-jarvis-ultimate-eval") {
+            let repoArgIdx = CommandLine.arguments.firstIndex(of: "--run-jarvis-ultimate-eval").map { $0 + 1 }
+            let repoRoot = (repoArgIdx != nil && repoArgIdx! < CommandLine.arguments.count)
+                ? CommandLine.arguments[repoArgIdx!]
+                : "/Users/mafucheng/.gemini/antigravity/scratch/EARTH-ONE-ultimate-evolution"
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                JarvisUnifiedDispatcher.shared.bootstrapUnifiedRuntime()
+                let ult = await JarvisUltimateEvaluationEngine.runFullAcceptanceSuite(repoRoot: repoRoot)
+                let p81 = await Phase81VerificationSuite.shared.runAll(repoRoot: repoRoot)
+                let p8 = await Phase8BenchmarkSuite.shared.runAll150Cases(repoRoot: repoRoot)
+                let idTests = await JarvisUnifiedIdentityVerifier.runVerificationSuite()
+                print("=== JARVIS ULTIMATE ACCEPTANCE SUITE (A-M) COMPLETE ===")
+                print("Version: \(ult.version) | Total=\(ult.totalCriteria) | VERIFIED=\(ult.verifiedCount) | FAILED=\(ult.failedCount) | BLOCKED=\(ult.blockedCount) | PARTIAL=\(ult.partialCount) | PAID_ALLOWED=\(ult.paidServicesAllowed)")
+                for c in ult.criteria {
+                    print("  [\(c.id)] [\(c.status)] \(c.title) | \(c.evidence)")
+                }
+                let b = ult.baselineComparison
+                print("Baseline Delta (v\(b.phase81BaselineVersion) -> v\(b.ultimateVersion)): coref=\(b.nluMultiTurnCoreferenceBefore)->\(b.nluMultiTurnCoreferenceAfter), visionOCR=\(b.visionOCREnabledBefore)->\(b.visionOCREnabledAfter), pdfKG=\(b.pdfKnowledgeGraphBefore)->\(b.pdfKnowledgeGraphAfter), toolDomains=\(b.toolDomainsCoveredBefore)->\(b.toolDomainsCoveredAfter), roles=\(b.multiAgentRolesBefore)->\(b.multiAgentRolesAfter), appleKits=\(b.appleEcosystemKitsBefore)->\(b.appleEcosystemKitsAfter)")
+                print("Regression Phase 8.1: VERIFIED=\(p81.verifiedCount)/\(p81.totalChecks) FAILED=\(p81.failedCount) BLOCKED=\(p81.blockedCount)")
+                print("Regression Phase 8 (150): VERIFIED=\(p8.verifiedCount)/\(p8.totalCases) FAILED=\(p8.failedCount) BLOCKED=\(p8.blockedCount) UNVERIFIED=\(p8.unverifiedCount)")
+                let idPass = idTests.filter { $0.status == "PASS" }.count
+                print("Regression Unified Identity (A-I): PASS=\(idPass)/\(idTests.count)")
+                print("Performance: ultimateMs=\(ult.totalDurationMs), p81Ms=\(p81.totalDurationMs), p8Ms=\(p8.totalDurationMs), RSS=\(p81.startRSSMB)->\(p8.endRSSMB)MB")
+                ProactiveIntelligenceMonitor.shared.stopMonitoring()
+                sem.signal()
+            }
+            while sem.wait(timeout: .now()) == .timedOut {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            Foundation.exit(0)
+        }
+
         if CommandLine.arguments.contains("--run-phase81-eval") {
             let repoArgIdx = CommandLine.arguments.firstIndex(of: "--run-phase81-eval").map { $0 + 1 }
             let repoRoot = (repoArgIdx != nil && repoArgIdx! < CommandLine.arguments.count)
