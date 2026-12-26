@@ -891,7 +891,7 @@ final class LibraryPdfToTextEngine: @unchecked Sendable {
         )
     }
 
-    /// Background prefetch for next page so page turns in 「规整文字」 mode feel 0ms!
+    /// Background prefetch for next 2 pages (N+1, N+2) so page turns in 「规整文字」 mode feel 0ms like a printed book!
     func prefetchNextPage(
         bookId: String,
         bookTitle: String,
@@ -902,29 +902,30 @@ final class LibraryPdfToTextEngine: @unchecked Sendable {
         baseURL: String,
         authToken: String
     ) {
-        let nextPage = currentPage + 1
-        guard nextPage >= 1 && nextPage <= document.pageCount else { return }
-        if cachedText(bookId: bookId, pageNumber: nextPage) != nil { return }
-        let key = "\(bookId)::\(nextPage)"
-        let shouldStart = lock.withLock { () -> Bool in
-            if prefetchingKeys.contains(key) { return false }
-            prefetchingKeys.insert(key)
-            return true
-        }
-        guard shouldStart else { return }
-        Task.detached(priority: .utility) { [weak self] in
-            defer { _ = self?.lock.withLock { self?.prefetchingKeys.remove(key) } }
-            _ = await self?.extractOrOcrPage(
-                bookId: bookId,
-                bookTitle: bookTitle,
-                language: language,
-                pdfUrl: pdfUrl,
-                document: document,
-                pageNumber: nextPage,
-                baseURL: baseURL,
-                authToken: authToken,
-                forceOCR: false
-            )
+        let targets = [currentPage + 1, currentPage + 2].filter { $0 >= 1 && $0 <= document.pageCount }
+        for targetPage in targets {
+            if cachedText(bookId: bookId, pageNumber: targetPage) != nil { continue }
+            let key = "\(bookId)::\(targetPage)"
+            let shouldStart = lock.withLock { () -> Bool in
+                if prefetchingKeys.contains(key) { return false }
+                prefetchingKeys.insert(key)
+                return true
+            }
+            guard shouldStart else { continue }
+            Task.detached(priority: .utility) { [weak self] in
+                defer { _ = self?.lock.withLock { self?.prefetchingKeys.remove(key) } }
+                _ = await self?.extractOrOcrPage(
+                    bookId: bookId,
+                    bookTitle: bookTitle,
+                    language: language,
+                    pdfUrl: pdfUrl,
+                    document: document,
+                    pageNumber: targetPage,
+                    baseURL: baseURL,
+                    authToken: authToken,
+                    forceOCR: false
+                )
+            }
         }
     }
 }

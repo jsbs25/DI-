@@ -1595,7 +1595,19 @@ struct WholeBookMasterGuideSheetView: View {
                     .controlSize(.small)
                 }
 
-                if guide != nil && (completedCount > 0 || !(guide?.overview.isEmpty ?? true)) {
+                if let g = guide, (completedCount > 0 || !g.overview.isEmpty) {
+                    Button {
+                        let added = LibraryExamFlashcardEngine.shared.syncFromWholeBookGuide(g)
+                        LibraryExamFlashcardEngine.shared.exportStatusToast = added > 0 ? "已生成 \(added) 张背考卡（可在「背考卡」中按 SM-2 间隔记忆）" : "本书必考点与双语卡已全部同步至背考卡"
+                    } label: {
+                        Label("生成背考卡", systemImage: "rectangle.stack.badge.sparkles")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(accent)
+                    .controlSize(.small)
+                    .help("把本书全部考试必考点与阿汉双语对照一键加入 SM-2 记忆卡")
+
                     Button {
                         onExportPDF()
                     } label: {

@@ -146,6 +146,7 @@ final class EarthOneLibraryStore: ObservableObject {
 
     static let shelfNav: [(String, String)] = [
         ("正在阅读", "book"),
+        ("背考卡", "rectangle.stack.badge.sparkles"),
         ("阅读清单", "list.bullet"),
         ("已读完", "checkmark.circle"),
         ("收藏", "bookmark"),
@@ -383,6 +384,16 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var paperFlipAngle: Double = 0
     @Published var showRoyalFontPopover: Bool = false
 
+    // Pinnacle Reader v100: Bilingual Interlinear + Instant In-Book Search (⌘F) + Zen Reading Mode
+    @Published var bilingualModeEnabled: Bool = false
+    @Published var bilingualPairs: [BilingualInterlinearPair] = []
+    @Published var bilingualBusy: Bool = false
+    @Published var showInBookSearch: Bool = false
+    @Published var inBookSearchQuery: String = ""
+    @Published var inBookSearchResults: [InBookSearchMatch] = []
+    @Published var readerZenMode: Bool = false
+    private var bilingualTask: Task<Void, Never>? = nil
+
     func triggerPaperFlip(forward: Bool, isRTL: Bool) {
         guard paperFlipEnabled else { return }
         let dirSign: Double = (forward ? -1.0 : 1.0) * (isRTL ? -1.0 : 1.0)
@@ -390,6 +401,84 @@ final class EarthOneLibraryStore: ObservableObject {
         withAnimation(.interpolatingSpring(mass: 0.72, stiffness: 155, damping: 17)) {
             paperFlipAngle = 0
         }
+    }
+
+    func toggleBilingualInterlinearMode() {
+        bilingualModeEnabled.toggle()
+        if bilingualModeEnabled {
+            loadBilingualForCurrentPage(forceRefresh: false)
+        }
+    }
+
+    func loadBilingualForCurrentPage(forceRefresh: Bool = false) {
+        guard let book = activeReaderBook else { return }
+        let rawText: String
+        let pageKey: String
+        if book.format == "PDF" {
+            rawText = pdfPageText
+            pageKey = "\(book.id)::pdf_p\(pdfCurrentPage)::\(replyLanguage)"
+        } else {
+            let dynChars = max(220, min(420, Int(Double(390) * (17.0 / max(13.0, Double(readerFontSize))))))
+            let allPages = pages(for: currentChapterText(for: book), charsPerPage: dynChars)
+            let idx = min(max(0, activePageIndex), max(0, allPages.count - 1))
+            rawText = allPages.isEmpty ? currentChapterText(for: book) : allPages[idx]
+            pageKey = "\(book.id)::ch\(activeChapterIndex)_p\(idx)::\(replyLanguage)"
+        }
+        guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            bilingualPairs = []
+            return
+        }
+        if !forceRefresh, let cached = LibraryBilingualInterlinearEngine.shared.cachedPairs(for: pageKey) {
+            bilingualPairs = cached
+            bilingualBusy = false
+            return
+        }
+        bilingualTask?.cancel()
+        bilingualBusy = true
+        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let origin = baseURL
+        let bTitle = book.title
+        let targetLang = replyLanguage
+        let actualKey = forceRefresh ? "\(pageKey)::r\(Int(Date().timeIntervalSince1970))" : pageKey
+        bilingualTask = Task { [weak self] in
+            let pairs = await LibraryBilingualInterlinearEngine.shared.translatePageInterlinear(
+                pageKey: actualKey,
+                rawText: rawText,
+                bookTitle: bTitle,
+                targetLang: targetLang,
+                baseURL: origin,
+                authToken: token
+            )
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self else { return }
+                self.bilingualPairs = pairs
+                self.bilingualBusy = false
+            }
+        }
+    }
+
+    func runInBookSearch() {
+        guard let book = activeReaderBook else {
+            inBookSearchResults = []
+            return
+        }
+        inBookSearchResults = LibraryInBookSearchEngine.search(
+            query: inBookSearchQuery,
+            book: book,
+            pdfDocument: pdfDocument
+        )
+    }
+
+    func jumpToInBookMatch(_ hit: InBookSearchMatch) {
+        if hit.isPDF {
+            goToPdfPage(hit.locationIndex)
+        } else {
+            activeChapterIndex = hit.locationIndex
+            activePageIndex = 0
+            if bilingualModeEnabled { loadBilingualForCurrentPage(forceRefresh: false) }
+        }
+        showInBookSearch = false
     }
     @Published var lightboxImagePath: String? = nil
     @Published var lightboxCaption: String = ""
@@ -1477,6 +1566,9 @@ final class EarthOneLibraryStore: ObservableObject {
                         baseURL: origin,
                         authToken: token
                     )
+                    if self.bilingualModeEnabled {
+                        self.loadBilingualForCurrentPage(forceRefresh: false)
+                    }
                 }
                 LibraryPdfToTextEngine.shared.prefetchNextPage(
                     bookId: bId, bookTitle: bTitle, language: bLang,
@@ -2809,6 +2901,8 @@ struct CompleteLibraryView: View {
                         switch lib.activeSection {
                         case "全球检索":
                             globalSearchView
+                        case "背考卡":
+                            ScholarFlashcardDeckView(lib: lib, deck: LibraryExamFlashcardEngine.shared, palette: palette)
                         case "笔记与划线":
                             annotationsView
                         case "管理馆藏":
@@ -3058,6 +3152,9 @@ struct CompleteLibraryView: View {
     private func shelfBadgeCount(for label: String) -> Int? {
         switch label {
         case "正在阅读": return lib.allBooksCombined.filter { lib.shelfStatus[$0.id] == "正在阅读" }.count
+        case "背考卡":
+            let due = LibraryExamFlashcardEngine.shared.dueCount
+            return due > 0 ? due : (LibraryExamFlashcardEngine.shared.cards.isEmpty ? nil : LibraryExamFlashcardEngine.shared.cards.count)
         case "阅读清单": return lib.allBooksCombined.filter { lib.shelfStatus[$0.id] == "阅读清单" }.count
         case "已读完": return lib.allBooksCombined.filter { lib.shelfStatus[$0.id] == "已读完" }.count
         case "收藏": return lib.allBooksCombined.filter { lib.shelfStatus[$0.id] == "收藏" }.count
@@ -3156,6 +3253,21 @@ struct CompleteLibraryView: View {
                                                 .padding(.horizontal, 15)
                                                 .padding(.vertical, 8.5)
                                                 .earthOneGlassCapsule(palette: palette, interactive: true)
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            lib.activeSection = "背考卡"
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: "rectangle.stack.badge.sparkles").font(.system(size: 10.5))
+                                                Text("背考卡 (\(LibraryExamFlashcardEngine.shared.dueCount))")
+                                            }
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundStyle(palette.primaryText)
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 8.5)
+                                            .earthOneGlassCapsule(palette: palette, interactive: true)
                                         }
                                         .buttonStyle(.plain)
 
@@ -3267,7 +3379,7 @@ struct CompleteLibraryView: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 142, maximum: 175), spacing: 22)], alignment: .leading, spacing: 26) {
             ForEach(items) { book in
                 Button {
-                    lib.detailBook = book
+                    lib.openBook(book)
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         ZStack(alignment: .topTrailing) {
@@ -3952,10 +4064,11 @@ struct CompleteBookReaderOverlay: View {
 
     private var themeBG: Color {
         switch lib.readerSurface {
-        case 1: return Color(red: 0.955, green: 0.922, blue: 0.855) // 羊皮
-        case 2: return Color(red: 0.085, green: 0.085, blue: 0.082) // 夜间
-        case 3: return Color(red: 0.984, green: 0.980, blue: 0.968) // 专注
-        default: return Color(red: 0.988, green: 0.982, blue: 0.965) // 宣纸
+        case 1: return Color(red: 0.948, green: 0.908, blue: 0.825) // 皇室羊皮卷
+        case 2: return Color(red: 0.085, green: 0.085, blue: 0.088) // 午夜墨黑
+        case 3: return Color(red: 0.915, green: 0.948, blue: 0.912) // 护眼松绿
+        case 4: return Color.white                                 // 象牙纯白
+        default: return Color(red: 0.988, green: 0.982, blue: 0.965) // 羊皮宣纸
         }
     }
 
@@ -3983,15 +4096,17 @@ struct CompleteBookReaderOverlay: View {
         NSColor(calibratedRed: 0.61, green: 0.36, blue: 0.18, alpha: 1.0)
     }
 
-    private var isFocusMode: Bool { lib.readerSurface == 3 }
+    private var isFocusMode: Bool { lib.readerZenMode }
 
     var body: some View {
         ZStack {
             themeBG.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                readerTopBar
-                Rectangle().fill(themeInk.opacity(0.08)).frame(height: 1)
+                if !isFocusMode {
+                    readerTopBar
+                    Rectangle().fill(themeInk.opacity(0.08)).frame(height: 1)
+                }
 
                 HStack(spacing: 0) {
                     // Left TOC Drawer (hidden in Focus mode)
@@ -4040,6 +4155,47 @@ struct CompleteBookReaderOverlay: View {
                         onClose: { lib.showTTSBar = false }
                     )
                 }
+
+                // Apple Books Minimalist Bottom Progress Scrubber & Zen Mode Rail
+                Rectangle().fill(themeInk.opacity(0.06)).frame(height: 1)
+                ReaderBottomScrubberBar(
+                    lib: lib,
+                    book: book,
+                    currentIndex: book.format == "PDF" ? lib.pdfCurrentPage : (lib.activeChapterIndex + 1),
+                    totalCount: book.format == "PDF" ? max(1, lib.pdfTotalPages) : max(1, book.chapters.count),
+                    themeInk: themeInk,
+                    themeMuted: themeMuted,
+                    onSeekTo: { target in
+                        if book.format == "PDF" {
+                            lib.goToPdfPage(target)
+                        } else if !book.chapters.isEmpty {
+                            lib.activeChapterIndex = max(0, min(book.chapters.count - 1, target - 1))
+                            lib.activePageIndex = 0
+                            if lib.bilingualModeEnabled { lib.loadBilingualForCurrentPage(forceRefresh: false) }
+                        }
+                    }
+                )
+            }
+
+            // Floating In-Book Spotlight Search Overlay (⌘F)
+            if lib.showInBookSearch {
+                VStack {
+                    HStack {
+                        Spacer()
+                        InBookSearchOverlayView(
+                            lib: lib,
+                            isDark: lib.readerSurface == 2,
+                            themeInk: themeInk,
+                            themeMuted: themeMuted,
+                            onJump: { hit in lib.jumpToInBookMatch(hit) },
+                            onClose: { lib.showInBookSearch = false }
+                        )
+                        .padding(.top, 52)
+                        .padding(.trailing, 20)
+                    }
+                    Spacer()
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
             // Signature Apple Books Floating Bottom Pill (•••)
@@ -4377,7 +4533,7 @@ struct CompleteBookReaderOverlay: View {
             Button { lib.closeReader() } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "chevron.left").font(.system(size: 12.5, weight: .semibold))
-                    Text("返回").font(.system(size: 12.5, weight: .medium))
+                    Text("书架").font(.system(size: 12.5, weight: .medium))
                 }
                 .foregroundStyle(themeMuted)
                 .padding(.horizontal, 8)
@@ -4393,98 +4549,74 @@ struct CompleteBookReaderOverlay: View {
                 }
                 .pickerStyle(.segmented)
                 .controlSize(.small)
-                .frame(width: 152)
+                .frame(width: 148)
                 .onChange(of: lib.pdfDisplayMode) { _, newMode in
                     if newMode == 0 {
                         lib.loadCurrentPdfPageText(forceOCR: false)
                     }
-                }
-
-                if lib.pdfDisplayMode == 0 {
-                    Button {
-                        lib.loadCurrentPdfPageText(forceOCR: true)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "viewfinder").font(.system(size: 10.5))
-                            Text("AI 识字").font(.system(size: 11, weight: .medium))
-                        }
-                        .foregroundStyle(themeInk)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(themeInk.opacity(0.07))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(lib.pdfPageOcrBusy)
-                    .help("用 AI 识字重新识别当前 PDF 页面为规整文字")
-
-                    Button {
-                        lib.convertCurrentPdfToCleanLibraryBook()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: lib.pdfBatchConverting ? "hourglass" : "text.book.closed")
-                                .font(.system(size: 10.5))
-                            Text(lib.pdfBatchConverting ? lib.pdfBatchProgressText : "整本转文字")
-                                .font(.system(size: 11, weight: .medium))
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(Color(red: 0.61, green: 0.36, blue: 0.18))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Color(red: 0.61, green: 0.36, blue: 0.18).opacity(0.11))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(lib.pdfBatchConverting)
-                    .help("将 PDF 批量转换为规整章节文字存入你的书库（保留原版 PDF）")
                 }
             }
 
             Spacer()
 
             Text(book.title)
-                .font(.system(size: 12.5, weight: .medium, design: .serif))
-                .foregroundStyle(themeInk.opacity(0.72))
+                .font(.system(size: 13, weight: .semibold, design: .serif))
+                .foregroundStyle(themeInk.opacity(0.78))
                 .lineLimit(1)
 
             Spacer()
 
-            // One-click Aa 皇家字体 + AI 查单词 + 整书 AI 精讲 + 导出精讲 PDF + 本页精讲
+            // Ultra-Clean Minimalist Apple Books Power Strip (Less Clutter, Maximum Power!)
             HStack(spacing: 6) {
+                Button {
+                    lib.showInBookSearch.toggle()
+                    if lib.showInBookSearch && !lib.inBookSearchQuery.isEmpty {
+                        lib.runInBookSearch()
+                    }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(lib.showInBookSearch ? Color(red: 0.61, green: 0.36, blue: 0.18) : themeInk)
+                        .frame(width: 28, height: 24)
+                        .background(themeInk.opacity(lib.showInBookSearch ? 0.12 : 0.06))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("书内全文搜索（⌘F，支持阿语忽略标音检索）")
+                .keyboardShortcut("f", modifiers: [.command])
+
+                Button {
+                    lib.toggleBilingualInterlinearMode()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "text.alignleft").font(.system(size: 10))
+                        Text("双语").font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(lib.bilingualModeEnabled ? .white : themeInk)
+                    .padding(.horizontal, 8.5)
+                    .padding(.vertical, 4)
+                    .background(lib.bilingualModeEnabled ? Color(red: 0.18, green: 0.42, blue: 0.66) : themeInk.opacity(0.06))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("一键开启/关闭逐句双语对照精读（自动永久缓存，二次 0ms 秒开）")
+
                 Button {
                     lib.showRoyalFontPopover.toggle()
                 } label: {
-                    HStack(spacing: 3) {
-                        Text("Aa").font(.system(size: 11.5, weight: .bold, design: .serif))
-                        Text("字体").font(.system(size: 10.5, weight: .medium))
-                    }
-                    .foregroundStyle(themeInk)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(themeInk.opacity(0.06))
-                    .clipShape(Capsule())
+                    Text("Aa")
+                        .font(.system(size: 12, weight: .bold, design: .serif))
+                        .foregroundStyle(themeInk)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(themeInk.opacity(0.06))
+                        .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("切换阿语/中文/英语皇家古典字体、纸张主题与真实 3D 翻页")
+                .help("皇家古典字体（阿/中/英）、5 款纸张主题与真实 3D 翻页")
                 .popover(isPresented: $lib.showRoyalFontPopover, arrowEdge: .bottom) {
                     RoyalTypographyPopoverView(lib: lib)
                 }
-
-                Button {
-                    lib.showSmartDictSheet = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "character.book.closed").font(.system(size: 10.5))
-                        Text("AI 查词").font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundStyle(themeInk)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(themeInk.opacity(0.06))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .help("点正文任意单词即查，或点此手动查词")
 
                 Button {
                     lib.openWholeBookGuide(forceRegenerate: false)
@@ -4500,41 +4632,77 @@ struct CompleteBookReaderOverlay: View {
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("AI 通读整本书，精讲全书内容、核心价值观与逐章脉络，支持导出 PDF")
+                .help("全书逐页显微精讲 · 考试必考点 · 阿汉原文对照 · 一键导出 PDF")
 
-                Button {
-                    lib.exportCurrentStudyGuideToPDF()
-                } label: {
-                    HStack(spacing: 3.5) {
-                        Image(systemName: "arrow.down.doc").font(.system(size: 10.5))
-                        Text("导出 PDF").font(.system(size: 11, weight: .medium))
+                Menu {
+                    Button {
+                        lib.showAIPanel = true
+                        lib.readerSideTab = 0
+                        Task { _ = await lib.runDeepReadingAction(.explain) }
+                    } label: {
+                        Label(book.format == "PDF" ? "AI 精讲本页" : "AI 精讲本节", systemImage: "sparkles")
                     }
-                    .foregroundStyle(Color(red: 0.61, green: 0.36, blue: 0.18))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color(red: 0.61, green: 0.36, blue: 0.18).opacity(0.11))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .help("把整书 AI 精讲与批注整理并导出为精美 PDF")
+                    .disabled(lib.readerAiBusy)
 
-                Button {
-                    lib.showAIPanel = true
-                    lib.readerSideTab = 0
-                    Task { _ = await lib.runDeepReadingAction(.explain) }
-                } label: {
-                    HStack(spacing: 3.5) {
-                        Image(systemName: "sparkles").font(.system(size: 10.5))
-                        Text(book.format == "PDF" ? "精讲本页" : "精讲本节").font(.system(size: 11, weight: .medium))
+                    Button {
+                        lib.exportCurrentStudyGuideToPDF()
+                    } label: {
+                        Label("导出整书精讲 PDF", systemImage: "arrow.down.doc")
                     }
-                    .foregroundStyle(themeInk)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(themeInk.opacity(0.06))
-                    .clipShape(Capsule())
+
+                    Button {
+                        lib.showSmartDictSheet = true
+                    } label: {
+                        Label("AI 查单词 / 词根词典", systemImage: "character.book.closed")
+                    }
+
+                    Divider()
+
+                    if book.format == "PDF" && lib.pdfDisplayMode == 0 {
+                        Button {
+                            lib.loadCurrentPdfPageText(forceOCR: true)
+                        } label: {
+                            Label("重新 AI 识字本页", systemImage: "viewfinder")
+                        }
+                        .disabled(lib.pdfPageOcrBusy)
+
+                        Button {
+                            lib.convertCurrentPdfToCleanLibraryBook()
+                        } label: {
+                            Label(lib.pdfBatchConverting ? lib.pdfBatchProgressText : "整本 PDF 转规整文字书", systemImage: "text.book.closed")
+                        }
+                        .disabled(lib.pdfBatchConverting)
+
+                        Divider()
+                    }
+
+                    Button {
+                        lib.readerZenMode.toggle()
+                    } label: {
+                        Label(lib.readerZenMode ? "退出专注禅阅" : "专注禅阅模式 (⌘\\)", systemImage: "sparkles.rectangle.stack")
+                    }
+
+                    Button {
+                        lib.showAIPanel.toggle()
+                    } label: {
+                        Label(lib.showAIPanel ? "收起 AI 伴读侧栏" : "展开 AI 伴读侧栏", systemImage: "sidebar.right")
+                    }
+
+                    Button {
+                        lib.closeReader()
+                        lib.activeSection = "背考卡"
+                    } label: {
+                        Label("打开 SM-2 背考卡工坊", systemImage: "rectangle.stack.badge.sparkles")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(themeInk)
+                        .frame(width: 26, height: 24)
                 }
-                .buttonStyle(.plain)
-                .disabled(lib.readerAiBusy)
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("更多阅读与学术工具")
             }
         }
         .padding(.horizontal, 18)
@@ -4765,38 +4933,60 @@ struct CompleteBookReaderOverlay: View {
                                 }
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                             } else if !lib.pdfPageBlocks.isEmpty {
-                                InteractiveBookTextView(
-                                    blocks: lib.pdfPageBlocks,
-                                    chapterTitle: nil,
-                                    fontSize: lib.readerFontSize,
-                                    lineSpacing: lib.readerLineSpacing,
-                                    fontDesign: lib.readerFontDesign,
-                                    arabicFontFamily: lib.selectedArabicFont,
-                                    chineseFontFamily: lib.selectedChineseFont,
-                                    englishFontFamily: lib.selectedEnglishFont,
-                                    isDark: lib.readerSurface == 2,
-                                    inkColor: themeInkNS,
-                                    mutedColor: themeMutedNS,
-                                    accentColor: accentNS,
-                                    isRTL: lib.pdfPageIsRTL,
-                                    onTapWord: { word, ctx in
-                                        lib.handleWordTapped(word, contextSentence: ctx)
-                                    },
-                                    onSelectSnippet: { sel, para in
-                                        lib.handleSelectionChanged(sel, contextParagraph: para)
-                                    },
-                                    onTapFigure: { path, cap in
-                                        lib.lightboxImagePath = path
-                                        lib.lightboxCaption = cap
-                                    }
-                                )
-                                .frame(maxWidth: 740, maxHeight: .infinity)
-                                .nativePaperFlip(
-                                    angle: lib.paperFlipAngle,
-                                    isRTL: lib.pdfPageIsRTL,
-                                    isDark: lib.readerSurface == 2,
-                                    enabled: lib.paperFlipEnabled
-                                )
+                                if lib.bilingualModeEnabled {
+                                    BilingualInterlinearReaderView(
+                                        lib: lib,
+                                        pairs: lib.bilingualPairs,
+                                        isBusy: lib.bilingualBusy,
+                                        isDark: lib.readerSurface == 2,
+                                        themeInk: themeInk,
+                                        themeMuted: themeMuted,
+                                        onTapWord: { w, ctx in lib.handleWordTapped(w, contextSentence: ctx) },
+                                        onSpeakSentence: { s, rtl in lib.toggleReadAloud(text: s, languageCode: rtl ? "ar" : "en") },
+                                        onRefresh: { lib.loadBilingualForCurrentPage(forceRefresh: true) }
+                                    )
+                                    .nativePaperFlip(angle: lib.paperFlipAngle, isRTL: lib.pdfPageIsRTL, isDark: lib.readerSurface == 2, enabled: lib.paperFlipEnabled)
+                                } else {
+                                    InteractiveBookTextView(
+                                        blocks: lib.pdfPageBlocks,
+                                        chapterTitle: nil,
+                                        fontSize: lib.readerFontSize,
+                                        lineSpacing: lib.readerLineSpacing,
+                                        fontDesign: lib.readerFontDesign,
+                                        arabicFontFamily: lib.selectedArabicFont,
+                                        chineseFontFamily: lib.selectedChineseFont,
+                                        englishFontFamily: lib.selectedEnglishFont,
+                                        isDark: lib.readerSurface == 2,
+                                        inkColor: themeInkNS,
+                                        mutedColor: themeMutedNS,
+                                        accentColor: accentNS,
+                                        isRTL: lib.pdfPageIsRTL,
+                                        onTapWord: { word, ctx in
+                                            lib.handleWordTapped(word, contextSentence: ctx)
+                                        },
+                                        onSelectSnippet: { sel, para in
+                                            lib.handleSelectionChanged(sel, contextParagraph: para)
+                                        },
+                                        onTapFigure: { path, cap in
+                                            lib.lightboxImagePath = path
+                                            lib.lightboxCaption = cap
+                                        }
+                                    )
+                                    .frame(maxWidth: 740, maxHeight: .infinity)
+                                    .nativePaperFlip(
+                                        angle: lib.paperFlipAngle,
+                                        isRTL: lib.pdfPageIsRTL,
+                                        isDark: lib.readerSurface == 2,
+                                        enabled: lib.paperFlipEnabled
+                                    )
+                                    .interactivePaperTurn(
+                                        enabled: lib.paperFlipEnabled,
+                                        isRTL: lib.pdfPageIsRTL,
+                                        dragAngle: $lib.paperFlipAngle,
+                                        onTurnForward: { lib.goToPdfPage(lib.pdfCurrentPage + 1) },
+                                        onTurnBackward: { lib.goToPdfPage(lib.pdfCurrentPage - 1) }
+                                    )
+                                }
                             } else {
                                 VStack(spacing: 12) {
                                     Spacer()
@@ -4921,7 +5111,19 @@ struct CompleteBookReaderOverlay: View {
                 VStack(spacing: 0) {
                     Spacer(minLength: 10)
 
-                    if lib.readerTwoPage {
+                    if lib.bilingualModeEnabled {
+                        BilingualInterlinearReaderView(
+                            lib: lib,
+                            pairs: lib.bilingualPairs,
+                            isBusy: lib.bilingualBusy,
+                            isDark: lib.readerSurface == 2,
+                            themeInk: themeInk,
+                            themeMuted: themeMuted,
+                            onTapWord: { w, ctx in lib.handleWordTapped(w, contextSentence: ctx) },
+                            onSpeakSentence: { s, rtl in lib.toggleReadAloud(text: s, languageCode: rtl ? "ar" : "en") },
+                            onRefresh: { lib.loadBilingualForCurrentPage(forceRefresh: true) }
+                        )
+                    } else if lib.readerTwoPage {
                         HStack(alignment: .top, spacing: 64) {
                             pageColumn(
                                 text: leftText,
@@ -4965,6 +5167,36 @@ struct CompleteBookReaderOverlay: View {
                     isRTL: BookTextCleaner.isArabicHeavyText(leftText),
                     isDark: lib.readerSurface == 2,
                     enabled: lib.paperFlipEnabled
+                )
+                .interactivePaperTurn(
+                    enabled: lib.paperFlipEnabled && !lib.bilingualModeEnabled,
+                    isRTL: BookTextCleaner.isArabicHeavyText(leftText),
+                    dragAngle: $lib.paperFlipAngle,
+                    onTurnForward: {
+                        guard canGoNext else { return }
+                        lib.triggerPaperFlip(forward: true, isRTL: BookTextCleaner.isArabicHeavyText(leftText))
+                        if leftIdx + step < allPages.count {
+                            lib.activePageIndex = leftIdx + step
+                        } else if lib.activeChapterIndex + 1 < book.chapters.count {
+                            lib.activeChapterIndex += 1
+                            lib.activePageIndex = 0
+                        }
+                        lib.updateProgress(bookId: book.id, page: lib.activePageIndex, total: allPages.count)
+                        if lib.bilingualModeEnabled { lib.loadBilingualForCurrentPage(forceRefresh: false) }
+                    },
+                    onTurnBackward: {
+                        guard canGoBack else { return }
+                        lib.triggerPaperFlip(forward: false, isRTL: BookTextCleaner.isArabicHeavyText(leftText))
+                        if leftIdx > 0 {
+                            lib.activePageIndex = max(0, leftIdx - step)
+                        } else if lib.activeChapterIndex > 0 {
+                            lib.activeChapterIndex -= 1
+                            let prevPages = lib.pages(for: lib.currentChapterText(for: book), charsPerPage: dynChars)
+                            lib.activePageIndex = max(0, prevPages.count - step)
+                        }
+                        lib.updateProgress(bookId: book.id, page: lib.activePageIndex, total: allPages.count)
+                        if lib.bilingualModeEnabled { lib.loadBilingualForCurrentPage(forceRefresh: false) }
+                    }
                 )
                 .onAppear {
                     let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""

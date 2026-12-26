@@ -508,6 +508,47 @@ extension View {
     func nativePaperFlip(angle: Double, isRTL: Bool, isDark: Bool, enabled: Bool) -> some View {
         modifier(NativePaperFlipModifier(angle: angle, isRTL: isRTL, isDark: isDark, enabled: enabled))
     }
+
+    /// Interactive Apple Books drag-to-curl page turn gesture (mouse/trackpad horizontal swipe!).
+    func interactivePaperTurn(
+        enabled: Bool,
+        isRTL: Bool,
+        dragAngle: Binding<Double>,
+        onTurnForward: @escaping () -> Void,
+        onTurnBackward: @escaping () -> Void
+    ) -> some View {
+        self.simultaneousGesture(
+            DragGesture(minimumDistance: 32, coordinateSpace: .local)
+                .onChanged { value in
+                    guard enabled else { return }
+                    let dx = value.translation.width
+                    let dy = abs(value.translation.height)
+                    // Only engage horizontal page curl when user intentionally swipes horizontally (never hijack vertical text selection/scrolling!)
+                    guard abs(dx) > dy * 1.45, abs(dx) > 36 else { return }
+                    let clamped = max(-52.0, min(52.0, Double(dx) / 5.5))
+                    dragAngle.wrappedValue = clamped
+                }
+                .onEnded { value in
+                    guard enabled else { return }
+                    let dx = value.translation.width
+                    let dy = abs(value.translation.height)
+                    let committed = abs(dx) > dy * 1.35 && abs(dx) > 85
+                    if committed {
+                        let swipedLeft = dx < 0
+                        let goForward = isRTL ? !swipedLeft : swipedLeft
+                        if goForward {
+                            onTurnForward()
+                        } else {
+                            onTurnBackward()
+                        }
+                    } else if dragAngle.wrappedValue != 0 {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                            dragAngle.wrappedValue = 0
+                        }
+                    }
+                }
+        )
+    }
 }
 
 // MARK: - 4. Royal Classical Fonts & Paper-Flip Popover ("Aa 皇家字体")
@@ -528,17 +569,18 @@ struct RoyalTypographyPopoverView: View {
                     .foregroundStyle(accent)
             }
 
-            // Paper Surface Theme (4 Apple Books Surfaces)
-            HStack(spacing: 6) {
+            // Paper Surface Theme (5 Curated Museum Paper Surfaces)
+            HStack(spacing: 5) {
                 ForEach([(0, "宣纸", Color(red: 0.988, green: 0.982, blue: 0.965)),
-                         (1, "羊皮", Color(red: 0.955, green: 0.922, blue: 0.855)),
-                         (2, "夜间", Color(red: 0.12, green: 0.12, blue: 0.13)),
-                         (3, "专注", Color(red: 0.984, green: 0.980, blue: 0.968))], id: \.0) { idx, label, bg in
+                         (4, "纯白", Color.white),
+                         (3, "松绿", Color(red: 0.915, green: 0.948, blue: 0.912)),
+                         (1, "羊皮", Color(red: 0.948, green: 0.908, blue: 0.825)),
+                         (2, "墨黑", Color(red: 0.11, green: 0.11, blue: 0.12))], id: \.0) { idx, label, bg in
                     Button {
                         lib.readerSurface = idx
                     } label: {
                         Text(label)
-                            .font(.system(size: 11, weight: lib.readerSurface == idx ? .bold : .medium))
+                            .font(.system(size: 10.5, weight: lib.readerSurface == idx ? .bold : .medium))
                             .foregroundStyle(idx == 2 ? .white : Color(red: 0.16, green: 0.14, blue: 0.11))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)

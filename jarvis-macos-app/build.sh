@@ -147,6 +147,7 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   "$SCRIPT_DIR/EarthOneLibraryEngines.swift" \
   "$SCRIPT_DIR/EarthOneLibraryOCRAndProse.swift" \
   "$SCRIPT_DIR/EarthOneLibraryRoyalReading.swift" \
+  "$SCRIPT_DIR/EarthOneLibraryPinnacleEngine.swift" \
   "$SCRIPT_DIR/EarthOneLibraryWholeBookAndPDF.swift" \
   "$SCRIPT_DIR/EarthOneWorkbenchAndSkills.swift" \
   "$SCRIPT_DIR/EarthOnePhotorealisticStudio.swift" \

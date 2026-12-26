@@ -737,12 +737,31 @@ struct JarvisNativeApp: App {
                 let lexAndFontsOk = lexCounts.ar >= 500 && lexCounts.en >= 250 && arStemHit != nil && lexMs < 20.0
                 print("[5] 0ms Offline Lexicon & Royal Fonts: ok=\(lexAndFontsOk) entries=ar:\(lexCounts.ar)+en:\(lexCounts.en) lookupMs=\(String(format: "%.2fms", lexMs)) stemHit='\(arStemHit?.lemma ?? "nil"):\(arStemHit?.meaning ?? "")' arWord='\(arWordHit?.lemma ?? "nil")' fonts=[\(arRoyalFont.fontName), \(zhRoyalFont.fontName), \(enRoyalFont.fontName)]")
 
+                // [6] Pinnacle Features: Diacritic-Insensitive In-Book Search + SM-2 Flashcards + Anki CSV Export + Bilingual Segmenter
+                let searchHits = LibraryInBookSearchEngine.search(query: "تقليد", book: sampleBook, pdfDocument: nil)
+                let normCheck = LibraryInBookSearchEngine.normalizeSearchText("عَقِيدَةُ المُسْلِمِ") == LibraryInBookSearchEngine.normalizeSearchText("عقيدة المسلم")
+                let segments = LibraryBilingualInterlinearEngine.splitIntoReadableSegments(sampleBook.chapters[0].content)
+                var flashSynced = 0
+                var ankiExportOk = false
+                let tmpCsvURL = URL(fileURLWithPath: "/tmp/one_verify_anki_\(ProcessInfo.processInfo.processIdentifier).csv")
+                defer { try? FileManager.default.removeItem(at: tmpCsvURL) }
+                if let g = guide {
+                    flashSynced = LibraryExamFlashcardEngine.shared.syncFromWholeBookGuide(g)
+                    let csvRes = LibraryExamFlashcardEngine.shared.exportAnkiCSV(destinationURL: tmpCsvURL)
+                    ankiExportOk = csvRes.ok && csvRes.count >= 1 && FileManager.default.fileExists(atPath: tmpCsvURL.path)
+                    // Remove temporary verify cards so user's real flashcard deck stays clean
+                    LibraryExamFlashcardEngine.shared.cards.removeAll { $0.bookId == sampleBook.id }
+                    LibraryExamFlashcardEngine.shared.saveToDisk()
+                }
+                let pinnacleOk = !searchHits.isEmpty && normCheck && !segments.isEmpty && flashSynced >= 1 && ankiExportOk
+                print("[6] Pinnacle Search + SM-2 Flashcards + Anki CSV: ok=\(pinnacleOk) searchHits=\(searchHits.count) arDiacriticNorm=\(normCheck) segments=\(segments.count) flashSynced=\(flashSynced) ankiCsvOk=\(ankiExportOk)")
+
                 // Clean up temporary verification guide
                 let tmpGuideURL = FileManager.default.homeDirectoryForCurrentUser
                     .appendingPathComponent(".one-jarvis/library-wholebook-guides/\(sampleBook.id).json")
                 try? FileManager.default.removeItem(at: tmpGuideURL)
 
-                let allPass = arPdfOk && epubFigOk && wholeBookOk && pdfOutcome.ok && pdfHasAllSections && lexAndFontsOk
+                let allPass = arPdfOk && epubFigOk && wholeBookOk && pdfOutcome.ok && pdfHasAllSections && lexAndFontsOk && pinnacleOk
                 print("OVERALL_LIBRARY_V2_ALL4: \(allPass ? "PASS" : "FAIL")")
                 sem.signal()
                 Foundation.exit(allPass ? 0 : 1)
