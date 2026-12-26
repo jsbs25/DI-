@@ -106,6 +106,7 @@ import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type Reader
 import { EpubNativeFallback } from './EpubNativeFallback.tsx';
 import { FoliateReader } from './FoliateReader.tsx';
 import { AiReadingAssistant } from './AiReadingAssistant.tsx';
+import { WholeBookStudyStudioModal } from './WholeBookStudyStudioModal.tsx';
 import { ReaderChrome } from './ReaderChrome.tsx';
 import { InstantWordCard } from './InstantWordCard.tsx';
 import { extractWordAtPoint } from './wordTapUtils.ts';
@@ -352,6 +353,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const [tappedWord, setTappedWord] = useState<{ word: string; contextSentence: string; chapterId: string } | null>(null);
   const [noteComposer, setNoteComposer] = useState<{ text: string; chapterId: string; draft: string } | null>(null);
   const [aiOpen, setAiOpen] = useState<boolean>(false);
+  const [studyStudioOpen, setStudyStudioOpen] = useState<boolean>(false);
   const [aiPayload, setAiPayload] = useState<{
     text: string;
     chapterId: string;
@@ -1922,6 +1924,13 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             onSelect: () => setDrawerTab('notes'),
           },
           {
+            id: 'whole-book-essence',
+            label: locale === 'en' ? 'Whole-Book Essence & PDF' : locale === 'ar' ? 'خلاصة الكتاب الشاملة PDF' : '整书精华 · 三语 PDF',
+            description: locale === 'en' ? 'ZH / AR / EN executive PDF + exam notes' : locale === 'ar' ? 'ملخص شامل بالعربية / الصينية / الإنجليزية' : '中/阿(RTL)/英精华 PDF · 逐页必考点',
+            icon: FileText,
+            onSelect: () => setStudyStudioOpen(true),
+          },
+          {
             id: 'assistant',
             label: locale === 'en' ? 'ONE reading assistant' : locale === 'ar' ? 'مساعد القراءة ONE' : 'ONE AI 伴读',
             icon: BookOpen,
@@ -3184,6 +3193,19 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           onClose={() => setLightboxFigure(null)}
         />
       )}
+
+      <WholeBookStudyStudioModal
+        open={studyStudioOpen}
+        book={book}
+        units={outline.map((ch, idx) => ({
+          unitIndex: idx + 1,
+          unitLabel: ch.title ? `第 ${idx + 1} 章 · ${ch.title}` : `第 ${idx + 1} 章`,
+          text: (segmentsByChapter.get(idx) || []).map((s) => s.text).join('\n'),
+        }))}
+        currentExcerpt={activePage?.blocks.map((b) => b.text).join('\n') || ''}
+        dark={tStyle.isDark}
+        onClose={() => setStudyStudioOpen(false)}
+      />
 
       {/* ONE AI Reading Assistant (Hidden by default; contextual) */}
       <AiReadingAssistant

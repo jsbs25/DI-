@@ -4753,6 +4753,187 @@ export function registerNoorIslamicLibraryRoutes(
     }
   });
 
+  // 12A. Trilingual Executive Whole-Book Essence (ZH / AR RTL / EN) — Concise Distillation + Core Values + Author Philosophy
+  app.post('/api/library/ai/whole-book-essence', async (req: Request, res: Response) => {
+    if (!requireLibraryAiGuest(req, res)) return;
+    if (!assertAiBookVisible(req, res, (req.body || {}).bookId)) return;
+    const { bookId, bookTitle, title, author, content, text, lang = 'zh' } = req.body || {};
+    const serverBook = resolveServerBook(bookId);
+    const clientContent =
+      typeof content === 'string' && content.trim()
+        ? content
+        : typeof text === 'string' && text.trim()
+          ? text
+          : '';
+    const hydrated =
+      (serverBook ? buildBookOverviewExcerpt(serverBook, 14000) : '') || clientContent;
+    const cleanContent = hydrated.trim().slice(0, 12000);
+    if (!cleanContent) {
+      return res.status(400).json({ success: false, error: '暂无可用于提炼整书精华的文本内容。' });
+    }
+    const resolvedTitle = String(bookTitle || title || serverBook?.title || '书籍').slice(0, 140);
+    const resolvedAuthor = String(author || serverBook?.author || '').slice(0, 80);
+    const normalizedLang: 'zh' | 'ar' | 'en' =
+      String(lang).toLowerCase().startsWith('ar') ? 'ar' : String(lang).toLowerCase().startsWith('en') ? 'en' : 'zh';
+
+    const prompts: Record<'zh' | 'ar' | 'en', { sys: string; usr: string; keys: string[][]; all: string[] }> = {
+      zh: {
+        sys: '你是顶级人文与学术出版总编。请撰写凝练、深刻、精选级的「整书精华总览」（不是一页一页流水账），用优美精准的简体中文讲透整本书讲了什么、核心价值观、作者最想表达的思想。严格使用 6 个【】标题，禁用 ** 或 ###。',
+        usr: `请为《${resolvedTitle}》（作者：${resolvedAuthor}）撰写出版级「整书精华总览」，严格按以下 6 个【】标题输出：\n【整本书到底讲了什么】\n2-3 段透彻讲清主题与全书脉络。\n【整本书体现的核心价值观】\n4-6 条核心价值观（每条以 "- " 开头）。\n【作者最想表达的思想与写书初衷】\n直击作者最想传递的核心思想与读者收获。\n【全书精选核心重点与必考点】\n5-7 条精选知识点与考试必考点（每条以 "- " 开头）。\n【全书贯穿的核心对比与辨析】\n提炼贯穿全书的关键思想对比。\n【经典原词金句与现实启发】\n3-5 个最具分量的原词/金句与现实启示。\n\n【全书素材】\n${cleanContent}`,
+        keys: [
+          ['整本书到底讲了什么', '整本书讲了什么'],
+          ['整本书体现的核心价值观', '核心价值观'],
+          ['作者最想表达的思想', '写书初衷'],
+          ['全书精选核心重点', '必考点'],
+          ['全书贯穿的核心对比', '核心对比'],
+          ['经典原词金句', '现实启发'],
+        ],
+        all: ['整本书到底讲了什么', '整本书讲了什么', '整本书体现的核心价值观', '核心价值观', '作者最想表达的思想', '写书初衷', '全书精选核心重点', '必考点', '全书贯穿的核心对比', '核心对比', '经典原词金句', '现实启发'],
+      },
+      ar: {
+        sys: 'أنت ناقد أدبي ومفكر أكاديمي رفيع المستوى. اكتب خلاصة تنفيذية منتقاة للكتاب بالكامل بلغة عربية فصحى بليغة، مع الالتزام الحرفي بالعناوين الستة داخل 【】 دون أي رموز ** أو ###.',
+        usr: `أعدّ خلاصة تنفيذية منتقاة لكتاب «${resolvedTitle}» (المؤلف: ${resolvedAuthor}) ملتزماً بالعناوين الستة التالية داخل 【】:\n【ملخص الكتاب الشامل】\nفقرتان إلى ثلاث فقرات تشرح بعمق عمَّ يتحدث الكتاب.\n【القيم الجوهرية والمبادئ الأساسية】\n4–6 نقاط تبدأ بـ "- ".\n【فكر المؤلف وما يريد إيصاله للقارئ】\nما الفكرة المركزية التي يريد المؤلف ترسيخها في القارئ؟\n【أهم المحاور ونقاط الامتحان الجوهرية】\n5–7 نقاط جوهرية تبدأ بـ "- ".\n【أبرز المقارنات والتمايزات الفكرية】\nأهم المقارنات والمقابلات في الكتاب.\n【أبرز الاقتباسات والثمار العملية】\n3–5 مصطلحات أو عبارات مفتاحية.\n\n【مادة الكتاب】\n${cleanContent}`,
+        keys: [
+          ['ملخص الكتاب الشامل', 'ملخص الكتاب'],
+          ['القيم الجوهرية', 'المبادئ الأساسية'],
+          ['فكر المؤلف', 'ما يريد إيصاله'],
+          ['أهم المحاور', 'نقاط الامتحان'],
+          ['أبرز المقارنات', 'المقارنات والتمايزات'],
+          ['أبرز الاقتباسات', 'الاقتباسات والثمار'],
+        ],
+        all: ['ملخص الكتاب الشامل', 'ملخص الكتاب', 'القيم الجوهرية', 'المبادئ الأساسية', 'فكر المؤلف', 'ما يريد إيصاله', 'أهم المحاور', 'نقاط الامتحان', 'أبرز المقارنات', 'المقارنات والتمايزات', 'أبرز الاقتباسات', 'الاقتباسات والثمار'],
+      },
+      en: {
+        sys: 'You are an eminent literary critic and academic editor. Write a curated Executive Whole-Book Essence in eloquent English using the exact 6 bracketed 【】 headings below with ZERO Markdown symbols (** or ###).',
+        usr: `Write a curated Executive Whole-Book Essence for "${resolvedTitle}" (Author: ${resolvedAuthor}) using these exact 6 【】 headings:\n【What This Book Is About】\n2-3 authoritative paragraphs.\n【Core Values & Foundational Principles】\n4-6 bullets starting with "- ".\n【Author's Central Philosophy & Message】\nWhat central idea the author wants the reader to internalize.\n【Essential Takeaways & Exam Highlights】\n5-7 must-know bullets starting with "- ".\n【Key Contrasts & Conceptual Distinctions】\nMajor contrasts running through the book.\n【Memorable Quotes & Lasting Reader Takeaways】\n3-5 pivotal terms/quotes and practical resonance.\n\n【Book Material】\n${cleanContent}`,
+        keys: [
+          ['What This Book Is About', 'Overview'],
+          ['Core Values', 'Foundational Principles'],
+          ["Author's Central Philosophy", 'Author’s Central Philosophy'],
+          ['Essential Takeaways', 'Exam Highlights'],
+          ['Key Contrasts', 'Conceptual Distinctions'],
+          ['Memorable Quotes', 'Reader Takeaways'],
+        ],
+        all: ['What This Book Is About', 'Overview', 'Core Values', 'Foundational Principles', "Author's Central Philosophy", 'Author’s Central Philosophy', 'Essential Takeaways', 'Exam Highlights', 'Key Contrasts', 'Conceptual Distinctions', 'Memorable Quotes', 'Reader Takeaways'],
+      },
+    };
+
+    const spec = prompts[normalizedLang];
+    const extractSec = (targets: string[], full: string): string => {
+      const lines = full.replace(/\r\n/g, '\n').split('\n');
+      const isAnyHeading = (l: string) => {
+        const t = l.trim();
+        if (!t || t.length > 72) return false;
+        const c = t.replace(/^[\s#*【\[(\d.、-]+/, '').replace(/[*】\])：:\s]+$/, '');
+        return spec.all.some((k) => c.toLowerCase().includes(k.toLowerCase()));
+      };
+      let on = false;
+      const buf: string[] = [];
+      for (const l of lines) {
+        const t = l.trim();
+        if (isAnyHeading(t)) {
+          if (targets.some((k) => t.toLowerCase().includes(k.toLowerCase()))) {
+            on = true;
+            continue;
+          } else if (on) {
+            break;
+          }
+        } else if (on) {
+          buf.push(l);
+        }
+      }
+      return buf.join('\n').trim();
+    };
+
+    try {
+      const rawReply = await runFastLibraryAiText(req, spec.sys, spec.usr, 2200, undefined, 'fast');
+      const reply = String(rawReply || '').trim();
+      if (reply.length < 40) {
+        return res.status(503).json({ success: false, error: '整书精华生成内容不足，请稍后重试。' });
+      }
+      const essence = {
+        language: normalizedLang,
+        whatBookIsAbout: extractSec(spec.keys[0], reply) || reply.slice(0, 750),
+        coreValues: extractSec(spec.keys[1], reply),
+        authorPhilosophy: extractSec(spec.keys[2], reply),
+        essentialHighlights: extractSec(spec.keys[3], reply),
+        keyContrasts: extractSec(spec.keys[4], reply),
+        timelessQuotes: extractSec(spec.keys[5], reply),
+        fullText: reply,
+      };
+      return res.json({ success: true, essence });
+    } catch {
+      return res.status(503).json({ success: false, error: '整书精华服务暂时繁忙，请稍后重试。' });
+    }
+  });
+
+  // 12A-2. Structured 7-Dimension Page/Chapter Study Card (Exam Must-Knows + AR-ZH Bilingual Pairs + Comparisons + Core Values)
+  app.post('/api/library/ai/page-study-card', async (req: Request, res: Response) => {
+    if (!requireLibraryAiGuest(req, res)) return;
+    if (!assertAiBookVisible(req, res, (req.body || {}).bookId)) return;
+    const { bookTitle, title, author, unitLabel = '当前页', text, content } = req.body || {};
+    const cleanText = String(text || content || '').trim().slice(0, 3600);
+    if (!cleanText) {
+      return res.status(400).json({ success: false, error: '当前页暂无可精讲正文。' });
+    }
+    const resolvedTitle = String(bookTitle || title || '书籍').slice(0, 140);
+    const hasArabic = /[\u0600-\u06FF]/.test(cleanText);
+    const sys = '你是精准高效的考试必考点与显微精讲导师。全部讲解必须用流畅简体中文，仅在【阿汉双语必背对照】与【关键原词与金句】保留阿语/外文原文。禁止使用 ** 或 ###。';
+    const usr = `请对《${resolvedTitle}》（作者：${String(author || '')}）的「${String(unitLabel)}」严格按以下 7 个【】标题精讲：\n【本页细微精讲】\n讲清本节讲了什么与逻辑推进。\n【核心重点】\n3-4 条要点（每条以 "- " 开头）。\n【考试必考点与必背知识点】\n3-4 条押题要点与答题规范（每条以 "- " 开头）。\n【阿汉双语必背对照】\n${hasArabic ? '提取 2-4 条必背阿语原句/定义（保留完整阿语原文与标音），严格按格式：- 阿语原文 || 精准汉语翻译 || 必考说明' : '提取 2-3 条核心定义：- 核心原文 || 精要释义 || 考点说明'}\n【深度对比与辨析】\n正反观点或易混淆概念对比。\n【核心价值观与读者收获】\n本节传达的核心价值观。\n【关键原词与金句】\n2-4 个关键原词或金句。\n\n【原文】\n${cleanText}`;
+
+    const allH = ['本页细微精讲', '核心重点', '考试必考点', '阿汉双语', '深度对比', '核心价值观', '关键原词'];
+    const grab = (kw: string, full: string) => {
+      const lines = full.replace(/\r\n/g, '\n').split('\n');
+      let on = false;
+      const out: string[] = [];
+      for (const l of lines) {
+        const t = l.trim();
+        const isH = t.length > 0 && t.length <= 44 && allH.some((h) => t.includes(h));
+        if (isH) {
+          if (t.includes(kw)) { on = true; continue; }
+          if (on) break;
+        } else if (on) {
+          out.push(l);
+        }
+      }
+      return out.join('\n').trim();
+    };
+    const toBullets = (s: string) =>
+      s.split('\n').map((l) => l.replace(/^[-•*·\d.、)\s]+/, '').replace(/\*\*/g, '').trim()).filter(Boolean);
+
+    try {
+      const raw = await runFastLibraryAiText(req, sys, usr, 1800, undefined, 'fast');
+      const reply = String(raw || '').trim();
+      const biLines = toBullets(grab('阿汉双语', reply));
+      const bilingual = biLines
+        .map((line) => {
+          const parts = line.split(/\|\||｜|\|/).map((p) => p.trim());
+          if (parts.length >= 2 && parts[0] && parts[1]) {
+            return { arabic: parts[0], chinese: parts[1], examNote: parts[2] || '' };
+          }
+          return null;
+        })
+        .filter(Boolean);
+      const keyPoints = toBullets(grab('核心重点', reply));
+      const examMustKnows = toBullets(grab('考试必考点', reply));
+      return res.json({
+        success: true,
+        card: {
+          unitLabel: String(unitLabel),
+          whatItSays: grab('本页细微精讲', reply) || reply.slice(0, 480),
+          keyPoints: keyPoints.length ? keyPoints : [reply.slice(0, 120)],
+          examMustKnows: examMustKnows.length ? examMustKnows : keyPoints.slice(0, 2),
+          arabicChineseBilingual: bilingual,
+          comparisons: grab('深度对比', reply),
+          coreValues: grab('核心价值观', reply),
+          keyTermsAndQuotes: grab('关键原词', reply),
+        },
+      });
+    } catch {
+      return res.status(503).json({ success: false, error: '本页精讲暂时不可用，请稍后重试。' });
+    }
+  });
+
   // 12B. Unified Real-Time SSE Streaming Library AI Studio (精讲 / 全书问答 / 总结 / 金句 / 苏格拉底考测 / 翻译 / ONE AI 馆长跨书研读)
   app.post('/api/library/ai/stream', async (req: Request, res: Response) => {
     // 2026-12-11 AI 全开放：流式阅读 AI 对游客开放（免费、无需登录），游客不写任何档案。

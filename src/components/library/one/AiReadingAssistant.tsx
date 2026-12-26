@@ -27,6 +27,7 @@ import { cleanAiText } from '../../../utils/cleanAiText.ts';
 import { consumeLibrarySseResponse } from '../../../utils/libraryAiStream.ts';
 import { speakExpressively, stopExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
 import { SegmentedControl, PulseDots, WaveBars, oneToast } from '../../ui/interactions.tsx';
+import { WholeBookStudyStudioModal } from './WholeBookStudyStudioModal.tsx';
 
 interface FactCheckWebSource {
   title: string;
@@ -217,6 +218,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   const [speaking, setSpeaking] = useState(false);
   const [vocabSent, setVocabSent] = useState(false);
   const [sendingVocab, setSendingVocab] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
   const [vocabInput, setVocabInput] = useState('');
 
   const lastAutoSeqRef = useRef<number>(0);
@@ -737,14 +739,24 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close Reading Companion"
-          className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 i2-pressable"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setStudioOpen(true)}
+            className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--i2-seal)] text-white hover:opacity-90 i2-pressable"
+            title={locale === 'en' ? 'Trilingual Whole-Book Essence & Study PDF' : locale === 'ar' ? 'الخلاصة التنفيذية الشاملة و PDF' : '三语整书精华总览 · 逐页必考点 · 双 PDF 导出'}
+          >
+            {locale === 'en' ? 'Book Essence PDF' : locale === 'ar' ? 'خلاصة الكتاب PDF' : '整书精华 / PDF'}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Reading Companion"
+            className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 i2-pressable"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Body */}
@@ -1250,6 +1262,13 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
           </button>
         )}
       </form>
+      <WholeBookStudyStudioModal
+        open={studioOpen}
+        book={book}
+        currentExcerpt={contextPassage || selectedText}
+        dark={dark}
+        onClose={() => setStudioOpen(false)}
+      />
     </aside>
   );
 };
