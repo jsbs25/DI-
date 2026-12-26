@@ -5,13 +5,23 @@ import ApplicationServices
 
 // MARK: - Native macOS Sequoia Frosted Glass Vibrancy (Zero WebKit, Pure AppKit)
 
+/// Full-window vibrancy backdrop must never claim mouse events: as an
+/// NSViewRepresentable it sits in the AppKit view hierarchy above the SwiftUI
+/// hosting view's own hit testing, so a plain NSVisualEffectView covering the
+/// whole window swallows every click before SwiftUI buttons can see it
+/// (AXPress still works, physical mouse clicks do not). Returning nil from
+/// hitTest makes the backdrop 100% click-through while keeping the glass look.
+final class EarthOneClickThroughVibrancyNSView: NSVisualEffectView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 struct EarthOneVibrancyView: NSViewRepresentable {
     var material: NSVisualEffectView.Material = .hudWindow
     var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
     var emphasized: Bool = true
 
     func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
+        let view = EarthOneClickThroughVibrancyNSView()
         view.material = material
         view.blendingMode = blendingMode
         view.state = .active
@@ -214,6 +224,7 @@ struct EarthOneNativeRootView: View {
                 emphasized: false
             )
             .ignoresSafeArea()
+            .allowsHitTesting(false)
 
             // 2. Full-Bleed Real HD Cinema Backdrop (Morning Meadow Galloping Horses / White Stallion / Micro-Grid)
             //    Apple's native `.glassEffect` sidebar, top capsules & composer live-refract this real film!
