@@ -81,7 +81,7 @@ public final class SecurityKernel: @unchecked Sendable {
     private let deviceFingerprint: String
 
     private init() {
-        let host = Host.current().localizedName ?? "macOS-local"
+        let host = ProcessInfo.processInfo.hostName.isEmpty ? "macOS-local" : ProcessInfo.processInfo.hostName
         let digest = SHA256.hash(data: Data("ONE-JARVIS-DEVICE:\(host):\(ProcessInfo.processInfo.operatingSystemVersionString)".utf8))
         self.deviceFingerprint = digest.prefix(12).map { String(format: "%02x", $0) }.joined()
     }

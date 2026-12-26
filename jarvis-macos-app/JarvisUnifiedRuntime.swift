@@ -168,6 +168,11 @@ final class JarvisUnifiedDispatcher: ObservableObject {
 
         // Install Unified Human Collaboration Monitors (Double-Esc Kill Switch + Human Input Auto-Pause)
         UnifiedComputerControlKernel.shared.installUnifiedHumanCollaborationMonitors(
+            isAutomationActive: { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.activeState.isActive ?? false
+                }
+            },
             onKillSwitch: { [weak self] in
                 Task { @MainActor in
                     self?.triggerEmergencyStop(reason: "双击 Esc 紧急停止触发（<1秒）", source: "DoubleEscKillSwitch")

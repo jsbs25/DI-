@@ -111,6 +111,7 @@ public final class UnifiedComputerControlKernel: @unchecked Sendable {
     /// Install both global (background apps) and local (in-app) macOS NSEvent monitors on Main thread
     /// for real Double-Esc Kill Switch and immediate Human Input Takeover Auto-Pause.
     public func installUnifiedHumanCollaborationMonitors(
+        isAutomationActive: (@Sendable () -> Bool)? = nil,
         onKillSwitch: @escaping @Sendable () -> Void,
         onHumanTakeover: @escaping @Sendable (String) -> Void
     ) {
@@ -133,6 +134,10 @@ public final class UnifiedComputerControlKernel: @unchecked Sendable {
                     }
                 }
                 if event.type == .leftMouseDown || event.type == .rightMouseDown || event.type == .keyDown {
+                    // Only pause for human takeover when an automated task is actually running.
+                    // Ordinary clicks/typing in EARTH ONE UI when idle must NEVER lock the safety gate.
+                    let automationRunning = isAutomationActive?() ?? false
+                    guard automationRunning else { return }
                     if !JarvisSafetyAndPrivacyGate.shared.isPausedByHuman && !JarvisSafetyAndPrivacyGate.shared.isKillSwitchActive {
                         self.capturePausedEnvironmentSnapshot()
                         JarvisSafetyAndPrivacyGate.shared.pauseForHumanTakeover(reason: "human_gui_event:\(event.type.rawValue)")
