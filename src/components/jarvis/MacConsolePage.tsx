@@ -647,6 +647,14 @@ export const MacConsolePage: React.FC<Props> = ({ lang, onOpenBook }) => {
           {diagnosticRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
           <span>{diagnosticRunning ? (isEn ? 'Testing real control path…' : '正在验证真实控制链路…') : (isEn ? 'Test real control path' : '验证真实控制链路')}</span>
         </button>
+        <a
+          href="/api/jarvis-desktop/download-macos-app"
+          download="EARTH_ONE_v91.0.0_Ultimate_Freefall_NOCA_macOS.zip"
+          className="inline-flex h-9 items-center gap-2 rounded-[8px] bg-[var(--ink-primary)] px-3.5 text-[12.5px] text-[var(--bg-paper)] hover:bg-[#2A2926] transition-colors"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span>{isEn ? 'Download EARTH ONE macOS App (v91.0.0)' : '下载 EARTH ONE 原生版 (macOS v91.0.0)'}</span>
+        </a>
       </div>
 
       {diagnosticResult && (

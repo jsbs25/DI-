@@ -9698,6 +9698,22 @@ app.get('/api/jarvis-desktop/ui.html', (_req, res) => {
   return res.sendFile(filePath);
 });
 
+const MACOS_NATIVE_APP_ZIP_NAME = 'EARTH_ONE_v91.0.0_Ultimate_Freefall_NOCA_macOS.zip';
+
+function serveMacosNativeAppZip(_req: express.Request, res: express.Response) {
+  const filePath = path.resolve(process.cwd(), 'jarvis-desktop', MACOS_NATIVE_APP_ZIP_NAME);
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ success: false, error: 'macos_app_zip_not_found' });
+  }
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${MACOS_NATIVE_APP_ZIP_NAME}"`);
+  res.setHeader('Cache-Control', 'no-cache');
+  return res.sendFile(filePath);
+}
+
+app.get('/api/jarvis-desktop/download-macos-app', serveMacosNativeAppZip);
+app.get(`/downloads/${MACOS_NATIVE_APP_ZIP_NAME}`, serveMacosNativeAppZip);
+
 // Pure-Node ZIP builder (STORE mode with Unix 0755/0644 permissions preserved for macOS Archive Utility!)
 function buildMacZipBuffer(entries: Array<{ name: string; content: Buffer; executable?: boolean }>): Buffer {
   const crcTable = new Uint32Array(256);
