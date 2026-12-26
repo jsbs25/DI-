@@ -415,9 +415,8 @@ final class EarthOneAppStore: ObservableObject {
     init() {
         let host = JarvisConfig.loadCloudHost()
         self.baseURL = "https://\(host)"
-        clockCancellable = Timer.publish(every: 1, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] dt in self?.now = dt }
+        // Clock rendering is localized via TimelineView inside OneHomeEditorialView
+        // so EarthOneNativeRootView is never invalidated every second.
         Task { await refreshAllFromCloud() }
     }
 

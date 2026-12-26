@@ -20,10 +20,10 @@ struct EarthOneVibrancyView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.blendingMode = blendingMode
-        nsView.state = .active
-        nsView.isEmphasized = emphasized
+        if nsView.material != material { nsView.material = material }
+        if nsView.blendingMode != blendingMode { nsView.blendingMode = blendingMode }
+        if nsView.state != .active { nsView.state = .active }
+        if nsView.isEmphasized != emphasized { nsView.isEmphasized = emphasized }
     }
 }
 
@@ -799,7 +799,7 @@ struct SumiInkKoiPondView: View {
     var opacityScale: Double = 1.0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let pulse = Double(min(1.0, max(0.0, activityLevel)))
             Canvas { context, size in
@@ -1018,22 +1018,15 @@ struct OneHomeEditorialView: View {
     @ObservedObject var hub: EarthOneAIHubStore
     @ObservedObject private var vault = EarthOneSovereignVault.shared
 
-    private var clockHM: String {
-        let df = DateFormatter(); df.dateFormat = "HH:mm"
-        return df.string(from: store.now)
-    }
-
-    private var clockSec: String {
-        let df = DateFormatter(); df.dateFormat = ":ss"
-        return df.string(from: store.now)
-    }
-
-    private var dateLine: String {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "zh_CN")
-        df.dateFormat = "yyyy年M月d日 EEEE"
-        return df.string(from: store.now)
-    }
+    private static let hmFormatter: DateFormatter = {
+        let df = DateFormatter(); df.dateFormat = "HH:mm"; return df
+    }()
+    private static let secFormatter: DateFormatter = {
+        let df = DateFormatter(); df.dateFormat = ":ss"; return df
+    }()
+    private static let dateFormatter: DateFormatter = {
+        let df = DateFormatter(); df.locale = Locale(identifier: "zh_CN"); df.dateFormat = "yyyy年M月d日 EEEE"; return df
+    }()
 
     var body: some View {
         let p = store.palette
@@ -1046,21 +1039,25 @@ struct OneHomeEditorialView: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 24)
 
-                // Monumental Refined Serif Clock
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(clockHM)
-                        .font(.system(size: 62, weight: .light, design: .serif))
-                        .tracking(2)
-                        .foregroundStyle(p.primaryText)
-                    Text(clockSec)
-                        .font(.system(size: 20, weight: .light, design: .monospaced))
-                        .foregroundStyle(p.secondaryText.opacity(0.68))
-                }
+                // Monumental Refined Serif Clock (localized 1s TimelineView — zero root re-renders!)
+                TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                    VStack(spacing: 0) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(Self.hmFormatter.string(from: context.date))
+                                .font(.system(size: 62, weight: .light, design: .serif))
+                                .tracking(2)
+                                .foregroundStyle(p.primaryText)
+                            Text(Self.secFormatter.string(from: context.date))
+                                .font(.system(size: 20, weight: .light, design: .monospaced))
+                                .foregroundStyle(p.secondaryText.opacity(0.68))
+                        }
 
-                Text(dateLine)
-                    .font(.system(size: 13.5, weight: .regular))
-                    .foregroundStyle(p.secondaryText)
-                    .padding(.top, 6)
+                        Text(Self.dateFormatter.string(from: context.date))
+                            .font(.system(size: 13.5, weight: .regular))
+                            .foregroundStyle(p.secondaryText)
+                            .padding(.top, 6)
+                    }
+                }
 
                 Spacer().frame(height: 26)
 

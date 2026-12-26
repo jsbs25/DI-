@@ -496,9 +496,14 @@ final class JarvisAppState: ObservableObject {
         NativeScreenEyes.shared.onFrame = { [weak self] snap in
             JarvisRelayEngine.shared.pushLiveFrame(snap)
             Task { @MainActor in
-                self?.previewImage = snap.previewImage
-                self?.frameCount += 1
-                self?.screenActive = true
+                guard let self else { return }
+                if !self.screenActive { self.screenActive = true }
+                // Only publish live preview frames to SwiftUI when the Jarvis console tab is visible
+                // so background screen observation never triggers root-window re-render storms.
+                if EarthOneAppStore.shared.selectedTab == .macConsole {
+                    self.previewImage = snap.previewImage
+                    self.frameCount += 1
+                }
             }
         }
         JarvisRelayEngine.shared.onConnectionChange = { [weak self] ok, msg in
