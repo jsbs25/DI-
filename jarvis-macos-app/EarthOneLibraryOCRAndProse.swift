@@ -12,12 +12,15 @@ enum LibraryProseBlockKind: String, Codable, Hashable {
     case paragraph
     case footnote
     case listItem
+    case figure
 }
 
 struct LibraryProseBlock: Identifiable, Codable, Hashable {
     let id: String
     let kind: LibraryProseBlockKind
     let text: String
+    var imagePath: String? = nil
+    var caption: String? = nil
 }
 
 enum BookTextCleaner {
@@ -58,12 +61,18 @@ enum BookTextCleaner {
         return String(out)
     }
 
-    /// Detects broken Word / Acrobat / Shamela Arabic PDF /ToUnicode reversed-ligature corruption
-    /// (e.g. الله -> هللا, الإسلام -> اإلسالم, السلام -> السالم, الحمد لله -> الحمد هلل).
-    /// When true, raw PDFKit text MUST NOT be trusted — trigger Vision / Server AI OCR instead!
+    /// Detects broken Word / Acrobat / Shamela / PDFKit Arabic text layers:
+    /// 1) Reversed ligatures (الله -> هللا, الإسلام -> اإلسالم, السلام -> السالم, الحمد لله -> الحمد هلل)
+    /// 2) Shattered single-letter & detached-harakat runs (e.g. "ُ ِم ْ ل س المُ َ َ ة قيد ِ إ ِ ع َ داد")
+    /// 3) Visually reversed LTR Arabic words ("يف", "نم", "ىلع", "باتك")
+    /// 4) Enclosing boxes / PUA / custom font glyph leakage
+    /// When true, raw PDFKit text MUST NOT be trusted — trigger Server Arabic OCR + Vision OCR instead!
     static func detectArabicPdfLigatureCorruption(_ text: String) -> Bool {
         guard containsArabic(text) else { return false }
-        let plain = stripArabicDiacritics(text.precomposedStringWithCompatibilityMapping)
+        let nfkc = text.precomposedStringWithCompatibilityMapping
+        let plain = stripArabicDiacritics(nfkc)
+
+        // 1. Definite reversed-ligature artifacts
         let definitePatterns = [
             "هللا", "اإل", "األ", "اآل", "إال", "أال", "آال", "بأال", "فأال",
             "اإلسالم", "اإليمان", "اإلمام", "اإلنسان", "الحمد هلل", "فالحمد هلل",
@@ -74,15 +83,67 @@ enum BookTextCleaner {
             return true
         }
         let suspectWords = ["هلل", "فال", "وال", "كالم", "خالف", "صالة", "المية", "إعالم", "أعالم", "تالميذ", "مالحظ", "عالمات"]
-        let tokens = plain.components(separatedBy: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
-        let suspectHits = suspectWords.filter { w in tokens.contains(w) }.count
-        if suspectHits >= 2 { return true }
+        let tokens = plain.components(separatedBy: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)).filter { !$0.isEmpty }
+        if suspectWords.filter({ tokens.contains($0) }).count >= 2 {
+            return true
+        }
 
-        // Enclosing boxes / PUA / object replacement leakage from broken custom Arabic fonts
+        // 2. Visually reversed Arabic words (LTR-encoded Arabic PDFs)
+        let reversedWords: Set<String> = ["يف", "نم", "ىلع", "ىلإ", "نع", "لاق", "اذه", "يتلا", "يذلا", "ناك", "باتك", "مسب", "نمحرلا", "ميحرلا", "هيلع", "ملسو"]
+        if tokens.filter({ reversedWords.contains($0) }).count >= 2 {
+            return true
+        }
+
+        // 3. Shattered Arabic letters & detached Harakat/Tashkeel (e.g. "الم َم ْ ل َك َ ة ِ" or "إ ِ ع َ داد")
+        let detachedHarakatMatches = nfkc.matchesCount(of: "\\s+[\\u{064B}-\\u{065F}\\u{0670}]")
+        if detachedHarakatMatches >= 3 {
+            return true
+        }
+        let validSingleArabic: Set<String> = ["و", "ف", "ب", "ل", "ك", "أ", "م", "ه", "ص", "ج"]
+        let arabicTokens = tokens.filter { containsArabic($0) }
+        if arabicTokens.count >= 8 {
+            let shatteredCount = arabicTokens.filter { tok in
+                let stripped = stripArabicDiacritics(tok)
+                if stripped.isEmpty { return true }
+                if stripped.count == 1 && !validSingleArabic.contains(stripped) { return true }
+                return false
+            }.count
+            if Double(shatteredCount) / Double(arabicTokens.count) >= 0.22 {
+                return true
+            }
+        }
+
+        // 4. Enclosing boxes / PUA / object replacement leakage from broken custom Arabic fonts
         let badScalars = text.unicodeScalars.contains { s in
             (0x20DD...0x20E0).contains(s.value) || s.value == 0xFFFC || (0xF000...0xF0FF).contains(s.value)
         }
         return badScalars
+    }
+
+    static func encodeFigureToken(imagePath: String, alt: String = "", caption: String = "") -> String {
+        var dict: [String: String] = ["src": imagePath]
+        let cleanAlt = alt.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanCap = caption.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanAlt.isEmpty { dict["alt"] = String(cleanAlt.prefix(200)) }
+        if !cleanCap.isEmpty { dict["caption"] = String(cleanCap.prefix(280)) }
+        if let data = try? JSONSerialization.data(withJSONObject: dict, options: []),
+           let json = String(data: data, encoding: .utf8) {
+            return "[[ONE_FIG:\(json)]]"
+        }
+        return ""
+    }
+
+    static func parseFigureToken(_ line: String) -> (src: String, caption: String)? {
+        let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasPrefix("[[ONE_FIG:"), t.hasSuffix("]]") else { return nil }
+        let jsonStr = String(t.dropFirst(10).dropLast(2))
+        guard let data = jsonStr.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let src = obj["src"] as? String, !src.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        let caption = ((obj["caption"] as? String) ?? (obj["alt"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return (src.trimmingCharacters(in: .whitespacesAndNewlines), caption)
     }
 
     /// Normalizes Arabic Presentation Forms-A/B & re-attaches detached Harakat cleanly.
@@ -133,9 +194,26 @@ enum BookTextCleaner {
     /// TOC dot leaders, and footnote citation brackets while keeping clean headings & prose intact.
     static func sanitizeImportedBookText(_ raw: String, preserveHeadings: Bool = true) -> String {
         guard !raw.isEmpty else { return "" }
-        var text = raw
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
+        // Preserve inline EPUB figure tokens [[ONE_FIG:...]] untouched (aligned with GitHub bookTextCleaner.ts!)
+        var preservedFigures: [String] = []
+        var text = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        if text.contains("[[ONE_FIG:") {
+            if let rx = try? NSRegularExpression(pattern: "\\[\\[ONE_FIG:[^\\n]+?\\]\\]") {
+                let ns = text as NSString
+                let matches = rx.matches(in: text, range: NSRange(location: 0, length: ns.length))
+                var rebuilt = text
+                for m in matches.reversed() {
+                    let token = ns.substring(with: m.range)
+                    let idx = preservedFigures.count
+                    preservedFigures.append(token)
+                    if let r = Range(m.range, in: rebuilt) {
+                        rebuilt.replaceSubrange(r, with: "\n\nONEFIGPLACEHOLDER\(idx)END\n\n")
+                    }
+                }
+                text = rebuilt
+            }
+        }
+        text = text
             .replacingOccurrences(of: "\u{0000}", with: "")
             .replacingOccurrences(of: "\\(cid:\\d+\\)", with: " ", options: [.regularExpression, .caseInsensitive])
             .replacingOccurrences(of: "\\bcid:\\d+\\b", with: " ", options: [.regularExpression, .caseInsensitive])
@@ -143,7 +221,7 @@ enum BookTextCleaner {
             .replacingOccurrences(of: "[\\u{2500}-\\u{25FF}\\u{2600}-\\u{27BF}\\u{2B00}-\\u{2BFF}]", with: " ", options: .regularExpression)
             .replacingOccurrences(of: "[•‣◦⁃∙⋅※†‡§¶◊■□◆◇▪▫●○★☆❖❥❦❧→←↑↓↔]", with: " ", options: .regularExpression)
 
-        // Strip inline markdown wrappers while keeping semantic text
+        // Strip inline markdown wrappers & inline footnote numbers hugging Arabic/CJK/Latin words (e.g. بصيرة(1))
         text = text
             .replacingOccurrences(of: "\\*\\*\\*([^\\*\\n]+)\\*\\*\\*", with: "$1", options: .regularExpression)
             .replacingOccurrences(of: "\\*\\*([^\\*\\n]+)\\*\\*", with: "$1", options: .regularExpression)
@@ -151,6 +229,7 @@ enum BookTextCleaner {
             .replacingOccurrences(of: "`([^`\\n]+)`", with: "$1", options: .regularExpression)
             .replacingOccurrences(of: "\\[(edit|编辑|تعديل|citation needed|note\\s*\\d*|ref\\s*\\d*|注\\s*\\d*|p\\.?\\s*\\d+)\\]", with: " ", options: [.regularExpression, .caseInsensitive])
             .replacingOccurrences(of: "\\[[\\d٠-٩]{1,4}\\]", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "([\\p{L}.,;:!?。，、；：！？،؛؟])\\(\\s*[\\d٠-٩]{1,3}\\s*\\)", with: "$1", options: .regularExpression)
             .replacingOccurrences(of: "[¹²³⁴⁵⁶⁷⁸⁹⁰₀₁₂₃₄₅₆₇₈₉⁽⁾]+", with: "", options: .regularExpression)
 
         var cleanedLines: [String] = []
@@ -222,8 +301,11 @@ enum BookTextCleaner {
             }
         }
 
-        // Reflow hard-wrapped PDF lines cleanly into proper book paragraphs!
-        let reflowed = reflowHardWrappedLines(cleanedLines)
+        // Reflow hard-wrapped PDF lines cleanly into proper book paragraphs, then restore EPUB figure tokens!
+        var reflowed = reflowHardWrappedLines(cleanedLines)
+        for (idx, figToken) in preservedFigures.enumerated() {
+            reflowed = reflowed.replacingOccurrences(of: "ONEFIGPLACEHOLDER\(idx)END", with: "\n\n\(figToken)\n\n")
+        }
         return reflowed.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -268,7 +350,7 @@ enum BookTextCleaner {
                 flushBuffer()
                 continue
             }
-            if line.hasPrefix("## ") || line.hasPrefix("### ") || line.hasPrefix("[脚注]") || line.hasPrefix("[Footnote]") {
+            if line.hasPrefix("## ") || line.hasPrefix("### ") || line.hasPrefix("[脚注]") || line.hasPrefix("[Footnote]") || line.hasPrefix("ONEFIGPLACEHOLDER") {
                 flushBuffer()
                 paragraphs.append(line)
                 continue
@@ -302,7 +384,9 @@ enum BookTextCleaner {
             .filter { !$0.isEmpty }
         var blocks: [LibraryProseBlock] = []
         for (idx, sec) in sections.enumerated() {
-            if sec.hasPrefix("### ") {
+            if let fig = parseFigureToken(sec) {
+                blocks.append(.init(id: "\(pageTag)_fig_\(idx)", kind: .figure, text: fig.caption, imagePath: fig.src, caption: fig.caption))
+            } else if sec.hasPrefix("### ") {
                 blocks.append(.init(id: "\(pageTag)_\(idx)", kind: .h2, text: String(sec.dropFirst(4)).trimmingCharacters(in: .whitespaces)))
             } else if sec.hasPrefix("## ") {
                 blocks.append(.init(id: "\(pageTag)_\(idx)", kind: .h1, text: String(sec.dropFirst(3)).trimmingCharacters(in: .whitespaces)))
@@ -319,7 +403,7 @@ enum BookTextCleaner {
 
     /// Strips raw Markdown symbols from AI 精讲 replies (1:1 port of GitHub CleanReadingProse.tsx).
     static func parseCleanAIProse(_ raw: String) -> [LibraryProseBlock] {
-        var text = raw
+        let text = raw
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "```[\\w-]*\\n?", with: "", options: .regularExpression)
             .replacingOccurrences(of: "```", with: "")
@@ -479,7 +563,7 @@ struct CleanReadingProseView: View {
                             Rectangle().fill(themeMuted.opacity(0.35)).frame(width: 2)
                         }
                         .textSelection(.enabled)
-                case .paragraph:
+                case .paragraph, .figure:
                     Text(block.text)
                         .font(.system(size: compact ? 11.8 : 12.4))
                         .lineSpacing(compact ? 3.4 : 4.5)
@@ -552,11 +636,11 @@ final class LibraryPdfToTextEngine: @unchecked Sendable {
         try? clean.write(to: url, atomically: true, encoding: .utf8)
     }
 
-    /// Renders a PDFPage to a crisp ~1100px JPEG Data (for Server OCR & Apple Vision OCR).
-    static func renderPageJPEG(page: PDFPage, maxEdge: CGFloat = 1150) -> (jpegData: Data, cgImage: CGImage)? {
+    /// Renders a PDFPage to a crisp 1480px JPEG Data (sharp enough for tiny Arabic Harakat/Tashkeel & footnotes!).
+    static func renderPageJPEG(page: PDFPage, maxEdge: CGFloat = 1480) -> (jpegData: Data, cgImage: CGImage)? {
         let mediaBox = page.bounds(for: .mediaBox)
         guard mediaBox.width > 10, mediaBox.height > 10 else { return nil }
-        let scale = min(2.4, maxEdge / max(mediaBox.width, mediaBox.height))
+        let scale = min(2.8, maxEdge / max(mediaBox.width, mediaBox.height))
         let targetW = max(120, Int((mediaBox.width * scale).rounded()))
         let targetH = max(120, Int((mediaBox.height * scale).rounded()))
 
@@ -573,14 +657,34 @@ final class LibraryPdfToTextEngine: @unchecked Sendable {
 
         ctx.setFillColor(NSColor.white.cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: targetW, height: targetH))
+        ctx.interpolationQuality = .high
         ctx.scaleBy(x: CGFloat(targetW) / mediaBox.width, y: CGFloat(targetH) / mediaBox.height)
         ctx.translateBy(x: -mediaBox.origin.x, y: -mediaBox.origin.y)
         page.draw(with: .mediaBox, to: ctx)
 
         guard let cgImg = ctx.makeImage() else { return nil }
         let rep = NSBitmapImageRep(cgImage: cgImg)
-        guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.82]) else { return nil }
+        guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.88]) else { return nil }
         return (jpeg, cgImg)
+    }
+
+    /// Detects the true document language ("ar" / "zh" / "en" / "auto") so local Arabic PDFs
+    /// ALWAYS explicitly send language="ar" to /api/library/ai/ocr-page (unlocking VPS Tesseract ara + Arabic Vision OCR!).
+    static func detectEffectiveLanguage(hint: String, bookTitle: String, document: PDFDocument, pageNumber: Int) -> String {
+        let low = hint.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !low.isEmpty && low != "auto" { return low }
+        if BookTextCleaner.containsArabic(bookTitle) { return "ar" }
+        // Probe current page & first few pages for Arabic script
+        let probeIndices = Array(Set([max(0, pageNumber - 1), 0, min(1, max(0, document.pageCount - 1)), min(3, max(0, document.pageCount - 1)), min(5, max(0, document.pageCount - 1))]))
+        var sample = ""
+        for idx in probeIndices where idx < document.pageCount {
+            if let s = document.page(at: idx)?.string {
+                sample += " " + String(s.prefix(400))
+            }
+        }
+        if BookTextCleaner.containsArabic(sample) { return "ar" }
+        if sample.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) { return "zh" }
+        return "auto"
     }
 
     /// On-device Apple Vision OCR fallback (0-cost, offline, hardware-accelerated on Apple Silicon).
@@ -683,16 +787,19 @@ final class LibraryPdfToTextEngine: @unchecked Sendable {
         forceOCR: Bool = false
     ) async -> PdfPageTextResult {
         if !forceOCR, let cached = cachedText(bookId: bookId, pageNumber: pageNumber) {
-            let blocks = BookTextCleaner.parseBookBlocks(cached, pageTag: "p\(pageNumber)")
-            return PdfPageTextResult(
-                pageNumber: pageNumber,
-                text: cached,
-                blocks: blocks,
-                isRTL: BookTextCleaner.isArabicHeavyText(cached),
-                source: "disk-cache",
-                ocrApplied: false,
-                errorMessage: nil
-            )
+            // Auto-invalidate any old broken/shattered Arabic cached page so it cleanly re-runs Arabic AI 识字!
+            if !BookTextCleaner.detectArabicPdfLigatureCorruption(cached) {
+                let blocks = BookTextCleaner.parseBookBlocks(cached, pageTag: "p\(pageNumber)")
+                return PdfPageTextResult(
+                    pageNumber: pageNumber,
+                    text: cached,
+                    blocks: blocks,
+                    isRTL: BookTextCleaner.isArabicHeavyText(cached),
+                    source: "disk-cache",
+                    ocrApplied: false,
+                    errorMessage: nil
+                )
+            }
         }
 
         let zeroIdx = max(0, min(document.pageCount - 1, pageNumber - 1))
@@ -700,13 +807,16 @@ final class LibraryPdfToTextEngine: @unchecked Sendable {
             return PdfPageTextResult(pageNumber: pageNumber, text: "", blocks: [], isRTL: false, source: "empty", ocrApplied: false, errorMessage: "未找到第 \(pageNumber) 页")
         }
 
-        // Step 1: Fast native PDFKit text layer extraction + Arabic ligature corruption check
+        let effectiveLang = Self.detectEffectiveLanguage(hint: language, bookTitle: bookTitle, document: document, pageNumber: pageNumber)
+
+        // Step 1: Fast native PDFKit text layer extraction + STRICT Arabic shattered-glyph & ligature corruption guard
         if !forceOCR {
             let rawNative = page.string ?? ""
             let corruptedArabic = BookTextCleaner.detectArabicPdfLigatureCorruption(rawNative)
             if !corruptedArabic {
                 let cleaned = BookTextCleaner.sanitizeImportedBookText(rawNative, preserveHeadings: true)
-                if BookTextCleaner.meaningfulCharCount(cleaned) >= 24 {
+                if !BookTextCleaner.detectArabicPdfLigatureCorruption(cleaned),
+                   BookTextCleaner.meaningfulCharCount(cleaned) >= 24 {
                     saveCache(bookId: bookId, pageNumber: pageNumber, text: cleaned)
                     let blocks = BookTextCleaner.parseBookBlocks(cleaned, pageTag: "p\(pageNumber)")
                     return PdfPageTextResult(
@@ -722,18 +832,18 @@ final class LibraryPdfToTextEngine: @unchecked Sendable {
             }
         }
 
-        // Step 2: Scanned / image / corrupted-Arabic page -> render offscreen JPEG & run AI 识字 OCR!
-        guard let rendered = Self.renderPageJPEG(page: page, maxEdge: 1150) else {
+        // Step 2: Scanned / image / shattered-Arabic page -> render crisp 1480px JPEG & run Arabic/Multilingual AI 识字 OCR!
+        guard let rendered = Self.renderPageJPEG(page: page, maxEdge: 1480) else {
             return PdfPageTextResult(pageNumber: pageNumber, text: "", blocks: [], isRTL: false, source: "empty", ocrApplied: false, errorMessage: "无法渲染第 \(pageNumber) 页图像")
         }
 
-        // 2a. Primary: Server OCR (Tesseract ara+eng + Free Vision OCR race)
+        // 2a. Primary: Server OCR (VPS Tesseract ara+eng + Free Arabic/Multilingual Vision OCR parallel race!)
         if let serverText = await Self.runServerOCR(
             jpegData: rendered.jpegData,
             bookId: bookId,
             bookTitle: bookTitle,
             pageNumber: pageNumber,
-            language: language,
+            language: effectiveLang,
             pdfUrl: pdfUrl,
             baseURL: baseURL,
             authToken: authToken
@@ -753,7 +863,7 @@ final class LibraryPdfToTextEngine: @unchecked Sendable {
 
         // 2b. Offline Apple Silicon Hardware Vision OCR fallback
         let visionRaw = await Task.detached(priority: .userInitiated) {
-            Self.runAppleVisionOCR(cgImage: rendered.cgImage, languageHint: language)
+            Self.runAppleVisionOCR(cgImage: rendered.cgImage, languageHint: effectiveLang)
         }.value
         let visionClean = BookTextCleaner.sanitizeImportedBookText(visionRaw, preserveHeadings: true)
         if BookTextCleaner.meaningfulCharCount(visionClean) >= 6 {
@@ -1049,6 +1159,8 @@ enum LibraryInstantWordLookupEngine {
 final class ClickableBookNSTextView: NSTextView {
     var onWordTapped: ((String, String) -> Void)?
     var onSelectionChanged: ((String, String) -> Void)?
+    var onFigureTapped: ((String, String) -> Void)?
+    var figureMapByCharIndex: [Int: (path: String, caption: String)] = [:]
     private var mouseDownPoint: NSPoint = .zero
     private var highlightedRange: NSRange? = nil
 
@@ -1071,10 +1183,28 @@ final class ClickableBookNSTextView: NSTextView {
             }
         }
 
-        // Single click -> exact CoreText character hit-testing (native equivalent of caretRangeFromPoint!)
+        // Single click -> EXACT CoreText RTL/LTR glyph hit-testing!
         guard movedDist < 6, fullStr.length > 0 else { return }
-        let charIdx = characterIndexForInsertion(at: mouseDownPoint)
+        let charIdx: Int = {
+            if let lm = layoutManager, let tc = textContainer {
+                let origin = textContainerOrigin
+                let pt = NSPoint(x: mouseDownPoint.x - origin.x, y: mouseDownPoint.y - origin.y)
+                var frac: CGFloat = 0
+                let glyphIdx = lm.glyphIndex(for: pt, in: tc, fractionOfDistanceThroughGlyph: &frac)
+                let idx = lm.characterIndexForGlyph(at: glyphIdx)
+                if idx < fullStr.length { return idx }
+            }
+            return characterIndexForInsertion(at: mouseDownPoint)
+        }()
         guard charIdx < fullStr.length else { return }
+
+        // Check if user clicked an inline EPUB figure attachment -> open native Lightbox!
+        if let fig = figureMapByCharIndex[charIdx] ?? figureMapByCharIndex[max(0, charIdx - 1)] {
+            if fullStr.character(at: charIdx) == 0xFFFC || (charIdx > 0 && fullStr.character(at: charIdx - 1) == 0xFFFC) {
+                onFigureTapped?(fig.path, fig.caption)
+                return
+            }
+        }
 
         if let (word, wordRange, paraText) = extractWord(at: charIdx, in: fullStr) {
             applyWordHighlight(range: wordRange)
@@ -1155,9 +1285,10 @@ final class ClickableBookNSTextView: NSTextView {
     }
 
     private func isWhitespaceOrPunct(_ codeUnit: unichar) -> Bool {
+        if codeUnit == 0xFFFC { return true }
         if let scalar = UnicodeScalar(codeUnit) {
             if CharacterSet.whitespacesAndNewlines.contains(scalar) { return true }
-            let punct = CharacterSet(charactersIn: "\"'“”‘’()[]{}<>.,;:!?،؛؟—–•·«»「」『』《》【】/\\|")
+            let punct = CharacterSet(charactersIn: "\"'“”‘’()[]{}<>.,;:!?،؛؟—–•·«»﴿﴾۞۩۝「」『』《》【】/\\|")
             if punct.contains(scalar) { return true }
         }
         return false
@@ -1177,6 +1308,7 @@ struct InteractiveBookTextView: NSViewRepresentable {
     let isRTL: Bool
     let onTapWord: (String, String) -> Void
     let onSelectSnippet: (String, String) -> Void
+    var onTapFigure: ((String, String) -> Void)? = nil
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -1201,6 +1333,7 @@ struct InteractiveBookTextView: NSViewRepresentable {
         tv.autoresizingMask = [.width]
         tv.onWordTapped = onTapWord
         tv.onSelectionChanged = onSelectSnippet
+        tv.onFigureTapped = onTapFigure
         scroll.documentView = tv
         updateAttributedText(on: tv)
         return scroll
@@ -1210,6 +1343,7 @@ struct InteractiveBookTextView: NSViewRepresentable {
         guard let tv = scroll.documentView as? ClickableBookNSTextView else { return }
         tv.onWordTapped = onTapWord
         tv.onSelectionChanged = onSelectSnippet
+        tv.onFigureTapped = onTapFigure
         updateAttributedText(on: tv)
     }
 
@@ -1253,7 +1387,52 @@ struct InteractiveBookTextView: NSViewRepresentable {
             ]))
         }
 
+        var figureMap: [Int: (path: String, caption: String)] = [:]
+
         for (i, block) in blocks.enumerated() {
+            if block.kind == .figure, let imgPath = block.imagePath, FileManager.default.fileExists(atPath: imgPath),
+               let rawImg = NSImage(contentsOfFile: imgPath) {
+                let maxW: CGFloat = 540
+                let maxH: CGFloat = 460
+                let orig = rawImg.size
+                if orig.width > 4 && orig.height > 4 {
+                    let ratio = min(1.0, min(maxW / orig.width, maxH / orig.height))
+                    let targetSize = NSSize(width: max(48, (orig.width * ratio).rounded()), height: max(48, (orig.height * ratio).rounded()))
+                    let scaled = NSImage(size: targetSize)
+                    scaled.lockFocus()
+                    NSGraphicsContext.current?.imageInterpolation = .high
+                    rawImg.draw(in: NSRect(origin: .zero, size: targetSize), from: NSRect(origin: .zero, size: orig), operation: .copy, fraction: 1.0)
+                    scaled.unlockFocus()
+
+                    let attachment = NSTextAttachment()
+                    let cell = NSTextAttachmentCell(imageCell: scaled)
+                    attachment.attachmentCell = cell
+                    let figCharIdx = attr.length
+                    figureMap[figCharIdx] = (imgPath, block.caption ?? "")
+
+                    let figPara = NSMutableParagraphStyle()
+                    figPara.alignment = .center
+                    figPara.paragraphSpacingBefore = 12
+                    figPara.paragraphSpacing = (block.caption?.isEmpty == false) ? 6 : 18
+                    let attStr = NSMutableAttributedString(attributedString: NSAttributedString(attachment: attachment))
+                    attStr.addAttribute(.paragraphStyle, value: figPara, range: NSRange(location: 0, length: attStr.length))
+                    attr.append(attStr)
+                    attr.append(NSAttributedString(string: "\n", attributes: [.paragraphStyle: figPara]))
+
+                    if let cap = block.caption, !cap.isEmpty {
+                        let capPara = NSMutableParagraphStyle()
+                        capPara.alignment = .center
+                        capPara.paragraphSpacing = 18
+                        attr.append(NSAttributedString(string: cap + "\n", attributes: [
+                            .font: bodyFont(size: max(11.5, fontSize - 3), bold: false, arabic: BookTextCleaner.containsArabic(cap)),
+                            .foregroundColor: mutedColor,
+                            .paragraphStyle: capPara
+                        ]))
+                    }
+                }
+                continue
+            }
+
             let blockArabic = isRTL || BookTextCleaner.isArabicHeavyText(block.text)
             let pStyle = NSMutableParagraphStyle()
             pStyle.baseWritingDirection = blockArabic ? .rightToLeft : .natural
@@ -1280,7 +1459,7 @@ struct InteractiveBookTextView: NSViewRepresentable {
             case .footnote:
                 font = bodyFont(size: max(12, fontSize - 2.5), bold: false, arabic: blockArabic)
                 color = mutedColor
-            case .listItem, .paragraph:
+            case .listItem, .paragraph, .figure:
                 font = bodyFont(size: fontSize, bold: false, arabic: blockArabic)
                 color = inkColor
             }
@@ -1293,9 +1472,17 @@ struct InteractiveBookTextView: NSViewRepresentable {
             ]))
         }
 
+        tv.figureMapByCharIndex = figureMap
         if tv.attributedString() != attr {
             tv.textStorage?.setAttributedString(attr)
         }
+    }
+}
+
+private extension String {
+    func matchesCount(of pattern: String) -> Int {
+        guard let rx = try? NSRegularExpression(pattern: pattern, options: []) else { return 0 }
+        return rx.numberOfMatches(in: self, range: NSRange(location: 0, length: (self as NSString).length))
     }
 }
 

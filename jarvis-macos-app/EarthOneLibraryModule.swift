@@ -360,8 +360,15 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var tappedWordFavorited: Bool = false
     @Published var floatingSelectionText: String = ""
     @Published var floatingSelectionContext: String = ""
+    @Published var showWholeBookGuideSheet: Bool = false
+    @Published var activeWholeBookGuide: WholeBookMasterGuide? = nil
+    @Published var wholeBookGuideBusy: Bool = false
+    @Published var wholeBookGuideProgress: String = ""
+    @Published var lightboxImagePath: String? = nil
+    @Published var lightboxCaption: String = ""
     private var pdfOcrTask: Task<Void, Never>? = nil
     private var wordLookupTask: Task<Void, Never>? = nil
+    private var wholeBookGuideTask: Task<Void, Never>? = nil
 
     static let replyLanguageOptions: [(String, String)] = [
         ("zh", "中文"),
@@ -916,6 +923,10 @@ final class EarthOneLibraryStore: ObservableObject {
         )
     }
 
+    func importEPUBFileForVerification(_ url: URL) -> LibBookItem? {
+        importEPUBFile(url)
+    }
+
     private func importEPUBFile(_ url: URL) -> LibBookItem? {
         let id = "local-epub-\(abs(url.lastPathComponent.hashValue))"
         let copied = copyIntoImports(url, bookId: id)
@@ -979,34 +990,75 @@ final class EarthOneLibraryStore: ObservableObject {
                 coverPath = savePNG(img, for: id)
             }
 
-            // Extract readable chapters from XHTML/HTML files
-            var htmlFiles: [URL] = []
-            if let en = fm.enumerator(at: baseDir, includingPropertiesForKeys: nil) {
-                for case let f as URL in en {
-                    let ext = f.pathExtension.lowercased()
-                    if ["xhtml", "html", "htm"].contains(ext) { htmlFiles.append(f) }
+            // Build filename -> URL lookup for all EPUB image assets (handles relative paths & flat fallbacks)
+            var imageLookupByName: [String: URL] = [:]
+            for imgURL in imageFiles {
+                imageLookupByName[imgURL.lastPathComponent.lowercased()] = imgURL
+            }
+
+            // Parse OPF <manifest> and <spine> for true publisher reading order (all chapters, not capped at 40!)
+            var manifestHrefById: [String: String] = [:]
+            if let itemRx = try? NSRegularExpression(pattern: #"<item\b([^>]+)/?>"#, options: [.caseInsensitive]) {
+                let nsOpf = opfXML as NSString
+                for m in itemRx.matches(in: opfXML, range: NSRange(location: 0, length: nsOpf.length)) {
+                    let attrs = nsOpf.substring(with: m.range(at: 1))
+                    if let itemId = Self.firstRegexGroup(#"id\s*=\s*["']([^"']+)["']"#, in: attrs),
+                       let href = Self.firstRegexGroup(#"href\s*=\s*["']([^"']+)["']"#, in: attrs) {
+                        manifestHrefById[itemId] = href.removingPercentEncoding ?? href
+                    }
                 }
             }
-            htmlFiles.sort { $0.lastPathComponent < $1.lastPathComponent }
-            for (idx, hf) in htmlFiles.prefix(40).enumerated() {
+            var orderedHtmlFiles: [URL] = []
+            var seenPaths = Set<String>()
+            if let spineRx = try? NSRegularExpression(pattern: #"<itemref\b[^>]*idref\s*=\s*["']([^"']+)["'][^>]*>"#, options: [.caseInsensitive]) {
+                let nsOpf = opfXML as NSString
+                for m in spineRx.matches(in: opfXML, range: NSRange(location: 0, length: nsOpf.length)) {
+                    let idref = nsOpf.substring(with: m.range(at: 1))
+                    if let rel = manifestHrefById[idref] {
+                        let resolved = baseDir.appendingPathComponent(rel).standardizedFileURL
+                        let ext = resolved.pathExtension.lowercased()
+                        if ["xhtml", "html", "htm"].contains(ext), fm.fileExists(atPath: resolved.path), !seenPaths.contains(resolved.path) {
+                            orderedHtmlFiles.append(resolved)
+                            seenPaths.insert(resolved.path)
+                        }
+                    }
+                }
+            }
+            // Fallback: append any remaining HTML files if spine was incomplete
+            if orderedHtmlFiles.isEmpty {
+                var fallbackFiles: [URL] = []
+                if let en = fm.enumerator(at: baseDir, includingPropertiesForKeys: nil) {
+                    for case let f as URL in en {
+                        let ext = f.pathExtension.lowercased()
+                        if ["xhtml", "html", "htm"].contains(ext) { fallbackFiles.append(f) }
+                    }
+                }
+                fallbackFiles.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+                orderedHtmlFiles = fallbackFiles
+            }
+
+            for (idx, hf) in orderedHtmlFiles.prefix(240).enumerated() {
                 guard let html = try? String(contentsOf: hf, encoding: .utf8) else { continue }
-                let text = Self.stripHTMLToParagraphs(html)
-                if text.count < 80 { continue }
+                let text = Self.stripHTMLToParagraphs(html, baseDirectory: hf.deletingLastPathComponent(), imageLookup: imageLookupByName)
+                let hasFigure = text.contains("[[ONE_FIG:")
+                if text.count < 40 && !hasFigure { continue }
                 let chTitle = Self.firstRegexGroup(#"<h[1-3][^>]*>(.*?)</h[1-3]>"#, in: html)
                     .map { Self.stripHTMLToParagraphs($0) }
-                    .flatMap { $0.isEmpty ? nil : $0 } ?? "第 \(idx + 1) 节"
-                chapters.append(LibChapter(id: "epub-ch-\(idx + 1)", title: String(chTitle.prefix(48)), content: text))
+                    .flatMap { $0.isEmpty ? nil : $0 } ?? (hasFigure && text.count < 120 ? "插图页 \(idx + 1)" : "第 \(chapters.count + 1) 节")
+                chapters.append(LibChapter(id: "epub-ch-\(chapters.count + 1)", title: String(chTitle.prefix(48)), content: text))
             }
         }
 
         let full = chapters.map { $0.content }.joined(separator: "\n\n")
+        let figCount = full.components(separatedBy: "[[ONE_FIG:").count - 1
+        let figSuffix = figCount > 0 ? " · 含 \(figCount) 张插图" : ""
         return LibBookItem(
             id: id,
             title: title,
             author: author,
             category: "literature",
             format: "EPUB",
-            summary: chapters.isEmpty ? "本地导入 EPUB（未能解析文本章节）" : "本地导入 EPUB · 共 \(chapters.count) 章",
+            summary: chapters.isEmpty ? "本地导入 EPUB（未能解析文本章节）" : "本地导入 EPUB · 共 \(chapters.count) 章\(figSuffix)",
             coverURL: nil,
             localCoverPath: coverPath,
             pdfURL: nil,
@@ -1030,8 +1082,27 @@ final class EarthOneLibraryStore: ObservableObject {
         readerAiCitation = nil
         readerAiNotice = ""
         activeReaderBook = book
+        activeWholeBookGuide = LibraryWholeBookScholarEngine.shared.loadGuide(for: book.id)
+        lightboxImagePath = nil
         if shelfStatus[book.id] == nil {
             setStatus(bookId: book.id, status: "正在阅读")
+        }
+
+        // Auto-rehydrate inline illustrations for already-imported local EPUBs whose chapters predate [[ONE_FIG:]] support!
+        if book.format.uppercased() == "EPUB" && !book.fullContent.contains("[[ONE_FIG:") {
+            let epubFile = importsDir.appendingPathComponent("\(safeFileId(book.id)).epub")
+            if FileManager.default.fileExists(atPath: epubFile.path),
+               let rehydrated = importEPUBFile(epubFile),
+               !rehydrated.chapters.isEmpty,
+               rehydrated.fullContent.contains("[[ONE_FIG:") {
+                var merged = book
+                merged.chapters = rehydrated.chapters
+                merged.fullContent = rehydrated.fullContent
+                merged.summary = rehydrated.summary
+                if merged.localCoverPath == nil { merged.localCoverPath = rehydrated.localCoverPath }
+                upsertLocalBook(merged)
+                activeReaderBook = merged
+            }
         }
 
         if book.format == "PDF" {
@@ -1130,6 +1201,7 @@ final class EarthOneLibraryStore: ObservableObject {
         stopReadingTimer()
         pdfOcrTask?.cancel()
         wordLookupTask?.cancel()
+        wholeBookGuideTask?.cancel()
         if let book = activeReaderBook, book.format == "PDF" {
             updateProgress(bookId: book.id, page: max(0, pdfCurrentPage - 1), total: max(1, pdfTotalPages))
         }
@@ -1139,7 +1211,97 @@ final class EarthOneLibraryStore: ObservableObject {
         tappedWord = nil
         tappedWordResult = nil
         floatingSelectionText = ""
+        lightboxImagePath = nil
+        showWholeBookGuideSheet = false
         clearPaginationCache()
+    }
+
+    // MARK: - Whole-Book AI 精讲 (Full-Book Mastery + Core Values + Export Study Guide PDF)
+
+    func openWholeBookGuide(forceRegenerate: Bool = false) {
+        guard let book = activeReaderBook else { return }
+        showWholeBookGuideSheet = true
+        if !forceRegenerate, let cached = LibraryWholeBookScholarEngine.shared.loadGuide(for: book.id) {
+            activeWholeBookGuide = cached
+            return
+        }
+        guard !wholeBookGuideBusy else { return }
+        wholeBookGuideBusy = true
+        wholeBookGuideProgress = "正在准备通读整本《\(book.title)》…"
+        let doc = pdfDocument
+        let lang = replyLanguage
+        let origin = baseURL
+        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+
+        wholeBookGuideTask?.cancel()
+        wholeBookGuideTask = Task { [weak self] in
+            let guide = await LibraryWholeBookScholarEngine.shared.generateWholeBookMasterGuide(
+                book: book,
+                pdfDocument: doc,
+                replyLanguage: lang,
+                baseURL: origin,
+                authToken: token,
+                onProgress: { [weak self] msg in
+                    self?.wholeBookGuideProgress = msg
+                }
+            )
+            await MainActor.run {
+                guard let self else { return }
+                self.wholeBookGuideBusy = false
+                self.wholeBookGuideProgress = ""
+                if let g = guide {
+                    self.activeWholeBookGuide = g
+                    self.appendReaderTurn(LibraryAIChatTurn(
+                        role: "assistant",
+                        modeBadge: "整书 AI 精讲",
+                        excerpt: g.coverageSummary,
+                        content: g.fullMarkdownText,
+                        citation: nil,
+                        coverage: g.coverageSummary,
+                        notice: "已通读整本《\(book.title)》并存入全书知识底座（可点击「导出精讲 PDF」归档）。"
+                    ), forBookId: book.id)
+                    self.toast("《\(book.title)》整书 AI 精讲已生成（\(g.coverageSummary)）")
+                } else {
+                    self.toast("整书精讲未能提取到足够正文，请确认书籍内容完整")
+                }
+            }
+        }
+    }
+
+    func exportCurrentStudyGuideToPDF() {
+        guard let book = activeReaderBook else { return }
+        let guide = activeWholeBookGuide ?? LibraryWholeBookScholarEngine.shared.loadGuide(for: book.id)
+        let turns = currentBookChatTurns
+        let notes = currentBookAnnotations()
+        if guide == nil && turns.filter({ $0.role == "assistant" }).isEmpty && notes.isEmpty {
+            toast("请先点击「整书 AI 精讲」生成精讲内容，再导出 PDF")
+            openWholeBookGuide(forceRegenerate: false)
+            return
+        }
+
+        let panel = NSSavePanel()
+        panel.title = "导出《\(book.title)》整书 AI 精讲 PDF"
+        panel.allowedContentTypes = [.pdf]
+        let safeTitle = book.title
+            .replacingOccurrences(of: "[/:\\\\*?\"<>|]", with: "_", options: .regularExpression)
+            .prefix(48)
+        panel.nameFieldStringValue = "《\(safeTitle)》_ONE整书AI精讲.pdf"
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+        panel.canCreateDirectories = true
+
+        if panel.runModal() == .OK, let dest = panel.url {
+            let outcome = LibraryStudyGuidePDFExporter.exportPDF(
+                book: book,
+                guide: guide,
+                chatTurns: turns,
+                annotations: notes,
+                destinationURL: dest
+            )
+            toast(outcome.summary)
+            if outcome.ok, let savedURL = outcome.url {
+                NSWorkspace.shared.activateFileViewerSelecting([savedURL])
+            }
+        }
     }
 
     // MARK: - PDF AI 识字（转规整平台文字）+ 整本转文字入库 + 全书库点词查单词
@@ -1780,6 +1942,12 @@ final class EarthOneLibraryStore: ObservableObject {
         let chapterText = String(currentChapterFullText().prefix(3600))
         let langName = Self.replyLanguageOptions.first(where: { $0.0 == replyLanguage })?.1 ?? "中文"
 
+        // Whole-Book Synthesis triggers our full-book Map-Reduce Master Guide (covering ALL chapters/pages & core values!)
+        if action == .bookSynthesis {
+            openWholeBookGuide(forceRegenerate: activeWholeBookGuide == nil)
+            return activeWholeBookGuide?.fullMarkdownText ?? "已启动整书 AI 精讲，正在通读全书并提炼核心价值观与逐章脉络…"
+        }
+
         // If user chose 精读解析 with a selected passage, use the verifiable server citation pipeline first
         if action == .explain && !passage.isEmpty {
             appendReaderTurn(LibraryAIChatTurn(role: "user", modeBadge: action.rawValue, excerpt: passage, content: "请对选中段落做精读解析"), forBookId: book.id)
@@ -1844,7 +2012,9 @@ final class EarthOneLibraryStore: ObservableObject {
             instruction = "请用\(langName)结合《\(book.title)》（\(book.author)）的章节目录（\(outline)）与当前内容，解析本段/本章在全书思想体系中的位置、承上启下的逻辑及现实启示：\n\n\(contextMaterial)"
         }
 
-        let boosted = deepThinkingMode ? "【启用深度学术推理模式：请兼顾历史语境、跨学科视角、隐含前提与现实洞见，拒绝浅层复述】\n" + instruction : instruction
+        let wholeBookKnowledge = LibraryWholeBookScholarEngine.shared.wholeBookContextPrompt(for: book.id)
+        let boosted = (wholeBookKnowledge.isEmpty ? "" : wholeBookKnowledge + "\n\n")
+            + (deepThinkingMode ? "【启用深度学术推理模式：请兼顾全书核心价值观、历史语境、跨学科视角与现实洞见，拒绝浅层复述】\n" + instruction : instruction)
         let reply = await callAIGateway(prompt: boosted)
         readerAiAnswer = reply
         appendReaderTurn(LibraryAIChatTurn(
@@ -1881,9 +2051,10 @@ final class EarthOneLibraryStore: ObservableObject {
         let langName = Self.replyLanguageOptions.first(where: { $0.0 == replyLanguage })?.1 ?? "中文"
         let recentHistory = currentBookChatTurns.suffix(6).map { "[\($0.role == "user" ? "读者" : "AI 伴读")] \($0.content)" }.joined(separator: "\n")
         let chapterSnippet = String(currentChapterFullText().prefix(2000))
+        let wholeBookKnowledge = LibraryWholeBookScholarEngine.shared.wholeBookContextPrompt(for: book.id)
         let prompt = """
-        你是 EARTH ONE 顶级数字图书馆的旗舰 AI 学术与阅读伴读导师。请使用\(langName)精准、深刻、清晰地回答读者关于《\(book.title)》（作者：\(book.author)）的问题。
-        \(passage.isEmpty ? "" : "【当前关注选段】\n\(passage)\n")
+        你是 EARTH ONE 顶级数字图书馆的旗舰 AI 学术与阅读伴读导师。你必须站在整本书的高度，理解全书主旨与作者传达的核心价值观，使用\(langName)精准、深刻、清晰地回答读者关于《\(book.title)》（作者：\(book.author)）的问题。
+        \(wholeBookKnowledge.isEmpty ? "" : "\(wholeBookKnowledge)\n")\(passage.isEmpty ? "" : "【当前关注选段】\n\(passage)\n")
         【当前章节摘录】
         \(chapterSnippet)
 
@@ -2255,11 +2426,49 @@ final class EarthOneLibraryStore: ObservableObject {
         return String(text[r]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func stripHTMLToParagraphs(_ html: String) -> String {
+    private static func stripHTMLToParagraphs(_ html: String, baseDirectory: URL? = nil, imageLookup: [String: URL] = [:]) -> String {
         var s = html
         s = s.replacingOccurrences(of: #"<script[\s\S]*?</script>"#, with: "", options: [.regularExpression, .caseInsensitive])
         s = s.replacingOccurrences(of: #"<style[\s\S]*?</style>"#, with: "", options: [.regularExpression, .caseInsensitive])
-        s = s.replacingOccurrences(of: #"</(p|div|h1|h2|h3|h4|li|br)\s*>"#, with: "\n\n", options: [.regularExpression, .caseInsensitive])
+
+        // Preserve EPUB illustrations (<img src=...> & <image xlink:href=... / href=...>) as [[ONE_FIG:...]] tokens!
+        if baseDirectory != nil || !imageLookup.isEmpty {
+            let imgPattern = #"<(?:img|image)\b([^>]+)/?>"#
+            if let rx = try? NSRegularExpression(pattern: imgPattern, options: [.caseInsensitive]) {
+                let ns = s as NSString
+                let matches = rx.matches(in: s, range: NSRange(location: 0, length: ns.length))
+                var rebuilt = s
+                for m in matches.reversed() {
+                    let attrs = ns.substring(with: m.range(at: 1))
+                    let rawSrc = firstRegexGroup(#"(?:src|xlink:href|href)\s*=\s*["']([^"']+)["']"#, in: attrs) ?? ""
+                    let alt = decodeHTML(firstRegexGroup(#"alt\s*=\s*["']([^"']*)["']"#, in: attrs) ?? "")
+                    let cleanSrc = (rawSrc.removingPercentEncoding ?? rawSrc)
+                        .components(separatedBy: "#").first?
+                        .components(separatedBy: "?").first?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    var resolvedURL: URL? = nil
+                    if !cleanSrc.isEmpty, let base = baseDirectory {
+                        let direct = URL(fileURLWithPath: cleanSrc, relativeTo: base).standardizedFileURL
+                        if FileManager.default.fileExists(atPath: direct.path) {
+                            resolvedURL = direct
+                        }
+                    }
+                    if resolvedURL == nil, !cleanSrc.isEmpty {
+                        let fname = (cleanSrc as NSString).lastPathComponent.lowercased()
+                        resolvedURL = imageLookup[fname]
+                    }
+                    if let url = resolvedURL, let r = Range(m.range, in: rebuilt) {
+                        let token = BookTextCleaner.encodeFigureToken(imagePath: url.path, alt: alt, caption: alt)
+                        if !token.isEmpty {
+                            rebuilt.replaceSubrange(r, with: "\n\n\(token)\n\n")
+                        }
+                    }
+                }
+                s = rebuilt
+            }
+        }
+
+        s = s.replacingOccurrences(of: #"</(p|div|h1|h2|h3|h4|li|br|figure|figcaption)\s*>"#, with: "\n\n", options: [.regularExpression, .caseInsensitive])
         s = s.replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: [.regularExpression, .caseInsensitive])
         s = s.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
         s = decodeHTML(s)
@@ -3895,6 +4104,32 @@ struct CompleteBookReaderOverlay: View {
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            // Full-resolution Native EPUB Inline Figure Lightbox
+            if let imgPath = lib.lightboxImagePath {
+                LibraryFigureLightboxOverlay(
+                    imagePath: imgPath,
+                    caption: lib.lightboxCaption,
+                    onClose: { lib.lightboxImagePath = nil }
+                )
+                .transition(.opacity)
+            }
+        }
+        .sheet(isPresented: $lib.showWholeBookGuideSheet) {
+            WholeBookMasterGuideSheetView(
+                book: book,
+                guide: lib.activeWholeBookGuide,
+                isBusy: lib.wholeBookGuideBusy,
+                progressText: lib.wholeBookGuideProgress,
+                isDark: lib.readerSurface == 2,
+                themeInk: themeInk,
+                themeMuted: themeMuted,
+                onRegenerate: { lib.openWholeBookGuide(forceRegenerate: true) },
+                onExportPDF: { lib.exportCurrentStudyGuideToPDF() },
+                onReadAloud: { text in
+                    lib.toggleReadAloud(text: text, languageCode: lib.replyLanguage)
+                },
+                onClose: { lib.showWholeBookGuideSheet = false }
+            )
         }
         .sheet(isPresented: $lib.showNoteSheet) {
             VStack(alignment: .leading, spacing: 12) {
@@ -4060,8 +4295,8 @@ struct CompleteBookReaderOverlay: View {
 
             Spacer()
 
-            // One-click AI 查单词 & AI 精讲 triggers (Consistent across PDF 规整文字 & ALL Library Books)
-            HStack(spacing: 7) {
+            // One-click AI 查单词 + 整书 AI 精讲 + 导出精讲 PDF + 本页精讲 (Consistent across PDF & ALL Library Books)
+            HStack(spacing: 6) {
                 Button {
                     lib.showSmartDictSheet = true
                 } label: {
@@ -4079,18 +4314,50 @@ struct CompleteBookReaderOverlay: View {
                 .help("点正文任意单词即查，或点此手动查词")
 
                 Button {
-                    lib.showAIPanel = true
-                    lib.readerSideTab = 0
-                    Task { _ = await lib.runDeepReadingAction(.explain) }
+                    lib.openWholeBookGuide(forceRegenerate: false)
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: "sparkles").font(.system(size: 10.5))
-                        Text(book.format == "PDF" ? "AI 精讲本页" : "AI 精讲").font(.system(size: 11, weight: .semibold))
+                        Image(systemName: lib.wholeBookGuideBusy ? "hourglass" : "books.vertical.fill").font(.system(size: 10.5))
+                        Text(lib.wholeBookGuideBusy ? "通读中…" : "整书精讲").font(.system(size: 11, weight: .semibold))
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4.5)
                     .background(Color(red: 0.61, green: 0.36, blue: 0.18))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("AI 通读整本书，精讲全书内容、核心价值观与逐章脉络，支持导出 PDF")
+
+                Button {
+                    lib.exportCurrentStudyGuideToPDF()
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "arrow.down.doc").font(.system(size: 10.5))
+                        Text("导出 PDF").font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(Color(red: 0.61, green: 0.36, blue: 0.18))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color(red: 0.61, green: 0.36, blue: 0.18).opacity(0.11))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("把整书 AI 精讲与批注整理并导出为精美 PDF")
+
+                Button {
+                    lib.showAIPanel = true
+                    lib.readerSideTab = 0
+                    Task { _ = await lib.runDeepReadingAction(.explain) }
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "sparkles").font(.system(size: 10.5))
+                        Text(book.format == "PDF" ? "精讲本页" : "精讲本节").font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(themeInk)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(themeInk.opacity(0.06))
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -4341,6 +4608,10 @@ struct CompleteBookReaderOverlay: View {
                                     },
                                     onSelectSnippet: { sel, para in
                                         lib.handleSelectionChanged(sel, contextParagraph: para)
+                                    },
+                                    onTapFigure: { path, cap in
+                                        lib.lightboxImagePath = path
+                                        lib.lightboxCaption = cap
                                     }
                                 )
                                 .frame(maxWidth: 740, maxHeight: .infinity)
@@ -4551,6 +4822,10 @@ struct CompleteBookReaderOverlay: View {
             },
             onSelectSnippet: { sel, para in
                 lib.handleSelectionChanged(sel, contextParagraph: para)
+            },
+            onTapFigure: { path, cap in
+                lib.lightboxImagePath = path
+                lib.lightboxCaption = cap
             }
         )
     }
@@ -4617,6 +4892,42 @@ struct CompleteBookReaderOverlay: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color(red: 0.96, green: 0.91, blue: 0.74).opacity(lib.readerSurface == 2 ? 0.16 : 0.45))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+
+                // 1.5 Whole-Book Mastery & Export PDF Strip
+                HStack(spacing: 6) {
+                    Button {
+                        lib.openWholeBookGuide(forceRegenerate: false)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "books.vertical.fill").font(.system(size: 10))
+                            Text(lib.activeWholeBookGuide == nil ? "整书 AI 精讲（核心价值观）" : "查看整书精讲")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6.5)
+                        .padding(.horizontal, 8)
+                        .background(Color(red: 0.61, green: 0.36, blue: 0.18))
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        lib.exportCurrentStudyGuideToPDF()
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "doc.richtext").font(.system(size: 10))
+                            Text("导出 PDF").font(.system(size: 10.5, weight: .medium))
+                        }
+                        .padding(.vertical, 6.5)
+                        .padding(.horizontal, 8)
+                        .background(Color(red: 0.61, green: 0.36, blue: 0.18).opacity(0.12))
+                        .foregroundStyle(Color(red: 0.61, green: 0.36, blue: 0.18))
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 // 2. Eight One-Click Deep Reading AI Mode Pills (2x4 Grid)

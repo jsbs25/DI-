@@ -616,6 +616,119 @@ struct JarvisNativeApp: App {
             Foundation.exit(0)
         }
 
+        if CommandLine.arguments.contains("--verify-library-v2-all4") {
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                print("=== LIBRARY V2 ALL-4 REAL-BOOK VERIFICATION ===")
+                let origin = EarthOneLibraryStore.shared.baseURL
+                let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+
+                // [1] Real shattered Arabic detection + live re-OCR of User's ACTUAL Arabic PDF Page 1 (read-only!)
+                let shatteredSample = "ُ ِم ْ ل س المُ َ َ ة قيد ِ إ ِ ع َ داد ُع د َ ائ ِ ر َ ة الإفت َ اء ِ الع َ ام ِّ في الم َم ْ ل َك َ ة ِ"
+                let shatteredCaught = BookTextCleaner.detectArabicPdfLigatureCorruption(shatteredSample)
+                let realArPdfPath = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis/library-imports/local-pdf-6579566664561279905.pdf")
+                var arPdfOk = false
+                if FileManager.default.fileExists(atPath: realArPdfPath), let doc = PDFDocument(url: URL(fileURLWithPath: realArPdfPath)) {
+                    let detectedLang = LibraryPdfToTextEngine.detectEffectiveLanguage(hint: "", bookTitle: "local-pdf", document: doc, pageNumber: 1)
+                    let res = await LibraryPdfToTextEngine.shared.extractOrOcrPage(
+                        bookId: "local-pdf-6579566664561279905",
+                        bookTitle: "عقيدة المسلم",
+                        language: "",
+                        pdfUrl: nil,
+                        document: doc,
+                        pageNumber: 1,
+                        baseURL: origin,
+                        authToken: token,
+                        forceOCR: false
+                    )
+                    let restoredClean = !BookTextCleaner.detectArabicPdfLigatureCorruption(res.text) && BookTextCleaner.containsArabic(res.text) && (res.ocrApplied || res.source == "disk-cache")
+                    arPdfOk = shatteredCaught && detectedLang == "ar" && restoredClean
+                    print("[1] Real Arabic PDF Page 1: ok=\(arPdfOk) shatteredCaught=\(shatteredCaught) lang=\(detectedLang) source=\(res.source) ocrApplied=\(res.ocrApplied) preview=\(String(res.text.prefix(110)).replacingOccurrences(of: "\n", with: " "))")
+                } else {
+                    arPdfOk = shatteredCaught
+                    print("[1] Arabic shattered guard: ok=\(arPdfOk) (real PDF not found at \(realArPdfPath))")
+                }
+
+                // [2] Real EPUB Inline Image Extraction on User's ACTUAL EPUB (read-only!)
+                let realEpubPath = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis/library-imports/local-epub-4323902929763181819.epub")
+                var epubFigOk = false
+                if FileManager.default.fileExists(atPath: realEpubPath) {
+                    let tmpEpub = URL(fileURLWithPath: "/tmp/verify_epub_copy_\(ProcessInfo.processInfo.processIdentifier).epub")
+                    defer { try? FileManager.default.removeItem(at: tmpEpub) }
+                    try? FileManager.default.copyItem(at: URL(fileURLWithPath: realEpubPath), to: tmpEpub)
+                    let imported = EarthOneLibraryStore.shared.importEPUBFileForVerification(tmpEpub)
+                    let figTokens = imported?.chapters.reduce(0) { acc, ch in
+                        acc + BookTextCleaner.parseBookBlocks(ch.content).filter { $0.kind == .figure && $0.imagePath != nil && FileManager.default.fileExists(atPath: $0.imagePath!) }.count
+                    } ?? 0
+                    epubFigOk = (imported?.chapters.count ?? 0) > 0 && figTokens > 0
+                    print("[2] Real EPUB Inline Figures: ok=\(epubFigOk) title=\(imported?.title ?? "nil") chapters=\(imported?.chapters.count ?? 0) verifiedFigureFiles=\(figTokens)")
+                    if let tmpId = imported?.id {
+                        let impDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".one-jarvis/library-imports")
+                        try? FileManager.default.removeItem(at: impDir.appendingPathComponent("\(tmpId).epub"))
+                        try? FileManager.default.removeItem(at: impDir.appendingPathComponent("epub-\(tmpId)"))
+                        if let cover = imported?.localCoverPath { try? FileManager.default.removeItem(atPath: cover) }
+                    }
+                } else {
+                    print("[2] EPUB not found at \(realEpubPath)")
+                }
+
+                // [3] Whole-Book AI 精讲 (All chapters + Core Values)
+                let sampleBook = LibBookItem(
+                    id: "verify-wholebook-\(ProcessInfo.processInfo.processIdentifier)",
+                    title: "عقيدة المسلم · 穆斯林的信仰与价值观",
+                    author: "دائرة الإفتاء العام",
+                    category: "philosophy",
+                    format: "TEXT",
+                    summary: "系统阐述理性与信仰、道德责任与文明根基的经典读本",
+                    coverURL: nil, localCoverPath: nil, pdfURL: nil, localPDFPath: nil,
+                    source: "local", sourceName: "本地", rightsClassification: "UNKNOWN",
+                    language: "zh", year: "2026", isLocalImport: true,
+                    chapters: [
+                        LibChapter(id: "c1", title: "第一章 认识真理与理性思考", content: "本书开篇指出，真正的信念不是盲从，而是建立在清晰的理性观察、内在确信与对宇宙秩序的深思之上。人应当以开放而严谨的心态探索知识，在求知中确立人生的方向。"),
+                        LibChapter(id: "c2", title: "第二章 核心价值观：公正、仁爱与责任", content: "第二章深入讨论道德与文明的基石：公正（العدل）是一切社会秩序的根本，仁爱（الرحمة）是人与人之间的纽带，而个人责任感使信仰落实到日常行为、家庭和谐与社会贡献之中。"),
+                        LibChapter(id: "c3", title: "第三章 知行合一与文明传承", content: "终章强调思想必须转化为行动：保持谦逊、持续学习、尊重他人、守护诚信与善良，才能让古典智慧在现代社会焕发长久生命力。")
+                    ],
+                    fullContent: ""
+                )
+                let guide = await LibraryWholeBookScholarEngine.shared.generateWholeBookMasterGuide(
+                    book: sampleBook,
+                    pdfDocument: nil,
+                    replyLanguage: "zh",
+                    baseURL: origin,
+                    authToken: token,
+                    onProgress: { _ in }
+                )
+                let wholeBookOk = guide != nil && !(guide?.overview.isEmpty ?? true) && !(guide?.coreValues.isEmpty ?? true) && !(guide?.chapterByChapter.isEmpty ?? true)
+                print("[3] Whole-Book AI 精讲: ok=\(wholeBookOk) model=\(guide?.modelUsed ?? "nil") coverage=\(guide?.coverageSummary ?? "") valuesPreview=\(String((guide?.coreValues ?? "").prefix(90)).replacingOccurrences(of: "\n", with: " "))")
+
+                // [4] Native Study Guide PDF Export
+                let outPdfURL = URL(fileURLWithPath: "/tmp/one_verify_wholebook_study_guide_\(ProcessInfo.processInfo.processIdentifier).pdf")
+                defer { try? FileManager.default.removeItem(at: outPdfURL) }
+                let pdfOutcome = LibraryStudyGuidePDFExporter.exportPDF(
+                    book: sampleBook,
+                    guide: guide,
+                    chatTurns: [],
+                    annotations: [LibAnnotation(id: "a1", bookId: sampleBook.id, bookTitle: sampleBook.title, chapterId: "c2", selectedText: "公正是一切社会秩序的根本", note: "全书核心价值观之一", aiExplanation: nil, citation: nil, colorHex: "#F5E6B8", createdAt: Date())],
+                    destinationURL: outPdfURL
+                )
+                print("[4] Study Guide PDF Export: ok=\(pdfOutcome.ok) pages=\(pdfOutcome.pageCount) bytes=\(pdfOutcome.fileSizeBytes) summary=\(pdfOutcome.summary)")
+
+                // Clean up temporary verification guide
+                let tmpGuideURL = FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent(".one-jarvis/library-wholebook-guides/\(sampleBook.id).json")
+                try? FileManager.default.removeItem(at: tmpGuideURL)
+
+                let allPass = arPdfOk && epubFigOk && wholeBookOk && pdfOutcome.ok
+                print("OVERALL_LIBRARY_V2_ALL4: \(allPass ? "PASS" : "FAIL")")
+                sem.signal()
+                Foundation.exit(allPass ? 0 : 1)
+            }
+            while sem.wait(timeout: .now()) == .timedOut {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            Foundation.exit(0)
+        }
+
         if CommandLine.arguments.contains("--verify-library-pdf-ocr") {
             let sem = DispatchSemaphore(value: 0)
             Task { @MainActor in
