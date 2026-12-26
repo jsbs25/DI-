@@ -1740,14 +1740,18 @@ struct JarvisNativeApp: App {
             EarthOneMainWindowView(state: state)
                 .onAppear {
                     DispatchQueue.main.async {
+                        NSApplication.shared.setActivationPolicy(.regular)
                         if let win = NSApplication.shared.windows.first(where: { $0.canBecomeMain }) {
                             win.titleVisibility = .hidden
                             win.titlebarAppearsTransparent = true
                             win.styleMask.insert(.fullSizeContentView)
                             // Keep titlebar dragging native without letting AppKit hijack SwiftUI button clicks
                             win.isMovableByWindowBackground = false
-                            win.backgroundColor = .clear
-                            win.isOpaque = false
+                            // Keep window opaque with a solid windowBackgroundColor so macOS WindowServer
+                            // never treats transparent regions as click-through/unresponsive.
+                            win.ignoresMouseEvents = false
+                            win.isOpaque = true
+                            win.backgroundColor = .windowBackgroundColor
                             win.makeKeyAndOrderFront(nil)
                             NSApplication.shared.activate(ignoringOtherApps: true)
                         }

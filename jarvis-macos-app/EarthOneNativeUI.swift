@@ -5,13 +5,17 @@ import ApplicationServices
 
 // MARK: - Native macOS Sequoia Frosted Glass Vibrancy (Zero WebKit, Pure AppKit)
 
+final class NonHitTestingVisualEffectView: NSVisualEffectView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 struct EarthOneVibrancyView: NSViewRepresentable {
     var material: NSVisualEffectView.Material = .hudWindow
     var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
     var emphasized: Bool = true
 
     func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
+        let view = NonHitTestingVisualEffectView()
         view.material = material
         view.blendingMode = blendingMode
         view.state = .active
@@ -20,10 +24,10 @@ struct EarthOneVibrancyView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.blendingMode = blendingMode
-        nsView.state = .active
-        nsView.isEmphasized = emphasized
+        if nsView.material != material { nsView.material = material }
+        if nsView.blendingMode != blendingMode { nsView.blendingMode = blendingMode }
+        if nsView.state != .active { nsView.state = .active }
+        if nsView.isEmphasized != emphasized { nsView.isEmphasized = emphasized }
     }
 }
 
@@ -129,9 +133,7 @@ extension View {
                     shape.fill(palette.titaniumSheen.opacity(clearStyle ? 0.38 : 0.72))
                 )
                 .glassEffect(
-                    interactive
-                        ? (clearStyle ? .clear.interactive() : .regular.interactive())
-                        : (clearStyle ? .clear : .regular),
+                    clearStyle ? .clear : .regular,
                     in: shape
                 )
                 .overlay(
@@ -162,7 +164,7 @@ extension View {
         } else if #available(macOS 26.0, *) {
             self
                 .background(Capsule().fill(palette.titaniumSheen.opacity(0.6)))
-                .glassEffect(interactive ? .regular.interactive() : .regular, in: Capsule())
+                .glassEffect(.regular, in: Capsule())
                 .overlay(Capsule().stroke(palette.titaniumBezel, lineWidth: 0.85))
         } else {
             self
@@ -208,14 +210,10 @@ struct EarthOneNativeRootView: View {
             || (store.selectedTab == .aihub && hubStore.messages.isEmpty)
             || (store.selectedTab == .interpreter && interpStore.segments.isEmpty && interpStore.liveSourceCaption.isEmpty && interpStore.aetherLayout == .immersive)
         ZStack {
-            // 1. Live macOS Behind-Window Glass Base (NEVER intercept clicks!)
-            EarthOneVibrancyView(
-                material: store.isDarkMode ? .hudWindow : .underWindowBackground,
-                blendingMode: .behindWindow,
-                emphasized: false
-            )
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
+            // 1. Pure SwiftUI opaque canvas base (avoids NSVisualEffectView NSViewRepresentable ZStack hit-testing bug on macOS 26/27)
+            p.canvas
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
 
             // 2. Full-Bleed Real HD Cinema Backdrop (NEVER intercept clicks!)
             EarthOneCinemaWindowBackdrop(
@@ -865,7 +863,7 @@ struct SumiInkKoiPondView: View {
     var opacityScale: Double = 1.0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let pulse = Double(min(1.0, max(0.0, activityLevel)))
             Canvas { context, size in

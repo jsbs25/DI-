@@ -149,7 +149,8 @@ public final class UnifiedComputerControlKernel: @unchecked Sendable {
             let globalToken = NSEvent.addGlobalMonitorForEvents(matching: mask) { event in
                 handleEvent(event)
             }
-            let localToken = NSEvent.addLocalMonitorForEvents(matching: mask) { event in
+            // Only observe keyDown locally (Double-Esc emergency kill-switch); NEVER intercept local mouse clicks/scrolls in EARTH ONE UI
+            let localToken = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
                 handleEvent(event)
                 return event
             }

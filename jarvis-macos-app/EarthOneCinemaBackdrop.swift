@@ -154,6 +154,7 @@ private final class HalftoneStallionAtlas: @unchecked Sendable {
 struct HalftoneGallopingStallionView: View {
     let isDarkMode: Bool
     var opacityScale: Double = 1.0
+    var isPaused: Bool = false
 
     // 4x4 Bayer ordered dithering matrix (normalized 0..1)
     private static let bayer4: [Double] = [
@@ -169,7 +170,7 @@ struct HalftoneGallopingStallionView: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 45.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: isPaused)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: true) { context, size in
                 let atlas = HalftoneStallionAtlas.shared
@@ -414,8 +415,10 @@ struct SharkodeHalftoneFishView: View {
         15.0 / 16.0,  7.0 / 16.0, 13.0 / 16.0,  5.0 / 16.0
     ]
 
+    var isPaused: Bool = false
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 45.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: isPaused)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: true) { context, size in
                 let cx = size.width * 0.5
@@ -559,6 +562,9 @@ final class NativeLoopingVideoHostView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
+    // Background video layer must NEVER intercept mouse clicks
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
     override func layout() {
         super.layout()
         CATransaction.begin()
@@ -631,7 +637,8 @@ struct EarthOneCinemaWindowBackdrop: View {
 
                 HalftoneGallopingStallionView(
                     isDarkMode: isDarkMode,
-                    opacityScale: needsLegibilityVeil ? 0.14 : 0.98
+                    opacityScale: needsLegibilityVeil ? 0.14 : 0.98,
+                    isPaused: needsLegibilityVeil
                 )
                 .ignoresSafeArea()
 
@@ -644,7 +651,8 @@ struct EarthOneCinemaWindowBackdrop: View {
                     .ignoresSafeArea()
                 SharkodeHalftoneFishView(
                     isDarkMode: isDarkMode,
-                    opacityScale: needsLegibilityVeil ? 0.15 : 0.96
+                    opacityScale: needsLegibilityVeil ? 0.15 : 0.96,
+                    isPaused: needsLegibilityVeil
                 )
                 .ignoresSafeArea()
 

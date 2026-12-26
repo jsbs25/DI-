@@ -167,8 +167,9 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
     private init() {
         if UserDefaults.standard.object(forKey: "jarvis_always_on_wake_enabled") == nil {
-            self.isEnabled = true
-            UserDefaults.standard.set(true, forKey: "jarvis_always_on_wake_enabled")
+            // Opt-in on fresh Macs so first launch never stalls on hidden Speech/Mic TCC prompts
+            self.isEnabled = false
+            UserDefaults.standard.set(false, forKey: "jarvis_always_on_wake_enabled")
         } else {
             self.isEnabled = UserDefaults.standard.bool(forKey: "jarvis_always_on_wake_enabled")
         }
@@ -422,9 +423,14 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         }
 
         inputNode.removeTap(onBus: 0)
+        var lastMicPush: CFAbsoluteTime = 0
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             request.append(buffer)
-            // Compute real-time mic RMS so the J.A.R.V.I.S. character aura visibly reacts to EVERY spoken word!
+            // Only publish micLevel during active command listening (never spam Main Thread at 47Hz in standby!)
+            guard forCommand else { return }
+            let now = CFAbsoluteTimeGetCurrent()
+            guard now - lastMicPush >= 0.10 else { return }
+            lastMicPush = now
             if let ch = buffer.floatChannelData?[0] {
                 let n = Int(buffer.frameLength)
                 var sum: Float = 0
