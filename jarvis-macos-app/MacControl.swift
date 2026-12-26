@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import ONEJarvisCore
 
 struct AXElementInfo: Codable {
     let role: String
@@ -268,66 +269,161 @@ final class MacNativeController {
     }
 
     func openApp(named rawName: String) -> [String: Any] {
-        let aliasMap: [String: [String]] = [
-            "微信": ["WeChat", "微信"],
-            "wechat": ["WeChat", "微信"],
-            "备忘录": ["Notes", "备忘录"],
-            "notes": ["Notes", "备忘录"],
-            "chrome": ["Google Chrome"],
-            "谷歌浏览器": ["Google Chrome"],
-            "safari": ["Safari"],
-            "访达": ["Finder"],
-            "finder": ["Finder"],
-            "终端": ["Terminal"],
-            "terminal": ["Terminal"],
-            "音乐": ["Music", "音乐"],
-            "微信读书": ["WeRead", "微信读书"]
+        let aliasMap: [String: (names: [String], bundleId: String?)] = [
+            "微信": (["WeChat", "微信"], "com.tencent.xinWeChat"),
+            "wechat": (["WeChat", "微信"], "com.tencent.xinWeChat"),
+            "备忘录": (["Notes", "备忘录"], "com.apple.Notes"),
+            "notes": (["Notes", "备忘录"], "com.apple.Notes"),
+            "chrome": (["Google Chrome"], "com.google.Chrome"),
+            "谷歌浏览器": (["Google Chrome"], "com.google.Chrome"),
+            "safari": (["Safari"], "com.apple.Safari"),
+            "访达": (["Finder"], "com.apple.finder"),
+            "finder": (["Finder"], "com.apple.finder"),
+            "终端": (["Terminal"], "com.apple.Terminal"),
+            "terminal": (["Terminal"], "com.apple.Terminal"),
+            "音乐": (["Music", "音乐"], "com.apple.Music"),
+            "微信读书": (["WeRead", "微信读书"], nil),
+            "系统设置": (["System Settings", "系统设置"], "com.apple.systempreferences"),
+            "设置": (["System Settings", "系统设置"], "com.apple.systempreferences"),
+            "计算器": (["Calculator", "计算器"], "com.apple.calculator"),
+            "日历": (["Calendar", "日历"], "com.apple.iCal"),
+            "邮件": (["Mail", "邮件"], "com.apple.mail"),
+            "文本编辑": (["TextEdit", "文本编辑"], "com.apple.TextEdit"),
+            "提醒事项": (["Reminders", "提醒事项"], "com.apple.reminders"),
+            "照片": (["Photos", "照片"], "com.apple.Photos"),
+            "vscode": (["Visual Studio Code"], "com.microsoft.VSCode"),
+            "vs code": (["Visual Studio Code"], "com.microsoft.VSCode"),
+            "xcode": (["Xcode"], "com.apple.dt.Xcode")
         ]
-        let lower = rawName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let candidates = aliasMap[lower] ?? [rawName]
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        guard !trimmed.isEmpty else {
+            return ["ok": false, "error": "应用名称为空"]
+        }
 
-        // 1. Check already-running applications first & activate + unminimize + raise
-        for cand in candidates {
-            if let running = NSWorkspace.shared.runningApplications.first(where: {
-                ($0.localizedName?.lowercased() == cand.lowercased()) ||
-                ($0.bundleIdentifier?.lowercased().contains(cand.lowercased()) ?? false)
-            }) {
-                running.unhide()
-                running.activate(options: [.activateAllWindows])
-                // Un-minimize and AXRaise all windows of this app
-                let axApp = AXUIElementCreateApplication(running.processIdentifier)
-                var winsRef: CFTypeRef?
-                if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &winsRef) == .success,
-                   let wins = winsRef as? [AXUIElement] {
-                    for w in wins {
-                        AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
-                        AXUIElementPerformAction(w, kAXRaiseAction as CFString)
-                    }
-                }
-                // Also run `open -a` to trigger applicationShouldHandleReopen (reopens closed WeChat main window!)
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                p.arguments = ["-a", running.bundleURL?.path ?? cand]
-                try? p.run()
-                p.waitUntilExit()
-                usleep(300000)
-                return ["ok": true, "appName": running.localizedName ?? cand, "summary": "已原生唤起并置顶「\(running.localizedName ?? cand)」"]
+        let resolvedApp = ApplicationDiscoveryService.shared.resolveApplication(named: trimmed)
+        let aliasEntry = aliasMap[lower]
+        let targetBundleId = (resolvedApp?.bundleIdentifier.isEmpty == false ? resolvedApp?.bundleIdentifier : nil) ?? aliasEntry?.bundleId
+        var candidates = aliasEntry?.names ?? [trimmed]
+        if let r = resolvedApp {
+            if !candidates.contains(where: { $0.caseInsensitiveCompare(r.name) == .orderedSame }) {
+                candidates.insert(r.name, at: 0)
             }
         }
 
-        // 2. Not running yet: launch via /usr/bin/open -a
-        for cand in candidates {
+        func findRunningMatch() -> NSRunningApplication? {
+            let apps = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated && $0.processIdentifier > 0 }
+            if let bid = targetBundleId, !bid.isEmpty {
+                if let exactBid = apps.first(where: { $0.bundleIdentifier?.caseInsensitiveCompare(bid) == .orderedSame }) {
+                    return exactBid
+                }
+            }
+            for cand in candidates {
+                let cl = cand.lowercased()
+                if let hit = apps.first(where: {
+                    let loc = ($0.localizedName ?? "").lowercased()
+                    let stem = $0.bundleURL?.deletingPathExtension().lastPathComponent.lowercased() ?? ""
+                    return loc == cl || stem == cl
+                }) {
+                    return hit
+                }
+            }
+            return nil
+        }
+
+        func raiseAllWindows(of app: NSRunningApplication) {
+            if app.isHidden { app.unhide() }
+            _ = app.activate(options: [.activateAllWindows])
+            let axApp = AXUIElementCreateApplication(app.processIdentifier)
+            var winsRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &winsRef) == .success,
+               let wins = winsRef as? [AXUIElement] {
+                for w in wins {
+                    AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+                    AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+                }
+            }
+        }
+
+        // 1. Launch or reopen via LaunchServices (`open -b` / `open -a` triggers applicationShouldHandleReopen for WeChat!)
+        var launchAttempted = false
+        var lastExit: Int32 = -1
+        if let bid = targetBundleId, !bid.isEmpty {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            p.arguments = ["-a", cand]
+            p.arguments = ["-b", bid]
             try? p.run()
             p.waitUntilExit()
-            if p.terminationStatus == 0 {
-                usleep(450000)
-                return ["ok": true, "appName": cand, "summary": "已打开「\(cand)」"]
+            launchAttempted = true
+            lastExit = p.terminationStatus
+        }
+        if !launchAttempted || lastExit != 0 {
+            if let path = resolvedApp?.path, !path.isEmpty {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                p.arguments = ["-a", path]
+                try? p.run()
+                p.waitUntilExit()
+                launchAttempted = true
+                lastExit = p.terminationStatus
             }
         }
-        return ["ok": false, "error": "未在本机找到应用：\(rawName)"]
+        if !launchAttempted || lastExit != 0 {
+            for cand in candidates {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                p.arguments = ["-a", cand]
+                try? p.run()
+                p.waitUntilExit()
+                lastExit = p.terminationStatus
+                if lastExit == 0 {
+                    launchAttempted = true
+                    break
+                }
+            }
+        }
+
+        // 2. MANDATORY REAL OS VERIFICATION: Never claim success unless the process is ACTUALLY running on macOS!
+        let deadline = Date().addingTimeInterval(3.2)
+        var verifiedApp: NSRunningApplication? = nil
+        var isFrontmost = false
+
+        while Date() < deadline {
+            if let running = findRunningMatch() {
+                verifiedApp = running
+                raiseAllWindows(of: running)
+                let front = NSWorkspace.shared.frontmostApplication
+                if front?.processIdentifier == running.processIdentifier ||
+                   (targetBundleId != nil && front?.bundleIdentifier?.caseInsensitiveCompare(targetBundleId!) == .orderedSame) {
+                    isFrontmost = true
+                    break
+                }
+            }
+            usleep(120_000)
+        }
+
+        guard let running = verifiedApp, !running.isTerminated else {
+            return [
+                "ok": false,
+                "verified": false,
+                "error": "未能打开「\(trimmed)」：系统未检测到该应用进程启动（exit=\(lastExit)）",
+                "summary": "打开「\(trimmed)」失败：未检测到应用进程启动"
+            ]
+        }
+
+        let displayName = running.localizedName ?? candidates.first ?? trimmed
+        let summary = isFrontmost
+            ? "已打开并置顶「\(displayName)」(PID \(running.processIdentifier))"
+            : "已启动「\(displayName)」(PID \(running.processIdentifier))，但窗口尚未处于最前"
+        return [
+            "ok": true,
+            "verified": true,
+            "frontmost": isFrontmost,
+            "pid": Int(running.processIdentifier),
+            "bundleId": running.bundleIdentifier ?? (targetBundleId ?? ""),
+            "appName": displayName,
+            "summary": summary
+        ]
     }
 
     // MARK: - Full-Computer Window Bounds, Visible Mouse-Glide WeChat Automation, AppleScript & System Control

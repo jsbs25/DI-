@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import ONEJarvisCore
 
 // MARK: - J.A.R.V.I.S. Independent AI Controller (Separate from AI Center; Controls Entire Mac + AI Center)
 
@@ -340,19 +341,66 @@ enum JarvisUniversalRouter {
             }
         }
 
-        // 4. Direct simple "打开某某软件" via unified JarvisControlEngine
-        let isSimpleOpenOnly = (lower.hasPrefix("打开") || lower.hasPrefix("启动"))
-            && !lower.contains("搜") && !lower.contains("查") && !lower.contains("发")
-            && !lower.contains("写") && !lower.contains("新建") && !lower.contains("播放")
-            && goal.count <= 14
-        if isSimpleOpenOnly {
-            for entry in appAliases {
-                if entry.keys.contains(where: { lower.contains($0) }) {
+        // 4. Direct simple "帮我打开某某软件" / "打开某某软件" / "把某某打开" / "open <app>" via unified JarvisControlEngine (with real OS verification!)
+        let hasCompoundVerb = lower.contains("搜") || lower.contains("查") || lower.contains("发")
+            || lower.contains("写") || lower.contains("新建") || lower.contains("播放")
+            || lower.contains("然后") || lower.contains("并且") || lower.contains(" and ") || lower.contains(" then ")
+        if !hasCompoundVerb && goal.count <= 26 {
+            var normalized = goal
+            let politePrefixes = [
+                "请你帮我", "请帮我", "麻烦帮我", "麻烦你帮我", "帮我把", "给我把", "请你把", "请把",
+                "帮我", "给我", "请你", "麻烦你", "麻烦", "帮忙", "请", "把",
+                "can you please ", "could you please ", "please help me ", "help me ",
+                "can you ", "could you ", "please ", "من فضلك "
+            ]
+            var strippedMore = true
+            while strippedMore {
+                strippedMore = false
+                let curLow = normalized.lowercased()
+                for p in politePrefixes {
+                    if curLow.hasPrefix(p) {
+                        normalized = String(normalized.dropFirst(p.count))
+                            .trimmingCharacters(in: CharacterSet(charactersIn: " ，,。!！:："))
+                        strippedMore = true
+                        break
+                    }
+                }
+            }
+            let normLow = normalized.lowercased()
+            var candidateApp: String? = nil
+            for prefix in ["打开一下", "启动一下", "打开", "启动", "切换到", "open ", "launch ", "switch to ", "افتح "] {
+                if normLow.hasPrefix(prefix) {
+                    let rest = String(normalized.dropFirst(prefix.count))
+                        .trimmingCharacters(in: CharacterSet(charactersIn: " ，,。!！:：一下"))
+                    if !rest.isEmpty { candidateApp = rest; break }
+                }
+            }
+            if candidateApp == nil {
+                for suffix in ["打开一下", "启动一下", "打开", "启动"] {
+                    if normLow.hasSuffix(suffix) && normalized.count > suffix.count {
+                        let rest = String(normalized.dropLast(suffix.count))
+                            .trimmingCharacters(in: CharacterSet(charactersIn: " ，,。!！:："))
+                        if !rest.isEmpty { candidateApp = rest; break }
+                    }
+                }
+            }
+            if let rawTarget = candidateApp, !rawTarget.isEmpty {
+                let targetLow = rawTarget.lowercased()
+                if let entry = appAliases.first(where: { entry in
+                    entry.keys.contains(where: { targetLow == $0 || targetLow.contains($0) })
+                }) {
                     let appName = entry.appName
                     let display = entry.displayName
-                    return .directLocalMacAction(title: "启动应用 · \(display)", detail: "正在打开 \(appName)", execute: {
+                    return .directLocalMacAction(title: "启动应用 · \(display)", detail: "正在启动并核验 \(appName)", execute: {
                         let res = JarvisControlEngine.shared.execute(JarvisActionRequest(type: .openApp, targetApp: appName, args: ["app": appName]))
-                        return (res.ok, res.ok ? "已打开 \(display)" : "未在本机找到 \(display)")
+                        return (res.ok, res.summary.isEmpty ? (res.ok ? "已核验打开 \(display)" : "打开 \(display) 失败：\(res.error ?? "未检测到进程")") : res.summary)
+                    })
+                }
+                if let installed = ApplicationDiscoveryService.shared.resolveApplication(named: rawTarget) {
+                    let appName = installed.name
+                    return .directLocalMacAction(title: "启动应用 · \(appName)", detail: "正在启动并核验 \(appName)", execute: {
+                        let res = JarvisControlEngine.shared.execute(JarvisActionRequest(type: .openApp, targetApp: appName, args: ["app": appName]))
+                        return (res.ok, res.summary.isEmpty ? (res.ok ? "已核验打开 \(appName)" : "打开 \(appName) 失败：\(res.error ?? "未检测到进程")") : res.summary)
                     })
                 }
             }

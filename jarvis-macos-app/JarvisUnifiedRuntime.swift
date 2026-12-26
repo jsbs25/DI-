@@ -217,7 +217,8 @@ final class JarvisUnifiedDispatcher: ObservableObject {
         from entryPoint: JarvisEntryPoint,
         preferredMode: SovereignTaskMode? = nil,
         userScope: String = "default",
-        explicitUserConfirmed: Bool = false
+        explicitUserConfirmed: Bool = false,
+        onCompletion: (@MainActor (Bool, String) -> Void)? = nil
     ) -> JarvisDispatchReceipt {
         if !isBootstrapped {
             bootstrapUnifiedRuntime()
@@ -324,6 +325,7 @@ final class JarvisUnifiedDispatcher: ObservableObject {
                 self.lastStatusSummary = res.1
                 EarthOneAIHubStore.shared.jarvisStatusLine = res.1
                 self.recordAudit(taskId: taskId, entryPoint: entryPoint, route: .musicEngine, goal: goal, decision: "ALLOW", state: res.0 ? "COMPLETED" : "FAILED", summary: res.1)
+                onCompletion?(res.0, res.1)
             }
             return makeReceipt(taskId: taskId, entryPoint: entryPoint, route: .musicEngine, goal: goal, accepted: true, deduplicated: false, summary: "已路由至贾维斯全能音乐引擎")
         }
@@ -385,6 +387,7 @@ final class JarvisUnifiedDispatcher: ObservableObject {
                     EarthOneAIHubStore.shared.jarvisIsRunning = false
                     EarthOneAIHubStore.shared.jarvisStatusLine = summary
                     self.recordAudit(taskId: taskId, entryPoint: entryPoint, route: .specializedNative, goal: goal, decision: "ALLOW", state: ok ? "COMPLETED" : "FAILED", summary: summary)
+                    onCompletion?(ok, summary)
                 }
             }
             return makeReceipt(taskId: taskId, entryPoint: entryPoint, route: .specializedNative, goal: goal, accepted: true, deduplicated: false, summary: title)

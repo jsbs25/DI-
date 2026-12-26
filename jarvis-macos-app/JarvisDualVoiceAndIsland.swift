@@ -394,12 +394,26 @@ final class JarvisDualVoicePipeline: ObservableObject {
         headline = String(cmd.prefix(26))
         phase = .thinking
 
-        // Action intents run IMMEDIATELY in parallel through the Single Unified Dispatcher!
+        // Action intents run IMMEDIATELY through the Single Unified Dispatcher and ONLY report verified outcomes!
         switch JarvisUniversalRouter.classify(cmd) {
-        case .directLocalMacAction, .delegateToAICenter:
-            speakConciseReply("好，马上办")
+        case .directLocalMacAction(let title, _, _):
+            phase = .acting
+            headline = String(title.prefix(28))
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .dynamicIsland) { [weak self] ok, verifiedSummary in
+                guard let self else { return }
+                self.headline = String(verifiedSummary.prefix(28))
+                self.phase = ok ? .listening : .thinking
+                self.speakConciseReply(verifiedSummary)
+            }
+            if !receipt.accepted {
+                headline = String(receipt.summary.prefix(28))
+                speakConciseReply(receipt.summary)
+            }
+            return
+        case .delegateToAICenter:
             let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .dynamicIsland)
-            if !receipt.accepted { headline = String(receipt.summary.prefix(28)) }
+            headline = String(receipt.summary.prefix(28))
+            if !receipt.accepted { speakConciseReply(receipt.summary) }
             return
         case .autonomousMacControl:
             if isDuplexConnected && !JarvisWakeMatcher.isComputerUseIntent(cmd) &&
@@ -407,9 +421,11 @@ final class JarvisDualVoicePipeline: ObservableObject {
                !cmd.lowercased().contains("youtube") && !cmd.contains("油管") && !cmd.contains("视频") {
                 sendJSON(["type": "text", "text": cmd])
             } else {
-                speakConciseReply("好，马上办")
                 let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .dynamicIsland)
-                if !receipt.accepted { headline = String(receipt.summary.prefix(28)) }
+                headline = String(receipt.summary.prefix(28))
+                if !receipt.accepted {
+                    speakConciseReply(receipt.summary)
+                }
             }
         }
     }

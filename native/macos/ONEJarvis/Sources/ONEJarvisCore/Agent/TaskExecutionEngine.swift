@@ -268,15 +268,30 @@ public final class TaskExecutionEngine {
                 try? await Task.sleep(nanoseconds: 140_000_000)
             }
 
-            // Strict final-outcome check: NEVER mark completed if verification explicitly failed!
+            // Strict final-outcome check: NEVER mark completed if verification explicitly failed OR ANY critical/dynamic step failed!
             let verificationFailed = (current.verification?.verified == false)
-            let anyCriticalFailed = current.steps.contains { $0.succeeded == false && ($0.kind == .openApp || $0.kind == .findFiles || $0.kind == .readDocument || $0.kind == .verifyResult) }
-            if verificationFailed || anyCriticalFailed {
+            let anyCriticalFailed = current.steps.contains {
+                ($0.succeeded == false && (
+                    $0.kind == .openApp ||
+                    $0.kind == .findFiles ||
+                    $0.kind == .readDocument ||
+                    $0.kind == .verifyResult ||
+                    $0.kind == .dynamicAutonomousLoop ||
+                    $0.kind == .customGatewayStep
+                )) || ($0.kind == .dynamicAutonomousLoop && $0.verified == false)
+            }
+            if current.failureCategory == .userInterrupted {
+                current.state = .cancelled
+                self.appendLog(&current, "Task halted due to user interruption/takeover (NOT completed)")
+            } else if verificationFailed || anyCriticalFailed {
                 current.state = .failed
                 if current.failureCategory == .none {
                     current.failureCategory = .verificationMismatch
                 }
-                self.appendLog(&current, "Final outcome verification failed (\(current.verification?.notes ?? "step failure"))")
+                let reason = current.verification?.notes
+                    ?? current.steps.last(where: { $0.succeeded == false })?.resultSummary
+                    ?? "step failure"
+                self.appendLog(&current, "Final outcome verification failed (\(reason))")
             } else {
                 current.state = .completed
                 self.appendLog(&current, "Task completed and verified [\(current.executionMode.rawValue)]")

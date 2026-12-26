@@ -231,6 +231,48 @@ public final class ApplicationDiscoveryService: @unchecked Sendable {
         return nil
     }
 
+    /// Independently verifies via NSWorkspace that the target app process is genuinely running (and brings it to front).
+    private func verifyRunningAndActivate(bundleId: String, appName: String, timeoutSeconds: TimeInterval = 3.0) -> (running: Bool, frontmost: Bool, resolvedName: String, pid: pid_t) {
+        let lowerBid = bundleId.lowercased()
+        let lowerName = appName.lowercased()
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        var lastMatch: NSRunningApplication? = nil
+
+        while Date() < deadline {
+            if let hit = NSWorkspace.shared.runningApplications.first(where: { app in
+                guard !app.isTerminated, app.processIdentifier > 0 else { return false }
+                if !lowerBid.isEmpty, let bid = app.bundleIdentifier?.lowercased(), bid == lowerBid {
+                    return true
+                }
+                if !lowerName.isEmpty {
+                    let loc = (app.localizedName ?? "").lowercased()
+                    let stem = app.bundleURL?.deletingPathExtension().lastPathComponent.lowercased() ?? ""
+                    if loc == lowerName || stem == lowerName { return true }
+                }
+                return false
+            }) {
+                lastMatch = hit
+                if hit.isHidden { hit.unhide() }
+                _ = hit.activate(options: [.activateAllWindows])
+                let front = NSWorkspace.shared.frontmostApplication
+                let isFront = (front?.processIdentifier == hit.processIdentifier)
+                    || (!lowerBid.isEmpty && front?.bundleIdentifier?.lowercased() == lowerBid)
+                if isFront {
+                    return (true, true, hit.localizedName ?? appName, hit.processIdentifier)
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.12)
+        }
+
+        if let hit = lastMatch, !hit.isTerminated {
+            let front = NSWorkspace.shared.frontmostApplication
+            let isFront = (front?.processIdentifier == hit.processIdentifier)
+                || (!lowerBid.isEmpty && front?.bundleIdentifier?.lowercased() == lowerBid)
+            return (true, isFront, hit.localizedName ?? appName, hit.processIdentifier)
+        }
+        return (false, false, appName, 0)
+    }
+
     @discardableResult
     public func launchOrActivate(appName: String) -> (ok: Bool, summary: String) {
         if let resolved = resolveApplication(named: appName) {
@@ -244,21 +286,30 @@ public final class ApplicationDiscoveryService: @unchecked Sendable {
             } else {
                 proc.arguments = ["-a", resolved.name]
             }
+            var launchExit: Int32 = -1
             do {
                 try proc.run()
                 proc.waitUntilExit()
-                if proc.terminationStatus == 0 {
-                    DiagnosticLogger.shared.log("Launched/activated \(resolved.name) (\(resolved.bundleIdentifier)) at \(resolved.path)", category: "apps")
-                    return (true, "Activated \(resolved.name)")
-                }
+                launchExit = proc.terminationStatus
             } catch {}
 
-            if let existing = NSWorkspace.shared.runningApplications.first(where: {
-                !resolved.bundleIdentifier.isEmpty && $0.bundleIdentifier?.lowercased() == resolved.bundleIdentifier.lowercased()
-            }) {
-                existing.activate(options: [.activateAllWindows])
-                return (true, "Activated \(resolved.name)")
+            if launchExit != 0, !resolved.path.isEmpty {
+                let fallback = Process()
+                fallback.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                fallback.arguments = ["-a", resolved.path]
+                try? fallback.run()
+                fallback.waitUntilExit()
+                launchExit = fallback.terminationStatus
             }
+
+            let check = verifyRunningAndActivate(bundleId: resolved.bundleIdentifier, appName: resolved.name, timeoutSeconds: 3.0)
+            if check.running {
+                let focusTag = check.frontmost ? "frontmost" : "running (background/unfocused)"
+                DiagnosticLogger.shared.log("Verified running \(check.resolvedName) (pid=\(check.pid), \(resolved.bundleIdentifier), \(focusTag)) at \(resolved.path)", category: "apps")
+                return (true, "Verified \(check.resolvedName) running (PID \(check.pid), \(focusTag))")
+            }
+            DiagnosticLogger.shared.log("FAILED to verify \(resolved.name) (\(resolved.bundleIdentifier)) running after launch (exit=\(launchExit))", category: "apps", level: "WARN")
+            return (false, "Launch attempted for \(resolved.name) (exit=\(launchExit)), but process was not verified running on macOS")
         }
 
         if let running = NSWorkspace.shared.runningApplications.first(where: {
@@ -271,16 +322,15 @@ public final class ApplicationDiscoveryService: @unchecked Sendable {
                 proc.arguments = ["-b", bid]
                 try? proc.run()
                 proc.waitUntilExit()
-                if proc.terminationStatus == 0 {
-                    return (true, "Activated \(running.localizedName ?? appName)")
-                }
             }
-            running.activate(options: [.activateAllWindows])
-            DiagnosticLogger.shared.log("Activated running app \(running.localizedName ?? appName)", category: "apps")
-            return (true, "Activated \(running.localizedName ?? appName)")
+            let check = verifyRunningAndActivate(bundleId: running.bundleIdentifier ?? "", appName: running.localizedName ?? appName, timeoutSeconds: 2.0)
+            if check.running {
+                DiagnosticLogger.shared.log("Verified activated running app \(check.resolvedName) (pid=\(check.pid))", category: "apps")
+                return (true, "Verified \(check.resolvedName) active (PID \(check.pid))")
+            }
         }
 
-        // Fallback via /usr/bin/open -a
+        // Fallback via /usr/bin/open -a, STILL requiring live process verification!
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         proc.arguments = ["-a", appName]
@@ -288,7 +338,11 @@ public final class ApplicationDiscoveryService: @unchecked Sendable {
             try proc.run()
             proc.waitUntilExit()
             if proc.terminationStatus == 0 {
-                return (true, "Launched \(appName)")
+                let check = verifyRunningAndActivate(bundleId: "", appName: appName, timeoutSeconds: 3.0)
+                if check.running {
+                    return (true, "Verified \(check.resolvedName) launched (PID \(check.pid))")
+                }
+                return (false, "Launch command exited 0 for \(appName), but process could not be verified running")
             }
             return (false, "Application not found or LaunchServices blocked: \(appName)")
         } catch {

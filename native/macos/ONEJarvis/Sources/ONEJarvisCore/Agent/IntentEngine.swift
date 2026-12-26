@@ -201,14 +201,54 @@ public final class IntentEngine: Sendable {
         }
 
         // 8. Simple single-application launch (only if NOT a multi-step compound request)
-        let isCompound = lower.contains(" and ") || lower.contains(" then ") || lower.contains("然后") || lower.contains("并且") || lower.contains("再")
+        let isCompound = lower.contains(" and ") || lower.contains(" then ") || lower.contains("然后") || lower.contains("并且") || lower.contains("再") || lower.contains("发消息") || lower.contains("发微信") || lower.contains("给我") && lower.contains("发") || lower.contains("帮我") && lower.contains("发")
         if !isCompound {
-            let openPrefixes = ["open ", "launch ", "switch to ", "打开", "启动", "切换到"]
+            // Strip natural polite prefixes (ZH / EN / AR) so "帮我打开微信", "请帮我打开Safari", "把微信打开" all resolve cleanly!
+            var normalizedOpen = trimmed
+            let politePrefixes = [
+                "请你帮我", "请帮我", "麻烦帮我", "麻烦你帮我", "帮我把", "给我把", "请你把", "请把",
+                "帮我", "给我", "请你", "麻烦你", "麻烦", "帮忙", "请", "把",
+                "can you please ", "could you please ", "please help me ", "help me ",
+                "can you ", "could you ", "please ", "من فضلك "
+            ]
+            var strippedMore = true
+            while strippedMore {
+                strippedMore = false
+                let curLow = normalizedOpen.lowercased()
+                for p in politePrefixes {
+                    if curLow.hasPrefix(p) {
+                        normalizedOpen = String(normalizedOpen.dropFirst(p.count)).trimmingCharacters(in: CharacterSet(charactersIn: " ，,。!！:："))
+                        strippedMore = true
+                        break
+                    }
+                }
+            }
+            let normLow = normalizedOpen.lowercased()
+            let openPrefixes = ["open ", "launch ", "switch to ", "打开一下", "启动一下", "打开", "启动", "切换到", "افتح "]
             for prefix in openPrefixes {
-                if lower.hasPrefix(prefix) {
-                    let candidate = String(trimmed.dropFirst(prefix.count))
+                if normLow.hasPrefix(prefix) {
+                    let candidate = String(normalizedOpen.dropFirst(prefix.count))
+                        .trimmingCharacters(in: CharacterSet(charactersIn: " .。!！,，一下"))
+                    if !candidate.isEmpty && candidate.count <= 24 {
+                        return ParsedIntent(
+                            rawText: trimmed,
+                            category: .openApplication,
+                            isSufficientlyComplete: true,
+                            isConsequential: true,
+                            isCorrection: isCorrection,
+                            preferredBrowser: preferredBrowser,
+                            targetApp: candidate,
+                            summary: "Launch or activate \(candidate) and verify window"
+                        )
+                    }
+                }
+            }
+            // Handle "微信打开" / "把微信打开" (after "把" was stripped -> "微信打开")
+            for suffix in ["打开", "启动", "打开一下", "启动一下"] {
+                if normLow.hasSuffix(suffix) && normalizedOpen.count > suffix.count {
+                    let candidate = String(normalizedOpen.dropLast(suffix.count))
                         .trimmingCharacters(in: CharacterSet(charactersIn: " .。!！,，"))
-                    if !candidate.isEmpty {
+                    if !candidate.isEmpty && candidate.count <= 24 {
                         return ParsedIntent(
                             rawText: trimmed,
                             category: .openApplication,

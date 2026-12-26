@@ -47,16 +47,20 @@ enum EarthOneAutoSuperBrain {
 
         // Auto-detect direct Mac / J.A.R.V.I.S. execution intent right inside AI Center!
         let macActionTriggers = [
-            "打开微信", "发微信", "发个微信", "发朋友圈",
+            "打开微信", "启动微信", "把微信打开", "发微信", "发个微信", "发朋友圈",
             "打开youtube", "打开 youtube", "打开b站", "打开bilibili", "播放第",
             "整理桌面", "清理后台", "清理闲置", "检查电量", "检查内存", "检查缓存",
             "切换暗黑", "切换深色", "切换浅色", "调高音量", "调低音量", "电脑静音",
             "锁屏", "锁定屏幕", "截个图", "截个屏", "新建备忘录", "记个备忘录",
             "提醒我", "新建提醒", "倒计时", "下一首歌", "下一首", "上一首", "切歌", "暂停音乐", "播放音乐",
             "放一首", "放首歌", "放点音乐", "来首歌", "来点音乐", "我想听", "单曲循环", "列表循环", "现在放的什么歌", "这首歌叫什么",
-            "找文件", "搜索文件", "打开safari", "打开chrome", "打开访达", "打开终端"
+            "找文件", "搜索文件", "打开safari", "打开chrome", "打开访达", "打开终端", "打开系统设置", "打开计算器", "打开日历", "打开备忘录"
         ]
-        if macActionTriggers.contains(where: { low.contains($0) }) && !low.contains("怎么") && !low.contains("如何") && !low.contains("原理") {
+        let isDirectRouterMacAction: Bool = {
+            if case .directLocalMacAction = JarvisUniversalRouter.classify(trimmed) { return true }
+            return false
+        }()
+        if (macActionTriggers.contains(where: { low.contains($0) }) || isDirectRouterMacAction) && !low.contains("怎么") && !low.contains("如何") && !low.contains("原理") {
             return AutoSuperBrainDecision(
                 resolvedMode: .auto,
                 shouldDelegateToJarvis: true,

@@ -425,7 +425,12 @@ public final class ExecutionGovernanceEngine: ObservableObject {
             return .observation
         }
 
-        let localWriteHints = ["open_app", "open_url", "focus", "search", "youtube", "music", "wait", "reveal", "clipboard_write", "volume", "brightness", "dark_mode"]
+        let localWriteHints = [
+            "open_app", "open_url", "focus", "search", "youtube", "music", "wait", "reveal",
+            "clipboard_write", "volume", "brightness", "dark_mode",
+            "启动应用", "打开应用", "直达网页", "系统控制", "全自动影音", "系统外观",
+            "截屏", "截图", "倒计时", "提醒事项", "整理桌面", "备忘录", "本机系统诊断", "找文件", "搜索文件", "音乐引擎"
+        ]
         if localWriteHints.contains(where: { lowerName.contains($0) }) {
             return .localWrite
         }

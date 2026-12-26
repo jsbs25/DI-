@@ -615,6 +615,77 @@ struct JarvisNativeApp: App {
             Foundation.exit(0)
         }
 
+        if CommandLine.arguments.contains("--verify-app-open-truth") {
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                let disp = JarvisUnifiedDispatcher.shared
+                disp.bootstrapUnifiedRuntime()
+                let bootLevel = ExecutionGovernanceEngine.shared.autonomyLevel.rawValue
+                print("=== APP-OPEN TRUTH VERIFICATION (Default Boot Governance: \(bootLevel)) ===")
+
+                // 1. Router & IntentEngine checks for natural phrasing "帮我打开微信"
+                let routerMatched: Bool = {
+                    if case .directLocalMacAction(let title, _, _) = JarvisUniversalRouter.classify("帮我打开微信") {
+                        print("[1] JarvisUniversalRouter('帮我打开微信') -> directLocalMacAction(\(title))")
+                        return true
+                    }
+                    print("[1] FAIL: JarvisUniversalRouter('帮我打开微信') did NOT match directLocalMacAction")
+                    return false
+                }()
+                let parsedIntent = IntentEngine.shared.parse("帮我打开微信")
+                let intentMatched = (parsedIntent.category == .openApplication && (parsedIntent.targetApp ?? "").contains("微信"))
+                print("[2] IntentEngine('帮我打开微信') -> category=\(parsedIntent.category) targetApp=\(parsedIntent.targetApp ?? "nil") ok=\(intentMatched)")
+
+                // 2. Real Live Launch through JarvisUnifiedDispatcher at DEFAULT L2 governance!
+                let (receipt, completionOk, completionSummary): (JarvisDispatchReceipt, Bool, String) = await withCheckedContinuation { cont in
+                    var resumed = false
+                    var capturedReceipt: JarvisDispatchReceipt?
+                    let r = disp.submit("帮我打开微信", from: .wakeWord) { ok, summary in
+                        guard !resumed else { return }
+                        resumed = true
+                        cont.resume(returning: (capturedReceipt!, ok, summary))
+                    }
+                    capturedReceipt = r
+                    if !r.accepted || r.route != .specializedNative {
+                        if !resumed {
+                            resumed = true
+                            cont.resume(returning: (r, false, r.summary))
+                        }
+                    } else {
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 6_000_000_000)
+                            if !resumed {
+                                resumed = true
+                                cont.resume(returning: (r, false, "timeout waiting for completion callback"))
+                            }
+                        }
+                    }
+                }
+                print("[3] UnifiedDispatcher receipt: accepted=\(receipt.accepted) route=\(receipt.route.rawValue) summary=\(receipt.summary)")
+                let wechatRunning = NSWorkspace.shared.runningApplications.first(where: {
+                    $0.bundleIdentifier?.caseInsensitiveCompare("com.tencent.xinWeChat") == .orderedSame && !$0.isTerminated
+                })
+                let frontBid = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+                let osVerified = (wechatRunning != nil)
+                print("[4] Verified Completion: ok=\(completionOk) summary=\(completionSummary)")
+                print("[5] Independent OS Check: wechatRunning=\(osVerified) pid=\(wechatRunning?.processIdentifier ?? 0) frontmost=\(frontBid)")
+
+                // 3. Negative Honesty Check: Non-existent app MUST return ok=false (NEVER lie!)
+                let fakeRes = MacNativeController.shared.openApp(named: "绝对不存在的软件_99999")
+                let fakeHonest = ((fakeRes["ok"] as? Bool) == false)
+                print("[6] Negative Honesty Check (fake app): honestFail=\(fakeHonest) summary=\(fakeRes["summary"] ?? fakeRes["error"] ?? "")")
+
+                let allPass = routerMatched && intentMatched && receipt.accepted && completionOk && osVerified && fakeHonest
+                print("OVERALL_APP_OPEN_TRUTH: \(allPass ? "PASS" : "FAIL")")
+                sem.signal()
+                Foundation.exit(allPass ? 0 : 1)
+            }
+            while sem.wait(timeout: .now()) == .timedOut {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            Foundation.exit(0)
+        }
+
         if CommandLine.arguments.contains("--run-one-native-engine-acceptance") {
             let repoArgIdx = CommandLine.arguments.firstIndex(of: "--run-one-native-engine-acceptance").map { $0 + 1 }
             let repoRoot = (repoArgIdx != nil && repoArgIdx! < CommandLine.arguments.count)

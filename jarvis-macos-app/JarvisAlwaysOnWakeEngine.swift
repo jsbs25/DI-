@@ -669,16 +669,31 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             return
         }
 
-        // 2.8 Direct Level-5 Local Mac Skills -> Unified Dispatcher (governed)
+        // 2.8 Direct Level-5 Local Mac Skills -> Unified Dispatcher (governed; speak ONLY verified outcome!)
         if case .directLocalMacAction(let title, _, _) = JarvisUniversalRouter.classify(cmd) {
-            lastActionBadge = title
+            lastActionBadge = "正在执行：\(title)"
             JarvisDualVoicePipeline.shared.phase = .acting
             JarvisDualVoicePipeline.shared.headline = title
-            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
-            lastActionBadge = receipt.summary
-            JarvisDualVoicePipeline.shared.speakConciseReply(receipt.summary)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                self.continueLiveConversation(delay: 0.45)
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord) { [weak self] ok, verifiedSummary in
+                guard let self else { return }
+                self.lastActionBadge = verifiedSummary
+                JarvisDualVoicePipeline.shared.headline = String(verifiedSummary.prefix(28))
+                if !kJarvisSilentActionOnly && !verifiedSummary.isEmpty {
+                    JarvisDualVoicePipeline.shared.speakConciseReply(verifiedSummary)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                    self.continueLiveConversation(delay: 0.45)
+                }
+            }
+            if !receipt.accepted {
+                lastActionBadge = receipt.summary
+                JarvisDualVoicePipeline.shared.headline = String(receipt.summary.prefix(28))
+                if !kJarvisSilentActionOnly && !receipt.summary.isEmpty {
+                    JarvisDualVoicePipeline.shared.speakConciseReply(receipt.summary)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                    self.continueLiveConversation(delay: 0.45)
+                }
             }
             return
         }
@@ -751,31 +766,61 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             lastActionBadge = "已停止朗读"
             return true
         }
-        if lower.contains("打开微信") || lower.contains("启动微信") {
+        if (lower.contains("打开微信") || lower.contains("启动微信") || lower.contains("把微信打开")) && !lower.contains("发") && !lower.contains("朋友圈") {
             JarvisContextRouter.shared.setActive(.wechat)
-            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
-            lastActionBadge = receipt.summary
-            if !kJarvisSilentActionOnly { JarvisDualVoicePipeline.shared.speakConciseReply("已为你打开微信") }
+            lastActionBadge = "正在打开微信并核验…"
+            JarvisDualVoicePipeline.shared.headline = "正在打开微信…"
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord) { [weak self] ok, verifiedSummary in
+                self?.lastActionBadge = verifiedSummary
+                JarvisDualVoicePipeline.shared.headline = String(verifiedSummary.prefix(28))
+                if !kJarvisSilentActionOnly {
+                    JarvisDualVoicePipeline.shared.speakConciseReply(verifiedSummary)
+                }
+            }
+            if !receipt.accepted {
+                lastActionBadge = receipt.summary
+                if !kJarvisSilentActionOnly { JarvisDualVoicePipeline.shared.speakConciseReply(receipt.summary) }
+            }
             return true
         }
         if lower.contains("打开safari") || lower.contains("打开浏览器") {
             JarvisContextRouter.shared.setActive(.safari)
-            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
-            lastActionBadge = receipt.summary
-            if !kJarvisSilentActionOnly { JarvisDualVoicePipeline.shared.speakConciseReply("已为你打开浏览器") }
+            lastActionBadge = "正在打开浏览器并核验…"
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord) { [weak self] _, verifiedSummary in
+                self?.lastActionBadge = verifiedSummary
+                JarvisDualVoicePipeline.shared.headline = String(verifiedSummary.prefix(28))
+                if !kJarvisSilentActionOnly { JarvisDualVoicePipeline.shared.speakConciseReply(verifiedSummary) }
+            }
+            if !receipt.accepted {
+                lastActionBadge = receipt.summary
+                if !kJarvisSilentActionOnly { JarvisDualVoicePipeline.shared.speakConciseReply(receipt.summary) }
+            }
             return true
         }
         if lower.contains("打开备忘录") {
             JarvisContextRouter.shared.setActive(.notes)
-            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
-            lastActionBadge = receipt.summary
-            if !kJarvisSilentActionOnly { JarvisDualVoicePipeline.shared.speakConciseReply("已为你打开备忘录") }
+            lastActionBadge = "正在打开备忘录并核验…"
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord) { [weak self] _, verifiedSummary in
+                self?.lastActionBadge = verifiedSummary
+                JarvisDualVoicePipeline.shared.headline = String(verifiedSummary.prefix(28))
+                if !kJarvisSilentActionOnly { JarvisDualVoicePipeline.shared.speakConciseReply(verifiedSummary) }
+            }
+            if !receipt.accepted {
+                lastActionBadge = receipt.summary
+                if !kJarvisSilentActionOnly { JarvisDualVoicePipeline.shared.speakConciseReply(receipt.summary) }
+            }
             return true
         }
         if lower.contains("打开访达") || lower.contains("打开finder") {
             JarvisContextRouter.shared.setActive(.finder)
-            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord)
-            lastActionBadge = receipt.summary
+            lastActionBadge = "正在打开访达并核验…"
+            let receipt = JarvisUnifiedDispatcher.shared.submit(cmd, from: .wakeWord) { [weak self] _, verifiedSummary in
+                self?.lastActionBadge = verifiedSummary
+                JarvisDualVoicePipeline.shared.headline = String(verifiedSummary.prefix(28))
+            }
+            if !receipt.accepted {
+                lastActionBadge = receipt.summary
+            }
             return true
         }
         if lower.contains("打开图书馆") || lower.contains("去图书馆") {
