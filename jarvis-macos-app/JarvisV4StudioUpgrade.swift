@@ -55,6 +55,26 @@ struct JarvisV4MissionEvent: Codable, Identifiable, Sendable {
     let elapsedMs: Int
 }
 
+/// Dedicated lightweight observable state ONLY for the global ⌘K Command Palette
+/// so the 5-second hardware telemetry timer NEVER triggers root view re-renders or cancels clicks!
+@MainActor
+final class JarvisV4PaletteState: ObservableObject {
+    static let shared = JarvisV4PaletteState()
+    @Published var showGlobalPalette: Bool = false
+    @Published var paletteQuery: String = ""
+    private init() {}
+
+    func toggle() {
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+            showGlobalPalette.toggle()
+            if showGlobalPalette {
+                paletteQuery = ""
+                JarvisV4TelemetryEngine.shared.refreshVitalsNow()
+            }
+        }
+    }
+}
+
 @MainActor
 final class JarvisV4TelemetryEngine: ObservableObject {
     static let shared = JarvisV4TelemetryEngine()
@@ -78,10 +98,6 @@ final class JarvisV4TelemetryEngine: ObservableObject {
     @Published var screenAnalysisBusy: Bool = false
     @Published var lastScreenAnalysis: String = ""
 
-    // Global ⌘K Spotlight Command Palette State (zero @State needed in SwiftUI views!)
-    @Published var showGlobalPalette: Bool = false
-    @Published var paletteQuery: String = ""
-
     private var timerCancellable: AnyCancellable?
     private let feedURL: URL
 
@@ -91,7 +107,7 @@ final class JarvisV4TelemetryEngine: ObservableObject {
         self.feedURL = dir.appendingPathComponent("jarvis-v4-missions.json")
         loadMissionFeed()
         refreshVitalsNow()
-        timerCancellable = Timer.publish(every: 3.0, on: .main, in: .common)
+        timerCancellable = Timer.publish(every: 5.0, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
                 self?.refreshVitalsNow()
@@ -185,13 +201,7 @@ final class JarvisV4TelemetryEngine: ObservableObject {
     }
 
     func toggleGlobalPalette() {
-        withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
-            showGlobalPalette.toggle()
-            if showGlobalPalette {
-                paletteQuery = ""
-                refreshVitalsNow()
-            }
-        }
+        JarvisV4PaletteState.shared.toggle()
     }
 
     func recordMission(goal: String, route: String, verified: Bool, summary: String, elapsedMs: Int) {
@@ -332,6 +342,7 @@ struct JarvisV4CommandPaletteOverlay: View {
     @ObservedObject var store: EarthOneAppStore
     @ObservedObject var hub: EarthOneAIHubStore
     @ObservedObject var lib: EarthOneLibraryStore
+    @ObservedObject var paletteState = JarvisV4PaletteState.shared
     @ObservedObject var v4 = JarvisV4TelemetryEngine.shared
     let palette: EarthOnePalette
 
@@ -345,7 +356,7 @@ struct JarvisV4CommandPaletteOverlay: View {
     }
 
     private func buildRows() -> [PaletteRow] {
-        let q = v4.paletteQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let q = paletteState.paletteQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let low = q.lowercased()
         var rows: [PaletteRow] = []
 
@@ -357,7 +368,7 @@ struct JarvisV4CommandPaletteOverlay: View {
                 subtitle: "自主规划 · 真实操控 Mac · 独立核验结果",
                 badge: "J.A.R.V.I.S. 4",
                 action: {
-                    v4.showGlobalPalette = false
+                    paletteState.showGlobalPalette = false
                     store.selectedTab = .macConsole
                     v4.executeJarvisV4Goal(q, entryPoint: .console)
                 }
@@ -369,7 +380,7 @@ struct JarvisV4CommandPaletteOverlay: View {
                 subtitle: "劳斯莱斯认知推理引擎 · 多模合议与代码沙盒",
                 badge: "AI 中心",
                 action: {
-                    v4.showGlobalPalette = false
+                    paletteState.showGlobalPalette = false
                     store.selectedTab = .aihub
                     hub.triggerSendPrompt(q)
                 }
@@ -388,7 +399,7 @@ struct JarvisV4CommandPaletteOverlay: View {
                 subtitle: "\(b.author) · \(b.format) · 支持三语精华 PDF 与 0ms 查词",
                 badge: "书库直达",
                 action: {
-                    v4.showGlobalPalette = false
+                    paletteState.showGlobalPalette = false
                     store.selectedTab = .library
                     lib.openBook(b)
                 }
@@ -398,34 +409,34 @@ struct JarvisV4CommandPaletteOverlay: View {
         // Core Navigation & Flagship J.A.R.V.I.S. 4 Actions
         let navActions: [(String, String, String, String, String, () -> Void)] = [
             ("go-jarvis4", "cpu.fill", "打开 J.A.R.V.I.S. 4 自主控机台", "6 阶段认知管线 · 实时观屏 · Apple Silicon 遥测", "⌘4", {
-                v4.showGlobalPalette = false; store.selectedTab = .macConsole
+                paletteState.showGlobalPalette = false; store.selectedTab = .macConsole
             }),
             ("screen-diag", "eye.circle.fill", "J.A.R.V.I.S. 4 实时观屏诊断", "ScreenCaptureKit 真实截屏 + Apple Vision OCR + AI 解读", "视觉", {
-                v4.showGlobalPalette = false; store.selectedTab = .macConsole; v4.runLiveScreenVisionDiagnosis()
+                paletteState.showGlobalPalette = false; store.selectedTab = .macConsole; v4.runLiveScreenVisionDiagnosis()
             }),
             ("island", "waveform.circle.fill", "呼出 J.A.R.V.I.S. 4 极光灵动岛", "随时自然说话操控整台 Mac（⌥ Space）", "语音", {
-                v4.showGlobalPalette = false; JarvisUnifiedIslandController.shared.toggle(startVoice: true)
+                paletteState.showGlobalPalette = false; JarvisUnifiedIslandController.shared.toggle(startVoice: true)
             }),
             ("go-flashcards", "rectangle.stack.badge.sparkles", "打开 SM-2 背考卡记忆工坊", "今日待复习 \(LibraryExamFlashcardEngine.shared.dueCount) 张 · 必考点与阿汉双语卡", "书库", {
-                v4.showGlobalPalette = false; store.selectedTab = .library; lib.activeSection = "背考卡"
+                paletteState.showGlobalPalette = false; store.selectedTab = .library; lib.activeSection = "背考卡"
             }),
             ("go-library", "books.vertical.fill", "进入皇家数字图书馆", "三语整书精华 PDF · 双语精读 · 皇家古典字体", "⌘2", {
-                v4.showGlobalPalette = false; store.selectedTab = .library
+                paletteState.showGlobalPalette = false; store.selectedTab = .library
             }),
             ("go-aihub", "sparkles", "进入 AI 中心（旗舰对话）", "深度推理 · 代码沙盒 · 全网深研", "⌘3", {
-                v4.showGlobalPalette = false; store.selectedTab = .aihub
+                paletteState.showGlobalPalette = false; store.selectedTab = .aihub
             }),
             ("go-lang", "graduationcap.fill", "进入语言中心", "阿语/英语系统学习与 FSRS 词库", "⌘5", {
-                v4.showGlobalPalette = false; store.selectedTab = .arabicLearning
+                paletteState.showGlobalPalette = false; store.selectedTab = .arabicLearning
             }),
             ("go-interp", "character.bubble.fill", "进入实时同声传译", "阿/中/英实时双向同传与面对面模式", "⌘6", {
-                v4.showGlobalPalette = false; store.selectedTab = .interpreter
+                paletteState.showGlobalPalette = false; store.selectedTab = .interpreter
             }),
             ("toggle-dark", store.isDarkMode ? "sun.max.fill" : "moon.fill", store.isDarkMode ? "切换为明亮宣纸模式" : "切换为深邃午夜暗黑模式", "全应用液态玻璃主题即时切换", "外观", {
-                v4.showGlobalPalette = false; store.isDarkMode.toggle()
+                paletteState.showGlobalPalette = false; store.isDarkMode.toggle()
             }),
             ("open-wechat", "message.fill", "让 J.A.R.V.I.S. 4 打开微信", "实机拉起并 OS 核验微信进程", "控机", {
-                v4.showGlobalPalette = false; v4.executeJarvisV4Goal("帮我打开微信", entryPoint: .console)
+                paletteState.showGlobalPalette = false; v4.executeJarvisV4Goal("帮我打开微信", entryPoint: .console)
             }),
         ]
 
@@ -443,7 +454,7 @@ struct JarvisV4CommandPaletteOverlay: View {
             Color.black.opacity(palette.isDark ? 0.45 : 0.22)
                 .ignoresSafeArea()
                 .onTapGesture {
-                    v4.showGlobalPalette = false
+                    paletteState.showGlobalPalette = false
                 }
 
             VStack(spacing: 0) {
@@ -452,7 +463,7 @@ struct JarvisV4CommandPaletteOverlay: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(palette.accent)
-                    TextField("输入任意 J.A.R.V.I.S. 4 指令、直达书籍或切换模块…", text: $v4.paletteQuery)
+                    TextField("输入任意 J.A.R.V.I.S. 4 指令、直达书籍或切换模块…", text: $paletteState.paletteQuery)
                         .textFieldStyle(.plain)
                         .font(.system(size: 15.5, weight: .regular))
                         .foregroundStyle(palette.primaryText)
@@ -533,7 +544,7 @@ struct JarvisV4CommandPaletteOverlay: View {
             .padding(.bottom, 70)
         }
         .onExitCommand {
-            v4.showGlobalPalette = false
+            paletteState.showGlobalPalette = false
         }
     }
 }

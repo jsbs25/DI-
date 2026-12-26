@@ -195,12 +195,12 @@ struct OneBrandMark: View {
 // MARK: - Swiss Editorial × Apple Neutral Liquid Glass Root Shell
 
 struct EarthOneNativeRootView: View {
-    @ObservedObject var state: JarvisAppState
+    let state: JarvisAppState
     @ObservedObject private var store = EarthOneAppStore.shared
     @ObservedObject private var libraryStore = EarthOneLibraryStore.shared
     @ObservedObject private var hubStore = EarthOneAIHubStore.shared
     @ObservedObject private var interpStore = EarthOneInterpreterStore.shared
-    @ObservedObject private var jarvisV4 = JarvisV4TelemetryEngine.shared
+    @ObservedObject private var paletteState = JarvisV4PaletteState.shared
 
     var body: some View {
         let p = store.palette
@@ -208,20 +208,21 @@ struct EarthOneNativeRootView: View {
             || (store.selectedTab == .aihub && hubStore.messages.isEmpty)
             || (store.selectedTab == .interpreter && interpStore.segments.isEmpty && interpStore.liveSourceCaption.isEmpty && interpStore.aetherLayout == .immersive)
         ZStack {
-            // 1. Live macOS Behind-Window Glass Base
+            // 1. Live macOS Behind-Window Glass Base (NEVER intercept clicks!)
             EarthOneVibrancyView(
                 material: store.isDarkMode ? .hudWindow : .underWindowBackground,
                 blendingMode: .behindWindow,
                 emphasized: false
             )
             .ignoresSafeArea()
+            .allowsHitTesting(false)
 
-            // 2. Full-Bleed Real HD Cinema Backdrop (Morning Meadow Galloping Horses / White Stallion / Micro-Grid)
-            //    Apple's native `.glassEffect` sidebar, top capsules & composer live-refract this real film!
+            // 2. Full-Bleed Real HD Cinema Backdrop (NEVER intercept clicks!)
             EarthOneCinemaWindowBackdrop(
                 isDarkMode: store.isDarkMode,
                 needsLegibilityVeil: !isOpenHeroStage
             )
+            .allowsHitTesting(false)
 
             // 3. Concentric Floating Neutral Liquid Glass Sidebar + Edge-to-Edge Open Canvas
             HStack(spacing: 10) {
@@ -277,7 +278,7 @@ struct EarthOneNativeRootView: View {
             }
 
             // Global ⌘K J.A.R.V.I.S. 4 Spotlight Command Palette (accessible from EVERY tab!)
-            if jarvisV4.showGlobalPalette {
+            if paletteState.showGlobalPalette {
                 JarvisV4CommandPaletteOverlay(store: store, hub: hubStore, lib: libraryStore, palette: p)
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
                     .zIndex(900)
@@ -285,7 +286,7 @@ struct EarthOneNativeRootView: View {
 
             // Zero-clutter global keyboard shortcuts (⌘K Spotlight + ⌘1..⌘6 instant space switch)
             Group {
-                Button("") { jarvisV4.toggleGlobalPalette() }.keyboardShortcut("k", modifiers: [.command])
+                Button("") { paletteState.toggle() }.keyboardShortcut("k", modifiers: [.command])
                 Button("") { store.selectedTab = .globe }.keyboardShortcut("1", modifiers: [.command])
                 Button("") { store.selectedTab = .library }.keyboardShortcut("2", modifiers: [.command])
                 Button("") { store.selectedTab = .aihub }.keyboardShortcut("3", modifiers: [.command])
@@ -295,6 +296,7 @@ struct EarthOneNativeRootView: View {
             }
             .frame(width: 0, height: 0)
             .opacity(0)
+            .allowsHitTesting(false)
         }
         .overlay(alignment: .bottomTrailing) {
             JarvisMiniMusicBar(palette: p)
@@ -1076,55 +1078,65 @@ struct SumiInkKoiPondView: View {
     }
 }
 
-struct OneHomeEditorialView: View {
-    @ObservedObject var store: EarthOneAppStore
-    @ObservedObject var state: JarvisAppState
-    @ObservedObject var hub: EarthOneAIHubStore
-    @ObservedObject private var vault = EarthOneSovereignVault.shared
+/// Self-contained 1-second home clock so ticking NEVER re-renders EarthOneNativeRootView or any other tab!
+struct OneHomeClockView: View {
+    let palette: EarthOnePalette
 
-    private var clockHM: String {
-        let df = DateFormatter(); df.dateFormat = "HH:mm"
-        return df.string(from: store.now)
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let now = context.date
+            VStack(spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(Self.hmFormatter.string(from: now))
+                        .font(.system(size: 62, weight: .light, design: .serif))
+                        .tracking(2)
+                        .foregroundStyle(palette.primaryText)
+                    Text(Self.secFormatter.string(from: now))
+                        .font(.system(size: 20, weight: .light, design: .monospaced))
+                        .foregroundStyle(palette.secondaryText.opacity(0.68))
+                }
+                Text(Self.dateFormatter.string(from: now))
+                    .font(.system(size: 13.5, weight: .regular))
+                    .foregroundStyle(palette.secondaryText)
+                    .padding(.top, 6)
+            }
+        }
     }
 
-    private var clockSec: String {
-        let df = DateFormatter(); df.dateFormat = ":ss"
-        return df.string(from: store.now)
-    }
-
-    private var dateLine: String {
+    private static let hmFormatter: DateFormatter = {
+        let df = DateFormatter(); df.dateFormat = "HH:mm"; return df
+    }()
+    private static let secFormatter: DateFormatter = {
+        let df = DateFormatter(); df.dateFormat = ":ss"; return df
+    }()
+    private static let dateFormatter: DateFormatter = {
         let df = DateFormatter()
         df.locale = Locale(identifier: "zh_CN")
         df.dateFormat = "yyyy年M月d日 EEEE"
-        return df.string(from: store.now)
-    }
+        return df
+    }()
+}
+
+struct OneHomeEditorialView: View {
+    @ObservedObject var store: EarthOneAppStore
+    let state: JarvisAppState
+    @ObservedObject var hub: EarthOneAIHubStore
+    @ObservedObject private var vault = EarthOneSovereignVault.shared
 
     var body: some View {
         let p = store.palette
         ZStack(alignment: .bottom) {
-            // Serene Sumi-e Ink Koi Pond swimming gracefully at the bottom (exact Atelier reference!)
+            // Serene Sumi-e Ink Koi Pond swimming gracefully at the bottom (NEVER intercept clicks!)
             SumiInkKoiPondView(isDarkMode: store.isDarkMode, opacityScale: 0.96)
                 .frame(height: 178)
                 .frame(maxWidth: .infinity)
+                .allowsHitTesting(false)
 
             VStack(spacing: 0) {
                 Spacer(minLength: 24)
 
-                // Monumental Refined Serif Clock
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(clockHM)
-                        .font(.system(size: 62, weight: .light, design: .serif))
-                        .tracking(2)
-                        .foregroundStyle(p.primaryText)
-                    Text(clockSec)
-                        .font(.system(size: 20, weight: .light, design: .monospaced))
-                        .foregroundStyle(p.secondaryText.opacity(0.68))
-                }
-
-                Text(dateLine)
-                    .font(.system(size: 13.5, weight: .regular))
-                    .foregroundStyle(p.secondaryText)
-                    .padding(.top, 6)
+                // Monumental Refined Serif Clock (isolated TimelineView — zero root redraw!)
+                OneHomeClockView(palette: p)
 
                 Spacer().frame(height: 26)
 
@@ -2181,30 +2193,7 @@ struct MacConsoleEditorialView: View {
                     }
                 }
 
-                ZStack {
-                    RoundedRectangle(cornerRadius: 18)
-                        .fill(p.surfaceElevated)
-                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 1))
-                        .frame(height: 290)
-                    if let img = state.previewImage {
-                        Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(height: 274).clipShape(RoundedRectangle(cornerRadius: 12))
-                    } else {
-                        VStack(spacing: 8) {
-                            Image(systemName: "display").font(.system(size: 26, weight: .light)).foregroundStyle(p.secondaryText)
-                            Text("点击右上角「连接我的 Mac」即可开启 ScreenCaptureKit 实时屏幕流").font(.system(size: 12.5)).foregroundStyle(p.secondaryText)
-                        }
-                    }
-                }
-                .overlay(alignment: .topLeading) {
-                    Text(state.screenActive ? "LIVE · \(state.frameCount) 帧" : "待连接")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(p.primaryText)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(p.surface)
-                        .overlay(Capsule().stroke(p.border, lineWidth: 1))
-                        .clipShape(Capsule())
-                        .padding(14)
-                }
+                JarvisLegacyLivePreviewCard(state: state, palette: p)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("实时执行日志").font(.system(size: 12, weight: .semibold)).foregroundStyle(p.secondaryText)
@@ -2642,6 +2631,40 @@ struct SettingsEditorialView: View {
         }
         .onAppear {
             Task { await ollama.probeInstalledModels() }
+        }
+    }
+}
+
+private struct JarvisLegacyLivePreviewCard: View {
+    @ObservedObject var state: JarvisAppState
+    @ObservedObject private var livePreview = JarvisLivePreviewStore.shared
+    let palette: EarthOnePalette
+
+    var body: some View {
+        let p = palette
+        ZStack {
+            RoundedRectangle(cornerRadius: 18)
+                .fill(p.surfaceElevated)
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(p.border, lineWidth: 1))
+                .frame(height: 290)
+            if let img = livePreview.previewImage {
+                Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(height: 274).clipShape(RoundedRectangle(cornerRadius: 12))
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "display").font(.system(size: 26, weight: .light)).foregroundStyle(p.secondaryText)
+                    Text("点击右上角「连接我的 Mac」即可开启 ScreenCaptureKit 实时屏幕流").font(.system(size: 12.5)).foregroundStyle(p.secondaryText)
+                }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            Text(state.screenActive ? "LIVE · \(livePreview.frameCount) 帧" : "待连接")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(p.primaryText)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(p.surface)
+                .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                .clipShape(Capsule())
+                .padding(14)
         }
     }
 }

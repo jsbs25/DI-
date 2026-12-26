@@ -173,6 +173,7 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   "$SCRIPT_DIR/EarthOneNativeUI.swift" \
   "$SCRIPT_DIR/JarvisUnifiedRuntime.swift" \
   "$SCRIPT_DIR/RelayAndApp.swift" \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$APP_OUT/Contents/Info.plist" \
   -o "$APP_OUT/Contents/MacOS/Jarvis"
 
 codesign --force --sign - "$APP_OUT/Contents/Frameworks/libONEJarvisCore.dylib"

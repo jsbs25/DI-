@@ -468,6 +468,16 @@ final class JarvisRelayEngine: @unchecked Sendable {
     }
 }
 
+/// Isolated high-frequency live screen preview store so 0.9s ScreenCaptureKit frames
+/// NEVER invalidate the app Scene or root window hierarchy.
+@MainActor
+final class JarvisLivePreviewStore: ObservableObject {
+    static let shared = JarvisLivePreviewStore()
+    @Published var previewImage: NSImage? = nil
+    @Published var frameCount: Int = 0
+    private init() {}
+}
+
 @MainActor
 final class JarvisAppState: ObservableObject {
     static let shared = JarvisAppState()
@@ -478,8 +488,6 @@ final class JarvisAppState: ObservableObject {
     @Published var screenStatus: String = "正在启动苹果原生 ScreenCaptureKit…"
     @Published var hasScreenPerm: Bool = false
     @Published var hasAxPerm: Bool = false
-    @Published var previewImage: NSImage? = nil
-    @Published var frameCount: Int = 0
     @Published var commandText: String = ""
     @Published var isExecuting: Bool = false
     @Published var logs: [String] = ["J.A.R.V.I.S. 统一运行时已就绪"]
@@ -488,17 +496,20 @@ final class JarvisAppState: ObservableObject {
         refreshPermissions()
         NativeScreenEyes.shared.onStatusChange = { [weak self] active, msg in
             Task { @MainActor in
-                self?.screenActive = active
-                self?.screenStatus = msg
+                if self?.screenActive != active { self?.screenActive = active }
+                if self?.screenStatus != msg { self?.screenStatus = msg }
                 self?.refreshPermissions()
             }
         }
         NativeScreenEyes.shared.onFrame = { [weak self] snap in
             JarvisRelayEngine.shared.pushLiveFrame(snap)
             Task { @MainActor in
-                self?.previewImage = snap.previewImage
-                self?.frameCount += 1
-                self?.screenActive = true
+                let preview = JarvisLivePreviewStore.shared
+                preview.previewImage = snap.previewImage
+                preview.frameCount += 1
+                if self?.screenActive != true {
+                    self?.screenActive = true
+                }
             }
         }
         JarvisRelayEngine.shared.onConnectionChange = { [weak self] ok, msg in
@@ -581,7 +592,7 @@ final class JarvisAppState: ObservableObject {
 // All underlying capabilities (ScreenCaptureKit live eyes, Relay, Permissions, Governance, Console) remain active inside EARTH ONE & Dynamic Island.
 
 struct EarthOneMainWindowView: View {
-    @ObservedObject var state: JarvisAppState
+    let state: JarvisAppState
 
     var body: some View {
         EarthOneNativeRootView(state: state)

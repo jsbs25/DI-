@@ -179,7 +179,19 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             wakeState = .off
             return
         }
-        startAlwaysOn()
+        // Safe non-crashing startup: ONLY start background wake session automatically if BOTH
+        // Speech Recognition & Microphone are ALREADY authorized. Never call requestAuthorization
+        // blindly on cold launch (which triggers TCC privacy prompts/aborts before user interaction).
+        let speechAuth = SFSpeechRecognizer.authorizationStatus()
+        let micAuth = AVCaptureDevice.authorizationStatus(for: .audio)
+        if speechAuth == .authorized && micAuth == .authorized {
+            self.wakeState = .standby
+            self.statusNote = ""
+            self.startRecognitionSession(forCommand: false)
+        } else {
+            self.wakeState = .permissionNeeded
+            self.statusNote = "点击麦克风或灵动岛以授权语音识别与麦克风"
+        }
     }
 
     func toggle() {
@@ -193,6 +205,11 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
     func startAlwaysOn() {
         isEnabled = true
+        guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil else {
+            self.wakeState = .permissionNeeded
+            self.statusNote = "当前运行环境缺少语音识别描述配置，请通过「应用程序/EARTH ONE.app」打开"
+            return
+        }
         SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
             DispatchQueue.main.async {
                 guard let self = self else { return }

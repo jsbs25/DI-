@@ -167,11 +167,13 @@ final class JarvisUnifiedDispatcher: ObservableObject {
         }
 
         // Install Unified Human Collaboration Monitors (Double-Esc Kill Switch + Human Input Auto-Pause)
+        // Use Thread.isMainThread guard instead of MainActor.assumeIsolated so NSEvent callbacks NEVER abort on background dispatch!
         UnifiedComputerControlKernel.shared.installUnifiedHumanCollaborationMonitors(
             isAutomationActive: { [weak self] in
-                MainActor.assumeIsolated {
-                    self?.activeState.isActive ?? false
+                if Thread.isMainThread {
+                    return MainActor.assumeIsolated { self?.activeState.isActive ?? false }
                 }
+                return false
             },
             onKillSwitch: { [weak self] in
                 Task { @MainActor in

@@ -705,66 +705,7 @@ struct JarvisUnifiedConsoleView: View {
                         .buttonStyle(.plain)
                     }
 
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(palette.surface.opacity(0.65))
-                            .frame(height: 250)
-                        if let img = runtime.liveScreenImage ?? state.previewImage {
-                            Image(nsImage: img)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(height: 238)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        } else {
-                            let coreStatus = ScreenObservationService.shared.statusMessage
-                            let statusHint: String = {
-                                if !coreStatus.isEmpty && coreStatus != "Idle" && coreStatus != "Stopped" {
-                                    return coreStatus
-                                }
-                                if !state.screenStatus.isEmpty && state.screenStatus != "待命" {
-                                    return state.screenStatus
-                                }
-                                return "点击「开启视觉流」实时观看你的 Mac 屏幕"
-                            }()
-                            VStack(spacing: 8) {
-                                Image(systemName: CGPreflightScreenCaptureAccess() ? "eye" : "eye.slash")
-                                    .font(.system(size: 26, weight: .light))
-                                    .foregroundStyle(CGPreflightScreenCaptureAccess() ? palette.secondaryText : Color.orange)
-                                Text(statusHint)
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(palette.secondaryText)
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal, 16)
-                                HStack(spacing: 8) {
-                                    Button("去授权录屏") {
-                                        state.openScreenRecordingSettings()
-                                    }
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(palette.primaryText)
-                                    .padding(.horizontal, 10).padding(.vertical, 4)
-                                    .earthOneGlassCapsule(palette: palette, interactive: true)
-                                    .buttonStyle(.plain)
-
-                                    Button("重置并重新授权") {
-                                        NativeScreenEyes.shared.resetScreenRecordingTCCAndOpenSettings()
-                                    }
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(Color.orange)
-                                    .padding(.horizontal, 10).padding(.vertical, 4)
-                                    .earthOneGlassCapsule(palette: palette, interactive: true)
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-                    .overlay(alignment: .topLeading) {
-                        Text(runtime.screenStreamActive ? "LIVE · ScreenCaptureKit" : (state.screenActive ? "LIVE · \(state.frameCount) 帧" : (CGPreflightScreenCaptureAccess() ? "待命" : "需要录屏权限")))
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(palette.primaryText)
-                            .padding(.horizontal, 9).padding(.vertical, 4)
-                            .background(palette.surfaceElevated.opacity(0.9), in: Capsule())
-                            .padding(10)
-                    }
+                    JarvisConsoleLiveScreenPreviewBox(runtime: runtime, state: state, palette: palette)
 
                     HStack(spacing: 8) {
                         Text("路由：\(connection.lastModelRouteUsed)")
@@ -1702,5 +1643,77 @@ struct EarthOneLuminousOrb: View {
         }
         .frame(width: 24, height: 24)
         .help("贾维斯实时状态：\(phase.rawValue)")
+    }
+}
+
+/// Isolated live ScreenCaptureKit preview box for J.A.R.V.I.S. 4 Console so 0.9s frames
+/// only re-render the thumbnail and NEVER rebuild buttons or root views.
+struct JarvisConsoleLiveScreenPreviewBox: View {
+    @ObservedObject var runtime: AgentRuntime
+    @ObservedObject var state: JarvisAppState
+    @ObservedObject private var livePreview = JarvisLivePreviewStore.shared
+    let palette: EarthOnePalette
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(palette.surface.opacity(0.65))
+                .frame(height: 250)
+            if let img = runtime.liveScreenImage ?? livePreview.previewImage {
+                Image(nsImage: img)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: 238)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            } else {
+                let coreStatus = ScreenObservationService.shared.statusMessage
+                let statusHint: String = {
+                    if !coreStatus.isEmpty && coreStatus != "Idle" && coreStatus != "Stopped" {
+                        return coreStatus
+                    }
+                    if !state.screenStatus.isEmpty && state.screenStatus != "待命" {
+                        return state.screenStatus
+                    }
+                    return "点击「开启视觉流」实时观看你的 Mac 屏幕"
+                }()
+                VStack(spacing: 8) {
+                    Image(systemName: CGPreflightScreenCaptureAccess() ? "eye" : "eye.slash")
+                        .font(.system(size: 26, weight: .light))
+                        .foregroundStyle(CGPreflightScreenCaptureAccess() ? palette.secondaryText : Color.orange)
+                    Text(statusHint)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16)
+                    HStack(spacing: 8) {
+                        Button("去授权录屏") {
+                            state.openScreenRecordingSettings()
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(palette.primaryText)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .earthOneGlassCapsule(palette: palette, interactive: true)
+                        .buttonStyle(.plain)
+
+                        Button("重置并重新授权") {
+                            NativeScreenEyes.shared.resetScreenRecordingTCCAndOpenSettings()
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.orange)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .earthOneGlassCapsule(palette: palette, interactive: true)
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            Text(runtime.screenStreamActive ? "LIVE · ScreenCaptureKit" : (state.screenActive ? "LIVE · \(livePreview.frameCount) 帧" : (CGPreflightScreenCaptureAccess() ? "待命" : "需要录屏权限")))
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(palette.primaryText)
+                .padding(.horizontal, 9).padding(.vertical, 4)
+                .background(palette.surfaceElevated.opacity(0.9), in: Capsule())
+                .padding(10)
+        }
     }
 }

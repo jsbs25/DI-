@@ -312,7 +312,6 @@ final class EarthOneAppStore: ObservableObject {
     @Published var isDarkMode: Bool = false
     @Published var lang: String = "zh"
     @Published var sidebarExpanded: Bool = true
-    @Published var now: Date = Date()
 
     // Home
     @Published var spiritPrompt: String = ""
@@ -387,8 +386,6 @@ final class EarthOneAppStore: ObservableObject {
     @Published var searchPostHits: [EarthOnePost] = []
     @Published var searchBookHits: [EarthOneBook] = []
 
-    private var clockCancellable: AnyCancellable?
-
     // Library v8.0 authentic filters & shelf state
     @Published var libraryCategory: String = "精选大作"
     @Published var libraryShelfFilter: String = "主页"
@@ -415,9 +412,6 @@ final class EarthOneAppStore: ObservableObject {
     init() {
         let host = JarvisConfig.loadCloudHost()
         self.baseURL = "https://\(host)"
-        clockCancellable = Timer.publish(every: 1, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] dt in self?.now = dt }
         Task { await refreshAllFromCloud() }
     }
 
