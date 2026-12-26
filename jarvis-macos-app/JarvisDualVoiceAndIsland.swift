@@ -262,6 +262,7 @@ final class JarvisDualVoicePipeline: ObservableObject {
 
         phase = .listening
         headline = initialCommand.isEmpty ? "我在听，请直接说…" : String(initialCommand.prefix(26))
+        _ = FullDuplexVoiceAgent.shared.startSession(resetHistory: false)
         isDuplexConnected = false
         audioFlags.isWsReady = false
         audioFlags.resetPlaybackCounters()
@@ -376,6 +377,7 @@ final class JarvisDualVoicePipeline: ObservableObject {
     }
 
     func interruptNow() {
+        _ = FullDuplexVoiceAgent.shared.triggerBargeIn(reason: "User interrupted via Dynamic Island / voice")
         sendJSON(["type": "interrupt"])
         playerNode?.stop()
         playerNode?.play()
@@ -651,6 +653,9 @@ final class JarvisDualVoicePipeline: ObservableObject {
                 rms = sqrt(sum / Float(max(1, n)))
             }
             let level = min(1.0, rms * 14.0)
+            if !flagsRef.isMuted && !echoGated {
+                _ = FullDuplexVoiceAgent.shared.ingestAudioLevel(rms: rms)
+            }
             DispatchQueue.main.async { self.micLevel = (flagsRef.isMuted || echoGated) ? 0 : level }
 
             // Layer 2 Strict Half-Duplex Speaker Echo Gate:
@@ -907,6 +912,20 @@ final class JarvisUnifiedIslandController: ObservableObject {
                 case .execute: self.liveRuntimePhase = .executing
                 case .verify: self.liveRuntimePhase = .verifying
                 case .reflect, .learn, .improve: self.liveRuntimePhase = .learning
+                }
+            }
+        }
+        FullDuplexVoiceAgent.shared.onPhaseChanged = { [weak self] turnState in
+            Task { @MainActor in
+                guard let self else { return }
+                self.liveRuntimeDetail = turnState.statusNote
+                switch turnState.phase {
+                case .idle: self.liveRuntimePhase = .idle
+                case .listening: self.liveRuntimePhase = .listening
+                case .preparing: self.liveRuntimePhase = .planning
+                case .executing: self.liveRuntimePhase = .executing
+                case .speaking: self.liveRuntimePhase = .speaking
+                case .interrupted: self.liveRuntimePhase = .interrupted
                 }
             }
         }

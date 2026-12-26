@@ -612,6 +612,160 @@ struct JarvisNativeApp: App {
             Foundation.exit(0)
         }
 
+        if CommandLine.arguments.contains("--run-final-integration-validation") {
+            let repoArgIdx = CommandLine.arguments.firstIndex(of: "--run-final-integration-validation").map { $0 + 1 }
+            let repoRoot = (repoArgIdx != nil && repoArgIdx! < CommandLine.arguments.count)
+                ? CommandLine.arguments[repoArgIdx!]
+                : "/Users/mafucheng/.gemini/antigravity/scratch/EARTH-ONE-ultimate-evolution"
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                let tTotal = Date()
+                let disp = JarvisUnifiedDispatcher.shared
+                disp.bootstrapUnifiedRuntime()
+                let prevLevel = ExecutionGovernanceEngine.shared.autonomyLevel
+                ExecutionGovernanceEngine.shared.resumeFromEmergencyStop(authorizedBy: "final-integration-val")
+                ExecutionGovernanceEngine.shared.syncAutonomyLevel(raw: "L3", source: "final-integration-val")
+
+                // 1. Live 11-Module Runtime Wiring Audit
+                let wiring = disp.auditLiveRuntimeWiring()
+                let wiredCount = wiring.filter(\.wired).count
+
+                // 2. Real 8-App Mac Computer Use Audit
+                let target8 = ["Finder", "Google Chrome", "Safari", "Visual Studio Code", "Xcode", "Terminal", "System Settings", "TextEdit"]
+                var installed8: [String] = []
+                var missing8: [String] = []
+                for app in target8 {
+                    if ApplicationDiscoveryService.shared.resolveApplication(named: app) != nil { installed8.append(app) }
+                    else { missing8.append(app) }
+                }
+                let desk = JarvisDesktopControlRuntime.shared
+                let dFinder = await desk.executeClosedLoop(.focusApplication("Finder"), expectedApp: "Finder", entryPoint: "final-int")
+                let dTextEdit = await desk.executeClosedLoop(.focusApplication("TextEdit"), expectedApp: "TextEdit", entryPoint: "final-int")
+                let dMove = await desk.executeClosedLoop(.movePointer(desk.globalPoint(normalizedX: 0.46, normalizedY: 0.46)), entryPoint: "final-int")
+                let dScroll = await desk.executeClosedLoop(.scroll(deltaY: -2, deltaX: 0, at: nil), entryPoint: "final-int")
+                let p1 = desk.globalPoint(normalizedX: 0.46, normalizedY: 0.46)
+                let dDrag = await desk.executeClosedLoop(.dragAndDrop(from: p1, to: CGPoint(x: p1.x + 20, y: p1.y + 6)), entryPoint: "final-int")
+                let dKey = await desk.executeClosedLoop(.pressShortcut("cmd+a"), entryPoint: "final-int")
+                let tOCR = Date()
+                let dOCR = await VisionOCRService.shared.recognizeLiveScreenText(fast: true)
+                let ocrMs = Int(Date().timeIntervalSince(tOCR) * 1000)
+
+                // 3. 10 Real Complex Autonomous Tasks ALL routed strictly through JarvisUnifiedDispatcher.executeUnifiedPipelineAsync
+                let scope10 = "final_integration_10"
+                IntentUnderstandingEngine.shared.clearContext(forScope: scope10)
+                IntentUnderstandingEngine.shared.recordContextAnchor(userScope: scope10, utterance: "刚才在 Chrome 打开了架构文档", app: "Google Chrome", file: "JARVIS_MASTER_PLAN.md", topic: "JARVIS")
+                let tmpPDF = FileManager.default.temporaryDirectory.appendingPathComponent("final_int_spec_\(UUID().uuidString).pdf")
+                _ = KnowledgeGraphEngine.createVerificationPDF(at: tmpPDF, title: "ONE Final Integration Spec", body: "Verified live PDFKit extraction via JarvisUnifiedDispatcher -> UnifiedToolRegistry -> KnowledgeGraphEngine.")
+                defer { try? FileManager.default.removeItem(at: tmpPDF) }
+
+                let tFirst = Date()
+                let t01 = await disp.executeUnifiedPipelineAsync("帮我把那个东西打开，然后找到上次我们讨论的文件，看看有没有更新，如果有就帮我整理一下。", from: .console, userScope: scope10, repoPath: repoRoot)
+                let firstResponseMs = Int(Date().timeIntervalSince(tFirst) * 1000)
+                let t02a = await disp.executeUnifiedPipelineAsync("Open Finder", from: .dynamicIsland, userScope: scope10, repoPath: repoRoot)
+                let t02b = await disp.executeUnifiedPipelineAsync("识别屏幕文字 OCR", from: .dynamicIsland, userScope: scope10, repoPath: repoRoot)
+                let t03 = await disp.executeUnifiedPipelineAsync("研究 Swift 6 actor isolation 最佳实践", from: .console, userScope: scope10, repoPath: repoRoot)
+                let t04 = await disp.executeUnifiedPipelineAsync("检查本地文件 \(repoRoot)/JARVIS_MASTER_PLAN.md 并统计 10 20 30", from: .console, userScope: scope10, repoPath: repoRoot)
+                let t05 = await disp.executeUnifiedPipelineAsync("读取分析 PDF 文档 \(tmpPDF.path)", from: .console, userScope: scope10, repoPath: repoRoot)
+                let t06 = await disp.executeUnifiedPipelineAsync("审计 GitHub 仓库 sbooth/SFBAudioEngine", from: .console, userScope: scope10, repoPath: repoRoot)
+                let t07 = await disp.executeUnifiedPipelineAsync("检查本地代码文件 \(repoRoot)/server/agentOrchestrator/roles.ts", from: .console, userScope: scope10, repoPath: repoRoot)
+
+                // T08: Multi-step DAG pause -> cold restart -> resume completion
+                let tmpDAG = FileManager.default.temporaryDirectory.appendingPathComponent("final_int_dag_\(UUID().uuidString).json")
+                defer { try? FileManager.default.removeItem(at: tmpDAG) }
+                let eng1 = AutonomousTaskEngine(memory: AutonomousTaskMemory(storageURL: tmpDAG))
+                let g8 = AutonomousTaskGraph(objective: "T08 Persistent DAG across restart", nodes: [
+                    AutonomousSubtaskNode(id: "n1", title: "Step 1 voice status", toolId: "voice.status"),
+                    AutonomousSubtaskNode(id: "n2", title: "Step 2 data stats", toolId: "data.analyze", arguments: ["input": "5 10 15"], dependsOn: ["n1"]),
+                    AutonomousSubtaskNode(id: "n3", title: "Step 3 mcp list", toolId: "mcp.list_capabilities", dependsOn: ["n2"])
+                ])
+                let g8Paused = await eng1.execute(graph: g8, pauseAfterWave: 1)
+                let mem2 = AutonomousTaskMemory(storageURL: tmpDAG)
+                let reloaded8 = mem2.reloadAfterRestart()
+                var g8Res = reloaded8.first(where: { $0.id == g8.id }) ?? g8Paused
+                let eng2 = AutonomousTaskEngine(memory: mem2)
+                eng2.resume(taskId: g8Res.id)
+                g8Res.status = .pending
+                let g8Done = await eng2.execute(graph: g8Res)
+                let t08OK = g8Paused.status == .paused && g8Done.status == .verified && g8Done.completedRatio == 1.0
+
+                // T09: Induced failure auto-recovery (missing app + bad afconvert format + 12-class failure engine)
+                let missingApp = await desk.executeClosedLoop(.focusApplication("NoSuchApp_FinalInt_999"), expectedApp: "NoSuchApp_FinalInt_999", entryPoint: "final-int")
+                let afCheck = await ToolDiscoveryEngine.shared.verifyAudioConversionCapability()
+                let t09OK = !missingApp.verified && afCheck.realConversionVerified && afCheck.unsupportedFormatClassifiedCorrectly
+
+                // T10: Full 10-Role Multi-Agent Orchestration with SecurityAgent conflict veto + Memory learn/correct/delete/privacy
+                let t10 = await disp.executeUnifiedPipelineAsync("多智能体协作审查项目安全与冲突处理 conflict", from: .console, userScope: scope10, repoPath: repoRoot)
+                let tmpMem = FileManager.default.temporaryDirectory.appendingPathComponent("final_int_mem_\(UUID().uuidString).json")
+                defer { try? FileManager.default.removeItem(at: tmpMem) }
+                let mSvc = MemoryService(storageURL: tmpMem)
+                _ = mSvc.rememberInTier(.project, key: "p_key", value: "v1 alpha", provenance: "user", userScope: "projA")
+                let mRet = mSvc.queryCognitive(query: "alpha", userScope: "projA").count == 1
+                let mCorr = mSvc.correctMemory(key: "p_key", newValue: "v2 beta", userScope: "projA")
+                let mDel = mSvc.deleteMemory(key: "p_key", userScope: "projA")
+                _ = mSvc.rememberInTier(.userPreference, key: "secret_note", value: "夫妻001 only", provenance: "user", userScope: "夫妻001")
+                _ = mSvc.rememberInTier(.userPreference, key: "secret_note", value: "夫妻002 only", provenance: "user", userScope: "夫妻002")
+                let mIso = mSvc.queryCognitive(userScope: "夫妻001").allSatisfy { !$0.value.contains("夫妻002") }
+                    && mSvc.queryCognitive(userScope: "夫妻002").allSatisfy { !$0.value.contains("夫妻001") }
+                let memLifecycleOK = mRet && mCorr && mDel && mIso
+
+                // 4. Full-Duplex Voice Pipeline Live Wiring Test (LISTENING -> PREPARING -> Mid-Sentence Modify -> Barge-in -> New Command -> Mic Probe)
+                let tVoice = Date()
+                let vAgent = FullDuplexVoiceAgent.shared
+                let vs0 = vAgent.startSession(resetHistory: true)
+                let vsPrep = vAgent.ingestPartialTranscript("打开 Chrome，搜索一下……")
+                let vsMod = vAgent.ingestPartialTranscript("不对，改成打开 Finder 查看文档")
+                let (vsExec, _, vAuth) = vAgent.finalizeTurn(finalText: "不对，改成打开 Finder 查看文档", silenceDurationMs: 720)
+                JarvisDualVoicePipeline.shared.interruptNow() // Calls FullDuplexVoiceAgent.triggerBargeIn + stops TTS!
+                let vsAfterBarge = vAgent.currentState()
+                let voiceTurnMs = Int(Date().timeIntervalSince(tVoice) * 1000)
+                let micProbe = await VoiceInteractionService.shared.runPhysicalMicrophoneCaptureProbe(durationSeconds: 0.6)
+                let voicePipelineOK = vs0.phase == .listening && vsPrep.phase == .preparing && !vsPrep.sideEffectsExecuted
+                    && vsMod.phase == .preparing && !vsMod.sideEffectsExecuted && vsExec.phase == .executing && vAuth
+                    && vsAfterBarge.phase == .interrupted && vsAfterBarge.bargeInCount >= 1
+                    && micProbe.microphoneAuthorized && micProbe.buffersCaptured > 0
+
+                // 5. Full Regression Re-Run (A-M, Phase 8.1, Phase 8 150, Unified Identity A-I)
+                let ult = await JarvisUltimateEvaluationEngine.runFullAcceptanceSuite(repoRoot: repoRoot)
+                let p81 = await Phase81VerificationSuite.shared.runAll(repoRoot: repoRoot)
+                let p8 = await Phase8BenchmarkSuite.shared.runAll150Cases(repoRoot: repoRoot)
+                let idTests = await JarvisUnifiedIdentityVerifier.runVerificationSuite()
+                let idPass = idTests.filter { $0.status == "PASS" }.count
+
+                ExecutionGovernanceEngine.shared.syncAutonomyLevel(raw: prevLevel.rawValue, source: "final-int-restore")
+                ProactiveIntelligenceMonitor.shared.stopMonitoring()
+
+                let tasks10: [(String, Bool, String)] = [
+                    ("T01 Coreference+ConfirmGate", t01.blockedBySecurity && t01.resolvedGoal.contains("Google Chrome") && t01.resolvedGoal.contains("JARVIS_MASTER_PLAN.md"), t01.evidence),
+                    ("T02 CrossApp+VisionOCR", t02a.verified && t02b.verified, "open=\(t02a.evidence) | ocr=\(t02b.evidence)"),
+                    ("T03 LiveWebResearch+KG", t03.verified, t03.evidence),
+                    ("T04 LocalFile+DataAnalysis", t04.verified, t04.evidence),
+                    ("T05 RealPDFKitReading", t05.verified, t05.evidence),
+                    ("T06 LiveGitHubSPDXAudit", t06.verified, t06.evidence),
+                    ("T07 CodebaseFileAnalysis", t07.verified, t07.evidence),
+                    ("T08 DAGPauseRestartResume", t08OK, "paused=\(g8Paused.completedRatio) -> final=\(g8Done.status.rawValue)(\(g8Done.completedRatio))"),
+                    ("T09 FailureAutoRecovery", t09OK, "missingAppDetected=\(!missingApp.verified), afconvertRealOK=\(afCheck.realConversionVerified), badFormatClassified=\(afCheck.unsupportedFormatClassifiedCorrectly)"),
+                    ("T10 MultiAgent10+Memory", t10.verified && memLifecycleOK, "\(t10.evidence) | memLifecycle=\(memLifecycleOK)")
+                ]
+                let tasks10Pass = tasks10.filter(\.1).count
+
+                print("=== FINAL INTEGRATION & REAL-WORLD VALIDATION COMPLETE ===")
+                print("1. Live 11-Module Runtime Wiring: \(wiredCount)/\(wiring.count) WIRED")
+                for w in wiring { print("  [\(w.wired ? "WIRED" : "GAP")] \(w.module): \(w.detail)") }
+                print("2. 8-App Mac Computer Use: installed=\(installed8.count)/8 [\(installed8.joined(separator: ", "))] missing=[\(missing8.joined(separator: ", "))]")
+                print("   HID Live: Finder=\(dFinder.verified)(\(dFinder.postFrontmostApp)) TextEdit=\(dTextEdit.verified)(\(dTextEdit.postFrontmostApp)) Move=\(dMove.verified) Scroll=\(dScroll.verified) Drag=\(dDrag.verified) Key=\(dKey.verified) VisionOCR=\(dOCR.ok)(\(dOCR.observations.count) elems in \(ocrMs)ms)")
+                print("3. 10 Complex Tasks (via JarvisUnifiedDispatcher.executeUnifiedPipelineAsync): \(tasks10Pass)/10 VERIFIED")
+                for (name, ok, ev) in tasks10 { print("  [\(ok ? "VERIFIED" : "FAILED")] \(name) | \(ev)") }
+                print("4. Full-Duplex Voice Wiring: pipelineOK=\(voicePipelineOK), bargeIns=\(vsAfterBarge.bargeInCount), voiceTurnMs=\(voiceTurnMs)ms, mic=\(micProbe.buffersCaptured)buf @\(Int(micProbe.inputDeviceSampleRate))Hz, humanSpeechVerified=\(micProbe.humanSpeechVerified)")
+                print("5. Performance: firstResponseMs=\(firstResponseMs)ms, visionOCRMs=\(ocrMs)ms, voiceTurnMs=\(voiceTurnMs)ms, totalSuiteMs=\(Int(Date().timeIntervalSince(tTotal)*1000))ms, RSS=\(p81.startRSSMB)->\(p8.endRSSMB)MB")
+                print("6. Full Regression: UltimateA-M=\(ult.verifiedCount)/\(ult.totalCriteria), Phase8.1=\(p81.verifiedCount)/\(p81.totalChecks), Phase8_150=\(p8.verifiedCount)/\(p8.totalCases), UnifiedID=\(idPass)/\(idTests.count), ONE_PAID_ALLOWED=\(UnifiedModelGateway.shared.ONE_PAID_SERVICES_ALLOWED)")
+                sem.signal()
+            }
+            while sem.wait(timeout: .now()) == .timedOut {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            Foundation.exit(0)
+        }
+
         if CommandLine.arguments.contains("--run-jarvis-ultimate-eval") {
             let repoArgIdx = CommandLine.arguments.firstIndex(of: "--run-jarvis-ultimate-eval").map { $0 + 1 }
             let repoRoot = (repoArgIdx != nil && repoArgIdx! < CommandLine.arguments.count)

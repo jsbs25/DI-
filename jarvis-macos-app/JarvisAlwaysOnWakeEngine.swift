@@ -3,6 +3,7 @@ import SwiftUI
 import AppKit
 import AVFoundation
 import Speech
+import ONEJarvisCore
 
 // MARK: - Notification Extensions for Always-On Wake & Draw Dispatch
 
@@ -538,13 +539,21 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         JarvisDualVoicePipeline.shared.phase = .listening
         JarvisDualVoicePipeline.shared.headline = String(effective.prefix(34))
 
-        // Real-time speculative execution: start opening YouTube / WeChat / Apps WHILE the user is STILL speaking!
-        if let badge = JarvisSpeculativeExecutor.shared.preExecutePartial(effective) {
-            lastActionBadge = badge
+        // Full-Duplex Voice PREPARING phase: understand & pre-warm read-only app metadata WHILE user speaks,
+        // strictly guaranteeing ZERO premature side effects until turn completes!
+        let prepState = FullDuplexVoiceAgent.shared.ingestPartialTranscript(effective)
+        if !prepState.preparedTargets.isEmpty {
+            lastActionBadge = "准备中: \(prepState.preparedTargets.first ?? "")"
         }
 
         if isFinal {
-            executeSpokenCommand(effective)
+            let (_, _, authorized) = FullDuplexVoiceAgent.shared.finalizeTurn(finalText: effective, silenceDurationMs: 700)
+            if authorized {
+                executeSpokenCommand(effective)
+            } else {
+                lastActionBadge = "等待完整指令或确认…"
+                resetCommandSilenceTimer(seconds: 1.5)
+            }
         } else {
             resetCommandSilenceTimer(seconds: 1.25)
         }

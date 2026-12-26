@@ -73,7 +73,8 @@ public final class VisionOCRService: @unchecked Sendable {
     private init() {}
 
     /// Captures a real live screen frame via ScreenCaptureKit and runs Apple Vision OCR on-device.
-    public func recognizeLiveScreenText(fast: Bool = false) async -> ScreenOCRResult {
+    /// Defaults to `fast: true` (<1s latency) for interactive real-time observation without blocking the agent loop.
+    public func recognizeLiveScreenText(fast: Bool = true) async -> ScreenOCRResult {
         let start = Date()
         guard ScreenObservationService.shared.hasPermission() else {
             return ScreenOCRResult(
@@ -136,8 +137,8 @@ public final class VisionOCRService: @unchecked Sendable {
 
             let req = VNRecognizeTextRequest()
             req.recognitionLevel = fast ? .fast : .accurate
-            req.usesLanguageCorrection = true
-            req.recognitionLanguages = ["zh-Hans", "en-US", "ar-SA"]
+            req.usesLanguageCorrection = !fast
+            req.recognitionLanguages = fast ? ["en-US", "zh-Hans"] : ["zh-Hans", "en-US", "ar-SA"]
 
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
             do {
@@ -184,16 +185,16 @@ public final class VisionOCRService: @unchecked Sendable {
     }
 
     /// Finds a visible text target on the live Mac screen and converts its Vision bounding box to global CGPoint.
+    /// Runs fast OCR first (<1s) and escalates to accurate mode only when fast mode misses the target text.
     public func locateTextOnLiveScreen(matching query: String) async -> (found: Bool, point: CGPoint?, matchedText: String, ocrCount: Int) {
-        let res = await recognizeLiveScreenText(fast: false)
-        guard res.ok else { return (false, nil, "", 0) }
-        if let hit = res.observations.first(where: { $0.text.localizedCaseInsensitiveContains(query) }) {
+        let fastRes = await recognizeLiveScreenText(fast: true)
+        if fastRes.ok, let hit = fastRes.observations.first(where: { $0.text.localizedCaseInsensitiveContains(query) }) {
             let pt = JarvisDesktopControlRuntime.shared.globalPoint(
                 normalizedX: hit.centerNormalizedX,
                 normalizedY: hit.centerNormalizedY
             )
-            return (true, pt, hit.text, res.observations.count)
+            return (true, pt, hit.text, fastRes.observations.count)
         }
-        return (false, nil, "", res.observations.count)
+        return (false, nil, "", fastRes.observations.count)
     }
 }

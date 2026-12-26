@@ -201,7 +201,7 @@ public enum JarvisUltimateEvaluationEngine {
         // =========================================================================
         do {
             let t = Date()
-            let ocr = await VisionOCRService.shared.recognizeLiveScreenText(fast: false)
+            let ocr = await VisionOCRService.shared.recognizeLiveScreenText(fast: true)
             let ok = ocr.ok && !ocr.observations.isEmpty
             let sampleTexts = ocr.observations.prefix(4).map(\.text).joined(separator: " | ")
             record("E", "Live ScreenCaptureKit + Apple Vision OCR element observation",

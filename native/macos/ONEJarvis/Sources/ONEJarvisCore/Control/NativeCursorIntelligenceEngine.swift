@@ -289,9 +289,23 @@ public final class NativeCursorIntelligenceEngine: ObservableObject {
                     chosenLabel = "\(hit.role) '\(hit.label)'"
                     chosenPoint = desktop.globalPoint(normalizedX: hit.xPercent / 100.0, normalizedY: hit.yPercent / 100.0)
                 } else {
-                    strategy = "VisualCoordinateFallback"
-                    chosenPoint = desktop.globalPoint(normalizedX: 0.50, normalizedY: 0.20)
-                    chosenLabel = "Visual coordinate fallback (AX label not exposed)"
+                    // Real Apple Vision OCR visual fallback before static coordinate fallback!
+                    var ocrFound = false
+                    for kw in keywords {
+                        let ocrHit = await VisionOCRService.shared.locateTextOnLiveScreen(matching: kw)
+                        if ocrHit.found, let pt = ocrHit.point {
+                            strategy = "VisionOCRFallback"
+                            chosenPoint = pt
+                            chosenLabel = "VisionOCR '\(ocrHit.matchedText)' (scanned \(ocrHit.ocrCount) elements)"
+                            ocrFound = true
+                            break
+                        }
+                    }
+                    if !ocrFound {
+                        strategy = "VisualCoordinateFallback"
+                        chosenPoint = desktop.globalPoint(normalizedX: 0.50, normalizedY: 0.20)
+                        chosenLabel = "Visual coordinate fallback (AX & Vision OCR label not exposed)"
+                    }
                 }
             }
 
