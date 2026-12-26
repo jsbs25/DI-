@@ -365,7 +365,11 @@ final class EarthOneLibraryStore: ObservableObject {
     @Published var activeWholeBookGuide: WholeBookMasterGuide? = nil
     @Published var wholeBookGuideBusy: Bool = false
     @Published var wholeBookGuideProgress: String = ""
-    @Published var selectedGuideUnitIndex: Int = 0 // 0 = Macro Overview, 1...N = Page/Chapter #
+    @Published var selectedGuideUnitIndex: Int = 0 // 0 = Macro Overview & Trilingual Essence, 1...N = Page/Chapter #
+    @Published var essenceLanguage: String = "zh"  // "zh" | "ar" | "en"
+    @Published var activeBookEssence: WholeBookEssenceReport? = nil
+    @Published var essenceBusy: Bool = false
+    private var essenceTask: Task<Void, Never>? = nil
     @Published var selectedArabicFont: String = UserDefaults.standard.string(forKey: "one_lib_font_ar") ?? "Mishafi Gold" {
         didSet { UserDefaults.standard.set(selectedArabicFont, forKey: "one_lib_font_ar") }
     }
@@ -1339,6 +1343,7 @@ final class EarthOneLibraryStore: ObservableObject {
         if let cached = LibraryWholeBookScholarEngine.shared.loadGuide(for: book.id) {
             activeWholeBookGuide = cached
         }
+        activeBookEssence = LibraryTrilingualEssenceEngine.shared.loadEssence(bookId: book.id, language: essenceLanguage)
         if let u = focusUnitIndex {
             selectedGuideUnitIndex = u
         } else if activeWholeBookGuide == nil {
@@ -1347,6 +1352,100 @@ final class EarthOneLibraryStore: ObservableObject {
         showWholeBookGuideSheet = true
         if forceRegenerate {
             startFullBookPageByPageScan(forceRestart: true)
+        }
+    }
+
+    func selectEssenceLanguage(_ lang: String) {
+        essenceLanguage = lang
+        guard let book = activeReaderBook else { return }
+        activeBookEssence = LibraryTrilingualEssenceEngine.shared.loadEssence(bookId: book.id, language: lang)
+    }
+
+    func generateBookEssence(language: String, forceRegenerate: Bool = false) {
+        guard let book = activeReaderBook, !essenceBusy else { return }
+        essenceLanguage = language
+        essenceBusy = true
+        let doc = pdfDocument
+        let origin = baseURL
+        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        essenceTask?.cancel()
+        essenceTask = Task { [weak self] in
+            let report = await LibraryTrilingualEssenceEngine.shared.generateWholeBookEssence(
+                book: book,
+                pdfDocument: doc,
+                language: language,
+                baseURL: origin,
+                authToken: token,
+                forceRegenerate: forceRegenerate
+            )
+            await MainActor.run {
+                guard let self else { return }
+                self.essenceBusy = false
+                if let r = report {
+                    self.activeBookEssence = r
+                    let tag = language == "ar" ? "العربية" : (language == "en" ? "English" : "简体中文")
+                    self.toast("已生成《\(book.title)》\(tag)整书精华总览，可直接导出精选 PDF")
+                } else {
+                    self.toast("整书精华生成暂时受阻，请稍后重试")
+                }
+            }
+        }
+    }
+
+    func exportBookEssenceToPDF(language: String) {
+        guard let book = activeReaderBook else { return }
+        essenceLanguage = language
+        if let cached = LibraryTrilingualEssenceEngine.shared.loadEssence(bookId: book.id, language: language) {
+            activeBookEssence = cached
+            presentEssenceSavePanel(book: book, essence: cached)
+            return
+        }
+        // Not generated in this language yet -> generate immediately and then export PDF!
+        essenceBusy = true
+        let doc = pdfDocument
+        let origin = baseURL
+        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        toast("正在生成\(language == "ar" ? "阿语（RTL）" : (language == "en" ? "英语" : "中文"))整书精华，完成后自动弹出 PDF 保存…")
+        essenceTask?.cancel()
+        essenceTask = Task { [weak self] in
+            let report = await LibraryTrilingualEssenceEngine.shared.generateWholeBookEssence(
+                book: book,
+                pdfDocument: doc,
+                language: language,
+                baseURL: origin,
+                authToken: token,
+                forceRegenerate: false
+            )
+            await MainActor.run {
+                guard let self else { return }
+                self.essenceBusy = false
+                if let r = report {
+                    self.activeBookEssence = r
+                    self.presentEssenceSavePanel(book: book, essence: r)
+                } else {
+                    self.toast("整书精华生成失败，请检查网络连接或本地 Ollama 后重试")
+                }
+            }
+        }
+    }
+
+    private func presentEssenceSavePanel(book: LibBookItem, essence: WholeBookEssenceReport) {
+        let langSuffix = essence.language == "ar" ? "العربية" : (essence.language == "en" ? "English" : "中文")
+        let safeTitle = book.title
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .prefix(50)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = "《\(safeTitle)》_整书精华总览_\(langSuffix).pdf"
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+        panel.title = "导出整书精华总览 PDF（\(langSuffix)）"
+        if panel.runModal() == .OK, let dest = panel.url {
+            let outcome = LibraryStudyGuidePDFExporter.exportWholeBookEssencePDF(book: book, essence: essence, destinationURL: dest)
+            toast(outcome.summary)
+            if outcome.ok {
+                NSWorkspace.shared.activateFileViewerSelecting([dest])
+            }
         }
     }
 
@@ -4421,6 +4520,9 @@ struct CompleteBookReaderOverlay: View {
             WholeBookMasterGuideSheetView(
                 book: book,
                 guide: lib.activeWholeBookGuide,
+                essence: lib.activeBookEssence,
+                essenceLanguage: lib.essenceLanguage,
+                essenceBusy: lib.essenceBusy,
                 totalUnits: unitMeta.count,
                 isPDFBook: unitMeta.isPDF,
                 selectedUnitIndex: lib.selectedGuideUnitIndex,
@@ -4430,6 +4532,9 @@ struct CompleteBookReaderOverlay: View {
                 themeInk: themeInk,
                 themeMuted: themeMuted,
                 onSelectUnit: { idx in lib.selectedGuideUnitIndex = idx },
+                onSelectEssenceLanguage: { lang in lib.selectEssenceLanguage(lang) },
+                onGenerateEssence: { lang, force in lib.generateBookEssence(language: lang, forceRegenerate: force) },
+                onExportEssencePDF: { lang in lib.exportBookEssenceToPDF(language: lang) },
                 onStartFullScan: { restart in lib.startFullBookPageByPageScan(forceRestart: restart) },
                 onStopScan: { lib.stopFullBookScan() },
                 onExplainSingleUnit: { idx in lib.explainSingleGuideUnit(idx) },
@@ -4647,7 +4752,13 @@ struct CompleteBookReaderOverlay: View {
                     Button {
                         lib.exportCurrentStudyGuideToPDF()
                     } label: {
-                        Label("导出整书精讲 PDF", systemImage: "arrow.down.doc")
+                        Label("导出逐页完整精讲 PDF", systemImage: "arrow.down.doc")
+                    }
+
+                    Menu("导出整书精华总览 PDF") {
+                        Button("简体中文版（整书主旨 · 价值观 · 思想）") { lib.exportBookEssenceToPDF(language: "zh") }
+                        Button("العربية 阿语版（全右对齐 RTL 皇家体）") { lib.exportBookEssenceToPDF(language: "ar") }
+                        Button("English 英语版（Baskerville 出版体）") { lib.exportBookEssenceToPDF(language: "en") }
                     }
 
                     Button {

@@ -805,7 +805,7 @@ final class LibraryWholeBookScholarEngine: @unchecked Sendable {
     /// - Cloud Lane (paced ONE Cloud Hub /api/ai/chat with 429 auto-cooldown)
     /// - Local Mac GPU Lane (serialized Ollama qwen3 with think=false, keep_alive=30m, 120s timeout, ZERO rate-limit!)
     /// - Direct Zero-Key Free Gateways (last-resort fallback)
-    private func callResilientScholarAI(
+    func callResilientScholarAI(
         prompt: String,
         systemPrompt: String,
         baseURL: String,
@@ -1521,15 +1521,21 @@ enum LibraryStudyGuidePDFExporter {
 struct WholeBookMasterGuideSheetView: View {
     let book: LibBookItem
     let guide: WholeBookMasterGuide?
+    let essence: WholeBookEssenceReport?
+    let essenceLanguage: String
+    let essenceBusy: Bool
     let totalUnits: Int
     let isPDFBook: Bool
-    let selectedUnitIndex: Int // 0 = Macro Whole-Book Overview; 1...N = Specific Page/Chapter
+    let selectedUnitIndex: Int // 0 = Macro Whole-Book Overview & Trilingual Essence; 1...N = Specific Page/Chapter
     let isBusy: Bool
     let progressText: String
     let isDark: Bool
     let themeInk: Color
     let themeMuted: Color
     let onSelectUnit: (Int) -> Void
+    let onSelectEssenceLanguage: (String) -> Void
+    let onGenerateEssence: (String, Bool) -> Void
+    let onExportEssencePDF: (String) -> Void
     let onStartFullScan: (Bool) -> Void // forceRestart
     let onStopScan: () -> Void
     let onExplainSingleUnit: (Int) -> Void
@@ -1611,13 +1617,31 @@ struct WholeBookMasterGuideSheetView: View {
                     Button {
                         onExportPDF()
                     } label: {
-                        Label("全部导出 PDF", systemImage: "doc.richtext")
-                            .font(.system(size: 11.5, weight: .semibold))
+                        Label("导出逐页完整 PDF", systemImage: "doc.richtext")
+                            .font(.system(size: 11, weight: .semibold))
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(blueAccent)
                     .controlSize(.small)
+                    .help("导出完整版 PDF（含整书总纲 + 每一页显微精讲、必考点与阿汉对照）")
                 }
+
+                Menu {
+                    Button("导出整书精华 PDF（简体中文）") { onExportEssencePDF("zh") }
+                    Button("تصدير الخلاصة التنفيذية PDF（العربية RTL）") { onExportEssencePDF("ar") }
+                    Button("Export Whole-Book Essence PDF (English)") { onExportEssencePDF("en") }
+                } label: {
+                    Label("导出精华 PDF", systemImage: "star.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(Color(red: 0.16, green: 0.48, blue: 0.34))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("独立导出「整书精华总览 PDF」（整书讲了什么 + 核心价值观 + 作者思想），支持中/阿/英三语")
 
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
@@ -1730,88 +1754,182 @@ struct WholeBookMasterGuideSheetView: View {
     }
 
     private var macroWholeBookView: some View {
-        Group {
-            if let g = guide, !g.overview.isEmpty || !g.coreValues.isEmpty {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        HStack {
-                            Text("第一篇 · 整书宏观总纲")
+        let isAr = essenceLanguage == "ar"
+        let isEn = essenceLanguage == "en"
+        let langLabel = isAr ? "العربية" : (isEn ? "English" : "简体中文")
+
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                // Trilingual Executive Whole-Book Essence Header (ZH / AR RTL / EN!)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("整书精华总览 · 独立精选版（中 / 阿 / 英三语）")
                                 .font(.system(size: 15, weight: .bold, design: .serif))
                                 .foregroundStyle(themeInk)
-                            Spacer()
+                            Text("凝练全书主旨、核心价值观与作者思想，可独立导出为中文、阿语（RTL）或英语精选 PDF；左侧逐\(unitWord)精讲完整保留")
+                                .font(.system(size: 10.8))
+                                .foregroundStyle(themeMuted)
+                        }
+                        Spacer()
+                    }
+
+                    HStack(spacing: 8) {
+                        ForEach([("zh", "简体中文"), ("ar", "العربية 阿语"), ("en", "English 英语")], id: \.0) { code, title in
+                            let active = essenceLanguage == code
                             Button {
-                                onReadAloud(g.fullMarkdownText)
+                                onSelectEssenceLanguage(code)
                             } label: {
-                                Label("朗读全书总纲", systemImage: "speaker.wave.2")
-                                    .font(.system(size: 11))
+                                Text(title)
+                                    .font(.system(size: 11, weight: active ? .bold : .medium))
+                                    .foregroundStyle(active ? .white : themeInk)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 5)
+                                    .background(active ? accent : themeInk.opacity(0.06))
+                                    .clipShape(Capsule())
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .buttonStyle(.plain)
                         }
 
-                        if !g.overview.isEmpty {
-                            guideCard(title: "一、全书总览 · 这本书到底在讲什么", content: g.overview, tint: accent, highlight: false)
-                        }
-                        if !g.coreValues.isEmpty {
-                            guideCard(title: "二、核心价值观与思想观念", content: g.coreValues, tint: accent, highlight: true)
-                        }
-                        if !g.authorIntentForReader.isEmpty {
-                            guideCard(title: "三、作者最想让读者读到什么", content: g.authorIntentForReader, tint: accent, highlight: true)
-                        }
-                        if !g.keyHighlights.isEmpty {
-                            guideCard(title: "四、全书必掌握的核心重点", content: g.keyHighlights, tint: accent, highlight: false)
-                        }
-                        if !g.examMustKnowSummary.isEmpty {
-                            guideCard(title: "五、全书考试必考点与必背知识点总表", content: g.examMustKnowSummary, tint: Color(red: 0.76, green: 0.20, blue: 0.16), highlight: true)
-                        }
-                        if !g.bilingualMustMemorize.isEmpty {
-                            guideCard(title: "六、全书阿汉双语必背原句对照（保留阿语原文 + 汉译）", content: g.bilingualMustMemorize, tint: blueAccent, highlight: true)
-                        }
-                        if !g.masterComparisons.isEmpty {
-                            guideCard(title: "七、全书深度对比与思想辨析", content: g.masterComparisons, tint: blueAccent, highlight: true)
-                        }
-                        if !g.chapterByChapter.isEmpty {
-                            guideCard(title: "八、全书结构脉络", content: g.chapterByChapter, tint: accent, highlight: false)
-                        }
-                        if !g.keyConcepts.isEmpty {
-                            guideCard(title: "九、核心术语与经典启示", content: g.keyConcepts, tint: accent, highlight: false)
-                        }
-                    }
-                    .padding(22)
-                }
-            } else {
-                VStack(spacing: 14) {
-                    Spacer()
-                    if isBusy {
-                        ProgressView().controlSize(.regular)
-                        Text(progressText.isEmpty ? "正在逐\(unitWord)扫描并精讲全书…" : progressText)
-                            .font(.system(size: 13.5, design: .serif))
-                            .foregroundStyle(themeInk)
-                        Text("每完成一\(unitWord)都会立即保存到左侧目录，你现在就可以点开左侧已亮起绿勾的页面阅读精讲！")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(themeMuted)
-                    } else {
-                        Image(systemName: "books.vertical.fill")
-                            .font(.system(size: 38))
-                            .foregroundStyle(accent)
-                        Text("整书逐\(unitWord)显微级精讲准备就绪")
-                            .font(.system(size: 15.5, weight: .bold, design: .serif))
-                            .foregroundStyle(themeInk)
-                        Text("点击「全书逐\(unitWord)扫描精讲」，AI 会先将每一\(unitWord)识别清洗为规范文字，再为每一\(unitWord)独立产出【细微精讲、核心重点、深度对比、核心价值观、关键原词】，最后汇总整书总纲与作者想传达的核心观念，并可一键全部导出为精美 PDF。")
-                            .font(.system(size: 12.2))
-                            .foregroundStyle(themeMuted)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: 490)
-                        Button("立即开始全书逐\(unitWord)扫描精讲") {
-                            onStartFullScan(false)
+                        Spacer()
+
+                        Button {
+                            onGenerateEssence(essenceLanguage, essence != nil)
+                        } label: {
+                            Label(
+                                essenceBusy ? "正在提炼\(langLabel)精华…" : (essence == nil ? "一键生成\(langLabel)精华" : "重新提炼\(langLabel)"),
+                                systemImage: essenceBusy ? "hourglass" : "sparkles"
+                            )
+                            .font(.system(size: 11, weight: .semibold))
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(accent)
+                        .controlSize(.small)
+                        .disabled(essenceBusy)
+
+                        if essence != nil {
+                            Button {
+                                onExportEssencePDF(essenceLanguage)
+                            } label: {
+                                Label("导出\(langLabel)精华 PDF", systemImage: "arrow.down.doc.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Color(red: 0.16, green: 0.48, blue: 0.34))
+                            .controlSize(.small)
+                        }
                     }
-                    Spacer()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(14)
+                .background(themeInk.opacity(0.035))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.22), lineWidth: 0.9))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                if essenceBusy && essence == nil {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text("正在通读全书并提炼「\(langLabel)」整书精华（整本书讲了什么 · 核心价值观 · 作者思想）…")
+                            .font(.system(size: 12.5, design: .serif))
+                            .foregroundStyle(accent)
+                    }
+                    .padding(.vertical, 16)
+                } else if let e = essence {
+                    let hTitles: (String, String, String, String, String, String) = isAr
+                        ? ("أولاً · ملخص الكتاب الشامل: عمَّ يتحدث الكتاب",
+                           "ثانياً · القيم الجوهرية والمبادئ الأساسية",
+                           "ثالثاً · فكر المؤلف وما يريد إيصاله للقارئ",
+                           "رابعاً · أهم المحاور ونقاط الامتحان الجوهرية",
+                           "خامساً · أبرز المقارنات والتمايزات الفكرية",
+                           "سادساً · أبرز الاقتباسات والثمار العملية")
+                        : (isEn
+                           ? ("I. What This Book Is About",
+                              "II. Core Values & Foundational Principles",
+                              "III. Author's Central Philosophy & Message",
+                              "IV. Essential Takeaways & Exam Highlights",
+                              "V. Key Contrasts & Conceptual Distinctions",
+                              "VI. Memorable Quotes & Lasting Reader Takeaways")
+                           : ("一、整本书到底讲了什么（精选总览）",
+                              "二、整本书体现的核心价值观",
+                              "三、作者最想表达的核心思想与写书初衷",
+                              "四、全书精选核心重点与考试必考点",
+                              "五、全书贯穿的核心对比与概念辨析",
+                              "六、经典原词金句与读完带走的启发"))
+
+                    if !e.whatBookIsAbout.isEmpty {
+                        guideCard(title: hTitles.0, content: e.whatBookIsAbout, tint: accent, highlight: false)
+                    }
+                    if !e.coreValues.isEmpty {
+                        guideCard(title: hTitles.1, content: e.coreValues, tint: accent, highlight: true)
+                    }
+                    if !e.authorPhilosophy.isEmpty {
+                        guideCard(title: hTitles.2, content: e.authorPhilosophy, tint: blueAccent, highlight: true)
+                    }
+                    if !e.essentialHighlights.isEmpty {
+                        guideCard(title: hTitles.3, content: e.essentialHighlights, tint: Color(red: 0.76, green: 0.20, blue: 0.16), highlight: true)
+                    }
+                    if !e.keyContrasts.isEmpty {
+                        guideCard(title: hTitles.4, content: e.keyContrasts, tint: blueAccent, highlight: false)
+                    }
+                    if !e.timelessQuotes.isEmpty {
+                        guideCard(title: hTitles.5, content: e.timelessQuotes, tint: accent, highlight: false)
+                    }
+                } else if let g = guide, !g.overview.isEmpty || !g.coreValues.isEmpty {
+                    HStack {
+                        Text("逐\(unitWord)扫描汇总总纲")
+                            .font(.system(size: 14, weight: .bold, design: .serif))
+                            .foregroundStyle(themeInk)
+                        Spacer()
+                        Button {
+                            onReadAloud(g.fullMarkdownText)
+                        } label: {
+                            Label("朗读总纲", systemImage: "speaker.wave.2")
+                                .font(.system(size: 11))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+
+                    if !g.overview.isEmpty {
+                        guideCard(title: "一、全书总览 · 这本书到底在讲什么", content: g.overview, tint: accent, highlight: false)
+                    }
+                    if !g.coreValues.isEmpty {
+                        guideCard(title: "二、核心价值观与思想观念", content: g.coreValues, tint: accent, highlight: true)
+                    }
+                    if !g.authorIntentForReader.isEmpty {
+                        guideCard(title: "三、作者最想让读者读到什么", content: g.authorIntentForReader, tint: accent, highlight: true)
+                    }
+                    if !g.keyHighlights.isEmpty {
+                        guideCard(title: "四、全书必掌握的核心重点", content: g.keyHighlights, tint: accent, highlight: false)
+                    }
+                    if !g.examMustKnowSummary.isEmpty {
+                        guideCard(title: "五、全书考试必考点与必背知识点总表", content: g.examMustKnowSummary, tint: Color(red: 0.76, green: 0.20, blue: 0.16), highlight: true)
+                    }
+                    if !g.bilingualMustMemorize.isEmpty {
+                        guideCard(title: "六、全书阿汉双语必背原句对照（保留阿语原文 + 汉译）", content: g.bilingualMustMemorize, tint: blueAccent, highlight: true)
+                    }
+                    if !g.masterComparisons.isEmpty {
+                        guideCard(title: "七、全书深度对比与思想辨析", content: g.masterComparisons, tint: blueAccent, highlight: true)
+                    }
+                } else {
+                    VStack(spacing: 12) {
+                        if isBusy {
+                            ProgressView().controlSize(.regular)
+                            Text(progressText.isEmpty ? "正在逐\(unitWord)扫描并精讲全书…" : progressText)
+                                .font(.system(size: 13.5, design: .serif))
+                                .foregroundStyle(themeInk)
+                        } else {
+                            Text("你可以先点上方「一键生成\(langLabel)精华」快速产出整书精选总览并导出中文/阿语/英语精华 PDF；也可以点右上角「全书逐\(unitWord)扫描精讲」逐页精读并导出完整版 PDF。")
+                                .font(.system(size: 12.2))
+                                .foregroundStyle(themeMuted)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: 520)
+                                .padding(.vertical, 24)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
             }
+            .padding(22)
         }
     }
 

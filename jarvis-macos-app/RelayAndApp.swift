@@ -616,6 +616,75 @@ struct JarvisNativeApp: App {
             Foundation.exit(0)
         }
 
+        if CommandLine.arguments.contains("--verify-trilingual-essence") {
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                print("=== TRILINGUAL WHOLE-BOOK ESSENCE (ZH / AR RTL / EN) REAL PDF VERIFICATION ===")
+                let origin = EarthOneLibraryStore.shared.baseURL
+                let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+                let sampleBook = LibBookItem(
+                    id: "verify-essence-\(ProcessInfo.processInfo.processIdentifier)",
+                    title: "عقيدة المسلم · 穆斯林的信仰与核心价值观",
+                    author: "دائرة الإفتاء العام",
+                    category: "philosophy",
+                    format: "TEXT",
+                    summary: "系统阐述理性与信仰、道德责任与文明根基的经典读本",
+                    coverURL: nil, localCoverPath: nil, pdfURL: nil, localPDFPath: nil,
+                    source: "local", sourceName: "本地", rightsClassification: "UNKNOWN",
+                    language: "zh", year: "2026", isLocalImport: true,
+                    chapters: [
+                        LibChapter(id: "c1", title: "第一章 认识真理与理性思考", content: "الإيمان الحقيقي لا يقوم على التقليد الأعمى، بل يقوم على العقل والبرهان واليقين. 真正的信念建立在清晰的理性观察、内在确信与对宇宙秩序的深思之上。"),
+                        LibChapter(id: "c2", title: "第二章 核心价值观：公正、仁爱与责任", content: "العدل أساس الملك، والرحمة رابطة القلوب. 公正是一切社会秩序的根本；仁爱是人与人之间的纽带；责任感使信仰落实到日常行为与社会贡献之中。"),
+                        LibChapter(id: "c3", title: "第三章 知行合一与文明传承", content: "العلم بلا عمل كالشجر بلا ثمر. 思想必须转化为行动：保持谦逊、持续学习、守护诚信与善良，让古典智慧在现代社会焕发长久生命力。")
+                    ],
+                    fullContent: ""
+                )
+
+                var all3Ok = true
+                for (lang, expectedToken) in [("zh", "核心价值观"), ("ar", "القيم الجوهرية"), ("en", "Core Values")] {
+                    let t0 = CFAbsoluteTimeGetCurrent()
+                    let report = await LibraryTrilingualEssenceEngine.shared.generateWholeBookEssence(
+                        book: sampleBook,
+                        pdfDocument: nil,
+                        language: lang,
+                        baseURL: origin,
+                        authToken: token,
+                        forceRegenerate: true
+                    )
+                    let pdfURL = URL(fileURLWithPath: "/tmp/one_verify_essence_\(lang)_\(ProcessInfo.processInfo.processIdentifier).pdf")
+                    defer { try? FileManager.default.removeItem(at: pdfURL) }
+                    var pdfOk = false
+                    var pages = 0
+                    var bytes = 0
+                    var hasToken = false
+                    var zeroPlaceholder = false
+                    if let r = report {
+                        let out = LibraryStudyGuidePDFExporter.exportWholeBookEssencePDF(book: sampleBook, essence: r, destinationURL: pdfURL)
+                        pages = out.pageCount
+                        bytes = out.fileSizeBytes
+                        let pdfText = PDFDocument(url: pdfURL)?.string ?? ""
+                        hasToken = pdfText.contains(expectedToken)
+                        zeroPlaceholder = !pdfText.contains("待 AI 连接恢复") && !pdfText.contains("待重新精讲")
+                        pdfOk = out.ok && pages >= 2 && hasToken && zeroPlaceholder
+                    }
+                    let sec = CFAbsoluteTimeGetCurrent() - t0
+                    print("[\(lang.uppercased())] ok=\(pdfOk) elapsed=\(String(format: "%.1fs", sec)) pages=\(pages) bytes=\(bytes) hasLocalizedHeading=\(hasToken) zeroPlaceholder=\(zeroPlaceholder) model=\(report?.modelUsed ?? "nil")")
+                    if !pdfOk { all3Ok = false }
+                    // Clean temp cache
+                    let tmpCache = FileManager.default.homeDirectoryForCurrentUser
+                        .appendingPathComponent(".one-jarvis/library-wholebook-guides/essence_\(sampleBook.id)_\(lang).json")
+                    try? FileManager.default.removeItem(at: tmpCache)
+                }
+                print("OVERALL_TRILINGUAL_ESSENCE: \(all3Ok ? "PASS" : "FAIL")")
+                sem.signal()
+                Foundation.exit(all3Ok ? 0 : 1)
+            }
+            while sem.wait(timeout: .now()) == .timedOut {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            Foundation.exit(0)
+        }
+
         if CommandLine.arguments.contains("--verify-library-v2-all4") {
             let sem = DispatchSemaphore(value: 0)
             Task { @MainActor in
