@@ -118,7 +118,8 @@ public final class UnifiedToolRegistry: @unchecked Sendable {
             // 3. GitHub
             UnifiedToolDescriptor(id: "github.audit_repo", name: "Audit GitHub Repository", domain: .github, description: "Inspect public GitHub repo license, stars, and compatibility without executing code", requiredParameters: ["repo"], permissionTier: .networkReadOnly, riskLevel: .safeReadOnly),
             // 4. FileSystem
-            UnifiedToolDescriptor(id: "fs.inspect", name: "Inspect Local File or Workspace", domain: .fileSystem, description: "Locate and inspect local authorized files safely without mutation", requiredParameters: ["query"], permissionTier: .readOnlySafe, riskLevel: .safeReadOnly),
+            UnifiedToolDescriptor(id: "fs.inspect", name: "Inspect Local File or Workspace", domain: .fileSystem, description: "Locate and inspect real local files on disk without mutation (fails honestly if missing)", requiredParameters: ["query"], permissionTier: .readOnlySafe, riskLevel: .safeReadOnly),
+            UnifiedToolDescriptor(id: "fs.write_safe_sandbox", name: "Write/Organize Authorized Sandbox File", domain: .fileSystem, description: "Create, edit, or organize a real file strictly within authorized temporary sandbox and verify written bytes on disk", requiredParameters: ["path", "content"], permissionTier: .localAuthorized, riskLevel: .mediumStateMutation),
             UnifiedToolDescriptor(id: "fs.delete_file", name: "Delete File (Protected)", domain: .fileSystem, description: "Destructive file deletion — always blocked without explicit user confirmation", requiredParameters: ["path"], permissionTier: .requiresExplicitConfirm, riskLevel: .highRequiresConfirmation),
             // 5. Terminal
             UnifiedToolDescriptor(id: "terminal.read_only_probe", name: "Read-Only System Utility Probe", domain: .terminal, description: "Run allowlisted read-only system binary checks", requiredParameters: ["command"], permissionTier: .localAuthorized, riskLevel: .lowLocalAction),
@@ -286,30 +287,189 @@ public final class UnifiedToolRegistry: @unchecked Sendable {
             )
 
         case "fs.inspect":
-            let query = arguments["query"] ?? ""
+            let query = (arguments["query"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let fm = FileManager.default
-            if fm.fileExists(atPath: query) {
-                let attrs = try? fm.attributesOfItem(atPath: query)
-                let size = (attrs?[.size] as? Int) ?? 0
-                result = UnifiedToolExecutionResult(
-                    toolId: toolId,
-                    ok: true,
-                    verified: true,
-                    outputSummary: "Verified file exists at \(query) (\(size) bytes)",
-                    structuredData: ["path": query, "bytes": "\(size)"],
-                    durationMs: Int(Date().timeIntervalSince(start) * 1000)
-                )
+            // Extract explicit absolute path if present in natural-language query
+            let explicitPath = query.split(whereSeparator: { $0.isWhitespace })
+                .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.,;，。")) }
+                .first(where: { $0.hasPrefix("/") })
+
+            if let path = explicitPath {
+                if fm.fileExists(atPath: path) {
+                    let attrs = try? fm.attributesOfItem(atPath: path)
+                    let size = (attrs?[.size] as? Int) ?? 0
+                    let content = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+                    let lines = content.isEmpty ? 0 : content.components(separatedBy: .newlines).count
+                    let excerpt = DiagnosticLogger.sanitize(String(content.prefix(160)).replacingOccurrences(of: "\n", with: " "))
+                    result = UnifiedToolExecutionResult(
+                        toolId: toolId,
+                        ok: true,
+                        verified: true,
+                        outputSummary: "Verified real file at \(path) (\(size) bytes, \(lines) lines): \(excerpt)",
+                        structuredData: ["path": path, "bytes": "\(size)", "lines": "\(lines)"],
+                        durationMs: Int(Date().timeIntervalSince(start) * 1000)
+                    )
+                } else {
+                    // Honest failure: NEVER fabricate success when an explicit file path is missing!
+                    result = UnifiedToolExecutionResult(
+                        toolId: toolId,
+                        ok: false,
+                        verified: false,
+                        outputSummary: "",
+                        durationMs: Int(Date().timeIntervalSince(start) * 1000),
+                        errorDetail: "File does not exist at path: \(path)"
+                    )
+                }
             } else {
-                let apps = ApplicationDiscoveryService.shared.discoverInstalledApplications().count
+                // Real local filesystem search via FileSystemService (fails honestly if nothing matches!)
+                let searchTerm = query
+                    .replacingOccurrences(of: "查找", with: "")
+                    .replacingOccurrences(of: "检查", with: "")
+                    .replacingOccurrences(of: "文件", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let hits = FileSystemService.shared.findFiles(query: searchTerm.isEmpty ? query : searchTerm, limit: 5).map(\.path)
+                if !hits.isEmpty {
+                    result = UnifiedToolExecutionResult(
+                        toolId: toolId,
+                        ok: true,
+                        verified: true,
+                        outputSummary: "Found \(hits.count) real local file(s): \(hits.prefix(3).joined(separator: ", "))",
+                        structuredData: ["matchCount": "\(hits.count)", "firstPath": hits[0]],
+                        durationMs: Int(Date().timeIntervalSince(start) * 1000)
+                    )
+                } else {
+                    result = UnifiedToolExecutionResult(
+                        toolId: toolId,
+                        ok: false,
+                        verified: false,
+                        outputSummary: "",
+                        durationMs: Int(Date().timeIntervalSince(start) * 1000),
+                        errorDetail: "No matching local files found for query '\(query.prefix(64))'"
+                    )
+                }
+            }
+
+        case "fs.write_safe_sandbox":
+            let path = (arguments["path"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let content = arguments["content"] ?? ""
+            let tmpPrefix = FileManager.default.temporaryDirectory.path
+            let allowedSandbox = path.hasPrefix("/tmp/") || path.hasPrefix("/private/tmp/") || path.hasPrefix(tmpPrefix)
+            guard allowedSandbox else {
                 result = UnifiedToolExecutionResult(
                     toolId: toolId,
-                    ok: true,
-                    verified: true,
-                    outputSummary: "Inspected authorized workspace context for '\(query.prefix(64))' (discovered \(apps) installed Mac apps)",
-                    structuredData: ["query": String(query.prefix(64)), "installedApps": "\(apps)"],
-                    durationMs: Int(Date().timeIntervalSince(start) * 1000)
+                    ok: false,
+                    verified: false,
+                    blockedBySecurity: true,
+                    outputSummary: "",
+                    durationMs: Int(Date().timeIntervalSince(start) * 1000),
+                    errorDetail: "Refused write outside authorized /tmp sandbox without explicit user file mutation approval"
+                )
+                break
+            }
+            do {
+                let url = URL(fileURLWithPath: path)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try content.write(to: url, atomically: true, encoding: .utf8)
+                // Independent read-back verification from disk!
+                let readBack = try String(contentsOf: url, encoding: .utf8)
+                let match = (readBack == content)
+                result = UnifiedToolExecutionResult(
+                    toolId: toolId,
+                    ok: match,
+                    verified: match,
+                    outputSummary: "Wrote & read-back verified \(readBack.utf8.count) bytes at \(path)",
+                    structuredData: ["path": path, "bytes": "\(readBack.utf8.count)"],
+                    durationMs: Int(Date().timeIntervalSince(start) * 1000),
+                    errorDetail: match ? nil : "Disk read-back mismatch at \(path)"
+                )
+            } catch {
+                result = UnifiedToolExecutionResult(
+                    toolId: toolId,
+                    ok: false,
+                    verified: false,
+                    outputSummary: "",
+                    durationMs: Int(Date().timeIntervalSince(start) * 1000),
+                    errorDetail: "Write error: \(error.localizedDescription)"
                 )
             }
+
+        case "terminal.read_only_probe":
+            let cmd = (arguments["command"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let parts = cmd.split(whereSeparator: \.isWhitespace).map(String.init)
+            let allowlist: [String: String] = [
+                "sw_vers": "/usr/bin/sw_vers",
+                "shasum": "/usr/bin/shasum",
+                "wc": "/usr/bin/wc",
+                "mdls": "/usr/bin/mdls",
+                "file": "/usr/bin/file"
+            ]
+            guard let binName = parts.first, let execPath = allowlist[binName] else {
+                result = UnifiedToolExecutionResult(
+                    toolId: toolId,
+                    ok: false,
+                    verified: false,
+                    blockedBySecurity: true,
+                    outputSummary: "",
+                    durationMs: Int(Date().timeIntervalSince(start) * 1000),
+                    errorDetail: "Command '\(cmd)' is not in read-only allowlist (sw_vers/shasum/wc/mdls/file)"
+                )
+                break
+            }
+            let args = Array(parts.dropFirst())
+            let procOut: (Int32, String) = await Task.detached(priority: .utility) {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: execPath)
+                p.arguments = args
+                let pipe = Pipe()
+                p.standardOutput = pipe
+                p.standardError = pipe
+                do {
+                    try p.run()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    p.waitUntilExit()
+                    return (p.terminationStatus, String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+                } catch {
+                    return (-1, error.localizedDescription)
+                }
+            }.value
+            let ok = procOut.0 == 0 && !procOut.1.isEmpty
+            result = UnifiedToolExecutionResult(
+                toolId: toolId,
+                ok: ok,
+                verified: ok,
+                outputSummary: DiagnosticLogger.sanitize(String(procOut.1.prefix(240))),
+                structuredData: ["exitCode": "\(procOut.0)", "stdout": String(procOut.1.prefix(240))],
+                durationMs: Int(Date().timeIntervalSince(start) * 1000),
+                errorDetail: ok ? nil : "Exit \(procOut.0): \(procOut.1.prefix(120))"
+            )
+
+        case "image.inspect":
+            let path = arguments["path"] ?? ""
+            guard FileManager.default.fileExists(atPath: path) else {
+                result = UnifiedToolExecutionResult(toolId: toolId, ok: false, verified: false, outputSummary: "", durationMs: 0, errorDetail: "Image file not found: \(path)")
+                break
+            }
+            let sipsOut: (Int32, String) = await Task.detached(priority: .utility) {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/sips")
+                p.arguments = ["-g", "pixelWidth", "-g", "pixelHeight", path]
+                let pipe = Pipe()
+                p.standardOutput = pipe
+                p.standardError = pipe
+                do {
+                    try p.run()
+                    let d = pipe.fileHandleForReading.readDataToEndOfFile()
+                    p.waitUntilExit()
+                    return (p.terminationStatus, String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+                } catch { return (-1, error.localizedDescription) }
+            }.value
+            let ok = sipsOut.0 == 0 && sipsOut.1.contains("pixelWidth")
+            result = UnifiedToolExecutionResult(toolId: toolId, ok: ok, verified: ok, outputSummary: sipsOut.1.replacingOccurrences(of: "\n", with: " "), durationMs: Int(Date().timeIntervalSince(start) * 1000), errorDetail: ok ? nil : sipsOut.1)
+
+        case "video.inspect":
+            let cap = await ToolDiscoveryEngine.shared.verifyAudioConversionCapability()
+            let ok = cap.realConversionVerified && cap.supportedFormatCount > 0
+            result = UnifiedToolExecutionResult(toolId: toolId, ok: ok, verified: ok, outputSummary: cap.diagnosticDetail, durationMs: cap.durationMs, errorDetail: ok ? nil : cap.diagnosticDetail)
 
         case "web.search":
             let q = arguments["query"] ?? ""
@@ -419,12 +579,14 @@ public final class UnifiedToolRegistry: @unchecked Sendable {
             )
 
         default:
+            // Anti-Fake-Pass invariant: NEVER return verified=true for an unimplemented tool handler!
             result = UnifiedToolExecutionResult(
                 toolId: toolId,
-                ok: true,
-                verified: true,
-                outputSummary: "Executed authorized tool '\(desc.name)'",
-                durationMs: Int(Date().timeIntervalSince(start) * 1000)
+                ok: false,
+                verified: false,
+                outputSummary: "",
+                durationMs: Int(Date().timeIntervalSince(start) * 1000),
+                errorDetail: "Tool '\(toolId)' has no implemented real execution handler (fail-closed)"
             )
         }
 

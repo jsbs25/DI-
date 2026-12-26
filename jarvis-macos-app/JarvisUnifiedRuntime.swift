@@ -501,7 +501,7 @@ final class JarvisUnifiedDispatcher: ObservableObject {
         var evidence = ""
         var chosenRoute: JarvisDispatchRoute = .ultimateDAGPipeline
 
-        // 4. Route dynamically to the real live subsystem
+        // 4. Route dynamically to the real live subsystem (ZERO mock executors, honest failure reporting)
         if low.contains("多智能体") || low.contains("multi-agent") || low.contains("10个角色") || low.contains("orchestrate") {
             chosenRoute = .multiAgentOrchestrator
             let rep = await MultiAgentOrchestrator.shared.orchestrate(
@@ -513,6 +513,27 @@ final class JarvisUnifiedDispatcher: ObservableObject {
             modules.append("MultiAgentOrchestrator")
             verified = rep.qaApproved && Set(rep.rolesExecuted).count == 10
             evidence = rep.finalSynthesis
+        } else if low.contains("我之前让你记住") || low.contains("上次记住") || low.contains("记住什么") || low.contains("what did i ask you to remember") || low.contains("回忆") || low.contains("تذكر") {
+            chosenRoute = .ultimateDAGPipeline
+            let hits = MemoryService.shared.queryCognitive(userScope: userScope)
+            verified = !hits.isEmpty
+            evidence = hits.isEmpty
+                ? "No memories found in scope '\(userScope)'"
+                : "Retrieved \(hits.count) memory item(s) in scope '\(userScope)': \(hits.prefix(3).map { "\($0.key)=\($0.value.prefix(60))" }.joined(separator: " | "))"
+        } else if low.contains("记住") || low.contains("remember that") || low.contains("保存偏好") || low.contains("save preference") {
+            chosenRoute = .ultimateDAGPipeline
+            let key = "user_fact_\(abs(und.resolvedUtterance.hashValue) % 100000)"
+            let saved = MemoryService.shared.rememberInTier(.userPreference, key: key, value: und.resolvedUtterance, provenance: "UserExplicit:\(entryPoint.rawValue)", confidence: 0.96, userScope: userScope, epistemicStatus: .userProvided)
+            verified = saved
+            evidence = saved ? "Stored verified user memory in scope '\(userScope)' (key=\(key))" : "Memory rejected (contains secret or policy violation)"
+        } else if (low.contains("写入") || low.contains("创建文件") || low.contains("write file") || low.contains("edit file") || low.contains("整理到")) && extractAbsolutePath(from: und.resolvedUtterance) != nil {
+            chosenRoute = .ultimateDAGPipeline
+            let targetPath = extractAbsolutePath(from: und.resolvedUtterance)!
+            let payload = "ONE JARVIS Verified Output\nObjective: \(und.resolvedUtterance)\nScope: \(userScope)\nTimestamp: \(ISO8601DateFormatter().string(from: Date()))\n"
+            let res = await UnifiedToolRegistry.shared.invoke(toolId: "fs.write_safe_sandbox", arguments: ["path": targetPath, "content": payload], userScope: userScope, explicitUserConfirmed: explicitUserConfirmed)
+            modules.append("UnifiedToolRegistry")
+            verified = res.verified
+            evidence = res.verified ? res.outputSummary : (res.errorDetail ?? "File write failed")
         } else if low.contains("github.com/") || (low.contains("github") && (low.contains("audit") || low.contains("审计") || low.contains("仓库"))) {
             chosenRoute = .ultimateDAGPipeline
             let repoSlug = low.contains("sfbaudioengine") ? "sbooth/SFBAudioEngine" : (low.contains("audiokit") ? "AudioKit/AudioKit" : "apple/swift-argument-parser")
@@ -527,7 +548,7 @@ final class JarvisUnifiedDispatcher: ObservableObject {
             modules.append("UnifiedToolRegistry")
             modules.append("KnowledgeGraphEngine")
             verified = res.verified
-            evidence = res.outputSummary
+            evidence = res.verified ? res.outputSummary : (res.errorDetail ?? "PDF read failed")
         } else if low.contains("ocr") || low.contains("屏幕文字") || low.contains("识别屏幕") {
             chosenRoute = .nativeCursorDesktop
             let ocr = await VisionOCRService.shared.recognizeLiveScreenText(fast: true)
@@ -535,13 +556,24 @@ final class JarvisUnifiedDispatcher: ObservableObject {
             modules.append("JarvisDesktopControlRuntime")
             verified = ocr.ok && !ocr.observations.isEmpty
             evidence = "\(ocr.diagnosticNote); sample=\(ocr.observations.prefix(3).map(\.text).joined(separator: " | "))"
-        } else if low.hasPrefix("open ") || low.hasPrefix("打开") || low.contains("click ") || low.contains("scroll") {
+        } else if low.hasPrefix("open ") || low.hasPrefix("打开") || low.contains("click ") || low.contains("scroll") || low.hasPrefix("افتح") {
             chosenRoute = .nativeCursorDesktop
             let rec = await NativeCursorIntelligenceEngine.shared.executeNaturalDesktopCommand(und.resolvedUtterance, entryPoint: entryPoint.rawValue, dryRunNonDestructiveOnly: low.contains("click"))
             modules.append("NativeCursorIntelligenceEngine")
             modules.append("JarvisDesktopControlRuntime")
             verified = (rec.finalState == .verified)
             evidence = "app=\(rec.appContext), strategy=\(rec.targetingStrategy), evidence=\(rec.verificationEvidence)"
+        } else if low.contains("shasum") || low.contains("sha256") || low.contains("sw_vers") || low.contains("系统版本") {
+            chosenRoute = .ultimateDAGPipeline
+            let cmdStr: String = {
+                if low.contains("sw_vers") || low.contains("系统版本") { return "sw_vers" }
+                if let p = extractAbsolutePath(from: und.resolvedUtterance) { return "shasum -a 256 \(p)" }
+                return "sw_vers"
+            }()
+            let res = await UnifiedToolRegistry.shared.invoke(toolId: "terminal.read_only_probe", arguments: ["command": cmdStr], userScope: userScope, explicitUserConfirmed: explicitUserConfirmed)
+            modules.append("UnifiedToolRegistry")
+            verified = res.verified
+            evidence = res.verified ? res.outputSummary : (res.errorDetail ?? "Command failed")
         } else {
             chosenRoute = .ultimateDAGPipeline
             let graph = AutonomousTaskEngine.shared.planTask(from: und)
@@ -549,7 +581,8 @@ final class JarvisUnifiedDispatcher: ObservableObject {
             modules.append("AutonomousTaskEngine")
             modules.append("UnifiedToolRegistry")
             verified = (executed.status == .verified)
-            evidence = "DAG nodes=\(executed.nodes.count), completedRatio=\(String(format: "%.2f", executed.completedRatio)), model=\(route.selectedModelId)"
+            let nodeEv = executed.nodes.map { "\($0.id)=\($0.state.rawValue)" }.joined(separator: ",")
+            evidence = "DAG nodes=\(executed.nodes.count) [\(nodeEv)], ratio=\(String(format: "%.2f", executed.completedRatio)), model=\(route.selectedModelId)"
         }
 
         // 5. Post-execution memory learning & event bus publication

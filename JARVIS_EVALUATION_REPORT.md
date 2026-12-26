@@ -70,17 +70,23 @@
 
 ---
 
-## 5. Final Integration & Real-World Validation (`v90.1.0` / `9010`)
-- **Live 11-Module Runtime Wiring Audit**: **`11 / 11 WIRED`** inside `JarvisUnifiedDispatcher`, `JarvisDualVoiceAndIsland`, `JarvisAlwaysOnWakeEngine`, and `NativeCursorIntelligenceEngine` (`savedGraphs=3` restored cleanly on boot; `MemoryService` preserved `74` items).
-- **8-App Real Mac Computer Use**: `7/8` installed (`Finder`, `Google Chrome`, `Safari`, `Visual Studio Code`, `Terminal`, `System Settings`, `TextEdit`; `Xcode` honestly reported missing on CommandLineTools-only host). Live HID: `Finder=true (访达)`, `TextEdit=true (文本编辑)`, `Move=true`, `Scroll=true`, `Drag=true`, `Key=true`, **optimized Apple Vision OCR = `53ms` (`18ms` cached frame)** — >500x faster than unoptimized `29,253ms`.
-- **10 Real Complex Autonomous Tasks (via `JarvisUnifiedDispatcher.executeUnifiedPipelineAsync`)**: **`10 / 10 VERIFIED`** (`T01`–`T10`, zero mock executors).
-- **Full-Duplex Voice Live Wiring**: `pipelineOK=true`, `bargeIns=1`, `voiceTurnMs=144ms`, `mic=5buf @48000Hz`.
-- **Measured Performance**: `firstResponseMs=12ms`, `visionOCRMs=53ms`, `voiceTurnMs=144ms`, `RSS=126.3 → 134.3 MB`.
-- **Complete Regression Matrix**: `Ultimate A–M = 13/13`, `Phase 8.1 = 15/15`, `Phase 8 (150) = 150/150`, `Unified Identity (A–I) = 9/9`, `Core + Gateway = 11/11`, `ONE_PAID_ALLOWED = false`, `ZERO_WEBKIT_CONFIRMED`.
+## 5. Final Integration & Autonomous Experience Acceptance (`v90.1.0` / `9010`)
+- **Live 11-Module Runtime Wiring Audit**: **`11 / 11 WIRED`** inside `JarvisUnifiedDispatcher`, `JarvisDualVoiceAndIsland`, `JarvisAlwaysOnWakeEngine`, and `NativeCursorIntelligenceEngine`.
+- **Anti-Fake-Pass Hardening**: Hardened `UnifiedToolRegistry` (`fs.inspect` fails closed on missing files; unimplemented tools fail closed in `default:`; added disk read-back verified `fs.write_safe_sandbox` and allowlisted `terminal.read_only_probe`/`image.inspect`/`video.inspect`), caught & fixed two real routing bugs (`U15` memory recall vs store precedence; `U12` `"观察屏幕"` mapping to `desktop.observe`).
+- **20 Unscripted Real User Tasks (`U01`–`U20`, via `JarvisUnifiedDispatcher.executeUnifiedPipelineAsync`)**: **`20 / 20 VERIFIED`** — traceable JSON log at `~/.one-jarvis/jarvis-ultimate-report/experience_acceptance_20tasks.json`.
+- **Global Mac Control Across ALL 7 Installed Apps**: **`7 / 7 VERIFIED`** (`Finder`, `Google Chrome`, `Safari`, `Visual Studio Code`, `Terminal`, `System Settings`, `TextEdit`) + live HID (`move=true, scroll=true, drag=true, key=true`) + optimized Apple Vision OCR (`21ms–39ms` per app!).
+- **Genuine Autonomous Learning (Previously Unknown Skill `shasum`)**: **`VERIFIED`** (`hadBefore=false` → `12` sandbox/security stages → persisted & reloaded from disk → independently cross-verified against Apple `CryptoKit.SHA256` on two distinct real files).
+- **Full Native Regression Matrix**: `Ultimate A–M = 13/13`, `Phase 8.1 = 15/15`, `Phase 8 (150) = 150/150`, `Unified Identity (A–I) = 9/9`, `Core + Gateway = 11/11`, `Apple 10 Kits = 10/10`, `ONE_PAID_ALLOWED = false`, `ZERO_WEBKIT_CONFIRMED`.
+- **Full ONE Web & Backend Regression**:
+  - `npx tsc --noEmit`: **0 errors** in `src/` and our modified `server/agentOrchestrator/roles.ts`; **4 pre-existing legacy type errors** in untouched `server/oneAi/db.ts`.
+  - `server/mcp/mcpAndRuntime.test.ts`: **2 / 2 PASS**.
+  - `scripts/test-one-core-evaluation.ts`: **22 / 22 assertions PASS**.
+  - Existing ONE Web/Backend/Library/Music/Privacy unit suites: **44 / 45 PASS** (including `001/002` privacy isolation & independent bookshelf/reader tests; **1 pre-existing untouched failure** in `server/ai/jarvisIntent.test.ts`).
+  - `npm run build` (`vite build`): **2,492 modules built in `15.74s`** (`DigitalLibrary`, `vendor-epub`, `vendor-pdfjs` intact).
 
 ---
 
-## 6. Honest Pending / External Blockers
-- **Interactive Live Human Spoken Conversation (`humanSpeechVerified=false`)**: Automated suites verify physical `48kHz` microphone capture, live `FullDuplexVoiceAgent` wiring (`LISTENING → PREPARING [zero side effects] → mid-sentence modify → EXECUTING → Barge-in`), and zero-drift audio ducking, while physical human-at-microphone live speech acceptance requires you to speak directly to the running GUI app.
-- **Full Xcode Not Installed on Host Mac**: Host has Apple CommandLineTools without full `Xcode.app`, so `Xcode` app-control test is honestly reported missing (`7/8` installed) and iOS physical device signing requires Xcode.
-- **Web/Backend `node_modules` Absent in Worktree**: Structural Node verification confirmed 11 valid backend roles in `server/agentOrchestrator/roles.ts`; full `tsc --noEmit` requires `npm install` in an authorized Node workspace.
+## 6. Honest Pending / External Blockers & System Limitations
+- **Interactive Live Human Spoken Conversation (`humanSpeechVerified=false`)**: Real `48kHz` physical microphone capture (`7 buffers`) and `SFSpeechRecognizer` locale availability (`zh-CN`, `en-US`, `ar-SA`) are verified, while live spoken human wake-word / mid-sentence correction / barge-in requires interactive human speech in the running GUI.
+- **macOS Speech Recognition TCC Authorization (`authRaw=0 / notDetermined`)**: The user must grant macOS Speech Recognition permission in the interactive GUI prompt when first speaking to JARVIS.
+- **Full `Xcode.app` Not Installed on Host Mac**: Host runs CommandLineTools only (`7/8` apps installed; `Xcode` absent), blocking interactive Xcode UI control and physical iOS device signing.

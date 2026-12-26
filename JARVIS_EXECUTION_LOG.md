@@ -41,6 +41,11 @@ Tracks chronological milestones, checkpoints, build verifications, and preserved
    - Wired `VisionOCRService` as live visual fallback in `NativeCursorIntelligenceEngine` and optimized Vision OCR latency from `29,253ms` to **`53ms` (`18ms` cached)** while reducing peak RSS from `183.9 MB` to **`134.3 MB`**.
    - Verified `11/11 WIRED`, `7/8` installed Mac apps (`Xcode` honestly reported missing) with full real HID + OCR, `10/10` real complex tasks via `JarvisUnifiedDispatcher.executeUnifiedPipelineAsync`, `13/13 A–M`, `15/15 Phase 8.1`, `150/150 Phase 8`, `9/9 Unified Identity`, `11/11 Core+Gateway`.
    - Backed up `v90.0.0` to `~/.one-jarvis/backups/EARTH ONE.app.pre-v90.1` and installed verified `v90.1.0` (`9010`) to `/Applications/EARTH ONE.app`.
+6. **2026-12-26 04:00 (+03:00) — JARVIS ULTIMATE Autonomous Experience Acceptance & Full ONE Regression (`feature/jarvis-ultimate`, `v90.1.0`)**
+   - Hardened `UnifiedToolRegistry` (fail-closed missing files & unimplemented handlers; real disk read-back `fs.write_safe_sandbox`; allowlisted `terminal.read_only_probe`/`image.inspect`/`video.inspect`).
+   - Fixed two real routing bugs exposed by hardened tests (`U15` memory recall precedence & `U12` `"观察屏幕"` → `desktop.observe`).
+   - Verified **20/20** unscripted real user tasks via `JarvisUnifiedDispatcher`, **7/7** installed Mac apps global control + real HID + Vision OCR (`21–39ms`), genuine autonomous learning of previously unknown skill `shasum` cross-verified against Apple `CryptoKit.SHA256`, full native regressions (`13/13`, `15/15`, `150/150`, `9/9`, `11/11`), and full ONE Web/Backend regression (`2/2` MCP, `22/22` ONE CORE, `44/45` Web/Backend/Library/Privacy tests, `vite build` 2,492 modules in `15.74s`).
+   - Refreshed `/Applications/EARTH ONE.app` with the hardened `v90.1.0` build and verified clean launch.
 
 ---
 

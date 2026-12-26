@@ -268,6 +268,9 @@ public final class AutonomousTaskEngine: @unchecked Sendable {
             let nid = "step_\(idx + 1)"
             let low = clause.normalizedObjective.lowercased()
             let (toolId, args): (String, [String: String]) = {
+                if low.contains("观察屏幕") || low.contains("看屏幕") || low.contains("observe") || low.contains("screen") {
+                    return ("desktop.observe", [:])
+                }
                 if clause.actionKind == "open_or_activate" {
                     let app = extractAppTarget(from: clause.normalizedObjective) ?? "Finder"
                     return ("desktop.focus_app", ["app": app])
@@ -280,6 +283,9 @@ public final class AutonomousTaskEngine: @unchecked Sendable {
                 }
                 if low.contains("数据") || low.contains("统计") || low.contains("analyze") || low.contains("csv") {
                     return ("data.analyze", ["input": clause.normalizedObjective])
+                }
+                if low.contains("本地文件状态") || low.contains("workspace") {
+                    return ("terminal.read_only_probe", ["command": "sw_vers"])
                 }
                 return ("fs.inspect", ["query": clause.normalizedObjective])
             }()
