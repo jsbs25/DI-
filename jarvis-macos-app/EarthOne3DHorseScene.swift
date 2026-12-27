@@ -489,7 +489,7 @@ struct EarthOneLiving3DHorseView: NSViewRepresentable {
         view.rendersContinuously = true
         view.isPlaying = true
         view.allowsCameraControl = false
-        view.preferredFramesPerSecond = 60
+        view.preferredFramesPerSecond = 30
         view.wantsLayer = true
         view.layer?.backgroundColor = NSColor.clear.cgColor
         return view

@@ -80,7 +80,7 @@ final class EarthOneInterpreterCognitiveStore: ObservableObject {
         r.timeoutInterval = 25
         r.setValue("application/json", forHTTPHeaderField: "Accept")
         r.setValue(base, forHTTPHeaderField: "Origin")
-        if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token"); if !token.isEmpty {
             r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         if let body {

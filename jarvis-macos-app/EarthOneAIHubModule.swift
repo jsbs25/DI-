@@ -507,7 +507,7 @@ final class EarthOneAIHubStore: ObservableObject {
     }
 
     var authToken: String {
-        UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
     }
 
     var persistentProfileKey: String {
@@ -1999,12 +1999,12 @@ final class EarthOneAIHubStore: ObservableObject {
         // Native macOS ScreenCaptureKit fallback via /usr/sbin/screencapture when live stream hasn't warmed up yet
         let tmpPath = (NSTemporaryDirectory() as NSString).appendingPathComponent("earth_one_live_eye.jpg")
         try? FileManager.default.removeItem(atPath: tmpPath)
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        proc.arguments = ["-x", "-t", "jpg", tmpPath]
-        try? proc.run()
-        proc.waitUntilExit()
-        if proc.terminationStatus == 0,
+        let cap = MacNativeController.runProcessWithTimeout(
+            executable: "/usr/sbin/screencapture",
+            arguments: ["-x", "-t", "jpg", tmpPath],
+            timeoutSec: 5.0
+        )
+        if cap.ok,
            let jpg = try? Data(contentsOf: URL(fileURLWithPath: tmpPath)),
            let nsImg = NSImage(data: jpg) {
             let b64 = jpg.base64EncodedString()

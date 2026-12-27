@@ -238,7 +238,7 @@ final class EarthOneLanguageCenterStore: ObservableObject {
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue(base, forHTTPHeaderField: "Origin")
         req.setValue("\(base)/", forHTTPHeaderField: "Referer")
-        if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token"); if !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         if let body = jsonBody {

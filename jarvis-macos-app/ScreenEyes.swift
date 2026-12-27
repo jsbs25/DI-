@@ -76,11 +76,12 @@ final class NativeScreenEyes: NSObject, SCStreamOutput, SCStreamDelegate, @unche
 
     /// Resets stale macOS TCC ScreenCapture entry (common after ad-hoc app rebuilds), re-requests access, and opens System Settings.
     func resetScreenRecordingTCCAndOpenSettings() {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        proc.arguments = ["reset", "ScreenCapture", "com.earthone.jarvis.app"]
-        try? proc.run()
-        proc.waitUntilExit()
+        let bundleId = Bundle.main.bundleIdentifier ?? "com.earthone.jarvis.app"
+        _ = MacNativeController.runProcessWithTimeout(
+            executable: "/usr/bin/tccutil",
+            arguments: ["reset", "ScreenCapture", bundleId],
+            timeoutSec: 5.0
+        )
         _ = CGRequestScreenCaptureAccess()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
@@ -137,7 +138,11 @@ final class NativeScreenEyes: NSObject, SCStreamOutput, SCStreamDelegate, @unche
             await self.stopAsync()
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                guard let display = content.displays.first else {
+                // Multi-monitor aware: pick the display containing the current mouse pointer, fallback to primary display
+                let mouseLoc = await MainActor.run { NSEvent.mouseLocation }
+                let primaryHeight = CGFloat(CGDisplayPixelsHigh(CGMainDisplayID()))
+                let cgMouse = CGPoint(x: mouseLoc.x, y: primaryHeight - mouseLoc.y)
+                guard let display = content.displays.first(where: { $0.frame.contains(cgMouse) }) ?? content.displays.first else {
                     self.notifyStatus(false, "未检测到显示器")
                     return
                 }
@@ -220,8 +225,8 @@ final class NativeScreenEyes: NSObject, SCStreamOutput, SCStreamDelegate, @unche
         lastEmitTime = now
         let jpegData = mutableData as Data
         let b64 = jpegData.base64EncodedString()
-        let digest = Insecure.SHA1.hash(data: Data(b64.prefix(4096).utf8))
-        let hashStr = digest.map { String(format: "%02x", $0) }.joined().prefix(16)
+        let digest = SHA256.hash(data: jpegData)
+        let hashStr = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
         let nsImg = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
 
         let snap = LiveFrameSnapshot(

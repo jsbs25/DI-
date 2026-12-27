@@ -183,15 +183,27 @@
     function addLog(role, title, text) {
       const div = document.createElement('div');
       div.className = 'item ' + (role === 'user' ? 'user' : 'jarvis');
-      div.innerHTML = `<div class="meta"><span>${title}</span><span>${new Date().toLocaleTimeString()}</span></div><div>${String(text).replace(/</g, '&lt;')}</div>`;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const titleSpan = document.createElement('span');
+      titleSpan.textContent = String(title ?? '');
+      const timeSpan = document.createElement('span');
+      timeSpan.textContent = new Date().toLocaleTimeString();
+      meta.append(titleSpan, timeSpan);
+      const bodyDiv = document.createElement('div');
+      bodyDiv.textContent = String(text ?? '');
+      div.append(meta, bodyDiv);
       logEl.prepend(div);
     }
 
     async function callDesktop(action, args = {}) {
       telemetryEl.textContent = '正在执行本机动作：' + action + '…';
+      const bridgeTok = typeof window.__JARVIS_LOCAL_BRIDGE_TOKEN__ === 'string' ? window.__JARVIS_LOCAL_BRIDGE_TOKEN__ : '';
+      const headers = { 'Content-Type': 'application/json' };
+      if (bridgeTok) headers['X-Jarvis-Bridge-Token'] = bridgeTok;
       const res = await fetch('/api/action', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ action, args }),
       });
       const data = await res.json();

@@ -299,10 +299,9 @@ final class JarvisControlEngine {
              .openURL, .clipboardRead, .fileSearch, .fileRead:
             return .low
         case .closeApp, .axPress, .axSetValue, .click, .doubleClick, .drag,
-             .typeText, .hotkey, .clipboardWrite, .fileCreate, .fileMove,
-             .runAppleScript, .runTerminal, .systemControl:
+             .typeText, .hotkey, .clipboardWrite, .fileCreate, .systemControl:
             return .medium
-        case .fileDelete, .sendMessage:
+        case .fileMove, .fileDelete, .runAppleScript, .runTerminal, .sendMessage:
             return .high
         }
     }
@@ -395,12 +394,27 @@ final class JarvisControlEngine {
             error = ok ? nil : (res["error"] as? String)
 
         case .closeApp:
-            channel = .scriptOrIntent
-            let name = (req.args["app"] ?? req.targetApp ?? "").replacingOccurrences(of: "\"", with: "")
-            let res = ctrl.runAppleScript("tell application \"\(name)\" to quit")
-            ok = (res["ok"] as? Bool) ?? false
-            summary = ok ? "已关闭 \(name)" : "关闭 \(name) 失败"
-            error = ok ? nil : (res["error"] as? String)
+            channel = .nativeAPI
+            let name = (req.args["app"] ?? req.targetApp ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let lowerName = name.lowercased()
+            let protectedApps: Set<String> = ["finder", "dock", "windowserver", "loginwindow", "systemuiserver", "jarvis", "earth one"]
+            if lowerName.isEmpty || protectedApps.contains(lowerName) {
+                ok = false
+                error = "禁止关闭系统核心或空应用"
+                summary = "安全拦截：不允许关闭 \(name)"
+            } else if let target = NSWorkspace.shared.runningApplications.first(where: {
+                let loc = ($0.localizedName ?? "").lowercased()
+                let bid = ($0.bundleIdentifier ?? "").lowercased()
+                return loc == lowerName || bid == lowerName
+            }) {
+                ok = target.terminate()
+                summary = ok ? "已安全关闭 \(target.localizedName ?? name)" : "关闭 \(name) 失败"
+                error = ok ? nil : "terminate_failed"
+            } else {
+                ok = false
+                error = "app_not_running"
+                summary = "未找到正在运行的应用：\(name)"
+            }
 
         case .listWindows:
             channel = .nativeAPI
@@ -519,25 +533,37 @@ final class JarvisControlEngine {
             channel = .nativeAPI
             let src = req.args["src"] ?? ""
             let dst = req.args["dst"] ?? ""
-            do {
-                try FileManager.default.moveItem(atPath: src, toPath: dst)
-                ok = true
-                summary = "已移动文件到：\(dst)"
-            } catch let e {
-                error = e.localizedDescription
-                summary = "移动失败：\(e.localizedDescription)"
+            if !Self.isAllowedFileMutationPath(src) || !Self.isAllowedFileMutationPath(dst) {
+                ok = false
+                error = "安全边界拦截：文件移动仅允许在桌面、下载、文稿或临时目录内操作"
+                summary = error!
+            } else {
+                do {
+                    try FileManager.default.moveItem(atPath: src, toPath: dst)
+                    ok = true
+                    summary = "已移动文件到：\(dst)"
+                } catch let e {
+                    error = e.localizedDescription
+                    summary = "移动失败：\(e.localizedDescription)"
+                }
             }
 
         case .fileDelete:
             channel = .nativeAPI
             let path = req.args["path"] ?? ""
-            do {
-                try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
-                ok = true
-                summary = "已移入废纸篓：\(path)"
-            } catch let e {
-                error = e.localizedDescription
-                summary = "删除失败：\(e.localizedDescription)"
+            if !Self.isAllowedFileMutationPath(path) {
+                ok = false
+                error = "安全边界拦截：禁止删除系统目录、隐藏凭据或非工作区路径"
+                summary = error!
+            } else {
+                do {
+                    try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+                    ok = true
+                    summary = "已移入废纸篓：\(path)"
+                } catch let e {
+                    error = e.localizedDescription
+                    summary = "删除失败：\(e.localizedDescription)"
+                }
             }
 
         case .runAppleScript:
@@ -550,28 +576,28 @@ final class JarvisControlEngine {
 
         case .runTerminal:
             channel = .nativeAPI
-            let cmd = req.args["command"] ?? ""
-            let proc = Process()
-            let outPipe = Pipe()
-            let errPipe = Pipe()
-            proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            proc.arguments = ["-lc", cmd]
-            proc.standardOutput = outPipe
-            proc.standardError = errPipe
-            do {
-                try proc.run()
-                proc.waitUntilExit()
-                let out = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                ok = proc.terminationStatus == 0
-                payload["exitCode"] = String(proc.terminationStatus)
-                payload["stdout"] = String(out.prefix(4000))
-                payload["stderr"] = String(err.prefix(2000))
-                summary = ok ? "命令执行成功" : "命令失败（exit \(proc.terminationStatus)）"
-                error = ok ? nil : err
-            } catch let e {
-                error = e.localizedDescription
-                summary = "命令启动失败：\(e.localizedDescription)"
+            let cmd = (req.args["command"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if cmd.isEmpty || cmd.count > 1200 {
+                ok = false
+                error = "命令为空或超过安全长度限制"
+                summary = error!
+            } else if Self.isDangerousShellCommand(cmd) {
+                ok = false
+                error = "安全护栏已阻止高危破坏性、远程管道或敏感凭据读取命令"
+                summary = error!
+            } else {
+                let res = MacNativeController.runProcessWithTimeout(
+                    executable: "/bin/zsh",
+                    arguments: ["-lc", cmd],
+                    timeoutSec: 15.0,
+                    maxBytes: 256 * 1024
+                )
+                ok = res.ok
+                payload["exitCode"] = String(res.exitCode)
+                payload["stdout"] = String(res.stdout.prefix(4000))
+                payload["stderr"] = String(res.stderr.prefix(2000))
+                summary = ok ? "命令执行成功" : (res.timedOut ? "命令超时已自动终止" : "命令失败（exit \(res.exitCode)）")
+                error = ok ? nil : res.stderr
             }
 
         case .sendMessage:
@@ -655,5 +681,34 @@ final class JarvisControlEngine {
             durationMs: duration,
             stateChanged: changed
         )
+    }
+}
+
+
+extension JarvisControlEngine {
+    /// Restricts file move/trash operations to standard user workspaces and blocks sensitive paths.
+    static func isAllowedFileMutationPath(_ rawPath: String) -> Bool {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        let resolved = URL(fileURLWithPath: expanded).standardizedFileURL.resolvingSymlinksInPath().path
+        let lower = resolved.lowercased()
+        let forbiddenFragments = ["/.ssh", "/.one-jarvis", "/.gnupg", "/.aws", "/keychains", "/.env", "/system/", "/library/"]
+        if forbiddenFragments.contains(where: { lower.contains($0) }) { return false }
+
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
+        let allowedRoots = [
+            home + "/Desktop/",
+            home + "/Downloads/",
+            home + "/Documents/",
+            "/tmp/",
+            "/private/tmp/"
+        ]
+        return allowedRoots.contains(where: { resolved.hasPrefix($0) })
+    }
+
+    static func isDangerousShellCommand(_ cmd: String) -> Bool {
+        let pattern = #"(?:\brm\s+(?:-[a-z]*\s+)*(?:-[a-z]*r[a-z]*|-[a-z]*f[a-z]*|--recursive|--force)|\bmkfs\b|\bdd\s+if=|\bdiskutil\s+erase\b|:\(\)\s*\{|\bsudo\b|\bsu\s+-|\bshutdown\b|\breboot\b|\bhalt\b|\bnvram\b|\bcsrutil\b|\bpasswd\b|\bchmod\s+777\b|(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh|node|python)|base64\s+(?:-d|--decode)[^\n|]*\|\s*(?:sh|bash|zsh|node|python)|(?:\.ssh\/|\.one-jarvis\/bridge-token|\.jarvis-master-secret|\.env\b|keychain|security\s+find-(?:generic|internet)-password|\/etc\/shadow|id_rsa|id_ed25519)|\b(?:nc|netcat|ncat|socat)\b)"#
+        return cmd.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 }

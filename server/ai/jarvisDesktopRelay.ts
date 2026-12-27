@@ -402,6 +402,15 @@ export function attachJarvisDesktopRelayWs(wss: WebSocketServer): void {
       token = headerTok;
     }
     if (!token) {
+      const protoHeader = String(req.headers['sec-websocket-protocol'] || '');
+      for (const part of protoHeader.split(',').map((s) => s.trim())) {
+        if (part.startsWith('jarvis-tok.')) {
+          token = part.slice('jarvis-tok.'.length).trim();
+          break;
+        }
+      }
+    }
+    if (!token) {
       try {
         const urlObj = new URL(req.url || '/ws/jarvis-desktop', 'http://localhost');
         token = String(urlObj.searchParams.get('token') || '').trim();

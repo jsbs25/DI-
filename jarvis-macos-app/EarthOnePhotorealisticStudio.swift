@@ -1,6 +1,8 @@
 import Foundation
 import AppKit
+#if canImport(ImagePlayground)
 import ImagePlayground
+#endif
 import CoreGraphics
 
 // MARK: - ONE Photorealistic Cinema & Portrait Director + Sovereign Own Image Engine (ZERO Free Pollinations Trash!)
@@ -137,19 +139,19 @@ final class EarthOneSovereignImageConfig: ObservableObject {
         didSet { UserDefaults.standard.set(backend.rawValue, forKey: "one_own_img_backend") }
     }
     @Published var geminiApiKey: String {
-        didSet { UserDefaults.standard.set(geminiApiKey, forKey: "one_own_img_gemini_key") }
+        didSet { EarthOneKeychainStore.shared.saveSecret(geminiApiKey, forKey: "one_own_img_gemini_key") }
     }
     @Published var openaiBaseURL: String {
         didSet { UserDefaults.standard.set(openaiBaseURL, forKey: "one_own_img_openai_base") }
     }
     @Published var openaiApiKey: String {
-        didSet { UserDefaults.standard.set(openaiApiKey, forKey: "one_own_img_openai_key") }
+        didSet { EarthOneKeychainStore.shared.saveSecret(openaiApiKey, forKey: "one_own_img_openai_key") }
     }
     @Published var openaiModel: String {
         didSet { UserDefaults.standard.set(openaiModel, forKey: "one_own_img_openai_model") }
     }
     @Published var bflApiKey: String {
-        didSet { UserDefaults.standard.set(bflApiKey, forKey: "one_own_img_bfl_key") }
+        didSet { EarthOneKeychainStore.shared.saveSecret(bflApiKey, forKey: "one_own_img_bfl_key") }
     }
     @Published var localDiffusionURL: String {
         didSet { UserDefaults.standard.set(localDiffusionURL, forKey: "one_own_img_local_url") }
@@ -159,11 +161,11 @@ final class EarthOneSovereignImageConfig: ObservableObject {
     private init() {
         let savedBackend = UserDefaults.standard.string(forKey: "one_own_img_backend") ?? "auto"
         self.backend = SovereignImageBackend(rawValue: savedBackend) ?? .auto
-        self.geminiApiKey = UserDefaults.standard.string(forKey: "one_own_img_gemini_key") ?? ""
+        self.geminiApiKey = EarthOneKeychainStore.shared.loadSecret(forKey: "one_own_img_gemini_key")
         self.openaiBaseURL = UserDefaults.standard.string(forKey: "one_own_img_openai_base") ?? "https://api.openai.com/v1"
-        self.openaiApiKey = UserDefaults.standard.string(forKey: "one_own_img_openai_key") ?? ""
+        self.openaiApiKey = EarthOneKeychainStore.shared.loadSecret(forKey: "one_own_img_openai_key")
         self.openaiModel = UserDefaults.standard.string(forKey: "one_own_img_openai_model") ?? "gpt-image-1"
-        self.bflApiKey = UserDefaults.standard.string(forKey: "one_own_img_bfl_key") ?? ""
+        self.bflApiKey = EarthOneKeychainStore.shared.loadSecret(forKey: "one_own_img_bfl_key")
         self.localDiffusionURL = UserDefaults.standard.string(forKey: "one_own_img_local_url") ?? "http://127.0.0.1:7860"
     }
 
@@ -389,6 +391,7 @@ final class EarthOneNativeImageRenderer {
         englishPrompt: String,
         style: HubImageStylePreset
     ) async -> NativeRenderedArtwork? {
+        #if canImport(ImagePlayground)
         if #available(macOS 15.4, *) {
             do {
                 let creator = try await ImageCreator()
@@ -414,6 +417,7 @@ final class EarthOneNativeImageRenderer {
                 return nil
             }
         }
+        #endif
         return nil
     }
 

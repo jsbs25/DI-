@@ -2,6 +2,40 @@ import Foundation
 import SwiftUI
 import AppKit
 import AVFoundation
+
+/// Unified microphone ownership arbiter preventing AVAudioEngine contention across Wake, Duplex, Tutor, and Interpreter.
+final class JarvisAudioSessionArbiter: @unchecked Sendable {
+    static let shared = JarvisAudioSessionArbiter()
+
+    private let lock = NSLock()
+    private var activeOwner: String? = nil
+    private var revokeHandler: (() -> Void)? = nil
+
+    private init() {}
+
+    func claimMicrophone(owner: String, onRevoke: @escaping () -> Void) {
+        var previousRevoke: (() -> Void)? = nil
+        lock.lock()
+        if let prev = activeOwner, prev != owner {
+            previousRevoke = revokeHandler
+        }
+        activeOwner = owner
+        revokeHandler = onRevoke
+        lock.unlock()
+        previousRevoke?()
+    }
+
+    func releaseMicrophone(owner: String) {
+        lock.lock()
+        if activeOwner == owner {
+            activeOwner = nil
+            revokeHandler = nil
+        }
+        lock.unlock()
+    }
+}
+
+
 import Speech
 import ONEJarvisCore
 
@@ -335,6 +369,7 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
     }
 
     private func tearDownSession() {
+        JarvisAudioSessionArbiter.shared.releaseMicrophone(owner: "always-on-wake")
         rollingRestartTimer?.invalidate()
         rollingRestartTimer = nil
         commandSilenceTimer?.invalidate()
@@ -404,10 +439,18 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             return
         }
 
+        JarvisAudioSessionArbiter.shared.claimMicrophone(owner: "always-on-wake") { [weak self] in
+            Task { @MainActor in
+                self?.tearDownSession()
+            }
+        }
+        var lastLevelDispatchAt: Double = 0
         inputNode.removeTap(onBus: 0)
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             request.append(buffer)
-            // Compute real-time mic RMS so the J.A.R.V.I.S. character aura visibly reacts to EVERY spoken word!
+            let now = CFAbsoluteTimeGetCurrent()
+            guard now - lastLevelDispatchAt >= 0.066 else { return } // ~15Hz UI meter throttle
+            lastLevelDispatchAt = now
             if let ch = buffer.floatChannelData?[0] {
                 let n = Int(buffer.frameLength)
                 var sum: Float = 0

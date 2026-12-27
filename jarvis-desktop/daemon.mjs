@@ -4473,8 +4473,14 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && (urlObj.pathname === '/' || urlObj.pathname === '/index.html')) {
     if (fs.existsSync(UI_HTML_PATH)) {
+      const rawHtml = fs.readFileSync(UI_HTML_PATH, 'utf8');
+      const safeTokJson = JSON.stringify(BRIDGE_TOKEN).replace(/</g, '\\u003c');
+      const tokenScript = `<script>window.__JARVIS_LOCAL_BRIDGE_TOKEN__=${safeTokJson};</script>`;
+      const htmlWithToken = rawHtml.includes('</head>')
+        ? rawHtml.replace('</head>', `${tokenScript}\n</head>`)
+        : `${tokenScript}\n${rawHtml}`;
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(fs.readFileSync(UI_HTML_PATH, 'utf8'));
+      res.end(htmlWithToken);
       return;
     }
     sendJson(res, 200, { ok: true, name: 'J.A.R.V.I.S. Desktop Bridge' });
@@ -4534,17 +4540,65 @@ const server = http.createServer(async (req, res) => {
   sendJson(res, 404, { ok: false, error: 'Not found' });
 });
 
+const NATIVE_APP_RELAY_LOCK_PATH = path.join(HOME_DIR, '.one-jarvis', 'native-app-relay.lock');
+
+function isNativeAppRelayActive() {
+  try {
+    if (!fs.existsSync(NATIVE_APP_RELAY_LOCK_PATH)) return false;
+    const raw = JSON.parse(fs.readFileSync(NATIVE_APP_RELAY_LOCK_PATH, 'utf8'));
+    const pid = Number(raw?.pid || 0);
+    const ts = Number(raw?.ts || 0);
+    if (!pid || Date.now() - ts > 25_000) return false;
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------- Persistent Outbound WSS Relay to EARTH ONE (Zero Chrome Loopback CORS Blocks!) ----------
 async function startOutboundRelay() {
   const wsBase = SITE_ORIGIN.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
-  const relayUrl = `${wsBase}/ws/jarvis-desktop?token=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  const relayUrl = `${wsBase}/ws/jarvis-desktop`;
+  const relayProtocols = ['jarvis-relay.v1', `jarvis-tok.${BRIDGE_TOKEN}`];
   const pw = await loadPlaywright();
+  let reconnectTimer = null;
+  let reconnectAttempt = 0;
+
+  const scheduleReconnect = (baseMs = 2500) => {
+    if (reconnectTimer) return;
+    reconnectAttempt = Math.min(reconnectAttempt + 1, 5);
+    const backoff = Math.min(30_000, Math.round(baseMs * Math.pow(1.7, reconnectAttempt - 1)));
+    const jitter = Math.floor(Math.random() * 600);
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, backoff + jitter);
+  };
 
   const connect = () => {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    // Yield outbound relay ownership while the native macOS Jarvis.app is actively connected to prevent 4002 ping-pong kicks
+    if (isNativeAppRelayActive()) {
+      reconnectAttempt = 0;
+      if (desktopRelaySocket && desktopRelaySocket.readyState <= 1) {
+        try { desktopRelaySocket.close(1000, 'Yielding relay to native Jarvis.app'); } catch {}
+        desktopRelaySocket = null;
+      }
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connect();
+      }, 5000);
+      return;
+    }
     try {
-      const ws = new WebSocket(relayUrl);
+      const ws = new WebSocket(relayUrl, relayProtocols);
       desktopRelaySocket = ws;
       ws.addEventListener('open', () => {
+        reconnectAttempt = 0;
         console.log(`[J.A.R.V.I.S. Desktop v5.5.0] Outbound relay connected to ${wsBase}/ws/jarvis-desktop`);
         ws.send(
           JSON.stringify({
@@ -4687,18 +4741,21 @@ async function startOutboundRelay() {
           }
         }
       });
-      ws.addEventListener('close', () => {
-        if (desktopRelaySocket === ws) desktopRelaySocket = null;
-        setTimeout(connect, 2500);
+      ws.addEventListener('close', (ev) => {
+        if (desktopRelaySocket !== ws) return;
+        desktopRelaySocket = null;
+        const waitMs = ev?.code === 4002 ? 6000 : 2500;
+        scheduleReconnect(waitMs);
       });
       ws.addEventListener('error', () => {
-        if (desktopRelaySocket === ws) desktopRelaySocket = null;
+        if (desktopRelaySocket !== ws) return;
         try {
           ws.close();
         } catch {}
+        scheduleReconnect(2500);
       });
     } catch {
-      setTimeout(connect, 3000);
+      scheduleReconnect(3000);
     }
   };
 

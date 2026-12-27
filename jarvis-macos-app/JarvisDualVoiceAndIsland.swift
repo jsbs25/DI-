@@ -200,6 +200,7 @@ final class JarvisDualVoicePipeline: ObservableObject {
     @Published var pipelineBadge: String = "实时语音待命"
 
     private let audioFlags = JarvisDuplexAudioFlags()
+    private let audioSendQueue = DispatchQueue(label: "com.earthone.jarvis.duplex.send", qos: .userInitiated)
     private var wsTask: URLSessionWebSocketTask? = nil
     private var receiveTask: Task<Void, Never>? = nil
     private var fallbackGuardTask: Task<Void, Never>? = nil
@@ -654,7 +655,14 @@ final class JarvisDualVoicePipeline: ObservableObject {
             return
         }
 
+        JarvisAudioSessionArbiter.shared.claimMicrophone(owner: "duplex-voice") { [weak self] in
+            Task { @MainActor in
+                self?.stopDuplexAudioEngine()
+            }
+        }
         let flagsRef = self.audioFlags
+        let sendQueue = self.audioSendQueue
+        var lastLevelDispatchAt: Double = 0
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: hwFormat) { [weak self] buffer, _ in
             guard let self else { return }
@@ -672,11 +680,14 @@ final class JarvisDualVoicePipeline: ObservableObject {
             if !flagsRef.isMuted && !echoGated {
                 _ = FullDuplexVoiceAgent.shared.ingestAudioLevel(rms: rms)
             }
-            DispatchQueue.main.async { self.micLevel = (flagsRef.isMuted || echoGated) ? 0 : level }
+            let monoNow = CFAbsoluteTimeGetCurrent()
+            if monoNow - lastLevelDispatchAt >= 0.066 {
+                lastLevelDispatchAt = monoNow
+                let clamped = (flagsRef.isMuted || echoGated) ? Float(0) : level
+                DispatchQueue.main.async { self.micLevel = clamped }
+            }
 
-            // Layer 2 Strict Half-Duplex Speaker Echo Gate:
-            // NEVER stream mic audio back to server while Jarvis is speaking or within 950ms echo tail!
-            // User can always click the glowing orb or press ⌥Space to interrupt instantly.
+            // Layer 2 Strict Half-Duplex Speaker Echo Gate
             guard !flagsRef.isMuted, flagsRef.isWsReady, !echoGated else { return }
 
             let ratio = 16000.0 / hwFormat.sampleRate
@@ -692,11 +703,15 @@ final class JarvisDualVoicePipeline: ObservableObject {
             }
             if err == nil, outBuf.frameLength > 0, let ptr = outBuf.int16ChannelData?[0] {
                 let pcm = Data(bytes: ptr, count: Int(outBuf.frameLength) * 2)
-                let b64 = pcm.base64EncodedString()
-                let payload: [String: Any] = ["type": "audio", "mimeType": "audio/pcm;rate=16000", "data": b64]
-                if let d = try? JSONSerialization.data(withJSONObject: payload),
-                   let s = String(data: d, encoding: .utf8) {
-                    self.wsTask?.send(.string(s)) { _ in }
+                // Offload Base64 + JSON + WebSocket send off the real-time CoreAudio tap thread
+                sendQueue.async { [weak self] in
+                    guard let self else { return }
+                    let b64 = pcm.base64EncodedString()
+                    let payload: [String: Any] = ["type": "audio", "mimeType": "audio/pcm;rate=16000", "data": b64]
+                    if let d = try? JSONSerialization.data(withJSONObject: payload),
+                       let s = String(data: d, encoding: .utf8) {
+                        self.wsTask?.send(.string(s)) { _ in }
+                    }
                 }
             }
         }
@@ -735,6 +750,7 @@ final class JarvisDualVoicePipeline: ObservableObject {
     }
 
     private func stopDuplexAudioEngine() {
+        JarvisAudioSessionArbiter.shared.releaseMicrophone(owner: "duplex-voice")
         audioEngine?.inputNode.removeTap(onBus: 0)
         playerNode?.stop()
         audioEngine?.stop()
@@ -825,7 +841,7 @@ private struct AppleIntelligenceScreenEdgeView: View {
     @ObservedObject var hub: EarthOneAIHubStore
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { tl in
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !hub.jarvisIsRunning && voice.phase == .idle)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             let speed: Double = (hub.jarvisIsRunning || voice.phase == .thinking || voice.phase == .acting) ? 1.15 : 0.58
             let angle = Angle(degrees: (t * 68.0 * speed).truncatingRemainder(dividingBy: 360.0))
@@ -841,7 +857,7 @@ private struct AppleIntelligenceScreenEdgeView: View {
                         AngularGradient(colors: palette, center: .center, angle: angle),
                         lineWidth: CGFloat(14 + mic * 14 + breath * 4)
                     )
-                    .blur(radius: 18)
+                    .blur(radius: 10)
                     .opacity(0.42 + mic * 0.28)
 
                 // Mid liquid iridescent ribbon
@@ -850,7 +866,7 @@ private struct AppleIntelligenceScreenEdgeView: View {
                         AngularGradient(colors: palette, center: .center, angle: angle + .degrees(18)),
                         lineWidth: CGFloat(6.5 + mic * 5.0)
                     )
-                    .blur(radius: 6)
+                    .blur(radius: 4)
                     .opacity(0.66 + mic * 0.24)
 
                 // Crisp hairline Apple Intelligence HDR edge core
@@ -975,7 +991,7 @@ final class JarvisUnifiedIslandController: ObservableObject {
             p.backgroundColor = .clear
             p.isOpaque = false
             p.hasShadow = false
-            p.isMovableByWindowBackground = true
+            p.isMovableByWindowBackground = false
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             let root = JarvisUnifiedIslandView(
                 island: self,
@@ -1071,7 +1087,8 @@ struct AppleIntelligenceSiriOrbView: View {
     let style: String // "aurora" | "ocean" | "sunset"
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { tl in
+        let isActiveAnim = isRunning || phase == .acting || phase == .thinking || phase == .speaking || phase == .listening
+        TimelineView(.animation(minimumInterval: isActiveAnim ? (1.0 / 24.0) : (1.0 / 8.0))) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             let mic = Double(min(1.0, max(0.0, micLevel)))
             let speed: Double = (isRunning || phase == .acting || phase == .thinking) ? 2.4 : (phase == .speaking ? 1.85 : 1.0)

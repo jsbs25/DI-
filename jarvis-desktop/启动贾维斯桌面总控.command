@@ -5,6 +5,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 PORT=18791
 
 # Start sovereign local daemon if not already listening
+mkdir -p "${HOME}/.one-jarvis"
 if ! curl -s "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
   nohup node "${DIR}/daemon.mjs" > "${HOME}/.one-jarvis/daemon.log" 2>&1 &
   for i in 1 2 3 4 5 6 7 8 9 10; do

@@ -49,7 +49,7 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
     /// Pre-warms ultra-natural Gemini 2.5 Studio TTS audio for instant <50ms ChatGPT-grade responses
     func prewarmInstantPhrases() async {
         let origin = EarthOneLibraryStore.shared.baseURL
-        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
         for phrase in ["我在", "好，马上办", "搞定了"] {
             if instantPhraseCache[phrase] != nil { continue }
             if let res = await fetchLiveServerHumanTTS(text: phrase, languageCode: "zh", apiOrigin: origin, authToken: token, module: "jarvis") {
@@ -160,7 +160,7 @@ final class EarthOneHumanVoiceEngine: NSObject, ObservableObject, AVAudioPlayerD
         guard !chunks.isEmpty else { return }
 
         let origin = apiOrigin.isEmpty ? EarthOneLibraryStore.shared.baseURL : apiOrigin
-        let token = authToken.isEmpty ? (UserDefaults.standard.string(forKey: "one_auth_token") ?? "") : authToken
+        let token = authToken.isEmpty ? (EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")) : authToken
 
         isSpeaking = true
         isLoadingAudio = true

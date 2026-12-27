@@ -439,7 +439,7 @@ final class EarthOneLibraryStore: ObservableObject {
         }
         bilingualTask?.cancel()
         bilingualBusy = true
-        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
         let origin = baseURL
         let bTitle = book.title
         let targetLang = replyLanguage
@@ -550,7 +550,7 @@ final class EarthOneLibraryStore: ObservableObject {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 25
-        if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token"); if !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         if let body = jsonBody {
@@ -1054,15 +1054,12 @@ final class EarthOneLibraryStore: ObservableObject {
         try? FileManager.default.removeItem(at: extractDir)
         try? FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
 
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        proc.arguments = ["-qq", "-o", copied.path, "-d", extractDir.path]
-        do {
-            try proc.run()
-            proc.waitUntilExit()
-        } catch {
-            return nil
-        }
+        let unzipRes = MacNativeController.runProcessWithTimeout(
+            executable: "/usr/bin/unzip",
+            arguments: ["-qq", "-o", copied.path, "-d", extractDir.path],
+            timeoutSec: 20.0
+        )
+        guard unzipRes.ok else { return nil }
 
         // Locate OPF metadata file from META-INF/container.xml
         let fm = FileManager.default
@@ -1367,7 +1364,7 @@ final class EarthOneLibraryStore: ObservableObject {
         essenceBusy = true
         let doc = pdfDocument
         let origin = baseURL
-        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
         essenceTask?.cancel()
         essenceTask = Task { [weak self] in
             let report = await LibraryTrilingualEssenceEngine.shared.generateWholeBookEssence(
@@ -1404,7 +1401,7 @@ final class EarthOneLibraryStore: ObservableObject {
         essenceBusy = true
         let doc = pdfDocument
         let origin = baseURL
-        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
         toast("正在生成\(language == "ar" ? "阿语（RTL）" : (language == "en" ? "英语" : "中文"))整书精华，完成后自动弹出 PDF 保存…")
         essenceTask?.cancel()
         essenceTask = Task { [weak self] in
@@ -1457,7 +1454,7 @@ final class EarthOneLibraryStore: ObservableObject {
         let doc = pdfDocument
         let lang = replyLanguage
         let origin = baseURL
-        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
 
         wholeBookGuideTask?.cancel()
         wholeBookGuideTask = Task { [weak self] in
@@ -1513,7 +1510,7 @@ final class EarthOneLibraryStore: ObservableObject {
         let doc = pdfDocument
         let lang = replyLanguage
         let origin = baseURL
-        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
 
         wholeBookGuideTask?.cancel()
         wholeBookGuideTask = Task { [weak self] in
@@ -1600,7 +1597,7 @@ final class EarthOneLibraryStore: ObservableObject {
             pdfPageSource = "0ms 缓存"
             pdfPageOcrBusy = false
             updateProgress(bookId: book.id, page: pageNum - 1, total: doc.pageCount)
-            let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+            let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
             OfflineCoreLexiconEngine.shared.prewarmPageWords(
                 pageKey: "\(book.id)::p\(pageNum)",
                 text: cached,
@@ -1621,7 +1618,7 @@ final class EarthOneLibraryStore: ObservableObject {
         pdfPageOcrBusy = true
         pdfPageBlocks = []
         pdfPageText = ""
-        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
         let bId = book.id
         let bTitle = book.title
         let bLang = book.language
@@ -1697,7 +1694,7 @@ final class EarthOneLibraryStore: ObservableObject {
         pdfBatchConverting = true
         let total = doc.pageCount
         let limit = min(total, 120)
-        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
         let origin = baseURL
         pdfBatchProgressText = "准备转换 0 / \(limit) 页…"
 
@@ -1788,7 +1785,7 @@ final class EarthOneLibraryStore: ObservableObject {
         let bookTitle = activeReaderBook?.title ?? ""
         let lang = replyLanguage
         let origin = baseURL
-        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
 
         // L0 + L1: TRUE <1ms MILLISECOND POPUP (799-word Offline Core Lexicon + Batch-Prewarmed Cache + Apple Dictionary!)
         let instant = LibraryInstantWordLookupEngine.instantLocalLookup(word: word, replyLang: lang)
@@ -2365,7 +2362,7 @@ final class EarthOneLibraryStore: ObservableObject {
         ), forBookId: book.id)
 
         if (voiceAutoSpeakReply || action == .podcast) && !reply.isEmpty {
-            EarthOneHumanVoiceEngine.shared.speak(text: reply, languageCode: replyLanguage, rate: ttsRate, apiOrigin: baseURL, authToken: UserDefaults.standard.string(forKey: "one_auth_token") ?? "")
+            EarthOneHumanVoiceEngine.shared.speak(text: reply, languageCode: replyLanguage, rate: ttsRate, apiOrigin: baseURL, authToken: EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token"))
             isSpeaking = true
         }
         return reply
@@ -2583,7 +2580,7 @@ final class EarthOneLibraryStore: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let code = languageCode ?? activeReaderBook?.language ?? "zh"
-        engine.speak(text: trimmed, languageCode: code, rate: ttsRate, apiOrigin: baseURL, authToken: UserDefaults.standard.string(forKey: "one_auth_token") ?? "")
+        engine.speak(text: trimmed, languageCode: code, rate: ttsRate, apiOrigin: baseURL, authToken: EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token"))
         isSpeaking = true
     }
 
@@ -4894,7 +4891,7 @@ struct CompleteBookReaderOverlay: View {
                             languageCode: lib.replyLanguage,
                             rate: lib.ttsRate,
                             apiOrigin: lib.baseURL,
-                            authToken: UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+                            authToken: EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
                         )
                     } label: {
                         Label("试听声音", systemImage: "speaker.wave.2.fill")
@@ -5310,7 +5307,7 @@ struct CompleteBookReaderOverlay: View {
                     }
                 )
                 .onAppear {
-                    let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+                    let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
                     OfflineCoreLexiconEngine.shared.prewarmPageWords(
                         pageKey: "\(book.id)::ch\(lib.activeChapterIndex)_p\(leftIdx)",
                         text: leftText + "\n" + rightText,

@@ -194,18 +194,44 @@ struct OneBrandMark: View {
 
 // MARK: - Swiss Editorial × Apple Neutral Liquid Glass Root Shell
 
-struct EarthOneNativeRootView: View {
-    @ObservedObject var state: JarvisAppState
-    @ObservedObject private var store = EarthOneAppStore.shared
-    @ObservedObject private var libraryStore = EarthOneLibraryStore.shared
+/// Isolates backdrop legibility subscriptions so AI streaming / interpreter RMS never re-render the entire root shell.
+private struct EarthOneBackdropStageHost: View {
+    let selectedTab: EarthOneTab
+    let isDarkMode: Bool
     @ObservedObject private var hubStore = EarthOneAIHubStore.shared
     @ObservedObject private var interpStore = EarthOneInterpreterStore.shared
 
     var body: some View {
+        let isOpenHeroStage = (selectedTab == .globe)
+            || (selectedTab == .aihub && hubStore.messages.isEmpty)
+            || (selectedTab == .interpreter && interpStore.segments.isEmpty && interpStore.liveSourceCaption.isEmpty && interpStore.aetherLayout == .immersive)
+        EarthOneCinemaWindowBackdrop(
+            isDarkMode: isDarkMode,
+            needsLegibilityVeil: !isOpenHeroStage
+        )
+    }
+}
+
+/// Isolates active book reader overlay so Library reading timers never re-render the root window.
+private struct EarthOneReaderOverlayHost: View {
+    @ObservedObject var store: EarthOneAppStore
+    @ObservedObject private var libraryStore = EarthOneLibraryStore.shared
+
+    var body: some View {
+        if let activeBook = libraryStore.activeReaderBook {
+            CompleteBookReaderOverlay(lib: libraryStore, book: activeBook)
+        } else if let rTitle = store.readerTitle {
+            OpenBookSpreadReader(store: store, title: rTitle)
+        }
+    }
+}
+
+struct EarthOneNativeRootView: View {
+    @ObservedObject var state: JarvisAppState
+    @ObservedObject private var store = EarthOneAppStore.shared
+
+    var body: some View {
         let p = store.palette
-        let isOpenHeroStage = (store.selectedTab == .globe)
-            || (store.selectedTab == .aihub && hubStore.messages.isEmpty)
-            || (store.selectedTab == .interpreter && interpStore.segments.isEmpty && interpStore.liveSourceCaption.isEmpty && interpStore.aetherLayout == .immersive)
         ZStack {
             // 1. Live macOS Behind-Window Glass Base
             EarthOneVibrancyView(
@@ -215,33 +241,29 @@ struct EarthOneNativeRootView: View {
             )
             .ignoresSafeArea()
 
-            // 2. Full-Bleed Real HD Cinema Backdrop (Morning Meadow Galloping Horses / White Stallion / Micro-Grid)
-            //    Apple's native `.glassEffect` sidebar, top capsules & composer live-refract this real film!
-            EarthOneCinemaWindowBackdrop(
-                isDarkMode: store.isDarkMode,
-                needsLegibilityVeil: !isOpenHeroStage
-            )
+            // 2. Full-Bleed Real HD Cinema Backdrop (isolated from high-frequency tab stores)
+            EarthOneBackdropStageHost(selectedTab: store.selectedTab, isDarkMode: store.isDarkMode)
 
             // 3. Concentric Floating Neutral Liquid Glass Sidebar + Edge-to-Edge Open Canvas
             HStack(spacing: 10) {
-                EarthOneWorldClassSidebar(store: store, state: state, hub: hubStore)
+                EarthOneWorldClassSidebar(store: store, state: state, hub: EarthOneAIHubStore.shared)
                     .padding(.leading, 10)
                     .padding(.vertical, 10)
 
                 VStack(spacing: 0) {
-                    EarthOneMinimalTopBar(store: store, state: state, hub: hubStore)
+                    EarthOneMinimalTopBar(store: store, state: state, hub: EarthOneAIHubStore.shared)
 
                     ZStack {
                         Color.clear
                         switch store.selectedTab {
                         case .globe:
-                            OneHomeEditorialView(store: store, state: state, hub: hubStore)
+                            OneHomeEditorialView(store: store, state: state, hub: EarthOneAIHubStore.shared)
                         case .aihub:
-                            CompleteAIHubView(hub: hubStore, palette: p)
+                            CompleteAIHubView(hub: EarthOneAIHubStore.shared, palette: p)
                         case .macConsole:
-                            JarvisUnifiedConsoleView(hub: hubStore, state: state, palette: p)
+                            JarvisUnifiedConsoleView(hub: EarthOneAIHubStore.shared, state: state, palette: p)
                         case .library:
-                            CompleteLibraryView(lib: libraryStore, palette: p)
+                            CompleteLibraryView(lib: EarthOneLibraryStore.shared, palette: p)
                         case .arabicLearning:
                             EarthOneLanguageHubRootView(store: store)
                         case .interpreter:
@@ -269,11 +291,7 @@ struct EarthOneNativeRootView: View {
                 .padding(.bottom, 8)
             }
 
-            if let activeBook = libraryStore.activeReaderBook {
-                CompleteBookReaderOverlay(lib: libraryStore, book: activeBook)
-            } else if let rTitle = store.readerTitle {
-                OpenBookSpreadReader(store: store, title: rTitle)
-            }
+            EarthOneReaderOverlayHost(store: store)
         }
         .overlay(alignment: .bottomTrailing) {
             JarvisMiniMusicBar(palette: p)

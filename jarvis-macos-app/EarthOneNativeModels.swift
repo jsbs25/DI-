@@ -431,7 +431,7 @@ final class EarthOneAppStore: ObservableObject {
         req.httpMethod = method
         req.timeoutInterval = 20
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token"); if !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         if let body = jsonBody {
@@ -586,7 +586,7 @@ final class EarthOneAppStore: ObservableObject {
         let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         if (200..<300).contains(code), (obj["success"] as? Bool ?? true) {
             if let token = obj["token"] as? String, !token.isEmpty {
-                UserDefaults.standard.set(token, forKey: "one_auth_token")
+                EarthOneKeychainStore.shared.saveSecret(token, forKey: "one_auth_token")
             }
             loginPassword = ""
             await refreshAllFromCloud()
@@ -597,7 +597,7 @@ final class EarthOneAppStore: ObservableObject {
 
     func logout() async {
         _ = await requestJSON(path: "/api/auth/logout", method: "POST")
-        UserDefaults.standard.removeObject(forKey: "one_auth_token")
+        EarthOneKeychainStore.shared.deleteSecret(forKey: "one_auth_token")
         currentUser = nil
         authMessage = "已退出登录"
     }

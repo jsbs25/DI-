@@ -119,7 +119,8 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   -framework PDFKit \
   -framework Vision \
   -framework SceneKit \
-  -framework ImagePlayground \
+  -weak_framework ImagePlayground \
+  -framework Security \
   -framework ScreenCaptureKit \
   -framework CoreMedia \
   -framework CoreVideo \
@@ -133,6 +134,7 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   -framework UserNotifications \
   "$SCRIPT_DIR/MacControl.swift" \
   "$SCRIPT_DIR/ScreenEyes.swift" \
+  "$SCRIPT_DIR/EarthOneKeychainStore.swift" \
   "$SCRIPT_DIR/EarthOneNativeModels.swift" \
   "$SCRIPT_DIR/EarthOneOllamaClient.swift" \
   "$SCRIPT_DIR/EarthOneDirectFreeAIRouter.swift" \
@@ -172,7 +174,21 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   "$SCRIPT_DIR/RelayAndApp.swift" \
   -o "$APP_OUT/Contents/MacOS/Jarvis"
 
-codesign --force --sign - "$APP_OUT/Contents/Frameworks/libONEJarvisCore.dylib"
-codesign --force --deep --sign - "$APP_OUT"
+SIGN_ID="${CODESIGN_IDENTITY:-}"
+if [ -z "$SIGN_ID" ]; then
+  SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | grep -E "Developer ID Application|Apple Development" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+fi
+SIGN_FLAGS=(--force)
+if [ -n "$SIGN_ID" ]; then
+  echo "▶ Signing bundle with certificate: $SIGN_ID"
+  if [[ "$SIGN_ID" == Developer\ ID\ Application* ]]; then
+    SIGN_FLAGS+=(--options runtime --timestamp)
+  fi
+else
+  SIGN_ID="-"
+  echo "⚠ No Developer ID / Apple Development cert found; falling back to ad-hoc sign (TCC permissions reset across rebuilds). Set CODESIGN_IDENTITY to preserve TCC grants."
+fi
+codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_ID" "$APP_OUT/Contents/Frameworks/libONEJarvisCore.dylib"
+codesign "${SIGN_FLAGS[@]}" --entitlements "$SCRIPT_DIR/Entitlements.plist" --sign "$SIGN_ID" "$APP_OUT"
 rm -rf "$MOD_DIR"
 echo "✓ Built unified native macOS app (EARTH ONE v91.0.0 + ONE Native Intelligence Engine × Freefall × NOCA) at: $APP_OUT"

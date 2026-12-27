@@ -312,7 +312,7 @@ final class LiveVoiceTutorSession: ObservableObject {
         let origin = baseHTTP()
         req.setValue(origin, forHTTPHeaderField: "Origin")
         req.setValue("\(origin)/", forHTTPHeaderField: "Referer")
-        if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token"); if !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
 
@@ -617,7 +617,7 @@ final class LiveVoiceTutorSession: ObservableObject {
             let origin = baseHTTP()
             req.setValue(origin, forHTTPHeaderField: "Origin")
             req.setValue("\(origin)/", forHTTPHeaderField: "Referer")
-            if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+            let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token"); if !token.isEmpty {
                 req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             }
             let history = turns.suffix(8).map { ["role": $0.role, "text": $0.text, "content": $0.text] }
@@ -795,7 +795,7 @@ final class LiveVoiceTutorSession: ObservableObject {
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.setValue(origin, forHTTPHeaderField: "Origin")
                 req.setValue("\(origin)/", forHTTPHeaderField: "Referer")
-                if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+                let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token"); if !token.isEmpty {
                     req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
                 }
                 req.httpBody = try? JSONSerialization.data(withJSONObject: payload)

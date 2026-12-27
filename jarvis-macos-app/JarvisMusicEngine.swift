@@ -958,21 +958,12 @@ final class JarvisMusicEngine: ObservableObject {
     }
 
     private nonisolated static func runAppleScriptStatic(_ script: String) -> (ok: Bool, output: String) {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        proc.arguments = ["-e", script]
-        let outPipe = Pipe()
-        proc.standardOutput = outPipe
-        proc.standardError = Pipe()
-        do {
-            try proc.run()
-            proc.waitUntilExit()
-        } catch {
-            return (false, "")
-        }
-        let out = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return (proc.terminationStatus == 0, out)
+        let res = MacNativeController.runProcessWithTimeout(
+            executable: "/usr/bin/osascript",
+            arguments: ["-e", script],
+            timeoutSec: 6.0
+        )
+        return (res.ok, res.stdout)
     }
 
     private func runAppleScript(_ script: String) -> (ok: Bool, output: String) {

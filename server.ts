@@ -15093,7 +15093,11 @@ async function startServer() {
   companionRoomHub.attachCompanionWs(interpreterCompanionWss as any);
   const aiCompanionWss = new WebSocketServer({ noServer: true });
   attachAiCompanionWs(aiCompanionWss as any);
-  const jarvisDesktopWss = new WebSocketServer({ noServer: true, maxPayload: 50 * 1024 * 1024 });
+  const jarvisDesktopWss = new WebSocketServer({
+    noServer: true,
+    maxPayload: 50 * 1024 * 1024,
+    handleProtocols: (protocols) => (protocols.has('jarvis-relay.v1') ? 'jarvis-relay.v1' : false),
+  });
   attachJarvisDesktopRelayWs(jarvisDesktopWss);
   try {
     const recovered = recoverOrphanedJarvisTasksOnBoot();

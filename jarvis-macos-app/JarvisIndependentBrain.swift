@@ -153,14 +153,12 @@ enum JarvisUniversalRouter {
         // 3.5 Native Mac Super-Skills: System Diagnostics (RAM/CPU/Battery/Disk), Cleanup, Media, Notes, Spotlight File Search
         if lower.contains("检查内存") || lower.contains("内存占用") || lower.contains("检查电量") || lower.contains("检查缓存") || lower.contains("磁盘空间") || lower.contains("电脑状态") {
             return .directLocalMacAction(title: "本机系统诊断", detail: goal, execute: {
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: "/bin/sh")
-                proc.arguments = ["-c", "BATT=$(pmset -g batt | grep -oE '[0-9]+%' | head -n1); DISK=$(df -h / | awk 'NR==2{print $4 \" 可用 / 共 \" $2}'); MEM=$(memory_pressure 2>/dev/null | grep -oE 'System-wide memory free percentage: [0-9]+%' | head -n1); echo \"电量 ${BATT:-外接电源} ｜ 磁盘 ${DISK} ｜ ${MEM:-内存正常}\""]
-                let pipe = Pipe()
-                proc.standardOutput = pipe
-                try? proc.run()
-                proc.waitUntilExit()
-                let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "系统状态正常"
+                let diag = MacNativeController.runProcessWithTimeout(
+                    executable: "/bin/sh",
+                    arguments: ["-c", "BATT=$(pmset -g batt | grep -oE '[0-9]+%' | head -n1); DISK=$(df -h / | awk 'NR==2{print $4 \" 可用 / 共 \" $2}'); MEM=$(memory_pressure 2>/dev/null | grep -oE 'System-wide memory free percentage: [0-9]+%' | head -n1); echo \"电量 ${BATT:-外接电源} ｜ 磁盘 ${DISK} ｜ ${MEM:-内存正常}\""],
+                    timeoutSec: 5.0
+                )
+                let out = diag.stdout.isEmpty ? "系统状态正常" : diag.stdout
                 return (true, out.isEmpty ? "本机运行状态良好" : out)
             })
         }
@@ -176,7 +174,7 @@ enum JarvisUniversalRouter {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if !noteBody.isEmpty {
                 return .directLocalMacAction(title: "新建苹果备忘录", detail: noteBody, execute: {
-                    let esc = noteBody.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+                    let esc = MacNativeController.escapeAppleScriptString(noteBody)
                     let script = """
                     tell application "Notes"
                         activate
@@ -221,10 +219,7 @@ enum JarvisUniversalRouter {
                 let df = DateFormatter(); df.dateFormat = "yyyyMMdd_HHmmss"
                 let name = "EARTH_ONE_截屏_\(df.string(from: Date())).png"
                 let dst = (NSHomeDirectory() as NSString).appendingPathComponent("Desktop/\(name)")
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                p.arguments = ["-x", dst]
-                try? p.run(); p.waitUntilExit()
+                _ = MacNativeController.runProcessWithTimeout(executable: "/usr/sbin/screencapture", arguments: ["-x", dst], timeoutSec: 5.0)
                 let ok = FileManager.default.fileExists(atPath: dst)
                 return (ok, ok ? "已高清截屏并保存到桌面：\(name)" : "截屏失败，请检查屏幕录制权限")
             })
@@ -279,7 +274,7 @@ enum JarvisUniversalRouter {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if !reminderTitle.isEmpty {
                 return .directLocalMacAction(title: "苹果提醒事项 · 已创建", detail: reminderTitle, execute: {
-                    let esc = reminderTitle.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+                    let esc = MacNativeController.escapeAppleScriptString(reminderTitle)
                     let script = """
                     tell application "Reminders"
                         make new reminder with properties {name:"\(esc)"}

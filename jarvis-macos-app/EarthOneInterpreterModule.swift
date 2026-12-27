@@ -572,7 +572,7 @@ final class EarthOneInterpreterStore: ObservableObject {
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue(base, forHTTPHeaderField: "Origin")
         req.setValue("\(base)/", forHTTPHeaderField: "Referer")
-        if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token"); if !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         if let body = jsonBody {
@@ -1512,7 +1512,7 @@ final class EarthOneInterpreterStore: ObservableObject {
         var req = URLRequest(url: wsURL)
         req.timeoutInterval = 10
         req.setValue(base, forHTTPHeaderField: "Origin")
-        if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token"); if !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
 
@@ -1525,7 +1525,7 @@ final class EarthOneInterpreterStore: ObservableObject {
         // Initialize BOTH Channel A (myLang -> otherLang) AND Channel B (otherLang -> myLang)
         // so swapSpeakers() and BIN_UP_AUTO (0x01) work seamlessly without dropping Channel B frames!
         let cog = EarthOneInterpreterCognitiveStore.shared
-        let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
         for (ch, src, tgt) in [("A", myLangCode, otherLangCode), ("B", otherLangCode, myLangCode)] {
             var initPayload: [String: Any] = [
                 "type": "session.init",
@@ -2322,7 +2322,7 @@ final class EarthOneInterpreterStore: ObservableObject {
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.setValue(base, forHTTPHeaderField: "Origin")
                 req.setValue("\(base)/", forHTTPHeaderField: "Referer")
-                if let token = UserDefaults.standard.string(forKey: "one_auth_token"), !token.isEmpty {
+                let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token"); if !token.isEmpty {
                     req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
                 }
                 req.httpBody = try? JSONSerialization.data(withJSONObject: ["forceRegenerate": false])
@@ -2429,7 +2429,7 @@ final class EarthOneInterpreterStore: ObservableObject {
             languageCode: locale,
             rate: 0.48,
             apiOrigin: EarthOneAppStore.shared.baseURL,
-            authToken: UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+            authToken: EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
         )
         let estSeconds = max(1.4, min(14.0, Double(trimmed.count) * 0.14))
         Task { [weak self] in

@@ -27,14 +27,20 @@ final class JarvisConfig {
         return generated
     }
 
+    private static let allowedCloudHosts: Set<String> = [
+        "www.xn--dqry4os3s3gb.com",
+        "xn--dqry4os3s3gb.com"
+    ]
+
     static func loadCloudHost() -> String {
-        let logPath = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis/daemon.log")
-        if let text = try? String(contentsOfFile: logPath, encoding: .utf8),
-           let range = text.range(of: #"wss://([^/\s]+)/ws/jarvis-desktop"#, options: .regularExpression) {
-            let matched = String(text[range])
-            let stripped = matched.replacingOccurrences(of: "wss://", with: "").replacingOccurrences(of: "/ws/jarvis-desktop", with: "")
-            if !stripped.isEmpty { return stripped }
-        }
+        let envHost = (ProcessInfo.processInfo.environment["JARVIS_CLOUD_HOST"] ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if allowedCloudHosts.contains(envHost) { return envHost }
+        let prefHost = (UserDefaults.standard.string(forKey: "jarvis_cloud_host") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if allowedCloudHosts.contains(prefHost) { return prefHost }
         return "www.xn--dqry4os3s3gb.com"
     }
 }
@@ -43,45 +49,109 @@ final class JarvisRelayEngine: @unchecked Sendable {
     static let shared = JarvisRelayEngine()
 
     private let execQueue = DispatchQueue(label: "com.earthone.jarvis.exec", qos: .userInitiated)
+    private let stateLock = NSLock()
     private var wsTask: URLSessionWebSocketTask?
     private let session = URLSession(configuration: .default)
     private var lastSentHash: String = ""
     private var lastSentAt: Double = 0
     private var isStopped = false
     private var reconnectAttempt: Int = 0
+    private var cloudFrameStreamEnabled: Bool = false
+    private var lockHeartbeatTimer: DispatchSourceTimer?
 
     var onConnectionChange: ((Bool, String) -> Void)?
     var onActionLog: ((String) -> Void)?
 
+    private static var relayLockPath: String {
+        (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis/native-app-relay.lock")
+    }
+
+    private func writeRelayOwnershipLock() {
+        let dir = (NSHomeDirectory() as NSString).appendingPathComponent(".one-jarvis")
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let payload: [String: Any] = ["pid": ProcessInfo.processInfo.processIdentifier, "ts": Int64(Date().timeIntervalSince1970 * 1000)]
+        if let data = try? JSONSerialization.data(withJSONObject: payload) {
+            try? data.write(to: URL(fileURLWithPath: Self.relayLockPath), options: .atomic)
+        }
+    }
+
+    private func clearRelayOwnershipLock() {
+        try? FileManager.default.removeItem(atPath: Self.relayLockPath)
+    }
+
+    private func startLockHeartbeat() {
+        stateLock.lock()
+        lockHeartbeatTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        timer.schedule(deadline: .now(), repeating: 10.0)
+        timer.setEventHandler { [weak self] in
+            self?.writeRelayOwnershipLock()
+        }
+        lockHeartbeatTimer = timer
+        stateLock.unlock()
+        timer.resume()
+    }
+
+    private func isCurrentTask(_ task: URLSessionWebSocketTask) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return self.wsTask === task && !self.isStopped
+    }
+
     func start() {
+        stateLock.lock()
         isStopped = false
+        stateLock.unlock()
+        startLockHeartbeat()
         connect()
     }
 
     func stop() {
+        stateLock.lock()
         isStopped = true
-        wsTask?.cancel(with: .goingAway, reason: nil)
+        cloudFrameStreamEnabled = false
+        let oldTask = wsTask
         wsTask = nil
+        let oldTimer = lockHeartbeatTimer
+        lockHeartbeatTimer = nil
+        stateLock.unlock()
+        oldTimer?.cancel()
+        oldTask?.cancel(with: .goingAway, reason: nil)
+        clearRelayOwnershipLock()
     }
 
     private func connect() {
-        guard !isStopped else { return }
+        stateLock.lock()
+        let stopped = isStopped
+        stateLock.unlock()
+        guard !stopped else { return }
+
         let token = JarvisConfig.loadBridgeToken()
         let host = JarvisConfig.loadCloudHost()
         guard token.count >= 16,
-              let url = URL(string: "wss://\(host)/ws/jarvis-desktop?token=\(token)") else {
+              let url = URL(string: "wss://\(host)/ws/jarvis-desktop") else {
             DispatchQueue.main.async { self.onConnectionChange?(false, "未找到本地配对令牌") }
             return
         }
 
-        wsTask?.cancel(with: .goingAway, reason: nil)
-        let task = session.webSocketTask(with: url)
+        // Send bridge token via HTTP headers instead of URL query string so proxies/logs never record it
+        var req = URLRequest(url: url)
+        req.setValue(token, forHTTPHeaderField: "X-Jarvis-Bridge-Token")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        let task = session.webSocketTask(with: req)
+        stateLock.lock()
+        let prevTask = self.wsTask
         self.wsTask = task
+        stateLock.unlock()
+        prevTask?.cancel(with: .goingAway, reason: nil)
+
         task.resume()
+        writeRelayOwnershipLock()
 
         sendJSON([
             "type": "hello",
-            "version": "6.2.0-native-app",
+            "version": "6.3.0-native-app",
             "platform": "darwin",
             "realBrowserReady": true,
             "ocuReady": true,
@@ -102,13 +172,21 @@ final class JarvisRelayEngine: @unchecked Sendable {
     private func receiveLoop(task: URLSessionWebSocketTask) {
         task.receive { [weak self] result in
             guard let self = self else { return }
+            guard self.isCurrentTask(task) else { return }
             switch result {
             case .failure:
+                self.stateLock.lock()
                 self.reconnectAttempt = min(self.reconnectAttempt + 1, 5)
-                let delay = min(30.0, 2.5 * pow(2.0, Double(self.reconnectAttempt - 1)))
-                DispatchQueue.main.async { self.onConnectionChange?(false, self.reconnectAttempt >= 3 ? "云端未配对（离线模式可用）" : "连接断开，重连中…") }
-                if !self.isStopped {
-                    DispatchQueue.global().asyncAfter(deadline: .now() + delay) { self.connect() }
+                let attempt = self.reconnectAttempt
+                let stopped = self.isStopped
+                self.stateLock.unlock()
+                let delay = min(30.0, 2.5 * pow(2.0, Double(attempt - 1)))
+                DispatchQueue.main.async { self.onConnectionChange?(false, attempt >= 3 ? "云端未配对（离线模式可用）" : "连接断开，重连中…") }
+                if !stopped {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
+                        guard let self = self, self.isCurrentTask(task) else { return }
+                        self.connect()
+                    }
                 }
             case .success(let message):
                 if case .string(let text) = message {
@@ -122,12 +200,23 @@ final class JarvisRelayEngine: @unchecked Sendable {
     }
 
     func pushLiveFrame(_ snap: LiveFrameSnapshot) {
-        guard wsTask != nil else { return }
         let now = Date().timeIntervalSince1970
-        if now - lastSentAt < 0.85 { return }
-        if snap.hash == lastSentHash && now - lastSentAt < 3.5 { return }
+        stateLock.lock()
+        guard wsTask != nil, cloudFrameStreamEnabled else {
+            stateLock.unlock()
+            return
+        }
+        if now - lastSentAt < 0.85 {
+            stateLock.unlock()
+            return
+        }
+        if snap.hash == lastSentHash && now - lastSentAt < 3.5 {
+            stateLock.unlock()
+            return
+        }
         lastSentHash = snap.hash
         lastSentAt = now
+        stateLock.unlock()
 
         let front = MacNativeController.shared.frontmostInfo()
         sendJSON([
@@ -143,7 +232,10 @@ final class JarvisRelayEngine: @unchecked Sendable {
     }
 
     private func sendJSON(_ obj: [String: Any]) {
-        guard let task = wsTask,
+        stateLock.lock()
+        let task = wsTask
+        stateLock.unlock()
+        guard let task,
               let data = try? JSONSerialization.data(withJSONObject: obj),
               let str = String(data: data, encoding: .utf8) else { return }
         task.send(.string(str)) { _ in }
@@ -155,7 +247,9 @@ final class JarvisRelayEngine: @unchecked Sendable {
               let type = json["type"] as? String else { return }
 
         if type == "hello_ack" {
+            self.stateLock.lock()
             self.reconnectAttempt = 0
+            self.stateLock.unlock()
             let host = JarvisConfig.loadCloudHost()
             DispatchQueue.main.async { self.onConnectionChange?(true, "已连接 \(host)") }
             return
@@ -405,15 +499,12 @@ final class JarvisRelayEngine: @unchecked Sendable {
             return executeAction(action: "observe_computer", args: args)
 
         case "system_diagnostics":
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/bin/sh")
-            proc.arguments = ["-c", "vm_stat | head -n 6; echo '---'; pmset -g batt; echo '---'; df -h / | tail -n 1"]
-            let pipe = Pipe()
-            proc.standardOutput = pipe
-            try? proc.run()
-            proc.waitUntilExit()
-            let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            return ["ok": true, "summary": "本机系统诊断完成", "diagnostics": out]
+            let r = MacNativeController.runProcessWithTimeout(
+                executable: "/bin/sh",
+                arguments: ["-c", "vm_stat | head -n 6; echo '---'; pmset -g batt; echo '---'; df -h / | tail -n 1"],
+                timeoutSec: 5.0
+            )
+            return ["ok": r.ok, "summary": "本机系统诊断完成", "diagnostics": r.stdout]
 
         case "cleanup_background_apps":
             let keep: Set<String> = ["Finder", "Jarvis", "EARTH ONE", "Dock", "SystemUIServer", "WindowServer"]
@@ -443,15 +534,15 @@ final class JarvisRelayEngine: @unchecked Sendable {
 
         case "find_files":
             let query = (args["query"] as? String) ?? (args["name"] as? String) ?? ""
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
-            proc.arguments = ["-name", query]
-            let pipe = Pipe()
-            proc.standardOutput = pipe
-            try? proc.run()
-            proc.waitUntilExit()
-            let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            let files = Array(out.components(separatedBy: .newlines).filter { !$0.isEmpty }.prefix(20))
+            guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return ["ok": false, "files": [], "count": 0, "summary": "缺少搜索关键词"]
+            }
+            let r = MacNativeController.runProcessWithTimeout(
+                executable: "/usr/bin/mdfind",
+                arguments: ["-name", query],
+                timeoutSec: 6.0
+            )
+            let files = Array(r.stdout.components(separatedBy: .newlines).filter { !$0.isEmpty }.prefix(20))
             return ["ok": true, "files": files, "count": files.count, "summary": "找到 \(files.count) 个匹配文件"]
 
         case "open_file":
@@ -607,6 +698,8 @@ struct JarvisNativeApp: App {
     @ObservedObject private var wake = JarvisAlwaysOnWakeEngine.shared
 
     init() {
+        EarthOneKeychainStore.shared.migrateLegacyCredentialsIfNeeded()
+        #if DEBUG_VERIFY_HARNESS
         if CommandLine.arguments.contains("--verify-unified-identity") {
             let sem = DispatchSemaphore(value: 0)
             Task { @MainActor in
@@ -635,7 +728,7 @@ struct JarvisNativeApp: App {
             Task { @MainActor in
                 print("=== TRILINGUAL WHOLE-BOOK ESSENCE (ZH / AR RTL / EN) REAL PDF VERIFICATION ===")
                 let origin = EarthOneLibraryStore.shared.baseURL
-                let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+                let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
                 let sampleBook = LibBookItem(
                     id: "verify-essence-\(ProcessInfo.processInfo.processIdentifier)",
                     title: "عقيدة المسلم · 穆斯林的信仰与核心价值观",
@@ -704,7 +797,7 @@ struct JarvisNativeApp: App {
             Task { @MainActor in
                 print("=== LIBRARY V2 ALL-4 REAL-BOOK VERIFICATION ===")
                 let origin = EarthOneLibraryStore.shared.baseURL
-                let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+                let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
 
                 // [1] Real shattered Arabic detection + live re-OCR of User's ACTUAL Arabic PDF Page 1 (read-only!)
                 let shatteredSample = "ُ ِم ْ ل س المُ َ َ ة قيد ِ إ ِ ع َ داد ُع د َ ائ ِ ر َ ة الإفت َ اء ِ الع َ ام ِّ في الم َم ْ ل َك َ ة ِ"
@@ -924,7 +1017,7 @@ struct JarvisNativeApp: App {
                 let reloadedDoc = PDFDocument(url: tmpPdfURL)!
                 let testBookId = "verify-pdf-\(ProcessInfo.processInfo.processIdentifier)"
                 let origin = EarthOneLibraryStore.shared.baseURL
-                let token = UserDefaults.standard.string(forKey: "one_auth_token") ?? ""
+                let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
 
                 let r1 = await LibraryPdfToTextEngine.shared.extractOrOcrPage(
                     bookId: testBookId, bookTitle: "测试 PDF", language: "zh", pdfUrl: nil,
@@ -1690,6 +1783,7 @@ struct JarvisNativeApp: App {
             }
             Foundation.exit(0)
         }
+        #endif
     }
 
     var body: some Scene {

@@ -212,8 +212,10 @@ final class MacNativeController {
     }
 
     func typeText(_ text: String, pressEnter: Bool = false) {
+        var previousClipboard: String? = nil
         let writePasteboard = {
             let pb = NSPasteboard.general
+            previousClipboard = pb.string(forType: .string)
             pb.clearContents()
             pb.setString(text, forType: .string)
         }
@@ -222,12 +224,27 @@ final class MacNativeController {
         } else {
             DispatchQueue.main.sync(execute: writePasteboard)
         }
-        usleep(40000)
+        usleep(40_000)
         pressHotkey("cmd+v")
+        usleep(140_000)
+        if let saved = previousClipboard {
+            let restorePasteboard = {
+                let pb = NSPasteboard.general
+                if pb.string(forType: .string) == text {
+                    pb.clearContents()
+                    pb.setString(saved, forType: .string)
+                }
+            }
+            if Thread.isMainThread {
+                restorePasteboard()
+            } else {
+                DispatchQueue.main.async(execute: restorePasteboard)
+            }
+        }
         if pressEnter {
-            usleep(90000)
+            usleep(90_000)
             pressHotkey("return")
-            usleep(900000)
+            usleep(180_000)
         }
     }
 
@@ -349,33 +366,21 @@ final class MacNativeController {
         var launchAttempted = false
         var lastExit: Int32 = -1
         if let bid = targetBundleId, !bid.isEmpty {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            p.arguments = ["-b", bid]
-            try? p.run()
-            p.waitUntilExit()
+            let r = Self.runProcessWithTimeout(executable: "/usr/bin/open", arguments: ["-b", bid], timeoutSec: 4.0)
             launchAttempted = true
-            lastExit = p.terminationStatus
+            lastExit = r.exitCode
         }
         if !launchAttempted || lastExit != 0 {
             if let path = resolvedApp?.path, !path.isEmpty {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                p.arguments = ["-a", path]
-                try? p.run()
-                p.waitUntilExit()
+                let r = Self.runProcessWithTimeout(executable: "/usr/bin/open", arguments: ["-a", path], timeoutSec: 4.0)
                 launchAttempted = true
-                lastExit = p.terminationStatus
+                lastExit = r.exitCode
             }
         }
         if !launchAttempted || lastExit != 0 {
             for cand in candidates {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                p.arguments = ["-a", cand]
-                try? p.run()
-                p.waitUntilExit()
-                lastExit = p.terminationStatus
+                let r = Self.runProcessWithTimeout(executable: "/usr/bin/open", arguments: ["-a", cand], timeoutSec: 4.0)
+                lastExit = r.exitCode
                 if lastExit == 0 {
                     launchAttempted = true
                     break
@@ -477,7 +482,7 @@ final class MacNativeController {
         if let wcApp = NSWorkspace.shared.runningApplications.first(where: {
             let n = ($0.localizedName ?? "").lowercased()
             let b = ($0.bundleIdentifier ?? "").lowercased()
-            return n.contains("wechat") || n.contains("微信") || b.contains("xinwechat") || b.contains("tencent")
+            return b == "com.tencent.xinwechat" || n == "wechat" || n == "微信"
         }) {
             wcApp.activate(options: [.activateAllWindows])
             usleep(350_000)
@@ -519,24 +524,54 @@ final class MacNativeController {
         pressHotkey("return")
         usleep(480_000)
 
+        if JarvisSkydiveSafetyMonitor.shared.checkShouldAbort().0 {
+            return ["ok": false, "aborted": true, "error": "用户已接管操作，已中止微信发送"]
+        }
+
+        // 4.5 Grounded verification before touching the send box: confirm WeChat is logged in and target chat matches
+        var verifiedTarget = false
+        let groundedCtx = NativeScreenEyes.shared.extractGroundedScreenContext()
+        let lowerCtx = groundedCtx.lowercased()
+        if lowerCtx.contains("扫码登录") || lowerCtx.contains("微信登录") || lowerCtx.contains("请使用微信扫描二维码") {
+            return ["ok": false, "needsLogin": true, "error": "检测到微信尚未登录或处于锁屏状态，已取消发送"]
+        }
+        let contactTokens = [resolvedContact, contact]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty }
+        if contactTokens.contains(where: { lowerCtx.contains($0) }) {
+            verifiedTarget = true
+        }
+
         // 5. Visibly glide real mouse cursor to WeChat's bottom-right message input area & click once
         let inputPt = CGPoint(x: win.minX + win.width * 0.62, y: win.maxY - 82)
         smoothMove(to: inputPt, steps: 14)
         click(at: inputPt)
         usleep(200_000)
 
-        // 6. Paste message and optionally press Return to send
+        // 6. Paste message and only auto-press Return when target contact is verified
         if !message.isEmpty {
-            typeText(message, pressEnter: autoSend)
-            usleep(200_000)
-            let summary = autoSend
-                ? "已发给「\(contact)」"
+            let safeAutoSend = autoSend && verifiedTarget
+            typeText(message, pressEnter: safeAutoSend)
+            usleep(160_000)
+            if autoSend && !verifiedTarget {
+                return [
+                    "ok": false,
+                    "needsConfirmation": true,
+                    "contact": contact,
+                    "message": message,
+                    "sent": false,
+                    "error": "安全保护：未能通过屏幕校验确认当前已切到「\(contact)」聊天窗口，已仅填入草稿未自动发送，请核对后手动按回车"
+                ]
+            }
+            let summary = safeAutoSend
+                ? "已核对目标并发送给「\(contact)」"
                 : "已填好发给「\(contact)」的消息"
             return [
                 "ok": true,
+                "verifiedTarget": verifiedTarget,
                 "contact": contact,
                 "message": message,
-                "sent": autoSend,
+                "sent": safeAutoSend,
                 "summary": summary
             ]
         }
@@ -549,28 +584,100 @@ final class MacNativeController {
         ]
     }
 
-    func runAppleScript(_ script: String) -> [String: Any] {
-        let clean = script.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return ["ok": false, "error": "AppleScript 为空"] }
+    static func escapeAppleScriptString(_ raw: String) -> String {
+        let stripped = raw
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .unicodeScalars.filter { $0.value >= 0x20 || $0 == "\t" }
+        return String(String.UnicodeScalarView(stripped))
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    static func isDangerousAppleScript(_ script: String) -> Bool {
+        let lower = script.lowercased()
+        let blockedPatterns = [
+            "do shell script",
+            "bridge-token",
+            ".jarvis-master-secret",
+            ".ssh/",
+            "keychain",
+            "security find-generic-password",
+            "security find-internet-password",
+            "rm -rf",
+            "diskutil erase",
+            "nvram ",
+            "csrutil "
+        ]
+        return blockedPatterns.contains { lower.contains($0) }
+    }
+
+    /// Runs an external process with concurrent pipe draining (no 64KB POSIX pipe deadlock) and a hard timeout.
+    static func runProcessWithTimeout(
+        executable: String,
+        arguments: [String],
+        timeoutSec: TimeInterval = 12.0,
+        maxBytes: Int = 512 * 1024
+    ) -> (ok: Bool, exitCode: Int32, stdout: String, stderr: String, timedOut: Bool) {
         let proc = Process()
         let outPipe = Pipe()
         let errPipe = Pipe()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        proc.arguments = ["-e", clean]
+        proc.executableURL = URL(fileURLWithPath: executable)
+        proc.arguments = arguments
         proc.standardOutput = outPipe
         proc.standardError = errPipe
+
+        var outData = Data()
+        var errData = Data()
+        let ioGroup = DispatchGroup()
+        let ioQueue = DispatchQueue.global(qos: .userInitiated)
+
         do {
             try proc.run()
-            proc.waitUntilExit()
-            let out = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if proc.terminationStatus == 0 {
-                return ["ok": true, "output": out, "summary": out.isEmpty ? "已执行 AppleScript" : out]
-            }
-            return ["ok": false, "error": err.isEmpty ? "AppleScript 执行失败" : err]
         } catch {
-            return ["ok": false, "error": error.localizedDescription]
+            return (false, -1, "", error.localizedDescription, false)
         }
+
+        ioGroup.enter()
+        ioQueue.async {
+            outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+            ioGroup.leave()
+        }
+        ioGroup.enter()
+        ioQueue.async {
+            errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            ioGroup.leave()
+        }
+
+        let exitSem = DispatchSemaphore(value: 0)
+        proc.terminationHandler = { _ in exitSem.signal() }
+        let waitResult = exitSem.wait(timeout: .now() + max(0.5, timeoutSec))
+        var timedOut = false
+        if waitResult == .timedOut {
+            timedOut = true
+            if proc.isRunning { proc.terminate() }
+            _ = exitSem.wait(timeout: .now() + 0.6)
+        }
+        _ = ioGroup.wait(timeout: .now() + 1.0)
+
+        let outStr = String(data: outData.prefix(maxBytes), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let errStr = String(data: errData.prefix(maxBytes), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let code = timedOut ? Int32(-2) : proc.terminationStatus
+        return (!timedOut && code == 0, code, outStr, timedOut ? "命令执行超时（已自动终止）" : errStr, timedOut)
+    }
+
+    func runAppleScript(_ script: String, timeoutSec: TimeInterval = 10.0) -> [String: Any] {
+        let clean = script.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return ["ok": false, "error": "AppleScript 为空"] }
+        guard clean.count <= 4000 else { return ["ok": false, "error": "AppleScript 过长，已拒绝执行"] }
+        if Self.isDangerousAppleScript(clean) {
+            return ["ok": false, "blockedByPolicy": true, "error": "安全策略已拦截含高危操作或 Shell 绕过的 AppleScript 指令"]
+        }
+        let res = Self.runProcessWithTimeout(executable: "/usr/bin/osascript", arguments: ["-e", clean], timeoutSec: timeoutSec)
+        if res.ok {
+            return ["ok": true, "output": res.stdout, "summary": res.stdout.isEmpty ? "已执行 AppleScript" : res.stdout]
+        }
+        return ["ok": false, "timedOut": res.timedOut, "error": res.stderr.isEmpty ? "AppleScript 执行失败" : res.stderr]
     }
 
     func systemControl(action rawAction: String, value: String? = nil) -> [String: Any] {
