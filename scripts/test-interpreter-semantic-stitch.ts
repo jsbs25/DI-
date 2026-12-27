@@ -77,4 +77,15 @@ assert.equal(withPartial[0].isLive, true);
 assert.equal(withPartial[0].translationRuns[1].stableText, '知识');
 assert.equal(withPartial[0].translationRuns[1].draftText, '是光');
 
+// When partial and finalized events share a timestamp, final must win regardless
+// of the caller's array order. The comparator must not replay a stale hypothesis last.
+const sameTimestampFinalWins = stitchSemanticParagraphs([
+  caption({ id: 'same-time', sourceText: 'المحاضرة تبدأ الآن', translatedText: '现在开始上课', startMs: 8_000, status: 'finalized' }),
+  caption({ id: 'same-time', sourceText: 'المحاضرة تبدأ', translatedText: '课程开始', startMs: 8_000, status: 'partial' }),
+]);
+assert.equal(sameTimestampFinalWins.length, 1);
+assert.equal(semanticParagraphText(sameTimestampFinalWins[0], 'source'), 'المحاضرة تبدأ الآن');
+assert.equal(semanticParagraphText(sameTimestampFinalWins[0], 'translation'), '现在开始上课');
+assert.equal(sameTimestampFinalWins[0].isLive, false);
+
 console.log('Interpreter semantic stitch regressions passed.');
