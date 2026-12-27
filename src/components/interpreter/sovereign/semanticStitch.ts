@@ -110,7 +110,9 @@ export function stitchSemanticParagraphs(
 ): SemanticParagraph[] {
   const ordered = [...items].sort((a, b) => {
     if (a.startMs !== b.startMs) return a.startMs - b.startMs;
-    if (a.status !== b.status) return a.status === 'finalized' ? -1 : 1;
+    // Apply partial hypotheses before finalized results for the same segment timestamp.
+    // Otherwise the current tie-break sorts finalized first and then lets a stale partial overwrite it.
+    if (a.status !== b.status) return a.status === 'partial' ? -1 : 1;
     return a.id.localeCompare(b.id);
   });
 
